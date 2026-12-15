@@ -319,15 +319,13 @@ pub struct PeOptions {
     pub pdb_streams: Vec<(String, Vec<u8>)>,
     /// lld-link's `/PRINT-SYMBOL-ORDER:file`.
     pub print_symbol_order: Option<std::path::PathBuf>,
-    /// How many undefined symbols to report (0: all), and whether the
-    /// note past the limit names MinGW's `--error-limit`, not `/errorlimit`.
+    /// Undefined symbols to report (0: all); whether the note names `--error-limit`.
     pub error_limit: (usize, bool),
     /// Discard unreferenced COMDAT sections after duplicate selection.
     pub gc_sections: bool,
     /// Fold identical code and compatible COMDAT metadata.
     pub icf: IcfMode,
-    /// GNU ld's: an executable without its entry symbol starts at `.text`,
-    /// with a warning (`true`) when `-e` named the symbol.
+    /// GNU ld: no entry symbol starts at `.text`; warns (`true`) when `-e` named it.
     pub entry_fallback: Option<bool>,
     pub gnu_dll_only: bool,
     /// UTF-8 path stored in the CodeView RSDS record. `None` omits the PE
