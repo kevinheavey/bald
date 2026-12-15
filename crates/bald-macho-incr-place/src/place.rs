@@ -309,6 +309,12 @@ pub fn prepare(
                 continue;
             }
             if let Some(global) = global_of(name) {
+                // The full link allocated commons past every atom, and
+                // commons::check proved their declarations unchanged.
+                if global.flags & GlobalState::COMMON != 0 {
+                    globals.insert(name, Def::Common { addr: global.addr });
+                    continue;
+                }
                 let Some(definer) = global.definer.filter(|d| !old_set.contains(&d.get())) else {
                     return fail(format!("{} needs {}, which the image does not hold", object.name, global.name));
                 };
