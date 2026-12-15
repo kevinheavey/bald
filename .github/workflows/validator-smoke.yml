@@ -99,8 +99,10 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: 'timeout 45s prlimit --as=1073741824 --'
         run: |
+          # A child spawned by a sibling snapshot test can hold a fixture
+          # writer open until exec. Its delayed CLOSE_WRITE invalidates capture.
           cargo test --locked -p bald-validate-elf -p bald-validate-capture -p bald-validate-merge -p bald-validate \
-            --test records --test snapshot --test pool --test merge --test static_link --test inventory
+            --test records --test snapshot --test pool --test merge --test static_link --test inventory -- --test-threads=1
           cargo test --locked -p bald-validate-invocation -p bald-validate-replacement --tests
           cargo test --locked -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --lib
           cargo test --locked -p bald-validate --test client composition
