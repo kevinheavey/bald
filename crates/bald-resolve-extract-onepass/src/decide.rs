@@ -148,6 +148,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
             match files[index].extraction_view() {
                 ExtractionView::Object(object) => {
                     let globals = &object.symbols[object.first_global.min(object.symbols.len())..];
+                    if object.versioned_globals {
+                        define_default_versions(&map, keys, object, index);
+                    }
                     for (symbol, m) in globals.iter().zip(object.gsym_meta_all()) {
                         if m.len == 0 {
                             continue;
