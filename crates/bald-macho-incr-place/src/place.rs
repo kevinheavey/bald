@@ -418,6 +418,50 @@ pub fn prepare(
         visibility,
         &weak.chosen,
     );
+    // A patch keeps what the image kept; a fresh link would strip what is
+    // no longer reached, and with it exports and binds others can see.
+    if split.dead_strip {
+        let fresh = live_atoms(
+            par,
+            &objects,
+            &globals,
+            &names,
+            &object_names,
+            &symbols_by_atom,
+            &keys,
+            &dropped,
+            &|name| global_index(name).is_some_and(used) || std::str::from_utf8(names.get(name)).is_ok_and(required),
+            state,
+            &old.unrecorded(),
+            true,
+            split.keep_all_globals,
+            visibility,
+            &weak.chosen,
+        );
+        let (exported, unexported) = (
+            visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
+            visibility.1.map(bald_symbol_pattern::bytes::PatternSet::new),
+        );
+        let rooted = |name: &[u8]| {
+            std::str::from_utf8(name).is_ok_and(required)
+                || ((split.keep_all_globals || exported.is_some())
+                    && exported.as_ref().is_none_or(|patterns| patterns.matches(name))
+                    && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
+        };
+        let replaced: Vec<usize> = old.recorded().chain(removed).copied().collect();
+        let outside = bald_macho_incr_live::shrink::Outside {
+            state,
+            old: &replaced,
+            old_set: &old_set,
+            used: &used,
+            rooted: &rooted,
+        };
+        if let Some(name) =
+            bald_macho_incr_live::shrink::stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside)
+        {
+            return fail(format!("{name} is no longer reached, and a full link strips it with -dead_strip"));
+        }
+    }
     // Each object keeps the frames of its live functions, as the full link
     // keeps them; its pruned `__eh_frame` is then live if anything is left.
     bald_macho_eh_prune::prune_eh_frame(par, &mut objects, |atom| live[atom.object().index()][atom.section().index()]);

@@ -1,6 +1,7 @@
 use bald_symbol_pattern::bytes::BytePattern;
 pub mod match_atoms;
 pub mod placement;
+pub mod shrink;
 /// Weak definitions in a patch, resolved as the full link resolved them:
 /// the first strong copy, else the first weak one, in link order. A copy
 /// that loses is not placed, and references reach the winner. A weak name
@@ -168,6 +169,10 @@ pub struct ObjectMap {
 impl ObjectMap {
     pub fn new(owners: Vec<usize>, state: &bald_macho_incr_state::StateView<'_>) -> Self {
         Self { owners, prior: state.object_count() }
+    }
+    /// The same objects with no recorded selves: nothing seeds their liveness.
+    pub fn unrecorded(&self) -> Self {
+        Self { owners: self.owners.clone(), prior: 0 }
     }
     pub fn owners(&self) -> &[usize] {
         &self.owners
