@@ -74,7 +74,9 @@ pub fn validate_namespace(args: &MachoArgs, shared: bool) -> Result<()> {
     if (!shared || args.bundle) && (args.current_version.is_some() || args.compatibility_version.is_some()) {
         bail!("-current_version and -compatibility_version require -dylib");
     }
-    if args.exported_symbols.is_some() && args.unexported_symbols.is_some() {
+    // As in ld64.lld, an empty unexported list (say, of comments only) may
+    // accompany exported symbols; an empty exported list still conflicts.
+    if args.exported_symbols.is_some() && args.unexported_symbols.as_ref().is_some_and(|list| !list.is_empty()) {
         bail!("cannot use both exported and unexported symbol lists");
     }
     Ok(())
