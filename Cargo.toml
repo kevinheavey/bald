@@ -1449,6 +1449,7 @@ bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "3.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "8.0.0" }
 bald-wasm-replace-image = { path = "crates/bald-wasm-replace-image", version = "2.0.0" }
 bald-wasm-replace-old = { path = "crates/bald-wasm-replace-old", version = "2.0.0" }
+bald-wasm-replace-retire = { path = "crates/bald-wasm-replace-retire", version = "1.0.0" }
 bald-wasm-replace-relink = { path = "crates/bald-wasm-replace-relink", version = "1.0.0" }
 bald-wasm-replace-state = { path = "crates/bald-wasm-replace-state", version = "3.1.0" }
 bald-wasm-report-files = { path = "crates/bald-wasm-report-files", version = "2.0.0" }

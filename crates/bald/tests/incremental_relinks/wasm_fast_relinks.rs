@@ -2135,6 +2135,45 @@ fn re_placed_functions_of_unchanged_units_keep_their_debug_information() {
     assert_eq!(ran.len(), fresh.len(), "{log}");
 }
 
+/// The lines llvm-dwarfdump prints for `section` of the module at `path`
+/// that `keep` selects, when it is available.
+fn dwarf_lines(path: &Path, section: &str, keep: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    let out = ["llvm-dwarfdump-22", "llvm-dwarfdump"].iter().find_map(|tool| {
+        let out = Command::new(tool).arg(section).arg(path).output().ok()?;
+        out.status.success().then_some(out)
+    })?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().filter(|line| keep(line)).map(|line| line.trim().to_owned()).collect())
+}
+
+/// A replaced unit's address ranges and line programs stop naming the
+/// code now there: symbolizers found its blanked unit for a live function.
+#[test]
+fn re_places_retire_replaced_address_ranges_and_line_programs() {
+    if skip() {
+        return;
+    }
+    let main = "int f(int);\n__attribute__((export_name(\"m\"))) int m(void) { return f(10); }\n";
+    let x1 = "int g = 5;\nint f(int x) { return x * 3 + g + 1; }\n";
+    let x2 = "int g = 9;\nstatic int h(int x) { return x * x; }\nint f(int x) { return h(x) * 3 + g + 1; }\n";
+    let (t, log) =
+        re_placed(&[], &["-O1", "-g", "-gdwarf-aranges"], &[("main.rcgu.c", main, main), ("x.rcgu.c", x1, x2)]);
+    let live = |line: &str| !line.contains("0xffffffff");
+    for (section, keep) in [
+        ("--debug-aranges", &(|line: &str| line.starts_with('[') && live(line)) as &dyn Fn(&str) -> bool),
+        ("--debug-line", &|line: &str| line.contains("end_sequence") && live(line)),
+    ] {
+        let (Some(ran), Some(fresh)) =
+            (dwarf_lines(&t.path("out.wasm"), section, keep), dwarf_lines(&t.path("scratch/out.wasm"), section, keep))
+        else {
+            eprintln!("skipping: llvm-dwarfdump unavailable");
+            return;
+        };
+        assert!(!fresh.is_empty(), "{section}");
+        assert_eq!(ran, fresh, "{section}\n{log}");
+    }
+}
+
 /// A content build ID hashes the image a re-place leaves, as it would a
 /// fresh link's.
 #[test]
