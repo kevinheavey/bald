@@ -22,8 +22,14 @@ fn malformed_globs_fail_the_link() {
         assert!(!output.status.success(), "{option}");
         assert!(stderr.contains("invalid glob pattern, unmatched '['"), "{option}: {stderr}");
     }
-    let (_, output) = t.link(&["-flavor", "ld.lld", "--compress-sections=.debug_*=zlib:x"]);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("non-negative integer compression level"));
+    // LLD reads the level with getAsInteger(0, unsigned): radix prefixes
+    // count, a leading zero means octal, and an empty level is an error.
+    for level in ["x", "", "00009", "0b2", "4294967296"] {
+        let option = format!("--compress-sections=.debug_*=zlib:{level}");
+        let (_, output) = t.link(&["-flavor", "ld.lld", &option]);
+        assert!(!output.status.success(), "{option}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("non-negative integer compression level"), "{option}");
+    }
+    t.link_ok(&["-flavor", "ld.lld", "--compress-sections=.debug_*=zlib:0x3", "--compress-sections=.x=none:011"]);
     t.link_ok(&["-flavor", "ld.lld", "--shuffle-sections=.text*=1", "--why-live=[a-z]*"]);
 }
