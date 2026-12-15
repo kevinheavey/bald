@@ -1,6 +1,7 @@
 {
     let nnames = capacity.len();
     let mut results = UninitVec::<u32>::new(grouped.meta.len());
+    results.prefault(par);
     let writer = results.writer();
     let shards: Vec<ShardOut<'link>> = par
         .into_iter(0..SHARDS)

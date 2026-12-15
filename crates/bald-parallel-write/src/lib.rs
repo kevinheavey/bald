@@ -182,6 +182,33 @@ impl<T> UninitVec<T> {
         SharedInit { slots: SharedMut::new(&mut self.slots) }
     }
 
+    /// Fault the slots' pages in before writers scatter across them: a 2 MiB
+    /// run of pages per task. Small pages fault under their page table's
+    /// lock, and workers each faulting pages of the same 2 MiB spun on it
+    /// (ruff's merge dedup, whose 32 shards write a shared 3 MB array).
+    pub fn prefault(&mut self, par: &bald_par::Par) {
+        const RUN: usize = 2 << 20;
+        const PAGE: usize = 4096;
+        let bytes = self.slots.len() * size_of::<T>();
+        if bytes < 2 * PAGE {
+            return;
+        }
+        let base = self.slots.as_mut_ptr() as usize;
+        let (first, end) = (base.next_multiple_of(PAGE), base + bytes);
+        let runs = (first / RUN..end.div_ceil(RUN)).collect::<Vec<_>>();
+        use rayon::prelude::*;
+        par.iter(&runs).with_max_len(1).for_each(|&run| {
+            let mut page = (run * RUN).max(first);
+            while page < (run + 1) * RUN && page < end {
+                // SAFETY: a page start inside this vector's allocation; the
+                // slots are uninitialized, so no value is overwritten, and
+                // no writer exists while `self` is borrowed mutably.
+                unsafe { std::ptr::write_volatile(page as *mut u8, 0) };
+                page += PAGE;
+            }
+        });
+    }
+
     /// Convert the allocation after every slot has been initialized.
     ///
     /// # Safety
@@ -504,6 +531,23 @@ include!("append.rs");
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefaulted_slots_take_every_write() {
+        // Unaligned lengths spanning several 2 MiB runs, and tiny ones.
+        for len in [0, 3, 1 << 10, (5 << 20) / 4 + 3] {
+            let mut slots = UninitVec::<u32>::new(len);
+            bald_test_support_par::par(|par| slots.prefault(par));
+            let writer = slots.writer();
+            for index in 0..len {
+                // SAFETY: each slot is written once, by this thread alone.
+                unsafe { writer.write(index, index as u32) };
+            }
+            // SAFETY: every slot was written above.
+            let values = unsafe { slots.assume_init() };
+            assert!(values.iter().enumerate().all(|(index, &value)| value == index as u32));
+        }
+    }
 
     #[test]
     fn ordinal_order_crosses_word_and_block_boundaries() {
