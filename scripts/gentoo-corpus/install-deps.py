@@ -14,11 +14,20 @@ Exits with emerge's final status.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
 
 MAX_ROUNDS = 8
+# Dependency installs only: skip Portage's per-merge work that cannot change
+# what gets installed or built (filesystem syncs, ownership and config
+# checks, binpkg logs, xattr copies, IPC and PID namespaces) and merge up to
+# four packages at once. FEATURES is incremental, so make.conf's stay; the
+# sandbox and network sandbox stay on for dependencies built from source.
+# The target's own build keeps Portage's defaults.
+LEAN_FEATURES = ("-merge-sync -protect-owned -config-protect-if-modified -binpkg-logs -xattr "
+                 "-ipc-sandbox -pid-sandbox")
 PKG_USE = "/etc/portage/package.use/corpus-deps"
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
 
@@ -35,8 +44,9 @@ def main() -> int:
                 ["emerge", "--oneshot", "--onlydeps", "--usepkg", "--getbinpkg",
                  "--autounmask=y", "--autounmask-use=y", "--autounmask-license=n",
                  "--autounmask-keep-masks=y", "--autounmask-write=y",
-                 "--autounmask-continue=y", f"={cpv}"],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                 "--autounmask-continue=y", "--jobs=4", f"={cpv}"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                env={**os.environ, "FEATURES": LEAN_FEATURES})
             out = proc.stdout.decode("utf-8", "replace")
             log.write(out)
             status = proc.returncode
