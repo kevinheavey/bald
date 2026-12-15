@@ -85,6 +85,16 @@ pub(crate) fn plan(
     let mut out = Vec::with_capacity(placings.len());
     for (oi, placing) in placings.iter().enumerate() {
         let object = &placing.object;
+        // A pulled input's records stay; the fields naming what it now places are set.
+        if let Some(record) = placing.pulled.as_ref().and_then(|p| p.record).map(|o| &state.objects[o]) {
+            let body = |ci: usize| placing.bodies.get(ci).copied().flatten().and_then(|b| offset(b.index().0));
+            let contents = |name: &str| sections.get(name).map(|s| s.contents);
+            let value = |r: &_| resolver.value(oi, placing, r).ok();
+            let fields = bald_wasm_replace_check::pulled_debug(object, record, &placing.want, contents, body, value);
+            writes.extend(fields?);
+            out.push(Vec::new());
+            continue;
+        }
         // Where each contribution goes: after what the section holds and
         // what this patch appended before it.
         let mut bases: HashMap<usize, u64> = HashMap::new();
@@ -148,25 +158,22 @@ pub(crate) fn plan(
         }
     }
     for (records, placing) in out.iter_mut().zip(placings) {
-        if placing.object.custom.iter().any(|c| c.name == STR) {
+        let kept = placing.pulled.as_ref().is_some_and(|p| p.record.is_some());
+        if !kept && placing.object.custom.iter().any(|c| c.name == STR) {
             records.extend(ranges.iter().map(|&(offset, len)| Custom { section: STR.into(), offset, len }));
         }
     }
     let made: Vec<(String, Vec<u8>)> =
         fresh.into_iter().filter_map(|name| Some((name.clone(), sections.remove(&name)?.tail))).collect();
     for (name, section) in sections.iter_mut().filter(|(_, s)| !s.tail.is_empty()) {
-        let room = section.room.1 - section.room.0;
-        let left = room
-            .checked_sub(section.tail.len() + bald_wasm_room::FRAMING)
-            .ok_or_else(|| format!("{name}'s room is used up ({} bytes more, {room} free)", section.tail.len()))?;
-        let size = u32::try_from(section.end - section.start - 6 + section.tail.len()).map_err(|_| "too large")?;
+        let (room, more) = (section.room.1 - section.room.0, section.tail.len());
+        let size = u32::try_from(section.end - section.start - 6 + more).map_err(|_| "too large")?;
         writes.push((section.start as u64 + 1, bald_wasm_room::padded(size).to_vec()));
-        let mut tail = std::mem::take(&mut section.tail);
-        tail.push(0);
-        tail.extend(bald_wasm_room::padded((1 + bald_wasm_room::NAME.len() + left) as u32));
-        tail.push(bald_wasm_room::NAME.len() as u8);
-        tail.extend(bald_wasm_room::NAME.as_bytes());
-        writes.push((section.end as u64, tail));
+        let tail = bald_wasm_room::close(std::mem::take(&mut section.tail), room);
+        writes.push((
+            section.end as u64,
+            tail.ok_or_else(|| format!("{name}'s room is used up ({more} bytes more, {room} free)"))?,
+        ));
     }
     Ok((out, made))
 }

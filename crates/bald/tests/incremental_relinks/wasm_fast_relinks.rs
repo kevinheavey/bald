@@ -2079,6 +2079,134 @@ fn re_placed_frame_bases_name_the_stack_pointer() {
     assert_eq!(ran, fresh, "{log}");
 }
 
+/// The `DW_AT_low_pc` lines llvm-dwarfdump prints for the module at
+/// `path`, when it is available.
+fn low_pcs(path: &Path) -> Option<Vec<String>> {
+    let out = ["llvm-dwarfdump-22", "llvm-dwarfdump"].iter().find_map(|tool| {
+        let out = Command::new(tool).arg("--debug-info").arg(path).output().ok()?;
+        out.status.success().then_some(out)
+    })?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().filter(|line| line.contains("DW_AT_low_pc")).map(|line| line.trim().to_owned()).collect())
+}
+
+/// A function of an unchanged unit the link left out, which an edit comes
+/// to call, has debug information describing where the re-place put it.
+#[test]
+fn re_placed_functions_of_unchanged_units_keep_their_debug_information() {
+    if skip() {
+        return;
+    }
+    let run = |extra: &str| {
+        format!(
+            "int helper(int *x);\nint spare(int y);\n\
+             __attribute__((export_name(\"run\"))) int run(void) {{ int v = 5; return helper(&v){extra}; }}\n"
+        )
+    };
+    let b = "int helper(int *x) { return *x + 1; }\n\
+             int spare(int y) { volatile int v = y; return v * 5 + 3; }\n";
+    let (a1, a2) = (run(""), run(" + spare(v)"));
+    let (t, log) = re_placed(&["--stack-first"], &["-O1", "-g"], &[("a.rcgu.c", &a1, &a2), ("b.rcgu.c", b, b)]);
+    let (Some(ran), Some(fresh)) = (low_pcs(&t.path("out.wasm")), low_pcs(&t.path("scratch/out.wasm"))) else {
+        eprintln!("skipping: llvm-dwarfdump unavailable");
+        return;
+    };
+    let dead = |lines: &[String]| lines.iter().filter(|line| line.contains("dead code")).count();
+    assert_eq!(dead(&fresh), 0, "{fresh:#?}");
+    assert_eq!(dead(&ran), 0, "{ran:#?}\n{log}");
+    assert_eq!(ran.len(), fresh.len(), "{log}");
+}
+
+/// A content build ID hashes the image a re-place leaves, as it would a
+/// fresh link's.
+#[test]
+fn re_places_refresh_content_build_ids() {
+    use bald_wasm_binary::build_id::BuildId;
+    if skip() {
+        return;
+    }
+    let a = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(3); }\n";
+    let b2 = "__attribute__((noinline)) int h(int x) { return x + 1; }\nint f(int x) { return h(x) * 7; }\n";
+    for (flag, id) in [("--build-id=fast", BuildId::Fast), ("--build-id=sha1", BuildId::Sha1)] {
+        let (t, log) =
+            re_placed(&[flag], &["-O1"], &[("a.rcgu.c", a, a), ("b.rcgu.c", "int f(int x) { return x * 5; }\n", b2)]);
+        let bytes = std::fs::read(t.path("out.wasm")).unwrap();
+        let mut section = Vec::new();
+        id.append(&mut section).unwrap();
+        let mut fresh = bytes[..bytes.len() - section.len()].to_vec();
+        id.append(&mut fresh).unwrap();
+        assert!(bytes == fresh, "{flag}: the build ID does not hash the re-placed image\n{log}");
+        if let Some(result) = run(&t.path("out.wasm")) {
+            assert_eq!(result, "28");
+        }
+    }
+}
+
+/// The function names of the module at `path`, by index.
+fn function_names(path: &Path) -> Vec<(u32, String)> {
+    use bald_wasm_binary::binary::Reader;
+    let bytes = std::fs::read(path).unwrap();
+    let mut input = Reader::new(&bytes[8..]);
+    while !input.done() {
+        let kind = input.byte().unwrap();
+        let mut payload = Reader::new(input.blob().unwrap());
+        if kind != 0 || payload.name_ref().unwrap() != "name" {
+            continue;
+        }
+        while !payload.done() {
+            let id = payload.byte().unwrap();
+            let mut sub = Reader::new(payload.blob().unwrap());
+            if id != 1 {
+                continue;
+            }
+            let count = sub.u32().unwrap();
+            return (0..count).map(|_| (sub.u32().unwrap(), sub.name_ref().unwrap().to_owned())).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The number of functions the module at `path` defines; it imports none.
+fn function_count(path: &Path) -> u32 {
+    use bald_wasm_binary::binary::Reader;
+    let bytes = std::fs::read(path).unwrap();
+    let mut input = Reader::new(&bytes[8..]);
+    while !input.done() {
+        let kind = input.byte().unwrap();
+        let payload = input.blob().unwrap();
+        assert_ne!(kind, 2, "the module imports");
+        if kind == 3 {
+            return Reader::new(payload).u32().unwrap();
+        }
+    }
+    0
+}
+
+/// A function that outgrew its slot is named where its body went.
+#[test]
+fn re_placed_functions_that_outgrow_their_slots_keep_their_names() {
+    if skip() {
+        return;
+    }
+    let a = "int grow(int);\n__attribute__((export_name(\"run\"))) int run(void) { return grow(3); }\n";
+    let body = |steps: usize| {
+        let mut source = String::from("int helper(int x) { return x + 1; }\nint grow(int x) {\n  int s = x;\n");
+        for i in 0..steps {
+            source += &format!("  s = s * {} + helper(s >> 3);\n", i % 7 + 2);
+        }
+        source + "  return s;\n}\nint spare(int x) { return x * 9; }\n"
+    };
+    let (b1, b2) = (body(2).replace("int spare(int x) { return x * 9; }\n", ""), body(40));
+    let (t, log) = re_placed(&[], &["-O0"], &[("a.rcgu.c", a, a), ("b.rcgu.c", &b1, &b2)]);
+    // The body went last; the slot it left calls it.
+    let names = function_names(&t.path("out.wasm"));
+    let last = function_count(&t.path("out.wasm")) - 1;
+    assert!(names.contains(&(last, "grow".to_owned())), "{names:?}\n{log}");
+    if let (Some(ran), Some(fresh)) = (run(&t.path("out.wasm")), run(&t.path("scratch/out.wasm"))) {
+        assert_eq!(ran, fresh);
+    }
+}
+
 /// The names of the custom sections of the module at `path`.
 fn custom_sections(path: &Path) -> Vec<String> {
     use bald_wasm_binary::binary::Reader;
