@@ -54,7 +54,7 @@ private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List Str
   let n := number b 16 8
   need ((b.extract 0 8).data == "BALDHCF\x00".toUTF8.data && number b 8 4 == 152 &&
     start+n*152 ≤ b.size && number b 24 8 == b.size && number b 120 8 == size &&
-    number b 216 16 == 0 && number b 232 16 == 2^128-1) "invalid placement cache"
+    number b 216 16 + number b 232 16 == 2^128-1) "invalid placement cache"
   let mut rows := []
   for i in [:n] do
     let p := start+152*i
@@ -147,11 +147,24 @@ def current (cache b : ByteArray) : Bool :=
   b.size ≥ 32 && (b.extract 8 24).data == (cache.extract 44 60).data &&
     number b 24 8 == number cache 120 8
 
-private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) := do
-  if b.size == 0 then return []
-  need (b.size ≥ 32 && (b.extract 0 8).data == "BALDERPS".toUTF8.data) "invalid replacement state"
-  if !current cache b then return []
+private def absent (cache : ByteArray) : ResultOf (List Replacement) := do
+  need (number cache 216 16 == 0) "missing committed replacement state"
+  return []
+
+private def committed (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) := do
+  -- Capture checks the full XXH3 identity. Independently relate its four
+  -- words to the side file's checksum. Rust maps the zero hash to one.
+  let id := number cache 216 16
+  let check := number b (b.size - 4) 4
+  let folded := (id ^^^ (id >>> 32) ^^^ (id >>> 64) ^^^ (id >>> 96)) % 2^32
+  need (id != 0 && (check == folded || (id == 1 && check == 0))) "replacement revision mismatch"
   return (← (state b keys).run 0).1
+
+private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) :=
+  if b.size = 0 then absent cache
+  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPS".toUTF8.data then
+    if current cache b then committed cache b keys else absent cache
+  else .error "invalid replacement state"
 
 structure Piece where
   base : Base
@@ -304,8 +317,8 @@ theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : By
   have ignored : replacements cache side = replacements cache ByteArray.empty := by
     funext keys
     have nonempty : side.size ≠ 0 := by omega
-    simp [replacements,nonempty,size,magic,stale,need,Bind.bind,Except.bind]
-    rfl
+    have empty : ByteArray.empty.size = 0 := rfl
+    simp only [replacements, if_neg nonempty, if_pos empty, if_pos (And.intro size magic), stale, Bool.false_eq_true, if_false]
   unfold audit decode
   rw [ignored]
 

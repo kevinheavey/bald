@@ -118,6 +118,10 @@ impl<T: Copy> UninitVec<T> {
         assert!(n == 3);
         Self([const { Cell::new(None) }; 3])
     }
+    fn prefault(&mut self, _: &Par) {
+        // The production path returns before touching any of these slots.
+        assert!(self.0.len() * size_of::<T>() < 2 * 4096);
+    }
     fn writer(&mut self) -> &Self {
         self
     }
@@ -190,7 +194,7 @@ fn dedup<'link>(grouped: &Grouped, inputs: Inputs<'_, 'link>) -> ([u32; 3], Vec<
             [$value]
         }};
     }
-    let par = Par;
+    let par = &Par;
     let capacity = &[2];
     let keep_writes = false;
     include!("dedup.rs")
