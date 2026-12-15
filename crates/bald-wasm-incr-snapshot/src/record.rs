@@ -86,7 +86,7 @@ pub fn place_mapped(
     body: impl Fn(usize) -> Option<u32>,
     data: impl Fn(usize) -> Spot,
     index: impl FnMut(bool, usize) -> Option<u32>,
-    target: impl Fn(&Reloc) -> Option<bald_wasm_incr_state::offsets::Binding>,
+    target: impl Fn(&Reloc, bool) -> Option<bald_wasm_incr_state::offsets::Binding>,
     custom_at: impl Fn(&bald_wasm_object::object::Custom<'_>) -> Option<u32>,
 ) -> Placed {
     let replace = replace_symbols(object, &body, &data, &custom_at);
@@ -100,7 +100,7 @@ pub fn place_mapped(
     let mut hashed = |chunk, spot, location: Option<&bald_wasm_compress::compress::Location>| {
         if !matches!(spot, Spot::Dead) {
             for r in object.relocs(chunk).iter().filter(|r| matches!(r.kind, 8 | 22)) {
-                if let Some(binding) = target(&r) {
+                if let Some(binding) = target(&r, matches!(spot, Spot::Custom(..))) {
                     code_offsets |= matches!(spot, Spot::Fixed) && binding.delta.is_none();
                     let at = location.map_or(r.offset as u64, |l| l.address(r.offset as i64).unwrap_or(u64::MAX));
                     offset_refs.push((spot, at, binding, r.width() as u8));
