@@ -665,7 +665,16 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 let entries = bald_macho_read::symbols(data, sy, nsyms, is32, "symbol table")?;
                 symbols.reserve(nsyms);
                 for entry in entries {
-                    symbols.push(entry?);
+                    let entry = entry?;
+                    // A resolver returns the function's address; calls and the
+                    // export must go through a stub that bald does not write.
+                    if entry.n_desc & bald_macho_types::N_SYMBOL_RESOLVER != 0
+                        && entry.n_type & (bald_macho_types::N_STAB | bald_macho_types::N_TYPE)
+                            == bald_macho_types::N_SECT
+                    {
+                        bail!("{name}: symbol resolvers (.symbol_resolver) are not supported");
+                    }
+                    symbols.push(entry);
                 }
                 strtab_off = st.stroff as usize;
                 strtab_len = st.strsize as usize;

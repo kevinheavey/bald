@@ -340,3 +340,21 @@ fn sections_in_linkedit_or_pagezero_are_refused() {
         assert!(!output.status.success() && stderr.contains("cannot be placed in the"), "{name}: {stderr}");
     }
 }
+
+/// A `.symbol_resolver` definition returns the function's address; its
+/// callers and export must go through a resolver stub, which bald does not
+/// write. It was exported and called as the function itself.
+#[test]
+fn symbol_resolvers_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "resolver.s",
+        ".text\n.globl _main\n_main: b _foo\n.globl _foo\n.symbol_resolver _foo\n_foo:\n  adr x0, _main\n  ret\n",
+    );
+    let output = link(&bald_executable(), "arm64", &root, &t.path("resolver"), &[&object.display().to_string()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("symbol resolvers"), "{stderr}");
+}
