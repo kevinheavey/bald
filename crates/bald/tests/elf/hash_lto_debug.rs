@@ -117,6 +117,22 @@ fn build_id_fast_tree_sha256_and_unknown_styles() {
     }
 }
 
+/// GNU ld 2.44's `--build-id=xx` (a 128-bit XXH3) writes a 16-byte ID;
+/// LLD 23 has no such style.
+#[test]
+fn build_id_gnu_xx_style() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("a.s", ".globl _start\n_start: ret\n");
+    let (exe, out) = t.link(&["--build-id=xx"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && stderr.is_empty(), "{stderr}");
+    assert_eq!(build_id_of(&exe).map(|id| id.len()), Some(32));
+    let out =
+        bald_ld().args(["-flavor", "gnu", "--build-id=xx", "-o"]).arg(t.path("lld-out")).arg(&obj).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("unknown --build-id style: xx"), "{stderr}");
+}
+
 #[test]
 fn relro_segment_and_bind_now() {
     skip_unless!(glibc_host());

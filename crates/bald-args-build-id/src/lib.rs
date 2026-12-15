@@ -58,7 +58,10 @@ impl Selection {
 fn parse_build_id(style: &str, lld: bool) -> Result<Selection, StyleError> {
     let value = match style {
         "none" => return Ok(Selection::Disabled),
+        // GNU's `xx` is a 128-bit XXH3 of the output; any 16-byte digest of
+        // Bald's (different) output serves, so it takes MD5's.
         "md5" => Selection::Selected(BuildId::Hash(BuildIdHash::Md5)),
+        "xx" if !lld => Selection::Selected(BuildId::Hash(BuildIdHash::Md5)),
         "uuid" => {
             let mut bytes = Box::new([0; 16]);
             getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;
