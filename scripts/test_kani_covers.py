@@ -43,6 +43,24 @@ class RequiredCovers(unittest.TestCase):
             self.assertEqual(by_name[(long_name,)], (list(kani.EXPLICIT_ARRAYS), 3))
             self.assertEqual(by_name[(removal,)], (["-Z", "unstable-options", "--cbmc-args", *flags], 0))
 
+    def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
+        replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
+        cases = replay["catalog"](kani.ROOT)
+        for name in ("X196", "X213"):
+            case = cases[name]
+            crate = case.proof.parts[1]
+            with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            with patch("subprocess.run") as mutation:
+                replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
+            for command in (proof.call_args.args[0], mutation.call_args.args[0]):
+                self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
+            command = proof.call_args.args[0]
+            self.assertEqual(command[command.index("--jobs") + 1], "2")
+
     def test_every_composition_uses_its_mutation_baseline(self):
         mutations = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         for case in mutations["catalog"](kani.ROOT).values():

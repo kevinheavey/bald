@@ -238,9 +238,15 @@ load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
 CI uses `--parallel` to replay independent mutations in two copies of
 the same archive, each with a separate Cargo target directory. Cases
-sharing a baseline stay on one worker. Response expansion, PDB MSF
-and GNU lookup checks run alone to limit peak memory. Local replay
-remains serial unless requested.
+sharing a baseline stay on one worker. Response expansion, PDB MSF,
+GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
+memory. Local replay remains serial unless requested.
+
+On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
+verification time for X196 from 333 to 251 seconds and X213 from 259
+to 172 seconds. Both retained their witness counts (7 and 6), and both
+mutations still triggered the expected assertion. Peak memory fell by
+about 2 GiB per harness. The parser suite now runs two checks at a time.
 
 ## Verification runs
 
