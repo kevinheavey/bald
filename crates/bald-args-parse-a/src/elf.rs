@@ -181,6 +181,8 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         "--warn-textrel" | "--warn-shared-textrel" => reports.warn_textrel = Some(true),
         "--warn-common" => reports.warn_common = true,
         "--no-warn-common" => reports.warn_common = false,
+        // LLD (and mold) accept `--sort-common` and ignore it; gold sorts.
+        "--sort-common" if state.common.mode.lld() && !state.common.gold => {}
         "--sort-common" | "--sort-common=descending" => {
             linking.sort_common = bald_args_elf::SortCommon::Descending;
         }
