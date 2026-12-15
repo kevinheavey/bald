@@ -73,6 +73,7 @@ pub fn hash_and_discard_chunks(
     (first_chunk, end_chunk): (usize, usize),
     (chunks, merge): (&EarlyChunks, bool),
     partials: &[Partial],
+    drop_pages: bool,
 ) {
     let mut run = None;
     for chunk in first_chunk..=end_chunk {
@@ -83,7 +84,9 @@ pub fn hash_and_discard_chunks(
             let digest = digest_chunk_partial(chunk, bytes);
             partial.with(|partial| *partial = Some(digest));
             run.get_or_insert(chunk);
-        } else if let Some(start) = run.take() {
+        } else if let Some(start) = run.take()
+            && drop_pages
+        {
             let len = (chunk - start) * DIGEST_CHUNK;
             discard(start * DIGEST_CHUNK, len, out_base);
         }
@@ -96,6 +99,7 @@ pub fn hash_missing_chunks(
     end_chunk: usize,
     chunks: &EarlyChunks,
     partials: &[Partial],
+    drop_pages: bool,
 ) {
     for (chunk, partial_lock) in
         partials.iter().enumerate().take(end_chunk).skip(first_chunk).filter(|&(chunk, _)| chunks.allows(chunk, false))
@@ -109,7 +113,7 @@ pub fn hash_missing_chunks(
             *partial = Some(digest_chunk_partial(chunk, bytes));
             true
         });
-        if hashed {
+        if hashed && drop_pages {
             discard(byte_start, DIGEST_CHUNK, out_base);
         }
     }
