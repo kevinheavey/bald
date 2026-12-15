@@ -33,8 +33,10 @@ KANI_VERSION = "0.68.0"
 PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "memcmp.0:9")
 # Variable elimination over overlapping reads and paired branch targets
 # can exhaust memory. Use the same solver for proofs and fault replays.
-EXPLICIT_ARRAYS = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args",
-                   "--no-sat-preprocessor", "--arrays-uf-never")
+MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
+EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
+# On X196 and X213 this saves about 2 GiB each with the same cover counts.
+MINISAT_CRATES = {"bald-args-parse-b", "bald-wasm-types"}
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -339,6 +341,11 @@ def main() -> int:
             jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
+        elif crate in MINISAT_CRATES:
+            # With the smaller solver footprint X213 can share a runner
+            # with a second parser check. Keep a bound on concurrency.
+            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
+            rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
             rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pe-driver-lld-options":
@@ -372,14 +379,14 @@ def main() -> int:
                 print(error, file=sys.stderr)
                 rc = 1
         elif args.parallel and crate in {
-            "bald-response", "bald-args-parse-b", "bald-layout-bin-merge-scan",
+            "bald-response", "bald-layout-bin-merge-scan",
             "bald-output-record-copy", "bald-validate-history",
         }:
-            # The response frame, tokenizer and X213 each use several GiB.
+            # The response frame and tokenizer each use several GiB.
             # Merge decoder checks peak near 2.2 GiB and the record
             # queue harness alone needs more than 4 GiB. Keep the eight
             # history checks in pairs to bound concurrent solver memory.
-            jobs = "1" if crate in {"bald-response", "bald-args-parse-b"} else "2"
+            jobs = "1" if crate == "bald-response" else "2"
             rc = verify([*command, "--jobs", jobs, "--output-format=terse"], ROOT, env, expected)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
