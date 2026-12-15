@@ -300,7 +300,9 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             u64::try_from(unwind_size).map_err(|e| int_context(e, "Mach-O unwind section exceeds u64"))?,
         ),
     );
-    let objc_info = routing.synthetic("__DATA", "__objc_imageinfo");
+    // An input's record already sits where inputs are routed, `__DATA_CONST`
+    // by default, not under the synthetic's unclassified name.
+    let objc_info = routing.input("__DATA", "__objc_imageinfo");
     if !objc_stub_names.is_empty()
         && !out_secs.iter().any(|section| (section.segname.as_str(), section.sectname.as_str()) == objc_info)
     {
