@@ -10,6 +10,22 @@ pub fn max_page_size(
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> u64 {
     if args.elf.linking.ld_lld && args.elf.layout.magic != bald_args_elf::Magic::Normal {
+        // lld warns about page sizes off its own defaults (1 MiB SPARC pages, 16 KiB LoongArch common pages).
+        let max = if arch == Arch::Sparc64 { 0x10_0000 } else { arch.default_max_page_size() };
+        let common = if arch == Arch::Sparc64 {
+            0x2000
+        } else if arch.is_loongarch() {
+            0x4000
+        } else {
+            0x1000
+        };
+        let sizes = [
+            ("max", args.elf.layout.max_page_size, max),
+            ("common", args.elf.linking.z_flags.common_page_size, common),
+        ];
+        for (option, _, _) in sizes.into_iter().filter(|&(_, size, default)| size.is_some_and(|size| size != default)) {
+            diagnostics.warn(format_args!("-z {option}-page-size set, but paging disabled by omagic or nmagic"));
+        }
         return 1;
     }
     let page = args.elf.layout.max_page_size.unwrap_or_else(|| {

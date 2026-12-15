@@ -71,7 +71,7 @@ fn build(
                     participating_naked: Vec::new(),
                     effective_dynamic: FxHashMap::default(),
                 },
-                relr_provider: None,
+                relr_glibc: false,
                 mark_plt: false,
             },
         )

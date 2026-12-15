@@ -64,7 +64,7 @@ pub fn merge(
     let member = |file: &&FileRef<'_>| has_code(file) || (!lld && blob(file));
     let code_files = par.iter(files).filter(member).count();
     // Per-file feature bits, only when a report asks who lacks them.
-    let (feature, reports) =
+    let (feature, mut reports) =
         if riscv && lld { (0xc000_0000, riscv_reports(cet)) } else { feature_reports(cet, x86, aarch64, lld) };
     let report = !reports.is_empty();
     let mut feature_bits = if report { vec![0u32; files.len()] } else { Vec::new() };
@@ -320,6 +320,9 @@ pub fn merge(
         } else {
             *value &= !2;
         }
+    }
+    if pauth_core.is_some_and(CoreInfo::valid) {
+        reports.retain(|&(_, _, option, _)| option != "pac-plt");
     }
     if report {
         let names = files.iter().map(|file| (file.name, has_code(file)));
@@ -626,27 +629,60 @@ fn feature_reports(cet: CetOptions, x86: bool, aarch64: bool, lld: bool) -> (u32
             let name = "GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
             reports.push((GNU_PROPERTY_AARCH64_FEATURE_1_GCS, name, "gcs-report", report));
         }
+        // lld's `-z pac-plt` warning; dropped once valid PAuth core info is known.
+        if lld && cet.pac_plt {
+            let name = "GNU_PROPERTY_AARCH64_FEATURE_1_PAC";
+            reports.push((GNU_PROPERTY_AARCH64_FEATURE_1_PAC, name, "pac-plt", CetReport::Warning));
+        }
     }
     (GNU_PROPERTY_AARCH64_FEATURE_1_AND, reports)
 }
 
-/// `-z gcs-report-dynamic`, as GNU ld reads it: `-z gcs=always` makes it
-/// `warning` unless given, `-z gcs=never` turns it off, and it reports only
-/// when the output (whose GNU_PROPERTY_AARCH64_FEATURE_1_AND is `output`) is
-/// marked GCS. Name each shared library, given with its feature bits, whose
-/// `.note.gnu.property` lacks GNU_PROPERTY_AARCH64_FEATURE_1_GCS.
+/// `-z gcs-report-dynamic`. GNU ld: `-z gcs=always` makes it `warning`
+/// unless given, `-z gcs=never` turns it off. lld: unless given, it is
+/// `warning` when `-z gcs-report` (itself `warning` under `-z gcs=always`
+/// unless given) is on. Both report only when the output (whose
+/// GNU_PROPERTY_AARCH64_FEATURE_1_AND is `output`) is marked GCS. Name each
+/// shared library, given with its feature bits, whose `.note.gnu.property`
+/// lacks GNU_PROPERTY_AARCH64_FEATURE_1_GCS.
 pub fn report_dynamic<'a>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dsos: impl IntoIterator<Item = (&'a str, u32)>,
     cet: CetOptions,
     output: u32,
+    lld: bool,
 ) -> Result<()> {
+    let always = cet.gcs == Some(true);
     let report = match cet.gcs {
+        _ if lld => cet.gcs_report_dynamic.unwrap_or(
+            match cet.gcs_report.unwrap_or(if always { CetReport::Warning } else { CetReport::None }) {
+                CetReport::None => CetReport::None,
+                CetReport::Warning | CetReport::Error => CetReport::Warning,
+            },
+        ),
         Some(true) => cet.gcs_report_dynamic.unwrap_or(CetReport::Warning),
         Some(false) => CetReport::None,
         None => cet.gcs_report_dynamic.unwrap_or(CetReport::None),
     };
     if report == CetReport::None || output & GNU_PROPERTY_AARCH64_FEATURE_1_GCS == 0 {
+        return Ok(());
+    }
+    if lld {
+        let mut errors = Vec::new();
+        for (file, _) in dsos.into_iter().filter(|&(_, bits)| bits & GNU_PROPERTY_AARCH64_FEATURE_1_GCS == 0) {
+            let message = format!(
+                "{file}: GCS is required by -z gcs, but this shared library lacks the necessary property note. \
+                 The dynamic loader might not enable GCS or refuse to load the program unless all shared library \
+                 dependencies have the GCS marking."
+            );
+            match report {
+                CetReport::Error => errors.push(message),
+                CetReport::Warning | CetReport::None => diagnostics.warn(format_args!("{message}")),
+            }
+        }
+        if !errors.is_empty() {
+            bail!("{}", diagnostics.apply_error_limit(errors).join("\n"));
+        }
         return Ok(());
     }
     let name = "GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
@@ -666,7 +702,13 @@ fn report_missing<'a>(
             if bits & bit != 0 {
                 continue;
             }
-            let message = format!("{file}: -z {option}: missing {name}");
+            let message = if option == "pac-plt" {
+                format!(
+                    "{file}: -z {option}: file does not have {name} property and no valid PAuth core info present for this link job"
+                )
+            } else {
+                format!("{file}: -z {option}: missing {name}")
+            };
             match report {
                 CetReport::Warning => diagnostics.warn(format_args!("{message}")),
                 CetReport::Error => errors.push(message),

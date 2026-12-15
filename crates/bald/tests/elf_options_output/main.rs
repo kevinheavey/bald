@@ -50,6 +50,7 @@ mod lld_project_flows;
 mod lld_shlib_undefined_wording;
 mod lld_symbol_ordering_warning_files;
 mod lld_symbol_ordering_warnings;
+mod lld_target_option_diagnostics;
 mod lld_trace_symbol_commons_and_dsos;
 mod lld_z_size_keys_need_values;
 mod locale_independent_symbol_patterns;

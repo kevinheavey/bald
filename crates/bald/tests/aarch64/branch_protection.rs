@@ -186,8 +186,24 @@ fn pac_plt_authenticates_entries() {
     let lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
     let lld_exe = t.path("pac_lld");
-    Command::new(&lld).args(["--no-fork", "-z", "pac-plt", "-o"]).arg(&lld_exe).args([&main, &so]).checked_output();
+    let output =
+        Command::new(&lld).args(["--no-fork", "-z", "pac-plt", "-o"]).arg(&lld_exe).args([&main, &so]).checked_output();
     assert_eq!(features(&lld_exe), PAC);
+    // lld names each object that lacks the PAC bit (LLD 23's wording).
+    let warned = String::from_utf8_lossy(&output.stderr);
+    let unmarked = format!(
+        "{}: -z pac-plt: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_PAC property and no valid PAuth core info \
+         present for this link job",
+        main.display()
+    );
+    assert!(warned.contains(&unmarked), "{warned}");
+    let (marked, _) = inputs(&t, Some(PAC));
+    let output = Command::new(&lld)
+        .args(["--no-fork", "-z", "pac-plt", "-o"])
+        .arg(&lld_exe)
+        .args([&marked, &so])
+        .checked_output();
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("pac-plt"));
     let words = plt(&exe);
     assert_eq!(words.len(), (32 + 2 * 24) / 4, "{words:08x?}");
     assert_eq!(words[0], STP_X16_X30, "{words:08x?}");
@@ -205,6 +221,43 @@ fn pac_plt_authenticates_entries() {
     for entry in plt(&exe)[8..].chunks(6) {
         assert_eq!(entry[0], BTI_C);
         assert_eq!(&entry[4..6], &[AUTIA1716, BR_X17]);
+    }
+}
+
+/// In LLD 23, `-z gcs-report=warning` or `error` (itself `warning` under
+/// `-z gcs=always` unless given) makes `-z gcs-report-dynamic` `warning`
+/// unless given, and each shared library lacking GCS is named in lld's words.
+#[test]
+fn lld_gcs_report_dynamic_follows_gcs_report() {
+    let Some(t) = A::with_tools() else { return };
+    let (main, marked) = inputs(&t, Some(BTI | GCS));
+    let lib = object(&t, "liby.s", Some(BTI), ".text\n.globl why\n.type why, %function\nwhy:\n    bti c\n    ret\n");
+    let unmarked = t.path("liby.so");
+    bald_ok(&unmarked, &["-shared", "-soname", "liby.so"], &[&lib]);
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
+    let missing = format!(
+        "{}: GCS is required by -z gcs, but this shared library lacks the necessary property note.",
+        unmarked.display()
+    );
+    for (args, warns) in [
+        (&[][..], false),
+        (&["-z", "gcs-report=warning"], true),
+        (&["-z", "gcs-report=error"], true),
+        (&["-z", "gcs=always"], true),
+        (&["-z", "gcs=always", "-z", "gcs-report=none"], false),
+        (&["-z", "gcs-report=warning", "-z", "gcs-report-dynamic=none"], false),
+        (&["-z", "gcs-report=warning", "-z", "gcs=never"], false),
+    ] {
+        let output = Command::new(&lld)
+            .args(["--no-fork", "-o"])
+            .arg(t.path("gcs_lld"))
+            .args(args)
+            .args([&main, &marked, &unmarked])
+            .checked_output();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.contains(&missing), warns, "{args:?}: {stderr}");
+        assert!(!stderr.contains("libx.so"), "{args:?}: {stderr}");
     }
 }
 

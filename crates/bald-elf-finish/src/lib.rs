@@ -580,6 +580,7 @@ pub fn finish_link_expanded<'link>(
             dsos.iter().map(|dso| (&*dso.name, dso.aarch64_features)),
             args.elf.linking.z_flags.cet,
             layout.metadata.gnu_property.as_ref().map_or(0, |note| bald_gnu_properties::aarch64_features(&note.value)),
+            args.elf.linking.ld_lld,
         )?;
     }
     if opts.dynamic.no_copy_reloc {

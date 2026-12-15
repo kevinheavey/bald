@@ -254,7 +254,9 @@ pub struct RequirementInputs<'a, 'link> {
     pub definitions: &'a Definitions,
     pub export_node: &'a ExportNodes,
     pub aliases: Aliases<'link>,
-    pub relr_provider: Option<DsoId>,
+    /// `-z pack-relative-relocs`: require GLIBC_ABI_DT_RELR of the libc
+    /// already required, whether or not that libc defines it.
+    pub relr_glibc: bool,
     /// `-z mark-plt`: require GLIBC_2.36 of the libc already required.
     pub mark_plt: bool,
 }
@@ -305,13 +307,29 @@ pub fn build_requirements<'link>(
     let mut unique_requirements: FxHashSet<(DsoId, &'link [u8])> =
         provided.iter().filter_map(|provided| provided.ok()).collect();
     unique_requirements.extend(aliases.versions.iter().flatten().copied());
-    // GNU ld and lld mark only a libc the output already requires a
-    // GLIBC_2.* version of: one dropped by --as-needed, or needed without
-    // versioned references, gets no bare requirement.
-    let relr_provider = inputs.relr_provider.filter(|&provider| {
-        unique_requirements.iter().any(|&(dso, version)| dso == provider && version.starts_with(b"GLIBC_2."))
-    });
-    if let Some(dso) = relr_provider {
+    // GNU ld and lld mark only a libc.so.* the output already requires a
+    // GLIBC_2.* version of (one dropped by --as-needed, or needed without
+    // versioned references, gets no bare requirement), even one that lacks
+    // the version: an older glibc then refuses the output instead of
+    // leaving RELR words unrelocated. lld marks every such libc, GNU ld the
+    // first.
+    let mut relr_libcs: Vec<DsoId> = if inputs.relr_glibc {
+        unique_requirements
+            .iter()
+            .filter(|&&(dso, version)| {
+                dsos[dso.index()].soname.starts_with(b"libc.so.") && version.starts_with(b"GLIBC_2.")
+            })
+            .map(|&(dso, _)| dso)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    relr_libcs.sort_unstable();
+    relr_libcs.dedup();
+    if !inputs.lld {
+        relr_libcs.truncate(1);
+    }
+    for &dso in &relr_libcs {
         unique_requirements.insert((dso, RELR_VERSION));
     }
     // GNU ld's rule: the libc.so.* this output already needs a GLIBC_2.*
@@ -373,7 +391,7 @@ pub fn build_requirements<'link>(
     });
     // A bare RELR dependency advertises loader support without a versym
     // entry referring to it.
-    if let Some(dso) = relr_provider {
+    for &dso in &relr_libcs {
         intern_requirement(dynstr, &mut per_dso, &mut seen, &mut next_version, dso, RELR_VERSION, false);
     }
     // Like RELR's, the mark-plt requirement has no versym entry.

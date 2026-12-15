@@ -126,6 +126,28 @@ fn lld_mode_pack_dyn_relocs_relr_does_not_need_glibc_abi_dt_relr() {
     );
 }
 
+/// Both linkers require GLIBC_ABI_DT_RELR of a libc.so.* the output needs a
+/// GLIBC_2.* version from even when that libc does not define it, so an old
+/// glibc refuses the image instead of leaving RELR words unrelocated (LLD 23
+/// and GNU ld 2.44).
+#[test]
+fn pack_relative_relocs_needs_glibc_abi_dt_relr_of_an_old_libc() {
+    let dir = &scratch_dir();
+    assemble(dir, "x86_64-linux-gnu", "libc", ".text\n.globl puts\n.type puts,@function\nputs: ret\n");
+    std::fs::write(dir.join("libc.ver"), "GLIBC_2.2.5 { global: puts; local: *; };\n").unwrap();
+    let libc = ["-shared", "-soname", "libc.so.6", "--version-script", "libc.ver", "libc.o", "-o", "libc.so.6"];
+    linked(dir, "ld.lld", &libc);
+    assert!(!readelf(&["-V"], &dir.join("libc.so.6")).contains("GLIBC_ABI_DT_RELR"));
+    assemble(dir, "x86_64-linux-gnu", "t", &format!("{RELATIVE_DATA}.text\ng: jmp puts@PLT\n"));
+    for flavor in ["ld.lld", "ld"] {
+        let out = format!("{flavor}.pie");
+        linked(dir, flavor, &["-pie", "-z", "pack-relative-relocs", "t.o", "libc.so.6", "-o", &out]);
+        assert!(has_relr(&dir.join(&out)), "{flavor}");
+        let versions = readelf(&["-V"], &dir.join(&out));
+        assert!(versions.contains("GLIBC_2.2.5") && versions.contains("GLIBC_ABI_DT_RELR"), "{flavor}:\n{versions}");
+    }
+}
+
 #[test]
 fn lld_mode_android_packing_keeps_irelative_in_rela_plt() {
     let dir = &scratch_dir();

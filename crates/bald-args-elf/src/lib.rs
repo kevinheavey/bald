@@ -867,17 +867,17 @@ pub struct CetOptions {
     pub gcs: Option<bool>,
     /// `-z gcs-report=`; `None` when not given.
     pub gcs_report: Option<CetReport>,
-    /// `-z gcs-report-dynamic=`: shared libraries lacking the GCS bit;
-    /// `None` when not given.
+    /// `-z gcs-report-dynamic=`: shared libraries lacking the GCS bit; `None` when not given.
     pub gcs_report_dynamic: Option<CetReport>,
     pub zicfiss: Option<bool>,
     pub zicfiss_report: CetReport,
     pub zicfilp_report: CetReport,
+    /// The last `-z zicfilp=` is `never`, which lld takes on RISC-V only.
+    pub zicfilp_never: bool,
     pub zicfilp_func_sig_report: CetReport,
     /// `-z ibt`: mark the output IBT-compatible whatever the inputs say.
     pub ibt: bool,
-    /// `-z force-ibt`: `-z ibt`, warning about inputs that lack IBT unless
-    /// `-z cet-report` reports them, as lld does.
+    /// `-z force-ibt`: `-z ibt`, warning about inputs that lack IBT unless `-z cet-report` reports them, as lld does.
     pub force_ibt: bool,
     /// `-z shstk`: mark the output shadow-stack compatible.
     pub shstk: bool,

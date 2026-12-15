@@ -756,8 +756,9 @@ fn validate_target_options(
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<()> {
     use bald_args_targets::{Family, TargetOption};
+    let lld = args.elf.linking.ld_lld;
     if args.elf.layout.pack_relative_relocs
-        && !args.elf.linking.ld_lld
+        && !lld
         && !matches!(
             arch,
             Arch::X86
@@ -778,7 +779,7 @@ fn validate_target_options(
         anyhow::bail!("-z execute-only-report only supported on AArch64 and ARM");
     }
     for &name in &args.elf.linking.target_options {
-        if args.elf.linking.ld_lld
+        if lld
             && args.elf.output_kind.is_relocatable()
             && matches!(name, TargetOption::FixCortexA8 | TargetOption::FixCortexA53843419)
         {
@@ -794,14 +795,18 @@ fn validate_target_options(
             Family::Riscv => arch.is_riscv(),
             Family::Ppc64 => arch.is_ppc64(),
         };
-        if supported && name == TargetOption::Zicfilp {
-            if args.elf.linking.ld_lld {
+        // lld takes `-z zicfilp=never` on RISC-V; Bald implements no other policy.
+        if supported && name == TargetOption::Zicfilp && !(lld && args.elf.linking.z_flags.cet.zicfilp_never) {
+            if lld {
                 anyhow::bail!("-z zicfilp is not implemented for RISC-V");
             }
             diagnostics.warn(format_args!("-z {} ignored on {arch:?}", name.name()));
         }
         if !supported {
-            if args.elf.linking.ld_lld || name.name().starts_with("--") {
+            if lld && name == TargetOption::CetReport {
+                anyhow::bail!("-z cet-report only supported on X86 and X86_64");
+            }
+            if lld || name.name().starts_with("--") {
                 anyhow::bail!("{} is only supported on {} targets", name.name(), family.name());
             }
             diagnostics.warn(format_args!("-z {} ignored on {arch:?}", name.name()));

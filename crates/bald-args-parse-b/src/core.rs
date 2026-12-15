@@ -391,7 +391,7 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     if lld && state.optimization.args.memtag.z_keyword(value)? {
         return Ok(());
     }
-    if (lld && bald_args_values::lld_ignores_z(value)) || (!lld && value == "nognustack") {
+    if (lld && bald_args_values::lld_ignores_z(value)) || (!lld && matches!(value, "nognustack" | "force-ibt")) {
         if lld {
             diagnostics.warn(format_args!("unknown -z value: {value}"));
         } else {
@@ -399,9 +399,9 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         }
         return Ok(());
     }
-    use bald_args_targets::TargetOption as Target;
+    use bald_args_targets::{Family, TargetOption as Target};
     if let Some(name) = bald_args_targets::option(value)
-        && (!lld || !matches!(name.family(), bald_args_targets::Family::X86 | bald_args_targets::Family::X86_64))
+        && (!lld || name == Target::CetReport || !matches!(name.family(), Family::X86 | Family::X86_64))
         && (lld
             || !matches!(
                 name,
@@ -414,13 +414,13 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     {
         link.args.target_options.retain(|&item| item != name);
         if !lld
-            || !matches!(value, "gcs=implicit" | "zicfilp=never" | "zicfilp=implicit" | "zicfiss=implicit")
-                && !value.ends_with("=none")
+            || !matches!(value, "gcs=implicit" | "zicfilp=implicit" | "zicfiss=implicit") && !value.ends_with("=none")
         {
             link.args.target_options.push(name);
         }
     }
     if value.starts_with("zicfilp=") {
+        link.z.flags.cet.zicfilp_never = value == "zicfilp=never";
         if lld && !matches!(value, "zicfilp=never" | "zicfilp=implicit" | "zicfilp=unlabeled" | "zicfilp=func-sig") {
             return Err(msg(format!("unknown -z {value} value")));
         }

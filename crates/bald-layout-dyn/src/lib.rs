@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_got_types::GotTable;
-use bald_input_types::{DsoId, FileRef, SectionFold, SectionRelocationId};
+use bald_input_types::{FileRef, SectionFold, SectionRelocationId};
 use bald_layout_dyn_got::count_got_relative_relocations;
 use bald_layout_dyn_got::{IfuncRouting, configure_got_section, configure_ifunc_sections};
 use bald_layout_dyn_inputs::{inputs, relocations};
@@ -64,7 +64,8 @@ impl DynShape {
 }
 /// Effective RELR emission and the optional glibc loader requirement.
 struct RelrPolicy {
-    provider: Option<DsoId>,
+    /// The glibc ABI requirement on libc (see `RequirementInputs::relr_glibc`).
+    glibc: bool,
     enabled: bool,
     size_hint: u64,
 }
@@ -120,10 +121,7 @@ pub fn build_dynamic_shape(
     let pic = output.pie || output.shared;
     let relr = RelrPolicy {
         enabled: opts.scan.pack_relative_relocs && pic,
-        provider: (opts.scan.pack_relative_relocs && policy.pack_relative_relocs_glibc && (pic || lld))
-            .then(|| dsos.iter().position(|dso| dso.provides_relr_ver))
-            .flatten()
-            .map(DsoId::from_usize_unchecked),
+        glibc: opts.scan.pack_relative_relocs && policy.pack_relative_relocs_glibc && (pic || lld),
         size_hint: relr_size_hint,
     };
     let DynamicInputs {
@@ -257,7 +255,7 @@ pub fn build_dynamic_shape(
                 explicit_ver,
                 preemptible,
                 selection,
-                relr_provider: relr.provider,
+                relr_glibc: relr.glibc,
                 mark_plt: policy.mark_plt && output.arch == bald_elf_types::Arch::X86_64,
             },
         )?;

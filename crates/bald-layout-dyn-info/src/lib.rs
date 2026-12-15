@@ -2,7 +2,7 @@ use bald_error::implementation::{integer_context, missing};
 mod dynsym;
 mod registers;
 use anyhow::Result;
-use bald_input_types::{DsoId, DynamicSymbolId, FileRef, GlobalId};
+use bald_input_types::{DynamicSymbolId, FileRef, GlobalId};
 use bald_layout_dyn_select::DynamicSelection;
 use bald_layout_dyn_strings::{base, strings, versions};
 use bald_layout_script_types::OutSecs;
@@ -52,7 +52,7 @@ pub struct DynInfoRequest<'a> {
     pub explicit_ver: FxHashMap<GlobalId, (Vec<u8>, bool)>,
     pub preemptible: GlobalSet,
     pub selection: DynamicSelection,
-    pub relr_provider: Option<DsoId>,
+    pub relr_glibc: bool,
     pub mark_plt: bool,
 }
 pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
@@ -71,7 +71,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         explicit_ver,
         preemptible,
         selection,
-        relr_provider,
+        relr_glibc,
         mark_plt,
     } = request;
     let DynamicSelection {
@@ -257,7 +257,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             definitions: &definitions,
             export_node: &export_node,
             aliases,
-            relr_provider,
+            relr_glibc,
             mark_plt,
         },
     )?;

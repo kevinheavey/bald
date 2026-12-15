@@ -121,6 +121,26 @@ fn a34_args_13_invalid_cet_report_value_is_an_error() {
     }
 }
 
+/// ld.lld 23 refuses `-z cet-report=warning|error` off x86 ("-z cet-report
+/// only supported on X86 and X86_64"), so the request is kept for the
+/// target check, unlike its other x86 keywords; `=none` needs no check.
+/// GNU ld 2.44 warns "-z force-ibt ignored" and marks nothing.
+#[test]
+fn a34_args_13b_cet_report_targets_and_gnu_force_ibt() {
+    use bald_args_targets::TargetOption;
+    for (value, kept) in [("cet-report=warning", true), ("cet-report=error", true), ("cet-report=none", false)] {
+        let args = parsed("ld.lld", &["-z", value, "a.o"]).unwrap();
+        assert_eq!(args.elf.linking.target_options.contains(&TargetOption::CetReport), kept, "{value}");
+    }
+    let args = parsed("ld.lld", &["-z", "zicfilp=never", "a.o"]).unwrap();
+    assert!(args.elf.linking.target_options.contains(&TargetOption::Zicfilp));
+    assert!(args.elf.linking.z_flags.cet.zicfilp_never);
+    let args = parsed("ld.bfd", &["-z", "force-ibt", "a.o"]).unwrap();
+    assert!(!args.elf.linking.z_flags.cet.ibt && !args.elf.linking.z_flags.cet.force_ibt);
+    let args = parsed("ld.lld", &["-z", "force-ibt", "a.o"]).unwrap();
+    assert!(args.elf.linking.z_flags.cet.ibt && args.elf.linking.z_flags.cet.force_ibt);
+}
+
 /// GNU ld's ld/emulparams/x86-64-level.sh (binutils 2.44) reads
 /// the level after `x86-64-v` with strtoul(…, 10) and fails "invalid x86-64
 /// ISA level" unless it is 2, 3 or 4 with nothing after it: `-z
