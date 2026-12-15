@@ -135,7 +135,12 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         }
                         s.finish()?;
                     }
-                    x if x.starts_with("reloc.") => relocations.push(&bytes[s.pos..]),
+                    // As in LLVM, relocations apply to an earlier section.
+                    x if x.starts_with("reloc.") => {
+                        let target = Reader::new(&bytes[s.pos..]).u32()? as usize;
+                        ensure!(target + 1 < sections.len(), "invalid relocation section index: {target}");
+                        relocations.push(&bytes[s.pos..])
+                    }
                     "name" => {
                         while !s.done() {
                             let kind = s.byte()?;
@@ -482,6 +487,10 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                 // Every symbol needs at least kind, flags and index/name
                 // length. Never reserve from an untrusted count alone.
                 o.symbols.reserve(count.min((sub.bytes.len() - sub.pos) / 3));
+                // Two symbols named by one import are one name twice, which
+                // LLVM refuses: the output would call through either type.
+                let bases = [0, o.imports.len(), o.imports.len() + o.globals.len()];
+                let mut named = vec![false; bases[2] + o.tag_imports.len() + o.tables.len()];
                 for _ in 0..count {
                     let kind = sub.byte()?;
                     let flags = sub.u32()?;
@@ -528,7 +537,15 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                             let name = if !undefined || flags & 0x40 != 0 {
                                 sub.name_ref()?
                             } else {
-                                imports[index as usize].name
+                                let name = imports[index as usize].name;
+                                let slot = match kind {
+                                    0 => index as usize,
+                                    2 => bases[1] + index as usize,
+                                    4 => bases[2] + index as usize,
+                                    _ => bases[2] + o.tag_imports.len() + index as usize,
+                                };
+                                ensure!(!std::mem::replace(&mut named[slot], true), "duplicate symbol name {name}");
+                                name
                             };
                             (index, name)
                         }
