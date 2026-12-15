@@ -1,15 +1,20 @@
 //! ld64 and ld64.lld skip an input with no code for the target
 //! architecture, warning: a universal file without the target's slice, a
-//! 32-bit object, and (silently, in ld64.lld) a thin dylib for another
+//! 32-bit object, bitcode for another CPU, and (silently, in ld64.lld) a thin dylib for another
 //! CPU. `-arch_errors_fatal` still refuses them.
 use bald_test_support_drivers::write_fixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn clang(dir: &Path, target: &str, name: &str) -> Option<PathBuf> {
+    clang_with(dir, target, name, &[])
+}
+
+fn clang_with(dir: &Path, target: &str, name: &str, flags: &[&str]) -> Option<PathBuf> {
     let out = dir.join(name);
     let status = Command::new("clang")
         .arg(format!("--target={target}"))
+        .args(flags)
         .args(["-c", "-o"])
         .arg(&out)
         .arg(dir.join("m.c"))
@@ -34,10 +39,12 @@ fn inputs_for_other_architectures_are_skipped() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     std::fs::write(d.join("m.c"), "int f(void) { return 1; }\n").unwrap();
-    let (Some(main), Some(i386), Some(x86)) = (
+    let (Some(main), Some(i386), Some(x86), Some(bitcode)) = (
         clang(d, "arm64-apple-macos13", "main.o"),
         clang(d, "i386-apple-macos10.13", "m32.o"),
         clang(d, "x86_64-apple-macos13", "mx.o"),
+        // libLTO aborts on a module for another architecture.
+        clang_with(d, "x86_64-apple-macos13", "mx.bc", &["-flto"]),
     ) else {
         return;
     };
@@ -55,6 +62,7 @@ fn inputs_for_other_architectures_are_skipped() {
     };
     for (input, warning) in [
         (&i386, "m32.o has architecture i386 which is incompatible with target architecture arm64"),
+        (&bitcode, "mx.bc has architecture x86_64 which is incompatible with target architecture arm64"),
         (&fat, "fat.o: ignoring file because it is universal (x86_64) but does not contain the arm64 architecture"),
     ] {
         let output = link(input, &[]);

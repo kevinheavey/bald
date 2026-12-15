@@ -621,6 +621,17 @@ fn load_resolved_input<'link>(
     }
 
     if bald_llvm_lto::is_bitcode(data) {
+        // libLTO aborts on a module for another architecture, so it is
+        // skipped here as a native object for another architecture is.
+        if let Some(found) = bald_llvm_irsymtab::target_triple(data).and_then(bitcode_cputype)
+            && found != target_cputype
+        {
+            let found = bald_macho_fat::cputype_name(found);
+            let target = bald_macho_fat::cputype_name(target_cputype);
+            return skip(format!(
+                "{name} has architecture {found} which is incompatible with target architecture {target}"
+            ));
+        }
         return Ok(LoadedInput::Bitcode(bald_input_file_name::of_path(path).into_owned(), data));
     }
     if bald_macho_dylib::is_tbd(data) {
@@ -934,6 +945,19 @@ fn keep_static_input(input: &LoadedInput<'_>, diagnostics: &bald_args_diagnostic
     } else {
         true
     }
+}
+
+/// The Mach-O CPU type of a bitcode target triple, when bald knows it.
+fn bitcode_cputype(triple: &[u8]) -> Option<i32> {
+    let arch = triple.split(|&byte| byte == b'-').next()?;
+    Some(match arch {
+        b"arm64" | b"arm64e" | b"aarch64" => macho::CPU_TYPE_ARM64,
+        b"x86_64" | b"x86_64h" => macho::CPU_TYPE_X86_64,
+        b"i386" | b"i686" => 7,
+        b"arm64_32" => 0x0200_000c,
+        _ if arch.starts_with(b"armv7") || arch.starts_with(b"thumbv7") => macho::CPU_TYPE_ARM,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
