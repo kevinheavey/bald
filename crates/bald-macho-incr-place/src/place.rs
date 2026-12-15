@@ -436,7 +436,7 @@ pub fn prepare(
         .map(|index| {
             let section = state.section(index);
             OutSec {
-                zerofill: matches!(section.flags & bald_macho_types::SECTION_TYPE, 0x1 | 0xc | 0x12),
+                zerofill: bald_macho_types::is_zerofill_type(section.flags),
                 segname: section.segname,
                 sectname: section.sectname,
                 flags: section.flags,

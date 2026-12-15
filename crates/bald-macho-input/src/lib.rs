@@ -12,7 +12,7 @@ use bald_macho_types::{
     ARM_RELOC_PAIR, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, CPU_TYPE_ARM64, DysymtabCommand, LC_DYSYMTAB,
     LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS,
     N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_NON_LAZY_SYMBOL_POINTERS,
-    S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL, SECTION_TYPE, SymtabCommand,
+    SECTION_TYPE, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -134,7 +134,7 @@ impl MachoSection {
         self.flags & SECTION_TYPE
     }
     pub fn is_zerofill(&self) -> bool {
-        matches!(self.sect_type(), S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL)
+        bald_macho_types::is_zerofill_type(self.flags)
     }
     pub fn is_code(&self) -> bool {
         self.flags & S_ATTR_PURE_INSTRUCTIONS != 0
@@ -556,7 +556,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     };
                     // A non-zerofill section's bytes must lie within the file so
                     // section_bytes() can slice them without a bounds check.
-                    let zerofill = matches!(sc.flags & SECTION_TYPE, S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL);
+                    let zerofill = bald_macho_types::is_zerofill_type(sc.flags);
                     if !zerofill && sc.size != 0 {
                         let size = usize::try_from(sc.size).map_err(|conversion_error| {
                             int_context_message(conversion_error, format!("{name}: section size exceeds memory"))
