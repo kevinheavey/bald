@@ -15,6 +15,11 @@ bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
+anyhow.workspace = true
+bald-args-diagnostics.workspace = true
+bald-args-elf.workspace = true
+bald-error.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

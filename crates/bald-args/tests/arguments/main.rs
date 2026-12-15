@@ -33,6 +33,7 @@ mod defsym;
 mod directive_script_before_sections;
 mod elf_symbol_lists;
 mod empty_lld;
+mod execute_only_report;
 mod gnu_cluster_and_separator;
 mod gnu_provide_positions;
 mod implicit_endian;

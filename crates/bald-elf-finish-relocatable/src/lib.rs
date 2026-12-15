@@ -103,6 +103,14 @@ pub fn finish<'link>(
         None => None,
     };
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
+    let report = opts.image.cet.execute_only_report;
+    if report != bald_args_elf::CetReport::None {
+        let all: Vec<_> =
+            (0..bin.outsecs.secs.len()).map(bald_layout_merge_types::OutputSectionId::from_usize_unchecked).collect();
+        let order = if bin.script_aux.order().is_empty() { &all } else { bin.script_aux.order() };
+        let inputs = (files, bin.placements.as_slice(), icf_folds);
+        bald_arm_purecode::report(diagnostics, inputs, (&bin.outsecs.secs, order), report, arch)?;
+    }
     if let Some(symbols) = &script_symbols {
         symbols.apply_types(script, files, resolution);
         for message in &symbols.warnings {

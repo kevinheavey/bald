@@ -852,8 +852,7 @@ impl Default for CallNop {
     }
 }
 
-/// x86 control-flow enforcement and ISA-level requests, and AArch64 branch
-/// protection.
+/// x86 control-flow enforcement and ISA-level requests, and Arm branch protection and execute-only reports.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct CetOptions {
     /// `-z force-bti`: force BTI compatibility, reporting unmarked inputs.
@@ -905,9 +904,10 @@ pub struct CetOptions {
     /// noindirect-extern-access` (`Some(false)`): set or clear
     /// GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS.
     pub indirect_extern_access: Option<bool>,
-    /// `-z isa-level-report=`: name each input's needed (1) and used (2)
-    /// x86-64 ISA levels.
+    /// `-z isa-level-report=`: name each input's needed (1) and used (2) x86-64 ISA levels.
     pub isa_level_report: u8,
+    /// lld's `-z execute-only-report=`: code inputs lacking SHF_{ARM,AARCH64}_PURECODE.
+    pub execute_only_report: CetReport,
 }
 
 /// How the link settles the symbols no input defines: unresolved weak
