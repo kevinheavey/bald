@@ -121,6 +121,11 @@ pub fn extern_eh_frame_pairs(
         let to = local(target_sect, target, &mut at)?;
         rewrites.push((i, pc, to, field, width, -((field - fde) as i64)));
     }
+    // Extern relocations index symbols in 24 bits; the new locals push
+    // every external up, so the last one must still fit.
+    if syms.len() + locals.len() > 0x0100_0000 {
+        anyhow::bail!("-r output has more than 2^24 symbols");
+    }
     let shift = |sym: Sym| match sym {
         Sym::Old(index) if index >= first_global => (index + locals.len()) as u32,
         Sym::Old(index) | Sym::New(index) => index as u32,
