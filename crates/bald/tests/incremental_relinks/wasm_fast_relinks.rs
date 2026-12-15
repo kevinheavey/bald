@@ -2589,3 +2589,26 @@ fn renamed_archives_lose_their_import_lists() {
         assert!(!out.status.success(), "{output} linked: {}", String::from_utf8_lossy(&out.stderr));
     }
 }
+
+/// Data at 2 GiB and above has negative `i32.const` offsets: a re-place
+/// reads them as such, and writes the segments it appends so.
+#[test]
+fn re_places_keep_data_addresses_from_two_gib_up() {
+    let a = "extern int x;\nextern const char *msg;\nint y = 7;\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) { return x * 100 + y + msg[0]; }\n";
+    // A new string appends a segment at 2 GiB.
+    let strings = ("int x = 5;\nconst char *msg = \"a\";\n", "int x = 5;\nconst char *msg = \"b\";\n");
+    re_places_behave_as_scratch(
+        &["--global-base=2147483648"],
+        &["-O1"],
+        &[("a.rcgu.c", a, a), ("b.rcgu.c", strings.0, strings.1)],
+    );
+    // Near 4 GiB a short offset LEB once read back as a low address, and
+    // x's new zero was never written.
+    let a = &format!("const char *msg = \"a\";\n{}", a.replace("extern const char *msg;\n", ""));
+    re_places_behave_as_scratch(
+        &["--global-base=4160749568"],
+        &["-O1"],
+        &[("a.rcgu.c", a, a), ("b.rcgu.c", "int x = 5;\n", "int x = 0;\n")],
+    );
+}

@@ -166,7 +166,8 @@ pub fn append_data(
     let mut tail = Vec::new();
     for (address, contents) in segments {
         tail.extend([0, 0x41]);
-        let mut value = *address as i64;
+        // An i32.const: addresses from 2 GiB up are negative.
+        let mut value = i64::from(*address as u32 as i32);
         loop {
             let byte = (value & 0x7f) as u8;
             value >>= 7;
