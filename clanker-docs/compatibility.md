@@ -318,8 +318,8 @@ reference linkers and known limitations.
 - LLD mode without `--image-base` moves the image base (and the headers)
   just below the lowest `--section-start`/`-T<section>` address when that is
   below the default base or more than 64 KiB above it; LLD refuses the
-  first and pads the file up to the second. `-Ttext-segment` is accepted as
-  `--image-base` in LLD mode.
+  first and pads the file up to the second. `-Ttext-segment` is refused in
+  LLD mode with LLD's message, which points to `--image-base`.
 - `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
