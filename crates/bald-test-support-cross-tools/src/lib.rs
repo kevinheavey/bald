@@ -1,3 +1,5 @@
+pub mod i386;
+
 use bald_test_support_base::cross::Cross;
 use bald_test_support_base::elf_core::output_ok;
 use std::path::{Path, PathBuf};

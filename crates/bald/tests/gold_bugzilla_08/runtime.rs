@@ -37,7 +37,7 @@ fn pr_17639_lto_gc_sections_eh_frame() {
 #[test]
 fn pr_18106_i386_gd_to_ie_non_sib_lea() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
+    skip_unless!(bald_test_support_cross_tools::i386::toolchain("gcc"));
     f.gcc("tlsmod.c", "__thread int x = 42;\n", &["-m32", "-fPIC"]);
     f.driver_link_ok("gcc", &["-m32", "-shared", "-o", "libtlsmod.so", "tlsmod.o"]);
     f.asm32(
@@ -103,7 +103,7 @@ fn pr_18288_stt_common_in_shared_library_is_data() {
 #[test]
 fn pr_18296_i386_pie_gotoff_to_shared_variable() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
-    skip_unless!(bald_test_support_base::i386::toolchain("gcc"));
+    skip_unless!(bald_test_support_cross_tools::i386::toolchain("gcc"));
     f.gcc(
         "bar.c",
         "#include <stdio.h>\nchar *bar = \"PASS\";\n\

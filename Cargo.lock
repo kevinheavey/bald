@@ -21840,7 +21840,9 @@ dependencies = [
 name = "bald-test-support-cross-tools"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-test-support-base",
+ "tempfile",
 ]
 
 [[package]]
@@ -21941,6 +21943,7 @@ name = "bald-test-support-gold"
 version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
+ "bald-test-support-cross-tools",
 ]
 
 [[package]]

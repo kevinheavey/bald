@@ -111,7 +111,7 @@ fn lld_i386_shared_notext_indntpoff_of_own_thread_local_gets_relative_text_reloc
         {
             Command::new(runner).arg(&executable).status()
         } else {
-            bald_test_support_base::i386::output(&executable, |command| {
+            bald_test_support_cross_tools::i386::output(&executable, |command| {
                 command.stdout(std::process::Stdio::inherit()).stderr(std::process::Stdio::inherit());
             })
             .map(|output| output.status)

@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
+use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
 use bald_test_support_base::elf_tools::{read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_base::{bald_bfd_executable, i386};
+use bald_test_support_cross_tools::i386;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
 use bald_test_support_host_tools::skip_unless;

@@ -200,7 +200,7 @@ fn a34_ifuncrun_02_i386_lld_shared_defsym_alias_keeps_exported_ifunc_callable() 
         let run = if let Some(emulator) = &emulator {
             Command::new(emulator).arg(case.path(&exe)).output()
         } else {
-            bald_test_support_base::i386::run(&case.path(&exe))
+            bald_test_support_cross_tools::i386::run(&case.path(&exe))
         };
         let status = run.unwrap().status.code().unwrap_or(-1);
         if status != 42 {

@@ -2,7 +2,7 @@
 use crate::support::{link_as, records, refused, success};
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, clang_object, read_at_va, readelf_stdout, sym_addr};
-use bald_test_support_base::i386;
+use bald_test_support_cross_tools::i386;
 use bald_test_support_elf::elf_metadata::section_address;
 use std::path::{Path, PathBuf};
 use std::process::Command;
