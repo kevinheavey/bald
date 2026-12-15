@@ -210,7 +210,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // with an unrecognised selector.
         "-ObjC" if macho => state.macho.objc_load = true,
         "-filelist" if macho => {
-            let spec = next("-filelist")?;
+            let (spec, first) = (next("-filelist")?, state.input.inputs.len());
             bald_args_macho::for_filelist(spec, |path| {
                 // List-selected inputs fold into the relink argument identity.
                 let (bytes, kind) = match path {
@@ -221,12 +221,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                         (bald_args_values::fnv1a(path.as_os_str().as_encoded_bytes()), InputKind::NativeFile(path))
                     }
                 };
-                let hash = &mut state.common.aux_hash;
-                *hash = hash.rotate_left(17) ^ bytes;
+                state.common.aux_hash = state.common.aux_hash.rotate_left(17) ^ bytes;
                 state.input.push(kind);
             })
             .map_err(|error| anyhow::anyhow!("-filelist {spec}: {error}"))?;
             state.macho.filelist_given = true;
+            state.macho.filelist_inputs.push(first..state.input.inputs.len());
         }
         "-force_load" if macho => {
             let value = next("-force_load")?;

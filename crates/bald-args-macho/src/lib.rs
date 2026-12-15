@@ -64,6 +64,9 @@ pub struct MachoArgs {
     pub arch: Option<TargetArch>,
     /// An explicit file list is an input even when all its records are ignored.
     pub filelist_given: bool,
+    /// The inputs each `-filelist` named, which the debug-information probe
+    /// reads as it reads object operands.
+    pub filelist_inputs: Vec<std::ops::Range<usize>>,
     pub dead_strip: bool,
     pub no_call_graph_profile_sort: bool,
     pub warn_unused_dylibs: bool,
