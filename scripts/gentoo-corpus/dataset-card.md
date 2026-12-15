@@ -1,0 +1,132 @@
+---
+pretty_name: Gentoo linker corpus
+license: other
+license_name: per-file-upstream-licenses
+license_link: LICENSES.md
+tags:
+- linker
+- elf
+- compilers
+- gentoo
+- reproducibility
+size_categories:
+- {size_category}
+configs:
+- config_name: invocations
+  default: true
+  data_files: invocations.parquet
+- config_name: packages
+  data_files: packages.parquet
+- config_name: objects
+  data_files: objects.parquet
+- config_name: exclusions
+  data_files: exclusions.parquet
+---
+
+# Gentoo linker corpus
+
+Every link performed while building {packages_built:,} Gentoo packages from
+source, captured with all of its inputs so that it can be replayed without
+the package's build tree, compiler or network. The corpus was made for
+developing and testing the [Bald](https://github.com/kevinheavey/bald) linker
+and is useful for any ELF linker, compiler or toolchain research.
+
+| | |
+| --- | --- |
+| Target | Linux x86-64 ELF, glibc |
+| Gentoo tree | [`{tree_commit_short}`](https://github.com/gentoo/gentoo/tree/{tree_commit}) |
+| Stage | `{stage3}` |
+| Profile | `default/linux/amd64/23.0` |
+| Compiler | GCC {gcc_version}, `CFLAGS="-O2 -pipe"`, no LTO, no debug info |
+| Reference linkers | LLD {lld_version} (default), GNU ld {bfd_version} (fallback) |
+| Packages attempted | {packages:,} |
+| Packages built | {packages_built:,} |
+| Links (cases) | {cases:,} |
+| Unique input files | {objects:,} ({unique_gb:.1f} GB, {stored_gb:.1f} GB compressed) |
+
+## What a case is
+
+One row of `invocations.parquet` is one execution of the linker: the exact
+argument list (after the compiler driver's expansion), the working directory,
+every file the linker read (objects, archives, thin archive members, shared
+libraries, linker scripts, version scripts, response files) with its SHA-256,
+the symlinks met on the way to it, and the reference outcome: exit status,
+diagnostics, output type, output SHA-256 and GNU build ID.
+
+`role` says what the link was for:
+
+| role | meaning |
+| --- | --- |
+| `shipped` | produced an ELF file the package installs (matched by build ID) |
+| `configure-probe` | autoconf, CMake or Meson feature test (failures are expected) |
+| `relocatable` | `ld -r` |
+| `test`, `build-internal` | everything else |
+
+Every published case was restored into an empty sandbox (no build tree, no
+host libraries, no network) and relinked with its reference linker. Successful
+links reproduced the recorded output byte for byte (`replay_status =
+identical`); failing links failed with the same first error
+(`same-failure`).
+
+Packages were built with LLD as the system linker. A package that failed to
+build was rebuilt with GNU ld; both attempts' links are kept (`attempt`).
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| `invocations.parquet` | one row per case, inputs nested |
+| `packages.parquet` | package version, keyword, effective USE flags, flags, build results, dependency versions and USE |
+| `objects.parquet` | SHA-256 → pack, byte offset and size of the stored object |
+| `exclusions.parquet` | cases and packages left out, with reasons |
+| `data/pack-*.tar` | plain tar files; each member `<sha256>.zst` is one input file compressed with Zstandard |
+| `tools/fetch-case.py`, `tools/replay.py` | fetch and replay scripts |
+| `SHA256SUMS` | checksums of everything above |
+
+Each object is stored once. Objects used by many packages are in the first
+packs; the rest are grouped by package. An object can be fetched on its own
+with an HTTP range request (`offset`, `stored_size`), so one case or package
+needs neither the whole corpus nor an account.
+
+## Reproducing a case
+
+```sh
+base=https://huggingface.co/datasets/{repo_id}/resolve/{revision}
+curl -fLO "$base/tools/fetch-case.py"; curl -fLO "$base/tools/replay.py"
+# needs Python 3.11+, uv, zstd and bubblewrap
+uv run fetch-case.py --base "$base" --out corpus {example_case}
+python3 replay.py --store corpus/store --linker /path/to/ld.lld corpus/cases
+```
+
+`fetch-case.py --package {example_package}` fetches every case of a package.
+`replay.py` runs any linker (with `--argv0` choosing the flavour it sees) in a
+bubblewrap sandbox containing only the case's files, at their original
+absolute paths, and reports `linked`, `same-failure`, `different-failure` or
+`exit-mismatch`. To fetch everything, download the whole repository.
+
+Anonymous downloads are rate limited by the Hub (a few thousand requests per
+five minutes); `fetch-case.py` merges nearby objects into one range request
+and waits when told to.
+
+## How it was built
+
+Each package was built in a disposable overlay root over the pinned stage3,
+with dependencies from Gentoo's official binary package host where it had
+them and from source otherwise. Only the package itself was built with the
+linker shim, which ran the reference linker with `--dependency-file` and
+copied every input before the build could delete it. The build scripts are in
+the Bald repository under
+[`scripts/gentoo-corpus/`](https://github.com/kevinheavey/bald/tree/main/scripts/gentoo-corpus).
+
+## Licenses
+
+Every input file was installed by a Gentoo package or produced while building
+one. `invocations.parquet` names each input's owning package (`owner`), and
+`packages.parquet` gives each package's `LICENSE`. Only packages accepted by
+`ACCEPT_LICENSE="-* @FREE"` were built, and cases with an input from a package
+with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. See `LICENSES.md`
+for the license texts and where the corresponding sources are.
+
+## Coverage and exclusions
+
+{coverage}

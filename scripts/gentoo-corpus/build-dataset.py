@@ -1,0 +1,387 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyarrow>=17"]
+# ///
+"""Assemble the publishable Gentoo linker corpus from build results.
+
+Reads RESULTS/pkgs/*/ (link records, installed.json, done.json and
+replay-ref.json from replay.py), selects cases that are complete, replayed by
+the reference linker and cleared for redistribution, and writes:
+
+    OUT/packages.parquet     one row per attempted package
+    OUT/invocations.parquet  one row per published link
+    OUT/objects.parquet      digest -> pack, byte offset, sizes
+    OUT/exclusions.parquet   cases and packages left out, with reasons
+    OUT/data/pack-NNNNN.tar  plain tar packs of individually zstd-compressed
+                             objects (member name = <sha256>.zst)
+    OUT/SHA256SUMS
+
+Objects are packed once. Objects used by many packages go to shared packs
+first, then each package's own objects follow in package order, so a case
+needs its package's packs plus the shared ones, and any single object can be
+fetched with an HTTP range request using objects.parquet.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import tarfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+TEMP_NAME = re.compile(r"(?<=/)cc[A-Za-z0-9]{6}(?=\.)")
+PROBE_DIRS = ("/CMakeFiles/CMakeScratch/", "/CMakeFiles/CMakeTmp/", "/meson-private/",
+              "/conftest.dir/", "/.conf_check_", "/config-tests/")
+PROBE_NAMES = re.compile(r"^(conftest|conftest\d*|cmTC_[0-9a-f]+|sanitycheck[a-z]*|"
+                         r"a\.out|_configtest|testfile|try_.*|mesontest.*)(\.exe|\.so)?$")
+# Licenses that forbid binary redistribution are already outside @FREE; these
+# RESTRICT tokens withhold binaries even for free licenses.
+WITHHOLD_RESTRICT = {"bindist", "mirror"}
+
+
+def canonical(text: str) -> str:
+    """Remove compiler temp-file names so case IDs survive a rebuild."""
+    return TEMP_NAME.sub("cc######", text)
+
+
+def case_id(rec: dict) -> str:
+    key = {
+        "argv0": rec["argv0"],
+        "args": [canonical(a) for a in rec["args"]],
+        "cwd": rec["cwd"],
+        "inputs": sorted((canonical(i["path"]), i.get("sha256", "")) for i in
+                         rec.get("inputs", []) + rec.get("response_files", [])),
+    }
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def link_role(rec: dict, shipped_ids: set[str]) -> str:
+    out = rec.get("output", "a.out")
+    full = out if out.startswith("/") else os.path.join(rec["cwd"], out)
+    if any(d in full for d in PROBE_DIRS) or PROBE_NAMES.match(os.path.basename(out)):
+        return "configure-probe"
+    if rec.get("output_build_id") and rec["output_build_id"] in shipped_ids:
+        return "shipped"
+    if rec.get("output_kind") == "rel":
+        return "relocatable"
+    if "/test" in full or "/tests/" in full:
+        return "test"
+    return "build-internal"
+
+
+def restrict_tokens(value: str) -> set[str]:
+    return {t for t in value.replace("(", " ").replace(")", " ").split() if not t.endswith("?")}
+
+
+def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv) -> None:
+    """Write README.md (dataset card) and LICENSES.md."""
+    template = (Path(__file__).resolve().parent / "dataset-card.md").read_text()
+    built = sum(r["build_ok"] for r in package_rows)
+    outcomes = Counter()
+    for r in package_rows:
+        if r["build_ok"]:
+            outcomes["built with LLD" if r["lld_exit"] == 0 else "built with GNU ld after LLD failed"] += 1
+        elif r["deps_exit"]:
+            outcomes["dependencies could not be installed"] += 1
+        elif r["timed_out"]:
+            outcomes["timed out"] += 1
+        else:
+            outcomes["failed with both linkers"] += 1
+    roles = Counter(c["role"] for c in case_rows)
+    reasons = Counter(e["reason"].split(":")[0] for e in exclusions if e["kind"] == "case")
+    lines = ["| Package outcome | Packages |", "| --- | --- |"]
+    lines += [f"| {k} | {v:,} |" for k, v in outcomes.most_common()]
+    lines += ["", "| Role | Cases |", "| --- | --- |"]
+    lines += [f"| `{k}` | {v:,} |" for k, v in roles.most_common()]
+    if reasons:
+        lines += ["", "| Excluded cases | Count |", "| --- | --- |"]
+        lines += [f"| {k} | {v:,} |" for k, v in reasons.most_common()]
+    lines += ["", "Packages that were never attempted (masked, unavailable on amd64, "
+              "non-free licenses, fetch restrictions, live ebuilds, and the "
+              "`virtual`, `acct-*` and `sec-keys` categories) are listed in "
+              "`selection.jsonl.zst`."]
+    n = len(case_rows)
+    size_category = ("n<1K" if n < 1_000 else "1K<n<10K" if n < 10_000 else "10K<n<100K"
+                     if n < 100_000 else "100K<n<1M" if n < 1_000_000 else "1M<n<10M")
+    example = next((c for c in case_rows if c["role"] == "shipped"), case_rows[0] if case_rows else None)
+    card = template.format(
+        size_category=size_category, packages=len(package_rows), packages_built=built,
+        cases=n, objects=len(object_rows),
+        unique_gb=sum(o["size"] for o in object_rows) / 1e9,
+        stored_gb=sum(o["stored_size"] for o in object_rows) / 1e9,
+        tree_commit=args.tree_commit, tree_commit_short=args.tree_commit[:9],
+        stage3=args.stage3, gcc_version=args.gcc_version, lld_version=args.lld_version,
+        bfd_version=args.bfd_version, repo_id=args.repo_id, revision=args.revision,
+        example_case=example["case_id"] if example else "CASE_ID",
+        example_package=example["cp"] if example else "dev-libs/libyaml",
+        coverage="\n".join(lines))
+    (args.out / "README.md").write_text(card)
+
+    # Licenses of every package that owns a published input or was built.
+    used = defaultdict(set)
+    for c in case_rows:
+        used[c["cpv"]].add("target")
+        for i in c["inputs"]:
+            if i["owner"]:
+                used[i["owner"]].add("input")
+    tokens: dict[str, set[str]] = defaultdict(set)
+    for cpv in used:
+        lic = packages_by_cpv.get(cpv, {}).get("LICENSE", "")
+        for t in lic.replace("(", " ").replace(")", " ").split():
+            if t.endswith("?") or t == "||":
+                continue
+            tokens[t].add(cpv)
+    out = ["# Licenses", "",
+           "Input files are covered by the licenses of the Gentoo packages that",
+           "installed them or, for files produced during a build, of the package",
+           "being built. Corresponding sources for every package below are the",
+           "distfiles named in the package's `Manifest` in the Gentoo tree at",
+           f"commit `{args.tree_commit}`, available from any Gentoo mirror under",
+           "`distfiles/` by file name, together with the ebuild and its patches in",
+           "that commit.", ""]
+    if (args.out / "sources").exists():
+        out += ["Copies of those distfiles are also published in this dataset under",
+                "`sources/`; see `sources/SHA256SUMS`.", ""]
+    out += ["| License | Packages |", "| --- | --- |"]
+    for t in sorted(tokens):
+        pk = sorted(tokens[t])
+        out.append(f"| {t} | {len(pk)}: {', '.join(pk[:6])}{' …' if len(pk) > 6 else ''} |")
+    out += ["", "## License texts", ""]
+    for t in sorted(tokens):
+        lp = args.licenses_dir / t
+        if lp.exists():
+            out += [f"### {t}", "", "```text", lp.read_text(errors="replace").rstrip(), "```", ""]
+    (args.out / "LICENSES.md").write_text("\n".join(out) + "\n")
+    pq.write_table(pa.Table.from_pylist([
+        {"cpv": cpv, "uses": sorted(used[cpv]),
+         "license": packages_by_cpv.get(cpv, {}).get("LICENSE", "")} for cpv in sorted(used)]),
+        args.out / "licenses.parquet", compression="zstd")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--results", type=Path, action="append", required=True)
+    ap.add_argument("--store", type=Path, default=Path("/root/gentoo-corpus/store"))
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--pack-bytes", type=int, default=384 << 20)
+    ap.add_argument("--shared-threshold", type=int, default=8,
+                    help="objects used by at least this many packages go to shared packs")
+    ap.add_argument("--tree-commit", default="")
+    ap.add_argument("--require-replay", action="store_true", default=True)
+    ap.add_argument("--selection", type=Path, default=Path("/root/gentoo-corpus/results/selection.jsonl"))
+    ap.add_argument("--repo-id", default="kheavey/gentoo-linker-corpus")
+    ap.add_argument("--revision", default="main")
+    ap.add_argument("--stage3", default="stage3-amd64-openrc-20261206T170153Z")
+    ap.add_argument("--gcc-version", default="16.2.1_p20260926")
+    ap.add_argument("--lld-version", default="23.1.6")
+    ap.add_argument("--bfd-version", default="2.47")
+    ap.add_argument("--licenses-dir", type=Path,
+                    default=Path("/root/gentoo-corpus/base/var/db/repos/gentoo/licenses"))
+    args = ap.parse_args()
+    (args.out / "data").mkdir(parents=True, exist_ok=True)
+
+    package_rows, case_rows, exclusions = [], [], []
+    obj_users: dict[str, set[str]] = defaultdict(set)
+    obj_size: dict[str, int] = {}
+    pkg_objects: dict[str, set[str]] = defaultdict(set)
+    packages_by_cpv: dict[str, dict] = {}
+
+    pkg_dirs = sorted(p for r in args.results for p in (r / "pkgs").iterdir() if (p / "done.json").exists())
+    for pdir in pkg_dirs:
+        done = json.loads((pdir / "done.json").read_text())
+        rec_dir = pdir / "records"
+        inst_path = rec_dir / "installed.json"
+        inst = json.loads(inst_path.read_text()) if inst_path.exists() and inst_path.stat().st_size else {}
+        packages = {p["cpv"]: p for p in inst.get("packages", [])}
+        packages_by_cpv.update(packages)
+        target = packages.get(done["cpv"], {})
+        owners = inst.get("input_owners", {})
+        shipped = {e["output_build_id"] for e in inst.get("target_elf", []) if e.get("output_build_id")}
+        replay = {}
+        rp = pdir / "replay-ref.json"
+        if rp.exists():
+            for r in json.loads(rp.read_text()):
+                replay[os.path.basename(r["record"])] = r
+        build_ok = done.get("lld_exit") == 0 or done.get("bfd_exit") == 0
+        package_rows.append({
+            "cp": done["cp"], "cpv": done["cpv"], "keyword": done["keyword"],
+            "deps_exit": done.get("deps_exit"), "lld_exit": done.get("lld_exit"),
+            "bfd_exit": done.get("bfd_exit"), "timed_out": done.get("timed_out", False),
+            "build_ok": build_ok, "seconds": done.get("seconds"),
+            "scratch_bytes": done.get("scratch_bytes"),
+            "use": target.get("USE", ""), "iuse": target.get("IUSE", ""),
+            "license": target.get("LICENSE", ""), "slot": target.get("SLOT", ""),
+            "restrict": target.get("RESTRICT", ""), "cflags": target.get("CFLAGS", ""),
+            "cxxflags": target.get("CXXFLAGS", ""), "ldflags": target.get("LDFLAGS", ""),
+            "accept_keywords": (rec_dir / "accept_keywords").read_text() if (rec_dir / "accept_keywords").exists() else "",
+            "package_use": (rec_dir / "package_use").read_text() if (rec_dir / "package_use").exists() else "",
+            "dependencies": json.dumps(sorted(
+                {k: {f: v.get(f) for f in ("USE", "SLOT", "BUILD_TIME", "BINPKGMD5")}
+                 for k, v in packages.items()}.items())),
+            "tree_commit": args.tree_commit,
+        })
+        withheld_pkg = restrict_tokens(target.get("RESTRICT", "")) & WITHHOLD_RESTRICT
+        for mode in ("lld", "bfd"):
+            ldir = rec_dir / f"links-{mode}"
+            if not ldir.exists():
+                continue
+            for rpath in sorted(ldir.glob("*.json")):
+                rec = json.loads(rpath.read_text())
+                cid = case_id(rec)
+                reason = None
+                inputs = rec.get("inputs", []) + rec.get("response_files", [])
+                if any("sha256" not in i for i in inputs):
+                    reason = "incomplete inputs"
+                elif not rec.get("depfile") and not rec.get("inputs_from"):
+                    reason = "input list unavailable"
+                elif withheld_pkg:
+                    reason = f"RESTRICT={' '.join(sorted(withheld_pkg))}"
+                else:
+                    owner_bad = []
+                    for i in inputs:
+                        owner = owners.get(i["path"]) or owners.get(os.path.join(rec["cwd"], i["path"]))
+                        if owner and owner != done["cpv"]:
+                            ow = packages.get(owner, {})
+                            if restrict_tokens(ow.get("RESTRICT", "")) & WITHHOLD_RESTRICT:
+                                owner_bad.append(owner)
+                    if owner_bad:
+                        reason = f"input owner restricts redistribution: {sorted(set(owner_bad))[:3]}"
+                rr = replay.get(rpath.name)
+                if reason is None and args.require_replay:
+                    if rr is None:
+                        reason = "not replayed"
+                    elif rr["status"] not in ("identical", "same-failure"):
+                        reason = f"reference replay {rr['status']}"
+                if reason:
+                    exclusions.append({"kind": "case", "id": cid, "cp": done["cp"], "reason": reason,
+                                       "record": str(rpath)})
+                    continue
+                input_rows = []
+                for i in inputs:
+                    owner = owners.get(i["path"]) or owners.get(os.path.join(rec["cwd"], i["path"])) or ""
+                    input_rows.append({"path": i["path"], "sha256": i["sha256"], "size": i["size"],
+                                       "real_path": i.get("real", ""),
+                                       "symlinks": json.dumps(i.get("symlinks", [])),
+                                       "owner": owner,
+                                       "response_file": i in rec.get("response_files", [])})
+                    obj_users[i["sha256"]].add(done["cp"])
+                    obj_size[i["sha256"]] = i["size"]
+                    pkg_objects[done["cp"]].add(i["sha256"])
+                case_rows.append({
+                    "case_id": cid, "cp": done["cp"], "cpv": done["cpv"], "attempt": mode,
+                    "flavor": rec["flavor"], "argv0": rec["argv0"], "args": rec["args"],
+                    "cwd": rec["cwd"], "output": rec.get("output", ""),
+                    "role": link_role(rec, shipped), "exit": rec["exit"],
+                    "output_kind": rec.get("output_kind"), "output_sha256": rec.get("output_sha256"),
+                    "output_size": rec.get("output_size"), "output_build_id": rec.get("output_build_id"),
+                    "stderr": rec.get("stderr", "")[:4096], "reference_seconds": rec.get("seconds"),
+                    "inputs": input_rows, "replay_status": rr["status"] if rr else None,
+                    "ebuild_phase": rec.get("env", {}).get("EBUILD_PHASE"),
+                })
+        if not build_ok:
+            exclusions.append({"kind": "package", "id": done["cpv"], "cp": done["cp"],
+                               "reason": "deps failed" if done.get("deps_exit") else
+                               ("timeout" if done.get("timed_out") else "build failed"), "record": ""})
+
+    # Duplicate case IDs (identical link repeated) are kept once.
+    seen, unique = set(), []
+    for c in case_rows:
+        if c["case_id"] in seen:
+            continue
+        seen.add(c["case_id"])
+        unique.append(c)
+    case_rows = unique
+
+    # Pack assignment: shared objects first, then per package.
+    order: list[str] = []
+    shared = sorted(d for d, users in obj_users.items() if len(users) >= args.shared_threshold)
+    order.extend(shared)
+    placed = set(shared)
+    for cp in sorted(pkg_objects):
+        for d in sorted(pkg_objects[cp]):
+            if d not in placed:
+                placed.add(d)
+                order.append(d)
+    object_rows = []
+    pack_no, pack, pack_bytes = 0, None, 0
+
+    def open_pack(n: int):
+        return tarfile.open(args.out / "data" / f"pack-{n:05d}.tar", "w", format=tarfile.USTAR_FORMAT)
+
+    pack = open_pack(pack_no)
+    for d in order:
+        blob = args.store / d[:2] / f"{d}.zst"
+        stored = blob.stat().st_size
+        if pack_bytes and pack_bytes + stored > args.pack_bytes:
+            pack.close()
+            pack_no += 1
+            pack, pack_bytes = open_pack(pack_no), 0
+        info = tarfile.TarInfo(f"{d}.zst")
+        info.size, info.mtime, info.mode = stored, 0, 0o644
+        with open(blob, "rb") as f:
+            pack.addfile(info, f)
+        # Data offset: after this member's 512-byte header.
+        offset = pack.offset - ((stored + 511) // 512) * 512
+        object_rows.append({"sha256": d, "size": obj_size[d], "pack": f"data/pack-{pack_no:05d}.tar",
+                            "offset": offset, "stored_size": stored,
+                            "packages": len(obj_users[d]), "shared": d in shared})
+        pack_bytes += stored + 512
+    pack.close()
+
+    pq.write_table(pa.Table.from_pylist(package_rows), args.out / "packages.parquet", compression="zstd")
+    pq.write_table(pa.Table.from_pylist(case_rows), args.out / "invocations.parquet", compression="zstd")
+    pq.write_table(pa.Table.from_pylist(object_rows), args.out / "objects.parquet", compression="zstd")
+    pq.write_table(pa.Table.from_pylist(exclusions or [{"kind": "", "id": "", "cp": "", "reason": "", "record": ""}]),
+                   args.out / "exclusions.parquet", compression="zstd")
+
+    write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv)
+    import subprocess
+    with open(args.out / "selection.jsonl.zst", "wb") as f:
+        subprocess.run(["zstd", "-q", "-19", "-c", str(args.selection)], stdout=f, check=True)
+    # Build-root symlinks (merged-usr layout) every replay recreates.
+    base = Path("/root/gentoo-corpus/base")
+    root_links = [{"link": "/" + str(e.relative_to(base)), "target": os.readlink(e)}
+                  for parent in (base, base / "usr") for e in sorted(parent.iterdir()) if e.is_symlink()]
+    (args.out / "root-symlinks.json").write_text(json.dumps(root_links, indent=1) + "\n")
+    tools = args.out / "tools"
+    tools.mkdir(exist_ok=True)
+    for name in ("fetch-case.py", "replay.py"):
+        (tools / name).write_bytes((Path(__file__).resolve().parent / name).read_bytes())
+
+    sums = []
+    for p in sorted(args.out.rglob("*")):
+        if p.is_file() and p.name != "SHA256SUMS" and p.suffix in (".parquet", ".tar", ".md", ".py", ".zst", ".json") and p.name != "summary.json":
+            h = hashlib.sha256()
+            with open(p, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    h.update(chunk)
+            sums.append(f"{h.hexdigest()}  {p.relative_to(args.out)}")
+    (args.out / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+
+    summary = {
+        "packages": len(package_rows),
+        "packages_built": sum(r["build_ok"] for r in package_rows),
+        "cases": len(case_rows),
+        "roles": Counter(c["role"] for c in case_rows),
+        "objects": len(object_rows),
+        "unique_bytes": sum(o["size"] for o in object_rows),
+        "stored_bytes": sum(o["stored_size"] for o in object_rows),
+        "packs": pack_no + 1,
+        "exclusions": Counter(e["reason"].split(":")[0] for e in exclusions),
+    }
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=1, default=dict) + "\n")
+    print(json.dumps(summary, indent=1, default=dict))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

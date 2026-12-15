@@ -5,7 +5,9 @@ without recompiling the packages. Publish the full redistributable corpus
 as a public, ungated Hugging Face dataset. A contributor should be able to
 reproduce one failure with a revision, a case ID and ordinary HTTPS access.
 
-This is a proposed compatibility suite. Keep the existing
+This is a compatibility suite in progress. The
+[scripts](../scripts/gentoo-corpus/README.md) implement it, and
+[Pilot findings](#pilot-findings-2026-12-15) records the first 300-package run. Keep the existing
 [benchmark workloads and scorecards](BENCHMARKS.md) unchanged. Keep all
 captures, archives, bulk metadata and raw reports outside the Bald repository.
 
@@ -129,3 +131,64 @@ inputs and a successful reference replay check, an anonymous user can fetch
 and replay it, and the release report accounts for skipped and failed builds.
 Retain Bald failures as reproducible cases. Refresh the corpus periodically
 and repeat full source builds to catch integration issues that replay misses.
+
+## Pilot findings (2026-12-15)
+
+A random sample of 300 selected packages (seed 20261215) was built on a
+96-core host. The pinned inputs were stage3 `20261206T170153Z`, Gentoo tree
+`57dec8dc`, GCC 16.2.1, LLD 23.1.6 and GNU ld 2.47. The run used 24 workers at
+`make -j8`.
+
+| Measure | Result |
+| --- | --- |
+| Selection | 17,307 of 19,445 package names selected (12,168 stable, 5,139 testing); 1,346 skipped by category, 789 unavailable, 3 fetch-restricted |
+| Package outcomes | 259 built with LLD, 2 only with GNU ld, 17 failed with both (mostly GCC 16 / C23 source errors), 22 with unsatisfiable dependencies |
+| Cases | 3,870 unique links after deduplication: 2,999 configure probes, 482 shipped, 329 build-internal, 52 test, 8 relocatable |
+| Reference replay | Every case with complete inputs reproduced: 3,834 byte-identical outputs, 450 identical failures |
+| Inputs | 16,809 unique objects, 2.34 GB, 0.61 GB as Zstandard level 6 |
+| Time | 17.6 worker-hours; median package 49 s, p90 434 s; 12 Haskell packages took 6.3 of them |
+| Scratch | p90 1.6 GB, maximum 10.5 GB per job |
+| Sources | About 6 GB of distfiles for the built packages and the owners of their inputs, reduced by the USE flags actually installed |
+
+The naive projection for the whole selection is about 1,000 worker-hours. That
+is an overestimate: in the pilot, every Haskell job compiled GHC and its
+libraries from source in parallel, because the binhost has none of them. The
+full run builds packages in order of how many other packages depend on them,
+so a dependency built once serves later jobs from the shared binary package
+directory.
+
+Decisions and fixes from the pilot:
+
+- **Dependencies.** Gentoo's binhost publishes many USE variants of each
+  package. Portage's suggested USE changes for dependencies are applied and
+  recorded (`install-deps.py`). License changes are never made. The build
+  root's `FEATURES` omits `binpkg-request-signature` because locally built
+  dependency packages are unsigned. The binhost's own packages are still
+  verified.
+- **Linker.** LLD is the system linker through a shim; a package that fails is
+  rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
+  `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
+  ld skips the incompatible library. `dev-python/pyaudio` builds only with GNU
+  ld for this reason.
+- **Capture.** `--dependency-file` misses several kinds of input, and each one
+  broke replay until the shim recorded it:
+  - GNU ld loads GCC's LTO plugin, and GCC's own build loads the plugin it just
+    compiled.
+  - Thin archive members: LLD's dependency file names them by their raw long-name
+    reference (`/159`), and GNU ar may end that field in `/`.
+  - Symlinked directories walked through by a path, such as `/lib -> usr/lib`
+    in `/lib/../lib64`. Linkers report these paths only after lexical
+    normalization, so every replay recreates the build root's merged-usr links
+    (`root-symlinks.json`).
+  - Response files that hold `-o` (GHC).
+  - CMake's own `--dependency-file`. The shim reads the build's file instead
+    of overriding it.
+
+  Pilot records captured before a fix were updated by `backfill-records.py`.
+  Inputs that could not be recovered make a case incomplete, and incomplete
+  cases are excluded.
+- **Disk.** Distfiles grew 5 GB per 300 packages. The scheduler prunes the
+  least recently used ones when free space falls below 100 GB.
+- **Hugging Face.** Anonymous `/resolve/` downloads are limited to 3,000
+  requests per five minutes. `fetch-case.py` merges nearby objects into one
+  range request and backs off on HTTP 429.
