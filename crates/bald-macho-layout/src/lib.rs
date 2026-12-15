@@ -224,6 +224,11 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         let mut names: Vec<String> = Vec::new();
         for &i in &order {
             let n = &out_secs[i.index()].segname;
+            // Both are written by the linker alone: a section placed in
+            // either would become a second segment of the same name.
+            if matches!(n.as_str(), "__LINKEDIT" | "__PAGEZERO") {
+                anyhow::bail!("section {n},{} cannot be placed in the {n} segment", out_secs[i.index()].sectname);
+            }
             if n != "__TEXT" && !names.iter().any(|x| x == n) {
                 names.push(n.clone());
             }
