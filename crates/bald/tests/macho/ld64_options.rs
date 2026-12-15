@@ -1012,6 +1012,7 @@ fn no_op_options_are_byte_identical_and_unsupported_ones_fail() {
     }
     for option in [
         &["-interposable"][..],
+        &["-multi_module"],
         &["-objc_category_merging"],
         &["--tail-merge-strings"],
         &["--check-category-conflicts"],
