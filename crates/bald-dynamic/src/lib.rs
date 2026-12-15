@@ -86,8 +86,6 @@ pub struct SharedObject<'link> {
     pub copy_needed: bool,
     /// Loaded as an explicit --copy-dt-needed-entries dependency.
     pub copied_dependency: bool,
-    /// Defines GLIBC_ABI_DT_RELR, required by RELR outputs.
-    pub provides_relr_ver: bool,
     /// DF_1_PIE distinguishes an executable from a shared-library input.
     pub is_pie: bool,
     pub e_machine: u16,
@@ -211,7 +209,6 @@ impl<'link> SharedObject<'link> {
             archive_mode,
             copy_needed,
             copied_dependency,
-            provides_relr_ver,
             is_pie,
             e_machine,
             elf32,
@@ -244,7 +241,6 @@ impl<'link> SharedObject<'link> {
             archive_mode: *archive_mode,
             copy_needed: *copy_needed,
             copied_dependency: *copied_dependency,
-            provides_relr_ver: *provides_relr_ver,
             is_pie: *is_pie,
             e_machine: *e_machine,
             elf32: *elf32,
@@ -405,7 +401,6 @@ impl<'link> SharedObject<'link> {
         let mut refs: Vec<DsoRef<'link>> = Vec::new();
         let mut soname: Option<Vec<u8>> = None;
         let verdef_names = parse_verdef(&name, data, sections)?;
-        let provides_relr_ver = verdef_names.values().any(|v| *v == b"GLIBC_ABI_DT_RELR");
         let mut is_pie = false;
         let versym = parse_versym(&name, data, sections)?;
         if lld {
@@ -660,7 +655,6 @@ impl<'link> SharedObject<'link> {
             has_version_definitions: !verdef_names.is_empty(),
             name,
             soname,
-            provides_relr_ver,
             is_pie,
             e_machine: ehdr.e_machine,
             elf32: ehdr.e_ident[bald_elf_types::EI_WIDENED_ELF32] == bald_elf_types::ELFCLASS32,

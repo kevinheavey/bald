@@ -159,14 +159,18 @@ fn compute_icf(
         .keep_unique
         .iter()
         .filter_map(|name| {
-            let global = resolution.lookup(name.as_bytes())?;
-            let resolve::Definition::Section(reference) = global.def else {
-                return None;
-            };
-            Some(InputSectionId::new(
-                reference.file,
-                files[reference.file.index()].sym_real_section(reference.sym.index())?,
-            ))
+            use resolve::Definition as D;
+            // lld warns unless the name is defined in an input section (COMMON's included) by now.
+            let section = resolution.lookup(name.as_bytes()).and_then(|global| match global.def {
+                D::Section(reference) => (files[reference.file.index()].sym_real_section(reference.sym.index()))
+                    .map(|section| Some(InputSectionId::new(reference.file, section))),
+                D::Common { .. } | D::DiscardedCommon { .. } => Some(None),
+                D::LinkerDefined | D::Absolute { .. } | D::WeakUndef | D::DeferredUndef | D::Dynamic { .. } => None,
+            });
+            if section.is_none() && options.binding.lld {
+                diagnostics.warn(format_args!("could not find symbol {name} to keep unique"));
+            }
+            section.flatten()
         })
         .collect::<rustc_hash::FxHashSet<_>>();
     let exported = exported_sections(par, options, files, resolution);
