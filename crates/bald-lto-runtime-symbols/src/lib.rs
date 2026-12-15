@@ -58,23 +58,69 @@ fn profile(triple: &[u8]) -> Option<usize> {
     include_str!("runtime-data/profiles.txt").lines().position(|profile| profile == key)
 }
 
+const MEMBERSHIP: &str = include_str!("runtime-data/membership.txt");
+
+fn available(index: usize, bits: &str) -> bool {
+    bits.as_bytes()
+        .iter()
+        .rev()
+        .nth(index / 4)
+        .and_then(|byte| (*byte as char).to_digit(16))
+        .is_some_and(|bits| bits & (1 << (index % 4)) != 0)
+}
+
+const MEMORY_FUNCTIONS: [&str; 4] = ["memcpy", "memmove", "memset", "memcmp"];
+
+fn pinned(index: usize, name: &[u8]) -> bool {
+    // The generator sorts by name. Bisect at the start of the row
+    // containing the midpoint, discarding at least that row each time.
+    let mut rows = MEMBERSHIP;
+    while !rows.is_empty() {
+        let mid = rows.len() / 2;
+        let start = rows.as_bytes()[..mid].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
+        let (row, tail) = rows[start..].split_once('\n').unwrap_or((&rows[start..], ""));
+        let (key, bits) = row.split_once(' ').unwrap();
+        match name.cmp(key.as_bytes()) {
+            std::cmp::Ordering::Less => rows = &rows[..start],
+            std::cmp::Ordering::Greater => rows = tail,
+            std::cmp::Ordering::Equal => return available(index, bits.trim_end_matches('\r')),
+        }
+    }
+    false
+}
+
+/// Remove calls the backend may introduce, using the same ABI fallback
+/// as `runtime_names(triple, None)` without constructing that set.
+pub fn remove_runtime_names(triple: &[u8], names: &mut FxHashSet<&[u8]>) {
+    let Some(index) = profile(triple) else {
+        for name in MEMORY_FUNCTIONS {
+            names.remove(name.as_bytes());
+        }
+        return;
+    };
+    // Repeated binary searches lose to one sequential pass for hundreds
+    // of missing names. Bound the work even for a large --wrap list.
+    if names.len() <= 128 {
+        names.retain(|name| !pinned(index, name));
+    } else {
+        for (name, present) in corrections(Some(index), true) {
+            if present {
+                names.remove(name.as_bytes());
+            }
+        }
+    }
+}
+
 /// The pinned membership corrections for profile `index`: each runtime name
 /// and whether the target provides it. Without a profile, only the memory
 /// functions are added, and only when the compiler listed no names.
 fn corrections(index: Option<usize>, no_api: bool) -> impl Iterator<Item = (&'static str, bool)> {
-    include_str!("runtime-data/membership.txt").lines().filter_map(move |line| {
+    MEMBERSHIP.lines().filter_map(move |line| {
         let (name, bits) = line.split_once(' ').unwrap();
         let Some(index) = index else {
-            return (no_api && matches!(name, "memcpy" | "memmove" | "memset" | "memcmp")).then_some((name, true));
+            return (no_api && MEMORY_FUNCTIONS.contains(&name)).then_some((name, true));
         };
-        let available = bits
-            .as_bytes()
-            .iter()
-            .rev()
-            .nth(index / 4)
-            .and_then(|byte| (*byte as char).to_digit(16))
-            .is_some_and(|bits| bits & (1 << (index % 4)) != 0);
-        Some((name, available))
+        Some((name, available(index, bits)))
     })
 }
 
@@ -118,7 +164,29 @@ pub fn runtime_names_ordered(triple: &[u8], compiler_names: Vec<String>) -> Vec<
 
 #[cfg(test)]
 mod tests {
-    use super::{profile, runtime_names, runtime_names_ordered};
+    use super::{MEMBERSHIP, profile, remove_runtime_names, runtime_names, runtime_names_ordered};
+
+    #[test]
+    fn sparse_and_bulk_removal_match_the_full_fallback() {
+        let mut names: Vec<_> = MEMBERSHIP.lines().map(|row| row.split_once(' ').unwrap().0).collect();
+        assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+        names.extend(["", "memcp", "memcpyX", "zzzz", "__wrap_memcpy"]);
+        for triple in include_str!("runtime-data/profiles.txt").lines().chain(["unknown-unknown-unknown"]) {
+            let expected = runtime_names(triple.as_bytes(), None);
+            for group in names.chunks(128).chain([names.as_slice()]) {
+                let mut remaining = group.iter().map(|s| s.as_bytes()).collect();
+                remove_runtime_names(triple.as_bytes(), &mut remaining);
+                for name in group {
+                    assert_eq!(
+                        !remaining.contains(name.as_bytes()),
+                        expected.contains(name.as_bytes()),
+                        "{triple}: {name}"
+                    );
+                }
+            }
+        }
+    }
+
     fn contains(triple: &[u8], name: &str) -> bool {
         let index = profile(triple).unwrap();
         let bits = include_str!("runtime-data/membership.txt")

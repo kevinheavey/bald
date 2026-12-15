@@ -57,9 +57,9 @@ fn query(
         .collect();
     Some((symbols, library))
 }
-fn triple(raw: &[RawInput<'_>], live: &[bool]) -> Option<Vec<u8>> {
+fn triple(raw: &[RawInput<'_>], live: impl IntoIterator<Item = bool>) -> Option<Vec<u8>> {
     raw.iter().zip(live).find_map(|(unit, live)| match unit {
-        RawInput::Lto(input) if *live => bald_llvm_irsymtab::target_triple(input.data)
+        RawInput::Lto(input) if live => bald_llvm_irsymtab::target_triple(input.data)
             .map(<[u8]>::to_vec)
             .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
         RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
@@ -71,22 +71,32 @@ fn triple(raw: &[RawInput<'_>], live: &[bool]) -> Option<Vec<u8>> {
 // originals and for libcalls the backend can introduce after resolution.
 pub(super) fn gnu_barriers(raw: &[RawInput<'_>], wrap: &[String]) -> Option<Vec<String>> {
     let mut absent: FxHashSet<_> = wrap.iter().map(|s| s.as_bytes()).collect();
+    // With just one name left, compare it directly instead of hashing
+    // every IR name. Switch at most once across all modules.
+    let mut last = (absent.len() == 1).then(|| wrap[0].as_bytes());
     for input in raw {
-        if let RawInput::Lto(ir) = input {
-            if !bald_input_scan::is_bitcode(ir.data) {
-                return None;
-            }
-            for sym in ir.syms? {
-                absent.remove(sym.name());
+        let RawInput::Lto(ir) = input else { continue };
+        if !bald_input_scan::is_bitcode(ir.data) {
+            return None;
+        }
+        let mut symbols = ir.syms?.iter();
+        if last.is_none() {
+            for sym in symbols.by_ref() {
+                if absent.remove(sym.name()) && absent.len() == 1 {
+                    last = absent.iter().copied().next();
+                    break;
+                }
             }
         }
+        if let Some(name) = last
+            && symbols.any(|sym| sym.name() == name)
+        {
+            return None;
+        }
     }
-    if absent.is_empty() {
-        return None;
-    }
-    let target = triple(raw, &vec![true; raw.len()])?;
-    let calls = bald_lto_runtime_symbols::runtime_names(&target, None);
-    Some(wrap.iter().filter(|s| !absent.contains(s.as_bytes()) || calls.contains(s.as_bytes())).cloned().collect())
+    let target = triple(raw, std::iter::repeat(true))?;
+    bald_lto_runtime_symbols::remove_runtime_names(&target, &mut absent);
+    (!absent.is_empty()).then(|| wrap.iter().filter(|s| !absent.contains(s.as_bytes())).cloned().collect())
 }
 
 /// GNU ld extracts a member for a libcall codegen adds too. Only members
@@ -116,7 +126,7 @@ fn gnu_call_members(raw: &[RawInput<'_>], live: &[bool]) -> Vec<bool> {
             continue;
         }
         let calls = calls.get_or_insert_with(|| {
-            bald_lto_runtime_symbols::runtime_names(&triple(raw, live).unwrap_or_default(), None)
+            bald_lto_runtime_symbols::runtime_names(&triple(raw, live.iter().copied()).unwrap_or_default(), None)
         });
         if member.symbols.rows().iter().filter_map(defined).any(|name| calls.contains(name)) {
             members.resize(raw.len(), false);
@@ -132,7 +142,7 @@ fn membership(
     live: &[bool],
     plugin: Option<&str>,
 ) -> (FxHashSet<Vec<u8>>, Option<DynamicLibrary>) {
-    let triple = triple(raw, live);
+    let triple = triple(raw, live.iter().copied());
     let (symbols, library) = query(par, context, plugin)
         .map_or_else(|| (None, None), |(symbols, library)| (Some(symbols.into_iter().collect()), Some(library)));
     let symbols = bald_lto_runtime_symbols::runtime_names(triple.as_deref().unwrap_or_default(), symbols);
