@@ -20,7 +20,7 @@ pub fn compare(bytes: &[u8]) {
         .as_ref()
         .err()
         .and_then(|error| error.downcast_ref::<wasmparser::BinaryReaderError>())
-        .is_some_and(bald_test_support_wasm_instructions::unsupported_fp16)
+        .is_some_and(bald_test_support_wasm_instructions::unsupported_by_pinned_parser)
     {
         return;
     }
