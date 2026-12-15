@@ -103,7 +103,8 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
-        for name in ("X121", "X196", "X213", "DRV3", "ELF5", "PUB2.publish", "X19", "RES5.plan", "WAS2"):
+        for name in ("X121", "X196", "X213", "DRV3", "ELF5", "PUB2.publish", "X19", "RES5.plan", "WAS2",
+                     "INIT14.compact", "INIT27", "MEM5"):
             case = cases[name]
             crate = case.proof.parts[1]
             with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
@@ -116,7 +117,8 @@ class RequiredCovers(unittest.TestCase):
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
                 self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
             command = proof.call_args.args[0]
-            self.assertEqual(command[command.index("--jobs") + 1], {"DRV3": "1", "X121": "4"}.get(name, "2"))
+            workers = {"DRV3": "1", "X121": "4", "MEM5": "3"}
+            self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
 
     def test_every_composition_uses_its_mutation_baseline(self):
         mutations = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))

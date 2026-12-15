@@ -5,6 +5,15 @@
 # direction by at least 55 seconds and 25% (30% for increases).
 # Only successful suites and caught mutations contributed.
 
+# With TCMalloc and parallel verification, the 175 suites without
+# estimates averaged 22 and 20 seconds on runs 49621559645 and 49626612068.
+# Use 20 seconds by default. Update individual proof estimates where
+# both runs differed in the same direction by at least 40 seconds and
+# 15%, rounding the mean up to the next five seconds.
+bald-fast-relink-commit = 65
+bald-output-apply-merge = 90
+bald-wasm-binary = 85
+
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-layout-builtin-step = 20
@@ -44,33 +53,33 @@ bald-layout-bin-sframe = 30
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
 bald-args-pe-values = 35
-bald-pe-driver-lld-options = 125
-bald-layout-dyn-strings = 560
+bald-pe-driver-lld-options = 75
+bald-layout-dyn-strings = 260
 # Local suite time with two concurrent cache decoder checks.
-bald-layout-bin-merge-scan = 140
+bald-layout-bin-merge-scan = 80
 bald-output-record-copy = 120
 bald-input-format = 70
 # Nine serial harnesses including table serialization and both lookups.
 # Allow for loop discovery and per-harness compilation.
-bald-layout-dyn-gnu-order = 400
+bald-layout-dyn-gnu-order = 240
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 # Account for the whole serial run of the MSF and GC suites.
-bald-pdb-msf = 140
-bald-gc-mark = 430
+bald-pdb-msf = 80
+bald-gc-mark = 255
 bald-dynamic = 65
 # Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
-bald-output-dyn-relocs = 400
+bald-output-dyn-relocs = 260
 bald-layout-settle = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
-bald-layout-veneer = 200
+bald-layout-veneer = 130
 # Includes X50 and the span and branch invariants, measured locally.
 bald-pe-range-thunks = 85
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
-bald-resolve-extract-onepass = 180
-bald-elf-incr-endbr = 180
-bald-aarch64-memtag = 130
+bald-resolve-extract-onepass = 105
+bald-elf-incr-endbr = 105
+bald-aarch64-memtag = 75
 bald-version-script-lex = 105
 bald-call-graph-sort = 105
 bald-veneer-bins = 140
@@ -78,17 +87,17 @@ bald-layout-merge-types = 90
 bald-bucket-sort = 90
 bald-llvm-lto-policy = 140
 bald-script-expr = 70
-bald-parallel-write = 130
-bald-resolve-shards = 130
-bald-eh-frame = 120
+bald-parallel-write = 65
+bald-resolve-shards = 65
+bald-eh-frame = 75
 bald-layout-placement = 120
-bald-pe-icf-candidates = 120
+bald-pe-icf-candidates = 80
 bald-wasm-tables = 120
 bald-wasm-segments = 80
 bald-elf-replace-symtab = 110
 bald-layout-bin-merge-grouped = 110
-bald-resolve-comdat = 110
-bald-pdb-index = 110
+bald-resolve-comdat = 40
+bald-pdb-index = 50
 # Local estimates for the repair, installation and page-boundary suites.
 bald-output-patch-validate = 130
 bald-input-relocations = 135
@@ -100,19 +109,19 @@ bald-pdb-msf-write = 90
 bald-elf-relr = 165
 bald-pe-write-reloc = 95
 bald-output-build = 50
-bald-args-parse-a = 390
+bald-args-parse-a = 285
 bald-args-parse-macho = 262
 # Actions run 49562319541 with MiniSat.
-bald-args-parse-b = 425
+bald-args-parse-b = 325
 bald-wasm-types = 170
-bald-coff-tail-merge = 140
-bald-elf-replace-eh = 240
-bald-args-threads = 180
+bald-coff-tail-merge = 90
+bald-elf-replace-eh = 150
+bald-args-threads = 125
 bald-args-native = 320
 bald-wasm-options = 152
 bald-wasm-replace-image = 60
-bald-elf-replace-population = 145
-bald-sframe = 141
+bald-elf-replace-population = 80
+bald-sframe = 85
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
 bald-args-diagnostics = 126
@@ -121,16 +130,16 @@ bald-args-values = 116
 bald-input-selection = 116
 bald-args-pe-defaults = 110
 bald-elf-replace-spans = 110
-bald-wasm-replace-check = 110
+bald-wasm-replace-check = 55
 bald-elf-incr-loader = 100
-bald-macho-incr-slots-state = 100
+bald-macho-incr-slots-state = 55
 bald-elf-replace-unwind = 100
 bald-args-state = 97
 bald-pe-incr-ordered-state = 87
 bald-output-prepare-ranges = 85
 bald-args-script-command = 76
 bald-macho-incr-exports = 76
-bald-args-spelling = 75
+bald-args-spelling = 20
 bald-response-bytes = 74
 bald-macho-driver-ld64 = 72
 bald-args-parser = 71
@@ -174,7 +183,7 @@ bald-wasm-select = 8
 bald-x86-got-relax = 8
 
 bald-validate-history = 50
-bald-timing = 65
+bald-timing = 20
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
 # to five seconds. Use just the latter for the paired PE checks and
@@ -198,7 +207,7 @@ bald-args-macho = 110
 bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
 bald-native-argv = 105
-bald-pe-incr-suffix-order = 230
+bald-pe-incr-suffix-order = 165
 
 # Hosted run 49137010382, with OPT5, X14, X16 and completed X25–X36
 # cases from 49150304998. For each harness, sum the seconds from

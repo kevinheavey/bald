@@ -38,7 +38,8 @@ EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # On X196 and X213 this saves about 2 GiB each with the same cover counts.
 MINISAT_CRATES = {
     "bald-aarch64-memtag", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
-    "bald-layout-veneer", "bald-resolve-extract-onepass", "bald-response", "bald-wasm-tables", "bald-wasm-types",
+    "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index", "bald-resolve-extract-onepass",
+    "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
 }
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,7 +93,7 @@ SHARED_RUN = {
 
 
 def crate_groups(crates):
-    return [(CRATE_SECONDS.get(crate, 35), [crate]) for crate in crates]
+    return [(CRATE_SECONDS.get(crate, 20), [crate]) for crate in crates]
 
 
 def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
@@ -359,7 +360,7 @@ def main() -> int:
         elif crate in MINISAT_CRATES:
             # The 17 parse-a checks benefit from four workers. Keep the
             # response frame proofs serial since each uses several GiB.
-            workers = {"bald-response": "1", "bald-args-parse-a": "4"}.get(crate, "2")
+            workers = {"bald-response": "1", "bald-args-parse-a": "4", "bald-pdb-type-index": "3"}.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
