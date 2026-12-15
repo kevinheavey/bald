@@ -78,6 +78,24 @@ pub fn command_iter<'a>(
     }))
 }
 
+/// The minimum OS version an object's version command names for
+/// `platform`, read from its load commands alone.
+pub fn minimum_os(data: &[u8], platform: u32) -> Option<u32> {
+    let header = read_header(data).ok()?;
+    command_iter(data, &header).ok()?.find_map(|(_, command, bytes)| {
+        let found = match command.cmd {
+            bald_macho_types::LC_BUILD_VERSION => read_at::<u32>(bytes, 8, "platform").ok()?,
+            0x24 => 1,
+            0x25 => 2,
+            0x2f => 3,
+            0x30 => 4,
+            _ => return None,
+        };
+        let at = if command.cmd == bald_macho_types::LC_BUILD_VERSION { 12 } else { 8 };
+        (found == platform).then(|| read_at::<u32>(bytes, at, "minimum version").ok()).flatten()
+    })
+}
+
 /// The offset of the 16 `LC_UUID` bytes in `image`. Walks the commands
 /// rather than trusting a computed position: the command set varies with
 /// output kind, chained-vs-classic fixups and dylib count, and a stale

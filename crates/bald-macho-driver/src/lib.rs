@@ -248,7 +248,9 @@ fn link_inner(
                     .chain(macho_args.literal_export_names().filter_map(|name| std::str::from_utf8(name).ok()))
                     .chain(macho_args.aliases.iter().map(|(real, _)| real.as_str()))
                     .collect();
-                let patched = if incremental
+                let patched = if let Some(why) = diagnostics_change(&changes, macho_args) {
+                    Err(bald_relink_reason::Decline::proof(why))
+                } else if incremental
                     && !macho_args.objc_stubs_small
                     && macho_args.byte_policies_fit_snapshot()
                     && map_file.is_none()
@@ -849,4 +851,24 @@ fn header_identity_respects_bundle_precedence() {
             assert_eq!(bald_macho_core::OutputMode::resolve(kind, dynamic).header_symbol(), kind.header_symbol());
         }
     }
+}
+
+/// Why a patch could not report what a full link would: a patch replays the
+/// cached link's warnings, so it declines when a changed input may add one
+/// (a newer deployment target) or a cached one names it and may no longer hold.
+#[cfg(unix)]
+fn diagnostics_change(changes: &bald_fast_relink_plan::ForeignChanges, args: &bald_args_macho::MachoArgs) -> Option<String> {
+    let (platform, target) = (args.platform.version.0, args.platform.version.1);
+    for file in &changes.files {
+        if changes.cache.warnings.iter().any(|warning| warning.contains(&file.path) || warning.contains(&file.cache_path)) {
+            return Some(format!("a cached warning names {}, which changed", file.path));
+        }
+        if bald_macho_read::is_macho(file.data)
+            && bald_macho_read::filetype(file.data) == bald_macho_types::MH_OBJECT
+            && bald_macho_read::minimum_os(file.data, platform).is_some_and(|minimum| minimum > target)
+        {
+            return Some(format!("{} targets a newer OS than the link, which a full link warns about", file.path));
+        }
+    }
+    None
 }

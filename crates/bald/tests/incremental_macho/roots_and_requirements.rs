@@ -240,3 +240,21 @@ fn dead_strip_patches_do_not_keep_exports_or_binds_nothing_reaches() {
     let log = p.ok(&flags, false);
     assert!(log.contains("patch-link:"), "{log}");
 }
+
+/// A patch replays the cached link's warnings. An edit that brings a new one
+/// (an object built for a newer OS than the target) must reach a full link,
+/// which reports it, and with `-fatal_warnings` fails, as a fresh link does.
+#[test]
+fn patches_do_not_hide_warnings_a_changed_object_brings() {
+    let sdk = bald_test_support_macho::macho::Sdk::stand_in();
+    let flags = ["-fatal_warnings", "-L", sdk.lib_dir(), "-lSystem"];
+    let p = Project::new();
+    let source = ".text\n.globl _main\n_main: mov w0,#1\nret\n.subsections_via_symbols\n";
+    p.compile("edit", source);
+    p.ok(&flags, false);
+    bald_test_support_incremental::compile_asm(p.dir(), "arm64-apple-macos14", "edit", source);
+    let output = p.link(&flags, false);
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{log}");
+    assert!(log.contains("newer than target minimum"), "{log}");
+}
