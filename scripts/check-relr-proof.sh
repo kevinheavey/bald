@@ -7,8 +7,11 @@ if (( $# > 1 )) || [[ -n "${1:-}" && "$1" != --images ]]; then
     exit 2
 fi
 out=$(mktemp -d)
-trap 'rm -r -- "$out"' EXIT
+# Join outstanding checks even on an early exit, before removing their inputs.
+trap 'wait; rm -r -- "$out"' EXIT
 export LEAN_PATH="$out"
+# The proof modules and Rust MIR build have independent inputs. Join
+# before the first Lean replay, which imports the compiled modules.
 (
     cd verification
     for module in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
@@ -43,13 +46,15 @@ export LEAN_PATH="$out"
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire; do
         lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
     done
-)
+) &
+modules=$!
 # All generated inputs to the kernel must agree with the pinned compiler.
 # Request a fresh MIR path each time, even with a warm Cargo target.
 for crate in fast-relink elf-relink elf-driver native-runtime link-outcome output-io \
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
 done
+wait "$modules"
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
@@ -103,37 +108,47 @@ if [[ "${1:-}" == --images ]]; then
     cargo test --locked -p bald-input-cache-store --test cache_wire
     cargo build --locked -p bald-elf --no-default-features
     linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    # The image corpora use their own directories and only need the built linker.
+    (
+        for corpus in full stress; do
+            dir="$out/$corpus"
+            mkdir "$dir"
+            states=38
+            args=()
+            if [[ $corpus == stress ]]; then
+                states=6
+                args=(--quick --stress)
+            fi
+            python3 verification/relr_images.py --linker "$linker" --out "$dir/images" "${args[@]}" \
+                --gnu-manifest "$dir/gnu64" --gnu32-manifest "$dir/gnu32" \
+                --elf32-manifest "$dir/elf32" > "$dir/elf64"
+            for width in 32 64; do
+                lean -DwarningAsError=true --run verification/RelrImages.lean \
+                    "$states" "$dir/elf$width" "$dir/gnu$width"
+            done
+        done
+        python3 verification/relr_corpus.py --linker "$linker"
+        python3 verification/relr_raw_corpus.py --linker "$linker"
+        python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
+    ) &
+    images=$!
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
         python3 verification/link_resolve_cases.py --linker "$linker"
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
+    # Both consumers read the completed history and work in private directories.
+    python3 verification/link_driver.py --linker "$linker" "$out/links" &
+    driver=$!
+    python3 verification/link_observed.py --linker "$linker" --baseline "$out/links" &
+    observed=$!
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
     python3 verification/link_transaction.py --linker "$linker"
     lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
-    python3 verification/link_driver.py --linker "$linker" "$out/links"
-    python3 verification/link_observed.py --linker "$linker" --baseline "$out/links"
     python3 verification/link_rollback.py
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_prefilter.py
-    for corpus in full stress; do
-        dir="$out/$corpus"
-        mkdir "$dir"
-        states=38
-        args=()
-        if [[ $corpus == stress ]]; then
-            states=6
-            args=(--quick --stress)
-        fi
-        python3 verification/relr_images.py --linker "$linker" --out "$dir/images" "${args[@]}" \
-            --gnu-manifest "$dir/gnu64" --gnu32-manifest "$dir/gnu32" \
-            --elf32-manifest "$dir/elf32" > "$dir/elf64"
-        for width in 32 64; do
-            lean -DwarningAsError=true --run verification/RelrImages.lean \
-                "$states" "$dir/elf$width" "$dir/gnu$width"
-        done
-    done
-    python3 verification/relr_corpus.py --linker "$linker"
-    python3 verification/relr_raw_corpus.py --linker "$linker"
-    python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
+    wait "$driver"
+    wait "$observed"
+    wait "$images"
 fi

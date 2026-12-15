@@ -225,18 +225,51 @@ that share a baseline together and chooses the fewest runners within two
 minutes of the fastest estimated plan. The slowest job must also fit the
 time estimate for the previous split of six suites or five cases per job.
 
+Within a shard, `--parallel` groups up to four small suites in one Kani
+invocation. Only suites in `SHARED_RUN` are eligible. Required witness
+counts still force a separate invocation. Across ten local groups from
+the full matrix, batching reduced the combined time from 359 to 292
+seconds. All 53 harness reports matched.
+
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
-A full review uses ten proof jobs and eight mutation jobs on the same
-revision. Proof-only sweeps keep nine jobs. In runs 49110011036 and
+For full reviews and large batches that would fill all 18 runners, the
+planner tries every split between proof and mutation jobs and minimizes
+the longest estimated job. It compares packing by total replay time
+with counting exclusive replays twice since they occupy both workers.
+Each runner's estimate adds exclusive replay time to the slower worker's
+load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
 CI uses `--parallel` to replay independent mutations in two copies of
 the same archive, each with a separate Cargo target directory. Cases
-sharing a baseline stay on one worker. Response expansion, PDB MSF
-and GNU lookup checks run alone to limit peak memory. Local replay
-remains serial unless requested.
+sharing a baseline stay on one worker. Response expansion, PDB MSF,
+GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
+memory. Local replay remains serial unless requested.
+
+On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
+verification time for X196 from 333 to 251 seconds and X213 from 259
+to 172 seconds. Both retained their witness counts (7 and 6), and both
+mutations still triggered the expected assertion. Peak memory fell by
+about 2 GiB per harness. The parser suite now runs two checks at a time.
+The same solver reduced the local response suite from 1,533 to 817
+seconds with identical assertion and witness counts on all 19 proofs.
+All 19 response mutations were caught. Keep those proofs serial since
+a single replay can still use 5 GiB.
+
+On four local CPUs, the resolver extraction, veneer, ENDBR, Wasm table
+and AArch64 memory tagging suites together took 814 seconds with the
+same MiniSat settings, down from 938 seconds. Assertion and cover counts
+matched across all 13 proofs. Their 11 mutation replays fell from 2,472
+to 2,107 seconds in total, including clean baselines. All were caught.
+Keep the five PE address proofs in separate binaries. Combining them
+saved 61 seconds out of 1,154 but raised peak RSS from 3.0 to 7.9 GiB.
+
+For the ELF loader string and native output conflict proofs, using
+explicit arrays without SAT preprocessing reduced local suite times
+from 510 to 391 seconds and 247 to 231 seconds, respectively. All
+43,872 property results matched, including 18 named witnesses.
 
 ## Verification runs
 

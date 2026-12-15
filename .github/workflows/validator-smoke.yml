@@ -61,6 +61,17 @@ jobs:
         run: |
           python3 scripts/test_validator_dependencies.py
           python3 scripts/check-validator-dependencies.py
+      - name: Speed up capture and replay
+        # Each capture hashes the entire linker before and after the link.
+        # Keep debug assertions and optimize only SHA-256. Drop the linker's
+        # symbol table without stripping the validator or test harnesses.
+        run: |
+          cat >> "$CARGO_HOME/config.toml" <<'EOF'
+          [profile.dev.package.sha2]
+          opt-level = 3
+          [profile.dev.package.bald-elf]
+          strip = "symbols"
+          EOF
       - name: Check Cargo history transitions and replay controls
         run: |
           python3 scripts/test_validator_cargo_edits.py

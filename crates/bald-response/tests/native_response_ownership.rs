@@ -12,7 +12,7 @@ pub mod response {
     // into CBMC. Both uses of fs::read in the included module typecheck against
     // this model; any new use of an error payload must revisit the contract.
     mod std {
-        pub(super) use ::std::{env, ffi, io, mem, path, str};
+        pub(super) use ::std::{env, ffi, io, iter, mem, path, str};
         #[cfg(test)]
         pub(super) use ::std::{process, sync, time};
         pub(super) mod fs {
