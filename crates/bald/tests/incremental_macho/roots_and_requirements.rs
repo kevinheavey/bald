@@ -193,3 +193,50 @@ fn executable_entry_candidates_cannot_disappear_or_change_silently() {
     assert_eq!(word("out"), word("fresh"), "{log}");
     assert_eq!(word("out"), 0x5280_0000 | (42 << 5));
 }
+
+/// Under `-dead_strip` a patch keeps what the image kept, but a fresh link
+/// strips what an edit no longer reaches. Dead bytes may stay; a definition
+/// another object exports or a bind it holds may not, so a patch that would
+/// keep one declines, and the full link matches a fresh one.
+#[test]
+fn dead_strip_patches_do_not_keep_exports_or_binds_nothing_reaches() {
+    use bald_test_support_macho::macho::Sdk;
+    let sdk = Sdk::stand_in();
+    let flags = ["-dead_strip", "-L", sdk.lib_dir(), "-lSystem"];
+    let p = Project::new();
+    let names = |fresh: bool| -> Vec<String> {
+        let image = std::fs::read(p.dir().join(if fresh { "fresh" } else { "out" })).unwrap();
+        let mut names: Vec<String> = (symbol_table(&image).into_iter())
+            .map(|symbol| symbol.name)
+            .filter(|name| matches!(name.as_str(), "_anchor" | "_puts" | "_main"))
+            .collect();
+        names.sort();
+        names
+    };
+    let edit = |calls: &str, value: u32| {
+        p.compile(
+            "edit",
+            &format!(
+                ".text\n.globl _main\n_main: {calls}mov w0,#{value}\nret\n\
+                 _helper: b _puts\n.subsections_via_symbols\n"
+            ),
+        );
+    };
+    edit("bl _anchor\nbl _helper\n", 1);
+    p.ok(&flags, false);
+    assert_eq!(names(false), ["_anchor", "_main", "_puts"]);
+    // `_anchor`, in the unchanged object, loses its only caller; then
+    // `_helper` does, and with it the only use of `_puts`.
+    for (calls, stale) in [("bl _helper\n", "_anchor"), ("", "_puts")] {
+        edit(calls, 2);
+        let log = p.ok(&flags, false);
+        assert!(log.contains(&format!("{stale} is no longer reached")), "{log}");
+        p.ok(&flags, true);
+        assert_eq!(names(false), names(true), "{log}");
+        assert!(!names(false).iter().any(|name| name == stale), "{log}");
+    }
+    // Dead code that holds nothing outside costs only bytes: still a patch.
+    edit("", 3);
+    let log = p.ok(&flags, false);
+    assert!(log.contains("patch-link:"), "{log}");
+}
