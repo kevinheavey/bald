@@ -687,7 +687,7 @@ bald-macho-chained = { path = "crates/bald-macho-chained", version = "2.0.0" }
 bald-macho-coalesce = { path = "crates/bald-macho-coalesce", version = "1.0.0" }
 bald-macho-commands = { path = "crates/bald-macho-commands", version = "1.0.0" }
 bald-macho-copy-shape = { path = "crates/bald-macho-copy-shape", version = "1.0.0" }
-bald-macho-core = { path = "crates/bald-macho-core", version = "2.0.0" }
+bald-macho-core = { path = "crates/bald-macho-core", version = "2.1.0" }
 bald-macho-debug = { path = "crates/bald-macho-debug", version = "1.0.0" }
 bald-macho-dependency-info = { path = "crates/bald-macho-dependency-info", version = "7.0.0" }
 bald-macho-discover = { path = "crates/bald-macho-discover", version = "1.0.0" }
