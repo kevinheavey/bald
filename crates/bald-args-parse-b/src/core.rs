@@ -187,18 +187,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-fini" | "--fini" => linking.fini = Some(next(arg)?.to_string()),
         "--incremental" => state.elf_link.set_incremental(true),
         "--no-incremental" => state.elf_link.set_incremental(false),
-        "-Map" | "--Map" => {
-            state.common.select_map_file(state.diagnostics, next(arg)?);
-            if state.common.args.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
-                diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
-            }
-        }
-        s if s.starts_with("-Map=") => {
-            state.common.select_map_file(state.diagnostics, &s["-Map=".len()..]);
-            if state.common.args.map_file.is_none() && !state.common.mode.lld() && !state.common.llvm_grammar {
-                diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
-            }
-        }
+        "-Map" | "--Map" => state.common.select_map_file(state.diagnostics, next(arg)?),
+        s if s.starts_with("-Map=") => state.common.select_map_file(state.diagnostics, &s["-Map=".len()..]),
         "-M" | "--print-map" => {
             state.common.args.map_file = None;
             state.diagnostics.args.print_map = true;

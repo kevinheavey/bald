@@ -474,6 +474,14 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if ignored_style {
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
+    // GNU ld checks only the final map destination, after -w and --fatal-warnings.
+    if state.common.empty_map_file
+        && !state.diagnostics.args.print_map
+        && !state.common.mode.lld()
+        && !state.common.llvm_grammar
+    {
+        diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
+    }
     for value in state.elf_link.ignored_z.drain(..) {
         if state.common.args.fatal_warnings && !diagnostics.silenced() {
             return Err(bald_error::invalid_invocation(format!("unsupported option: -z {value}")));
