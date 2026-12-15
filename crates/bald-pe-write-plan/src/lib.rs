@@ -131,6 +131,8 @@ pub struct ArchiveRecord {
     pub digests: Vec<(String, [u8; 16])>,
     pub indexes: Vec<ArchiveIndex>,
     pub importable: Importable,
+    /// The names the archives' symbol indexes offer.
+    pub offers: bald_pe_archive_offers::Offers,
 }
 
 /// `PeOptions::incremental_archives`: the background archive record, received
