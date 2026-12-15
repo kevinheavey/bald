@@ -91,14 +91,15 @@ impl Selection {
                     strong.insert(name);
                 } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     && let Some((target, search)) = object.weak_external(SymbolId::from_usize_unchecked(index))
+                    // A fallback index past the table is left to native
+                    // resolution, which reports it.
+                    && let Some(fallback) = object.symbols.get(target.index())
                     // An optional native declaration may use absolute zero
                     // as its fallback; a real IR weak definition replaces it.
-                    && (object.symbols[target.index()].section_number > 0
-                        || object.symbols[target.index()].section_number == IMAGE_SYM_ABSOLUTE
-                            && object.symbols[target.index()].value == 0)
+                    && (fallback.section_number > 0
+                        || fallback.section_number == IMAGE_SYM_ABSOLUTE && fallback.value == 0)
                 {
                     let Some(&defined_at) = bindings.definition_positions.get(name) else { continue };
-                    let fallback = &object.symbols[target.index()];
                     let target_name = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                         Target::External(object.symbol_name(fallback))
                     } else {
