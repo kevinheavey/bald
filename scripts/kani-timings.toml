@@ -310,7 +310,10 @@ branch_fields_and_reach_match_the_isa = 5
 cache_path_matches_wide_endpoint = 5
 capped_representatives_across_words = 10
 checksum_positions_follow_serialized_order = 45
-cli_dispatch_supplies_the_initial_expansion_state = 110
+# DRV3.cli and DRV3.native use the mean of runs 49626612068,
+# 49640437227 and 49653928728 per invocation, scaled by the combined
+# local replay time ratio after excluding backtrace formatting (126 / 222).
+cli_dispatch_supplies_the_initial_expansion_state = 45
 collecting_two_chunks_initializes_even_on_error = 20
 colliding_imports_reach_the_demand_list = 10
 colliding_paths_keep_the_last_serial_row = 20
@@ -390,7 +393,7 @@ mixed_formats_advance_to_the_terminator_or_fail_once = 30
 mixed_operands_preserve_set_location_offsets = 90
 named_and_ordered_bits_match_each_module = 95
 named_gaps_require_the_complete_discarded_prefix = 10
-native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename = 50
+native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename = 30
 nested_response_files_splice_tokens_in_place = 15
 nested_response_tokens = 30
 newly_armed_sources_reach_the_least_closed_set = 40
