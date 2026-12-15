@@ -1276,6 +1276,38 @@ fn edited_archive_members_are_re_placed() {
     archive_edits(&mut t, main, |_, _| {});
 }
 
+/// rustc can list its rlibs in another order. Where none of the moved ones
+/// shares a name with another, each resolves as it did and the relink is
+/// re-placed; where two add to one ordered section, as two initializers
+/// do, their parts change order, and the relink is linked in full.
+#[test]
+fn rlibs_that_change_order_keep_their_initializers_in_link_order() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    rlib_metadata(&mut t);
+    let main = |n: i32| format!("{MAIN}int unused{n}(void) {{ return {n}; }}\n");
+    let rlibs = [t.path("libfirst.rlib"), t.path("libsecond.rlib")];
+    for (ctors, verdict) in [(false, "replace"), (true, "full")] {
+        let _ = std::fs::remove_file(t.path("cache"));
+        let ctor = |word: &str| {
+            if ctors {
+                format!("#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n")
+            } else {
+                String::new()
+            }
+        };
+        let first = t.pie("first.c", &format!("{}int value(int x) {{ return x * 3; }}\n", ctor("first")));
+        let second = t.pie("second.c", &format!("{}const char *greet(void) {{ return \"hi\"; }}\n", ctor("second")));
+        repack_rlib(&t, &rlibs[0], [first], "pack the first rlib");
+        repack_rlib(&t, &rlibs[1], [second], "pack the second rlib");
+        let inputs = rcgu_build(&mut t, "aaaaaaa", &[("main", &main(1))]);
+        let ordered = |a: usize, b: usize| [inputs[0].clone(), rlibs[a].clone(), rlibs[b].clone()];
+        expect_route(link(&t, &ordered(0, 1), false).1, "full");
+        let inputs = rcgu_build(&mut t, "bbbbbbb", &[("main", &main(2))]);
+        let ordered = [inputs[0].clone(), rlibs[1].clone(), rlibs[0].clone()];
+        relink_and_compare(&t, &ordered, verdict);
+    }
+}
+
 /// A binary crate's codegen units are direct inputs, renamed on every build
 /// (`crate-hash.unit.session.rcgu.o`): rustc adds a unit, then drops one,
 /// changing the command line, and each relink is re-placed.

@@ -1379,6 +1379,48 @@ fn reordered_rlibs_re_place_unless_they_define_a_name_alike() {
     assert!(String::from_utf8_lossy(&log.stderr).contains("define a name alike"));
 }
 
+/// Reordered rlibs whose initializers both run change the order they run
+/// in: such a relink runs in full.
+#[test]
+fn reordered_rlibs_with_initializers_link_in_full() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let flags = ["-O1"];
+    let rlib = |t: &Relink, name: &str, digit: i32| -> Option<String> {
+        let source = format!(
+            "extern int order;\n__attribute__((constructor)) static void init(void) {{ order = order * 10 + {digit}; }}\n\
+             int from_{name}(int x) {{ return x + {digit}; }}\n"
+        );
+        let object = t.compile(&format!("{name}.c"), &source, &flags);
+        let archive = t.path(&format!("lib{name}.rlib"));
+        pack_archive(&archive, [&object]).then(|| archive.to_string_lossy().into_owned())
+    };
+    let (Some(a), Some(b)) = (rlib(&t, "a", 1), rlib(&t, "b", 2)) else {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    };
+    let run_c = |k: i32| {
+        format!(
+            "void __wasm_call_ctors(void);\nint from_a(int);\nint from_b(int);\nint order;\n\
+             __attribute__((export_name(\"run\"))) int run(void) {{ __wasm_call_ctors(); \
+             return order * 1000 + from_a({k}) + from_b({k}); }}\n"
+        )
+    };
+    let units = |t: &mut Relink, k: i32, archives: [&String; 2]| {
+        t.inputs = vec![t.compile("run.rcgu.c", &run_c(k), &flags).to_string_lossy().into_owned()];
+        t.inputs.extend(archives.iter().map(|a| (*a).clone()));
+    };
+    units(&mut t, 1, [&a, &b]);
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, 2, [&b, &a]);
+    let log = t.link("out.wasm", &[]);
+    assert_eq!(verdict(&log), Verdict::Full, "{}", String::from_utf8_lossy(&log.stderr));
+    assert!(String::from_utf8_lossy(&log.stderr).contains("add to one ordered section"));
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let Some(ran) = run(&t.path("scratch/out.wasm")) {
+        assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
+    }
+}
+
 /// Every export of the module at `path` called with 5 and 3, under Node.
 fn run_exports(path: &Path) -> Option<String> {
     let script = "const m = new WebAssembly.Instance(new WebAssembly.Module(require('fs').readFileSync(process.argv[1])), {});\
