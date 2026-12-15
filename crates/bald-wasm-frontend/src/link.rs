@@ -50,7 +50,7 @@ pub fn link(
         };
         let relinked = crate::relink::try_fast(par, opts, argv, &context, cache.commit(), timer);
         if relinked && let Some(depfile) = depfile {
-            depfile.commit(par)?;
+            bald_wasm_options::remove_superseded(depfile.commit(par)?);
         }
         Ok(relinked)
     };
@@ -141,7 +141,7 @@ pub fn link(
     if let Some(transaction) = transaction
         && (result.is_ok() || failed_before_publish)
     {
-        transaction.commit(par)?;
+        bald_wasm_options::remove_superseded(transaction.commit(par)?);
     }
     let dependencies = report_files::dependency_order(opts, dependencies);
     let result = result.map(|placed| {
