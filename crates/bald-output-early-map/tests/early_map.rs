@@ -60,3 +60,15 @@ fn finishing_without_a_bound_maps_the_whole_file() {
     assert_eq!(map.faulted(), 0);
     drop(map);
 }
+
+#[test]
+fn abandoning_active_helpers_releases_every_view_before_close() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut map = EarlyMap::new(fresh(directory.path())).ok().unwrap();
+    map.grow(4 * MIB, 2).unwrap();
+    map.grow(8 * MIB, 2).unwrap();
+    drop(map);
+    // A live mapping would prevent truncation on Windows.
+    let file = std::fs::File::create(directory.path().join("out.pdb")).unwrap();
+    assert_eq!(file.metadata().unwrap().len(), 0);
+}

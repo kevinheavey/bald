@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_types::{AuthEntry, GotEntry, GotTable, GotTarget};
 use bald_input_types::GlobalId;
 
 #[test]
@@ -27,6 +27,10 @@ fn signed_and_unsigned_slots_are_distinct_and_only_unsigned_slots_count_as_plain
     got.prepend(24);
     assert_eq!(got.size, 72);
     for &(entry, offset) in got.authenticated() {
+        let entry = match entry {
+            AuthEntry::Addr(t) => GotEntry::AuthAddr(t),
+            AuthEntry::TlsDesc(t) => GotEntry::AuthTlsDesc(t),
+        };
         assert!(offset >= 24);
         assert_eq!(got.offset_of(entry).unwrap(), offset);
         assert!(got.entries.contains(&(entry, offset)));

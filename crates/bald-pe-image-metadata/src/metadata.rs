@@ -72,15 +72,15 @@ pub fn write_exports(
     let context = symbols.name_context(prepared, imports);
     let mut rvas = FxHashMap::default();
     for request in &prepared.export_requests {
-        if request.forwarder {
+        if request.is_forwarder() {
             continue;
         }
-        let which = if request.target == request.name {
+        let which = if *request.target_name() == request.name {
             format!("exported symbol `{}`", request.name)
         } else {
-            format!("exported symbol `{}` targets symbol `{}`, which", request.name, request.target)
+            format!("exported symbol `{}` targets symbol `{}`, which", request.name, request.target_name())
         };
-        match resolve_name(request.target.as_slice(), &context, || None) {
+        match resolve_name(request.target_name().as_slice(), &context, || None) {
             Ok(target) if target.absolute() => {
                 let rva = if prepared.i386 || target.unresolved() {
                     target.rva.wrapping_sub(image_base) & u64::from(u32::MAX)
@@ -91,10 +91,10 @@ pub fn write_exports(
                             target.rva,
                         ))?
                 };
-                rvas.insert(request.target.clone(), rva);
+                rvas.insert(request.target_name().clone(), rva);
             }
             Ok(target) => {
-                rvas.insert(request.target.clone(), target.rva);
+                rvas.insert(request.target_name().clone(), target.rva);
             }
             Err(_) => bail!("{which} is undefined"),
         }
@@ -592,8 +592,8 @@ pub fn exported_symbols(prepared: &Prepared<'_>, symbols: &Symbols<'_>, gnu: boo
             // read its thunk's bytes. As DATA, MinGW auto-imports it and an
             // MSVC-style link reports it undefined.
             let inferred_data = !gnu
-                && !request.forwarder
-                && symbols.definitions.get(request.target.as_slice()).is_some_and(|definition| {
+                && !request.is_forwarder()
+                && symbols.definitions.get(request.target_name().as_slice()).is_some_and(|definition| {
                     // Code is executable or flagged code; a function in
                     // an executable section lacking CNT_CODE still needs
                     // its thunk.
@@ -601,14 +601,13 @@ pub fn exported_symbols(prepared: &Prepared<'_>, symbols: &Symbols<'_>, gnu: boo
                 });
             ExportSymbol {
                 name: request.name.clone(),
-                symbol: (!request.forwarder).then(|| request.target.clone()),
+                target: Some(request.export_target()),
                 ordinal: request.ordinal,
                 explicit_ordinal: request.explicit_ordinal,
                 is_data: request.data || inferred_data,
                 noname: request.noname,
                 private: request.private,
                 is_constant: request.constant,
-                forwarder: request.forwarder.then(|| request.target.clone()),
                 renames: request.renames.clone(),
             }
         })

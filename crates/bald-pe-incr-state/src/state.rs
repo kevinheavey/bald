@@ -3,6 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
+use bald_coff_types::PdataRecord;
 use bald_input_cache_format::{Generation, PeRevision};
 use bald_pe_incr_container::STATE_MAGIC as MAGIC;
 use bald_pe_incr_memo::Memo;
@@ -12,8 +13,7 @@ use bald_pe_incr_state_codec::{
     put_binding_root, put_importable, put_indexes, read_binding_root, read_importable, read_indexes,
 };
 
-/// `State::referenced`'s key for the entry that marks an object patches
-/// laid out.
+/// Key in `State::referenced` marking an object placed by a patch.
 pub const PATCHED: u128 = 0;
 /// The bit marking a stored `State::undefined` entry's object.
 const UNDEFINED: u32 = 1 << 31;
@@ -240,8 +240,8 @@ impl<'proof> State<'proof> {
         if self.arm64() { 0 } else { 0xcc }
     }
 
-    pub fn pdata_record(&self) -> usize {
-        if self.arm64() { 8 } else { 12 }
+    pub fn pdata_record(&self) -> PdataRecord {
+        if self.arm64() { PdataRecord::Arm64 } else { PdataRecord::X64 }
     }
 
     /// The spare initializer entries (`<incremental>`'s `.CRT$XCV`), if
@@ -688,16 +688,16 @@ impl<'proof> State<'proof> {
             None
         };
         let mut used = Vec::new();
-        for _ in 0..fixed.count(8)? {
+        for _ in 0..fixed.count::<8>()? {
             used.push(u64::from_le_bytes(fixed.array::<8>()?));
         }
         let any_comdats =
-            (0..fixed.count(8)?).map(|_| Some(u64::from_le_bytes(fixed.array::<8>()?))).collect::<Option<_>>()?;
+            (0..fixed.count::<8>()?).map(|_| Some(u64::from_le_bytes(fixed.array::<8>()?))).collect::<Option<_>>()?;
         let mut referencers = Vec::new();
         let mut referencer_objects = Vec::new();
-        for _ in 0..fixed.count(5)? {
+        for _ in 0..fixed.count::<5>()? {
             let at = u32::from_le_bytes(fixed.array::<4>()?);
-            let count = fixed.count(4)?;
+            let count = fixed.count::<4>()?;
             referencers.push((at, u32::try_from(referencer_objects.len()).ok()?));
             for _ in 0..count {
                 referencer_objects.push(u32::from_le_bytes(fixed.array::<4>()?));
@@ -706,33 +706,34 @@ impl<'proof> State<'proof> {
         let importable = read_importable(&mut fixed)?;
         let mut indexes = read_indexes(&mut fixed)?;
         let mut kept_aliases = Vec::new();
-        for _ in 0..fixed.count(20)? {
+        for _ in 0..fixed.count::<20>()? {
             let object = u32::from_le_bytes(fixed.array::<4>()?);
             kept_aliases.push((object, u128::from_le_bytes(fixed.array::<16>()?)));
         }
-        let weak_defaults =
-            (0..fixed.count(16)?).map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?))).collect::<Option<_>>()?;
+        let weak_defaults = (0..fixed.count::<16>()?)
+            .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
+            .collect::<Option<_>>()?;
         let missing_entry = match fixed.flag()? {
             true => Some(u128::from_le_bytes(fixed.array::<16>()?)),
             false => None,
         };
-        let local_imports = (0..fixed.count(20)?)
+        let local_imports = (0..fixed.count::<20>()?)
             .map(|_| {
                 let key = u128::from_le_bytes(fixed.array::<16>()?);
                 Some((key, u32::from_le_bytes(fixed.array::<4>()?)))
             })
             .collect::<Option<_>>()?;
         let mut chain_names = Vec::new();
-        for _ in 0..fixed.count(21)? {
+        for _ in 0..fixed.count::<21>()? {
             let key = u128::from_le_bytes(fixed.array::<16>()?);
             let object = u32::from_le_bytes(fixed.array::<4>()?);
             chain_names.push((key, object, fixed.array::<1>()?[0]));
         }
         let mut guid_imports = bald_pe_guid::codec::read(&mut fixed)?;
         let mut exporters = Vec::new();
-        for _ in 0..fixed.count(6)? {
+        for _ in 0..fixed.count::<6>()? {
             let object = u32::from_le_bytes(fixed.array::<4>()?);
-            let keys = (0..fixed.count(16)?)
+            let keys = (0..fixed.count::<16>()?)
                 .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
                 .collect::<Option<_>>()?;
             let users = match fixed.num()? {
@@ -741,7 +742,7 @@ impl<'proof> State<'proof> {
             };
             exporters.push((object, keys, users));
         }
-        let content_comdats = (0..fixed.count(16)?)
+        let content_comdats = (0..fixed.count::<16>()?)
             .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
             .collect::<Option<Vec<u128>>>()
             .filter(|keys| keys.is_sorted())?;
@@ -752,7 +753,7 @@ impl<'proof> State<'proof> {
             None
         } else {
             let mut pairs = Vec::new();
-            for _ in 0..fixed.count(2)? {
+            for _ in 0..fixed.count::<2>()? {
                 pairs.push((fixed.blob()?.to_vec(), fixed.blob()?.to_vec()));
             }
             Some(pairs).filter(|pairs| pairs.is_sorted())
@@ -767,7 +768,7 @@ impl<'proof> State<'proof> {
         let image_base = num(&mut c)?;
         let image_hash = c.array::<16>()?;
         let revision = PeRevision(c.array::<16>()?);
-        let count = c.count(64)?;
+        let count = c.count::<64>()?;
         let mut outputs = Vec::with_capacity(count);
         for _ in 0..count {
             let name = c.blob()?.to_vec();
@@ -791,7 +792,7 @@ impl<'proof> State<'proof> {
             return None;
         }
         let mut tls_alignments = Vec::new();
-        for _ in 0..c.count(6)? {
+        for _ in 0..c.count::<6>()? {
             let object = u32::from_le_bytes(c.array()?);
             let alignment = u16::from_le_bytes(c.array()?);
             if !alignment.is_power_of_two() || alignment > 8192 {
@@ -807,12 +808,12 @@ impl<'proof> State<'proof> {
         let exports_all = c.num()? != 0;
         let added = Added::from_sorted(read_names(&mut c)?);
         let (mut referenced, mut undefined) = (Vec::new(), Vec::new());
-        for _ in 0..c.count(20)? {
+        for _ in 0..c.count::<20>()? {
             let (key, object) = (u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?));
             let list = if object & UNDEFINED != 0 { &mut undefined } else { &mut referenced };
             list.push((key, object & !UNDEFINED));
         }
-        let count = c.count(24)?;
+        let count = c.count::<24>()?;
         let mut archives = Vec::with_capacity(count);
         for _ in 0..count {
             let path = std::str::from_utf8(c.blob()?).ok()?.to_owned();
@@ -825,7 +826,7 @@ impl<'proof> State<'proof> {
             indexes[at] = entry;
             updated_indexes.push(at);
         }
-        let count = c.count(32)?;
+        let count = c.count::<32>()?;
         let mut objects = Vec::with_capacity(count);
         for _ in 0..count {
             let name = std::str::from_utf8(c.blob()?).ok()?.to_owned();
@@ -839,7 +840,7 @@ impl<'proof> State<'proof> {
             let private_weak = flags & 2 != 0;
             let section_flags = bald_pe_incr_refs::policy::read_flags(&mut c)?;
             let detail = if c.flag()? {
-                let n = c.count(40)?;
+                let n = c.count::<40>()?;
                 let mut sections = Vec::with_capacity(n);
                 for _ in 0..n {
                     let key = c.blob()?.to_vec();
@@ -851,7 +852,7 @@ impl<'proof> State<'proof> {
                         capacity: num(&mut c)?,
                     });
                 }
-                let n = c.count(24)?;
+                let n = c.count::<24>()?;
                 let mut pinned = Vec::with_capacity(n);
                 for _ in 0..n {
                     pinned.push(Pinned {
@@ -867,7 +868,7 @@ impl<'proof> State<'proof> {
             };
             let mut ranges = Vec::new();
             if detail.is_none() {
-                for _ in 0..c.count(3)? {
+                for _ in 0..c.count::<3>()? {
                     ranges.push((u32::try_from(c.num()?).ok()?, num(&mut c)?, num(&mut c)?));
                 }
             }
@@ -895,16 +896,16 @@ impl<'proof> State<'proof> {
         let modules = c.num()?;
         let spare_used = num(&mut c)?;
         let mut merges = Vec::new();
-        for _ in 0..c.count(2)? {
+        for _ in 0..c.count::<2>()? {
             merges.push((c.blob()?.to_vec(), u32::try_from(c.num()?).ok()?));
         }
         let mut groups = Vec::new();
-        for _ in 0..c.count(8)? {
+        for _ in 0..c.count::<8>()? {
             groups.push(c.blob()?.to_vec());
         }
         let suffix_runs = bald_pe_incr_suffix_order::read(&mut c)?;
         let mut stand_ins = Vec::new();
-        for _ in 0..c.count(20)? {
+        for _ in 0..c.count::<20>()? {
             stand_ins.push((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?)));
         }
         let code = bald_pe_incr_refs::CodeReferences::decode(c.blob()?)?;

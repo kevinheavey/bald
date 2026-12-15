@@ -37,7 +37,7 @@ pub struct Lookup {
     globals: Vec<Vec<Global>>,
     unreadable: Vec<usize>,
     archives: Vec<bool>,
-    index: OnceCell<Vec<(u64, u32, u32)>>,
+    index: OnceCell<SortedIndex<Vec<(u64, u32, u32)>>>,
     providers: OnceCell<FxHashMap<u64, usize>>,
 }
 
@@ -137,8 +137,15 @@ fn visit_globals(table: &Symbols<'_>, mut visit: impl FnMut(Global)) -> Option<(
 #[cfg(test)]
 mod tests;
 
+/// Constructed only at publication, after sorting by hash, table and ordinal.
+struct SortedIndex<T>(T);
+
 /// Search the sorted (hash, table, global) index. Exact names are checked by the caller.
-fn matching(index: &[(u64, u32, u32)], hash: u64) -> impl Iterator<Item = (usize, usize)> + '_ {
+fn matching(
+    index: &SortedIndex<impl AsRef<[(u64, u32, u32)]>>,
+    hash: u64,
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let index = index.0.as_ref();
     let at = index.partition_point(|&(h, _, _)| h < hash);
     index[at..].iter().take_while(move |&&(h, _, _)| h == hash).map(|&(_, k, at)| (k as usize, at as usize))
 }

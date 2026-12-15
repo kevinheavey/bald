@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
@@ -30,11 +30,61 @@ impl<'a> Fallbacks<'a> {
     }
 }
 
-/// End extraction, keeping only its name table, to which the selected
-/// objects' symbols' name IDs refer.
-pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Arc<dyn bald_coff::SymbolNames + 'a> {
+/// Consume both sources of cached object handles before handing the live
+/// selection to the writer. No handle can escape from the returned selection.
+pub fn finish<'a>(
+    cache: ExtractionCache<'a>,
+    _: Fallbacks<'a>,
+    objects: Vec<ParsedCoff<'a>>,
+) -> (Arc<dyn bald_coff::SymbolNames + 'a>, Selection<'a>) {
     let ExtractionCache { names, .. } = cache;
-    Arc::new(Finished { names })
+    (Arc::new(Finished { names }), Selection(objects))
+}
+
+pub struct Selection<'a>(Vec<ParsedCoff<'a>>);
+type RetainedImports<'a> = (rustc_hash::FxHashSet<&'a [u8]>, rustc_hash::FxHashMap<Vec<u8>, Vec<u8>>);
+
+impl<'a> Selection<'a> {
+    pub fn objects(&self) -> impl Iterator<Item = &bald_coff::CoffObject<'a>> {
+        self.0.iter().map(Arc::as_ref)
+    }
+
+    /// Reuse each summary allocation until the LTO session can be dropped.
+    /// Native inputs do not need an extra reference-count operation.
+    pub fn replace_summaries(&mut self, lto: &lto::Lto<'_, 'a>, retained: Option<&RetainedImports<'_>>) -> Result<()> {
+        for slot in &mut self.0 {
+            let view = if let Some((selected, aliases)) = retained {
+                lto.directive_view_with_imports(slot.data, selected, aliases)?
+            } else {
+                lto.directive_view(slot.data)
+            };
+            let Some(bytes) = view else { continue };
+            let object = Arc::get_mut(slot).context("COFF summary is still shared after extraction")?;
+            let mut directives = bald_coff::CoffObject::parse(std::mem::take(&mut object.name), bytes)?;
+            directives.origin = object.origin;
+            directives.lto_summary = true;
+            if lto.gnu_ld() {
+                directives.retain_gnu_directives();
+            }
+            *object = directives;
+        }
+        Ok(())
+    }
+
+    pub fn into_owned(self) -> impl Iterator<Item = Result<bald_coff::CoffObject<'a>>> {
+        self.0.into_iter().map(|object| Arc::into_inner(object).context("COFF input is still shared after extraction"))
+    }
+}
+
+#[test]
+fn selection_consumes_live_objects_without_cloning_shared_inputs() {
+    let data = bald_pe_driver_directives::object(0x8664, &[]).unwrap();
+    let object = Arc::new(bald_coff::CoffObject::parse("input.obj", &data).unwrap());
+    let (_, shared) = finish(ExtractionCache::default(), Fallbacks::default(), vec![Arc::clone(&object)]);
+    assert!(shared.into_owned().next().unwrap().is_err());
+    let name = object.name.as_ptr();
+    let (_, selected) = finish(ExtractionCache::default(), Fallbacks::default(), vec![object]);
+    assert_eq!(selected.into_owned().next().unwrap().unwrap().name.as_ptr(), name);
 }
 
 /// Extraction's finished name table, with its names' hashes by ID.

@@ -332,7 +332,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         par,
         input.output,
         &bald_macho_unwind_write::UnwindInfoInputs {
-            arch: input.arch,
+            arch: input.arch.as_64().context("compact unwind requires a 64-bit target")?,
             unwind_sec: section,
             out_secs: input.sections,
             placements: input.placements,

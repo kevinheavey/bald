@@ -10,6 +10,8 @@ extern crate alloc;
 pub mod indices;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::mem::size_of_val;
+use core::num::NonZeroUsize;
 
 #[inline]
 /// `out` with a checksum of its bytes from `from` on appended: a side file
@@ -65,11 +67,17 @@ impl<'a> Cursor<'a> {
     }
 
     /// Reads a record count, rejecting counts the remaining bytes cannot hold
-    /// at `min_record_len` bytes each so callers may preallocate safely.
+    /// at `MIN_RECORD_LEN` bytes each so callers may preallocate safely.
+    /// A zero minimum is rejected at compile time.
     #[inline]
-    pub fn count(&mut self, min_record_len: usize) -> Option<usize> {
+    pub fn count<const MIN_RECORD_LEN: usize>(&mut self) -> Option<usize> {
+        self.bounded_count(const { NonZeroUsize::new(MIN_RECORD_LEN).expect("records require at least one byte") })
+    }
+
+    #[inline]
+    fn bounded_count(&mut self, width: NonZeroUsize) -> Option<usize> {
         let n = self.num()?;
-        (n <= self.remaining_len() / min_record_len).then_some(n)
+        (n <= self.remaining_len() / width).then_some(n)
     }
 
     /// Decode a counted collection after bounding its allocation by the
@@ -79,7 +87,7 @@ impl<'a> Cursor<'a> {
         &mut self,
         mut read: impl FnMut(&mut Self) -> Option<T>,
     ) -> Option<Vec<T>> {
-        let count = self.count(MIN_RECORD_LEN)?;
+        let count = self.count::<MIN_RECORD_LEN>()?;
         let mut records = Vec::with_capacity(count);
         for _ in 0..count {
             records.push(read(self)?);
@@ -100,19 +108,23 @@ impl<'a> Cursor<'a> {
     /// Reads a counted list of `(start, end)` pairs, each ordered and ending
     /// at or before `limit`.
     pub fn ranges(&mut self, limit: usize) -> Option<Vec<(usize, usize)>> {
-        let count = self.count(16)?;
-        if count == 0 {
+        let count = self.num()?;
+        // Validate once, before allocating or consuming any part of a record.
+        let pairs = self.remaining().as_chunks::<16>().0.get(..count)?;
+        if pairs.is_empty() {
             return Some(Vec::new());
         }
-        if count == 1 {
-            let start = self.num()?;
-            let end = self.num()?;
-            return (start <= end && end <= limit).then(|| Vec::from([(start, end)]));
+        if let [pair] = pairs {
+            let Ok(start) = usize::try_from(Le::get_at::<u64>(pair, 0)) else {
+                self.take(8)?;
+                return None;
+            };
+            self.take(16)?;
+            let end = usize::try_from(Le::get_at::<u64>(pair, 8)).ok()?;
+            return (start <= end && end <= limit).then(|| alloc::vec![(start, end)]);
         }
-        // count() proves this complete block fits, including on 32-bit hosts.
-        let bytes = &self.remaining()[..count * 16];
-        let mut records = Vec::with_capacity(count);
-        for (index, pair) in bytes.as_chunks::<16>().0.iter().enumerate() {
+        let mut records = Vec::with_capacity(pairs.len());
+        for (index, pair) in pairs.iter().enumerate() {
             let Ok(start) = usize::try_from(Le::get_at::<u64>(pair, 0)) else {
                 self.take(index * 16 + 8)?;
                 return None;
@@ -128,7 +140,7 @@ impl<'a> Cursor<'a> {
             }
             records.push((start, end));
         }
-        self.take(count * 16)?;
+        self.take(size_of_val(pairs))?;
         Some(records)
     }
 
@@ -246,6 +258,32 @@ mod tests {
     }
 
     #[test]
+    fn ranges_keep_the_scalar_cursor_on_truncation_and_bad_records() {
+        let mut bytes = Vec::new();
+        for value in [2, 0, 3, 4, 5] {
+            write_usize(&mut bytes, value);
+        }
+        for len in 0..bytes.len() {
+            let mut cursor = Cursor::new(&bytes[..len]);
+            assert_eq!(cursor.ranges(5), None);
+            let consumed = if len < 8 { 0 } else { 8 };
+            assert_eq!(cursor.remaining(), &bytes[consumed..len]);
+        }
+        for count in [0, 1, 2] {
+            Le::put_at(&mut bytes, 0, count as u64);
+            for limit in [2, 3, 5] {
+                let mut cursor = Cursor::new(&bytes);
+                let decoded = cursor.ranges(limit);
+                let expected = [(0, 3), (4, 5)];
+                let invalid = expected[..count].iter().position(|&(_, end)| end > limit);
+                assert_eq!(decoded.as_deref(), invalid.is_none().then_some(&expected[..count]));
+                let read = invalid.map_or(count, |i| i + 1);
+                assert_eq!(cursor.remaining(), &bytes[8 + read * 16..]);
+            }
+        }
+    }
+
+    #[test]
     fn counts_and_flags_reject_impossible_values() {
         let mut bytes = Vec::new();
         for value in [2, 1, 0, 2] {
@@ -254,12 +292,12 @@ mod tests {
         let mut cursor = Cursor::new(&bytes);
         // Two records of 12 bytes fit in the 24 bytes that follow the count;
         // two of 13 do not.
-        assert_eq!(cursor.count(12), Some(2));
+        assert_eq!(cursor.count::<12>(), Some(2));
         assert_eq!(cursor.flag(), Some(true));
         assert_eq!(cursor.flag(), Some(false));
         assert_eq!(cursor.flag(), None);
         let mut cursor = Cursor::new(&bytes);
-        assert_eq!(cursor.count(13), None);
+        assert_eq!(cursor.count::<13>(), None);
 
         let mut bytes = Vec::new();
         for value in [2, 0, 3, 3, 4] {

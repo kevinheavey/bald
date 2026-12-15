@@ -24,8 +24,13 @@ fn reference(groups: &Groups<'_>, mask: u8, count: usize) -> Option<Vec<u32>> {
 }
 #[test]
 fn replacements_retirements_and_new_owners_preserve_sorted_selection() {
-    let proof =
-        Proof::record([&[], &[]], &[owner(0, 1), owner(2, 2), owner(4, 3), owner(6, 1)].map(|o| o.base().unwrap()));
+    let proof = Proof::record(
+        [&[], &[]],
+        bald_pe_incr_ordered_state::OrderedOwners::checked(
+            &[owner(0, 1), owner(2, 2), owner(4, 3), owner(6, 1)].map(|o| o.base().unwrap()),
+        )
+        .unwrap(),
+    );
     let mut groups = Groups::new(proof);
     for o in [owner(0, 0), owner(1, 2), owner(2, 1), owner(4, 0), owner(5, 3), owner(6, 2), owner(9, 1)] {
         groups.updates.insert(o.id, OwnerUpdate { owner: o, rows: Default::default() });
@@ -47,8 +52,13 @@ fn participant_merge_matches_original_across_sparse_and_dense_histories() {
     };
     for n in 0..64u32 {
         let owners: Vec<_> = (0..n).map(|i| owner(i * 3 + 1, 1 + (next() % 3) as u8)).collect();
-        let mut groups =
-            Groups::new(Proof::record([&[], &[]], &owners.into_iter().map(|o| o.base().unwrap()).collect::<Vec<_>>()));
+        let mut groups = Groups::new(Proof::record(
+            [&[], &[]],
+            bald_pe_incr_ordered_state::OrderedOwners::checked(
+                &owners.into_iter().map(|o| o.base().unwrap()).collect::<Vec<_>>(),
+            )
+            .unwrap(),
+        ));
         for _ in 0..128 {
             let id = next() % 200;
             groups.updates.insert(
@@ -71,7 +81,11 @@ fn participant_merge_matches_original_across_sparse_and_dense_histories() {
 }
 #[test]
 fn corrupt_seed_rows_are_rejected_even_when_replaced_or_filtered_out() {
-    let original = Proof::record([&[], &[]], &[owner(1, 1), owner(5, 3)].map(|o| o.base().unwrap()));
+    let original = Proof::record(
+        [&[], &[]],
+        bald_pe_incr_ordered_state::OrderedOwners::checked(&[owner(1, 1), owner(5, 3)].map(|o| o.base().unwrap()))
+            .unwrap(),
+    );
     let mut variants = Vec::new();
     for (offset, bytes) in [
         (16, u32::MAX.to_le_bytes().to_vec()),

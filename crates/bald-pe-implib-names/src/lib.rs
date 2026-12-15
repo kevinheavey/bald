@@ -16,7 +16,7 @@ pub fn import_symbol(machine: u16, export: &ExportSymbol, names: &HashSet<&[u8]>
         return (BString::from(bstr::concat([b"_".as_slice(), name.as_slice()])), IMPORT_NAME_NOPREFIX);
     }
     if machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
-        && let Some(symbol) = &export.symbol
+        && let Some(symbol) = export.local_symbol()
         && export.mangled_from().is_some()
         && kill_at(symbol) == Some(name.as_slice())
     {
@@ -25,14 +25,14 @@ pub fn import_symbol(machine: u16, export: &ExportSymbol, names: &HashSet<&[u8]>
     if machine != IMAGE_FILE_MACHINE_I386
         || name.first().is_some_and(|b| matches!(b, b'?' | b'@'))
         || name.find(b"@@").is_some()
-        || (name.starts_with(b"_") && name.contains(&b'@') && export.symbol.as_ref() == Some(name))
+        || (name.starts_with(b"_") && name.contains(&b'@') && export.local_symbol() == Some(name))
     {
         return (name.clone(), IMPORT_NAME_NAME);
     }
     // `--kill-at`: the stdcall or fastcall symbol, its decoration undone for
     // the loader. An `--add-stdcall-alias` alias, whose decorated name is
     // exported too, is the plain C name's.
-    if let Some(symbol) = &export.symbol
+    if let Some(symbol) = export.local_symbol()
         && export.mangled_from().is_some()
     {
         if machine == IMAGE_FILE_MACHINE_I386
@@ -92,7 +92,7 @@ fn lld_link_naming(machine: u16, export: &ExportSymbol, mingw: bool) -> (BString
     } else {
         name.clone()
     };
-    let symbol = export.symbol.as_ref().unwrap_or(&external);
+    let symbol = export.local_symbol().unwrap_or(&external);
     if let Some(from) = export.mangled_from() {
         let offered = replace(symbol, from, &external).unwrap_or_else(|| symbol.to_owned());
         return (offered, IMPORT_NAME_UNDECORATE);
@@ -114,7 +114,7 @@ fn lld_link_naming(machine: u16, export: &ExportSymbol, mingw: bool) -> (BString
 fn bound_import_symbol(machine: u16, export: &ExportSymbol, mingw: bool) -> (BString, u16) {
     let name = &export.name;
     let i386 = machine == IMAGE_FILE_MACHINE_I386;
-    if let Some(symbol) = &export.symbol
+    if let Some(symbol) = export.local_symbol()
         && let Some((start, end)) = decorated_base(symbol, i386)
     {
         let offered = BString::from(bstr::concat([&symbol[..start], name.as_slice(), &symbol[end..]]));

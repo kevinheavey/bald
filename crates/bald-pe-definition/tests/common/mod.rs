@@ -5,9 +5,9 @@ pub fn specs(requests: &[ExportRequest]) -> Vec<String> {
         .iter()
         .map(|r| {
             let mut s = r.name.to_string();
-            if r.name != r.target || r.forwarder {
+            if r.name != *r.target_name() || r.is_forwarder() {
                 s.push('=');
-                s.push_str(&r.target.to_string());
+                s.push_str(&r.target_name().to_string());
             }
             if let Some(n) = r.ordinal() {
                 s.push_str(&format!(",@{n}"));

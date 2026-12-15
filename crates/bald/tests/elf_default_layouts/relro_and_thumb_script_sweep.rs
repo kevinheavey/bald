@@ -86,7 +86,7 @@ fn gnu_script_alias_of_a_thumb_function_keeps_the_thumb_bit() {
     let Some(t) = TestDir::requiring(&["llvm-mc"], "llvm-mc missing") else {
         return;
     };
-    let object = assemble_with(&t, &["llvm-mc", "-triple=thumbv7m-none-eabi", "-filetype=obj"], "startup", CM_STARTUP);
+    let object = assemble_with(&t, "llvm-mc", &["-triple=thumbv7m-none-eabi", "-filetype=obj"], "startup", CM_STARTUP);
     t.write("cm.ld", CM_SCRIPT);
     let out = gnu_ld(&t, &["-T", "cm.ld", object.to_str().unwrap(), "-o", "firmware.elf"]);
     assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
@@ -163,7 +163,7 @@ fn gnu_nmagic_image_without_bss_keeps_bss_start_and_end_at_the_data_end() {
         return;
     }
     let t = TestDir::new();
-    let object = assemble_with(&t, &["as"], "prog", ".globl _start\n.text\n_start: ret\n.data\nvalue: .quad 1\n");
+    let object = assemble_with(&t, "as", &[], "prog", ".globl _start\n.text\n_start: ret\n.data\nvalue: .quad 1\n");
     let out = gnu_ld(&t, &["-n", object.to_str().unwrap(), "-o", "prog"]);
     assert!(out.status.success(), "bald: {}", String::from_utf8_lossy(&out.stderr));
     let image: &Path = &t.path("prog");
@@ -183,7 +183,8 @@ fn gnu_nmagic_empty_bss_still_aligns_its_logical_cursor() {
         let t = TestDir::new();
         let object = assemble_with(
             &t,
-            &["as"],
+            "as",
+            &[],
             "prog",
             &format!(".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.balign {alignment}\n"),
         );

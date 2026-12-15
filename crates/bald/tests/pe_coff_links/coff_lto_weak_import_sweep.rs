@@ -24,14 +24,14 @@ fn have_msvc() -> bool {
 /// `kernel32.lib` (llvm-dlltool) with `ExitProcess`, for the lld-link links.
 fn kernel32_lib(t: &P) -> PathBuf {
     let lib = t.path("k32.lib");
-    kernel32_import(t, &["llvm-dlltool", "-m", "i386:x86-64"], &lib);
+    kernel32_import(t, "llvm-dlltool", &["-m", "i386:x86-64"], &lib);
     lib
 }
 
 /// `libk32.a` (GNU dlltool) with `ExitProcess`, in `dir`.
 fn mingw_kernel32(t: &P, dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
-    kernel32_import(t, &["x86_64-w64-mingw32-dlltool"], &dir.join("libk32.a"));
+    kernel32_import(t, "x86_64-w64-mingw32-dlltool", &[], &dir.join("libk32.a"));
 }
 
 fn lld_link_both(t: &P, stem: &str, args: &[&Path]) -> [(PathBuf, Output); 2] {

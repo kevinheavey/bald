@@ -36,9 +36,11 @@ pub fn convert(
 ) -> Result<Plan> {
     // `__init_offsets` tables hold 4-byte offsets into 8-byte pointers; the
     // format exists only in 64-bit images.
-    if !arch.is_64() {
-        return Ok(Plan::default());
-    }
+    let branch = match arch {
+        Arch::Arm64 => ARM64_RELOC_BRANCH26,
+        Arch::X86_64 => X86_64_RELOC_BRANCH,
+        Arch::Arm => return Ok(Plan::default()),
+    };
     use rayon::prelude::*;
     // Per object, its initializer tables. A converted table no longer
     // defines pointer-array symbols, as in LLD; referring to one would
@@ -151,15 +153,7 @@ pub fn convert(
                     .enumerate()
                     .map(|(i, relocation)| RelocationInfo {
                         r_address: (i * 4) as i32,
-                        r_info: relocation.symbolnum()
-                            | (1 << 27)
-                            | (2 << 25)
-                            | (1 << 24)
-                            | (u32::from(match arch {
-                                Arch::Arm64 => ARM64_RELOC_BRANCH26,
-                                Arch::X86_64 => X86_64_RELOC_BRANCH,
-                                Arch::Arm => unreachable!("convert returns above for 32-bit arches"),
-                            }) << 28),
+                        r_info: relocation.symbolnum() | (1 << 27) | (2 << 25) | (1 << 24) | (u32::from(branch) << 28),
                     })
                     .collect();
                 sections.push(Section { atom, relocations });

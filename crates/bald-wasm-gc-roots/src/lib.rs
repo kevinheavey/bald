@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bald_wasm_binary::Ref;
 use bald_wasm_gc_types::{LiveInputs, Prepared, SelectionState};
+use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use bald_wasm_resolution::link::resolve;
 use bald_wasm_select::select::{add_export, add_function_export, function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
@@ -256,7 +257,13 @@ pub fn prepare<'ctx, 'a>(
     )?;
     drop(resolved_aliases);
     signature_stubs.extend(definition_stubs);
-    let runtime_names = ["__wasm_init_tls", opts.tls_base_name(), "__tls_size", "__tls_align"];
+    let runtime = [
+        RuntimeExport::InitTls,
+        RuntimeExport::Global(opts.tls_base()),
+        RuntimeExport::Global(SyntheticGlobal::TlsSize),
+        RuntimeExport::Global(SyntheticGlobal::TlsAlign),
+    ];
+    let runtime_names = runtime.map(RuntimeExport::name);
     let mut runtime_exports = BTreeSet::new();
     let mut exports: BTreeMap<String, Ref> = BTreeMap::new();
     // --export-all exports __wasm_call_ctors, which wasm-ld always defines.
@@ -268,20 +275,26 @@ pub fn prepare<'ctx, 'a>(
         } else if name == "__wasm_call_ctors" {
             want_ctors = true;
             true
-        } else if (opts.multithreaded() && runtime_names.contains(&name))
-            // wasm-ld defines __tls_base without shared memory too.
-            || (name == "__tls_base" && !opts.relocatable() && !opts.cooperative_threading())
-            // wasm-ld always defines a non-PIC stack pointer, and the
-            // indirect function table whenever the module has one; its
-            // non-PIC __memory_base and __table_base are globals too.
-            || (!opts.pic()
-                && (name == opts.stack_pointer_name()
-                    || matches!(name, "__memory_base" | "__table_base") || (name == INDIRECT && !opts.table.imported())))
-        {
-            runtime_exports.insert(name.to_owned());
-            true
         } else {
-            false
+            let export = if opts.multithreaded()
+                && let Some(export) = runtime.iter().find(|e| e.name() == name)
+            {
+                *export
+            } else if name == "__tls_base" && !opts.relocatable() && !opts.cooperative_threading() {
+                RuntimeExport::Global(SyntheticGlobal::TlsBase)
+            } else if !opts.pic() {
+                match name {
+                    INDIRECT if !opts.table.imported() => RuntimeExport::IndirectTable,
+                    "__memory_base" => RuntimeExport::Global(SyntheticGlobal::MemoryBase),
+                    "__table_base" => RuntimeExport::Global(SyntheticGlobal::TableBase),
+                    n if n == opts.stack_pointer_name() => RuntimeExport::Global(opts.stack_pointer()),
+                    _ => return false,
+                }
+            } else {
+                return false;
+            };
+            runtime_exports.insert(export);
+            true
         }
     };
     // Export naming belongs to the resolved body, even when its original
@@ -405,20 +418,20 @@ pub fn prepare<'ctx, 'a>(
         }
     }
     if opts.multithreaded() && opts.export_all {
-        runtime_exports.extend(runtime_names.map(str::to_owned));
+        runtime_exports.extend(runtime);
     }
     // Without shared memory, wasm-ld defines an immutable __tls_base, the
     // start of the TLS block, when it is used or --export-all asks for it.
     if opts.export_all && !opts.relocatable() && !opts.cooperative_threading() && !defs.contains_key("__tls_base") {
-        runtime_exports.insert("__tls_base".to_owned());
+        runtime_exports.insert(RuntimeExport::Global(SyntheticGlobal::TlsBase));
     }
     // wasm-ld 23 defines a non-PIC __memory_base and __table_base, as
     // immutable globals, for --export-all, for an export naming them (above),
     // or for a reference to them (see bald-wasm-imports).
     if !opts.pic() && !opts.relocatable() && opts.export_all {
-        for base in ["__memory_base", "__table_base"] {
-            if !defs.contains_key(base) {
-                runtime_exports.insert(base.to_owned());
+        for base in [SyntheticGlobal::MemoryBase, SyntheticGlobal::TableBase] {
+            if !defs.contains_key(base.name()) {
+                runtime_exports.insert(RuntimeExport::Global(base));
             }
         }
     }
@@ -430,7 +443,7 @@ pub fn prepare<'ctx, 'a>(
         && (opts.export_all || opts.export_dynamic)
         && !defs.contains_key(opts.stack_pointer_name())
     {
-        runtime_exports.insert(opts.stack_pointer_name().to_owned());
+        runtime_exports.insert(RuntimeExport::Global(opts.stack_pointer()));
     }
     // As in wasm-ld, -u only extracts archive members: it does not keep the
     // symbol alive for garbage collection.

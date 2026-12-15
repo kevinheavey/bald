@@ -2,6 +2,41 @@ use crate::discarded;
 use crate::object::{Chunk, Object, Reloc, relocations};
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::Reader;
+/// Operand shapes on the wire. The kind byte is retained for compact storage,
+/// but only a decoded shape determines how much to read and what index to check.
+#[derive(Clone, Copy)]
+enum Operand {
+    Function,
+    Function32,
+    Function64,
+    Data32,
+    Data64,
+    Type,
+    Global,
+    Section32,
+    Tag,
+    Table,
+}
+
+impl Operand {
+    #[inline(always)]
+    fn decode(kind: u8) -> Result<Self> {
+        Ok(match kind {
+            0..=2 | 12 | 18 | 19 | 24 | 26 => Self::Function,
+            8 => Self::Function32,
+            22 => Self::Function64,
+            3..=5 | 11 | 21 | 23 => Self::Data32,
+            14..=17 | 25 | 27 => Self::Data64,
+            6 => Self::Type,
+            7 | 13 => Self::Global,
+            9 => Self::Section32,
+            10 => Self::Tag,
+            20 => Self::Table,
+            _ => anyhow::bail!("unsupported WebAssembly relocation {kind}"),
+        })
+    }
+}
+
 /// A complete wire operand, validated against the owning target namespace.
 /// Never stored in a chunk or the compact relocation array.
 struct ValidatedOperand {
@@ -21,35 +56,32 @@ impl ValidatedOperand {
         custom_type_relocs: &mut bool,
     ) -> Result<Self> {
         let kind = s.byte()?;
-        ensure!(kind <= 27, "unsupported WebAssembly relocation {kind}");
+        let operand = Operand::decode(kind)?;
         let offset = s.u32()? as usize;
         let index = s.u32()? as usize;
-        let addend = if matches!(kind, 3..=5 | 8 | 9 | 11 | 21 | 23) {
-            i64::from(s.i32()?)
-        } else if matches!(kind, 14..=17 | 22 | 25 | 27) {
-            s.i64()?
-        } else {
-            0
+        let addend = match operand {
+            Operand::Function32 | Operand::Data32 | Operand::Section32 => i64::from(s.i32()?),
+            Operand::Function64 | Operand::Data64 => s.i64()?,
+            Operand::Function | Operand::Type | Operand::Global | Operand::Tag | Operand::Table => 0,
         };
-        if kind == 6 {
-            ensure!(index < types, "invalid relocation type index");
-            *custom_type_relocs |= section == 0;
-        } else {
-            let sym = symbols.get(index).context("invalid relocation symbol index")?;
-            let expected = match kind {
-                0..=2 | 8 | 12 | 18 | 19 | 22 | 24 | 26 => 0,
-                3..=5 | 11 | 14..=17 | 21 | 23 | 25 | 27 => 1,
-                7 | 13 => 2,
-                20 => 5,
-                10 => 4,
-                9 => 3,
-                _ => unreachable!(),
-            };
-            ensure!(
-                sym.kind == expected || (matches!(kind, 7 | 13) && matches!(sym.kind, 0 | 1)),
-                "relocation/symbol kind mismatch"
-            );
-        }
+        let expected = match operand {
+            Operand::Type => {
+                ensure!(index < types, "invalid relocation type index");
+                *custom_type_relocs |= section == 0;
+                return Ok(Self { kind, offset, index, addend });
+            }
+            Operand::Function | Operand::Function32 | Operand::Function64 => 0,
+            Operand::Data32 | Operand::Data64 => 1,
+            Operand::Global => 2,
+            Operand::Section32 => 3,
+            Operand::Tag => 4,
+            Operand::Table => 5,
+        };
+        let sym = symbols.get(index).context("invalid relocation symbol index")?;
+        ensure!(
+            sym.kind == expected || (matches!(operand, Operand::Global) && matches!(sym.kind, 0 | 1)),
+            "relocation/symbol kind mismatch"
+        );
         Ok(Self { kind, offset, index, addend })
     }
 }
@@ -281,6 +313,9 @@ fn decode_relocations<R: relocations::Representation>(
 
 #[test]
 fn all_operand_classes_preserve_addend_and_target_error_order() {
+    for kind in 28..=255u8 {
+        assert!(Operand::decode(kind).is_err());
+    }
     for kind in 0..=27u8 {
         let mut record = vec![0, 1, kind, 0, 0];
         let parse = |bytes: &[u8], symbol| {

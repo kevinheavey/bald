@@ -5,7 +5,7 @@ use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_macho_core::{Arch, Imports, MachoPlacements, OutSec};
+use bald_macho_core::{Arch64, Imports, MachoPlacements, OutSec};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{ObjectNames, SymbolKey};
@@ -53,11 +53,10 @@ impl CuResolver<'_> {
 }
 
 /// The compact-unwind mode that defers to an `__eh_frame` FDE.
-fn dwarf_mode(arch: Arch) -> u32 {
+fn dwarf_mode(arch: Arch64) -> u32 {
     match arch {
-        Arch::Arm64 => UNWIND_ARM64_MODE_DWARF,
-        Arch::X86_64 => UNWIND_X86_64_MODE_DWARF,
-        Arch::Arm => unreachable!("compact unwind is not emitted for armv7"),
+        Arch64::Arm64 => UNWIND_ARM64_MODE_DWARF,
+        Arch64::X86_64 => UNWIND_X86_64_MODE_DWARF,
     }
 }
 
@@ -67,7 +66,7 @@ fn dwarf_offset_hint(offset: u32) -> u32 {
 }
 
 pub struct UnwindInfoInputs<'a> {
-    pub arch: Arch,
+    pub arch: Arch64,
     pub unwind_sec: OutputSectionId,
     pub out_secs: &'a [OutSec],
     pub placements: &'a MachoPlacements,

@@ -105,7 +105,7 @@ impl<'a> Names<'a> {
     }
     #[inline(always)]
     pub fn parse(c: &mut Cursor<'a>) -> Option<Self> {
-        let count = c.count(32)?;
+        let count = c.count::<32>()?;
         let bytes = c.take(count.checked_mul(32)?)?;
         let mut previous = None;
         for row in bytes.as_chunks::<32>().0 {

@@ -20,7 +20,7 @@ pub fn add(
 /// [`add`] with names keyed by any string type.
 pub fn add_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     sources: &[(String, Vec<u8>)],
-    names: &rustc_hash::FxHashMap<K, u32>,
+    names: &rustc_hash::FxHashMap<K, impl Copy + Into<u32>>,
     streams: &mut Vec<Vec<u8>>,
 ) -> Result<Vec<(String, u32)>> {
     let mut named = vec![("/LinkInfo".to_owned(), 5), ("/names".to_owned(), 6)];
@@ -35,7 +35,7 @@ pub fn add_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     for (name, content) in sources {
         let virtual_name = virtual_name(name);
         ensure!(seen.insert(virtual_name.clone()), "duplicate injected source: {name}");
-        let key = names[virtual_name.as_str()];
+        let key: u32 = names[virtual_name.as_str()].into();
         let mut entry = [0; 40];
         Le::put_at::<u32>(&mut entry, 0, 40);
         Le::put_at::<u32>(&mut entry, 4, 19980827);
@@ -43,7 +43,7 @@ pub fn add_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         let crc = if content.is_empty() { 0 } else { source_crc(content) };
         Le::put_at::<u32>(&mut entry, 8, crc);
         Le::put_at::<u32>(&mut entry, 12, u32::try_from(content.len())?);
-        Le::put_at::<u32>(&mut entry, 16, names[name.as_str()]);
+        Le::put_at::<u32>(&mut entry, 16, names[name.as_str()].into());
         Le::put_at::<u32>(&mut entry, 20, 1);
         Le::put_at::<u32>(&mut entry, 24, key);
         entries.push((u32::from(key as u16), key, entry));

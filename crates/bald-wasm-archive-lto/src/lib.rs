@@ -328,7 +328,7 @@ impl SelectedBitcode {
 
     pub fn admit<'a>(&mut self, index: usize, lazy: &mut [Lazy<'a>], lto: &mut Lto<'a>, opts: &Options) -> Result<()> {
         let member = &mut lazy[index];
-        let metadata = member.bitcode_metadata.take().expect("unselected bitcode metadata");
+        let metadata = member.select_bitcode()?;
         let input = lto.input_count();
         lto.add_lazy_metadata(member.name, member.bytes, metadata, opts)?;
         self.0[index] = Some(input);
@@ -341,18 +341,20 @@ impl SelectedBitcode {
         lazy: &mut [Lazy<'a>],
         lto: &mut Lto<'a>,
         mut deselect: impl FnMut(usize),
-    ) -> bool {
+    ) -> Result<bool> {
         let mut returned = unreached.iter().filter_map(|&member| Some((self.0[member]?, member))).collect::<Vec<_>>();
         // Removing later inputs first keeps every pending position valid.
         returned.sort_unstable_by(|a, b| b.cmp(a));
+        returned.dedup();
         for &(input, member) in &returned {
-            lazy[member].bitcode_metadata = Some(lto.remove(input));
+            let item = &mut lazy[member];
+            *item = Lazy::bitcode(item.name, item.bytes, lto.remove(input))?;
             self.0[member] = None;
             for later in self.0.iter_mut().flatten() {
                 *later -= usize::from(*later > input);
             }
             deselect(member);
         }
-        !returned.is_empty()
+        Ok(!returned.is_empty())
     }
 }

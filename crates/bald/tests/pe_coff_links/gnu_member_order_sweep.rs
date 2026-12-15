@@ -14,7 +14,7 @@ fn ar(t: &P, archive: &str, members: &[&str]) {
 }
 
 fn mingw_kernel32(t: &P) {
-    kernel32_import(t, &["x86_64-w64-mingw32-dlltool"], &t.path("libk32.a"));
+    kernel32_import(t, "x86_64-w64-mingw32-dlltool", &[], &t.path("libk32.a"));
 }
 
 /// The `data_*` symbols of `image` in address order: the input order of

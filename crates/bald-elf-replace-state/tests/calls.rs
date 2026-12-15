@@ -76,3 +76,15 @@ fn proofs_distinguish_empty_stale_truncated_and_damaged() {
         assert!(calls::read(&cache, &[7; 16]).is_err());
     }
 }
+
+#[test]
+fn fresh_aliases_can_surround_an_existing_group_in_one_commit() {
+    let (a, b, c) = ((1, 2, 3), (4, 5, 6), (7, 8, 9));
+    let session = proof_with([(b, 7, 0, false)]).session();
+    let (changes, turned) = session.changes(&[(c, 1), (b, -1), (a, 2)]).unwrap();
+    assert!(changes.first_calls().eq([a, c]));
+    assert_eq!(turned, [(b, false)]);
+    changes.accept().unwrap();
+    let proof = session.finish().unwrap().commit().session();
+    assert_eq!(proof.changes(&[(a, -2), (b, 1), (c, -1)]).unwrap().1, [(b, true), (a, false), (c, false)]);
+}

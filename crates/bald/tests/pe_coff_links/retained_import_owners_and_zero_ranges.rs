@@ -42,7 +42,8 @@ fn string(image: &Image, rva: u32) -> Vec<u8> {
 
 /// Each descriptor's DLL and its imports; the lookup and address tables
 /// agree on disk, are aligned and terminated.
-fn walk(image: &Image, width: usize) -> BTreeMap<Vec<u8>, Vec<Import>> {
+fn walk(image: &Image, arch: Arch) -> BTreeMap<Vec<u8>, Vec<Import>> {
+    let width = arch.width();
     let mut result = BTreeMap::new();
     let (directory, _) = image.directory(1);
     for index in 0.. {
@@ -102,11 +103,11 @@ fn retained_imports_track_owner_edits_beside_a_traditional_descriptor() {
                 let mut reference: Vec<&PathBuf> = vec![&entry];
                 reference.extend(&libraries);
                 let (expected, _) = f.link(Linker::Lld, "imports-ref", &reference, merge);
-                let mut expected = walk(&expected, arch.width());
+                let mut expected = walk(&expected, arch);
                 expected.insert(b"old.dll".to_vec(), vec![Import::Ordinal(1)]);
                 let [warm, fresh] = warm_and_fresh(&mut f, "imports", &inputs, merge);
-                assert_eq!(walk(&warm, arch.width()), expected, "{arch:?} {names:?} {merge:?}");
-                assert_eq!(walk(&warm, arch.width()), walk(&fresh, arch.width()));
+                assert_eq!(walk(&warm, arch), expected, "{arch:?} {names:?} {merge:?}");
+                assert_eq!(walk(&warm, arch), walk(&fresh, arch));
             }
         }
     }

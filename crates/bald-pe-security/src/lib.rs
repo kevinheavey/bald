@@ -168,8 +168,8 @@ pub fn reserve(
     if opts.guard_cf {
         tables[0].entries.push(Target::Named(opts.image.entry.as_bytes().to_vec()));
         for export in &prepared.export_requests {
-            if !export.forwarder {
-                tables[0].entries.push(Target::Named(export.target.as_slice().to_vec()));
+            if !export.is_forwarder() {
+                tables[0].entries.push(Target::Named(export.target_name().as_slice().to_vec()));
             }
         }
     }

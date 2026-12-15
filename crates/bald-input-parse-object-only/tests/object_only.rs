@@ -186,10 +186,10 @@ fn native_subset_owns_weak_selection_without_outer_archive_arrival_ranks() {
     let ir_bytes = object("fat", true, None);
     let archived =
         bald_test_support_par::par(|par| parse_object(par, &storage, "lib.a(member.o)", &native_bytes)).unwrap();
-    archived.origin = archived.origin.with_archive_name_len(5).with_rank(1).with_load_order(1, true);
+    archived.origin = archived.origin.with_archive_name_len(5).with_rank(1).try_with_load_order(1, true).unwrap();
     let ir = bald_test_support_par::par(|par| parse_object(par, &storage, "fat.o", &ir_bytes)).unwrap();
     let plain = bald_test_support_par::par(|par| parse_object(par, &storage, "plain.o", &native_bytes)).unwrap();
-    plain.origin = plain.origin.with_rank(3).with_load_order(3, false);
+    plain.origin = plain.origin.with_rank(3).try_with_load_order(3, false).unwrap();
     assert!(archived.origin.loaded_before(plain.origin));
     let subset = bald_test_support_par::par(|par| {
         object_only::native_inputs(par, &storage, &[&*archived, &*ir, &*plain], &[0, 1, 2], &[1])

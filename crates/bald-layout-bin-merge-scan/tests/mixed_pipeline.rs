@@ -39,7 +39,7 @@ fn giant_eager_strings_upgrade_small_archive_scans() {
         }
         let storage = LinkStorage::new();
         let lazy = bald_test_support_par::par(|par| parse_object(par, &storage, "archive member", &data[0])).unwrap();
-        lazy.origin = lazy.origin.with_extraction_order(1);
+        lazy.origin = lazy.origin.try_with_load_order(1, true).unwrap();
         let eager = bald_test_support_par::par(|par| parse_object(par, &storage, "eager object", &data[1])).unwrap();
         let files: [FileRef<'_>; 2] = [lazy, eager];
         let inputs: Vec<InputSectionId> = files
@@ -100,7 +100,7 @@ fn scratch_scans_pick_the_pipelined_shard_regime() {
         let storage = LinkStorage::new();
         let member = bald_test_support_par::par(|par| parse_object(par, &storage, "input", &data)).unwrap();
         if extracted {
-            member.origin = member.origin.with_extraction_order(1);
+            member.origin = member.origin.try_with_load_order(1, true).unwrap();
         }
         let files: [FileRef<'_>; 1] = [member];
         let section = files[0].sections.iter().position(|s| files[0].section_name(s) == b".rodata.str1.1").unwrap();

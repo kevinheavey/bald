@@ -85,7 +85,7 @@ pub fn names<'o>(
     };
     // The exception tables of functions all kept are kept.
     let whole = |k: usize, marked: &Vec<bool>, ask: bald_elf_replace_settle::Ask<'_>| {
-        let eh = plan.objects[k].eh.as_ref().filter(|eh| eh.functions.iter().all(|&f| marked[f]));
+        let eh = plan.objects[k].selected_frames().filter(|eh| eh.functions.iter().all(|&f| marked[f]));
         eh.iter().flat_map(|eh| &eh.lsdas).filter(|&&table| laid(k, table)).for_each(|&table| ask(k, table));
     };
     let certain = bald_elf_replace_settle::settle(
@@ -122,7 +122,7 @@ pub fn names<'o>(
             found.thread_local |= !sure && old.present.is_none() && object.elf.sections[section].flags & SHF_TLS != 0;
             object.relocations_of(par, section).iter().for_each(|rela| name(rela.sym, sure));
         }
-        if let Some(eh) = &plan.objects[k].eh {
+        if let Some(eh) = plan.objects[k].selected_frames() {
             let sure = eh.functions.iter().all(|&function| certain[k][function]);
             eh.relocations.iter().for_each(|rela| name(rela.sym, sure));
         }

@@ -129,7 +129,8 @@ impl Md {
     ///
     /// `name` must carry a source extension: clang treats anything else as a
     /// linker input, writes nothing and still exits 0.
-    pub fn compile(&self, compiler: &[&str], name: &str, src: &str, flags: &[&str]) -> PathBuf {
+    pub fn compile<const N: usize>(&self, compiler: &[&str; N], name: &str, src: &str, flags: &[&str]) -> PathBuf {
+        const { assert!(N > 0, "compiler command requires a program") };
         assert!(
             Path::new(name).extension().is_some_and(|e| ["c", "cpp", "S", "s", "m"].iter().any(|x| e == *x)),
             "compile({name:?}): source name needs a source extension",

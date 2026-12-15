@@ -47,7 +47,7 @@ fn header(kind: u32, flags: u64) -> Shdr {
     }
 }
 
-fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr], name: &'a str, input: Input) -> ObjectFile<'a> {
+fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr; 1], name: &'a str, input: Input) -> ObjectFile<'a> {
     let mut f = ObjectFile {
         name,
         storage,

@@ -50,7 +50,14 @@ impl<'a, I: Iterator<Item = &'a Assign> + Clone> Iterator for Effective<'a, I> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let assignment = self.assignments.next()?;
-            if !assignment.provide || self.provided(assignment) {
+            if !assignment.provide {
+                return Some(assignment);
+            }
+            if assignment.overlay_boundary {
+                if self.overlay_selected(assignment.id) {
+                    return Some(assignment);
+                }
+            } else if let (assignment, true) = self.next_provide() {
                 return Some(assignment);
             }
         }
@@ -59,33 +66,37 @@ impl<'a, I: Iterator<Item = &'a Assign> + Clone> Iterator for Effective<'a, I> {
 
 impl<'a, I: Iterator<Item = &'a Assign> + Clone> Effective<'a, I> {
     #[cold]
-    fn provided(&mut self, assignment: &'a Assign) -> bool {
-        if assignment.overlay_boundary {
-            let selected = self.overlays.get_or_insert_with(|| {
-                self.cache.map_or_else(
-                    || Arc::new(selection(self.all.clone())),
-                    |cache| {
-                        // Built outside the cell: the walk's iterator need not be
-                        // `Send`. Racing callers build the same set; the first wins.
-                        if cache.get().is_none() {
-                            let _ = cache.set(Arc::new(selection(self.all.clone())));
-                        }
-                        Arc::clone(cache.wait())
-                    },
-                )
-            });
-            return selected.contains(&assignment.id);
-        }
+    fn overlay_selected(&mut self, id: AssignId) -> bool {
+        let selected = self.overlays.get_or_insert_with(|| {
+            self.cache.map_or_else(
+                || Arc::new(selection(self.all.clone())),
+                |cache| {
+                    // Built outside the cell: the walk's iterator need not be
+                    // `Send`. Racing callers build the same set; the first wins.
+                    if cache.get().is_none() {
+                        let _ = cache.set(Arc::new(selection(self.all.clone())));
+                    }
+                    Arc::clone(cache.wait())
+                },
+            )
+        });
+        selected.contains(&id)
+    }
+
+    // The main cursor requests this once per ordinary PROVIDE. Stop at the
+    // same event here, avoiding hashing the suffix after the last PROVIDE.
+    #[cold]
+    fn next_provide(&mut self) -> (&'a Assign, bool) {
         for prior in self.preceding.by_ref() {
             if prior.overlay_boundary {
                 continue;
             }
             let first = self.seen.insert(prior.name.as_bytes());
-            if prior.id == assignment.id {
-                return first;
+            if prior.provide {
+                return (prior, first);
             }
         }
-        unreachable!("assignment belongs to this script")
+        unreachable!("cloned iterators visit the same PROVIDEs")
     }
 }
 

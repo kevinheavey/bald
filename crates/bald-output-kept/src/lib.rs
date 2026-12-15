@@ -1,7 +1,7 @@
 use bald_elf_replace_kept::Kept;
 use bald_elf_types::{SHF_ALLOC, is_gc_table};
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_types::{Layout, SymtabPlan};
+use bald_layout_types::Layout;
 use bald_resolve_types::GcParents;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -113,11 +113,11 @@ fn chains_with_owners(
 /// The `.symtab` entry a patch tells each file by: the first of its local
 /// symbols', `u32::MAX` for a file that has none.
 fn owners(files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<u32> {
-    let SymtabPlan { local_chunks, local_idxs, .. } = &layout.symbols.symtab;
+    let symtab = &layout.symbols.symtab;
     let mut entry = 1u32;
     let owner = |(file, &object): (usize, &FileRef<'_>)| {
-        let chunk = local_chunks.get(file).map_or(&[][..], |chunk| chunk);
-        let indices = local_idxs.get(file).copied().unwrap_or_default();
+        let chunk = symtab.local_chunks.get(file).map_or(&[][..], |chunk| chunk);
+        let indices = symtab.local_indices(file);
         let owner = bald_output_build::symbol_metadata::owner(object, indices, chunk, entry);
         entry += chunk.len() as u32;
         owner

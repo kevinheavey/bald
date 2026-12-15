@@ -1,10 +1,10 @@
 //! Test-only process crash at a chosen prefix of a real MAP_SHARED store.
 use bald_env::MappedCommitTest;
-use std::sync::OnceLock;
+use bald_par::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) fn before_store(kind: &str, offset: usize, field: &mut [u8], bytes: &[u8]) {
-    static MODE: OnceLock<MappedCommitTest> = OnceLock::new();
+    static MODE: Once<MappedCommitTest> = Once::new();
     static STEP: AtomicUsize = AtomicUsize::new(0);
     let mode = MODE.get_or_init(bald_env::mapped_commit_test);
     if matches!(mode, MappedCommitTest::Off) {

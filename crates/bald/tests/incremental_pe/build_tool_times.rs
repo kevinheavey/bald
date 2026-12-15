@@ -60,7 +60,7 @@ fn outputs_whose_times_a_build_tool_set_still_patch() {
 
 /// Siso, after a step: when the step left an output's bytes as they were,
 /// every output gets one new time.
-fn date_like_siso(before: &[u8], outputs: &[std::path::PathBuf]) {
+fn date_like_siso(before: &[u8], outputs: &[std::path::PathBuf; 2]) {
     if std::fs::read(&outputs[0]).unwrap() == before {
         let now = std::time::SystemTime::now();
         for path in outputs {

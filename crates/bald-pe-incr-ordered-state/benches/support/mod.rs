@@ -71,7 +71,7 @@ pub fn run() {
     let n: usize = args[2].parse().unwrap();
     let (rows, owners, groups) = fixture(count, width, parts[2]);
     let base: Vec<_> = owners.iter().map(|o| o.base().unwrap()).collect();
-    let proof = Proof::record([&rows[0], &rows[1]], &base);
+    let proof = Proof::record([&rows[0], &rows[1]], bald_pe_incr_ordered_state::OrderedOwners::checked(&base).unwrap());
     let borrowed = Proof::borrowed(proof.bytes()).unwrap();
     for (id, group_rows) in rows.iter().enumerate() {
         let mut expected = group_rows.clone();
@@ -97,7 +97,10 @@ pub fn run() {
     let begin = Instant::now();
     if parts[3] == "record" {
         for _ in 0..n {
-            black_box(Proof::record(black_box([&rows[0], &rows[1]]), black_box(&base)));
+            black_box(Proof::record(
+                black_box([&rows[0], &rows[1]]),
+                bald_pe_incr_ordered_state::OrderedOwners::checked(black_box(&base)).unwrap(),
+            ));
         }
     } else {
         for _ in 0..n {
@@ -106,7 +109,11 @@ pub fn run() {
     }
     let ns = begin.elapsed().as_nanos();
     if parts[3] == "record" {
-        assert_eq!(Proof::record([&rows[0], &rows[1]], &base).bytes(), expected);
+        assert_eq!(
+            Proof::record([&rows[0], &rows[1]], bald_pe_incr_ordered_state::OrderedOwners::checked(&base).unwrap())
+                .bytes(),
+            expected
+        );
     } else {
         assert_eq!(update(&groups), expected);
     }

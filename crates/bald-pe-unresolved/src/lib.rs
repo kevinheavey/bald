@@ -18,7 +18,7 @@ pub fn roots(prepared: &Prepared<'_>, entry: Option<&str>, force: bool) -> Vec<B
     entry
         .into_iter()
         .map(BString::from)
-        .chain(prepared.export_requests.iter().filter(|r| !r.forwarder).map(|r| r.target.clone()))
+        .chain(prepared.export_requests.iter().filter(|r| !r.is_forwarder()).map(|r| r.target_name().clone()))
         .chain(prepared.dropped_exports.iter().map(|(_, target)| target.clone()))
         .collect()
 }

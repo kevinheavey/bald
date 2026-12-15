@@ -8,9 +8,8 @@ pub struct OutputGeometry {
     pub incremental: bool,
     /// With `incremental`: each `.text` section sits in a slot to grow in.
     pub slots: bool,
-    pub has_dynsym: bool,
     pub symtab_off: u64,
-    pub dynsym_off: u64,
+    pub dynsym_off: Option<u64>,
 }
 
 pub enum Prepared<'a> {
@@ -58,9 +57,9 @@ pub fn placement<'a>(record: &'a Record<'_>, output: OutputGeometry) -> Placemen
         symtab_slots: &record.sym_slots,
         dynsym_slots: &record.dynsym_slots,
         fde_slots: &record.fde_slots,
-        has_dynsym: output.has_dynsym,
+        has_dynsym: output.dynsym_off.is_some(),
         symtab_off: output.symtab_off,
-        dynsym_off: output.dynsym_off,
+        dynsym_off: output.dynsym_off.unwrap_or(0),
     }
 }
 
@@ -74,9 +73,9 @@ fn plan<'a>(record: &'a Record<'_>, fingerprint: &'a Fingerprint, output: Output
         fde_slots: &record.fde_slots,
         incremental: output.incremental,
         data: record.data,
-        has_dynsym: output.has_dynsym,
+        has_dynsym: output.dynsym_off.is_some(),
         symtab_off: output.symtab_off,
-        dynsym_off: output.dynsym_off,
+        dynsym_off: output.dynsym_off.unwrap_or(0),
         opaque: !record.opaque.is_empty(),
     })
 }

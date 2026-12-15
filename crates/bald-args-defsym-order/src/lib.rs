@@ -51,7 +51,7 @@ pub(crate) fn order_against_script(
     relocatable: bool,
     lld: bool,
 ) -> Result<()> {
-    let (Some(before), Some(script)) = (state.defsyms_before_script.take(), sections.as_ref()) else {
+    let (Some(before), Some(script)) = (state.defsyms_before_script.take(), sections.as_mut()) else {
         return Ok(());
     };
     if relocatable {
@@ -103,9 +103,9 @@ pub(crate) fn order_against_script(
             (order.into_iter()).filter_map(|(kind, index)| Some((kind, renumbered[kind as usize][index]?))).collect();
     }
     if !preceding.is_empty() {
-        prepend_assignments(sections.as_mut().expect("the parsed script exists"), preceding);
+        prepend_assignments(script, preceding);
     }
-    append_assignments(sections, assigns);
+    append_to(script, assigns);
     Ok(())
 }
 

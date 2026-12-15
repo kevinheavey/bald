@@ -19,8 +19,13 @@ pub fn run() {
                 _ => format!("function_{i:08x}"),
             };
             ExportSymbol {
-                symbol: (shape == "flags").then(|| format!("_internal_{i:08x}@8").into()),
-                forwarder: (shape == "flags" && i.is_multiple_of(7)).then(|| format!("library.function_{i}").into()),
+                target: (shape == "flags").then(|| {
+                    if i.is_multiple_of(7) {
+                        bald_pe_write_types::ExportTarget::Forwarder(format!("library.function_{i}").into())
+                    } else {
+                        bald_pe_write_types::ExportTarget::Local(format!("_internal_{i:08x}@8").into())
+                    }
+                }),
                 renames: (shape == "flags" && i.is_multiple_of(5)).then(|| {
                     Box::new(ExportRenames {
                         export_as: Some(format!("visible_{i:08x}").into()),

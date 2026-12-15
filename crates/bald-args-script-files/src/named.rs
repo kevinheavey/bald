@@ -28,8 +28,9 @@ pub fn load_first<'arg>(
         return Ok(());
     }
     if let [name] = names.as_slice() {
-        if let Some(at) = inputs.iter().position(|input| source_name(input) == Some(*name)) {
-            mark(&mut inputs[at]);
+        if let Some((_, file)) = inputs.iter().enumerate().filter_map(FileIndex::of).find(|(path, _)| path == name) {
+            let at = file.0;
+            file.mark(inputs);
             if at > position.index {
                 let input = inputs.remove(at);
                 inputs.insert(position.index, input);
@@ -40,11 +41,8 @@ pub fn load_first<'arg>(
         return Ok(());
     }
     let mut index = FxHashMap::default();
-    for (at, input) in inputs.iter().enumerate() {
-        let Some(name) = source_name(input) else {
-            continue;
-        };
-        index.entry(name).or_insert(at);
+    for (name, file) in inputs.iter().enumerate().filter_map(FileIndex::of) {
+        index.entry(name).or_insert(file);
     }
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
@@ -54,10 +52,10 @@ pub fn load_first<'arg>(
         if !seen.insert(name) {
             continue;
         }
-        if let Some(&at) = index.get(name) {
-            marked.push(at);
-            if at >= position.index {
-                selected.push(at);
+        if let Some(&file) = index.get(name) {
+            marked.push(file);
+            if file.0 >= position.index {
+                selected.push(file.0);
             }
             continue;
         }
@@ -65,8 +63,8 @@ pub fn load_first<'arg>(
         added.push(resolve_input(name, position, search, aux_hash)?);
     }
     drop(index);
-    for at in marked {
-        mark(&mut inputs[at]);
+    for file in marked {
+        file.mark(inputs);
     }
     let original = inputs.len();
     let mut slots: Vec<_> = std::mem::take(inputs).into_iter().chain(added).map(Some).collect();
@@ -85,26 +83,30 @@ fn marked_file(path: PathBuf) -> InputKind<'static> {
     InputKind::ScriptFile(Box::new(ScriptFile { registration: path.clone(), path, producer: false, literal: true }))
 }
 
-fn source_name<'input>(input: &'input Input<'_>) -> Option<&'input [u8]> {
-    match &input.kind {
-        InputKind::File(path) => Some(path.as_bytes()),
-        InputKind::NativeFile(path) => Some(path.as_os_str().as_encoded_bytes()),
-        InputKind::ScriptFile(file) => Some(file.registration.as_os_str().as_encoded_bytes()),
-        InputKind::Lib(_) | InputKind::Framework(_) => None,
-    }
-}
+/// A literal registration in the original input order, before splicing.
+#[derive(Clone, Copy)]
+struct FileIndex(usize);
 
-fn mark(input: &mut Input<'_>) {
-    let kind = std::mem::replace(&mut input.kind, InputKind::NativeFile(PathBuf::new()));
-    input.kind = match kind {
-        InputKind::ScriptFile(mut file) => {
-            file.literal = true;
-            InputKind::ScriptFile(file)
+impl FileIndex {
+    fn of<'a>((index, input): (usize, &'a Input<'_>)) -> Option<(&'a [u8], Self)> {
+        let name = match &input.kind {
+            InputKind::File(path) => path.as_bytes(),
+            InputKind::NativeFile(path) => path.as_os_str().as_encoded_bytes(),
+            InputKind::ScriptFile(file) => file.registration.as_os_str().as_encoded_bytes(),
+            InputKind::Lib(_) | InputKind::Framework(_) => return None,
+        };
+        Some((name, Self(index)))
+    }
+
+    fn mark(self, inputs: &mut [Input<'_>]) {
+        let kind = &mut inputs[self.0].kind;
+        match kind {
+            InputKind::ScriptFile(file) => file.literal = true,
+            InputKind::File(path) => *kind = marked_file(PathBuf::from(std::mem::take(path).into_owned())),
+            InputKind::NativeFile(path) => *kind = marked_file(std::mem::take(path)),
+            InputKind::Lib(_) | InputKind::Framework(_) => unreachable!("file indices precede splicing"),
         }
-        InputKind::File(path) => marked_file(PathBuf::from(path.into_owned())),
-        InputKind::NativeFile(path) => marked_file(path),
-        InputKind::Lib(_) | InputKind::Framework(_) => unreachable!(),
-    };
+    }
 }
 
 fn resolve_input(

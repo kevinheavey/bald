@@ -1,10 +1,11 @@
 #[kani::proof]
 #[kani::unwind(5)]
 fn scatter_is_a_stable_bijection() {
-    let categories = kani::any::<[u8; 4]>().map(|c| c & 3);
+    let keys = kani::any::<[u8; 4]>().map(|c| c & 3);
+    let categories = keys.map(|c| CATEGORIES[usize::from(c)]);
     let mut counts = [[0; 4]; 2];
     for i in 0..4 {
-        counts[i / 2][usize::from(categories[i])] += 1;
+        counts[i / 2][categories[i] as usize] += 1;
     }
     let starts = super::chunk_starts(&counts);
     assert_eq!(starts.len(), 2);
@@ -15,7 +16,7 @@ fn scatter_is_a_stable_bijection() {
         super::scatter(&ids[r.clone()], &categories[r], starts[c], |slot, &i| {
             let mut rank = 0;
             for j in 0..4 {
-                rank += usize::from((categories[j], j) < (categories[i], i));
+                rank += usize::from((keys[j], j) < (keys[i], i));
             }
             assert_eq!(slot, rank);
             assert!(slot < 4);
@@ -25,7 +26,7 @@ fn scatter_is_a_stable_bijection() {
         });
     }
     assert_eq!(mask, 15);
-    kani::cover!(categories == [3, 0, 0, 3], "ties across chunks");
+    kani::cover!(keys == [3, 0, 0, 3], "ties across chunks");
 }
 
 // Run the production partition against a sequential scheduler. A slot
@@ -33,7 +34,7 @@ fn scatter_is_a_stable_bijection() {
 // property before publication, independently of the final byte check.
 use self as bald_par;
 use self as bald_parallel_write;
-use super::{chunk_starts, scatter};
+use super::{CATEGORIES, Category, chunk_starts, scatter};
 use std::cell::Cell;
 
 const CHUNK: usize = 2;
@@ -121,7 +122,9 @@ impl<const N: usize> UninitVec<[u8; N]> {
 
 #[allow(unused_imports, reason = "the sequential scheduler uses standard iterators")]
 mod partition_check {
-    use super::{Bounded as Vec, CHUNK, MinLen, bald_par, bald_parallel_write, chunk_starts, scatter};
+    use super::{
+        Bounded as Vec, CATEGORIES, CHUNK, Category, MinLen, bald_par, bald_parallel_write, chunk_starts, scatter,
+    };
     include!("partition.rs");
 
     fn check<const N: usize>() {
@@ -130,7 +133,7 @@ mod partition_check {
         let mut bytes = [keys[0], 0, keys[1], 1, keys[2], 2, keys[3], 3];
         let records = bytes.as_chunks_mut::<2>().0;
         let scheduler = super::Par(std::cell::Cell::new(false));
-        partition(&scheduler, &mut records[..n], |record| u32::from(record[0]));
+        partition(&scheduler, &mut records[..n], |record| CATEGORIES[usize::from(record[0])]);
         let sorted = keys[0] <= keys[1] && keys[1] <= keys[2] && (n == 3 || keys[2] <= keys[3]);
         // Original positions are unique. A permutation preserving each
         // payload and strictly increasing (category, position) pairs is

@@ -16,6 +16,12 @@ type Shard = hashbrown::HashTable<u32>;
 /// A running batch's entry, by the batch position of its first occurrence.
 const PENDING_ID: u32 = 1 << 31;
 
+/// Keep the spelling and shard hash together from a miss to insertion.
+struct Missing<'a> {
+    name: Cow<'a, [u8]>,
+    hash: u64,
+}
+
 pub struct ArchiveNames<'a> {
     shards: Vec<Shard>,
     /// Each ID's name, by ID.
@@ -95,10 +101,9 @@ impl<'a> ArchiveNames<'a> {
         self.shards[shard(hash)].find(hash, |&id| *names[id as usize] == *name).map(|&id| id as usize)
     }
     pub fn intern(&mut self, name: &[u8]) -> usize {
-        match self.lookup(name) {
-            Some(id) => id,
-            None => self.intern_owned(name.to_vec()),
-        }
+        let hash = Self::hash(name);
+        self.lookup_hashed(name, hash)
+            .unwrap_or_else(|| self.insert_missing(Missing { name: Cow::Owned(name.to_vec()), hash }))
     }
     pub fn intern_owned(&mut self, name: Vec<u8>) -> usize {
         self.intern_cow(Cow::Owned(name))
@@ -111,12 +116,47 @@ impl<'a> ArchiveNames<'a> {
         if let Some(id) = self.lookup_hashed(&name, hash) {
             return id;
         }
-        self.insert_missing_hashed(name, hash)
+        self.insert_missing(Missing { name, hash })
     }
 
-    /// Insert a spelling whose hash lookup already proved it absent.
+    /// Hold exclusive access for the entire batch, including the parallel
+    /// read phase. Distinct import names have distinct bare spellings.
+    pub(crate) fn import_aliases(&mut self, par: &bald_par::Par, bare_of: &[usize]) -> Vec<(usize, usize)> {
+        let imports = self.import_names().collect::<Vec<_>>();
+        let looked: Vec<_> = par
+            .into_iter(imports)
+            .map(|(slot, name)| {
+                if let Some(&bare) = bare_of.get(slot).filter(|&&bare| bare != usize::MAX) {
+                    return (slot, Ok(bare));
+                }
+                let public = &name[6..];
+                let hash = Self::hash(public);
+                let id = self.lookup_hashed(public, hash).ok_or_else(|| Missing {
+                    name: match name {
+                        Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
+                        Cow::Owned(_) => Cow::Owned(public.to_vec()),
+                    },
+                    hash,
+                });
+                (slot, id)
+            })
+            .collect();
+        let mut aliases = Vec::with_capacity(looked.len());
+        let mut missing = Vec::new();
+        for (slot, found) in looked {
+            match found {
+                Ok(public) => aliases.push((public, slot)),
+                Err(public) => missing.push((slot, public)),
+            }
+        }
+        for (slot, public) in missing {
+            aliases.push((self.insert_missing(public), slot));
+        }
+        aliases
+    }
+
     #[inline]
-    pub(crate) fn insert_missing_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
+    fn insert_missing(&mut self, Missing { name, hash }: Missing<'a>) -> usize {
         let id = self.count;
         let stored = u32::try_from(id).ok().filter(|&id| id < PENDING_ID).expect("fewer than 2^31 symbol names");
         self.count += 1;

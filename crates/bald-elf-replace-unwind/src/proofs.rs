@@ -1,4 +1,4 @@
-use super::merge_table;
+use super::{Remaining, merge_table};
 
 /// A caller replaces one of two functions. The new FDE can sort before,
 /// between, or after the original rows, or describe the kept function's PC.
@@ -23,7 +23,7 @@ fn rewritten_unwind_table_matches_fresh_rows() {
     let prefix = [1, 0x1b, 3, 0x3b, 0xf0, 0xff, 0xff, 0xff];
     let mut output = [0; 28];
     let mut written = 0;
-    merge_table(&prefix, &old, &[retire], &added[..usize::from(put)], BASE, |bytes| {
+    merge_table(&prefix, Remaining { entries: &old, gone: &[retire] }, &added[..usize::from(put)], BASE, |bytes| {
         output[written..written + bytes.len()].copy_from_slice(bytes);
         written += bytes.len();
     })
@@ -122,10 +122,16 @@ fn indexed_fde_retirement_matches_filtering_the_live_functions() {
     }
     let mut header = [0u8; 28];
     let mut used = 0;
-    merge_table(&[1, 0x1b, 3, 0x3b, 0, 0, 0, 0], &entries, &removed[..count], &[], HEADER, |chunk| {
-        header[used..used + chunk.len()].copy_from_slice(chunk);
-        used += chunk.len();
-    })
+    merge_table(
+        &[1, 0x1b, 3, 0x3b, 0, 0, 0, 0],
+        Remaining { entries: &entries, gone: &removed[..count] },
+        &[],
+        HEADER,
+        |chunk| {
+            header[used..used + chunk.len()].copy_from_slice(chunk);
+            used += chunk.len();
+        },
+    )
     .unwrap();
     let mut live = 0;
     // Compare the entire records, retaining the original CIE and CFI bytes.

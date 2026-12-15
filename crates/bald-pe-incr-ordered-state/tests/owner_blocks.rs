@@ -33,7 +33,10 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
                 }
             }
         }
-        let proof = Proof::record([&rows[0], &rows[1]], &owners.map(|o| o.base().unwrap()));
+        let proof = Proof::record(
+            [&rows[0], &rows[1]],
+            bald_pe_incr_ordered_state::OrderedOwners::checked(&owners.map(|o| o.base().unwrap())).unwrap(),
+        );
         let recorded = Proof::borrowed(proof.bytes()).unwrap();
         for (id, rows) in rows.iter().enumerate() {
             let mut by_owner = rows.clone();
@@ -80,7 +83,9 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
             assert!(restored.updates[&8].rows.iter().all(Vec::is_empty));
         }
     }
-    assert!(Proof::record([&[], &[]], &[]).bytes().is_empty());
+    assert!(
+        Proof::record([&[], &[]], bald_pe_incr_ordered_state::OrderedOwners::checked(&[]).unwrap()).bytes().is_empty()
+    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ fn runs_agree_with_scalar_pages() {
     let mut expected = Vec::with_capacity(count as usize);
     let small = super::allocate_small(&mut scalar, count, &mut expected, |x| x & 511);
     let mut used = 0;
-    let runs = super::for_runs(&mut next, count, 512, |run| {
+    let runs = super::for_runs(&mut next, count, super::NonZeroU32::new(512).unwrap(), |run| {
         assert!(!run.is_empty());
         for page in run {
             assert_eq!(page, expected[used]);
@@ -115,7 +115,7 @@ fn dispatch(count: u32) {
     };
     let expected = page(count - 1) + 1;
     let mut next = start;
-    let result = super::allocate_to::<Probe>(&mut next, count, size);
+    let result = super::allocate_to::<Probe>(&mut next, count, super::NonZeroU32::new(size).unwrap());
     assert_eq!(result.is_ok(), expected <= u64::from(u32::MAX));
     assert_eq!(u64::from(next), expected.min(u64::from(u32::MAX)));
     kani::cover!(result.is_err(), "cursor overflow");

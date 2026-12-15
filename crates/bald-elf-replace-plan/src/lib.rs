@@ -147,14 +147,26 @@ pub const DATA_BOUNDS: [&[u8]; 9] = [
     b"__SDATA_BEGIN__",
     b"__BSS_END__",
 ];
+pub struct UnwindSection {
+    pub index: usize,
+    pub selected: Option<Selected>,
+}
+
+impl Laid {
+    #[inline]
+    pub fn selected_frames(&self) -> Option<&Selected> {
+        self.eh.as_ref()?.selected.as_ref()
+    }
+}
+
 /// One changed object's layout.
 pub struct Laid {
     pub live: Vec<bool>,
     pub address: Vec<Option<u64>>,
     /// Each symbol's resolution, for the symbols live relocations use.
     pub targets: Vec<Option<Target>>,
-    pub eh: Option<Selected>,
-    pub eh_section: Option<usize>,
+    /// A present section may have no selected records.
+    pub eh: Option<UnwindSection>,
     /// Sections at an address folding made other sections' too, taken to be
     /// what they were: nothing is written there, and the patch holds only
     /// if their bytes, relocated, are the image's.
@@ -942,5 +954,6 @@ fn lay_out(
         }?),
         None => eh,
     };
-    Ok(Laid { live, address, targets: Vec::new(), eh, eh_section, verify })
+    let eh = eh_section.map(|index| UnwindSection { index, selected: eh });
+    Ok(Laid { live, address, targets: Vec::new(), eh, verify })
 }

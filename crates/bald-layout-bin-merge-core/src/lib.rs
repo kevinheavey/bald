@@ -1,6 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod long_table;
-pub mod merge_index;
 pub mod sketch;
 
 use core::mem::size_of;

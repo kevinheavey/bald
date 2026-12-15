@@ -205,6 +205,7 @@ impl SectionFold {
 
 const _: [(); std::mem::size_of::<((u32, u32), (u32, u32))>()] = [(); std::mem::size_of::<SectionFold>()];
 
+pub type ArchiveMetadata<'link> = bald_input_facts::member::ArchiveMetadata<'link>;
 pub type GsymMeta = bald_input_facts::member::GsymMeta;
 
 /// Shared width of the name-route partitions used by resolution and COMDAT.
@@ -427,6 +428,12 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
 }
 
 impl<'link> ObjectFile<'link> {
+    /// Keep the archive prefix length paired with this object's own name.
+    #[inline]
+    pub fn source(&self) -> bald_input_origin::Source<'link> {
+        self.origin.source(self.name)
+    }
+
     /// Effective section index of symbol `i`: st_shndx, or its
     /// SHT_SYMTAB_SHNDX entry when st_shndx is SHN_XINDEX (>64k-section
     /// objects). Parse bounds-checked every XINDEX entry against the

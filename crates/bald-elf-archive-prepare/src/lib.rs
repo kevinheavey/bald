@@ -461,22 +461,23 @@ where
     }
     // Each extracted member gets a copy of its object record carrying its
     // order.
-    let reorder = |(position, (object, &input)): (usize, (&mut &'link ObjectFile<'link>, &usize))| {
+    let reorder = |(position, (object, &input)): (usize, (&mut &'link ObjectFile<'link>, &usize))| -> Result<()> {
         if extracted[input] != 0 || load_order.is_some() {
-            let extraction_order = if options.roots.ld_lld { position as u32 + 1 } else { extracted[input] };
-            // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-            *object = unsafe {
-                storage.retain_borrowed(bald_input_types::ObjectFile {
-                    origin: match &load_order {
-                        Some(ranks) => object.origin.with_load_order(ranks[input], extracted[input] != 0),
-                        None => object.origin.with_extraction_order(extraction_order),
-                    },
-                    ..(**object).clone()
-                })
+            let order = match &load_order {
+                Some(ranks) => ranks[input] as usize,
+                None if options.roots.ld_lld => position + 1,
+                None => extracted[input] as usize,
             };
+            let origin = object
+                .origin
+                .try_with_load_order(order, extracted[input] != 0)
+                .ok_or_else(|| anyhow::anyhow!("native load order exceeds 31 bits"))?;
+            // SAFETY: metadata teardown drops owned containers without reading borrowed input.
+            *object = unsafe { storage.retain_borrowed(bald_input_types::ObjectFile { origin, ..(**object).clone() }) };
         }
+        Ok(())
     };
-    par.iter_mut(&mut files).zip(&file_indices).enumerate().with_min_len(64).for_each(reorder);
+    par.iter_mut(&mut files).zip(&file_indices).enumerate().with_min_len(64).try_for_each(reorder)?;
     let mut undefined = if globs.is_some() {
         // LLD archive glob demands become regular declarations when read.
         // DSO-only matches have no such declaration: keep their -u

@@ -218,8 +218,8 @@ fn keep_unique(par: &bald_par::Par, objects: &[CoffObject<'_>], options: IcfOpti
         .collect();
     par.into_iter(names).for_each(drop);
     for export in options.exports {
-        if !export.forwarder {
-            let name = export.target.as_bytes();
+        if !export.is_forwarder() {
+            let name = export.target_name().as_bytes();
             shards[shard(name)].significant.insert(name);
         }
     }

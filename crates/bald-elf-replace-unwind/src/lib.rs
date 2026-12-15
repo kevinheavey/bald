@@ -174,7 +174,7 @@ fn rebuild(
         }
     }
     for laid in &plan.objects {
-        if let Some(selected) = &laid.eh {
+        if let Some(selected) = laid.selected_frames() {
             let base = state.eh_frame.vaddr().checked_add(records.len() as u64).ok_or("the FDE address overflows")?;
             records.extend_from_slice(&relocated(image, laid, selected, base)?);
         }
@@ -236,12 +236,11 @@ fn update(
             gone.push(index);
         }
     }
-    gone.sort_unstable();
-    gone.dedup();
+    let remaining = Remaining::after_retirement(entries, &mut gone);
     // The records of what the patch lays out follow the others.
     let (mut tail, mut added) = (Vec::new(), Vec::new());
     for laid in &plan.objects {
-        if let Some(selected) = &laid.eh {
+        if let Some(selected) = laid.selected_frames() {
             let base = (frame.vaddr() + frame.used()).checked_add(tail.len() as u64).ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
             append_header_entries(&parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
@@ -252,10 +251,9 @@ fn update(
     let moved = frame.with_trailer(used, 4).ok_or("the moved .eh_frame is full")?;
     tail.extend_from_slice(&[0; 4]);
     added.sort_unstable();
-    let count = entries.len() - gone.len() + added.len();
+    let count = remaining.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
-    merge_table(&table[..8], entries, &gone, &added, at, |bytes| built.extend_from_slice(bytes))
-        .ok_or_else(malformed)?;
+    merge_table(&table[..8], remaining, &added, at, |bytes| built.extend_from_slice(bytes)).ok_or_else(malformed)?;
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     let sizes = (used + 4, built.len() as u64);
     writes.put(frame.offset() + frame.used(), tail);
@@ -283,18 +281,38 @@ fn retired_rows(entries: &[[u8; 8]], at: u64, start: u64, size: u64) -> impl Ite
         .map(move |(i, entry)| (first + i, entry_address::<4>(entry, at)))
 }
 
+/// Retirements can overlap across replaced ranges. Normalize them once
+/// against the same table used for both sizing and emission.
+struct Remaining<'a> {
+    entries: &'a [[u8; 8]],
+    gone: &'a [usize],
+}
+
+impl<'a> Remaining<'a> {
+    fn after_retirement(entries: &'a [[u8; 8]], gone: &'a mut Vec<usize>) -> Self {
+        gone.sort_unstable();
+        gone.dedup();
+        assert!(gone.last().is_none_or(|&index| index < entries.len()));
+        Self { entries, gone }
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len() - self.gone.len()
+    }
+}
+
 /// Keep the unaffected FDE rows and merge the new ones in PC order.
 /// The old table is ordered, and the removed indices are sorted and distinct.
 fn merge_table(
     prefix: &[u8],
-    entries: &[[u8; 8]],
-    gone: &[usize],
+    remaining: Remaining<'_>,
     added: &[(u64, u64)],
     at: u64,
     mut write: impl FnMut(&[u8]),
 ) -> Option<()> {
     // The table without the entries that went, and with the new in place.
-    let count = entries.len() - gone.len() + added.len();
+    let count = remaining.len() + added.len();
+    let Remaining { entries, gone } = remaining;
     write(prefix);
     write(&u32::try_from(count).ok()?.to_le_bytes());
     let (mut gone, mut added) = (gone.iter().copied().peekable(), added.iter().copied().peekable());
@@ -320,3 +338,15 @@ fn merge_table(
 
 #[cfg(kani)]
 mod proofs;
+
+#[test]
+fn overlapping_retirements_count_each_row_once() {
+    let entries = [[1; 8], [2; 8], [3; 8]];
+    let mut gone = vec![2, 0, 2];
+    let remaining = Remaining::after_retirement(&entries, &mut gone);
+    assert_eq!(remaining.len(), 1);
+    let mut bytes = Vec::new();
+    merge_table(&[], remaining, &[], 0, |row| bytes.extend_from_slice(row)).unwrap();
+    assert_eq!(bytes[..4], 1u32.to_le_bytes());
+    assert_eq!(bytes[4..], entries[1]);
+}

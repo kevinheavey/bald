@@ -143,20 +143,14 @@ pub fn write_dynamic<'link>(
         let size = usize::try_from(size)?;
         bald_output_reloc_order::sort(par, &mut out[start..start + size], arch, &dynamic_symbols, false, true);
     }
-    if let Some(section) = sections.rela_dyn_sec
-        && !outsecs[section].is_nobits()
+    let relocation_section = sections.rela_dyn_sec.map(|id| &outsecs[id]).filter(|section| !section.is_nobits());
+    let packed = relocation_section.zip(std::num::NonZeroU64::new(sections.android_reloc_count));
+    if let Some(section) = relocation_section
         && (metadata.lld || files.iter().any(|file| file.symbol_features.has_ifunc()))
     {
-        let section = &outsecs[section];
         let start = section.offset.get() as usize;
-        let size = if sections.android_reloc_count != 0 {
-            sections.android_reloc_count as usize
-                * match (arch.is_32bit(), arch.uses_rela()) {
-                    (true, true) => 12,
-                    (true, false) => 8,
-                    (false, true) => 24,
-                    (false, false) => 16,
-                }
+        let size = if let Some((_, count)) = packed {
+            count.get() as usize * arch.reloc_entry_size() as usize
         } else {
             sections
                 .input_relocations
@@ -196,20 +190,18 @@ pub fn write_dynamic<'link>(
         relocation_info,
         layout.relocations.relr.as_ref().map(|table| table.as_view()),
     )?;
-    let packed_size =
-        if sections.android_reloc_count > 0 && sections.rela_dyn_sec.is_some_and(|id| !outsecs[id].is_nobits()) {
-            let section = &outsecs[sections.rela_dyn_sec.unwrap()];
-            Some(bald_android_relocs::pack_into(
-                out,
-                section.offset.get(),
-                section.size,
-                sections.android_reloc_count,
-                !arch.is_32bit(),
-                arch.uses_rela(),
-            )?)
-        } else {
-            None
-        };
+    let packed_size = if let Some((section, count)) = packed {
+        Some(bald_android_relocs::pack_into(
+            out,
+            section.offset.get(),
+            section.size,
+            count.get(),
+            !arch.is_32bit(),
+            arch.uses_rela(),
+        )?)
+    } else {
+        None
+    };
     write_version_tables(
         out,
         VersionLayout {

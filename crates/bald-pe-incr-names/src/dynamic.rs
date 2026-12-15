@@ -59,7 +59,7 @@ pub fn put_names(out: &mut Vec<u8>, names: &[Binding]) {
 }
 #[inline(always)]
 pub fn read_names(c: &mut Cursor<'_>) -> Option<Vec<Binding>> {
-    let count = c.count(32)?;
+    let count = c.count::<32>()?;
     if count == 0 {
         return Some(Vec::new());
     }

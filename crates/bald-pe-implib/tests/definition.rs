@@ -14,7 +14,10 @@ fn text(bytes: Vec<u8>) -> String {
 #[test]
 fn library_header_forwarders_and_flags_follow_each_mode() {
     let flagged = ExportSymbol { is_data: true, noname: true, private: true, is_constant: true, ..symbol("all", 7) };
-    let forwarded = ExportSymbol { forwarder: Some("lib.target".into()), ..symbol("fwd", 2) };
+    let forwarded = ExportSymbol {
+        target: Some(bald_pe_write_types::ExportTarget::Forwarder("lib.target".into())),
+        ..symbol("fwd", 2)
+    };
     let exports = [flagged, forwarded];
     assert_eq!(
         text(definition_file(Some(b"example.dll"), &exports, None)),
@@ -29,7 +32,10 @@ fn library_header_forwarders_and_flags_follow_each_mode() {
 
 #[test]
 fn internal_names_drop_only_i386s_leading_underscore() {
-    let exports = [ExportSymbol { symbol: Some("_local@8".into()), ..symbol("visible", 1) }];
+    let exports = [ExportSymbol {
+        target: Some(bald_pe_write_types::ExportTarget::Local("_local@8".into())),
+        ..symbol("visible", 1)
+    }];
     assert_eq!(text(definition_file(None, &exports, Some(true))), "EXPORTS\n    visible = local@8 @1\n");
     assert_eq!(text(definition_file(None, &exports, Some(false))), "EXPORTS\n    visible = _local@8 @1\n");
     assert_eq!(text(definition_file(None, &exports, None)), "EXPORTS\n  visible @1\n");

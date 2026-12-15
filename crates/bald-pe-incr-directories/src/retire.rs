@@ -55,9 +55,6 @@ fn imports_present(
     image: &mut Image<'_>,
     slots: &[(u128, u64)],
 ) -> Result<(), String> {
-    if slots.is_empty() {
-        return Ok(());
-    }
     let mut wanted = BTreeMap::new();
     for &(key, rva) in slots {
         let index = state

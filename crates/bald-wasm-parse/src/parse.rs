@@ -87,6 +87,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     let mut debug_names = None;
     let mut table_symbols = 0;
     let mut o = Object { name, file: bytes, ..Default::default() };
+    let mut elements = Vec::new();
     let mut sections = Vec::new();
     let mut linking = None;
     let mut data_count = None;
@@ -344,7 +345,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         };
                         element.values.push(value);
                     }
-                    o.elements.push((flags == 1 || flags == 5).then_some(element));
+                    elements.push((flags == 1 || flags == 5).then_some(element));
                 }
                 s.finish()?;
             }
@@ -609,22 +610,18 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     let data_instructions = || {
         data_count.is_some() && o.code.iter().any(|c| c.bytes.windows(2).any(|w| w[0] == 0xfc && matches!(w[1], 8 | 9)))
     };
-    if modern
-        || o.code_ref_funcs
-        || o.runtime_data_segments.contains(&true)
-        || o.elements.iter().any(Option::is_some)
-        || data_instructions()
-    {
-        let mut element_symbols = hashbrown::HashMap::new();
+    let passive = elements.iter().any(Option::is_some);
+    let mut element_symbols = hashbrown::HashMap::new();
+    if passive {
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
             element_symbols.entry((s.kind, s.index)).or_insert(si as u32);
         }
-        for element in o.elements.iter_mut().flatten() {
-            bald_wasm_value_types::validate_value(element.ty, o.type_info.len())?;
-            for value in &mut element.values {
-                value.bind(&element_symbols, o.type_info.len())?;
-            }
-        }
+    }
+    o.elements = elements
+        .into_iter()
+        .map(|row| row.map(|element| element.bind(&element_symbols, o.type_info.len())).transpose())
+        .collect::<Result<Vec<_>>>()?;
+    if modern || o.code_ref_funcs || o.runtime_data_segments.contains(&true) || passive || data_instructions() {
         crate::code_relocs::check_code_relocations(&mut o)?;
         // Ordinary LLVM element sections can also be pointer metadata,
         // regardless of their encoding. Runtime instructions disambiguate

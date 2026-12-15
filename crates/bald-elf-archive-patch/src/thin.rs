@@ -69,7 +69,7 @@ impl<'a> Sources<'a> {
                 }),
             })
         });
-        let (archive, member) = file.origin.file_names(file.name);
+        let (archive, member) = file.source().encoded_parts();
         if !paths.archives.contains(archive) {
             return None;
         }

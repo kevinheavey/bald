@@ -9,7 +9,7 @@ use std::{path::PathBuf, sync::Arc};
 fn object(rank: u32, load_order: u32) -> bald_pe_extract_types::ParsedCoff<'static> {
     static HEADER: [u8; 20] = [0x64, 0x86, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let mut object = bald_coff::CoffObject::parse("member.o", &HEADER).unwrap();
-    object.origin = object.origin.with_rank(rank).with_load_order(load_order, true);
+    object.origin = object.origin.with_rank(rank).try_with_load_order(load_order as usize, true).unwrap();
     Arc::new(object)
 }
 

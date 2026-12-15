@@ -65,6 +65,10 @@ pub fn extract_archive_members_in<'link>(
         nodes.sort_unstable();
         nodes.into_iter().map(|(_, index)| index).collect::<Vec<_>>()
     });
+    enum Selection {
+        Suffix(Vec<selection::Selected>),
+        Interleaved(ordered::LoadOrder, Vec<usize>),
+    }
     let load_order = {
         // Every name below is a view into an input mapping retained for the
         // link, so selection allocates no owned byte vector per name.
@@ -161,14 +165,23 @@ pub fn extract_archive_members_in<'link>(
             });
         }
         let mut causes = Vec::new();
-        let pulled = if let Some(order) = &read_order {
-            ordered::extract(
-                ordered::Inputs { objects: &object_ids, members: &member_ids, order, definers: &definers, forced: &[] },
-                &roots,
-                |member, id| causes.push((member, id)),
-            )?
+        let pulled = if let Some(order) = read_order {
+            Selection::Interleaved(
+                ordered::extract(
+                    ordered::Inputs {
+                        objects: &object_ids,
+                        members: &member_ids,
+                        order: &order,
+                        definers: &definers,
+                        forced: &[],
+                    },
+                    &roots,
+                    |member, id| causes.push((member, id)),
+                )?,
+                order,
+            )
         } else {
-            selection::extract(
+            Selection::Suffix(selection::extract(
                 names.len(),
                 object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
                 roots,
@@ -179,7 +192,7 @@ pub fn extract_archive_members_in<'link>(
                         .take()
                         .ok_or_else(|| anyhow::anyhow!("archive member {} extracted twice", members[member].name()))
                 },
-            )?
+            )?)
         };
         if why_load {
             use anyhow::Context as _;
@@ -203,16 +216,18 @@ pub fn extract_archive_members_in<'link>(
     // Preserve definition-read order through parallel materialization. Original
     // file ordinals separately control section placement for interleaved inputs.
     let mut members: Vec<_> = members.into_iter().map(Some).collect();
-    let take = |i: usize| members[i].take().expect("selected member once");
-    let selected: Vec<_> = if read_order.is_some() {
-        load_order.iter().filter_map(|&i| i.checked_sub(eager)).map(take).collect()
-    } else {
-        // Preserve the exact iterator length and single allocation of the
-        // ordinary archive-suffix path.
-        load_order.iter().copied().map(take).collect()
+    let (selected, interleaved) = match load_order {
+        Selection::Suffix(handles) => {
+            let selected = handles.into_iter().map(|handle| handle.take(&mut members)).collect();
+            (selected, None)
+        }
+        Selection::Interleaved(order, read_order) => {
+            let (selected, nodes) = order.take(&mut members);
+            (selected, Some((read_order, nodes)))
+        }
     };
     let remaining: Vec<_> = members.into_iter().flatten().collect();
-    if let Some(read_order) = &read_order {
+    if let Some((read_order, load_order)) = interleaved {
         let mut ordinals = vec![0; eager + selected.len() + remaining.len()];
         for (rank, &node) in read_order.iter().enumerate() {
             ordinals[node] = u32::try_from(rank + 1)?;

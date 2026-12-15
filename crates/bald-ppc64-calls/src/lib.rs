@@ -86,14 +86,14 @@ impl<'a, 'link> Calls<'a, 'link> {
     /// the descriptor instead). `None` when `sym` is no descriptor: a label
     /// in code, an import, an IFUNC (whose value is its `.igot` slot).
     #[inline]
-    pub fn code_address(&self, file: usize, obj: &ObjectFile, sym: usize, addend: i64) -> Result<Option<u64>> {
+    pub fn code_address(&self, file: usize, obj: &ObjectFile, sym: SymbolId, addend: i64) -> Result<Option<u64>> {
         if self.v1.is_none() {
             return Ok(None);
         }
         self.descriptor_address(file, obj, sym, addend)
     }
 
-    fn descriptor_address(&self, file: usize, obj: &ObjectFile, sym: usize, addend: i64) -> Result<Option<u64>> {
+    fn descriptor_address(&self, file: usize, obj: &ObjectFile, sym: SymbolId, addend: i64) -> Result<Option<u64>> {
         let Some((files, _)) = self.v1 else {
             return Ok(None);
         };
@@ -116,7 +116,7 @@ impl<'a, 'link> Calls<'a, 'link> {
                 };
                 (r.file.index(), def, r.sym.index())
             }
-            None => (file, obj, sym),
+            None => (file, obj, sym.index()),
         };
         let symbol = &def_obj.symbols[def_sym];
         if symbol.sym_type() == STT_GNU_IFUNC {
@@ -145,7 +145,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             bail!(
                 "{}: a call names `{}`, which is no function descriptor in {}'s .opd",
                 obj.name,
-                String::from_utf8_lossy(obj.sym_name(&obj.symbols[sym])),
+                String::from_utf8_lossy(obj.sym_name(&obj.symbols[sym.index()])),
                 def_obj.name
             );
         };
@@ -157,12 +157,12 @@ impl<'a, 'link> Calls<'a, 'link> {
         Ok(Some(code.wrapping_add(rela.r_addend as u64).wrapping_add(extra as u64)))
     }
 
-    fn global(&self, file: usize, obj: &ObjectFile, sym: usize) -> Option<GlobalId> {
-        (sym >= obj.first_global).then(|| self.resolution.file_globals[file][sym - obj.first_global])
+    fn global(&self, file: usize, obj: &ObjectFile, sym: SymbolId) -> Option<GlobalId> {
+        (sym.index() >= obj.first_global).then(|| self.resolution.file_globals[file][sym.index() - obj.first_global])
     }
 
     /// The flag byte of the global `sym` names, zero for a local.
-    fn flags(&self, file: usize, obj: &ObjectFile, sym: usize) -> u8 {
+    fn flags(&self, file: usize, obj: &ObjectFile, sym: SymbolId) -> u8 {
         self.global(file, obj, sym).map_or(0, |g| self.global_flags[g.index()])
     }
 
@@ -184,10 +184,10 @@ impl<'a, 'link> Calls<'a, 'link> {
 
     /// Plan the call `rela` makes to `sym`, whose value plus addend is
     /// `value`. `None` means the callee's local-entry field is reserved.
-    pub fn plan(&self, file: usize, obj: &ObjectFile, rela: &Rela, sym: usize, value: u64) -> Option<CallPlan> {
+    pub fn plan(&self, file: usize, obj: &ObjectFile, rela: &Rela, sym: SymbolId, value: u64) -> Option<CallPlan> {
         let notoc = matches!(rela.rtype(), R_PPC64_REL24_NOTOC | R_PPC64_REL24_P9NOTOC);
         let flags = self.flags(file, obj, sym);
-        let symbol = &obj.symbols[sym];
+        let symbol = &obj.symbols[sym.index()];
         let plt = (flags & (GF_INTERPOSABLE | GF_IFUNC) != 0)
             .then(|| {
                 let plt = self.plt?;
@@ -197,8 +197,9 @@ impl<'a, 'link> Calls<'a, 'link> {
                 Some((stub, stub.wrapping_add(plt_notoc_shift(plt.map.len() as u64))))
             })
             .flatten();
-        let ifunc = (if sym >= obj.first_global { flags & GF_IFUNC != 0 } else { symbol.sym_type() == STT_GNU_IFUNC })
-            || self.address_stub(value.wrapping_sub(rela.r_addend as u64));
+        let ifunc =
+            (if sym.index() >= obj.first_global { flags & GF_IFUNC != 0 } else { symbol.sym_type() == STT_GNU_IFUNC })
+                || self.address_stub(value.wrapping_sub(rela.r_addend as u64));
         // An IFUNC's value is its `.iplt` address stub — or in ELFv1 its
         // `.igot` descriptor slot, whose call stub is at the same index.
         let stubs = plt.or_else(|| {
@@ -210,7 +211,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             }
             Some((value.wrapping_add(iplt_toc_shift(count)), value.wrapping_add(iplt_notoc_shift(count))))
         });
-        let st_other = match (symbol.sym_type(), sym >= obj.first_global) {
+        let st_other = match (symbol.sym_type(), sym.index() >= obj.first_global) {
             (STT_SECTION, _) => 0,
             (_, true)
                 if self
@@ -229,14 +230,14 @@ impl<'a, 'link> Calls<'a, 'link> {
     /// at the code named by an ELFv1 descriptor). PLT calls use their stub
     /// and restore r2 after the branch; forced TOC interworking needs a thunk.
     #[inline(always)]
-    pub fn local_branch(&self, file: usize, obj: &ObjectFile, rela: &Rela, sym: usize, value: u64) -> Result<u64> {
+    pub fn local_branch(&self, file: usize, obj: &ObjectFile, rela: &Rela, sym: SymbolId, value: u64) -> Result<u64> {
         let value = self.code_address(file, obj, sym, rela.r_addend)?.unwrap_or(value);
         if value & 3 != 0 {
             anyhow::bail!("{}: ppc64 branch target {value:#x} is not 4-byte aligned", obj.name);
         }
-        let symbol = &obj.symbols[sym];
+        let symbol = &obj.symbols[sym.index()];
         let flags = self.flags(file, obj, sym);
-        let global = sym >= obj.first_global;
+        let global = sym.index() >= obj.first_global;
         let ifunc = (if global { flags & GF_IFUNC != 0 } else { symbol.sym_type() == STT_GNU_IFUNC })
             || self.address_stub(value.wrapping_sub(rela.r_addend as u64));
         if flags & GF_INTERPOSABLE == 0 && !ifunc {
@@ -266,7 +267,7 @@ impl<'a, 'link> Calls<'a, 'link> {
         file: usize,
         obj: &ObjectFile,
         rela: &Rela,
-        sym: usize,
+        sym: SymbolId,
         value: u64,
     ) -> Result<u64> {
         let plan = self
@@ -294,8 +295,8 @@ impl<'a, 'link> Calls<'a, 'link> {
         let mut relaxed_call = RelaxedCall::default();
         for rela in relas {
             let rtype = rela.rtype();
-            let sym = SymbolId::from_u32(rela.sym()).index();
-            if sym >= obj.symbols.len() {
+            let sym = SymbolId::from_u32(rela.sym());
+            if sym.index() >= obj.symbols.len() {
                 continue;
             }
             let markers = || *markers.get_or_insert_with(|| section_has_tls_markers(obj, relas));
@@ -305,20 +306,20 @@ impl<'a, 'link> Calls<'a, 'link> {
                     relaxed_call.marker(rtype, rela.r_offset, self.shared, interposable, markers);
                 }
                 R_PPC64_REL14 | R_PPC64_REL14_BRTAKEN | R_PPC64_REL14_BRNTAKEN => {
-                    let Some(value) = values[sym].get(self.symbol_flags[file][sym]) else {
+                    let Some(value) = values[sym.index()].get(self.symbol_flags[file][sym.index()]) else {
                         continue;
                     };
                     let target = self.local_branch(file, obj, &rela, sym, value.wrapping_add_signed(rela.r_addend))?;
                     if target & 3 != 0 {
                         bail!("{}: ppc64 branch target {target:#x} is not 4-byte aligned", obj.name);
                     }
-                    if target == 0 && obj.symbols[sym].is_undef() {
+                    if target == 0 && obj.symbols[sym.index()].is_undef() {
                         continue;
                     }
                     push(rela.r_offset, target, false, true);
                 }
                 R_PPC64_REL24 | R_PPC64_REL24_NOTOC | R_PPC64_REL24_P9NOTOC if !relaxed_call.take(rela.r_offset) => {
-                    let Some(value) = values[sym].get(self.symbol_flags[file][sym]) else {
+                    let Some(value) = values[sym.index()].get(self.symbol_flags[file][sym.index()]) else {
                         continue;
                     };
                     let value = self
@@ -330,7 +331,7 @@ impl<'a, 'link> Calls<'a, 'link> {
                     if plan.target & 3 != 0 {
                         anyhow::bail!("{}: ppc64 branch target {:#x} is not 4-byte aligned", obj.name, plan.target);
                     }
-                    if plan.target == 0 && obj.symbols[sym].is_undef() {
+                    if plan.target == 0 && obj.symbols[sym.index()].is_undef() {
                         continue;
                     }
                     push(

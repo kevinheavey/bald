@@ -103,24 +103,47 @@ fn find_piece(pieces: &[(u64, u64, usize)], offset: u64) -> Option<&(u64, u64, u
     (offset >= piece.0 && offset < piece.1).then_some(piece)
 }
 
+/// A relocation run carries either no side data or one value per entry.
+struct RelocationRun<'a> {
+    entries: &'a [RelocationInfo],
+    values: Option<&'a [i32]>,
+}
+
+impl<'a> RelocationRun<'a> {
+    fn new(source: &'a MachoSection) -> Self {
+        let entries = source.relocs.as_slice();
+        let values = source.reloc_values();
+        let values = (!values.is_empty()).then_some(values);
+        assert!(values.is_none_or(|v| v.len() == entries.len()));
+        Self { entries, values }
+    }
+
+    fn take_prefix(&mut self, count: usize) -> Self {
+        let (entries, rest) = self.entries.split_at(count);
+        self.entries = rest;
+        let values = self.values.as_mut().map(|values| {
+            let (prefix, rest) = values.split_at(count);
+            *values = rest;
+            prefix
+        });
+        Self { entries, values }
+    }
+}
+
 /// Populate newly created atoms, retaining relocation order and paired entries.
-/// `values` is empty or parallels `relocs`.
-fn distribute_relocations(
-    relocs: Vec<RelocationInfo>,
-    values: &[i32],
-    pieces: &[(u64, u64, usize)],
-    sections: &mut [MachoSection],
-) {
-    debug_assert!(values.is_empty() || values.len() == relocs.len());
+fn distribute_relocations(source: &MachoSection, pieces: &[(u64, u64, usize)], sections: &mut [MachoSection]) {
+    let mut run = RelocationRun::new(source);
+    let relocs = run.entries;
     // With few relocations, searching just their targets is cheaper than
     // walking every atom. Otherwise exploit the usual descending order.
     if relocs.len() >= pieces.len() && relocs.is_sorted_by(|a, b| a.r_address as u64 >= b.r_address as u64) {
-        let mut remaining = relocs.as_slice();
         for &(start, end, index) in pieces.iter().rev() {
-            let outside = remaining.iter().take_while(|r| r.r_address as u64 >= end).count();
-            remaining = &remaining[outside..];
-            let count = remaining.iter().take_while(|r| r.r_address as u64 >= start).count();
-            sections[index].relocs = remaining[..count]
+            let outside = run.entries.iter().take_while(|r| r.r_address as u64 >= end).count();
+            run.take_prefix(outside);
+            let count = run.entries.iter().take_while(|r| r.r_address as u64 >= start).count();
+            let piece = run.take_prefix(count);
+            sections[index].relocs = piece
+                .entries
                 .iter()
                 .map(|&r| {
                     let mut r = r;
@@ -128,18 +151,16 @@ fn distribute_relocations(
                     r
                 })
                 .collect();
-            if !values.is_empty() && count != 0 {
-                let first = relocs.len() - remaining.len();
-                sections[index].extras_mut().reloc_values = values[first..first + count].to_vec();
+            if let Some(values) = piece.values.filter(|v| !v.is_empty()) {
+                sections[index].extras_mut().reloc_values = values.to_vec();
             }
-            remaining = &remaining[count..];
         }
     } else {
-        for (index, mut reloc) in relocs.into_iter().enumerate() {
+        for (index, mut reloc) in relocs.iter().copied().enumerate() {
             if let Some(&(start, _, index_)) = find_piece(pieces, reloc.r_address as u64) {
                 reloc.r_address -= start as i32;
                 sections[index_].relocs.push(reloc);
-                if !values.is_empty() {
+                if let Some(values) = run.values {
                     sections[index_].extras_mut().reloc_values.push(values[index]);
                 }
             }
@@ -591,13 +612,11 @@ fn split_prepared_sections(
     }
 
     let mut new_secs: Vec<MachoSection> = Vec::with_capacity(next);
-    for (si, mut sec) in old.into_iter().enumerate() {
+    for (si, sec) in old.into_iter().enumerate() {
         if pieces[si].len() == 1 {
             new_secs.push(sec);
             continue;
         }
-        let relocs = std::mem::take(&mut sec.relocs);
-        let reloc_values = sec.reloc_values();
         for &(start, end, _) in &pieces[si] {
             // Data atoms preserve their section's alignment and address
             // modulus. Functions and strings infer their own alignment.
@@ -624,7 +643,7 @@ fn split_prepared_sections(
         // Route each relocation once, preserving its original order
         // within the destination atom. Paired ADDEND/SUBTRACTOR entries
         // share an address, so they stay together in the same order.
-        distribute_relocations(relocs, reloc_values, &pieces[si], &mut new_secs);
+        distribute_relocations(&sec, &pieces[si], &mut new_secs);
     }
 
     // Repoint every symbol at the atom that now contains it. This
@@ -730,7 +749,7 @@ mod tests {
         let mut shuffled = ordered.clone();
         shuffled.rotate_left(3);
         for relocs in [ordered.clone(), reversed, shuffled, vec![ordered[7]], vec![]] {
-            let mut sections: Vec<_> = (0..3)
+            let mut sections: Vec<_> = (0..4)
                 .map(|_| MachoSection {
                     segname: bald_macho_section_name::SectionName::literal("__TEXT"),
                     sectname: bald_macho_section_name::SectionName::literal("__text"),
@@ -759,12 +778,15 @@ mod tests {
                         .collect()
                 })
                 .collect();
-            distribute_relocations(relocs.clone(), &[], &pieces, &mut sections);
+            let mut source = sections.pop().unwrap();
+            source.relocs = relocs;
+            distribute_relocations(&source, &pieces, &mut sections);
             for sec in &mut sections {
                 assert!(sec.extras.is_none());
                 sec.relocs.clear();
             }
-            distribute_relocations(relocs, &values, &pieces, &mut sections);
+            source.extras_mut().reloc_values = values;
+            distribute_relocations(&source, &pieces, &mut sections);
             for (piece, expected) in pieces.iter().zip(expected) {
                 let sec = &sections[piece.2];
                 let actual: Vec<_> =

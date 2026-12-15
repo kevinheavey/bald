@@ -9,13 +9,12 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub(super) struct BuiltSymbols {
     pub dynsyms: Vec<GlobalId>,
-    pub hashes: Vec<DynamicSymbolHash>,
+    pub hashes: Option<Vec<DynamicSymbolHash>>,
     pub map: DynsymMap,
     pub dynstr: Vec<u8>,
     pub name_offsets: Vec<DynStringOffset>,
     pub canonical_dynsyms: u32,
     pub unhashed_exports: usize,
-    pub cached_hashes: bool,
 }
 #[derive(Clone, Copy)]
 pub(super) struct DynsymPolicy {
@@ -101,13 +100,12 @@ pub(super) fn build(
         bald_performance_policy::symbols::PRODUCTION.cache_dynsym_hashes(inputs.copies.len(), exports.len());
     let mut symbols = BuiltSymbols {
         dynsyms: Vec::new(),
-        hashes: Vec::new(),
+        hashes: None,
         map: DynsymMap::default(),
         dynstr,
         name_offsets: Vec::new(),
         canonical_dynsyms,
         unhashed_exports,
-        cached_hashes,
     };
     if cached_hashes {
         let export_count = if policy.lld { 0 } else { exports.len() - unhashed_exports };
@@ -124,14 +122,7 @@ pub(super) fn build(
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
     }
-    insert_participating(
-        &mut symbols,
-        resolution,
-        participating,
-        undefined_imports.len(),
-        policy.hash_style,
-        cached_hashes,
-    );
+    insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);
     Ok(symbols)
 }
 #[expect(clippy::too_many_arguments, reason = "the large build's inputs and the Par it runs with")]
@@ -210,17 +201,16 @@ fn insert_participating(
     participating: &[GlobalId],
     insertion: usize,
     hash_style: HashStyle,
-    cached_hashes: bool,
 ) {
     if participating.is_empty() {
         return;
     }
     let mut name_offsets = Vec::with_capacity(participating.len());
-    let mut hashes = Vec::with_capacity(participating.len());
+    let mut hashes = Vec::with_capacity(if symbols.hashes.is_some() { participating.len() } else { 0 });
     for &global in participating {
         let name = split_symver(resolution.globals[global.index()].name()).0;
         name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
-        if cached_hashes {
+        if symbols.hashes.is_some() {
             hashes.push(dynamic_symbol_hashes(name, hash_style).into());
         }
         symbols.dynstr.extend_from_slice(name);
@@ -228,11 +218,9 @@ fn insert_participating(
     }
     symbols.dynsyms.splice(insertion..insertion, participating.iter().copied());
     symbols.name_offsets.splice(insertion..insertion, name_offsets);
-    if cached_hashes {
-        symbols.hashes.splice(insertion..insertion, hashes);
-    }
     symbols.map = DynsymMap::default();
-    if cached_hashes {
+    if let Some(cache) = &mut symbols.hashes {
+        cache.splice(insertion..insertion, hashes);
         symbols.map.make_dense(resolution.globals.len());
     } else {
         reserve_map(&mut symbols.map, symbols.dynsyms.len(), resolution.globals.len());

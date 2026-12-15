@@ -105,24 +105,29 @@ fn deterministic_long_inputs_match_previous_pipeline() {
 #[test]
 fn compact_function_lists_and_nulls_preserve_existing_output() {
     let element = Element { ty: 0x70, values: vec![Expression::function(0), Expression::function(128)] };
+    let ptr = element.values.as_ptr().cast::<()>();
+    let symbols = [(0, 0), (0, 128)].into_iter().map(|k| (k, k.1)).collect();
+    let element = element.bind(&symbols, 0).unwrap();
+    assert_eq!(element.values.as_ptr().cast::<()>(), ptr, "binding must reuse the operand array");
     let mut bytes = vec![];
     element.write(&mut bytes, &[], |si| Ok(si + 129)).unwrap();
     assert_eq!(bytes, [1, 0, 2, 0x81, 1, 0x81, 2]);
     let element =
         Element { ty: 0x70, values: vec![Expression::read(&mut Reader::new(&[0xd0, 0x70, 0x0b]), true).unwrap()] };
+    let element = element.bind(&symbols, 0).unwrap();
     bytes.clear();
     element.write(&mut bytes, &[], |_| unreachable!()).unwrap();
     assert_eq!(bytes, [5, 0x70, 1, 0xd0, 0x70, 0x0b]);
 }
 #[test]
 fn failed_binding_preserves_references_and_validity() {
-    let mut value = Expression::read(&mut Reader::new(&[0xd2, 0, 0x23, 1, 0x0b]), true).unwrap();
+    let value = Expression::read(&mut Reader::new(&[0xd2, 0, 0x23, 1, 0x0b]), true).unwrap();
     let mut symbols = hashbrown::HashMap::new();
     symbols.insert((0, 0), 99);
-    assert!(value.bind(&symbols, 0).is_err());
+    let (value, _) = value.bind(&symbols, 0).unwrap_err();
     assert!(value.symbols.is_empty());
     value.validate_indices(0, 1, 2).unwrap();
     symbols.insert((2, 1), 101);
-    value.bind(&symbols, 0).unwrap();
+    let value = value.bind(&symbols, 0).unwrap();
     assert_eq!(value.symbols, [(0, 99), (2, 101)]);
 }

@@ -1,7 +1,7 @@
 //! Retarget synthetic consumers when a public name follows its physical body.
 #![forbid(unsafe_code)]
 use bald_binary_read::{read_u32_le, read_u64_le};
-use bald_macho_core::{Arch, Def};
+use bald_macho_core::{Arch64, Def};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
@@ -70,10 +70,9 @@ pub fn repair(
             }
             0x5 => Some((
                 at + 16
-                    + match image.head.arch() {
-                        Arch::X86_64 => 16,
-                        Arch::Arm64 => 32,
-                        Arch::Arm => unreachable!("armv7 has no retained layout"),
+                    + match image.head.arch64() {
+                        Arch64::X86_64 => 16,
+                        Arch64::Arm64 => 32,
                     } * 8,
                 0,
             )),

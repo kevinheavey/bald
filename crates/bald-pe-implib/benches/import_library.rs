@@ -18,11 +18,12 @@ fn main() {
                 format!("function_{i:08x}")
             };
             ExportSymbol {
-                symbol: if shape == "aliases" {
+                target: if shape == "aliases" {
                     Some(format!("_function_{:08x}@8", i / 2).into())
                 } else {
                     (shape == "decorated").then(|| format!("_{name}@8").into())
-                },
+                }
+                .map(bald_pe_write_types::ExportTarget::Local),
                 name: name.into(),
                 ordinal: i as u16,
                 explicit_ordinal: i % 3 == 0,
@@ -30,7 +31,6 @@ fn main() {
                 noname: i % 11 == 0,
                 private: i % 13 == 0,
                 is_constant: i % 17 == 0,
-                forwarder: None,
                 renames: None,
             }
         })

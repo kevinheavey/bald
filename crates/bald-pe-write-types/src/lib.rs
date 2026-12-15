@@ -248,12 +248,30 @@ impl Default for StdcallExports {
     }
 }
 
+/// Import-only DLL records can omit the destination. A named destination
+/// is either a local COFF symbol or a loader forwarder, never both.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ExportTarget {
+    Local(BString),
+    Forwarder(BString),
+}
+
+impl ExportTarget {
+    pub fn name(&self) -> &BString {
+        match self {
+            Self::Local(name) | Self::Forwarder(name) => name,
+        }
+    }
+
+    pub fn is_forwarder(&self) -> bool {
+        matches!(self, Self::Forwarder(_))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ExportSymbol {
     pub name: BString,
-    /// The local symbol it exports, unless it forwards: an i386 import
-    /// library names its import by it.
-    pub symbol: Option<BString>,
+    pub target: Option<ExportTarget>,
     pub ordinal: u16,
     /// Whether the request named `ordinal`; lld-link's import library
     /// gives others a hint of 0.
@@ -265,14 +283,24 @@ pub struct ExportSymbol {
     pub private: bool,
     /// lld-link's CONSTANT: an IMPORT_OBJECT_CONST member.
     pub is_constant: bool,
-    /// Loader destination for a forwarded export (`MODULE.symbol`).
-    pub forwarder: Option<BString>,
     /// The names it goes by besides `name`, which still names import
     /// libraries' symbols.
     pub renames: Option<Box<ExportRenames>>,
 }
 
 impl ExportSymbol {
+    pub fn forwarder(&self) -> Option<&BString> {
+        match &self.target {
+            Some(ExportTarget::Forwarder(name)) => Some(name),
+            Some(ExportTarget::Local(_)) | None => None,
+        }
+    }
+    pub fn local_symbol(&self) -> Option<&BString> {
+        match &self.target {
+            Some(ExportTarget::Local(name)) => Some(name),
+            Some(ExportTarget::Forwarder(_)) | None => None,
+        }
+    }
     pub fn export_as(&self) -> Option<&BStr> {
         self.renames.as_ref()?.export_as.as_ref().map(|s| s.as_bstr())
     }

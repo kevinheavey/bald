@@ -69,13 +69,14 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
         });
     }
     let symoffset = DynamicSymbolId::from_u32(1);
+    let mut hashes = symbols.hashes.unwrap_or_default();
     order(
         par,
         DynsymTables {
             dynstr: &symbols.dynstr,
             dynsyms: &mut symbols.dynsyms,
             name_offsets: &mut symbols.name_offsets,
-            hashes: &mut symbols.hashes,
+            hashes: &mut hashes,
             map: &mut symbols.map,
             aliases: &mut [],
             versym: &mut versions,
@@ -167,7 +168,7 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
             arch,
             outsecs: &outsecs,
             dynstr: &symbols.dynstr,
-            dynsym_hashes: &symbols.hashes,
+            dynsym_hashes: &hashes,
             hash_sec: None,
             gnu_hash_sec: Some(OutputSectionId::from_u32(2)),
             gnu_hash_symoffset: symoffset,

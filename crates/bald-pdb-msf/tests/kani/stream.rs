@@ -59,7 +59,7 @@ impl Source<'_> {
 }
 struct Reader<'a> {
     bytes: &'a [u8],
-    block_size: usize,
+    block_size: super::BlockSize,
     streams: [Option<(usize, [u32; 3])>; 1],
     source: Option<Source<'a>>,
 }
@@ -75,7 +75,7 @@ fn reserved_gather_uses_only_the_stream_prefix() {
     let len = 5;
     let reader = Reader {
         bytes: &data,
-        block_size: 2,
+        block_size: super::BlockSize(2),
         streams: [Some((len, pages))],
         source: file.then_some(Source { bytes: &data, read: Cell::new(0), noted: Cell::new(0) }),
     };

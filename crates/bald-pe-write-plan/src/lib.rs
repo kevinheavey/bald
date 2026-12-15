@@ -32,9 +32,7 @@ pub const NO_RVA: u64 = u64::MAX;
 
 #[cfg(test)]
 mod def_tests {
-    use bald_pe_write_types::OutputSectionId;
-
-    use super::Def;
+    use super::{Def, OutputSectionId};
 
     #[test]
     fn definition_sources_distinguish_inputs_from_synthetics() {
@@ -47,6 +45,11 @@ mod def_tests {
         let synthetic = Def::synthetic(10, out);
         assert!(!synthetic.is_source(3, 4));
         assert_eq!(synthetic.source_object(), None);
+        let limit = u32::MAX as usize;
+        assert!(!synthetic.is_source(limit, limit));
+        let last = Def::from_input(0, out, limit - 1, limit - 1);
+        assert_eq!(last.source(), Some((limit - 1, limit - 1)));
+        assert_eq!(size_of::<Option<super::InputSource>>(), 8);
     }
 }
 
@@ -774,32 +777,46 @@ pub struct Def {
     pub rva: u64,
     // A defined symbol's containing output section, for SECREL.
     pub out: OutputSectionId,
-    source: u64,
+    source: Option<InputSource>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct InputSource(std::num::NonZeroU64);
+
+impl InputSource {
+    fn checked(object: usize, symbol: usize) -> Option<Self> {
+        if object >= u32::MAX as usize || symbol >= u32::MAX as usize {
+            return None;
+        }
+        std::num::NonZeroU64::new(!(((object as u64) << 32) | symbol as u64)).map(Self)
+    }
+
+    fn packed(self) -> u64 {
+        !self.0.get()
+    }
 }
 
 impl Def {
-    const NO_SOURCE: u64 = u64::MAX;
-
     pub fn from_input(rva: u64, out: OutputSectionId, object: usize, symbol: usize) -> Self {
-        debug_assert!(object < u32::MAX as usize && symbol < u32::MAX as usize);
-        Self { rva, out, source: ((object as u64) << 32) | symbol as u64 }
+        let source = InputSource::checked(object, symbol).expect("COFF input indices fit below u32::MAX");
+        Self { rva, out, source: Some(source) }
     }
 
     pub fn synthetic(rva: u64, out: OutputSectionId) -> Self {
-        Self { rva, out, source: Self::NO_SOURCE }
+        Self { rva, out, source: None }
     }
 
     pub fn is_source(self, object: usize, symbol: usize) -> bool {
-        self.source == (((object as u64) << 32) | symbol as u64)
+        self.source.is_some() && self.source == InputSource::checked(object, symbol)
     }
 
     /// The defining input's (object, symbol-table index).
     pub fn source(self) -> Option<(usize, usize)> {
-        (self.source != Self::NO_SOURCE).then_some(((self.source >> 32) as usize, self.source as u32 as usize))
+        self.source.map(|s| ((s.packed() >> 32) as usize, s.packed() as u32 as usize))
     }
 
     pub fn source_object(self) -> Option<usize> {
-        (self.source != Self::NO_SOURCE).then_some((self.source >> 32) as usize)
+        self.source.map(|s| (s.packed() >> 32) as usize)
     }
 }
 

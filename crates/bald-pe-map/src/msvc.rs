@@ -189,11 +189,11 @@ pub(crate) fn write(
         text.push_str("\n Exports\n\n  ordinal    name\n\n");
         let i386 = prepared.i386;
         for export in &prepared.export_requests {
-            if export.forwarder {
+            if export.is_forwarder() {
                 let _ = writeln!(text, "  {:7}    {}", export.ordinal, export.name);
                 continue;
             }
-            let _ = writeln!(text, "  {:7}    {}", export.ordinal, export.target);
+            let _ = writeln!(text, "  {:7}    {}", export.ordinal, export.target_name());
             // lld-link's ExtName: the name the export was given, decorated
             // as a C name on x86, when it is not the symbol's.
             let external = if i386 && !bald_pe_write_types::lld_decorated(export.name.as_slice(), opts.stdcall.mingw) {
@@ -201,7 +201,7 @@ pub(crate) fn write(
             } else {
                 export.name.to_string()
             };
-            if external != export.target {
+            if external != *export.target_name() {
                 let _ = writeln!(text, "               exported name: {external}");
             }
         }

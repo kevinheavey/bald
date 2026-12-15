@@ -12,7 +12,7 @@ fn ld(dir: &TestDir) -> std::path::PathBuf {
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &path).unwrap();
     path
 }
-fn contiguous_relocations(image: &Path, plt_alignment: u64) {
+fn contiguous_relocations(image: &Path, align_plt: bool) {
     let output = run(Command::new("readelf").args(["-SW"]).arg(image));
     let sections = String::from_utf8_lossy(&output.stdout);
     let mut general = Vec::new();
@@ -54,7 +54,9 @@ fn contiguous_relocations(image: &Path, plt_alignment: u64) {
         cursor += size;
     }
     assert_eq!(cursor, end, "DT_RELA/DT_RELASZ must span exactly the complete general run");
-    assert!(plt.iter().all(|&(address, _)| address % plt_alignment == 0), "PLT relocation alignment: {sections}");
+    if align_plt {
+        assert!(plt.iter().all(|&(address, _)| address % 0x100 == 0), "PLT relocation alignment: {sections}");
+    }
     assert!(
         plt.iter().all(|&(address, size)| address >= end || address + size <= start),
         "DT_JMPREL records must not overlap the general relocation run: {sections}"
@@ -88,7 +90,7 @@ fn nocombreloc_scripts_keep_pic_pie_and_copy_records_contiguous() {
                 .arg(format!("-Wl,--threads={threads}")));
             let output = run(&mut Command::new(dir.path("image")));
             assert_eq!(output.stdout, b"pointer\nstdio\n", "{name}/{threads}");
-            contiguous_relocations(&dir.path("image"), if name == "pie_aligned" { 0x100 } else { 1 });
+            contiguous_relocations(&dir.path("image"), name == "pie_aligned");
             let relocs = run(Command::new("readelf").args(["-rW"]).arg(dir.path("image")));
             let relocs = String::from_utf8_lossy(&relocs.stdout);
             assert!(relocs.contains("Relocation section '.rela.got'"), "{name}: {relocs}");

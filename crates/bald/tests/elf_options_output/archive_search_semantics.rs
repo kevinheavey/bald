@@ -157,7 +157,7 @@ const CTOR_MAIN: &str = "int fb(void);\nint main(void) { return fb() - 2; }\n";
 /// Build `lib.a` = [a.o, b.o] and `m.o` with `compiler flags`, link
 /// `m.o lib.a` with `link` (driver flags choosing the linker) and return
 /// what the program prints.
-fn ctor_order(dir: &Path, compiler: &str, flags: &[&str], ar_tool: &str, link: &[String]) -> Option<String> {
+fn ctor_order(dir: &Path, compiler: &str, flags: &[&str], ar_tool: &str, link: &[String]) -> String {
     let main = cc(dir, compiler, flags, "m", CTOR_MAIN);
     cc(dir, compiler, flags, "a", CTOR_A);
     cc(dir, compiler, flags, "b", CTOR_B);
@@ -167,7 +167,7 @@ fn ctor_order(dir: &Path, compiler: &str, flags: &[&str], ar_tool: &str, link: &
     let _ = std::fs::remove_file(&exe);
     ok(uncached(compiler).args(flags).args(link).arg(&main).input_output(dir.join("lib.a"), &exe), "link");
     let run = ok(&mut Command::new(&exe), "program");
-    Some(String::from_utf8_lossy(&run.stdout).into_owned())
+    String::from_utf8_lossy(&run.stdout).into_owned()
 }
 
 /// IR archive members reach LTO in the order the reference extracts them, as
@@ -187,8 +187,8 @@ fn lto_archive_members_are_claimed_in_extraction_order() {
         let reference = bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld);
         let lld = |path: &Path| vec!["-fuse-ld=lld".to_string(), format!("--ld-path={}", path.display())];
         let flags = ["-flto", "-O2"];
-        let expected = ctor_order(dir, "clang", &flags, "llvm-ar", &lld(&reference)).unwrap();
-        let bald = ctor_order(dir, "clang", &flags, "llvm-ar", &lld(&dir.join("ld.lld"))).unwrap();
+        let expected = ctor_order(dir, "clang", &flags, "llvm-ar", &lld(&reference));
+        let bald = ctor_order(dir, "clang", &flags, "llvm-ar", &lld(&dir.join("ld.lld")));
         assert_eq!(bald, expected, "ld.lld 23 adds b.o's module to LTO before a.o's");
         checked = true;
     }
@@ -199,8 +199,8 @@ fn lto_archive_members_are_claimed_in_extraction_order() {
         bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), bin.join("ld")).unwrap();
         let flags = ["-flto", "-O2"];
         let with = |dir: &Path| vec![format!("-B{}/", dir.display())];
-        let expected = ctor_order(dir, "gcc", &flags, "gcc-ar", &with(gnu.parent().unwrap())).unwrap();
-        let bald = ctor_order(dir, "gcc", &flags, "gcc-ar", &with(&bin)).unwrap();
+        let expected = ctor_order(dir, "gcc", &flags, "gcc-ar", &with(gnu.parent().unwrap()));
+        let bald = ctor_order(dir, "gcc", &flags, "gcc-ar", &with(&bin));
         assert_eq!(bald, expected, "GNU ld 2.44 claims b.o before a.o");
         checked = true;
     }

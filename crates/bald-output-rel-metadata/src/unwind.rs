@@ -84,7 +84,10 @@ pub fn deletions(
                 }
             }
             if !ranges.is_empty() {
-                result.insert(InputSectionId::from_usize_unchecked(file, section), SectionDels::new(ranges));
+                result.insert(
+                    InputSectionId::from_usize_unchecked(file, section),
+                    SectionDels::try_with_rebase(ranges, Vec::new()).context("invalid .eh_frame deletion ranges")?,
+                );
             }
         }
     }

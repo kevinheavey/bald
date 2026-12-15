@@ -446,8 +446,11 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     }
     let shoff = len.next_multiple_of(8);
     let total = shoff + shnum * size_of::<Shdr>();
-    let mut image = None;
-    if spliced.contains(&true) {
+    enum Image<'a> {
+        Spliced(bald_input_splice::Spliced<'a>),
+        Copied(&'a mut [u8]),
+    }
+    let mut image = if spliced.contains(&true) {
         let Some(reserved) = bald_input_splice::splice(storage, total, data) else {
             return widen_in::<BE, DEDUP>(par, storage, name, data, summary, false);
         };
@@ -456,12 +459,13 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                 new_off[i] = (reserved.content_offset() + h[4] as usize) as u64;
             }
         }
-        image = Some(reserved);
-    }
-    let mut copied = None;
-    let out: &mut [u8] = match image.as_mut() {
-        Some(image) => image.prefix(),
-        None => copied.insert(storage.with_arena(|arena| arena.alloc_filled(total))),
+        Image::Spliced(reserved)
+    } else {
+        Image::Copied(storage.with_arena(|arena| arena.alloc_filled(total)))
+    };
+    let out: &mut [u8] = match &mut image {
+        Image::Spliced(reserved) => reserved.prefix(),
+        Image::Copied(bytes) => bytes,
     };
 
     // New copies are laid out monotonically; only aliases point backward.
@@ -477,19 +481,12 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         copied_end = at + new_size[i] as usize;
         let raw = content(h)?;
         let dst = &mut out[at..copied_end];
-        match h[1] {
-            SHT_SYMTAB | SHT_DYNSYM => {
+        match (relocations[i], h[1]) {
+            (RelocationPlan::Other, SHT_SYMTAB | SHT_DYNSYM) => {
                 widen_symbols::<BE>(raw.as_chunks::<SYM32>().0, dst.as_chunks_mut::<24>().0)?;
             }
-            SHT_REL | SHT_RELA => {
-                let source = match relocations[i] {
-                    RelocationPlan::Wire => {
-                        dst.copy_from_slice(raw);
-                        continue;
-                    }
-                    RelocationPlan::Widen(source) => source,
-                    RelocationPlan::Other => unreachable!("relocation selected during image sizing"),
-                };
+            (RelocationPlan::Wire, _) => dst.copy_from_slice(raw),
+            (RelocationPlan::Widen(source), _) => {
                 let stride = source.stride();
                 // The section these relocations apply to, whose bytes hold
                 // the addends.
@@ -527,7 +524,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             // .dynamic: eight-byte tag/value pairs become sixteen. The two
             // tags whose VALUE is a structure size have to be restated at
             // the width they now describe.
-            SHT_DYNAMIC => {
+            (RelocationPlan::Other, SHT_DYNAMIC) => {
                 for (e, d) in raw.as_chunks::<8>().0.iter().zip(dst.as_chunks_mut::<16>().0) {
                     let tag = u32_at::<BE>(e, 0)? as i32 as i64;
                     let mut val = u32_at::<BE>(e, 4)? as u64;
@@ -540,7 +537,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                     d.copy_from_slice(bytemuck::bytes_of(&entry));
                 }
             }
-            sh_type => {
+            (RelocationPlan::Other, sh_type) => {
                 dst.copy_from_slice(raw);
                 if BE {
                     swap_verbatim_table(par, dst, sh_type, h[2]);
@@ -636,8 +633,8 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         }
     }
     match image {
-        Some(image) => Ok(image.finish()),
-        None => Ok(copied.expect("the image was copied")),
+        Image::Spliced(reserved) => Ok(reserved.finish()),
+        Image::Copied(bytes) => Ok(bytes),
     }
 }
 

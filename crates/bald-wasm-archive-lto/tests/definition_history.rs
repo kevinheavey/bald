@@ -67,12 +67,43 @@ fn duplicate_names_return_to_their_own_ordinals_and_can_be_selected_again() {
     for index in [2, 1, 0] {
         selected.admit(index, &mut lazy, &mut lto, &opts).unwrap();
     }
+    assert!(selected.admit(0, &mut lazy, &mut lto, &opts).is_err());
+    assert_eq!(lto.input_count(), 3);
     let mut returned = Vec::new();
-    assert!(selected.return_unreached(&[2, 0], &mut lazy, &mut lto, |index| returned.push(index)));
+    assert!(selected.return_unreached(&[2, 0, 2], &mut lazy, &mut lto, |index| returned.push(index)).unwrap());
     assert_eq!(returned, [0, 2]);
     assert_eq!(selected.positions(), &[None, Some(0), None]);
-    assert_eq!(lazy[2].bitcode_metadata.as_ref().unwrap().symbols[0].1, 0x300);
+    assert_eq!(lazy[2].bitcode_metadata().unwrap().symbols[0].1, 0x300);
     selected.admit(0, &mut lazy, &mut lto, &opts).unwrap();
     assert_eq!(selected.positions(), &[Some(1), Some(0), None]);
     assert_eq!(lto.input_symbols().map(|symbols| symbols[0].1).collect::<Vec<_>>(), [0x200, 0x100]);
+}
+
+#[test]
+fn provider_names_and_one_time_admission() {
+    use bald_wasm_archive::archive::Lazy;
+    let mut native = Lazy::new("native.o", b"\0asm\x01\0\0\0\0\x09\x07linking\x02").unwrap();
+    assert!(native.select_bitcode().is_err());
+    assert!(native.is_native());
+    assert_eq!(native.definitions().count(), 0);
+
+    for flags in [0x100, 0x400, 0x500] {
+        let mut metadata = input(flags);
+        metadata.symbols[0].0 = std::borrow::Cow::Borrowed(b"\xff");
+        let member = Lazy::bitcode("bad.bc", b"", metadata);
+        if flags == 0x100 {
+            assert!(member.is_err());
+        } else {
+            assert_eq!(member.unwrap().definitions().count(), 0);
+        }
+    }
+
+    let mut lazy = [Lazy::bitcode("narrow.bc", b"", input(0x100)).unwrap()];
+    let mut selected = bald_wasm_archive_lto::SelectedBitcode::new(1);
+    let mut lto = Lto::new();
+    let wide = Options { memory64: Some(true), ..Options::default() };
+    assert!(selected.admit(0, &mut lazy, &mut lto, &wide).is_err());
+    assert_eq!(selected.positions(), &[None]);
+    assert!(selected.admit(0, &mut lazy, &mut lto, &Options::default()).is_err());
+    assert_eq!(lto.input_count(), 0);
 }

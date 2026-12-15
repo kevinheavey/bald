@@ -2,7 +2,7 @@ use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_ppc64::field::{patch, read32, write32};
 use bald_elf_ppc64::{Abi, CROR_15, CROR_31, NOP};
-use bald_input_types::ObjectFile;
+use bald_input_types::{ObjectFile, SymbolId};
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_ppc64_calls::Calls;
 
@@ -18,7 +18,7 @@ impl Call<'_, '_> {
         &self,
         dst: &mut [u8],
         rela: &Rela,
-        sym: usize,
+        sym: SymbolId,
         values: (i64, i64),
         recursive: impl Fn() -> bool,
         err: impl Fn(&str) -> anyhow::Error,
@@ -39,7 +39,7 @@ impl Call<'_, '_> {
         };
         // A weak function nobody defined: the call is guarded and never runs,
         // so branch to the call itself rather than fail a range check.
-        let v = if plan.target == 0 && s.obj.symbols[sym].is_undef() {
+        let v = if plan.target == 0 && s.obj.symbols[sym.index()].is_undef() {
             0
         } else if let Some(thunk) = (s.layout.veneer_route).get_at(p as u64, || (s.job.output.start() + off) as u64) {
             (thunk as i64).wrapping_sub(p)
@@ -88,12 +88,12 @@ pub fn same_file_call(
     obj: &ObjectFile<'_>,
     resolution: &bald_resolve_types::Resolution<'_>,
     job: &Job,
-    sym: usize,
+    sym: SymbolId,
 ) -> bool {
-    if sym < obj.first_global {
-        return !obj.symbols[sym].is_undef();
+    if sym.index() < obj.first_global {
+        return !obj.symbols[sym.index()].is_undef();
     }
-    let global = resolution.file_globals[job.section.file().index()][sym - obj.first_global];
+    let global = resolution.file_globals[job.section.file().index()][sym.index() - obj.first_global];
     matches!(resolution.globals[global.index()].def,
         bald_resolve_types::Definition::Section(target) if target.file == job.section.file())
 }

@@ -4,7 +4,7 @@ use bald_wasm_binary::binary::{blob, section, uint, uint_len};
 pub struct Input<'ctx, 'a> {
     pub code_offset: u32,
     pub function_count: u32,
-    pub functions: &'ctx Vec<(usize, usize)>,
+    pub functions: &'ctx [(usize, usize)],
     pub code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
     pub passive_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub element_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,

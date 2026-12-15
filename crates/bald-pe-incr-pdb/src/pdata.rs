@@ -25,7 +25,7 @@ pub fn contributions(
     else {
         return Vec::new();
     };
-    let record = state.pdata_record();
+    let record = state.pdata_record().width();
     let begins: Vec<u32> = table.chunks_exact(record).map(begin).collect();
     let mut out = Vec::new();
     for &si in &layout.pdata {
@@ -83,7 +83,7 @@ pub fn moved(
     let start = o.file_off as usize;
     let old = image.base().get(start..start + old_used as usize)?;
     let new = image.read(start, used as usize)?;
-    let record = state.pdata_record();
+    let record = state.pdata_record().width();
     use rayon::prelude::*;
     let begins: Vec<u32> = par.chunks_exact(&new, record).map(begin).collect();
     // Both tables are sorted, so each part of the old one finds its first

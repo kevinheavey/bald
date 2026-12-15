@@ -1,4 +1,4 @@
-use bald_pdb_msf_write::write::{allocate_blocks, build_msf_with_block_size};
+use bald_pdb_msf_write::write::{allocate_blocks, block_width, build_msf_with_block_size};
 use std::{hint::black_box, time::Instant};
 
 fn main() {
@@ -27,6 +27,7 @@ fn main() {
         _ => Vec::new(),
     };
     rayon::ThreadPoolBuilder::new().num_threads(1).build_global().unwrap();
+    let width = block_width(block_size).unwrap();
     let run = || {
         if shape.ends_with("image") {
             (
@@ -36,7 +37,7 @@ fn main() {
             )
         } else {
             let mut next = black_box(block_size as u32 - 3);
-            let blocks = allocate_blocks(&mut next, black_box(count), black_box(block_size)).unwrap();
+            let blocks = allocate_blocks(&mut next, black_box(count), black_box(width)).unwrap();
             (Vec::new(), Some((blocks, next)))
         }
     };

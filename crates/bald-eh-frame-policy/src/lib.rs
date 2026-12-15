@@ -282,14 +282,11 @@ impl HeaderReplay {
 }
 
 #[cfg(test)]
-/// Iterator compatibility entry point; fused callers can feed the builder directly.
-pub(crate) fn header_plan<I>(locations: I) -> Result<HeaderPlan>
-where
-    I: Iterator<Item = Result<Location>> + Clone,
-{
+/// Both passes must see the same locations, including omission markers.
+fn header_plan(locations: &[Location]) -> Result<HeaderPlan> {
     let mut builder = HeaderPlanBuilder::new();
-    for location in locations.clone() {
-        match location? {
+    for location in locations {
+        match *location {
             Location::Omit => return Ok(builder.omit()),
             Location::Unknown => builder.push_unknown(),
             Location::Known(section, offset, exact) => builder.push_known(section, offset, exact),
@@ -297,7 +294,7 @@ where
     }
     builder.finish_with(|replay| {
         for location in locations {
-            match location? {
+            match *location {
                 Location::Known(section, offset, _) => replay.push_known(section, offset),
                 Location::Unknown => replay.push_unknown(),
                 Location::Omit => unreachable!("validated FDE location"),
@@ -455,8 +452,7 @@ mod tests {
 
     #[test]
     fn unordered_unique_stream_retains_all_rows() {
-        let plan =
-            header_plan([9, 4, 6].into_iter().map(|offset| Ok(Location::Known(0, offset, offset == 6)))).unwrap();
+        let plan = header_plan(&[9, 4, 6].map(|offset| Location::Known(0, offset, offset == 6))).unwrap();
         assert!(plan.table == Table::All);
         assert_eq!(plan.count, 3);
         assert!(plan.exact);
@@ -475,7 +471,7 @@ mod tests {
         assert_eq!(plan.count, 0);
         assert!(!plan.exact);
         assert!(plan.spans.is_empty());
-        let plan = header_plan([Location::Omit, Location::Unknown].into_iter().map(Ok)).unwrap();
+        let plan = header_plan(&[Location::Omit, Location::Unknown]).unwrap();
         assert!(plan.table == Table::Omit);
     }
 

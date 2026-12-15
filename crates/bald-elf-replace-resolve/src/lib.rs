@@ -132,8 +132,10 @@ pub fn resolve<'a>(
             .filter(|&i| laid.live[i])
             .map(|i| (i, object.applied_relocations_of(par, i, image.tls_calls)))
             .collect();
-        if let (Some(eh), Some(section)) = (&laid.eh, laid.eh_section) {
-            used.push((section, eh.relocations.clone()));
+        if let Some(section) = &laid.eh
+            && let Some(eh) = &section.selected
+        {
+            used.push((section.index, eh.relocations.clone()));
         }
         for (_, relocations) in &used {
             for rela in relocations {

@@ -50,20 +50,23 @@ struct Calls<'a, 'layout, 'link> {
     globals: &'a [GlobalId],
     resolution: &'a Resolution<'link>,
     layout: &'a RelocationLayout<'layout, 'link>,
-    cached: (u64, Option<u64>),
+    cached: Option<(SymbolId, Option<u64>)>,
 }
 
 impl Calls<'_, '_, '_> {
     #[inline(always)]
-    fn address(&mut self, sym: usize, value: u64, addend: i64) -> u64 {
-        if sym < self.first_global {
+    fn address(&mut self, sym: SymbolId, value: u64, addend: i64) -> u64 {
+        if sym.index() < self.first_global {
             return value;
         }
-        if self.cached.0 != sym as u64 {
-            self.cached = (sym as u64, None);
-            if let Some(dynamic) = self.layout.dynamic.as_ref() {
-                let g = self.globals[sym - self.first_global];
-                self.cached.1 = if dynamic.shared {
+        let plt = if let Some((prev, plt)) = self.cached
+            && prev == sym
+        {
+            plt
+        } else {
+            let plt = self.layout.dynamic.as_ref().and_then(|dynamic| {
+                let g = self.globals[sym.index() - self.first_global];
+                if dynamic.shared {
                     dynamic.preemptible_plt(self.layout.outsecs, g)
                 } else if matches!(self.resolution.globals[g.index()].def, Definition::Dynamic { .. })
                     || self.resolution.globals[g.index()].is_unbound_weak(self.resolution.values.get(g))
@@ -71,16 +74,18 @@ impl Calls<'_, '_, '_> {
                     dynamic.plt_addr(self.layout.outsecs, g)
                 } else {
                     None
-                };
-            }
-        }
-        self.cached.1.map_or(value, |plt| plt.wrapping_add_signed(addend))
+                }
+            });
+            self.cached = Some((sym, plt));
+            plt
+        };
+        plt.map_or(value, |plt| plt.wrapping_add_signed(addend))
     }
 
     #[cold]
     #[inline(never)]
-    fn ifunc_plt(&mut self, sym: usize, sa: u64, a: i64) -> u64 {
-        let g = self.globals[sym - self.first_global];
+    fn ifunc_plt(&mut self, sym: SymbolId, sa: u64, a: i64) -> u64 {
+        let g = self.globals[sym.index() - self.first_global];
         if matches!(self.resolution.globals[g.index()].def, Definition::Section(r)
             if self.layout.files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_GNU_IFUNC)
         {
@@ -242,7 +247,7 @@ pub fn apply_section<'link>(
         globals: resolution.file_globals[file.index()],
         resolution,
         layout,
-        cached: (1 << 32, None),
+        cached: None,
     };
     while i < relas.len() {
         let site = &relas.at(i);
@@ -283,7 +288,8 @@ pub fn apply_section<'link>(
         if matches!(rtype, R_LARCH_NONE | R_LARCH_RELAX | R_LARCH_ALIGN | R_LARCH_MARK_LA | R_LARCH_MARK_PCREL) {
             continue;
         }
-        let sym = SymbolId::from_u32(rela.sym()).index();
+        let symbol = SymbolId::from_u32(rela.sym());
+        let sym = symbol.index();
         if sym >= values.len() {
             bail!("{}: relocation references bad symbol index {sym}", obj.name);
         }
@@ -314,8 +320,7 @@ pub fn apply_section<'link>(
         }
         let p = job.addr.wrapping_add(mapped.0);
         let esym = &obj.symbols[sym];
-        let weak_undef =
-            || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())));
+        let weak_undef = || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, symbol));
         let err = |what: &str| {
             anyhow::anyhow!("{}: {} against `{}` {what}", obj.name, rtype_name(rtype), obj.sym_display_name(sym))
         };
@@ -334,7 +339,7 @@ pub fn apply_section<'link>(
             )
             && values[sym].get(layout.symbol_flags[file.index()][sym]) == Some(0)
             && weak_undef()
-            && !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())))
+            && !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, symbol))
         {
             continue;
         }
@@ -379,7 +384,7 @@ pub fn apply_section<'link>(
                     | R_LARCH_SUB64
             )
         {
-            sa = calls.ifunc_plt(sym, sa, a);
+            sa = calls.ifunc_plt(symbol, sa, a);
         }
         if layout.shared
             && !layout.lld
@@ -394,11 +399,11 @@ pub fn apply_section<'link>(
                     | R_LARCH_PCREL20_S2
             )
         {
-            sa = calls.address(sym, sa, a);
+            sa = calls.address(symbol, sa, a);
         }
         // Only branches use the cached PLT address; address fields retain S.
         if matches!(rtype, R_LARCH_B16 | R_LARCH_B21 | R_LARCH_B26 | R_LARCH_CALL30 | R_LARCH_CALL36) {
-            let target = calls.address(sym, sa, a);
+            let target = calls.address(symbol, sa, a);
             // GNU turns an unbound weak call into an indirect jump to zero.
             // Conditional branches retain the reference backend's zero delta.
             let weak_zero = !layout.lld && s == 0 && target.wrapping_sub_signed(a) == 0 && weak_undef();
@@ -556,11 +561,7 @@ pub fn apply_section<'link>(
             R_LARCH_TLS_IE_PC_HI20
                 if (layout.lld || bald_reloc_scan_loongarch64::relaxable(relas, i - 1))
                     && !layout.shared
-                    && !layout.tls_loader_bound(
-                        obj,
-                        resolution,
-                        InputSymbolId::new(file, SymbolId::from_u32(rela.sym())),
-                    )
+                    && !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, symbol))
                     && let Some(low) =
                         bald_reloc_scan_loongarch64::tls_ie_low_index(relas, i - 1, obj.section_bytes(shndx)?)
                     && let Ok(offset) = i32::try_from(if weak_undef() { a } else { sa.wrapping_sub(tp) as i64 })

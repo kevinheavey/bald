@@ -1,5 +1,6 @@
 //! Convergence snapshots and immutable backend-section measurements.
 use bald_address_domains::Lma;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 
 /// One output section's addresses from the previous convergence pass.
 #[repr(C)]
@@ -98,13 +99,13 @@ pub struct LoadTracking {
 }
 
 impl LoadTracking {
-    pub fn record(&mut self, section: usize, region: Option<usize>, output: &bald_layout_merge_types::OutputSection) {
+    pub fn record(&mut self, section: OutputSectionId, region: Option<usize>, output: &OutputSection) {
         if output.size != 0 && output.flags & bald_elf_types::SHF_ALLOC != 0 {
             self.previous_permissions = Some(output.perm());
         }
         if self.last.len() != 1 {
-            self.assigned.resize(self.assigned.len().max(section + 1), None);
-            self.assigned[section] = region;
+            self.assigned.resize(self.assigned.len().max(section.index() + 1), None);
+            self.assigned[section.index()] = region;
         }
         if self.track_loads
             && output.size != 0
@@ -112,9 +113,8 @@ impl LoadTracking {
             && !(output.is_nobits() && output.flags & bald_elf_types::SHF_TLS != 0)
         {
             self.recent.resize(self.last.len(), None);
-            let section = u32::try_from(section).expect("output section IDs fit u32");
             self.recent[region.map_or(0, |index| index + 1)] =
-                Some((section, self.previous.is_some_and(|(_, load)| load.is_some())));
+                Some((section.get(), self.previous.is_some_and(|(_, load)| load.is_some())));
         }
     }
     /// Whether `recent` follows the loaded outputs.

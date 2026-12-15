@@ -105,7 +105,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut retained_definitions = (!opts.relocatable()
         && opts.wrap.is_empty()
         && lto.input_count() == 0
-        && lazy.iter().all(|member| member.bitcode_metadata.is_none()))
+        && lazy.iter().all(|member| member.is_native()))
     .then(|| Vec::with_capacity(names.symbol_count()));
     let mut duplicate_definitions = false;
     let mut ordered_exports = opts.export_all
@@ -339,7 +339,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     let reference = referrers.first(&objects, &active, &inputs, positions, opts, &symbol);
                     extraction_rows.push((index, (reference, member.name.to_owned(), symbol)));
                 }
-                if bald_llvm_lto::is_bitcode(member.bytes) {
+                if !member.is_native() {
                     member_bitcode.admit(index, &mut lazy, &mut lto, opts)?;
                 } else {
                     // A selected member can introduce an earlier dependency than
@@ -431,7 +431,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     if member_bitcode.return_unreached(&unreached, &mut lazy, &mut lto, |member| {
                         extraction.deselect(member);
                         queue.invalidate();
-                    }) {
+                    })? {
                         if lto.input_count() == 0 {
                             // Nothing is left to compile.
                             for object in lto.retire_generated() {

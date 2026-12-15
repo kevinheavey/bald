@@ -65,7 +65,7 @@ fn dot_after(previous: u64, next: u64, dynamic: bool, dot: u64) -> u64 {
         linker_made: &[],
     };
     let mut loads = LoadTracking::new(0, tracks_loads(&inputs, &outputs.secs));
-    loads.record(first.index(), None, &outputs.secs[first]);
+    loads.record(first, None, &outputs.secs[first]);
     insert_dot(&inputs, &loads, (&outputs.secs, second.index()), None, dot).unwrap()
 }
 

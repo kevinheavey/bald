@@ -145,34 +145,61 @@ impl Tag {
         valid.then_some(tag)
     }
 }
-fn root(row: &[u8]) -> Root {
-    let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
-    Root {
-        key: key(row),
-        action: match Tag::read(row[16]).expect("validated PE root action") {
-            Tag::Unknown => Action::Unknown,
-            Tag::Selection => Action::Selection,
-            Tag::Conditional => Action::Conditional,
-            Tag::Entry => Action::Entry,
-            Tag::Export => Action::Export(value as u32),
-            Tag::Pointer => Action::Pointer(value as u32),
-            Tag::Alias => Action::Alias(value),
-            Tag::Required => Action::Required,
-            Tag::PrivateSection => Action::PrivateSection { owner: owners::owner(row), section: value },
-            Tag::Topology => Action::Topology {
-                owner: owners::owner(row),
-                output: Le::get_at::<u16>(row, 21),
-                alignment: 1u32 << row[23],
-                shape: value,
-            },
-            Tag::TopologyOutput => Action::TopologyOutput { output: value as u32, alignment: (value >> 32) as u32 },
-            Tag::SectionBoundary => {
-                Action::SectionBoundary { owner: owners::owner(row), section: value, symbol: owners::symbol(row) }
+// Only the validated root table can supply an action row.
+mod actions {
+    use super::{Action, ByteOrder, Le, Root, Roots, Tag, key, owners};
+    struct Row<'a>(&'a [u8; 40]);
+    impl Row<'_> {
+        fn decode(self) -> Root {
+            let row = self.0;
+            let value = u128::from_le_bytes(row[24..40].try_into().unwrap());
+            Root {
+                key: key(row),
+                action: match Tag::read(row[16]).expect("validated PE root action") {
+                    Tag::Unknown => Action::Unknown,
+                    Tag::Selection => Action::Selection,
+                    Tag::Conditional => Action::Conditional,
+                    Tag::Entry => Action::Entry,
+                    Tag::Export => Action::Export(value as u32),
+                    Tag::Pointer => Action::Pointer(value as u32),
+                    Tag::Alias => Action::Alias(value),
+                    Tag::Required => Action::Required,
+                    Tag::PrivateSection => Action::PrivateSection { owner: owners::owner(row), section: value },
+                    Tag::Topology => Action::Topology {
+                        owner: owners::owner(row),
+                        output: Le::get_at::<u16>(row, 21),
+                        alignment: 1u32 << row[23],
+                        shape: value,
+                    },
+                    Tag::TopologyOutput => {
+                        Action::TopologyOutput { output: value as u32, alignment: (value >> 32) as u32 }
+                    }
+                    Tag::SectionBoundary => Action::SectionBoundary {
+                        owner: owners::owner(row),
+                        section: value,
+                        symbol: owners::symbol(row),
+                    },
+                    Tag::BoundarySource => Action::BoundarySource {
+                        owner: owners::owner(row),
+                        section: value,
+                        symbol: owners::symbol(row),
+                    },
+                },
             }
-            Tag::BoundarySource => {
-                Action::BoundarySource { owner: owners::owner(row), section: value, symbol: owners::symbol(row) }
-            }
-        },
+        }
+    }
+    impl Roots<'_> {
+        pub(super) fn at(&self, index: usize) -> Root {
+            Row(&self.bytes().as_chunks::<40>().0[index]).decode()
+        }
+        pub fn all(&self) -> impl Iterator<Item = Root> + '_ {
+            self.bytes().as_chunks::<40>().0.iter().map(|row| Row(row).decode())
+        }
+        pub fn for_key(&self, wanted: u128) -> impl Iterator<Item = Root> + '_ {
+            let rows = self.bytes().as_chunks::<40>().0;
+            let start = rows.partition_point(|r| key(r) < wanted);
+            rows[start..].iter().take_while(move |r| key(*r) == wanted).map(|r| Row(r).decode())
+        }
     }
 }
 impl Roots<'static> {
@@ -298,7 +325,7 @@ impl<'a> Roots<'a> {
         }
     }
     pub fn parse(c: &mut Cursor<'a>) -> Option<Self> {
-        let count = c.count(40)?;
+        let count = c.count::<40>()?;
         let bytes = c.take(count.checked_mul(40)?)?;
         let mut previous = None;
         let mut counts = [0usize; 13];
@@ -319,7 +346,7 @@ impl<'a> Roots<'a> {
             previous = Some(current);
         }
         let alias_count = counts[Tag::Alias as usize];
-        let count = if alias_count == 0 { 0 } else { c.count(20)? };
+        let count = if alias_count == 0 { 0 } else { c.count::<20>()? };
         if count != alias_count {
             return None;
         }
@@ -394,7 +421,7 @@ impl<'a> Roots<'a> {
             .as_chunks::<20>()
             .0
             .iter()
-            .map(|row| root(&self.bytes().as_chunks::<40>().0[index(row) as usize]).key)
+            .map(|row| self.at(index(row) as usize).key)
             .filter(|key| !self.suppressed.contains(key))
     }
     pub fn aliases_for(&self, wanted: u128) -> impl Iterator<Item = Root> + '_ {
@@ -403,16 +430,8 @@ impl<'a> Roots<'a> {
         rows[start..]
             .iter()
             .take_while(move |row| key(*row) == wanted)
-            .map(move |row| root(&self.bytes().as_chunks::<40>().0[index(row) as usize]))
+            .map(move |row| self.at(index(row) as usize))
             .filter(|root| !self.suppressed.contains(&root.key))
-    }
-    pub fn all(&self) -> impl Iterator<Item = Root> + '_ {
-        self.bytes().as_chunks::<40>().0.iter().map(|row| root(row))
-    }
-    pub fn for_key(&self, wanted: u128) -> impl Iterator<Item = Root> + '_ {
-        let rows = self.bytes().as_chunks::<40>().0;
-        let start = rows.partition_point(|r| key(r) < wanted);
-        rows[start..].iter().take_while(move |r| key(*r) == wanted).map(|r| root(r))
     }
     pub fn owned_boundary(&self, key: u128) -> bool {
         self.for_key(key).any(|r| matches!(r.action, Action::SectionBoundary { .. }))

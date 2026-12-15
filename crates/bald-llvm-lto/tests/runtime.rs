@@ -21,7 +21,7 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
         let options = ["-inline-threshold=7".to_owned()];
         let first = Session::open_with_options(&library, &options).unwrap();
         let second = Session::open_with_options(&library, &options).unwrap();
-        assert_eq!(first.version().unwrap(), second.version().unwrap());
+        assert_eq!(first.version(), second.version());
         drop((first, second));
         Session::open_with_options(&library, &options).unwrap();
         assert!(Session::open(&library).is_err());
@@ -46,7 +46,7 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
         let session = Session::open(&library).unwrap();
         Compiler::open(&adapter, session.runtime()).unwrap();
         let same = Session::open_with_options(&library, &["-O3".into()]).unwrap();
-        assert_eq!(session.version().unwrap(), same.version().unwrap());
+        assert_eq!(session.version(), same.version());
         for option in ["-O", "-O4", "-O=4", "-O-1", "-Obad", "--O4"] {
             let error = Session::open_with_options(&library, &[option.into()])
                 .err()
@@ -63,7 +63,7 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
             let shared = temp.path().join("fake.so");
             std::fs::write(
                 &fake,
-                format!("const char *bald_lto_runtime_identity(void) {{ return \"{}\"; }}", session.version().unwrap()),
+                format!("const char *bald_lto_runtime_identity(void) {{ return \"{}\"; }}", session.version()),
             )
             .unwrap();
             clang(&clang_path, &["-shared", "-fPIC"], &fake, &shared);

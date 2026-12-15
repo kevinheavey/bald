@@ -40,7 +40,7 @@ pub fn record(link: &IncrementalSource<'_>) -> Option<LocalSlots> {
 fn objc(
     link: &IncrementalSource<'_>,
     cursors: &[u64],
-    arch: bald_macho_core::Arch,
+    arch: bald_macho_core::Arch64,
 ) -> bald_macho_incr_slots_state::objc_slots::Slots {
     let start = |seg: &str, name: &str| {
         link.sections
@@ -53,9 +53,8 @@ fn objc(
     let refs = start("__DATA", "__objc_selrefs");
     let mut string = start("__TEXT", "__objc_methname");
     let width = match arch {
-        bald_macho_core::Arch::Arm64 => 32,
-        bald_macho_core::Arch::X86_64 => 13,
-        bald_macho_core::Arch::Arm => unreachable!("armv7 has no retained selector slots"),
+        bald_macho_core::Arch64::Arm64 => 32,
+        bald_macho_core::Arch64::X86_64 => 13,
     };
     let base = link.imports.objc_stub.values().copied().min().unwrap();
     let mut names = vec![None; link.imports.objc_stub.len()];
@@ -135,9 +134,9 @@ pub fn imports(
         }
         Default::default()
     } else {
-        let arch = bald_macho_core::Arch::from_cputype(source.objects.first()?.cputype)?;
+        let arch = bald_macho_core::Arch::from_cputype(source.objects.first()?.cputype)?.as_64()?;
         let mut table = objc(link, cursors, arch);
-        table.count(references);
+        table.count(references)?;
         table
     };
     // Every name a linked dylib exports, used or not: a patch that needs a
@@ -221,12 +220,15 @@ fn selectors_follow_their_source_and_only_require_architecture_when_present() {
     let b = link.names.intern_unchecked(b"_objc_msgSend$b");
     link.imports.objc_stub.insert(a, 32);
     assert!(imports(&source, &[], std::iter::empty()).is_none());
+    source.objects = vec![bald_macho_input::MachoObject::empty(bald_macho_types::CPU_TYPE_ARM)];
+    assert!(imports(&source, &[], std::iter::empty()).is_none());
     for (cpu, width) in [(bald_macho_types::CPU_TYPE_ARM64, 32), (bald_macho_types::CPU_TYPE_X86_64, 13)] {
         source.objects = vec![bald_macho_input::MachoObject::empty(cpu)];
         for (first, second) in [(a, b), (b, a)] {
             let slots = &mut source.incremental.as_mut().unwrap().imports.objc_stub;
             slots.insert(first, 32);
             slots.insert(second, 32 + width);
+            assert!(imports(&source, &[], [33].into_iter()).is_none());
             let rows = imports(&source, &[], [32, 32].into_iter()).unwrap();
             assert_eq!(rows.len(), 2);
             for (i, row) in rows.iter().enumerate() {

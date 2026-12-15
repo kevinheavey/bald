@@ -1,7 +1,8 @@
 use bald_elf_types::Arch;
-use bald_got_types::{GotEntry, GotTable, GotTarget};
+use bald_got_types::{AuthEntry, GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileId, GlobalId, SymbolId};
 use std::hash::{Hash, Hasher};
+const _: () = assert!(size_of::<(AuthEntry, u64)>() <= size_of::<(GotEntry, u64)>());
 #[test]
 fn authenticated_slots_do_not_alias_ordinary_slots_for_the_same_symbol() {
     let target = GotTarget::Global(GlobalId::from_u32(7));
@@ -17,7 +18,7 @@ fn authenticated_slots_do_not_alias_ordinary_slots_for_the_same_symbol() {
     assert_eq!(got.offset_of(GotEntry::AuthAddr(target)).unwrap(), 8);
     assert_eq!(got.offset_of(GotEntry::TlsDesc(target)).unwrap(), 16);
     assert_eq!(got.offset_of(GotEntry::AuthTlsDesc(target)).unwrap(), 32);
-    assert!(got.authenticated() == [(GotEntry::AuthAddr(target), 8), (GotEntry::AuthTlsDesc(target), 32)]);
+    assert!(got.authenticated() == [(AuthEntry::Addr(target), 8), (AuthEntry::TlsDesc(target), 32)]);
     assert_eq!(got.import_slot_count(&[GlobalId::from_u32(7)]), 1);
     assert!(got.address_entry(GotEntry::AuthAddr(target)).is_none());
 }

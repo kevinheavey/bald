@@ -15,7 +15,7 @@ fn run(command: &mut Command) {
     assert!(output.status.success(), "{command:?} {output:?}");
 }
 
-fn controls(inputs: &[&[u8]], image: &[u8], no_relax: bool, compressed: bool) {
+fn controls(inputs: &[&[u8]; 3], image: &[u8], no_relax: bool, compressed: bool) {
     let elf = parse_riscv64(image).unwrap();
     let symbol = |name: &[u8]| elf.symbols.iter().find(|s| s.name == name).unwrap();
     let offset = |name: &[u8]| {

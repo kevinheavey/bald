@@ -56,6 +56,7 @@ impl ProvideKind {
 pub trait ExprParser {
     fn lld_assignment(&mut self) -> Result<Option<Assign>>;
     fn section_body_command(&mut self) -> Result<SecCommand>;
+    fn keep_input(&mut self) -> Result<InputSpec>;
     fn section_body_commands(&mut self, out: &mut Vec<SecCommand>) -> Result<()>;
     fn string_bytes(&mut self, bytes: &[u8], out: &mut Vec<SecCommand>);
     fn input_item(&mut self) -> Result<InputSpec> {
@@ -95,18 +96,23 @@ impl<'a> ExprParser for Parser<'a> {
         self.assignment_end()?;
         Ok(assignment)
     }
+    /// Parse the input selector after consuming the KEEP keyword.
+    fn keep_input(&mut self) -> Result<InputSpec> {
+        self.expect("(")?;
+        let mut spec = self.input_item_for(self.st.lld)?;
+        self.expect(")")?;
+        spec.keep = true;
+        self.st.spec_flags[spec.rank.index()].0 = true;
+        Ok(spec)
+    }
+
     fn section_body_command(&mut self) -> Result<SecCommand> {
         let save = self.pos;
         let raw = self.wild_slice()?;
         let w = std::str::from_utf8(raw).unwrap_or("");
         match w {
             "KEEP" if self.src[self.pos - 1] != b'"' => {
-                self.expect("(")?;
-                let mut spec = self.input_item_for(self.st.lld)?;
-                self.expect(")")?;
-                spec.keep = true;
-                self.st.spec_flags[spec.rank.index()].0 = true;
-                return Ok(SecCommand::Input(spec));
+                return self.keep_input().map(SecCommand::Input);
             }
             "ASSERT" if self.src[self.pos - 1] != b'"' => {
                 let (e, msg) = self.assert_call()?;

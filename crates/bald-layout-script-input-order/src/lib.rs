@@ -54,7 +54,7 @@ fn compare_file_sources(sort: FileSort, a: Option<FileRef<'_>>, b: Option<FileRe
         file: Option<FileRef<'link>>,
     ) -> (std::borrow::Cow<'link, [u8]>, Option<std::borrow::Cow<'link, [u8]>>) {
         file.map_or((b"".as_slice().into(), None), |file| {
-            let (name, member) = file.origin.file_names(file.name);
+            let (name, member) = file.source().encoded_parts();
             (bald_input_file_name::decode(name), member.map(bald_input_file_name::decode))
         })
     }

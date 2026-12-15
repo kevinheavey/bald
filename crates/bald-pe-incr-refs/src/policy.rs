@@ -400,7 +400,7 @@ pub fn write_flags(bytes: &mut Vec<u8>, flags: &SectionFlags) {
     }
 }
 pub fn read_flags(cursor: &mut Cursor<'_>) -> Option<SectionFlags> {
-    let len = cursor.count(8)?;
+    let len = cursor.count::<8>()?;
     if len <= 4 {
         let mut words = [0; 4];
         for word in &mut words[..len] {

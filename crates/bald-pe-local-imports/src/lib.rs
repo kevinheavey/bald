@@ -76,8 +76,8 @@ fn local_imports<'a>(
     let mut referenced: FxHashSet<&[u8]> = (prepared.forced_symbols.iter().copied())
         .chain(
             (prepared.export_requests.iter())
-                .filter(|request| !request.forwarder)
-                .map(|request| request.target.as_slice()),
+                .filter(|request| !request.is_forwarder())
+                .map(|request| request.target_name().as_slice()),
         )
         .collect();
     // (referenced, defined) names of each object, in parallel.

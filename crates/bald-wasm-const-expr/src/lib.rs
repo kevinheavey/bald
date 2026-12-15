@@ -7,7 +7,7 @@ mod instruction;
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::binary::{Reader, uint};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operand {
     Function,
     Global,
@@ -23,6 +23,7 @@ impl Operand {
         }
     }
 }
+#[derive(Debug)]
 struct Reference {
     start: usize,
     end: usize,
@@ -30,31 +31,27 @@ struct Reference {
     index: u32,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Decoded {
     // Binding changes recorded indices; emission copies the immutable literals.
     bytes: Vec<u8>,
     references: Vec<Reference>,
 }
 
+#[derive(Debug)]
 enum Body {
     Function(u32),
     Decoded(Box<Decoded>),
 }
 
+/// Input indices, before linking-symbol lookup.
+#[derive(Debug)]
 pub struct Expression {
     body: Body,
     pub symbols: Vec<(u8, u32)>,
 }
 
 impl Expression {
-    fn function_symbol(&self) -> Option<u32> {
-        match self.body {
-            Body::Function(index) => Some(index),
-            Body::Decoded(_) => None,
-        }
-    }
-
     pub fn function(index: u32) -> Self {
         Self { body: Body::Function(index), symbols: Vec::new() }
     }
@@ -93,8 +90,17 @@ impl Expression {
         Ok(())
     }
 
-    pub fn bind(&mut self, symbols: &hashbrown::HashMap<(u8, u32), u32>, type_count: usize) -> Result<()> {
-        self.bind_with(|key| symbols.get(&key).copied(), type_count).map_err(anyhow::Error::msg)
+    /// A failed lookup returns the intact expression for retry. A successful
+    /// lookup transfers both allocations to a value which cannot be rebound.
+    pub fn bind(
+        mut self,
+        symbols: &hashbrown::HashMap<(u8, u32), u32>,
+        type_count: usize,
+    ) -> Result<BoundExpression, (Self, anyhow::Error)> {
+        match self.bind_with(|key| symbols.get(&key).copied(), type_count) {
+            Ok(()) => Ok(BoundExpression { body: self.body, symbols: self.symbols }),
+            Err(message) => Err((self, anyhow::Error::msg(message))),
+        }
     }
 
     #[inline(always)]
@@ -130,6 +136,21 @@ impl Expression {
         self.symbols = bound;
         Ok(())
     }
+}
+
+/// Only resolved expressions may be installed in an object or emitted.
+#[derive(Debug)]
+pub struct BoundExpression {
+    body: Body,
+    pub symbols: Vec<(u8, u32)>,
+}
+impl BoundExpression {
+    fn function_symbol(&self) -> Option<u32> {
+        match self.body {
+            Body::Function(index) => Some(index),
+            Body::Decoded(_) => None,
+        }
+    }
 
     fn write(&self, out: &mut Vec<u8>, types: &[u32], symbol: &mut impl FnMut(u32) -> Result<u32>) -> Result<()> {
         let decoded = match &self.body {
@@ -162,9 +183,21 @@ impl Expression {
     }
 }
 
-pub struct Element {
+pub struct Element<T = BoundExpression> {
     pub ty: u32,
-    pub values: Vec<Expression>,
+    pub values: Vec<T>,
+}
+
+impl Element<Expression> {
+    pub fn bind(self, symbols: &hashbrown::HashMap<(u8, u32), u32>, type_count: usize) -> Result<Element> {
+        bald_wasm_value_types::validate_value(self.ty, type_count)?;
+        let values = self
+            .values
+            .into_iter()
+            .map(|value| value.bind(symbols, type_count).map_err(|(_, error)| error))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Element { ty: self.ty, values })
+    }
 }
 
 impl Element {

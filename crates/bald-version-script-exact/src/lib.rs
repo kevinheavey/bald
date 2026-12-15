@@ -121,17 +121,17 @@ impl<'a> ExactWords<'a> {
     /// A long run of exact `name;` pairs at `pos`, and its length in tokens.
     #[inline]
     pub fn take_run(&mut self, pos: usize) -> Option<(Vec<Pattern>, usize)> {
-        let flags = self.flags.as_ref()?;
         // Measure each short run once, rather than again from every word.
         if pos < self.short_run_end {
             return None;
         }
-        let len = exact_run_len(self.tokens.get(pos..)?, &flags[pos..]);
-        if len / 2 < EXACT_RUN {
-            self.short_run_end = pos + len;
+        let run = ExactRun::at(self, pos)?;
+        let count = run.0.len();
+        if count < EXACT_RUN {
+            self.short_run_end = pos + 2 * count;
             return None;
         }
-        Some((take_exact_run(&mut self.tokens[pos..pos + len]), len))
+        Some((run.take(), 2 * count))
     }
 }
 
@@ -151,40 +151,45 @@ fn exact_flags(toks: &[Tok], lld: bool) -> Option<Vec<bool>> {
 /// Word-and-semicolon pairs before the parse takes a run of them at once.
 const EXACT_RUN: usize = 1 << 12;
 
-/// Length in tokens of the run of `word ;` pairs at the start of `toks`
-/// whose words `exact` marks as exact names.
-fn exact_run_len(toks: &[Tok], exact: &[bool]) -> usize {
-    let mut end = 0;
-    while end + 1 < toks.len() && exact[end] && toks[end + 1] == Tok::Semi {
-        end += 2;
-    }
-    end
-}
+/// Consecutive pairs of a classified ASCII name and a semicolon. Borrow
+/// the exact pairs measured so extraction cannot switch token buffers.
+struct ExactRun<'a>(&'a mut [[Tok; 2]]);
 
-/// The patterns of a run [`exact_run_len`] measured, taking each word's
-/// bytes; a long run converts on several threads.
-fn take_exact_run(toks: &mut [Tok]) -> Vec<Pattern> {
-    let take = |pair: &mut [Tok]| {
-        let Tok::Word(word) = &mut pair[0] else { unreachable!("an exact run alternates words and semicolons") };
-        // SAFETY: `exact_flags` checked the word is ASCII, which is valid UTF-8.
-        Pattern::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(std::mem::take(word)) })
-    };
-    let count = toks.len() / 2;
-    if count < PARALLEL_ITEMS {
-        return toks.chunks_mut(2).map(take).collect();
+impl<'a> ExactRun<'a> {
+    #[inline]
+    fn at(words: &'a mut ExactWords<'_>, pos: usize) -> Option<Self> {
+        let flags = words.flags.as_ref()?.get(pos..)?;
+        let toks = words.tokens.get_mut(pos..)?;
+        let mut end = 0;
+        while end + 1 < toks.len() && flags[end] && toks[end + 1] == Tok::Semi {
+            end += 2;
+        }
+        Some(Self(toks[..end].as_chunks_mut::<2>().0))
     }
-    let mut out: Vec<Pattern> = (0..count).map(|_| Pattern::Any).collect();
-    let chunk = count.div_ceil(SHARDS);
-    let cells: Vec<bald_par::Mutex<(&mut [Pattern], &mut [Tok])>> =
-        out.chunks_mut(chunk).zip(toks.chunks_mut(2 * chunk)).map(bald_par::Mutex::new).collect();
-    parallel(cells.len(), |part| {
-        cells[part].with(|(patterns, pairs)| {
-            for (slot, pair) in patterns.iter_mut().zip(pairs.chunks_mut(2)) {
-                *slot = take(pair);
-            }
+
+    fn take(self) -> Vec<Pattern> {
+        let toks = self.0;
+        let take = |pair: &mut [Tok; 2]| {
+            let Tok::Word(word) = &mut pair[0] else { unreachable!("an exact run alternates words and semicolons") };
+            // SAFETY: `exact_flags` checked the word is ASCII, which is valid UTF-8.
+            Pattern::Exact(unsafe { bald_symbol_pattern::text::Name::from_utf8_unchecked(std::mem::take(word)) })
+        };
+        let count = toks.len();
+        if count < PARALLEL_ITEMS {
+            return toks.iter_mut().map(take).collect();
+        }
+        let mut out: Vec<Pattern> = (0..count).map(|_| Pattern::Any).collect();
+        let chunk = count.div_ceil(SHARDS);
+        let cells: Vec<_> = out.chunks_mut(chunk).zip(toks.chunks_mut(chunk)).map(bald_par::Mutex::new).collect();
+        parallel(cells.len(), |part| {
+            cells[part].with(|(patterns, pairs)| {
+                for (slot, pair) in patterns.iter_mut().zip(pairs.iter_mut()) {
+                    *slot = take(pair);
+                }
+            });
         });
-    });
-    out
+        out
+    }
 }
 
 #[cfg(kani)]
@@ -214,4 +219,21 @@ fn exact_runs_are_bounded_by_the_original_word_pairs() {
         assert!(words.take_run(2 * pairs + 2).is_none());
         assert_eq!(matches!(words.take_word(2 * pairs + 2), Some(Word::Exact(_))), tokens >= PARALLEL_ITEMS);
     }
+}
+
+#[test]
+fn parallel_run_stops_before_non_ascii_and_incomplete_pairs() {
+    let mut input = Vec::new();
+    for _ in 0..PARALLEL_ITEMS {
+        input.extend([Tok::Word("name".into()), Tok::Semi]);
+    }
+    let end = input.len();
+    input.extend([Tok::Word("é".into()), Tok::Semi, Tok::Word("tail".into())]);
+    let mut words = ExactWords::new(&mut input, false);
+    let (patterns, consumed) = words.take_run(0).unwrap();
+    assert_eq!(consumed, end);
+    assert_eq!(patterns.len(), PARALLEL_ITEMS);
+    assert!(matches!(words.take_word(end), Some(Word::Other(word)) if word == "é"));
+    assert!(words.take_run(end + 2).is_none());
+    assert!(matches!(words.take_word(end + 2), Some(Word::Exact(_))));
 }

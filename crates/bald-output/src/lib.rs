@@ -8,7 +8,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::MergeWritePlan;
 use bald_layout_placement::{shdr_size, sym_size};
-use bald_layout_types::{Layout, SymtabPlan};
+use bald_layout_types::Layout;
 use bald_output_apply_eh::{EhLayout, write_eh_frame};
 use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_build::DebugBlob;
@@ -525,15 +525,14 @@ fn write_inner(
         retained_merge_bytes,
     );
     let streaming_write = route.is_some();
-    let ordered_chunk_bytes = route.map(|route| route.ordered_chunk_bytes);
-    let giant_write = route.is_some_and(|route| route.giant);
     // `-s` drops the static symbol tables' headers too, as GNU ld and lld
     // do, unless --emit-relocs sections still link to `.symtab`.
     let symbol_tables = !strip || !layout.relocations.emit_relocs.is_empty();
     let section_names =
         bald_output_tail::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
 
-    let SymtabPlan { local_chunks, global_syms, local_globals, .. } = &layout.symbols.symtab;
+    let local_chunks = &layout.symbols.symtab.local_chunks;
+    let (global_syms, local_globals) = layout.symbols.symtab.globals();
 
     // Independent startup jobs share one join: the small name-byte reduction
     // over layout's already-gathered symbols and output-file open/rename-aside.
@@ -563,9 +562,7 @@ fn write_inner(
                     && matches!(layout.target.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86),
                 merge_writes: &layout.sections.merge_writes,
                 prepared_output,
-                ordered_chunk_bytes,
-                streaming_write,
-                giant_write,
+                streaming: route,
             },
         )
     };

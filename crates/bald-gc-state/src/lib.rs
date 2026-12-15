@@ -171,7 +171,7 @@ pub fn kept_metadata_targets(
     discarded: &[Option<Vec<bool>>],
 ) -> Vec<InputSectionId> {
     let mut roots = Vec::new();
-    for (file, object) in files.iter().enumerate() {
+    for source @ (file, object) in files.iter().enumerate() {
         if !object.name_flags.gc_metadata() {
             continue;
         }
@@ -180,7 +180,7 @@ pub fn kept_metadata_targets(
                 continue;
             };
             for relocation in relocations {
-                if let Some(target) = relocation_target(files, resolution, file, relocation.sym() as usize)
+                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
                     && !discarded[target.file().index()].as_ref().is_some_and(|mask| mask[target.section().index()])
                 {
                     roots.push(target);
@@ -208,7 +208,7 @@ fn sweep_metadata(
 ) {
     let mut dropped = Vec::new();
     let mut debug_candidates = Vec::new();
-    for (file, object) in files.iter().enumerate() {
+    for source @ (file, object) in files.iter().enumerate() {
         mark_debug_candidates(object, file, pre, live, discarded, &mut debug_candidates);
         if !object.name_flags.gc_metadata() {
             continue;
@@ -219,7 +219,7 @@ fn sweep_metadata(
                 continue;
             };
             for relocation in relocations {
-                if let Some(target) = relocation_target(files, resolution, file, relocation.sym() as usize)
+                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
                     && files[target.file().index()].sec_class[target.section().index()].alloc()
                     && !live.get(target)
                     && !discarded[target.file().index()].as_ref().is_some_and(|mask| mask[target.section().index()])
@@ -265,10 +265,9 @@ fn ordinary_metadata_sections<'a, const LIVE_SOURCE: bool>(
 fn relocation_target(
     files: &[FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
-    file: usize,
+    (file, object): (usize, &FileRef<'_>),
     symbol: usize,
 ) -> Option<InputSectionId> {
-    let object = &files[file];
     if symbol >= object.symbols.len() {
         None
     } else if symbol < object.first_global {

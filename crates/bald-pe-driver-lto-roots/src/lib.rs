@@ -58,9 +58,9 @@ impl Roots<'_> {
             }
             let as_written = !self.i386
                 || if self.stdcall.msvc {
-                    lld_decorated(export.target.as_bytes(), self.stdcall.mingw)
+                    lld_decorated(export.target_name().as_bytes(), self.stdcall.mingw)
                 } else {
-                    export.target.starts_with(b"@")
+                    export.target_name().starts_with(b"@")
                 };
             let symbol = if as_written { target.to_owned() } else { format!("_{target}") };
             roots.insert(symbol.clone());

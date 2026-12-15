@@ -6,18 +6,20 @@ use bald_error::implementation::integer_context as int_context;
 use bald_par::Par;
 use rayon::prelude::*;
 
-use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, choose_block_size, write_msf};
+use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, block_width, choose_block_size, write_msf};
 
 /// Checked MSF reader for compiler type-server PDBs. A stream is gathered only
 /// when requested; absent streams remain distinct from present empty streams.
 pub struct Reader<'a> {
     bytes: &'a [u8],
-    block_size: usize,
+    block_size: BlockSize,
     streams: Vec<Option<(usize, Vec<u32>)>>,
     /// The file `bytes` maps, which large streams are read from instead.
     source: Option<crate::source::Source<'a>>,
 }
 
+#[derive(Clone, Copy)]
+struct BlockSize(usize);
 pub struct PagePatch {
     pub writes: Vec<(usize, Vec<u8>)>,
 }
@@ -59,7 +61,7 @@ fn changed_pages(
     data: &[u8],
     kept: impl FnMut(usize) -> bool,
 ) -> Vec<bool> {
-    let bs = reader.block_size;
+    let bs = reader.block_size.0;
     let kept: Vec<bool> = (0..pages.len().min(data.len().div_ceil(bs))).map(kept).collect();
     (par.iter(pages).zip(par.chunks(data, bs)).zip(par.iter(&kept)))
         .map(|((&page, chunk), &kept)| !kept && !reader.same_page(page, chunk))
@@ -94,13 +96,11 @@ impl Rewrite {
 /// free-page maps, the directory's block map, the directory and `streams`.
 fn owned_pages<'p>(
     blocks: usize,
-    bs: usize,
+    BlockSize(bs): BlockSize,
     map: u32,
     directory: &[u32],
     streams: impl Iterator<Item = &'p u32>,
 ) -> Vec<bool> {
-    // Reader::new accepts only power-of-two block sizes.
-    debug_assert!(bs.is_power_of_two());
     let mut owned: Vec<bool> = (0..blocks).map(|page| page == 0 || matches!(page & (bs - 1), 1 | 2)).collect();
     for page in std::iter::once(map).chain(directory.iter().copied()).chain(streams.copied()) {
         if let Some(used) = owned.get_mut(page as usize) {
@@ -183,44 +183,44 @@ impl<'a> Reader<'a> {
         if updates.keys().any(|&i| i >= sizes.len()) {
             return Ok(None);
         }
+        let bs = self.block_size.0;
         for (&i, data) in updates {
             let old = sizes.get_mut(i).context("missing replacement stream")?;
-            if old.div_ceil(self.block_size) != data.len().div_ceil(self.block_size) {
+            if old.div_ceil(bs) != data.len().div_ceil(bs) {
                 return Ok(None);
             }
             *old = data.len();
         }
         let chosen = if let Some(size) = requested { size as usize } else { choose_block_size(&sizes)? };
-        if chosen != self.block_size {
+        if chosen != bs {
             return Ok(None);
         }
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
-            let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, self.block_size));
-            for ((&page, chunk), _) in pages.iter().zip(data.chunks(self.block_size)).zip(&changed).filter(|(_, c)| **c)
-            {
-                let at = page as usize * self.block_size;
+            let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, bs));
+            for ((&page, chunk), _) in pages.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
+                let at = page as usize * bs;
                 // Global type remapping may dirty many adjacent symbol pages.
                 // Bound allocations while avoiding a Windows write per page.
                 if let Some((start, data)) = writes.last_mut()
                     && *start + data.len() == at
-                    && data.len() <= (1 << 20) - self.block_size
+                    && data.len() <= (1 << 20) - bs
                 {
-                    let size = data.len() + self.block_size;
+                    let size = data.len() + bs;
                     data.extend_from_slice(chunk);
                     data.resize(size, 0);
                 } else {
-                    let mut replacement = vec![0; self.block_size];
+                    let mut replacement = vec![0; bs];
                     replacement[..chunk.len()].copy_from_slice(chunk);
                     writes.push((at, replacement));
                 }
             }
             if *old_len != data.len() {
                 let offset = 4 + i * 4;
-                let map = u32_at(self.bytes, 52)? as usize * self.block_size;
-                let page = u32_at(self.bytes, map + (offset / self.block_size) * 4)? as usize;
-                let at = page * self.block_size + offset % self.block_size;
+                let map = u32_at(self.bytes, 52)? as usize * bs;
+                let page = u32_at(self.bytes, map + (offset / bs) * 4)? as usize;
+                let at = page * bs + offset % bs;
                 writes.push((at, u32::try_from(data.len())?.to_le_bytes().to_vec()));
             }
         }
@@ -251,28 +251,28 @@ impl<'a> Reader<'a> {
         requested: Option<u32>,
         kept: &Kept,
     ) -> Result<Option<(PagePatch, usize)>> {
-        let bs = self.block_size;
+        let bs = self.block_size.0;
         if requested.is_some_and(|size| size as usize != bs) {
             return Ok(None);
         }
         let old_blocks = self.bytes.len() / bs;
         let mut next = u32::try_from(old_blocks).map_err(|e| int_context(e, "PDB block count exceeds u32"))?;
-        // The pages the old directory leaves unused, lowest first. They are
-        // reused, not the pages it uses: an interrupted write leaves the old
-        // directory and what it names intact.
+        // Reuse free pages in ascending order. An interrupted write must
+        // leave the old directory and every page it names intact.
         let old_map = u32_at(self.bytes, 52)?;
         let old_directory = (0..(u32_at(self.bytes, 44)? as usize).div_ceil(bs))
             .map(|i| u32_at(self.bytes, old_map as usize * bs + i * 4))
             .collect::<Result<Vec<u32>>>()?;
         let old_streams = self.streams.iter().flatten().flat_map(|(_, list)| list);
-        let old_owned = owned_pages(old_blocks, bs, old_map, &old_directory, old_streams);
+        let old_owned = owned_pages(old_blocks, self.block_size, old_map, &old_directory, old_streams);
         let mut spare: Vec<u32> = (0..old_blocks as u32).rev().filter(|&page| !old_owned[page as usize]).collect();
+        let width = block_width(bs)?;
         let mut take = |next: &mut u32, count: usize| -> Result<Vec<u32>> {
             let reused = count.min(spare.len());
             let mut pages = spare.split_off(spare.len() - reused);
             pages.reverse();
             let rest = u32::try_from(count - reused).map_err(|e| int_context(e, "PDB stream too large"))?;
-            pages.extend(allocate_blocks(next, rest, bs)?);
+            pages.extend(allocate_blocks(next, rest, width)?);
             Ok(pages)
         };
         // Most streams retain their page lists. Borrow them until an update
@@ -329,7 +329,7 @@ impl<'a> Reader<'a> {
         pages.insert(map as usize, map_bytes);
         let blocks = next as usize;
         let new_streams = streams.iter().flatten().flat_map(|(_, list)| list.iter());
-        let owned = owned_pages(blocks, bs, map, &directory_blocks, new_streams);
+        let owned = owned_pages(blocks, self.block_size, map, &directory_blocks, new_streams);
         // Free-page maps: every interval's two reserved pages exist, each
         // page in use is marked used and every other page free.
         let fpm = |page: usize, pages: &mut std::collections::BTreeMap<usize, Vec<u8>>| {
@@ -422,7 +422,7 @@ impl<'a> Reader<'a> {
             streams.push(Some((size as usize, pages)));
         }
         ensure!(at == directory.len(), "unexpected MSF directory trailing bytes");
-        Ok(Self { bytes, block_size, streams, source: None })
+        Ok(Self { bytes, block_size: BlockSize(block_size), streams, source: None })
     }
 
     pub fn stream_count(&self) -> usize {
@@ -434,7 +434,7 @@ impl<'a> Reader<'a> {
         if *size < 28 {
             return None;
         }
-        Some(*pages.first()? as usize * self.block_size + 12)
+        Some(*pages.first()? as usize * self.block_size.0 + 12)
     }
 
     pub fn ranges_from_end(&self, stream: usize, from_end: usize, len: usize) -> Option<Vec<(usize, usize)>> {
@@ -446,10 +446,10 @@ impl<'a> Reader<'a> {
         let mut remaining = len;
         let mut ranges = Vec::new();
         while remaining != 0 {
-            let offset = at % self.block_size;
-            let length = remaining.min(self.block_size - offset);
-            let page = *pages.get(at / self.block_size)? as usize;
-            ranges.push((page * self.block_size + offset, length));
+            let offset = at % self.block_size.0;
+            let length = remaining.min(self.block_size.0 - offset);
+            let page = *pages.get(at / self.block_size.0)? as usize;
+            ranges.push((page * self.block_size.0 + offset, length));
             at += length;
             remaining -= length;
         }
@@ -483,13 +483,13 @@ impl<'a> Reader<'a> {
     /// Read large streams from `file`, which `bytes` maps, rather than
     /// through the map (see `crate::source`).
     pub fn with_file(mut self, file: &'a std::fs::File) -> Self {
-        self.source = Some(crate::source::Source::new(file, self.bytes.len() / self.block_size));
+        self.source = Some(crate::source::Source::new(file, self.bytes.len() / self.block_size.0));
         self
     }
 
     /// Whether `page` of the file holds `chunk`, then zeros.
     fn same_page(&self, page: u32, chunk: &[u8]) -> bool {
-        let bs = self.block_size;
+        let bs = self.block_size.0;
         if let Some(same) = self.source.as_ref().and_then(|source| source.same(page as usize, chunk, bs)) {
             return same;
         }
@@ -535,7 +535,7 @@ mod tests {
                 let mut pages: Vec<_> = (0..blocks).step_by(17).map(|p| p as u32).collect();
                 pages.extend([0, 2, 3, u32::MAX]);
                 assert_eq!(
-                    owned_pages(blocks, size, 3, &[4, 6, 8], pages.iter()),
+                    owned_pages(blocks, BlockSize(size), 3, &[4, 6, 8], pages.iter()),
                     reference_owned(blocks, size, &pages)
                 );
             }
@@ -551,14 +551,14 @@ mod tests {
                 for dense in [false, true] {
                     let pages: Vec<_> = if dense { (0..blocks as u32).collect() } else { Vec::new() };
                     let expected = reference_owned(blocks, size, &pages);
-                    assert_eq!(owned_pages(blocks, size, 3, &[4, 6, 8], pages.iter()), expected);
+                    assert_eq!(owned_pages(blocks, BlockSize(size), 3, &[4, 6, 8], pages.iter()), expected);
                     let fingerprint =
                         expected.iter().fold(0u64, |h, &used| h.wrapping_mul(31).wrapping_add(used.into()));
                     let start = Instant::now();
                     for _ in 0..iterations {
                         black_box(owned_pages(
                             black_box(blocks),
-                            black_box(size),
+                            black_box(BlockSize(size)),
                             3,
                             black_box(&[4, 6, 8]),
                             black_box(&pages).iter(),
@@ -660,7 +660,7 @@ mod tests {
                     .map(|i| u32_at(&file, map as usize * 512 + i * 4).unwrap())
                     .collect();
                 let pages = reader.streams.iter().flatten().flat_map(|(_, list)| list);
-                let owned = owned_pages(file.len() / 512, 512, map, &directory, pages);
+                let owned = owned_pages(file.len() / 512, BlockSize(512), map, &directory, pages);
                 for (page, &used) in owned.iter().enumerate() {
                     for slot in [1, 2] {
                         let byte = file[(page / 4096 * 512 + slot) * 512 + page % 4096 / 8];

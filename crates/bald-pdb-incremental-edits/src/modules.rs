@@ -20,11 +20,11 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
     // no name may sit there.
     ensure!(original.first().is_none_or(|&byte| byte == 0), "names stream does not start with the empty string");
     let mut buffer = Cow::Borrowed(original);
-    let mut ids: FxHashMap<&[u8], u32> = FxHashMap::default();
+    let mut ids: FxHashMap<&[u8], NonZeroU32> = FxHashMap::default();
     let mut at = 1;
     while at < original.len() {
         let end = at + original[at..].iter().position(|&b| b == 0).context("unterminated name")?;
-        ids.entry(&original[at..end]).or_insert(at as u32);
+        ids.entry(&original[at..end]).or_insert(NonZeroU32::new(at as u32).context("invalid PDB name offset")?);
         at = end + 1;
     }
     let mut added = false;
@@ -36,7 +36,7 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
             buffer.to_mut().push(0);
         }
         let id = u32::try_from(buffer.len()).map_err(|e| int_context(e, "PDB name table exceeds 4 GiB"))?;
-        ids.insert(name.as_bytes(), id);
+        ids.insert(name.as_bytes(), NonZeroU32::new(id).context("invalid PDB name offset")?);
         let bytes = buffer.to_mut();
         bytes.extend_from_slice(name.as_bytes());
         bytes.push(0);
@@ -45,8 +45,7 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
     if !added {
         return Ok(None);
     }
-    let entries =
-        ids.iter().map(|(name, &id)| names::Entry::new(name, NonZeroU32::new(id).expect("name follows offset zero")));
+    let entries = ids.iter().map(|(name, &id)| names::Entry::new(name, id));
     names::encode(&buffer, entries).map(Some)
 }
 

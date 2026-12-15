@@ -853,7 +853,7 @@ fn build_object_symbols_inner<
         && !local_symbols.is_empty()
         && !object.symbols[..local_capacity].iter().any(|symbol| symbol.sym_type() == STT_FILE)
     {
-        let (path, member) = object.origin.file_names(object.name);
+        let (path, member) = object.source().encoded_parts();
         let name = member.unwrap_or(path).rsplit(['/', '\\']).next().unwrap_or(path).as_bytes();
         context.storage.with_arena(|arena| {
             let records = arena.slice_uninit::<(Sym, &'link [u8])>(local_count + 1);

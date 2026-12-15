@@ -8618,6 +8618,7 @@ dependencies = [
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13331,7 +13332,6 @@ dependencies = [
  "bald-output-apply-merge",
  "bald-output-apply-routing",
  "bald-output-apply-types",
- "bald-output-apply-util",
  "bald-output-debug-relocs",
  "bald-ppc64-calls",
  "bald-ppc64-toc-setup",
@@ -13485,7 +13485,6 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-binary-write",
- "bald-elf-ppc64",
  "bald-elf-types",
 ]
 
@@ -17699,6 +17698,7 @@ name = "bald-pe-incr-tables"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-coff-types",
  "bald-par",
  "bald-pe-write-reloc",
  "bald-test-support-par",
@@ -21310,7 +21310,6 @@ dependencies = [
  "bald-script-class-state",
  "bald-script-parse-expr",
  "bald-script-parse-state",
- "bald-script-sections",
 ]
 
 [[package]]
@@ -23966,6 +23965,8 @@ dependencies = [
  "bald-output-stage",
  "bald-special-output",
  "bald-wasm-incr-snapshot",
+ "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-segments",
  "tempfile",
 ]

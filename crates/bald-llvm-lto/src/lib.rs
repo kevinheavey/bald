@@ -178,8 +178,8 @@ impl Session {
     pub fn runtime_libcalls(&self) -> Result<Option<Vec<Vec<u8>>>> {
         self.lib.runtime_libcalls()
     }
-    pub fn version(&self) -> Result<String> {
-        Ok(self.runtime().version().to_owned())
+    pub fn version(&self) -> &str {
+        self.runtime().version()
     }
 
     /// Sessions sharing an LLVM runtime must agree on process-global backend

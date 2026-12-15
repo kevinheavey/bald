@@ -4,9 +4,9 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 const SCRIPT: &str = "SECTIONS { .mydata : { PROVIDE_HIDDEN(ph_start = .); vis_sym = .;\n\
      PROVIDE(pv_sym = .); KEEP(*(.mydata)) } }\nINSERT AFTER .data;\nfixed = 0x1234;\n";
 
-fn run_here(t: &TestDir, program: &[&str]) -> String {
-    Command::new(t.path(program[0]))
-        .args(&program[1..])
+fn run_here(t: &TestDir, program: &str, args: &[&str]) -> String {
+    Command::new(t.path(program))
+        .args(args)
         .current_dir(t.dir.path())
         .env("LD_LIBRARY_PATH", t.dir.path())
         .checked_stdout()
@@ -58,7 +58,7 @@ fn section_relative_script_symbols_are_relocated() {
             assert_eq!(field("vis_sym"), field("md"), "{dynsym}");
             assert_eq!(field("fixed"), "ABS", "{dynsym}");
             checked(Command::new("gcc").current_dir(t.dir.path()).args(["dl.c", "-o", "dl", "-ldl"]));
-            assert_eq!(run_here(&t, &["dl", &format!("./{lib}")]), "1 1 1 1 1 0\n", "{lib} lld={lld}");
+            assert_eq!(run_here(&t, "dl", &[&format!("./{lib}")]), "1 1 1 1 1 0\n", "{lib} lld={lld}");
         }
     }
     // An executable exporting one with -E gives the loader its run-time
@@ -70,7 +70,7 @@ fn section_relative_script_symbols_are_relocated() {
          int main(void) { printf(\"%d\\n\", dlsym(RTLD_DEFAULT, \"vis_sym\") == (void *)vis_sym); return 0; }\n",
     );
     with_bald_in_dir(&t, "gcc", &["-O1", "-fPIE", "-pie", "pe.c", "-Wl,-E", "-Wl,-T,s.lds", "-o", "pe", "-ldl"]);
-    assert_eq!(run_here(&t, &["pe"]), "1\n");
+    assert_eq!(run_here(&t, "pe", &[]), "1\n");
 }
 
 /// `--defsym name=value` in a shared library is exported as SHN_ABS, with a
@@ -94,5 +94,5 @@ fn defsym_absolute_is_exported_from_shared_library() {
         "{dynsym}"
     );
     with_bald_in_dir(&t, "gcc", &["-O1", "-fPIC", "m.c", "-L.", "-ll", "-o", "m"]);
-    assert_eq!(run_here(&t, &["m"]), "1 1\n");
+    assert_eq!(run_here(&t, "m", &[]), "1 1\n");
 }

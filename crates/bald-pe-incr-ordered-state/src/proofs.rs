@@ -4,14 +4,14 @@ use bald_cache_codec::Cursor;
 // Keep both nested loop counts concrete. Check the actual encoded
 // count and the space remaining at each read before substituting it.
 #[allow(dead_code, reason = "called through kani::stub")]
-fn fixture_count<'a: 'a>(c: &mut Cursor<'a>, width: usize) -> Option<usize> {
-    let expected = match width {
+fn fixture_count<'a: 'a, const WIDTH: usize>(c: &mut Cursor<'a>) -> Option<usize> {
+    let expected = match WIDTH {
         48 => 1,
         20 => 2,
         _ => panic!("unexpected collection in row fixture"),
     };
     assert_eq!(c.num(), Some(expected));
-    assert!(expected <= c.remaining_len() / width);
+    assert!(expected <= c.remaining_len() / WIDTH);
     Some(expected)
 }
 
@@ -83,7 +83,7 @@ fn row_and_definition_counts_fit_the_remaining_bytes() {
     let mut bytes = [0u8; 109];
     bytes[..8].copy_from_slice(&count.to_le_bytes());
     let mut cursor = Cursor::new(&bytes[..len]);
-    let got = cursor.count(width);
+    let got = if width == 48 { cursor.count::<48>() } else { cursor.count::<20>() };
     let fits = 8 + u128::from(count) * width as u128 <= len as u128;
     assert_eq!(got, fits.then_some(count as usize));
     if fits {

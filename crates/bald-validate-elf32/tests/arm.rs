@@ -29,7 +29,7 @@ fn function(data: &[u8], address: u32) -> usize {
     section(data, b".symtab") + 16 * row + 4
 }
 
-fn controls(inputs: &[&[u8]], image: &[u8], states: [bool; 3]) {
+fn controls(inputs: &[&[u8]; 3], image: &[u8], states: [bool; 3]) {
     let [start, bridge, body] = states;
     let h = elf::FileHeader32::<Le>::parse(image).unwrap();
     let text = section(image, b".text");

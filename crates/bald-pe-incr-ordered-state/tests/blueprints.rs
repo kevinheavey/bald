@@ -19,7 +19,13 @@ fn empty_markers_duplicate_names_and_large_offsets_round_trip() {
     let owners: Vec<Owner> = (0..17)
         .map(|id| Owner { id, groups: ActiveGroups::from_mask(1).unwrap(), shapes: [[id as u8; 16], [0; 16]] })
         .collect();
-    let proof = Proof::record([&rows, &[]], &owners.iter().map(|o| o.base().unwrap()).collect::<Vec<_>>());
+    let proof = Proof::record(
+        [&rows, &[]],
+        bald_pe_incr_ordered_state::OrderedOwners::checked(
+            &owners.iter().map(|o| o.base().unwrap()).collect::<Vec<_>>(),
+        )
+        .unwrap(),
+    );
     let borrowed = Proof::borrowed(proof.bytes()).unwrap();
     let mut ordered = rows.clone();
     ordered.sort_by_key(|r| r.owner);
@@ -49,7 +55,10 @@ fn owner_retirement_new_owners_and_return_to_original_shape_are_sparse() {
     use bald_cache_codec::Cursor;
     use bald_pe_incr_ordered_state::Groups;
     let original = Owner { id: 0, groups: ActiveGroups::from_mask(1).unwrap(), shapes: [[3; 16], [0; 16]] };
-    let proof = Proof::record([&[], &[]], &[original.base().unwrap()]);
+    let proof = Proof::record(
+        [&[], &[]],
+        bald_pe_incr_ordered_state::OrderedOwners::checked(&[original.base().unwrap()]).unwrap(),
+    );
     let mut groups = Groups::new(Proof::borrowed(proof.bytes()).unwrap());
     groups
         .note(Owner { groups: ActiveGroups::from_mask(0).unwrap(), shapes: [[0; 16]; 2], ..original }, Default::default)
