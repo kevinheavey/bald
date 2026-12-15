@@ -81,7 +81,7 @@ def moved_archive_debug_strings(work, driver):
     require(moved, "the debug section stayed in place for every edit")
 
 
-def publish(work, linker, objects, env, mode, checks, stale=None):
+def publish(work, linker, objects, env, mode, checks, stale=None, *, emulation=None):
     if checks:
         inputs = [(name, (work / name).read_bytes()) for name in objects]
         previous = (work / "out").read_bytes() if stale else None
@@ -89,6 +89,8 @@ def publish(work, linker, objects, env, mode, checks, stale=None):
     if interrupted:
         env = dict(env, BALD_INTERNAL_TEST_COMMIT_CRASH="1")
     args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
+    if emulation:
+        args[:0] = ["-m", emulation]
     result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
                              "--build-id=none", "-o", "out", *args], cwd=work, env=env,
                             capture_output=True, text=True, check=not interrupted)
@@ -101,8 +103,9 @@ def publish(work, linker, objects, env, mode, checks, stale=None):
     return result.stderr
 
 
-def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link", checks=None, stale=None):
-    log = publish(work, linker, objects, env, mode if stage else None, checks, stale)
+def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link", checks=None, stale=None, *,
+                emulation=None):
+    log = publish(work, linker, objects, env, mode if stage else None, checks, stale, emulation=emulation)
     compare(work, objects, gc=True)
     for image in ("out", "fresh"):
         require(subprocess.run([work / image]).returncode == expected, image)
@@ -242,6 +245,12 @@ def two_archives(work, driver, interleaved):
             require(subprocess.run([work / filename]).returncode == 7, "backward fallback execution")
 
 
+def retained_emulation(driver):
+    # GNU as marks SHF_GNU_RETAIN objects with ELFOSABI_GNU. Give LLD an
+    # explicit target so ABI inheritance cannot mask archive replacement.
+    return "elf_x86_64" if driver.name == "ld.lld" else None
+
+
 def archive_dead_demand(work, driver):
     # Archive extraction happens before GC. Even a relocation in dead code
     # can pull a member whose GNU-retained byte survives in the image.
@@ -256,7 +265,8 @@ def archive_dead_demand(work, driver):
         choice = "jmp a" if live else "mov $9,%eax\nret"
         unused = function("unused", "jmp a" if dead else "ret")
         assemble(work, "choose", function("choose", choice) + unused)
-        verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9)
+        verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9,
+                    emulation=retained_emulation(driver))
 
 
 def weak_archive(work, driver, cold_selected, fault=None, checks=None):
@@ -335,15 +345,19 @@ def ordered_archive(work, driver, operands, earlier=0, live_loser=False):
                   f'.section .rodata.{name},"aR",@progbits\n.globl pulled_{name}\npulled_{name}: .byte {value}\n')
         assemble(work, name, function(name, f"mov ${value},%eax\nret") + marker)
         subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
-    prologue = "call strong\n" if live_loser else ""
+    # Identify the owner of the surviving call to strong on removal.
+    # The validator also covers the unnamed entry's full-link fallback.
+    prologue = '.file "entry.s"\ncall strong\n' if live_loser else ""
     assemble(work, "entry", function("_start", prologue + "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     objects = ["entry.o", *operands[:earlier], "choose.o", *operands[earlier:]]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    emulation = retained_emulation(driver)
+    target = ["-m", emulation] if emulation else []
     for stage, demand in enumerate((False, True, False)):
         call = "call weak\njmp pick" if live_loser else "jmp pick"
         body = call if demand else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
-        result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
+        result = subprocess.run([driver, *target, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
                                  "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "-o", "out", *objects],
                                 cwd=work, env=env, capture_output=True, text=True, check=True)
         # BFD needs the request first to reproduce LLD's retained lazy
@@ -352,7 +366,7 @@ def ordered_archive(work, driver, operands, earlier=0, live_loser=False):
         expected = (7 if operands == ("weak.a", "strong.a") else 5) if demand else 9
         require(subprocess.run([work / "out"]).returncode == expected, operands)
         if driver.name == "ld.lld":
-            subprocess.run(["ld.lld", "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start",
+            subprocess.run(["ld.lld", *target, "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start",
                             "-o", "fresh-lld", *objects], cwd=work, check=True)
             def visible(path):
                 elf = Elf(path.read_bytes())
