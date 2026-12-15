@@ -142,7 +142,11 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
         apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel);
     }
-    rewrite_tls_descriptor_offsets(output, sections)?;
+    if arch.is_64() {
+        rewrite_tls_descriptor_offsets::<8, 24>(output, sections)?;
+    } else {
+        rewrite_tls_descriptor_offsets::<4, 12>(output, sections)?;
+    }
     write_unwind(par, input)
 }
 
@@ -193,7 +197,11 @@ fn check_tlv_got(context: &RelocContext<'_>) -> Result<()> {
 
 /// Convert each TLS descriptor's linked address into an offset in the TLS
 /// template, rejecting foreign sections that overlap that template.
-fn rewrite_tls_descriptor_offsets(output: &mut [u8], sections: &[OutSec]) -> Result<()> {
+/// `POINTER` is the architecture's pointer size and `RECORD` three of them.
+fn rewrite_tls_descriptor_offsets<const POINTER: usize, const RECORD: usize>(
+    output: &mut [u8],
+    sections: &[OutSec],
+) -> Result<()> {
     if !sections.iter().any(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES) {
         return Ok(());
     }
@@ -231,14 +239,16 @@ fn rewrite_tls_descriptor_offsets(output: &mut [u8], sections: &[OutSec]) -> Res
             .checked_add(size)
             .filter(|&end| end <= output.len())
             .context("Mach-O TLS descriptor section is outside the output")?;
-        let (records, partial) = output[offset..end].as_chunks_mut::<24>();
+        let (records, partial) = output[offset..end].as_chunks_mut::<RECORD>();
         // A tlv_descriptor is { thunk, key, offset }: three pointer-sized words.
         for record in records {
-            let mut field = bald_output_field::Field::<8>::at(record, 16).context("truncated Mach-O TLS descriptor")?;
-            let value = field.read_le();
+            let field = &mut record[2 * POINTER..];
+            let mut word = [0u8; 8];
+            word[..POINTER].copy_from_slice(field);
+            let value = u64::from_le_bytes(word);
             // A zero-sized variable may start where the template ends.
             if value >= tls_base && value <= tls_end {
-                field.write_le(value - tls_base);
+                field.copy_from_slice(&(value - tls_base).to_le_bytes()[..POINTER]);
             }
         }
         if !partial.is_empty() {
