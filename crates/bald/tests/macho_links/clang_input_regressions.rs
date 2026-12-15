@@ -398,6 +398,43 @@ fn partial_links_leave_no_pointer_sections_without_an_indirect_table() {
     assert!(contents.contains(" 00005555 00000000"), "{contents}");
 }
 
+/// ld64 -r writes a debug map (stabs) in place of the objects' DWARF. A
+/// partial link of such an object dropped its map, losing its debug info.
+#[test]
+fn partial_links_carry_an_input_debug_map_over() {
+    let Some(t) = Md::with_tools() else { return };
+    let helper = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "helper.c",
+        "int helper(int x) { return x * 3 + 1; }\n",
+        &["-g", "-O1"],
+    );
+    let main = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "main.c",
+        "int helper(int);\nint main(void) { return helper(2); }\n",
+        &["-g", "-O1"],
+    );
+    let mapped = t.path("mapped.o");
+    partial_link(&[&helper], &mapped);
+    let stabs_only = t.path("stabs_only.o");
+    let mut objcopy = Command::new("llvm-objcopy");
+    for line in objdump(&["-h"], &mapped).lines().filter(|line| line.ends_with(" DEBUG")) {
+        objcopy.arg(format!("--remove-section=__DWARF,{}", line.split_whitespace().nth(1).unwrap()));
+    }
+    objcopy.arg(&mapped).arg(&stabs_only).checked_output();
+    let combined = t.path("combined.o");
+    partial_link(&[&main, &stabs_only], &combined);
+    let symbols = bald_test_support_macho::macho::nm_with(&["-ap"], &combined);
+    let address = |kind: &str| {
+        symbols
+            .lines()
+            .find(|line| line.contains(kind) && line.ends_with(" _helper"))
+            .map(|line| line.split_whitespace().next().unwrap().to_owned())
+    };
+    assert!(address(" FUN ").is_some() && address(" FUN ") == address(" T "), "{symbols}");
+}
+
 /// A `.symbol_resolver` definition returns the function's address; its
 /// callers and export must go through a resolver stub, which bald does not
 /// write. It was exported and called as the function itself.
