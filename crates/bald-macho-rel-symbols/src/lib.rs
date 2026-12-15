@@ -13,7 +13,6 @@ use bald_macho_types::{
 };
 use bald_ragged_table::RaggedTable;
 
-const CU_RECORD: u64 = 32;
 const INSTRUCTIONS: u32 = bald_macho_types::S_ATTR_PURE_INSTRUCTIONS | bald_macho_types::S_ATTR_SOME_INSTRUCTIONS;
 
 struct Global {
@@ -211,6 +210,8 @@ pub struct SymbolInputs<'a, 'names> {
     pub out: &'a [OutSect],
     pub out_number: &'a [u32],
     pub carve: &'a FxHashMap<AtomId, Vec<bool>>,
+    /// Bytes in one compact-unwind record (`carve`'s unit).
+    pub carve_record: u64,
     /// `-x`: name local symbols with auto-stripped `l` labels, as ld64 -r
     /// does, so a final link drops them but still splits atoms at them.
     pub discard_locals: bool,
@@ -227,7 +228,17 @@ pub struct SymbolPlan {
 }
 
 pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
-    let SymbolInputs { objects, merged, place, out, out_number, carve, discard_locals, keep_private_externs } = inputs;
+    let SymbolInputs {
+        objects,
+        merged,
+        place,
+        out,
+        out_number,
+        carve,
+        carve_record,
+        discard_locals,
+        keep_private_externs,
+    } = inputs;
     let globals = &merged.globals;
     let global_of = &merged.global_of;
     let demoted = &merged.demoted;
@@ -235,12 +246,12 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
         let Some(rm) = carve.get(&AtomId::from_indices_unchecked(oi, si)) else {
             return Some(off);
         };
-        let rec = (off / CU_RECORD) as usize;
+        let rec = (off / carve_record) as usize;
         if rm.get(rec) == Some(&true) {
             return None;
         }
         let before = rm[..rec.min(rm.len())].iter().filter(|&&x| x).count() as u64;
-        Some(off - before * CU_RECORD)
+        Some(off - before * carve_record)
     };
     // Locals first, then externals, the order every assembler emits.
     let mut strtab = Strtab::new();

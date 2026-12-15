@@ -303,3 +303,51 @@ fn armv7_dead_strip_keeps_section_difference_targets() {
     let bytes = std::fs::read(&exe).unwrap();
     assert_eq!(word(section(&bytes, "__data").1, 0), 5);
 }
+
+/// armv7k `__eh_frame` FDEs name their function with a scattered SECTDIFF.
+/// Pruning the FDE of a coalesced-away weak function read its scattered
+/// marker as a section ordinal: `-r` panicked, and a final link kept the
+/// dead FDE and failed on its relocation. A dropped FDE moves the ones
+/// after it, whose PAIR (their own field's address) must move too.
+#[test]
+fn armv7k_frames_of_coalesced_weak_functions_are_pruned() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = t.path("libSystem.tbd");
+    std::fs::write(
+        &stub,
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7k-watchos ]\ninstall-name: /usr/lib/libSystem.B.dylib\n\
+         exports:\n  - targets: [ armv7k-watchos ]\n    symbols: [ dyld_stub_binder ]\n...\n",
+    )
+    .unwrap();
+    let compile =
+        |name: &str, source: &str| t.compile(&["clang", "-target", "armv7k-apple-watchos5"], name, source, &["-O0"]);
+    // `wa` loses to b.c's strong definition; `wb`, in its own section, keeps
+    // its FDE, which follows `wa`'s.
+    let a = compile(
+        "a.c",
+        "__attribute__((weak)) int wa(int x) { return x * 2; }\n\
+         __attribute__((section(\"__TEXT,__text2\"))) int wb(int x) { return x * 3; }\n",
+    );
+    let b = compile("b.c", "int wa(int x) { return x * 5; }\nint wb(int);\nint main(void) { return wa(1) + wb(2); }\n");
+    let base = ["-arch", "armv7k", "-platform_version", "watchos", "5.0", "5.0"];
+    let partial = t.link_to_ok("partial.o", &[&a, &b], &[&["-r"], &base[..]].concat());
+    for (name, inputs) in [("direct", vec![a.as_path(), &b, &stub]), ("roundtrip", vec![partial.as_path(), &stub])] {
+        let exe = t.link_to_ok(name, &inputs, &base);
+        let symbols = objdump(&["--macho", "-t"], &exe);
+        let address = |symbol: &str| {
+            let line = symbols.lines().find(|line| line.ends_with(&format!(" {symbol}"))).unwrap();
+            u32::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
+        };
+        // Each FDE's pc range starts at its Thumb function, with the Thumb bit.
+        let frames = objdump(&["--macho", "--dwarf=frames"], &exe);
+        let mut starts: Vec<u32> = frames
+            .lines()
+            .filter_map(|line| line.split_once(" FDE ")?.1.split_once("pc=")?.1.split_once("..."))
+            .map(|(start, _)| u64::from_str_radix(start, 16).unwrap() as u32)
+            .collect();
+        starts.sort_unstable();
+        let mut expected = vec![address("_wa") | 1, address("_wb") | 1];
+        expected.sort_unstable();
+        assert_eq!(starts, expected, "{name}:\n{frames}");
+    }
+}

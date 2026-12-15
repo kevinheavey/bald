@@ -1,7 +1,10 @@
 use bald_binary_read::endian::{ByteOrder, Endian, Le};
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_types::{ARM64_RELOC_SUBTRACTOR, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR};
+use bald_macho_types::{
+    ARM_NORMALIZED_SCATTERED, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF, ARM64_RELOC_SUBTRACTOR,
+    CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_SUBTRACTOR,
+};
 use rayon::prelude::*;
 
 pub mod implicit;
@@ -52,7 +55,13 @@ pub fn prune_eh_frame(
         let bytes = obj.section_bytes(&obj.sections[si]).to_vec();
         let relocs = std::mem::take(&mut obj.sections[si].relocs);
         let reloc_values = obj.sections[si].reloc_values();
+        let arm32 = obj.cputype == CPU_TYPE_ARM;
+        // 32-bit ARM has no SUBTRACTOR: a field like `pc_begin` is a
+        // scattered SECTDIFF whose PAIR (type 1, as ARM64's SUBTRACTOR is)
+        // names the field's own input address.
         let subtractor = if obj.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR };
+        let scattered = |r: &RelocationInfo| arm32 && !r.is_extern() && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0;
+        let eh_addr = obj.sections[si].addr;
 
         // Entry boundaries, and for each whether it is a CIE.
         let mut entries: Vec<(usize, usize, bool)> = Vec::new();
@@ -93,7 +102,7 @@ pub fn prune_eh_frame(
             })
             .collect();
         let mut function_relocs = vec![None; entries.len()];
-        for (r, &entry) in relocs.iter().zip(&reloc_entries) {
+        for (index, (r, &entry)) in relocs.iter().zip(&reloc_entries).enumerate() {
             if let Some(start) = (r.r_address as usize).checked_sub(8)
                 && r.r_type() != subtractor
             {
@@ -109,7 +118,7 @@ pub fn prune_eh_frame(
                     },
                 };
                 // Match the exact field even for a short unexpected record.
-                function_relocs[k].get_or_insert(r);
+                function_relocs[k].get_or_insert((index, r));
             }
         }
 
@@ -130,9 +139,16 @@ pub fn prune_eh_frame(
             // bytes, a wrong drop leaves a DWARF-mode compact-unwind entry
             // pointing at an FDE that is gone.
             let mut alive = true;
-            if let Some(r) = function_relocs[k] {
+            if let Some((index, r)) = function_relocs[k] {
                 if r.is_extern() {
                     alive = sym_live(obj, SymbolId::from_raw(r.symbolnum()));
+                } else if scattered(r) {
+                    // The function's input address rides in the value; its
+                    // symbolnum is the scattered marker, not a section.
+                    let address = u64::from(reloc_values.get(index).copied().unwrap_or(0) as u32);
+                    if let Some(section) = obj.section_containing(address) {
+                        alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section));
+                    }
                 } else if let Some(section_id) = InputSectionId::from_macho_ordinal(r.symbolnum()) {
                     alive = is_live(AtomId::new(ObjectId::from_usize_unchecked(oi), section_id));
                 }
@@ -200,7 +216,8 @@ pub fn prune_eh_frame(
         let mut adjustments: Vec<_> = relocs
             .iter()
             .zip(&reloc_entries)
-            .filter(|(r, k)| r.r_type() == subtractor && keep.get(**k).copied().unwrap_or(false))
+            // ARM's type 1 is a PAIR, handled with its SECTDIFF below.
+            .filter(|(r, k)| !arm32 && r.r_type() == subtractor && keep.get(**k).copied().unwrap_or(false))
             .collect();
         // Write in entry order (stable, so ties keep relocation order) in
         // case fields overlap.
@@ -224,6 +241,46 @@ pub fn prune_eh_frame(
                     Le::put_at(&mut out, at, (v as i64 - delta) as i32);
                 }
                 _ => {}
+            }
+        }
+
+        // A scattered ARM value naming a byte of this section (a SECTDIFF's
+        // PAIR names its own field) is an input address: it moves with its
+        // entry, and the field, which holds `S - B` as assembled, moves the
+        // other way for B (and with it for S) so the difference stays the
+        // target's.
+        let mut values = reloc_values.to_vec();
+        if arm32 && !values.is_empty() {
+            let old_size = bytes.len() as u64;
+            let remap = |value: i32| -> Option<i64> {
+                let offset = u64::from(value as u32).checked_sub(eh_addr).filter(|&offset| offset < old_size)?;
+                let offset = offset as usize;
+                let k = entries.partition_point(|&(_, end, _)| end <= offset);
+                let &(start, _, _) = entries.get(k).filter(|_| keep[k])?;
+                Some(moved[k] as i64 - start as i64)
+            };
+            for (index, (r, &k)) in relocs.iter().zip(&reloc_entries).enumerate() {
+                if !scattered(r)
+                    || !matches!(r.r_type(), ARM_RELOC_SECTDIFF | ARM_RELOC_LOCAL_SECTDIFF)
+                    || !keep.get(k).copied().unwrap_or(false)
+                {
+                    continue;
+                }
+                let (start, _, _) = entries[k];
+                let at = moved[k] + (r.r_address as usize - start);
+                let pair = relocs.get(index + 1).filter(|pair| pair.r_type() == ARM_RELOC_PAIR);
+                let mut field = i64::from(Le::get_at::<i32>(&out, at));
+                if let Some(delta) = remap(values[index]) {
+                    values[index] = (i64::from(values[index]) + delta) as i32;
+                    field += delta;
+                }
+                if pair.is_some()
+                    && let Some(delta) = remap(values[index + 1])
+                {
+                    values[index + 1] = (i64::from(values[index + 1]) + delta) as i32;
+                    field -= delta;
+                }
+                Le::put_at(&mut out, at, field as i32);
             }
         }
 
@@ -260,8 +317,8 @@ pub fn prune_eh_frame(
             let new_start = moved[k];
             r.r_address = (new_start + (r.r_address as usize - start)) as i32;
             kept_relocs.push(r);
-            if !reloc_values.is_empty() {
-                kept_values.push(reloc_values[index]);
+            if !values.is_empty() {
+                kept_values.push(values[index]);
             }
         }
 
