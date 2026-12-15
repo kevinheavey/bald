@@ -35,6 +35,7 @@ IN_ROOT_FILES = {
     "select-packages.py": "select-packages.py",
     "install-deps.py": "install-deps.py",
     "resolve-deps.py": "resolve-deps.py",
+    "test-one.sh": "test-one.sh",
 }
 # Set in main() with --layers: the dependency layer cache and base packages.
 STORE = None
@@ -185,7 +186,8 @@ def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -
     ]
 
 
-def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path, logf):
+def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path, logf,
+                       extra_etc: dict[str, str] | None = None):
     """Install the job's dependencies on reused layers (dep_layers.py).
 
     Returns (lower dirs for the build, layer chain to release, info), or
@@ -204,6 +206,12 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
             kw = plan / "merged/etc/portage/package.accept_keywords"
             kw.mkdir(parents=True, exist_ok=True)
             (kw / "corpus-target").write_text(f"={cpv} ~amd64\n")
+        # Extra Portage configuration (run-tests.py: USE=test and
+        # FEATURES=test for the target), part of the plan and the job.
+        for rel, text in (extra_etc or {}).items():
+            path = plan / "merged/etc/portage" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
         t0 = time.time()
         subprocess.run(nspawn(args, plan / "merged", rec, [
             "python3", "/usr/lib/corpus/resolve-deps.py", cpv, "/corpus/records/plan.json",
@@ -213,7 +221,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
         subprocess.run(["umount", str(plan / "merged")], capture_output=True)
     # The job's configuration (keywords, USE) goes in its own top layer.
     config = job / "config"
-    for sub in ("package.accept_keywords", "package.use"):
+    for sub in ("package.accept_keywords", "package.use", "package.env", "env"):
         src = plan / "upper/etc/portage" / sub
         if src.is_dir():
             shutil.copytree(src, config / "etc/portage" / sub)

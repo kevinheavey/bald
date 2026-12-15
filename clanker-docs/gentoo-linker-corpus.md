@@ -145,13 +145,20 @@ doing every link.
   Stratify by build system (the `INHERITED` eclasses: autotools, cmake,
   meson, cargo, distutils-r1/python extension, perl, other) and by link
   count, so a few huge packages do not dominate. Record the sample and seed.
-- **Builds.** Each arm is `emerge` with `FEATURES=test` in a fresh job root
-  on the dependency layers, test dependencies installed the same way as
-  build dependencies. The reference arm uses the shim's recorded mode (LLD,
-  or GNU ld if LLD failed); the Bald arm adds a shim mode that execs Bald
-  under the same name, so the compiler driver and build system see the same
-  linker name and flags. The Bald arm's links are still captured, which
-  also checks them against the reference arm's.
+- **Builds.** `scripts/gentoo-corpus/run-tests.py` installs the
+  package's dependencies, test dependencies included (`USE=test` and
+  `FEATURES=test` for the target only, through `package.use` and
+  `package.env`), on dependency layers as in the full run, from its own
+  layer store. Two job roots then share those lower layers and run at
+  once; in each, `test-one.sh` runs `ebuild ... prepare configure compile`
+  and `ebuild ... test`, so the work tree and the harness's result files
+  are still there afterwards. The reference arm uses the shim's recorded
+  mode (LLD, or GNU ld if LLD failed); the Bald arm uses shim mode
+  `test-lld`/`test-bfd`, which execs Bald under the same name (hard links
+  `ld.lld`/`ld.bfd` bind-mounted at `/usr/lib/corpus/test-linker`), so the
+  compiler driver and build system see the same linker name and flags. Both
+  arms' links are recorded (inputs into a scratch store deleted with the
+  job, not the corpus store).
 - **Cap.** 30 minutes of test phase per arm (`timeout` around
   `ebuild ... test`), and 2 hours per package overall; a capped arm is
   "timed out", not a result. Packages whose test dependencies do not
@@ -163,6 +170,16 @@ doing every link.
   each arm; it counts as a Bald failure only if the reference passes both
   times and Bald fails both times. Tests failing in both arms are recorded
   but are not findings.
+- **Pilot (2026-12-15).** 9 small packages (Meson, CTest, Automake,
+  pytest, perl, plain make, maturin), at nice 10 beside the full run: all
+  `same`; per-test results parsed for zstd (19), msgpack (5), libpng (36)
+  and markupsafe (77 + 1 skipped, epytest's `temp/pytest-xml`). A forced
+  rerun exercised the retest path for Automake and pytest. Bald's outputs
+  differed from the reference arm's (it really linked). Two fixes came out
+  of it: the test phase drops MAKEOPTS's `-l` (the eclasses pass it on as
+  `ctest --test-load`, which waited indefinitely under the host's load of
+  ~130), and the scratch capture store must be mode 1777 (Portage links as
+  the `portage` user).
 - **Cost estimate.** Two builds plus two test phases per package, about
   twice the package's full-run build time plus up to an hour of tests:
   about 100-400 worker-hours for 250 packages, so 4-15 hours of the

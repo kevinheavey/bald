@@ -29,6 +29,9 @@ import time
 LLD = "/usr/lib/llvm/23/bin/ld.lld"
 BFD = "/usr/x86_64-pc-linux-gnu/binutils-bin/2.47/ld.bfd"
 MODE_FILE = "/etc/corpus/mode"
+# Linker under test for run-tests.py's second arm: a directory holding the
+# linker as ld.lld and ld.bfd (it picks its flavour from its name).
+TEST_LINKER_DIR = "/usr/lib/corpus/test-linker"
 RECORDS = "/corpus/records"
 STORE = "/corpus/store"
 HCACHE = "/corpus/hcache"
@@ -43,14 +46,19 @@ except ImportError:  # pragma: no cover - fallback for older interpreters
 
 
 def real_linker(name: str, mode: str | None) -> tuple[str, str]:
-    """Return (flavor, path) for the invoked name under the configured mode."""
+    """Return (flavor, path) for the invoked name under the configured mode.
+    Modes test-lld and test-bfd run the linker under test instead, under the
+    same flavour the reference would have had."""
+    test = mode is not None and mode.startswith("test-")
     if name == "ld.bfd" or name.endswith("-ld.bfd"):
-        return "bfd", BFD
-    if name == "ld.lld" or name.endswith("-ld.lld"):
-        return "lld", LLD
-    if mode == "lld":
-        return "lld", LLD
-    return "bfd", BFD
+        flavor = "bfd"
+    elif name == "ld.lld" or name.endswith("-ld.lld"):
+        flavor = "lld"
+    else:
+        flavor = "lld" if mode in ("lld", "test-lld") else "bfd"
+    if test:
+        return flavor, os.path.join(TEST_LINKER_DIR, f"ld.{flavor}")
+    return flavor, LLD if flavor == "lld" else BFD
 
 
 def read_mode() -> str | None:
@@ -59,7 +67,7 @@ def read_mode() -> str | None:
             value = f.read().strip()
     except OSError:
         return None
-    return value if value in ("lld", "bfd") else None
+    return value if value in ("lld", "bfd", "test-lld", "test-bfd") else None
 
 
 def parse_depfile(text: str) -> list[str]:
