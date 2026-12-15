@@ -82,7 +82,9 @@ lives in the shared `WORK/binpkgs/binhost-gentoo`, so dependency binpkgs stay
 around too; `smoke-check.py` fetches any that predate it from the official
 binhost by version and USE. Per package it relinks the installed outputs with
 the reference linker and with `--linker`, rebuilds the runtime root from
-binpkgs, runs each program with `--version` and `--help` and loads each
+binpkgs (only the packages providing the target's required sonames, and
+theirs in turn, from the indexes' `PROVIDES`/`REQUIRES`; libraries loaded with
+`dlopen` and data files from dependencies are not there), runs each program with `--version` and `--help` and loads each
 library with `RTLD_NOW`, read-only and offline, and compares exit status and
 output between the two arms. Differences are rerun with the reference outputs
 to tell linker differences from flaky programs. Results go to

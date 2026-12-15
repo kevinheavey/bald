@@ -96,14 +96,19 @@ class Binpkgs:
             subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", str(remote), f"{BINHOST}/Packages"], check=True)
         self.remote = parse_packages_index(remote)
 
-    def find(self, cpv: str, use: str) -> Path | None:
+    def lookup(self, cpv: str, use: str):
+        """(entry, fetch) for the binpkg built with this USE, or None.
+        fetch() returns its local path, downloading it if needed."""
         for index, top in self.sources:
             entry = pick_binpkg(index.get(cpv, []), use)
             if entry and (top / entry["PATH"]).exists():
-                return top / entry["PATH"]
+                return entry, lambda top=top, entry=entry: top / entry["PATH"]
         entry = pick_binpkg(self.remote.get(cpv, []), use)
         if entry is None:
             return None
+        return entry, lambda: self.fetch(entry)
+
+    def fetch(self, entry: dict) -> Path | None:
         dest = self.cache / entry["PATH"]
         with FETCH_LOCK:
             if not dest.exists():
@@ -116,6 +121,34 @@ class Binpkgs:
                     return None
                 tmp.replace(dest)
         return dest
+
+
+def sonames(field: str) -> list[str]:
+    """The x86_64 sonames of a PROVIDES or REQUIRES value."""
+    out, take = [], False
+    for token in field.split():
+        if token.endswith(":"):
+            take = token == "x86_64:"
+        elif take:
+            out.append(token)
+    return out
+
+
+def runtime_closure(target_requires: list[str], candidates: dict[str, dict]) -> set[str]:
+    """Packages (beyond the base) providing the target's required sonames,
+    and theirs in turn. Build-only dependencies stay out of the root."""
+    providers: dict[str, list[str]] = {}
+    for cpv, entry in candidates.items():
+        for so in sonames(entry.get("PROVIDES", "")):
+            providers.setdefault(so, []).append(cpv)
+    chosen: set[str] = set()
+    queue = list(target_requires)
+    while queue:
+        for cpv in providers.get(queue.pop(), []):
+            if cpv not in chosen:
+                chosen.add(cpv)
+                queue.extend(sonames(candidates[cpv].get("REQUIRES", "")))
+    return chosen
 
 
 def pick_binpkg(entries: list[dict], use: str) -> dict | None:
@@ -131,10 +164,11 @@ def unpack_gpkg(gpkg: Path, root: Path, tmp: Path) -> None:
     """Unpack a gpkg's image into root, owners and modes preserved."""
     names = subprocess.run(["tar", "-tf", str(gpkg)], capture_output=True, text=True, check=True).stdout.split()
     image = next(n for n in names if "/image.tar" in n)
-    inner = tmp / Path(image).name
+    inner = Path(tempfile.mkdtemp(dir=tmp)) / Path(image).name
     with open(inner, "wb") as out:
         subprocess.run(["tar", "-xOf", str(gpkg), image], stdout=out, check=True)
-    subprocess.run(["tar", "-xpf", str(inner), "--numeric-owner", "--strip-components=1", "-C", str(root)],
+    subprocess.run(["tar", "-xpf", str(inner), "--numeric-owner", "--keep-directory-symlink",
+                    "--strip-components=1", "-C", str(root)],
                    check=True, capture_output=True)
     inner.unlink()
 
@@ -205,6 +239,8 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
         return result
 
     work = Path(tempfile.mkdtemp(dir=args.scratch, prefix=f"smoke-{pkg.name}-"))
+    timings = result["timings"] = {}
+    t0 = time.monotonic()
     merged = work / "merged"
     mounted = False
     try:
@@ -216,6 +252,7 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
             result[f"{arm}_relink"] = {r.stem: [replays.get(r.stem, {}).get("status"),
                                                 (replays.get(r.stem, {}).get("output_sha256") or "")[:16]]
                                        for r in shipped.values()}
+        timings["relink"] = round(time.monotonic() - t0, 2)
         ids = sorted(set(arms["ref"]) & set(arms["test"]))
         if not ids:
             result["status"] = "relink-failed"
@@ -227,20 +264,29 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
                         f"lowerdir={args.root / 'base'},upperdir={work / 'upper'},workdir={work / 'work'}",
                         str(merged)], check=True)
         mounted = True
-        missing = []
+        missing, found = [], {}
         for p in installed.get("packages", []):
             cpv = p["cpv"]
             if cpv in base_cpvs or cpv == installed.get("target"):
                 continue
-            gpkg = binpkgs.find(cpv, p.get("USE", ""))
-            if gpkg is None:
+            hit = binpkgs.lookup(cpv, p.get("USE", ""))
+            if hit is None:
                 missing.append(cpv)
-                continue
-            unpack_gpkg(gpkg, merged, work)
+            else:
+                found[cpv] = hit
+        target_requires = [so for g in gpkgs for so in sonames(
+            next(iter(parse_packages_index(g.parents[2] / "Packages").values()), [{}])[0].get("REQUIRES", ""))]
+        needed = runtime_closure(target_requires, {cpv: hit[0] for cpv, hit in found.items()})
+        gpkgs_needed = {cpv: found[cpv][1]() for cpv in sorted(needed)}
+        missing += [cpv for cpv, g in gpkgs_needed.items() if g is None]
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda g: unpack_gpkg(g, merged, work), [g for g in gpkgs_needed.values() if g]))
+        result["deps_installed"] = len(needed)
         result["deps_missing"] = missing
         for g in gpkgs:
             unpack_gpkg(g, merged, work)
         subprocess.run(["chroot", str(merged), "/sbin/ldconfig"], capture_output=True)
+        timings["root"] = round(time.monotonic() - t0 - timings["relink"], 2)
 
         files = {path: arms_bid for arms_bid in ids for path in by_id[arms_bid]
                  if (merged / path.lstrip("/")).is_file()}
@@ -273,6 +319,7 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
                 verdict = "flaky" if not same(ref[k], again[k]) else "differs"
             probes[k] = {"verdict": verdict, "ref": ref[k], "test": test.get(k)}
         result["probes"] = probes
+        timings["probes"] = round(time.monotonic() - t0 - timings["relink"] - timings["root"], 2)
         counts: dict[str, int] = {}
         for p in probes.values():
             counts[p["verdict"]] = counts.get(p["verdict"], 0) + 1

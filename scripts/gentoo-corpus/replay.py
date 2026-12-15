@@ -286,7 +286,19 @@ def main() -> int:
     else:
         args.root_links = base_root_links(args.base)
 
-    tooltop = Path(tempfile.mkdtemp(dir=args.scratch, prefix="tool-"))
+    # Bundles are kept in SCRATCH/tools, keyed by the linker binary's path,
+    # size and mtime, so repeated runs (smoke-check calls this per package)
+    # do not copy and patch a large linker again.
+    if args.linker in REFERENCE or args.linker == "ref":
+        binaries = [args.base / binary.lstrip("/") for binary, _ in REFERENCE.values()]
+    else:
+        binaries = [Path(args.linker)]
+    stamp = [(str(b.resolve()), b.stat().st_size, b.stat().st_mtime_ns) for b in binaries]
+    key = hashlib.sha256(repr((stamp, args.linker, args.argv0, str(args.base))).encode()).hexdigest()[:20]
+    tooltop = args.scratch / "tools" / key
+    reuse = (tooltop / "ready").exists()
+    if not reuse:
+        tooltop = Path(tempfile.mkdtemp(dir=args.scratch, prefix="tool-"))
     tools: dict[str, tuple[Path, list[str]]] = {}
     if args.linker == "ref":
         names = ["ref-lld", "ref-bfd"]
@@ -297,13 +309,33 @@ def main() -> int:
     for name in names:
         binary, argv0 = REFERENCE[name]
         d = tooltop / name
-        tools[name.removeprefix("ref-")] = (d, bundle_tool(Path(binary), args.base, d, args.argv0 or argv0))
+        argv0 = args.argv0 or argv0
+        if not reuse:
+            bundle_tool(Path(binary), args.base, d, argv0)
+        tools[name.removeprefix("ref-")] = (d, [f"/corpus-tool/bin/{argv0}"])
     if not names:
         # A linker under test runs under the name matching each record's
-        # reference flavor (ld.lld or ld.bfd) unless --argv0 forces one.
+        # reference flavor (ld.lld or ld.bfd) unless --argv0 forces one:
+        # one bundle, the second name a hard link to the same patched copy.
+        first = None
         for flavor, name in (("lld", "ld.lld"), ("bfd", "ld.bfd")):
-            d = tooltop / flavor
-            tools[flavor] = (d, bundle_tool(Path(args.linker), None, d, args.argv0 or name))
+            name = args.argv0 or name
+            if not reuse:
+                if first is None:
+                    bundle_tool(Path(args.linker), None, tooltop / "test", name)
+                    first = name
+                elif name != first:
+                    os.link(tooltop / "test/bin" / first, tooltop / "test/bin" / name)
+            tools[flavor] = (tooltop / "test", [f"/corpus-tool/bin/{name}"])
+    if not reuse:
+        (tooltop / "ready").touch()
+        final = args.scratch / "tools" / key
+        final.parent.mkdir(exist_ok=True)
+        try:
+            tooltop.rename(final)
+        except OSError:  # another run finished the same bundle first
+            shutil.rmtree(tooltop)
+        tools = {f: (final / d.name, prefix) for f, (d, prefix) in tools.items()}
 
     def run(p: Path) -> dict:
         flavor = json.loads(p.read_text()).get("flavor", "lld")
@@ -315,7 +347,6 @@ def main() -> int:
         records.extend(sorted(r.glob("*.json")) if r.is_dir() else [r])
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(run, records))
-    shutil.rmtree(tooltop)
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
