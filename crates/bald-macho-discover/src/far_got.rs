@@ -12,7 +12,8 @@ pub struct Slots<'a> {
 }
 
 /// The common case needs no relocation walk or allocation. All targets in a
-/// compact image are reachable (the assembler requires GOT_LOAD addends zero).
+/// compact image are reachable (the assembler requires GOT_LOAD addends zero):
+/// x86_64 reaches +-2 GiB, and arm64 more.
 pub fn extend(
     outputs: &[OutSec],
     placements: &MachoPlacements,
@@ -33,12 +34,16 @@ pub fn extend(
     let initial = slots.local.names().len();
     for (oi, object) in objects.iter().enumerate() {
         let object_id = ObjectId::from_usize_unchecked(oi);
+        // Relocation types number differently per architecture.
+        let arm64 = object.cputype == bald_macho_types::CPU_TYPE_ARM64;
+        let got_load =
+            if arm64 { bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGE21 } else { bald_macho_types::X86_64_RELOC_GOT_LOAD };
         for (si, section) in object.sections.iter().enumerate() {
             let Some(place) = placements.get(AtomId::from_indices_unchecked(oi, si)) else {
                 continue;
             };
             for r in &section.relocs {
-                if !r.is_extern() || r.r_type() != bald_macho_types::X86_64_RELOC_GOT_LOAD {
+                if !r.is_extern() || r.r_type() != got_load {
                     continue;
                 }
                 let symbol_id = SymbolId::from_raw(r.symbolnum());
@@ -68,8 +73,16 @@ pub fn extend(
                     continue;
                 }
                 let target = bald_macho_reloc_target::final_addr(outputs, placements, objects, definition);
-                let next = outputs[place.out_sec.index()].addr + place.offset + r.r_address as u64 + 4;
-                if i32::try_from(i128::from(target) - i128::from(next)).is_ok() {
+                let site = outputs[place.out_sec.index()].addr + place.offset + r.r_address as u64;
+                // RIP-relative reaches +-2 GiB from the next instruction;
+                // ADRP +-4 GiB of pages.
+                let reachable = if arm64 {
+                    let pages = (i128::from(target >> 12) - i128::from(site >> 12)).unsigned_abs();
+                    pages < 1 << 20
+                } else {
+                    i32::try_from(i128::from(target) - i128::from(site + 4)).is_ok()
+                };
+                if reachable {
                     continue;
                 }
                 if seen.insert((name, owner)) {

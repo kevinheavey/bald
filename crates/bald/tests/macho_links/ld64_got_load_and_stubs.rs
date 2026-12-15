@@ -195,3 +195,55 @@ fn retained_weak_exports_keep_both_weak_header_flags_without_references() {
         }
     }
 }
+
+/// An arm64 GOT load (`adrp`/`ldr` of `_x@GOTPAGE`) of a definition here
+/// relaxes to `adrp`/`add` only within ADRP's 4 GiB reach. A target past it
+/// keeps its GOT slot, which is near, instead of failing the link.
+#[test]
+fn arm64_got_load_to_far_target_keeps_the_got_slot() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
+    let target = "arm64-apple-macos11";
+    for incremental in [false, true] {
+        let t = Md::new();
+        let pad = t.cc_for(target, "pad.s", ".globl _pad\n.zerofill __DATA,__bss,_pad,0x110000000,4\n");
+        let far = t.cc_for(
+            target,
+            "far.s",
+            ".globl _far_var,_far_var2\n.zerofill __FAR,__zz,_far_var,8,4\n.zerofill __FAR,__zz,_far_var2,8,4\n",
+        );
+        let sdk = Sdk::or_stand_in();
+        let mut flags = sdk.libs().to_vec();
+        if incremental {
+            flags.push("--incremental");
+        }
+        for target_symbol in ["_far_var", "_far_var2"] {
+            let main = t.cc_for(
+                target,
+                "main.s",
+                &format!(
+                    ".text\n.globl _main\n_main:\n adrp x0, {target_symbol}@GOTPAGE\n \
+                     ldr x0, [x0, {target_symbol}@GOTPAGEOFF]\n ret\n"
+                ),
+            );
+            let (exe, out) = t.link(&[&pad, &main, &far], &flags);
+            assert!(
+                out.status.success(),
+                "a GOT load of a far symbol must link through its GOT slot: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let d = std::fs::read(&exe).unwrap();
+            let main_addr = sym_addr(&exe, "_main");
+            assert!(sym_addr(&exe, target_symbol) - main_addr > 0x1_0000_0000, "test layout must put the target out of ADRP reach");
+            let insn = read_at_vmaddr(&d, main_addr, 8).expect("_main bytes");
+            let (adrp, ldr) = (Le::get_at::<u32>(&insn, 0), Le::get_at::<u32>(&insn, 4));
+            assert_eq!(ldr & 0xffc0_0000, 0xf940_0000, "the load must stay a GOT load: {ldr:#x}");
+            let pages = i64::from(((adrp >> 5) & 0x7ffff) << 2 | (adrp >> 29) & 3) << 43 >> 43;
+            let slot = ((main_addr & !0xfff) as i64 + (pages << 12)) as u64 + u64::from((ldr >> 10) & 0xfff) * 8;
+            let got = section(&d, "__got").expect("no __got");
+            assert!(got.address <= slot && slot < got.address + got.size, "ldr must read a __got slot, not {slot:#x}");
+            if !incremental {
+                break;
+            }
+        }
+    }
+}
