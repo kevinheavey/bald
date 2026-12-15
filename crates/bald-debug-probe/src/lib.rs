@@ -58,17 +58,23 @@ pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
 }
 
 /// The C runtime's and compiler's startup and teardown objects, which a
-/// compiler driver adds to every link: glibc's, musl's, MinGW's and GCC's,
+/// compiler driver adds to every link: glibc's, musl's, MinGW's (including
+/// its `-municode` and profiling variants) and GCC's,
 /// and compiler-rt's `clang_rt.crtbegin` and `clang_rt.crtend` (with or
 /// without an architecture suffix).
 pub fn startup_object(path: &Path) -> bool {
-    const NAMES: [&str; 20] = [
+    const NAMES: [&str; 24] = [
         "crt0",
         "crt1",
         "crt2",
+        // MinGW's -municode (wmain) startup objects.
+        "crt1u",
+        "crt2u",
         "Scrt1",
         "rcrt1",
+        "gcrt0",
         "gcrt1",
+        "gcrt2",
         "Mcrt1",
         "crti",
         "crtn",
