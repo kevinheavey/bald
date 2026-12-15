@@ -16,10 +16,24 @@ static SMALL_METADATA_BUDGET: AtomicUsize = AtomicUsize::new(0);
 #[cfg(any(target_os = "linux", test))]
 const HUGE: usize = 2 << 20;
 
+/// Set by [`keep_thp_off`].
+static THP_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The process entry turned transparent huge pages off for the whole link
+/// (`PR_SET_THP_DISABLE`): advice below is skipped, and an inherited flag
+/// is kept.
+pub fn keep_thp_off() {
+    THP_OFF.store(true, Ordering::Relaxed);
+}
+
 /// Undo a `PR_SET_THP_DISABLE` inherited from a parent process: the flag
 /// survives fork and exec and silently turns off transparent huge pages,
 /// and with them every huge-page decision below. Mold clears it too.
+/// Nothing to undo after [`keep_thp_off`].
 pub fn clear_inherited_thp_disable() {
+    if THP_OFF.load(Ordering::Relaxed) {
+        return;
+    }
     #[cfg(target_os = "linux")]
     // SAFETY: both prctl calls take no pointers; the get returns 0 or 1.
     unsafe {
@@ -240,6 +254,10 @@ fn granted_after_withdrawal() -> usize {
 unsafe fn advise(address: *mut libc::c_void, bytes: usize, budget: &AtomicUsize) {
     #[cfg(target_os = "linux")]
     {
+        // Each call takes the mmap lock for writing; with THP off it changes nothing.
+        if THP_OFF.load(Ordering::Relaxed) {
+            return;
+        }
         let granted = claim(budget, bytes);
         if granted > 0 {
             unsafe {
