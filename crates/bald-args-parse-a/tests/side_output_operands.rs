@@ -15,6 +15,12 @@ mod reporting {
     include!("../src/reporting.rs");
 }
 
+// These parser proofs must fail if they try to display a backtrace.
+// Keep the symbol resolver out of the verifier input.
+pub fn unexpected_trace(_: &std::backtrace::Backtrace, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    panic!("unexpected backtrace formatting")
+}
+
 pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("a valid side-output request formatted an error")
 }
@@ -44,6 +50,7 @@ pub fn unexpected_symbols(
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, unexpected_trace)]
 #[kani::stub(bald_args_script::read_section_ordering, unexpected_ordering)]
 #[kani::stub(bald_args_script::read_symbol_list, unexpected_symbols)]
 #[kani::unwind(19)]

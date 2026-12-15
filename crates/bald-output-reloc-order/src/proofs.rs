@@ -68,13 +68,17 @@ struct Bounded<T>([T; 4], usize);
 impl<T: Copy> FromIterator<T> for Bounded<T> {
     fn from_iter<I: IntoIterator<Item = T>>(source: I) -> Self {
         let mut items = source.into_iter();
+        // Both maps have exact lengths. Check the hint against the iterator
+        // so CBMC can use concrete slice bounds throughout the partition.
+        let len = items.size_hint().0;
         let mut data = [items.next().unwrap(); 4];
         let mut n = 1;
         for x in items {
             data[n] = x;
             n += 1;
         }
-        Self(data, n)
+        assert_eq!(n, len);
+        Self(data, len)
     }
 }
 impl<T> std::ops::Deref for Bounded<T> {
