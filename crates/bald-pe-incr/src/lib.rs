@@ -270,7 +270,7 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
-    let (mut given_up, mut comdats) = pull::given_up(par, &state, &objects);
+    let (mut given_up, mut comdats, free) = pull::given_up(par, &state, &objects);
     let (cold_comdats, cold_plain) = pull::split_comdats(par, &state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
     match pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
@@ -331,6 +331,7 @@ fn once<'d, D: AsRef<[u8]>>(
         Err(reason) => return Err(Miss::proof(reason, cold)),
     };
     state.vacated = pull::vacated(&state, &objects, &given_up);
+    bald_pe_incr_adopt::adopt(&mut state, &objects, free);
     let definers = pull::definers(&objects, &given_up);
     for (key, pin) in given_up {
         let Some(&index) = definers.get(&key) else {

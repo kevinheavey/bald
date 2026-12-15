@@ -4,6 +4,7 @@ use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS
 use bald_par::ParIteratorExt;
 use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
+use bald_pe_incr_referenced::fx;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_write_plan::{Def, NO_RVA, image_base::is_symbol as is_image_base};
 use rayon::prelude::*;
@@ -49,10 +50,18 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         })
         .collect();
     // Bound each name's external users in `refs`; roots count as many.
-    let (refs, undefined) = referenced(par, inputs);
+    let (refs, undefined) = bald_pe_incr_referenced::referenced(par, inputs);
     // A name nothing refers to undefined, nor roots: no reference fetches
     // an archive member for it, so its definitions select nothing.
     let inert = |name: &[u8]| undefined.binary_search(&fx(name)).is_err();
+    // A name no archive offers: no definition or reference of it fetches a
+    // member either. Not with auto-import, whose ledger roots names as
+    // patches add them.
+    let unoffered = |name: &[u8]| {
+        !inputs.options.auto_import
+            && inputs.offers.absent(name)
+            && inputs.importable.names.binary_search_by_key(&name_key(name), |e| e.0).is_err()
+    };
     let used_by = |name: &[u8], member: bool| -> Users {
         let hash = fx(name);
         let start = refs.partition_point(|r| r.0 < hash);
@@ -76,7 +85,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     let member = |def: &Def| {
         (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0))
     };
-    // The last field's bits: 1 an ANY COMDAT leader, 2 inert.
+    // The last field's bits: 1 an ANY COMDAT leader, 2 inert, 4 offered by no archive.
     type Named = (u128, Resolved, Users, Option<u32>, u8);
     // Whether a definition is the kept leader of an ANY COMDAT (the first
     // copy in input order wins unless another copy selects by size).
@@ -116,7 +125,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                         .then(|| u32::try_from(oi).ok())
                         .flatten()
                 }),
-                u8::from(any_leader(name, def)) | u8::from(inert(name)) << 1,
+                u8::from(any_leader(name, def)) | u8::from(inert(name)) << 1 | u8::from(unoffered(name)) << 2,
             )
         });
     names.extend(
@@ -194,9 +203,11 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     par.sort_unstable(&mut order);
     order.dedup_by_key(|entry| entry.0);
     let mut used = vec![0u64; order.len().div_ceil(64)];
-    // Two planes (`State::any_comdats`): ANY COMDAT leaders, then inert names.
+    // Planes (`State::any_comdats`): ANY COMDAT leaders, inert names, then
+    // names no archive offers when the archives' names are known.
     let words = order.len().div_ceil(64);
-    let mut any_comdats = vec![0u64; 2 * words];
+    let planes = 2 + usize::from(inputs.offers.known());
+    let mut any_comdats = vec![0u64; planes * words];
     let mut referencers = Vec::new();
     let mut referencer_objects = Vec::new();
     let mut overflow = Vec::new();
@@ -210,6 +221,9 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         }
         if names[index].4 & 2 != 0 {
             any_comdats[words + at / 64] |= 1 << (at % 64);
+        }
+        if names[index].4 & 4 != 0 && planes == 3 {
+            any_comdats[2 * words + at / 64] |= 1 << (at % 64);
         }
         if count == MANY {
             let start = start as usize;
@@ -358,6 +372,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 refs[start..].iter().take_while(|r| r.0 == hash).all(|r| r.1 == oi)
             },
             &inert,
+            &|at: usize| planes == 3 && any_comdats[2 * words + at / 64] >> (at % 64) & 1 == 1,
         )
     {
         roots.roots.get_or_insert_with(Box::default).selection_order = Some(order);
@@ -460,10 +475,6 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
 }
 type ObservedLock<T> = bald_par::Mutex<T>;
 
-fn fx(name: &[u8]) -> u64 {
-    use std::hash::BuildHasher;
-    rustc_hash::FxBuildHasher.hash_one(name)
-}
 /// Where a name's users are in `referenced`'s list, and how many (or
 /// `MANY`).
 type Users = (u32, u32);
@@ -471,60 +482,6 @@ type Users = (u32, u32);
 /// a patch that leaves those unreferenced must know it (`State::referencers`).
 const FEW: u32 = 16;
 const MANY: u32 = u32::MAX;
-/// (hash (`fx`) of a name something refers to, referring object), sorted;
-/// roots (entry point, exports, forced symbols, aliases) refer as object
-/// `u32::MAX`. A collision only makes a name look more used.
-/// Each name's users, by hash: (name, object), or `u32::MAX` for a root.
-/// And, sorted, the names something refers to undefined, or roots.
-fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>, Vec<u64>) {
-    let p = inputs.prepared;
-    let per_object: Vec<_> = par
-        .iter(inputs.objects)
-        .enumerate()
-        .map(|(oi, object)| {
-            let (mut keys, mut undefined) = (Vec::new(), Vec::new());
-            for s in object.symbols.iter().filter(|s| bald_pe_incr_refs::policy::refers(object, s)) {
-                let hash = fx(object.symbol_name(s));
-                keys.push((hash, oi as u32));
-                if s.section_number == 0 {
-                    undefined.push(hash);
-                }
-            }
-            keys.sort_unstable();
-            keys.dedup();
-            (keys, undefined)
-        })
-        .collect();
-    let mut undefined: Vec<u64> = per_object.iter().flat_map(|(_, undefined)| undefined.iter().copied()).collect();
-    let mut keys: Vec<(u64, u32)> = per_object.into_iter().flat_map(|(keys, _)| keys).collect();
-    let roots = p
-        .forced_symbols
-        .iter()
-        .copied()
-        .chain(p.export_requests.iter().flat_map(|e| [e.name.as_slice(), e.target.as_slice()]))
-        .chain(p.directive_aliases.iter().chain(&p.weak_aliases).flat_map(|&(a, b)| [a, b]))
-        .chain(p.alternate_by_source.iter().chain(&p.coff_weak_by_source).flat_map(|(&a, &b)| [a, b]))
-        .chain([inputs.entry.as_bytes()]);
-    keys.extend(roots.map(|name| (fx(name), u32::MAX)));
-    // A local import's pointer (`__imp_X` the link made, not an import's
-    // slot) holds X's address, which a patch does not rewrite: X stays put.
-    par.extend(
-        &mut keys,
-        (inputs.definitions.par_iter(par)).filter_map(|(name, def)| {
-            let target = name.strip_prefix(b"__imp_")?;
-            (def.source().is_none()
-                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-                && !(inputs.import_slots).contains_key(target))
-            .then(|| (fx(target), u32::MAX))
-        }),
-    );
-    par.sort_unstable(&mut keys);
-    keys.dedup();
-    undefined.extend(keys.iter().filter(|key| key.1 == u32::MAX).map(|key| key.0));
-    par.sort_unstable(&mut undefined);
-    undefined.dedup();
-    (keys, undefined)
-}
 /// (object, name key), sorted, for each weak alias an object gives a name
 /// the link resolved to another object, an archive member, all the same.
 fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
