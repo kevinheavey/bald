@@ -312,7 +312,7 @@ pub fn plan<'a>(
         })?;
     }
     let mut writes = Vec::new();
-    let mut outgrown = hashbrown::HashMap::new();
+    let (mut outgrown, mut renamed) = (hashbrown::HashMap::new(), Vec::new());
     let mut new_bodies: Vec<(u32, Vec<u8>, u32)> = Vec::new();
     for (oi, placing) in placings.iter().enumerate() {
         for ci in 0..placing.bodies.len() {
@@ -345,6 +345,7 @@ pub fn plan<'a>(
                     let target = next;
                     next += 1;
                     outgrown.insert(body, target);
+                    renamed.push((target as usize, (oi, ci)));
                     let call = thunk(
                         &image,
                         image.body_type(BodyIndex(body)).ok_or("missing function type")?,
@@ -384,15 +385,15 @@ pub fn plan<'a>(
     }
     bald_wasm_replace_image::edit::append_data(&image, bytes, &segments, &mut writes)?;
     let mut placed_at = hashbrown::HashMap::new();
-    let names: Vec<(u64, &str)> = (appended.iter())
-        .enumerate()
-        .map(|(n, &(oi, ci))| {
-            let placing = &placings[oi];
-            let index = u64::from(image.import_count) + (image.body_count() + n) as u64;
-            let name = (placing.object.symbols.iter())
-                .find(|s| s.kind == 0 && !s.undefined() && s.index as usize == ci + placing.object.imports.len())
+    // New bodies and the ones outgrown functions moved to are named.
+    let names: Vec<(u64, &str)> = (appended.iter().enumerate().map(|(n, &at)| (image.body_count() + n, at)))
+        .chain(renamed)
+        .map(|(body, (oi, ci))| {
+            let object = &placings[oi].object;
+            let name = (object.symbols.iter())
+                .find(|s| s.kind == 0 && !s.undefined() && s.index as usize == ci + object.imports.len())
                 .map_or("", |s| s.name);
-            (index, name)
+            (u64::from(image.import_count) + body as u64, name)
         })
         .collect();
     let (size, names_end) =
@@ -413,10 +414,10 @@ pub fn plan<'a>(
         opts.keep_metadata("target_features") && opts.features.is_none(),
     )?;
     let (customs, made) = if opts.sections.strips_debug() {
-        (vec![Vec::new(); replacing], Vec::new())
+        (vec![Vec::new(); placings.len()], Vec::new())
     } else {
         metadata_shifts.plan_debug(|writes| {
-            crate::dwarf::plan(&image, bytes, state, replaced, &placings[..replacing], &mut resolver, &offset, writes)
+            crate::dwarf::plan(&image, bytes, state, replaced, &placings, &mut resolver, &offset, writes)
         })?
     };
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
@@ -440,23 +441,18 @@ fn updated(
     use bald_wasm_replace_state::Object as Record;
     let mut objects: Vec<Record> =
         (state.objects.iter()).filter(|o| !replaced.contains(o.name.as_str())).cloned().collect();
-    for ((placing, (path, _)), customs) in placings.iter().zip(inputs).zip(customs) {
+    let mut customs = customs.into_iter();
+    for ((placing, (path, _)), customs) in placings.iter().zip(inputs).zip(customs.by_ref()) {
         let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &placing.segments);
         let name = bald_input_name::stable_input_name(path).into_owned();
         let (interface, uses) = bald_wasm_replace_check::link_facts(&placing.object);
         objects.push(Record { name, functions, data, customs, interface, uses, ..Default::default() });
     }
     // A pulled input's record gains what the patch placed of it.
-    for placing in &placings[inputs.len()..] {
-        let Some(pull) = &placing.pulled else { continue };
-        bald_wasm_replace_check::update_pull(
-            &mut objects,
-            &pull.name,
-            &placing.object,
-            &placing.bodies,
-            &placing.segments,
-            &placing.want,
-        );
+    for (p, customs) in placings[inputs.len()..].iter().zip(customs) {
+        let Some(pull) = &p.pulled else { continue };
+        let parts = (&p.object, &p.bodies[..], &p.segments[..], &p.want);
+        bald_wasm_replace_check::update_pull(&mut objects, &pull.name, parts, customs);
     }
     State { output: state.output, memory: state.memory, replaced: true, objects }
 }

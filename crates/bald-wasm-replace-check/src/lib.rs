@@ -467,14 +467,66 @@ fn placed_strength_controls_precedence() {
     assert_eq!(binding(Some((3, BindingStrength::Weak)), || None), Some(3));
 }
 
+/// The fields of a pulled input's debug information, which the image holds
+/// as `record` says the link wrote it, that name a chunk the patch places
+/// anew (`want`): where in the file each goes, and its bytes. `contents` is
+/// where a debug section's contents start, `body` a body's code offset by
+/// chunk, and `value` any other field's value.
+pub fn pulled_debug(
+    object: &Object<'_>,
+    record: &bald_wasm_replace_state::Object,
+    want: &(Vec<bool>, Vec<bool>),
+    contents: impl Fn(&str) -> Option<usize>,
+    body: impl Fn(usize) -> Option<u64>,
+    mut value: impl FnMut(&bald_wasm_object::object::Reloc) -> Option<u64>,
+) -> Result<Vec<(u64, Vec<u8>)>, String> {
+    let debug = |name: &str| name.starts_with(".debug_") && name != ".debug_str";
+    let mut records = record.customs.iter().filter(|c| debug(&c.section));
+    let mut writes = Vec::new();
+    for custom in object.custom.iter().filter(|c| debug(&c.name) && !c.chunk.discarded) {
+        let len = custom.chunk.bytes.len() as u64;
+        let at = (records.next().filter(|r| r.section == custom.name && r.len == len))
+            .ok_or("a pulled input's debug records do not match it")?;
+        let base = contents(&custom.name).ok_or("a debug section went")? as u64 + at.offset;
+        for r in object.relocs(&custom.chunk).iter().filter(|r| r.kind != 9) {
+            let Some(s) = object.symbols.get(r.index()).filter(|s| !s.undefined()) else { continue };
+            let (index, code) = (s.index as usize, (s.index as usize).checked_sub(object.imports.len()));
+            let new = match s.kind {
+                0 => code.is_some_and(|ci| want.0.get(ci) == Some(&true)),
+                1 => want.1.get(index) == Some(&true),
+                _ => false,
+            };
+            if !new {
+                continue;
+            }
+            let field = match r.kind {
+                8 => code.and_then(&body).map(|at| at.wrapping_add_signed(r.addend)),
+                _ => value(&r),
+            };
+            let mut bytes = vec![0; r.width()];
+            let field = field.ok_or("a pulled input's debug field has no value")?;
+            r.write_value(&mut bytes, field & 0xffff_ffff).map_err(|e| e.to_string())?;
+            writes.push((base + r.offset as u64, bytes));
+        }
+    }
+    Ok(writes)
+}
+
+/// A pulled input's object, placed bodies and segments, and the chunks the
+/// patch places anew.
+pub type Pulled<'p, 'a> = (
+    &'p Object<'a>,
+    &'p [Option<indices::Placement>],
+    &'p [Option<indices::SegmentPlacement>],
+    &'p (Vec<bool>, Vec<bool>),
+);
+
 /// Refresh only the chunks pulled into the image from an unchanged unit.
 pub fn update_pull(
     objects: &mut Vec<bald_wasm_replace_state::Object>,
     unit: &str,
-    object: &Object<'_>,
-    bodies: &[Option<indices::Placement>],
-    segments: &[Option<indices::SegmentPlacement>],
-    want: &(Vec<bool>, Vec<bool>),
+    (object, bodies, segments, want): Pulled<'_, '_>,
+    customs: Vec<bald_wasm_replace_state::Custom>,
 ) {
     use bald_wasm_replace_state::Object as Record;
     let at = match objects.iter().position(|r| r.name == unit) {
@@ -489,6 +541,10 @@ pub fn update_pull(
         }
     };
     let record = &mut objects[at];
+    // A new member's debug information is placed with it.
+    if !customs.is_empty() {
+        record.customs = customs;
+    }
     (record.functions, record.data) = placed(object, bodies, segments);
     let now: HashSet<&str> = record.functions.iter().map(|f| f.name.as_str()).collect();
     let now_data: HashSet<&str> = record.data.iter().map(|d| d.name.as_str()).collect();

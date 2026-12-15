@@ -125,9 +125,14 @@ fn relink<'a>(
     let planned =
         bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &inputs::Pulls(&link_inputs))?;
     drop(image);
+    let (mut file, mut writes) = (file, planned.writes);
+    // The ID hashes the image as re-placed, as a fresh link's would.
+    if let Some(id) = &opts.build_id {
+        bald_wasm_incr::build_id::refresh(id, &mut file, &mut writes, planned.size)?;
+    }
     // Staged and stamped as an in-place patch is.
-    bald_wasm_incr::write_staged(par, &opts.module.output, file, &planned.writes, planned.size)?;
-    let dirty: Vec<_> = (planned.writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
+    bald_wasm_incr::write_staged(par, &opts.module.output, file, &writes, planned.size)?;
+    let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     match &changes.churn {
         Some(churn) => bald_elf_replace_churn::commit(par, cache, changes, churn, &dirty),
         None => bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty),
