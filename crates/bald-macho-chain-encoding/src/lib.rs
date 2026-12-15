@@ -106,6 +106,12 @@ pub struct Auth {
     addr_div: bool,
 }
 
+impl Auth {
+    /// A function pointer signed with key IA and the slot's address, as
+    /// libunwind authenticates a personality's GOT slot on arm64e.
+    pub const FUNCTION_SLOT: Self = Self { key: 0, diversity: 0, addr_div: true };
+}
+
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuntimeOffset(pub u64);

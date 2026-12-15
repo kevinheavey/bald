@@ -203,6 +203,7 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
                                 got_names: dynamic.indirect.got_names,
                                 got_addr: section_addr(&image.out_secs, synthetic.got),
                                 tlvp_addr: section_addr(&image.out_secs, synthetic.tlvp),
+                                personalities: dynamic.pers_idx,
                             },
                             mode: DyldMode {
                                 output: config.mode,
@@ -256,3 +257,4 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         phase,
     )
 }
+

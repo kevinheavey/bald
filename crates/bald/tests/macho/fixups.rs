@@ -1242,3 +1242,33 @@ fn section_based_authenticated_pointer_targets_its_offset() {
     assert_eq!(word & (0x7ffff << 32), scheme, "signing scheme");
     assert_eq!(word as u32 as u64, address("_target"), "rebase target");
 }
+
+/// libunwind authenticates the GOT slot a CIE or the compact-unwind array
+/// names a personality by, as a function pointer signed with key IA and the
+/// slot's address. An unsigned slot fails that check on the first throw.
+#[test]
+fn arm64e_personality_slots_are_signed() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = t.cc_for(
+        "arm64e-apple-macos13",
+        "personality.s",
+        ".section __TEXT,__text,regular,pure_instructions\n.globl _f\n_f:\n.cfi_startproc\n\
+         .cfi_personality 155, ___gxx_personality_v0\nret\n.cfi_endproc\n\
+         .globl ___gxx_personality_v0\n___gxx_personality_v0: ret\n",
+    );
+    let path = t.link_to_ok(
+        "personality.dylib",
+        &[&object],
+        &["-dylib", "-arch", "arm64e", "-platform_version", "macos", "13", "13"],
+    );
+    let image = std::fs::read(path).unwrap();
+    let got = section(&image, "__got").expect("the personality takes a GOT slot");
+    let words: Vec<u64> = (0..got.size / 8)
+        .map(|i| Le::get_at::<u64>(&image, (u64::from(got.file_offset) + i * 8) as usize))
+        .collect();
+    assert!(!words.is_empty());
+    for word in words {
+        assert_ne!(word >> 63, 0, "auth bit: {word:#x}");
+        assert_eq!(word >> 32 & 0x7ffff, 1 << 16, "key IA, address diversity, no discriminator: {word:#x}");
+    }
+}
