@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_elf::OutputKind;
 use bald_args_macho::{MachoArgs, UndefinedTreatment};
 use bald_args_output_mode::OutputMode;
@@ -33,6 +35,7 @@ fn dylib_mode() -> OutputMode {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::fmt::format, diagnostic_text)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(8)]
@@ -59,6 +62,7 @@ fn argument(compatibility: bool, alias: bool) -> &'static str {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(bald_args_values::parse_dylib_version, numeric_fixture)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, discard_error)]
 #[kani::stub(std::fmt::format, diagnostic_text)]
@@ -92,6 +96,7 @@ fn dylib_version_aliases_replace_only_their_own_field_before_validation() {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::fmt::format, diagnostic_text)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(20)]
@@ -120,6 +125,7 @@ fn macho_help_is_scheduled_only_when_it_is_a_separate_option() {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(bald_args_values::parse_dylib_version, numeric_fixture)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, discard_error)]
 #[kani::stub(std::fmt::format, diagnostic_text)]
@@ -139,6 +145,7 @@ fn only_a_missing_operand_discards_the_previous_version_requests() {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(bald_args_values::parse_dylib_version, numeric_fixture)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, discard_error)]
 #[kani::stub(std::fmt::format, diagnostic_text)]

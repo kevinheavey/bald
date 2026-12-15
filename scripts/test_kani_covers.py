@@ -100,6 +100,21 @@ class RequiredCovers(unittest.TestCase):
             for call in verify_loops.call_args_list:
                 self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
 
+    def test_macho_parser_caps_compilation_and_verification_separately(self):
+        crate = "bald-args-parse-macho"
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            command, _, env, _ = proof.call_args.args
+            self.assertEqual(env["CARGO_BUILD_JOBS"], "2" if flags else "1")
+            if flags:
+                self.assertEqual(command[command.index("--jobs") + 1], "3")
+            else:
+                self.assertNotIn("--jobs", command)
+
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)

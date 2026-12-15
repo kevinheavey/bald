@@ -1,4 +1,6 @@
 #![cfg(kani)]
+
+pub mod support;
 use bald_args_diagnostics::Diagnostics;
 #[allow(dead_code)]
 mod pe {
@@ -14,6 +16,7 @@ pub fn diagnostic_text(_: std::fmt::Arguments<'_>) -> String {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, support::unexpected_trace)]
 #[kani::stub(std::fmt::format, diagnostic_text)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_drop)]

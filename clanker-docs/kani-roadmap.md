@@ -312,6 +312,27 @@ matched for all 19 harnesses in all three runs. Peak sampled resident
 memory across verifier processes rose from 7.6 GiB to 9.3 and 9.7 GiB.
 Keep the two-worker cap and run response mutations alone.
 
+The PE and Mach-O option proofs check parser state and diagnostics
+without displaying a backtrace. In 18 harnesses, replace the backtrace
+formatter with a panic so any attempt to use it fails verification.
+This excludes symbol resolution from the generated checks. Keep the
+original loop bounds. A blanket bound of 24 pushed the PE splitter
+experiment past 12 GiB before it was stopped.
+
+With four local CPUs and TCMalloc, all ten PE proofs finished in 438
+seconds. The original loop discovery and first six proofs alone took
+over 710 seconds. The last four picked up the change on recompilation,
+so the planner uses the first group as a conservative baseline. The
+original hosted suite took 850 seconds in run 49653928728.
+
+The ten Mach-O proofs took 362 seconds before the change and 205
+afterward. Allowing two compiler processes and three verifier workers
+reduced that to 143 seconds. A second comparison on four other CPUs
+took 144 and 106 seconds. Sampled peak memory fell from 6.5 to 3.1 GiB
+in the first comparison. All five PE and 14 Mach-O witnesses remained
+reachable. Inverting the PE NX flag and ignoring the Mach-O flat
+namespace switch each failed the corresponding state assertion.
+
 On four local CPUs, the resolver extraction, veneer, ENDBR, Wasm table
 and AArch64 memory tagging suites together took 814 seconds with the
 same MiniSat settings, down from 938 seconds. Assertion and cover counts

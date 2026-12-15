@@ -1,3 +1,6 @@
+#[cfg(kani)]
+pub mod support;
+
 use bald_args_diagnostics::Diagnostics;
 use bald_args_pe_options::pe;
 #[cfg(not(kani))]
@@ -36,6 +39,7 @@ fn coff_relocation_switches_preserve_independent_requests_until_finalization() {
 
 #[cfg(kani)]
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, support::unexpected_trace)]
 #[kani::unwind(18)]
 fn coff_fixed_and_dynamicbase_replace_only_their_own_option() {
     let mut state = std::mem::ManuallyDrop::new(ParseState::default());
