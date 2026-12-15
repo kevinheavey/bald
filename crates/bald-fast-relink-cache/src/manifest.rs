@@ -39,6 +39,7 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     let mut misses = Vec::with_capacity(counts.misses);
     let mut warnings = Vec::new();
     let mut null_only = false;
+    let mut names_inputs = false;
     for _ in 0..counts.misses {
         let path = cursor.next_path()?.path;
         if bald_input_cache_notes::environment::is_probe(path) {
@@ -48,12 +49,21 @@ pub(crate) fn decode<'arg: 'link, 'link>(
             null_only |= bald_input_cache_notes::null_only::is_marker(path);
             continue;
         }
-        match bald_input_cache_notes::replayed_warning(path) {
-            Some(warning) => warnings.push(warning),
+        match bald_input_cache_notes::diagnostic(path) {
+            Some((warning, dependency)) => {
+                warnings.push(warning);
+                names_inputs |= dependency != bald_args_diagnostics::WarningDependency::Command;
+            }
             None => misses.push(disk_path(root, path)),
         }
     }
 
+    // A reused link repeats its warnings verbatim, and one about an input
+    // (`>>> a.o:(main)`) names it as it was: renamed, it would name a file
+    // this link did not read.
+    if prove_rename && names_inputs {
+        return None;
+    }
     let rename = if prove_rename {
         Some(decode_rename(
             loaded,

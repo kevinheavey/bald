@@ -56,6 +56,10 @@ and checks that moves among existing names preserve the recorded content
 class. For the 1,016 accepted cases it checks the exact direct-list, note
 and index writes, key-check destinations and both new command hashes.
 This enumeration uses the standard library hash maps in place of FxHash.
+The enumeration has no recorded warnings. Before `decode_rename` runs,
+`manifest::decode` refuses a positional rename when the cache recorded a
+warning other than a command-only one: a reused link replays warnings
+verbatim, and they name inputs by their old paths.
 
 ## From persisted bytes
 

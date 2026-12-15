@@ -347,6 +347,33 @@ fn renamed_inputs_whose_names_reach_the_output_relink() {
     }
 }
 
+/// A relink that reuses its output repeats the warnings its cached link
+/// printed, and those name inputs as they were: an input renamed with the
+/// same bytes must be named as it is now, as a fresh link names it.
+#[test]
+fn renamed_inputs_are_not_named_by_replayed_warnings() {
+    skip_unless!(x86_64_host());
+    let mut t = fast_objects();
+    t.add_source("warns1.s", ".text\n.globl call_missing\ncall_missing: call missing_symbol\n");
+    let args = ["--no-fork", "--stats", "--warn-unresolved-symbols"];
+    let stderr = |output: &std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
+    expect_link(t.link(&args), Verdict::Full);
+    let (_, unchanged) = t.link(&args);
+    assert_verdict(&unchanged, Verdict::Null);
+    assert!(stderr(&unchanged).contains("warns1.o"), "{}", stderr(&unchanged));
+    let (from, to) = (t.path("warns1.o"), t.path("warns2.o"));
+    std::fs::rename(&from, &to).unwrap();
+    for object in &mut t.objects {
+        if *object == from {
+            object.clone_from(&to);
+        }
+    }
+    let (_, renamed) = t.link(&args);
+    assert!(renamed.status.success(), "{}", stderr(&renamed));
+    let warned = stderr(&renamed);
+    assert!(warned.contains("warns2.o") && !warned.contains("warns1.o"), "{warned}");
+}
+
 /// A `.deplibs` request is skipped when a direct input already names that
 /// library, so renaming the library puts the request back: the relink must
 /// search for it as a clean link does, not reuse the output.

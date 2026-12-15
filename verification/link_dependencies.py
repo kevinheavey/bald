@@ -72,6 +72,9 @@ def command_keys(work, argv, exe, script):
                   for arg in argv if arg not in ("--no-fork", "--stats"))
         h = fnv(b"".join(token + b"\0" for token in tokens) + struct.pack("<QQQ", *exe))
         h = fnv(cwd, h ^ aux)
+        # Keys of a link with the incremental layout name it (RelinkHashes::with_layout).
+        if "--incremental" in argv:
+            h = fnv(b"\xffincremental", h)
         return max(1, fnv(struct.pack("<Q", namespace), max(1, h)))
 
     return key(False), key(True)

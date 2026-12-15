@@ -106,3 +106,40 @@ fn incremental_variable_stands_for_the_options() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("BALD_INCREMENTAL"), "{refused:?}");
     }
 }
+
+/// A reused output keeps the layout of the link that wrote it, so a relink
+/// whose layout is decided otherwise by nothing on its command line
+/// (`BALD_INCREMENTAL`, or a GCC driver's `-O2` in `COLLECT_GCC_OPTIONS`)
+/// links in full, as a fresh link would, and back again.
+#[test]
+fn relinks_follow_a_layout_decided_off_the_command_line() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("entry.s", ENTRY, &["-g"]);
+    let link = |output: &str, env: &[(&str, &str)]| {
+        command_in(bald_executable(), t.dir.path())
+            .args(["--no-fork", "-o", output, "entry.o"])
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .env_remove("COLLECT_GCC_OPTIONS")
+            .envs(env.iter().copied())
+            .checked_output();
+        assert_eq!(run(&t.path(output)).status.code(), Some(42));
+        bald_test_support_incremental::read_output(t.path(output)).unwrap()
+    };
+    let fresh = |env: &[(&str, &str)]| link("fresh", &[env, &[("BALD_CACHE", "0")]].concat());
+    let (on, off) = (fresh(&[]), fresh(&[("BALD_INCREMENTAL", "0")]));
+    assert_ne!(on, off);
+    for decided_off in [("BALD_INCREMENTAL", "0"), ("COLLECT_GCC_OPTIONS", "'-O2'")] {
+        assert_eq!(fresh(&[decided_off]), off, "{decided_off:?}");
+        // The output's first link defers its cache; the next ones keep it.
+        for _ in 0..3 {
+            link("out", &[]);
+        }
+        assert_eq!(link("out", &[]), on);
+        for _ in 0..2 {
+            assert_eq!(link("out", &[decided_off]), off, "{decided_off:?}");
+        }
+        assert_eq!(link("out", &[]), on, "{decided_off:?}");
+    }
+}

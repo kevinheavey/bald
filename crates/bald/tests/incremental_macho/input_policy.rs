@@ -259,3 +259,45 @@ fn new_imports(inlined: bool) {
         assert!(link(dir, &args, false).contains("null-link:"));
     }
 }
+
+/// Cargo's variables decide the layout of an executable with nothing on
+/// its command line to show it: a test (`CARGO_CRATE_NAME` without
+/// `CARGO_BIN_NAME`) links without it. A reused output keeps the layout of
+/// the link that wrote it, so the relink cache misses when they change.
+#[test]
+fn relinks_follow_the_cargo_target_s_layout() {
+    use bald_test_support_macho::macho::{Md, have_tools, link_command};
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
+    let t = Md::new();
+    let object = t.cc_with("a.c", "int foo(void){return 3;}\nint main(void){return foo();}\n", &["-O0", "-g"]);
+    let link = |output: &str, test: bool, fresh: bool| {
+        let mut command = link_command();
+        command
+            .args(["--no-fork", "--stats", "-static", "-e", "_main", "-no_uuid", "-no_adhoc_codesign", "-o"])
+            .arg(t.path(output))
+            .arg(&object)
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .env_remove("CARGO_BIN_NAME")
+            .env_remove("CARGO_CRATE_NAME");
+        if fresh {
+            command.env("BALD_CACHE", "0");
+        } else {
+            command.env("BALD_CACHE", t.path("cache"));
+        }
+        if test {
+            command.env("CARGO_CRATE_NAME", "app");
+        }
+        let log = String::from_utf8(command.checked_output().stderr).unwrap();
+        (bald_test_support_incremental::read_output(t.path(output)).unwrap(), log)
+    };
+    let (binary, test) = (link("fresh", false, true).0, link("fresh", true, true).0);
+    assert_ne!(binary, test, "a Cargo test links without the incremental layout");
+    for _ in 0..2 {
+        link("out", false, false);
+    }
+    for (is_test, want) in [(true, &test), (true, &test), (false, &binary)] {
+        let (image, log) = link("out", is_test, false);
+        assert!(image == *want, "CARGO_CRATE_NAME set: {is_test}\n{log}");
+    }
+}

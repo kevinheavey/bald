@@ -100,6 +100,25 @@ pub struct RelinkHashes {
     pub rename: RenameHash,
     pub churn: ChurnHash,
 }
+impl RelinkHashes {
+    /// These keys, distinct for a link that takes the incremental layout.
+    /// The layout is often decided by no argument at all (`BALD_INCREMENTAL`,
+    /// a GCC driver's `-O` in `COLLECT_GCC_OPTIONS`, Cargo's target variables,
+    /// the debug probe), and a reused output keeps the layout of the link that
+    /// wrote it, so a link that decides differently must miss. Absent (zero)
+    /// keys stay absent, and keys that were equal stay equal.
+    pub fn with_layout(mut self, incremental: bool) -> Self {
+        if incremental {
+            for key in [&mut self.strict.0, &mut self.rename.0, &mut self.churn.0] {
+                if *key != 0 {
+                    hash_bytes(key, b"\xffincremental");
+                }
+            }
+        }
+        self
+    }
+}
+
 impl ArgumentHashes {
     pub fn elf(self, names_matter: bool, incremental: bool) -> RelinkHashes {
         RelinkHashes {
