@@ -347,10 +347,11 @@ def main() -> int:
             command.extend(["-Z", "loop-contracts"])
         expected = REQUIRED.get(crate, {})
         if crate == "bald-args-parse-macho":
-            # Compiling dylib_versions alone needs more than 7 GiB.
-            # Serialize test binaries before checking their harnesses in pairs.
-            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs], ROOT, dict(env, CARGO_BUILD_JOBS="1"), expected)
+            # Without backtrace symbolization the parser tests fit in two
+            # compiler processes, followed by three verifier workers.
+            jobs = ["--jobs", "3", "--output-format=terse"] if args.parallel else []
+            build_env = dict(env, CARGO_BUILD_JOBS="2" if args.parallel else "1")
+            rc = verify([*command, *jobs], ROOT, build_env, expected)
         elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.

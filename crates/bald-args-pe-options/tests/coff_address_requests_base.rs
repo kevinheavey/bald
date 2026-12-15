@@ -1,8 +1,10 @@
 #![cfg(kani)]
 
 pub mod address_steps;
+pub mod support;
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, support::unexpected_trace)]
 #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, address_steps::unexpected_error_drop)]
 #[kani::stub(std::fmt::format, address_steps::unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]

@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod support;
+
 use bald_args_pe_options::slash::{Flags, finish};
 use bald_args_state::ParseState;
 use bald_call_graph_types::NamedCallGraphEdge;
@@ -23,6 +25,7 @@ pub fn unexpected_extension<S>(_: &std::path::Path, extension: S) -> std::path::
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, support::unexpected_trace)]
 #[kani::stub(std::path::Path::with_extension, unexpected_extension)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(std::fs::read_dir, unexpected_directory)]

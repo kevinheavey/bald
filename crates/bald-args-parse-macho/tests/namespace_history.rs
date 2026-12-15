@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_macho::{MachoArgs, UndefinedTreatment};
 use bald_args_parse_macho::{State, handle};
 use bald_args_state::{CommonState, ElfLinkState};
@@ -21,6 +23,7 @@ fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(24)]
@@ -68,6 +71,7 @@ fn a_namespace_or_treatment_switch_preserves_the_other_request() {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(24)]
@@ -105,6 +109,7 @@ fn explicit_icf_disable_overrides_every_prior_request() {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(32)]

@@ -110,7 +110,12 @@ bald-elf-relr = 165
 bald-pe-write-reloc = 95
 bald-output-build = 50
 bald-args-parse-a = 285
-bald-args-parse-macho = 262
+# Scale the mean of runs 49621559645, 49626612068 and 49640437227
+# by the local time ratio after excluding backtrace formatting (143 / 362).
+bald-args-parse-macho = 120
+# Same three runs as args-parse-macho. Use a conservative ratio of
+# 438 / 710 since the original run took over 710 s before its last group.
+bald-args-pe-options = 645
 # Actions run 49562319541 with MiniSat.
 bald-args-parse-b = 325
 bald-wasm-types = 170
@@ -186,9 +191,8 @@ bald-validate-history = 50
 bald-timing = 20
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
-# to five seconds. Use just the latter for the paired PE checks and
-# the extended output patch proofs, which changed between runs.
-bald-args-pe-options = 1340
+# to five seconds. Use just the latter for the extended output patch
+# proofs, which changed between runs.
 # File writes, mapped reads and reopening (X171–X183).
 bald-elf-replace-elf = 100
 bald-elf-replace-image = 80

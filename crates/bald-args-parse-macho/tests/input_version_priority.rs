@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_common::InputKind;
 use bald_args_parse_macho::dylib_versions::{DylibVersions, Target};
 use bald_args_state::ParseState;
@@ -45,6 +47,7 @@ pub fn checked_detector(detect: Detect, par: &bald_par::Par, state: &ParseState<
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::stub(bald_args_parse_macho::dylib_versions::call_detector, checked_detector)]
 #[kani::stub(bald_args_values::parse_dylib_version, numeric)]
 #[kani::stub(std::fmt::format, empty_format)]
