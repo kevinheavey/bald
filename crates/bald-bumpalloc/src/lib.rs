@@ -182,8 +182,12 @@ const SHARED_FIRST: usize = bald_bumpalloc_classes::STEP_CLASSES + 4;
 // front-end pass frees hundreds of MiB of these on its own workers; shared,
 // and split on a miss or into carve chunks, they serve layout and write
 // instead of fresh, kernel-zeroed pages (Zed debug: 1.47 to 0.98 GB carved).
+// Blocks from 4 KiB are shared too: kept per thread, a worker's freed
+// buffers stranded while others faulted fresh pages (ruff: 149 to 122 MB
+// carved). A fresh page costs a kernel zeroing that reads each line from
+// DRAM, then the writes themselves.
 #[cfg(target_os = "linux")]
-const SHARED_FIRST: usize = bald_bumpalloc_classes::STEP_CLASSES + 10;
+const SHARED_FIRST: usize = bald_bumpalloc_classes::STEP_CLASSES + 1;
 #[cfg(any(windows, target_os = "linux"))]
 static SHARED_FREE: [bald_par::Mutex<usize>; NCLASS - SHARED_FIRST] =
     [const { bald_par::Mutex::new(0) }; NCLASS - SHARED_FIRST];
