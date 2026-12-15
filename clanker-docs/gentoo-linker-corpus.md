@@ -133,6 +133,42 @@ and replay it, and the release report accounts for skipped and failed builds.
 Retain Bald failures as reproducible cases. Refresh the corpus periodically
 and repeat full source builds to catch integration issues that replay misses.
 
+## Package test suites (part 2, after the full run)
+
+The smoke check runs each shipped program's first instructions only. For
+runtime coverage, run the test suites of a sample of packages, built twice
+from the same pinned root: once with the reference linker, once with Bald
+doing every link.
+
+- **Sample.** 250 packages, seeded, from those that built, ship linked ELF
+  files, have a `test` USE flag or `src_test`, and are not `RESTRICT=test`.
+  Stratify by build system (the `INHERITED` eclasses: autotools, cmake,
+  meson, cargo, distutils-r1/python extension, perl, other) and by link
+  count, so a few huge packages do not dominate. Record the sample and seed.
+- **Builds.** Each arm is `emerge` with `FEATURES=test` in a fresh job root
+  on the dependency layers, test dependencies installed the same way as
+  build dependencies. The reference arm uses the shim's recorded mode (LLD,
+  or GNU ld if LLD failed); the Bald arm adds a shim mode that execs Bald
+  under the same name, so the compiler driver and build system see the same
+  linker name and flags. The Bald arm's links are still captured, which
+  also checks them against the reference arm's.
+- **Cap.** 30 minutes of test phase per arm (`timeout` around
+  `ebuild ... test`), and 2 hours per package overall; a capped arm is
+  "timed out", not a result. Packages whose test dependencies do not
+  install are skipped with the reason.
+- **Comparison.** Per test where the harness reports it (Meson
+  `testlog.json`, CTest's `LastTest.log`, Automake `test-suite.log` and
+  `.trs` files, pytest/JUnit XML, `cargo test` output), else the test
+  phase's exit status. A test that fails only with Bald is rerun once in
+  each arm; it counts as a Bald failure only if the reference passes both
+  times and Bald fails both times. Tests failing in both arms are recorded
+  but are not findings.
+- **Cost estimate.** Two builds plus two test phases per package, about
+  twice the package's full-run build time plus up to an hour of tests:
+  roughly a day of the 96-core host for 250 packages at the full run's
+  parallelism. Results go next to the smoke check's and are published in
+  the dataset as per-package outcomes (no new objects).
+
 ## Pilot findings (2026-12-15)
 
 A random sample of 300 selected packages (seed 20261215) was built on a
