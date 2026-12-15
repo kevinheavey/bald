@@ -139,6 +139,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             link_static: state.input.link_static,
             group,
             lazy: state.input.groups.lazy(),
+            binary: state.input.binary_format,
         },
     )?;
     if state.common.mode.lld() {

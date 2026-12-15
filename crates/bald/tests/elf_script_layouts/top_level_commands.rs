@@ -341,6 +341,44 @@ fn lld_target_binary_applies_to_later_inputs() {
     }
 }
 
+/// Rule (ld.lld 23 and GNU ld 2.42): the `-b binary` in force where `-T`
+/// appears also governs the files that script's `INPUT` and `GROUP` name,
+/// until the script's own `TARGET` changes it. `INPUT(blob)` and
+/// `GROUP(blob)` embed `blob` as data, `INPUT(-lbar)` embeds `libbar.a`
+/// whole, and `INPUT(blob) TARGET(elf64-x86-64) INPUT(f.o)` still links `f.o`
+/// as an object. Bald read `blob` as a linker script and `libbar.a` as an
+/// archive.
+#[test]
+fn format_binary_before_t_governs_script_inputs() {
+    let case = BinCase::assembled("m.o", ".globl _start\n.text\n_start: ret\n");
+    case.assemble("f.o", ".globl f\n.text\nf: ret\n");
+    case.assemble("lib/bar.o", ".globl bar\n.text\nbar: ret\n");
+    case.tool("ar", &["rcs", "lib/libbar.a", "lib/bar.o"]);
+    case.write("blob", "hello\n");
+    case.write("in.ld", "INPUT(blob)\n");
+    case.write("group.ld", "GROUP(blob)\n");
+    case.write("sections.ld", "INPUT(blob)\nSECTIONS { .text : { *(.text) } .data : { *(.data) } }\n");
+    case.write("lib.ld", "INPUT(-lbar)\n");
+    case.write("target.ld", "INPUT(blob) TARGET(elf64-x86-64) INPUT(f.o)\n");
+    for linker in ["ld", "ld.lld"] {
+        for (script, wanted) in [
+            ("in.ld", &[" _binary_blob_start"][..]),
+            ("group.ld", &[" _binary_blob_start"]),
+            ("sections.ld", &[" _binary_blob_start"]),
+            ("lib.ld", &[" _binary_lib_libbar_a_start"]),
+            ("target.ld", &[" _binary_blob_start", " T f\n"]),
+        ] {
+            let args = ["m.o", "-Llib", "-b", "binary", "-T", script, "-b", "default", "-o", "out"];
+            case.link(linker, &args);
+            let nm = case.tool("nm", &["out"]);
+            for symbol in wanted {
+                assert!(nm.contains(symbol), "{linker} {args:?}: {symbol}: {nm}");
+            }
+            assert!(!nm.contains(" bar\n"), "{linker} {args:?}: {nm}");
+        }
+    }
+}
+
 /// Rule (GNU ld 2.44 and ld.lld 23): scripts compose before their `PHDRS` are
 /// checked, so `PHDRS { text PT_LOAD; }` in one `-T` script (or a positional
 /// one) and `SECTIONS { .text : { *(.text) } :text ... }` in another link in

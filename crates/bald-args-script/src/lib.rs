@@ -129,10 +129,12 @@ pub struct ScriptInputMode {
     /// Between --start-lib and --end-lib: the script's objects stay lazy,
     /// as in lld.
     pub lazy: bool,
+    /// `-b binary` in force: INPUT and GROUP files are data until `TARGET`.
+    pub binary: bool,
 }
 /// Apply `-T` layout and directives, inserting INPUT/GROUP at the option position.
 pub fn apply_linker_script(path: &str, mut state: LinkerScriptState<'_, '_>, mode: ScriptInputMode) -> Result<()> {
-    match load_linker_script(path, &mut state)? {
+    match load_linker_script(path, &mut state, mode.binary)? {
         ScriptInputs::None => {}
         ScriptInputs::WholeScript(source) => state.inputs.push(Input {
             kind: InputKind::File(source.into()),
@@ -143,7 +145,7 @@ pub fn apply_linker_script(path: &str, mut state: LinkerScriptState<'_, '_>, mod
             weak: false,
             whole_archive: mode.whole_archive,
             link_static: mode.link_static,
-            binary: false,
+            binary: mode.binary,
             lazy: mode.lazy,
             group: mode.group,
         }),
@@ -166,7 +168,7 @@ fn reject_native(path: &str, what: &str) -> Result<()> {
     Ok(())
 }
 /// Read `-T`, applying its layout, entry and search-path directives.
-fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Result<ScriptInputs> {
+fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>, binary: bool) -> Result<ScriptInputs> {
     reject_native(path, "linker script")?;
     let root = state.root;
     let found = find_command_file(root, path, state.lib_dirs, state.aux_hash);
@@ -210,11 +212,14 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
             state.lld,
             state.pages,
             state.default_max_page_size,
-            bald_script_parse::Context::deferred(
-                (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
-                memory,
-                classes,
-            ),
+            bald_script_parse::Context {
+                binary_inputs: binary,
+                ..bald_script_parse::Context::deferred(
+                    (!state.no_standard_libraries).then(|| parsed_dirs.clone()),
+                    memory,
+                    classes,
+                )
+            },
         )
     };
     let classes = state.sections.as_ref().and_then(|s| s.classes.as_deref());
