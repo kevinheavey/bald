@@ -1438,6 +1438,20 @@ declined by the policy (over 4 GiB of changed inputs).
   and refuses a COMDAT stand-in whose copy differs from its provider's.
   Matching kept-out rows by scanning took 401 s with 647,268 rows: they
   are found by hash.
+- A reflow now leaves a table whose rows are all the ones it had (same
+  owner, section, name, size and alignment) where the full link put them,
+  and re-lays only the tables a changed object reshapes. It had re-sorted
+  every table in the group by name, then owner. That is not a GNU link's
+  order: its script keeps `.xdata`/`.pdata` in input order and sorts
+  `.idata$N` by file name. A MinGW edit that added a `.data$` global
+  re-sorted `.idata`, putting the dlltool library's head (pulled after the
+  entries that name it) behind its entries. Its descriptor then pointed past
+  the import lookup and address tables, and the program crashed at its first
+  import. A re-laid table now sorts by name only if the full link laid it
+  out in name order, and by input order otherwise. It declines if entries no
+  changed object reshaped would change order. Found by a MinGW x64 edit loop
+  run under Wine. Over its 300 edits, sorting by name with the guard
+  declined 24 (GNU `.xdata`); with the full link's order, 256 patch.
 
 Regression check of Godot (38 commits) and Blender (60) on this: Blender
 57 patched (was 56). Godot's version bump `07e41850ef` linked in full:

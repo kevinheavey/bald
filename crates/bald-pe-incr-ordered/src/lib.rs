@@ -191,6 +191,7 @@ pub fn project(
     let active = groups.active;
     let mut rows: [Vec<PendingRow>; 2] = std::array::from_fn(|_| Vec::new());
     let mut shapes = Vec::new();
+    let mut reshaped = FxHashSet::default();
     for (oi, object) in objects {
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
         let keys = section_keys(par, object, &roles);
@@ -200,7 +201,11 @@ pub fn project(
         let born = state.objects[*oi].is_unrecorded() && object.name.ends_with(".rcgu.o)");
         let keep = bald_pe_incr_select::selection(par, (object, born), &roles, &keys, &old, &own, state, None)?;
         let shape = geometry(*oi, object, &keys, &state.groups);
-        if !shape.groups.is_empty() || groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?.is_some() {
+        let recorded = groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?;
+        if recorded != Some(shape) {
+            reshaped.insert(*oi as u32);
+        }
+        if !shape.groups.is_empty() || recorded.is_some() {
             shapes.push(shape);
         }
         let mut targets = vec![None; object.sections.len()];
@@ -265,6 +270,25 @@ pub fn project(
             tables.entry(namespace(&row.name).to_vec()).or_default().1.push(row);
         }
         for (table, (mut table_rows, old)) in tables {
+            let before: FxHashMap<(u32, u32), &Row> = old.iter().map(|row| ((row.owner, row.ordinal), *row)).collect();
+            // A table whose rows are all the ones it had stays as the full
+            // link laid it out. Sorting it again by owner need not give that
+            // order: a GNU import library's head member sorts before its
+            // entries, though it is pulled after them.
+            if table_rows.len() == old.len()
+                && table_rows.iter().all(|row| {
+                    before.get(&(row.owner, row.ordinal)).is_some_and(|was| {
+                        was.name == row.name && was.len == row.len && was.alignment == row.alignment
+                    })
+                })
+            {
+                for row in &mut table_rows {
+                    let was = before[&(row.owner, row.ordinal)];
+                    (row.output, row.offset) = (was.output, was.offset);
+                }
+                rows[id.index()].extend(table_rows);
+                continue;
+            }
             let mut extent = if id == TLS {
                 extents[0]
             } else if table == b".CRT" {
@@ -308,7 +332,27 @@ pub fn project(
                     );
                 }
             } else {
-                table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
+                // A full link sorts a table by name unless its script keeps
+                // input order (GNU's `.xdata`, `.pdata`): the table it laid
+                // out says which.
+                let mut laid: Vec<&Row> = old.clone();
+                laid.sort_unstable_by_key(|row| (row.offset, row.len != 0));
+                if laid.windows(2).all(|pair| pair[0].name <= pair[1].name) {
+                    table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
+                } else {
+                    table_rows.sort_by_key(|row| (row.owner, row.ordinal));
+                }
+                // Entries no changed object reshaped keep the order the full
+                // link gave them; an empty one at an offset goes before the
+                // entry that starts there, as only that order places it so.
+                let kept = table_rows
+                    .iter()
+                    .filter(|row| !reshaped.contains(&row.owner))
+                    .filter_map(|row| before.get(&(row.owner, row.ordinal)))
+                    .map(|was| (was.offset, was.len != 0));
+                if !kept.is_sorted() {
+                    return Err("a reflow would reorder an ordered table's unchanged entries".into());
+                }
             }
             let rva = out.rva;
             let place = |rows: &mut [Row], start: u64| -> u64 {

@@ -105,11 +105,11 @@ fn gnu_readonly_runtime_tables_keep_native_patches_and_callback_bounds() {
 /// `.rdata`; body edits beside them still patch, and keep the import table.
 #[test]
 fn gnu_import_library_members_merged_into_rdata_keep_patches() {
-    gnu_import_library_relinks(|value| format!("int entry(void){{return imported({value});}}"), true);
+    gnu_import_library_relinks(|value| format!("int entry(void){{return imported({value});}}"));
 }
 
-/// A relink that would re-place those members (here, beside an ordered
-/// table that grows) links in full rather than reordering their tables.
+/// An ordered table that grows beside those members is re-laid alone: the
+/// members' tables keep their order, and the patch the import table.
 #[test]
 fn gnu_import_library_members_are_not_reordered_by_a_patch() {
     gnu_import_library_relinks(
@@ -121,11 +121,10 @@ fn gnu_import_library_members_are_not_reordered_by_a_patch() {
                  int entry(void){{int s=0; for (const int *p=&first+1; p<&last; ++p) s+=*p; return imported(s);}}"
             )
         },
-        false,
     );
 }
 
-fn gnu_import_library_relinks(code: impl Fn(u32) -> String, patches: bool) {
+fn gnu_import_library_relinks(code: impl Fn(u32) -> String) {
     let Some(t) = P::with_tools_quiet() else { return };
     if !bald_test_support_pe::pe::has("x86_64-w64-mingw32-dlltool") || !bald_test_support_pe::pe::has("llvm-readobj") {
         return;
@@ -157,12 +156,58 @@ fn gnu_import_library_relinks(code: impl Fn(u32) -> String, patches: bool) {
                 .arg(t.path("libk.a"))
                 .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
                 .checked_output();
-            let expected = if patches { "patch-link:" } else { "it would move GNU import members" };
             if step != 0 && !fresh {
-                assert!(stderr(&output).contains(expected), "{}", stderr(&output));
+                assert!(stderr(&output).contains("patch-link:"), "{}", stderr(&output));
             }
         }
         assert_eq!(imports("app.exe"), imports("fresh.exe"));
         assert!(imports("app.exe").contains("imported"));
+    }
+}
+
+/// A GNU link's own `.idata` takes a dlltool library's head, entries and
+/// tail in the full link's order, not their owners' (the head is pulled
+/// after the entries that name it). A patch that grows another `$` table
+/// leaves that order, and the descriptor's pointers into it, as they were.
+#[test]
+fn gnu_import_tables_keep_their_order_when_another_table_grows() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    if !bald_test_support_pe::pe::has("x86_64-w64-mingw32-dlltool") || !bald_test_support_pe::pe::has("llvm-readobj") {
+        return;
+    }
+    std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nimported\nother\n").unwrap();
+    let dlltool = Command::new("x86_64-w64-mingw32-dlltool")
+        .current_dir(t.path(""))
+        .args(["-d", "k.def", "-l", "libk.a"])
+        .status()
+        .unwrap();
+    assert!(dlltool.success());
+    let fixed = t.assemble(
+        "fixed",
+        "x86_64-w64-windows-gnu",
+        ".text\n.globl entry\nentry: call imported\ncall other\nretq\n.section .data$fixed,\"dw\"\n.long 1\n",
+    );
+    let imports = |image: &str| {
+        let output = Command::new("llvm-readobj").arg("--coff-imports").arg(t.path(image)).checked_output();
+        String::from_utf8(output.stdout).unwrap().lines().skip(2).collect::<Vec<_>>().join("\n")
+    };
+    for step in 1..4 {
+        let rows: String = (0..step).map(|i| format!(".section .data$g{i},\"dw\"\n.globl g{i}\ng{i}: .long {i}\n")).collect();
+        let changed = t.assemble("changed", "x86_64-w64-windows-gnu", &format!(".text\n.globl f\nf: retq\n{rows}"));
+        for fresh in [false, true] {
+            let output = Command::new(bald_executable())
+                .args(["--no-fork", "--threads=1", "--stats", "--incremental", "-m", "i386pep", "-e", "entry", "-o"])
+                .arg(t.path(if fresh { "fresh.exe" } else { "app.exe" }))
+                .arg(&fixed)
+                .arg(&changed)
+                .arg(t.path("libk.a"))
+                .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+                .checked_output();
+            if step != 1 && !fresh {
+                assert!(stderr(&output).contains("patch-link:"), "{}", stderr(&output));
+            }
+        }
+        assert_eq!(imports("app.exe"), imports("fresh.exe"));
+        assert!(imports("app.exe").contains("imported") && imports("app.exe").contains("other"));
     }
 }
