@@ -103,14 +103,18 @@ fn lld_finds_scripts_through_sysroot_library_paths() {
     }
 }
 
-/// `-z zicfilp=never` asks for nothing, as `-z zicfiss=never` and
-/// `-z gcs=never` do, and the last `-z zicfilp=` wins. Bald kept the option
-/// and then refused the link: "-z zicfilp is not implemented for RISC-V".
+/// Keep `never` for the RISC-V target check, but let the last policy win.
 #[test]
-fn lld_zicfilp_never_requests_nothing() {
-    for argv in [&["a.o", "-z", "zicfilp=never"][..], &["a.o", "-z", "zicfilp=unlabeled", "-z", "zicfilp=never"]] {
+fn lld_zicfilp_last_policy_wins() {
+    for (argv, kept, never) in [
+        (&["a.o", "-z", "zicfilp=never"][..], true, true),
+        (&["a.o", "-z", "zicfilp=unlabeled", "-z", "zicfilp=never"], true, true),
+        (&["a.o", "-z", "zicfilp=never", "-z", "zicfilp=unlabeled"], true, false),
+        (&["a.o", "-z", "zicfilp=never", "-z", "zicfilp=implicit"], false, false),
+    ] {
         let args = parsed("ld.lld", argv).unwrap();
-        assert!(!args.elf.linking.target_options.contains(&TargetOption::Zicfilp), "{argv:?}");
+        assert_eq!(args.elf.linking.target_options.contains(&TargetOption::Zicfilp), kept, "{argv:?}");
+        assert_eq!(args.elf.linking.z_flags.cet.zicfilp_never, never, "{argv:?}");
     }
 }
 
