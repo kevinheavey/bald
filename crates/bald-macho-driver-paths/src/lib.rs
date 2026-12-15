@@ -184,20 +184,26 @@ pub fn find_framework(
 /// `swiftc`'s `-L/usr/lib/swift` means `<sdk>/usr/lib/swift`, and taking it
 /// literally finds nothing and fails the link.
 ///
-/// The re-rooted path is tried first and the literal one kept as a fallback,
-/// which costs a stat on a miss and keeps a `-L` pointing at a real directory
-/// outside the SDK working.
+/// As in ld64 and ld64.lld, the literal directory is searched only when no
+/// root holds the re-rooted one: a `-L` naming a directory the SDK also has
+/// must not reach the host copy. Re-rooted directories are listed even when
+/// absent, so their probes still record misses for the relink cache.
 fn search_dirs(syslibroot: &[PathBuf], dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::with_capacity(dirs.len() * (syslibroot.len() + 1));
     for d in dirs {
+        let mut rerooted = false;
         if let Ok(rel) = d.strip_prefix("/") {
             for root in syslibroot {
                 if !d.starts_with(root) {
-                    out.push(root.join(rel));
+                    let dir = root.join(rel);
+                    rerooted |= dir.is_dir();
+                    out.push(dir);
                 }
             }
         }
-        out.push(d.clone());
+        if !rerooted {
+            out.push(d.clone());
+        }
     }
     out
 }

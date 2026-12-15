@@ -57,3 +57,15 @@ fn sdk_roots_and_default_frameworks_keep_driver_order() {
     });
     assert_eq!(found, Some(PathBuf::from("first/usr/lib/libA.tbd")));
 }
+
+#[test]
+fn an_sdk_directory_hides_the_literal_one() {
+    let sdk = std::env::temp_dir().join(format!("bald-macho-sdk-{}", std::process::id()));
+    let shadowed = PathBuf::from("/bald-shadowed/lib");
+    std::fs::create_dir_all(sdk.join("bald-shadowed/lib")).unwrap();
+    let roots = [sdk.clone()];
+    let search = Search { missing: None, syslibroot: &roots, dylibs_first: false, no_defaults: true, print: false };
+    let dirs = search.dirs(&[shadowed, PathBuf::from("/bald-absent/lib")], ["usr/lib", "usr/local/lib"]);
+    std::fs::remove_dir_all(&sdk).unwrap();
+    assert_eq!(dirs, [sdk.join("bald-shadowed/lib"), sdk.join("bald-absent/lib"), PathBuf::from("/bald-absent/lib")]);
+}
