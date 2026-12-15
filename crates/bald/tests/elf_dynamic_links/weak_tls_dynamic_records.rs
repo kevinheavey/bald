@@ -186,6 +186,8 @@ fn cross_target_weak_tls_slots_name_the_runtime_symbol() {
                 "-e",
                 "get",
             ])
+            // GNU mode links for the host's x86-64 emulation unless told otherwise.
+            .args(if target.starts_with("i386") { &["-m", "elf_i386"][..] } else { &[] })
             .input_output(&object, &image)
             .checked_as(&format!("link {target}/{model}"));
         check_hook_record(&image, record);

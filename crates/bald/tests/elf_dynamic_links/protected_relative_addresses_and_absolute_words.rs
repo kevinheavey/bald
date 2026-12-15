@@ -99,7 +99,10 @@ fn protected_relative_words_stay_local_and_absolute_words_symbolic() {
                     let why = format!("{target} {cc} lld={lld} reference={reference}");
                     let output = format!("{target}-{cc}-{lld}-{reference}.so");
                     let objects = [library.as_str(), &words];
-                    let image = linked(&t, lld, reference, &objects, &["-shared", "-z", "noexecstack"], &output);
+                    // GNU mode links for the host's x86-64 emulation unless told otherwise.
+                    let emulation: &[&str] = if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
+                    let flags = [emulation, &["-shared", "-z", "noexecstack"]].concat();
+                    let image = linked(&t, lld, reference, &objects, &flags, &output);
                     let pf = image.symbol("pf") as i64;
                     for name in ["rel_ro", "rel_rw"] {
                         let address = image.symbol(name);

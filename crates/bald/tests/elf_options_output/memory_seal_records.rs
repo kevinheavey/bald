@@ -25,6 +25,10 @@ fn memory_seal_without_input_properties_covers_elf_classes_and_endianness() {
             let image = t.path("image.so");
             let mut link = bald_ld();
             link.args(["--no-fork", "-shared", "-z", "memory-seal"]);
+            if triple.starts_with("i686") {
+                // GNU mode links for the host's x86-64 emulation unless told otherwise.
+                link.args(["-m", "elf_i386"]);
+            }
             if !seal {
                 link.args(["-z", "nomemory-seal"]);
             }

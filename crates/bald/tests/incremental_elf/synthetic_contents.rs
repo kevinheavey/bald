@@ -151,7 +151,13 @@ fn noload_attribute_headers_converge_with_sizeof_headers_and_spares() {
                  .tail : { BYTE(0x5a); } }",
             )
             .unwrap();
-            let args = ["--incremental", "--spare-program-headers=3", "-T", "layout.ld", "-e", "_start", "input.o"];
+            // GNU mode links for the host's x86-64 emulation unless told otherwise.
+            let emulation: &[&str] = if triple.starts_with("i686") { &["-m", "elf_i386"] } else { &[] };
+            let args = [
+                emulation,
+                &["--incremental", "--spare-program-headers=3", "-T", "layout.ld", "-e", "_start", "input.o"],
+            ]
+            .concat();
             for value in 1..=3 {
                 let body = if triple.starts_with("riscv") {
                     format!(

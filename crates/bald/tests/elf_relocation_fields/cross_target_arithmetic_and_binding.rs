@@ -474,8 +474,11 @@ fn generic_relative_words_refuse_loader_bound_weak_symbols_in_pie() {
             &format!(".data\n.globl _start\n_start:\n.reloc ., {rtype}, missing\n.long 0\n.weak missing\n"),
             &[&format!("--target={triple}")],
         );
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if triple.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
         for threads in ["--threads=1", "--threads=4"] {
-            let out = link(&t.path("image"), &[&object], &["-pie", "--dynamic-linker=/lib/ld.so"], threads);
+            let flags = [emulation, &["-pie", "--dynamic-linker=/lib/ld.so"]].concat();
+            let out = link(&t.path("image"), &[&object], &flags, threads);
             if triple.starts_with("i386") || triple.starts_with("powerpc-") {
                 // i386 and PPC32 have loader-supported dynamic displacements.
                 // GNU ld emits R_386_PC32 / R_PPC_REL32 for these weak refs.

@@ -67,7 +67,7 @@ fn i386_image_bases_follow_each_personality() {
         t.link_ok(&linker, &[&obj, "--image-base=0x500000"]);
         assert_eq!(first_load(&t), 0x500000, "{}", linker.display());
     }
-    t.link_ok(&t.bald("ld.bfd"), &[&obj]);
+    t.link_ok(&t.bald("ld.bfd"), &["-m", "elf_i386", &obj]);
     assert_eq!(first_load(&t), 0x8048000);
 }
 

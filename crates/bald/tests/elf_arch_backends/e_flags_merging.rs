@@ -63,7 +63,8 @@ fn a34_attrs_16_machines_without_a_flags_merge_write_zero() {
     let dir = tempfile::tempdir().unwrap();
     for (triple, insn, flavors) in [
         ("x86_64-linux-gnu", "ret", &["ld", "ld.lld"][..]),
-        ("i686-linux-gnu", "ret", &["ld", "ld.lld"][..]),
+        // Unprefixed GNU ld links for the host's x86-64 emulation.
+        ("i686-linux-gnu", "ret", &["i686-linux-gnu-ld.bfd", "ld.lld"][..]),
         ("s390x-linux-gnu", "br %r14", &["ld", "ld.lld"][..]),
         ("aarch64-linux-gnu", "ret", &["ld.lld"][..]),
         ("powerpc-linux-gnu", "blr", &["ld.lld"][..]),

@@ -286,6 +286,11 @@ fn gnu_symbolic_tls_binding_follows_backend() {
     }
 }
 
+/// GNU mode links for the host's x86-64 emulation unless told otherwise.
+fn emulation(target: &str) -> &'static [&'static str] {
+    if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] }
+}
+
 fn compile_target(t: &TestDir, target: &str, source: &str) -> PathBuf {
     t.write("case.c", source);
     let out = Command::new("clang")
@@ -303,7 +308,7 @@ fn exported_executable_tls_requires_loader_and_uses_ie_on_both_x86_backends() {
     for target in ["x86_64-linux-gnu", "i386-linux-gnu"] {
         let obj = compile_target(&t, target, "__thread int tv=9; int get(void){return tv;}");
         for loader in [false, true] {
-            let mut args = vec!["-E", "-e", "get"];
+            let mut args = [emulation(target), &["-E", "-e", "get"]].concat();
             if loader {
                 args.extend(["-pie", "--dynamic-linker=/lib/ld.so"]);
             }
@@ -328,7 +333,7 @@ fn exported_weak_tls_is_loader_bound_on_x86() {
         let list = t.write("tls.list", "{ tv; };");
         let dynamic_list = format!("--dynamic-list={}", list.display());
         for flag in ["", "-E", "--export-dynamic-symbol=tv", &dynamic_list] {
-            let mut args = vec!["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so"];
+            let mut args = [emulation(target), &["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so"]].concat();
             if !flag.is_empty() {
                 args.push(flag);
             }
@@ -345,7 +350,8 @@ fn dso_referenced_weak_tls_receives_dynamic_binding() {
     for target in ["x86_64-linux-gnu", "i386-linux-gnu"] {
         let obj =
             compile_target(&t, target, "extern __thread int tv __attribute__((weak)); int *get(void){return &tv;}");
-        let library = shared(&t, "ref.so", &obj);
+        success(&link(&t, false, "ref.so", &[emulation(target), &["-shared"]].concat(), &[&obj]));
+        let library = t.path("ref.so");
         let main = compile_target(
             &t,
             target,
@@ -356,7 +362,7 @@ fn dso_referenced_weak_tls_receives_dynamic_binding() {
                 &t,
                 false,
                 "weak-dso",
-                &[output, "-e", "get", "--dynamic-linker=/lib/ld.so"],
+                &[emulation(target), &[output, "-e", "get", "--dynamic-linker=/lib/ld.so"]].concat(),
                 &[&main, &library],
             ));
             let rels = readelf_stdout(&["-rW"], &t.path("weak-dso"));

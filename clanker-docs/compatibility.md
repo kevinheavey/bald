@@ -586,6 +586,18 @@ IR input that no plugin claims. Plugins are never ignored silently:
 
 ### 32-bit x86
 
+- GNU mode with no target (no `-m`, `LDEMULATION`, target-prefixed program
+  name or script `OUTPUT_FORMAT`/`OUTPUT_ARCH`) on an x86-64 host refuses an
+  i386 input as GNU ld's default elf_x86_64 emulation does ("i386
+  architecture of input file `x.o' is incompatible with i386:x86-64
+  output"); GCC's configure probes depend on it. `--no-warn-mismatch` and
+  `--noinhibit-exec` let it link, as i386 (GNU writes an x86-64 image).
+  Foreign-machine inputs (AArch64, RISC-V, ...) still name the target in
+  unprefixed GNU mode, where GNU ld rejects them as an unknown format; LLD
+  mode always infers the target from the first input.
+  A script `OUTPUT_FORMAT(elf32-i386)` without `-m` also links i386 inputs
+  (GNU ld 2.42 keeps the elf_x86_64 architecture and refuses them).
+
 - TLS: `R_386_TLS_LE`/`LE_32` are refused in a shared library, as by lld, and
   an executable's local-exec reference to a shared library's thread-local is
   refused in both modes (LLD 23 accepts it). `R_386_TLS_LDO_32` against

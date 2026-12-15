@@ -91,11 +91,17 @@ impl Fixture {
     fn link(&self, output: &str, object: &Path, library: &Path, flags: &[&str]) -> Output {
         bald_ld()
             .args(["--no-fork", "--threads=1"])
+            .args(self.emulation())
             .args(flags)
             .arg(object)
             .input_output(library, self.path(output))
             .output()
             .unwrap()
+    }
+
+    /// GNU mode links for the host's default emulation unless told otherwise.
+    fn emulation(&self) -> &'static [&'static str] {
+        if self.target == "i386" { &["-m", "elf_i386"] } else { &[] }
     }
 
     fn published_address(&self, output: &str) -> u64 {
@@ -325,6 +331,7 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
             // ordinary fixed PLT and refuses this relocation in a PIE.
             bald_ld()
                 .args(["-flavor", "gnu", "--no-fork"])
+                .args(t.emulation())
                 .args(flags)
                 .arg(&object)
                 .input_output(&library, t.path("exe"))

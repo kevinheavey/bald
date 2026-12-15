@@ -44,6 +44,7 @@ fn defsym_size_relocations_use_the_alias_size_and_preserve_addends() {
                     let image = t.path("sizes");
                     uncached(bald_bfd_executable())
                         .args(["--no-fork", icf, threads, "--defsym=alias=target", "--defsym=chain=alias"])
+                        .args(if bits == 32 { &["-m", "elf_i386"][..] } else { &[] })
                         .args(&t.objects)
                         .output_file(&image)
                         .checked_as("cold link alias sizes");

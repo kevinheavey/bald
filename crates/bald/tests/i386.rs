@@ -310,7 +310,7 @@ fn i386_relocatable_output_is_rel_and_links_again() {
     // The real test: link it, twice over, and run what comes out.
     for linker in ["bald", "ld"] {
         let exe = t.path(&format!("from-{linker}"));
-        relink(linker, &[], &partial, &exe);
+        relink(linker, &["-m", "elf_i386"], &partial, &exe);
         let run = run(&exe);
         assert_eq!(String::from_utf8_lossy(&run.stdout), "i386 ok\n", "{linker}");
         assert_eq!(run.status.code(), Some(42), "{linker}");
