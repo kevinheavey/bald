@@ -137,7 +137,8 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     } else {
         FxHashSet::default()
     };
-    let slot_auth = |address: u64| signed_slots.contains(&address).then_some(bald_macho_chain_encoding::Auth::FUNCTION_SLOT);
+    let slot_auth =
+        |address: u64| signed_slots.contains(&address).then_some(bald_macho_chain_encoding::Auth::FUNCTION_SLOT);
     let dylib = output_mode.is_dylib_like();
 
     let text_segment = OutputSegmentId::from_usize_unchecked(if dylib || base == 0 { 0 } else { 1 });
@@ -516,7 +517,10 @@ fn personality_slots(
             if !relocation.is_extern() || relocation.r_type() != bald_macho_types::ARM64_RELOC_POINTER_TO_GOT {
                 continue;
             }
-            let symbol = bald_macho_ids::InputSymbolId::new(object_id, bald_macho_ids::SymbolId::from_raw(relocation.symbolnum()));
+            let symbol = bald_macho_ids::InputSymbolId::new(
+                object_id,
+                bald_macho_ids::SymbolId::from_raw(relocation.symbolnum()),
+            );
             let slot = imports.local_got_symbol.get(&symbol).or_else(|| by_name(&object_names.get(symbol)));
             slots.extend(slot.copied());
         }

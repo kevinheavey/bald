@@ -257,4 +257,3 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         phase,
     )
 }
-

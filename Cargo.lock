@@ -11342,7 +11342,6 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
- "bald-macho-input",
  "bald-macho-patch",
  "bald-macho-patch-snapshot",
  "bald-macho-types",
@@ -11438,6 +11437,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-state",
  "bald-macho-types",
+ "bald-macho-unwind",
  "rustc-hash",
 ]
 
@@ -11461,6 +11461,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-input",
  "bald-par",
  "bald-symbol-pattern",
  "bald-test-support-par",
@@ -12205,6 +12206,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]

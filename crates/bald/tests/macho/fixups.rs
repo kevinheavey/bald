@@ -1263,9 +1263,8 @@ fn arm64e_personality_slots_are_signed() {
     );
     let image = std::fs::read(path).unwrap();
     let got = section(&image, "__got").expect("the personality takes a GOT slot");
-    let words: Vec<u64> = (0..got.size / 8)
-        .map(|i| Le::get_at::<u64>(&image, (u64::from(got.file_offset) + i * 8) as usize))
-        .collect();
+    let words: Vec<u64> =
+        (0..got.size / 8).map(|i| Le::get_at::<u64>(&image, (u64::from(got.file_offset) + i * 8) as usize)).collect();
     assert!(!words.is_empty());
     for word in words {
         assert_ne!(word >> 63, 0, "auth bit: {word:#x}");

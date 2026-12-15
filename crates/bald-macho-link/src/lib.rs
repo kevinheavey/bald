@@ -393,8 +393,8 @@ pub fn link<'link>(
     };
     // x86_64 and arm64 GOT loads may need a slot the placed image proves.
     let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
-    let mut original_extents = (far_got && opts.header.incremental)
-        .then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
+    let mut original_extents =
+        (far_got && opts.header.incremental).then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let layout = loop {
         let image = layout_image(LayoutRequest {
             output,
