@@ -197,6 +197,10 @@ struct Object<'a> {
     symbols: &'a [Symbol],
     first_global: usize,
     meta: &'a [GsymMeta],
+    versioned_globals: bool,
+}
+fn define_default_versions(_: &Map, _: &bald_input_storage::LinkStorage, _: &Object<'_>, _: usize) {
+    unreachable!("the scenario has only unversioned x and y")
 }
 impl Object<'_> {
     fn gsym_meta_all(&self) -> &[GsymMeta] {
