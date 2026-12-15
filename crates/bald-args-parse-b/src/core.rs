@@ -90,7 +90,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             linking.force_common = true
         }
         "--no-define-common" => {
-            if state.common.mode.lld() {
+            if state.common.mode.lld() && !state.common.gold_or_mold {
                 return Err(msg(format!("unknown argument: {arg}")));
             }
             linking.no_define_common = true;
@@ -378,7 +378,14 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             _ => {}
         }
     }
-    if state.common.gold_or_mold && matches!(value, "nodump" | "loadfltr" | "execstack-if-needed") {
+    // Keywords gold 1.16 or mold 2.30 act on that ld.lld ignores.
+    let gold_or_mold_z = match value {
+        "nodump" | "loadfltr" | "execstack-if-needed" | "textoff" => true,
+        "unique" | "nounique" => state.common.gold,
+        "ibt" | "rewrite-endbr" => !state.common.gold,
+        _ => false,
+    };
+    if state.common.gold_or_mold && gold_or_mold_z {
         return bald_args_values::handle_z(diagnostics, value, &mut link.z, false);
     }
     if lld && state.optimization.args.memtag.z_keyword(value)? {
