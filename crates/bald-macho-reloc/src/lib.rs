@@ -366,7 +366,12 @@ pub fn apply_relocs_arm64(
                 let mut output = relocation_field(out, field, FieldWidth::EIGHT, &obj.name)?;
                 let f = output.read();
                 let (_, addend) = bald_macho_chain_encoding::decode_auth(f);
-                let value = symbol_plus(addend as u64).unwrap_or_else(|| s.wrapping_add(addend as u64));
+                // As for UNSIGNED, a section-based relocation's low half
+                // holds the target's in-object address: take the section's
+                // address off to leave the offset into it.
+                let baseline = if r.is_extern() { 0 } else { section_in_addr(objects, oi, r) };
+                let addend = (addend as u64).wrapping_sub(baseline);
+                let value = symbol_plus(addend).unwrap_or_else(|| s.wrapping_add(addend));
                 output.write(value);
             }
             ARM64_RELOC_UNSIGNED => {

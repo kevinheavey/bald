@@ -1198,3 +1198,47 @@ fn x86_64_got_load_of_absolute_symbol_is_not_relaxed() {
         assert_eq!(value, 0x321, "absolute GOT slot must hold the raw value:\n{}", objdump_d(&image));
     }
 }
+
+/// A section-based (non-extern) `ARM64_RELOC_AUTHENTICATED_POINTER` holds
+/// the target's in-object address in its low half, as LLVM's writer adds
+/// the symbol's address for any section relocation. The section's input
+/// address must come off, as for UNSIGNED; it used to be added to the
+/// section's output address instead.
+#[test]
+fn section_based_authenticated_pointer_targets_its_offset() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = t.cc_for(
+        "arm64e-apple-macos13",
+        "auth_section.s",
+        ".section __TEXT,__text,regular,pure_instructions\n.globl _f\n_f: ret\n\
+         .section __DATA,__const\n.p2align 3\n.quad 0\n.globl _target\n_target: .quad 0x1234\n\
+         .section __DATA,__data\n.p2align 3\n.globl _ptr\n_ptr: .quad _target\n",
+    );
+    let mut input = std::fs::read(&object).unwrap();
+    assert_eq!(Le::get_at::<u32>(&input, 8) & 0x00ff_ffff, 2, "arm64e input required");
+    let constants = section(&input, "__const").unwrap();
+    let data = section(&input, "__data").unwrap();
+    assert_eq!(data.nreloc, 1);
+    assert_ne!(constants.address, 0, "__const must not start the object");
+    let relocation = data.reloff as usize;
+    let at = Le::get_at::<u32>(&input, relocation) as usize;
+    // Section 2 (`__const`), 8 bytes, not extern, AUTHENTICATED_POINTER.
+    input[relocation + 4..relocation + 8].copy_from_slice(&(2u32 | (3 << 25) | (11 << 28)).to_le_bytes());
+    let scheme = (0x1234u64 << 32) | (1 << 49);
+    let value = scheme | (constants.address + 8);
+    input[data.file_offset as usize + at..data.file_offset as usize + at + 8].copy_from_slice(&value.to_le_bytes());
+    std::fs::write(&object, input).unwrap();
+    let path = t.link_to_ok(
+        "auth_section.dylib",
+        &[&object],
+        &["-dylib", "-arch", "arm64e", "-platform_version", "macos", "13", "13"],
+    );
+    let image = std::fs::read(path).unwrap();
+    let symbols = symbol_table(&image);
+    let address = |name: &str| symbols.iter().find(|symbol| symbol.name == name).unwrap().n_value;
+    let word = Le::get_at::<u64>(&read_at_vmaddr(&image, address("_ptr"), 8).unwrap(), 0);
+    assert_ne!(word >> 63, 0, "auth bit");
+    assert_eq!(word >> 62 & 1, 0, "a rebase, not a bind");
+    assert_eq!(word & (0x7ffff << 32), scheme, "signing scheme");
+    assert_eq!(word as u32 as u64, address("_target"), "rebase target");
+}
