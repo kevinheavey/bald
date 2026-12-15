@@ -58,12 +58,6 @@ pub(crate) fn decode<'arg: 'link, 'link>(
         }
     }
 
-    // A reused link repeats its warnings verbatim, and one about an input
-    // (`>>> a.o:(main)`) names it as it was: renamed, it would name a file
-    // this link did not read.
-    if prove_rename && names_inputs {
-        return None;
-    }
     let rename = if prove_rename {
         Some(decode_rename(
             loaded,
@@ -77,6 +71,20 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     } else {
         None
     };
+    // A reused link repeats its warnings verbatim, and one about an input
+    // (`>>> a.o:(main)`) names it as it was: renamed, it would name a file
+    // this link did not read. Warnings about inputs that kept their names
+    // still hold (rustc renames its codegen units each build, beside rlibs
+    // that warn of their deployment target).
+    let file_name = |path: &str| std::path::Path::new(path).file_name()?.to_str().map(str::to_owned);
+    if names_inputs
+        && rename.as_ref().is_some_and(|plan| {
+            (plan.renamed.iter().filter_map(|(old, _)| file_name(old)))
+                .any(|old| warnings.iter().any(|warning| warning.contains(old.as_str())))
+        })
+    {
+        return None;
+    }
     for file in &mut files {
         file.disk_path = disk_path(root, file.path);
     }
