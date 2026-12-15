@@ -12,6 +12,73 @@ use bald_script_sections::{Command, DataCommand, SecCommand, Sections};
 use bald_script_symbol_types::snapshots::Region;
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
+
+/// Inputs shared by expression evaluations after all sections have been placed.
+/// The caller supplies the regions because LLD data commands can use a saved
+/// MEMORY cursor, while program headers use the ordinary region values.
+pub struct FinalLayout<'a> {
+    sc: &'a Sections,
+    outsecs: &'a [OutputSection],
+    syms: ScriptSymbols<'a>,
+    objsyms: &'a FxHashMap<Vec<u8>, ObjSym>,
+    headers_size: u64,
+    page: u64,
+    regions: Vec<Region>,
+    placed: Vec<bool>,
+}
+
+impl<'a> FinalLayout<'a> {
+    pub fn new(
+        sc: &'a Sections,
+        outsecs: &'a [OutputSection],
+        syms: ScriptSymbols<'a>,
+        objsyms: &'a FxHashMap<Vec<u8>, ObjSym>,
+        headers_size: u64,
+        page: u64,
+        regions: Vec<Region>,
+    ) -> Self {
+        Self { sc, outsecs, syms, objsyms, headers_size, page, regions, placed: vec![true; outsecs.len()] }
+    }
+
+    /// Effects belong to one evaluation site. In particular, AT and FLAGS
+    /// share them within a header, but the next header starts fresh.
+    #[inline]
+    pub fn with_env<T>(
+        &self,
+        dot: u64,
+        dot_section: Option<usize>,
+        empty: &EmptySections,
+        relocatable: bool,
+        evaluate: impl FnOnce(&LayoutEnv<'_>) -> T,
+    ) -> T {
+        evaluate(&LayoutEnv {
+            relocatable,
+            assignment: None,
+            defined_at: None,
+            dot_section,
+            sc: self.sc,
+            body: &FxHashMap::default(),
+            asserts: None,
+            dot,
+            syms: self.syms.values,
+            sym_sections: self.syms.sections,
+            previous: None,
+            outsecs: self.outsecs,
+            placed: &self.placed,
+            regions: &self.regions,
+            prev: &FxHashMap::default(),
+            objsyms: self.objsyms,
+            relro_end: &Cell::new(None),
+            dataseg: &Cell::new(None),
+            headers_used: &Cell::new(false),
+            prev_relro_len: None,
+            headers_size: self.headers_size,
+            page: self.page,
+            empty,
+        })
+    }
+}
+
 pub fn map_prefix_at(
     sections: &mut [OutputSection],
     members: &[usize],
@@ -116,7 +183,7 @@ fn data_writes_for(
                 syms.values.contains_key(name)
                     || objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Undefined(_)))
             },
-            &std::cell::Cell::new(false),
+            &Cell::new(false),
         )?;
         sc.regions()
             .iter()
@@ -126,8 +193,7 @@ fn data_writes_for(
     } else {
         evaluate_memory_regions(sc, page, objsyms)?
     };
-    let placed = vec![true; outsecs.len()];
-    let prev = FxHashMap::default();
+    let layout = FinalLayout::new(sc, outsecs, syms, objsyms, headers_size, page, regions);
     let mut by_id: FxHashMap<DataCommandId, &DataCommand> = FxHashMap::default();
     for cmd in sc.commands().iter() {
         if let Command::Output(os) = cmd {
@@ -166,42 +232,23 @@ fn data_writes_for(
         if sc.lld && section.is_nobits() {
             continue;
         }
-        let env = LayoutEnv {
-            relocatable,
-            assignment: None,
-            defined_at: None,
-            dot_section: Some(section_index),
-            sc,
-            body: &FxHashMap::default(),
-            asserts: None,
-            dot: section
-                .addr
-                .checked_add(site.offset)
-                .ok_or_else(|| bald_error::internal("internal error: script data-site address overflows"))?,
-            syms: syms.values,
-            sym_sections: syms.sections,
-            previous: None,
-            outsecs,
-            placed: &placed,
-            regions: &regions,
-            prev: &prev,
-            objsyms,
-            relro_end: &Cell::new(None),
-            dataseg: &Cell::new(None),
-            headers_used: &std::cell::Cell::new(false),
-            prev_relro_len: None,
-            headers_size,
-            page,
-            empty,
-        };
+        let dot = section
+            .addr
+            .checked_add(site.offset)
+            .ok_or_else(|| bald_error::internal("internal error: script data-site address overflows"))?;
         let value = if let Some(value) = site.value {
-            Ok(value)
-        } else if relocatable && sc.lld {
-            partial::eval(&d.expr, &env)
+            value
         } else {
-            bald_script_expr::eval::eval_data(&d.expr, &env)
-        }
-        .map_err(|m| bald_error::implementation::message(format!("linker script data command: {m}")))?;
+            layout
+                .with_env(dot, Some(section_index), empty, relocatable, |env| {
+                    if relocatable && sc.lld {
+                        partial::eval(&d.expr, env)
+                    } else {
+                        bald_script_expr::eval::eval_data(&d.expr, env)
+                    }
+                })
+                .map_err(|m| bald_error::implementation::message(format!("linker script data command: {m}")))?
+        };
         let mut pattern = [0u8; 8];
         pattern.copy_from_slice(&value.to_le_bytes());
         out.push(ScriptWrite {

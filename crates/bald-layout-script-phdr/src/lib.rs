@@ -10,12 +10,12 @@ use bald_elf_types::{PF_R, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size};
 use bald_layout_script_empty::EmptySections;
-use bald_layout_script_output::congruent;
+use bald_layout_script_output::{FinalLayout, congruent};
 use bald_layout_script_phdr_members::{load_members_with_anchors, phdr_members, phdr_members_with_anchors};
-use bald_layout_script_state::{LayoutEnv, ObjSym, ScriptSymbols, evaluate_memory_regions};
+use bald_layout_script_state::{ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::{Command, Sections};
 use rustc_hash::FxHashMap;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 pub struct DeclaredPhdrInputs<'a> {
     pub anchors: &'a [i64],
@@ -260,9 +260,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             loads[*index] = Some(segment);
         }
     }
-    let placed = vec![true; outsecs.len()];
-    let prev = FxHashMap::default();
     let regions = evaluate_memory_regions(sc, page, objsyms)?;
+    let layout = FinalLayout::new(sc, outsecs, syms, objsyms, headers_size, page, regions);
+    let empty = EmptySections::default();
     let mut out: Vec<Phdr> = Vec::with_capacity(decls.len());
     let mut headers_only = Vec::new();
     for (di, d) in decls.iter().enumerate() {
@@ -412,50 +412,28 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             mem_end = mem_end.max(vaddr + head_len - back);
             lma_end = lma_end.max(u128::from(paddr) + u128::from(head_len - back));
         }
-        let env = LayoutEnv {
-            relocatable: false,
-            assignment: None,
-            defined_at: None,
-            dot_section: None,
-            sc,
-            body: &FxHashMap::default(),
-            asserts: None,
-            dot: vaddr,
-            syms: syms.values,
-            sym_sections: syms.sections,
-            previous: None,
-            outsecs,
-            placed: &placed,
-            regions: &regions,
-            prev: &prev,
-            objsyms,
-            relro_end: &Cell::new(None),
-            dataseg: &Cell::new(None),
-            headers_used: &std::cell::Cell::new(false),
-            prev_relro_len: None,
-            headers_size,
-            page,
-            empty: &EmptySections::default(),
-        };
         let load_base = paddr;
         let uniform = secs.windows(2).all(|pair| {
             let delta = |section: &OutputSection| section.lma.get().wrapping_sub(section.addr);
             delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
         });
-        if let Some(e) = &d.at {
-            paddr = phdr_expr::evaluate::<false>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
-                .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
-        }
-        if let Some(e) = &d.flags {
-            flags = phdr_expr::evaluate::<true>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
-                .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?
-                as u32;
-        } else if (secs.is_empty() && d.p_type == PT_PHDR) || d.filehdr || d.phdrs {
-            // ld's default for the segment that describes the table, and
-            // for one mapping the headers (BFD adds PF_R for FILEHDR and
-            // PHDRS): the startup code reads them through AT_PHDR.
-            flags |= PF_R;
-        }
+        layout.with_env(vaddr, None, &empty, false, |env| -> Result<()> {
+            if let Some(e) = &d.at {
+                paddr = phdr_expr::evaluate::<false>(e, env, ehdr_size(arch), Some(sc), Some(&warnings))
+                    .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
+            }
+            if let Some(e) = &d.flags {
+                flags = phdr_expr::evaluate::<true>(e, env, ehdr_size(arch), Some(sc), Some(&warnings))
+                    .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?
+                    as u32;
+            } else if (secs.is_empty() && d.p_type == PT_PHDR) || d.filehdr || d.phdrs {
+                // ld's default for the segment that describes the table, and
+                // for one mapping the headers (BFD adds PF_R for FILEHDR and
+                // PHDRS): the startup code reads them through AT_PHDR.
+                flags |= PF_R;
+            }
+            Ok(())
+        })?;
         out.push(Phdr {
             p_type: d.p_type,
             p_flags: flags,
