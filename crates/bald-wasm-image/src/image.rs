@@ -322,10 +322,9 @@ pub fn image(
         };
         let mut offset = value.wrapping_add(addend as u64);
         if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
-            offset = u64::try_from(i128::from(symbol.offset) + i128::from(addend))
-                .ok()
-                .and_then(|offset| strings.address((r.0, symbol.index as usize), offset))
-                .unwrap_or(offset);
+            offset = strings
+                .address((r.0, symbol.index as usize), symbol.offset)
+                .map_or(offset, |address| address.wrapping_add(addend as u64));
         }
         let offset = offset & address_limit;
         Ok(match global {

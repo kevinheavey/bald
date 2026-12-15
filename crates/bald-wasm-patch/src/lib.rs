@@ -470,8 +470,11 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         {
                             return None;
                         }
-                        let offset = u64::try_from(i128::from(symbol.offset) + i128::from(r.addend)).ok()?;
-                        strings.address((target.0, symbol.index as usize), offset)
+                        // The addend moves from the symbol's merged address,
+                        // as in wasm-ld: it may reach past the string's end
+                        // (a loop bound) into whatever the input put next.
+                        let address = strings.address((target.0, symbol.index as usize), symbol.offset)?;
+                        u64::try_from(i128::from(address) + i128::from(r.addend)).ok()
                     })
                 };
                 // Signed and fixed-width fields wrap modulo the address
