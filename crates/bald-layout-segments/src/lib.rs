@@ -888,7 +888,6 @@ pub fn execute_only(segments: &mut [Segment], headers_size: u64) {
 #[cfg(test)]
 mod tests {
     use bald_address_domains::FileOffset;
-    use bald_address_domains::Lma;
     #[test]
     fn final_elf_program_header_count_stops_before_pn_xnum() {
         use super::validate_elf_program_header_count as validate;
@@ -901,22 +900,15 @@ mod tests {
         use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
         use bald_layout_merge_types::{OutputSection, OutputSectionId};
         let section = |name: &[u8], tls: bool, sh_type: u32, addr: u64| OutputSection {
-            mbind_node: 0,
-            name: name.into(),
-            flags: SHF_ALLOC | SHF_WRITE | if tls { SHF_TLS } else { 0 },
-            sh_type,
-            script_command: None,
-            align: 4,
-            size: 8,
-            entsize: 0,
-            addr,
-            lma: Lma::at_vma(addr),
-            offset: FileOffset::new(0),
-            rank: 0,
-            inputs: bald_output_section_bits::HostedInputs::ORDINARY,
             script_name_primary: false,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            ..bald_test_support_output_section::section(
+                name,
+                SHF_ALLOC | SHF_WRITE | if tls { SHF_TLS } else { 0 },
+                sh_type,
+                8,
+                4,
+                addr,
+            )
         };
         let order: Vec<_> = (0..3).map(OutputSectionId::from_u32).collect();
         let mut outsecs = vec![
@@ -943,22 +935,9 @@ mod tests {
         use bald_layout_merge_types::OutputSection;
         // `.section .tdbg,"T"`: GNU ld and lld put PT_TLS at 0.
         let outsecs = [OutputSection {
-            mbind_node: 0,
-            name: b".tdbg".as_slice().into(),
-            flags: SHF_TLS,
-            sh_type: SHT_PROGBITS,
-            script_command: None,
-            align: 1,
-            size: 4,
-            entsize: 0,
-            addr: 0,
-            lma: Lma::new(0),
-            offset: FileOffset::new(0xec),
-            rank: 0,
-            inputs: bald_output_section_bits::HostedInputs::ORDINARY,
             script_name_primary: false,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            offset: FileOffset::new(0xec),
+            ..bald_test_support_output_section::section(b".tdbg", SHF_TLS, SHT_PROGBITS, 4, 1, 0)
         }];
         for (arch, tcb) in [(Arch::Aarch64, 16), (Arch::Arm, 8), (Arch::Sh4, 8)] {
             let (tls, tp) = super::tls_layout(&outsecs, arch, 0x1000);
@@ -971,22 +950,8 @@ mod tests {
         use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS};
         use bald_layout_merge_types::{OutputSection, OutputSectionId};
         let section = |name: &[u8], addr: u64, size: u64| OutputSection {
-            mbind_node: 0,
-            name: name.into(),
-            flags: SHF_ALLOC | SHF_EXECINSTR,
-            sh_type: SHT_PROGBITS,
-            script_command: None,
-            align: 4,
-            size,
-            entsize: 0,
-            addr,
-            lma: Lma::at_vma(addr),
-            offset: FileOffset::new(0),
-            rank: 0,
-            inputs: bald_output_section_bits::HostedInputs::ORDINARY,
             script_name_primary: false,
-            backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-            script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+            ..bald_test_support_output_section::section(name, SHF_ALLOC | SHF_EXECINSTR, SHT_PROGBITS, size, 4, addr)
         };
         let order: Vec<_> = (0..2).map(OutputSectionId::from_u32).collect();
         let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x10), section(b".text", 1 << 32, 0)];

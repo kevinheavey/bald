@@ -2263,7 +2263,6 @@ name = "bald-elf-cross-refs"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-address-domains",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
