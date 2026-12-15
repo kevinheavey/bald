@@ -157,6 +157,36 @@ fn objc_selector_stubs_have_symbols() {
     }
 }
 
+/// Selector stubs need an `__objc_imageinfo`; when an input has one it
+/// is the image's only record. The input's was routed to `__DATA_CONST`
+/// while the check for it looked in `__DATA`, so a second, synthetic record
+/// with flags 0 followed the merged one.
+#[test]
+fn objc_selector_stubs_keep_the_input_image_info() {
+    skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");
+    for (arch, call) in [("arm64", "bl"), ("x86_64", "callq")] {
+        let t = Md::new();
+        let o = t.cc_for(
+            &target(arch),
+            "main.s",
+            &format!(
+                ".text\n.globl _main\n_main: {call} \"_objc_msgSend$foo\"\n ret\n\
+                 .section __DATA,__objc_imageinfo,regular,no_dead_strip\n.long 0\n.long 64\n\
+                 .subsections_via_symbols\n"
+            ),
+        );
+        let d = link_ok(&t, "out", arch, &[&o], &[]);
+        let infos: Vec<_> = bald_test_support_macho::image::macho_sections(&d)
+            .1
+            .into_iter()
+            .filter(|section| section.name == "__objc_imageinfo")
+            .collect();
+        assert_eq!(infos.len(), 1, "{arch}: {infos:?}");
+        let at = infos[0].file_offset as usize;
+        assert_eq!(&d[at..at + 8], &[0, 0, 0, 0, 0x40, 0, 0, 0], "{arch}: the input's flags");
+    }
+}
+
 /// ld64.lld 23 accepts `-objc_stubs_small`: on arm64 it writes 12-byte selector
 /// stubs that branch to `_objc_msgSend`'s stub, and on x86_64 it warns and uses
 /// the fast form. Undocumented in clanker-docs/compatibility.md.
