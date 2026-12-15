@@ -446,9 +446,14 @@ impl<'a> Lto<'a> {
         adapter.regular_object = opts.lto_object.is_some();
         adapter.stage_wasm_temps = opts.saved_lto.is_some();
         adapter.preserve_relocation_model = opts.relocatable();
-        adapter
-            .discarded_comdats
-            .extend(groups.discarded.iter().map(|(input, name)| (module_positions[*input], name.clone())));
+        // Distributed ThinLTO backends compile the files on disk, so an index
+        // must describe them, not rewritten copies: leave losing groups to
+        // LLVM's non-prevailing resolution there, as lld does.
+        if !bald_wasm_options::thin_outputs::requested(&adapter) {
+            adapter
+                .discarded_comdats
+                .extend(groups.discarded.iter().map(|(input, name)| (module_positions[*input], name.clone())));
+        }
         let output = {
             // Lookup-only tables: symbol/input traversal, not hash iteration,
             // determines winners and the worker's resolution order.

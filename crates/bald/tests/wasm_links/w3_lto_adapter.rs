@@ -430,3 +430,88 @@ fn distributed_thinlto_index_files_and_cache_policy() {
         assert_eq!(execute(&out, "e.result(20)"), json!(42), "{linker:?}");
     }
 }
+
+/// Two C++ units sharing an inline function (a COMDAT group, so one copy is
+/// discarded) and a class hierarchy whose vtables, emitted by both, a split
+/// LTO unit keeps in a second, regular LTO module of the same file.
+const SPLIT_HEADER: &str = "struct Base { virtual int f(int x) { return x + 1; } };
+struct Der : Base { int f(int x) override { return x * 1000 + 7; } };
+inline int twice(int x) { static int calls; return 2 * x + ++calls; }";
+
+fn cxx(t: &W, name: &str, source: &str, flags: &[&str]) -> PathBuf {
+    let base = ["--target=wasm32-unknown-unknown", "-O2", "-fno-exceptions", "-fno-rtti"];
+    t.compile_with("clang++", &format!("{name}.cpp"), source, &[&base[..], flags].concat())
+}
+
+#[test]
+fn split_lto_units_keep_both_modules_when_a_comdat_is_discarded() {
+    let Some((t, adapter)) = setup(&["clang++"]) else { return };
+    let a = format!("{SPLIT_HEADER}\nBase *make(int k) {{ static Der d; static Base b; return k ? &d : &b; }}");
+    let b = format!(
+        "{SPLIT_HEADER}\nBase *make(int k);\nBase *other() {{ static Der d; return &d; }}\n\
+         extern \"C\" __attribute__((export_name(\"run\"))) int run(int k) {{\n\
+           return make(k)->f(5) + other()->f(1) + twice(k);\n\
+         }}"
+    );
+    for flags in [&["-flto=thin", "-fsplit-lto-unit"][..], &["-flto=full"], &[]] {
+        let objects = [cxx(&t, "split_a", &a, flags), cxx(&t, "split_b", &b, flags)];
+        for reverse in [false, true] {
+            let inputs = if reverse { [&objects[1], &objects[0]] } else { [&objects[0], &objects[1]] };
+            let out = t.link(&inputs, &["--no-entry", &adapter], BALD);
+            assert_eq!(execute(&out, "[e.run(1), e.run(0)]"), json!([6017, 1015]), "{flags:?} reverse {reverse}");
+        }
+    }
+}
+
+/// A distributed ThinLTO backend compiles the objects on disk, so the index
+/// must describe them even when a COMDAT copy loses.
+#[test]
+fn distributed_thinlto_indexes_describe_objects_with_discarded_comdats() {
+    let Some((t, adapter)) = setup(&["clang++"]) else { return };
+    let a =
+        cxx(&t, "index_comdat_a", &format!("{SPLIT_HEADER}\nint fa(int x) {{ return twice(x); }}"), &["-flto=thin"]);
+    let b = cxx(
+        &t,
+        "index_comdat_b",
+        &format!(
+            "{SPLIT_HEADER}\nint fa(int);\n\
+             extern \"C\" __attribute__((export_name(\"run\"))) int run(int x) {{ return fa(x) + twice(x); }}"
+        ),
+        &["-flto=thin"],
+    );
+    let listing = t.path("index_comdat.listed");
+    t.run_ok(
+        BALD,
+        &[
+            "--no-entry",
+            &adapter,
+            &format!("--thinlto-index-only={}", p(&listing)),
+            p(&a),
+            p(&b),
+            "-o",
+            p(&t.path("index_comdat.wasm")),
+        ],
+    );
+    let natives: Vec<PathBuf> = [&a, &b]
+        .iter()
+        .map(|object| {
+            let native = PathBuf::from(format!("{}.native.o", p(object)));
+            run_ok(Command::new("clang++").args([
+                "--target=wasm32-unknown-unknown",
+                "-O2",
+                &format!("-fthinlto-index={}.thinlto.bc", p(object)),
+                "-x",
+                "ir",
+                p(object),
+                "-c",
+                "-o",
+                p(&native),
+            ]));
+            native
+        })
+        .collect();
+    let distributed = t.link(&[&natives[0], &natives[1]], &["--no-entry"], BALD);
+    assert_eq!(execute(&distributed, "e.run(10)"), json!(43));
+    let in_process = t.link(&[&a, &b], &["--no-entry", &adapter], BALD);
+    assert_eq!(execute(&in_process, "e.run(10)"), json!(43));
+}
