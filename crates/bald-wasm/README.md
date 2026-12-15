@@ -90,6 +90,11 @@ Null relinks and in-place patches can recreate it from the cached input list.
 
 An `--incremental` image (not `-r`, PIC, `--emit-relocs` or `--Map`) pads
 each body with `nop`s and carries zero-filled `bald.room` custom sections.
+With the stack first and no `--initial-memory` or `--max-memory`, it also
+leaves room in memory after the data, so its memory (or the minimum of an
+`--import-memory` import) can be larger than wasm-ld's. The room stops short
+of the largest memory allowed (4 GiB, or 16 GiB for wasm64), less
+`--initial-heap`.
 When only rustc codegen units (`*.rcgu.o`) changed, an `--incremental` relink
 behaves as a full link but is not its image.
 

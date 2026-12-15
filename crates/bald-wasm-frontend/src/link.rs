@@ -124,7 +124,7 @@ pub fn link(
         {
             *bytes = reserved;
         }
-        let placed = linked.placed.take().map(|placed| (placed, linked.data_end));
+        let placed = linked.placed.take().map(|placed| (placed, (linked.data_end, linked.room_limit)));
         let digests = bald_input_cache_state::output_digests(cache.commit().read());
         bald_wasm_publish::publish(par, opts, diagnostics, linked, digests, |files| {
             report_files::check_saved_outputs(

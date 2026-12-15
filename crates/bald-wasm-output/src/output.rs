@@ -97,11 +97,13 @@ pub struct Linked {
     pub placed: Option<Vec<bald_wasm_incr_snapshot::record::Placed>>,
     /// Where the data ends in memory, for a re-placing patch.
     pub data_end: u64,
+    /// Where room after the data must stop (`Options::room_limit`).
+    pub room_limit: u64,
 }
 
 impl Linked {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { image: Image::Full(bytes), placed: None, data_end: 0 }
+        Self { image: Image::Full(bytes), placed: None, data_end: 0, room_limit: 0 }
     }
 }
 

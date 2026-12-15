@@ -190,10 +190,12 @@ pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,
     objects: Option<Vec<(String, Object)>>,
-    (global_base, stack_first, data_end): (Option<u64>, Option<u64>, Option<u64>),
+    (global_base, stack_first, room): (Option<u64>, Option<u64>, Option<(u64, u64)>),
 ) {
-    let memory = match data_end {
-        Some(end) => bald_wasm_room::DataExtent::for_image(bald_wasm_room::data_start(global_base, stack_first), end),
+    let memory = match room {
+        Some((end, limit)) => {
+            bald_wasm_room::DataExtent::for_image(bald_wasm_room::data_start(global_base, stack_first), end, limit)
+        }
         None => Some(bald_wasm_room::DataExtent::default()),
     };
     let stamp = bald_input_cache_io::stat_path(output).map(|(_, identity)| (identity.size, identity.mtime_ns));

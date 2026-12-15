@@ -318,7 +318,7 @@ pub fn record(
     opts: &Options,
     cache: CacheCommit<'_>,
     files: &[bald_wasm_incr_snapshot::record::InputFile<'_>],
-    placed: Option<(Vec<bald_wasm_incr_snapshot::record::Placed>, u64)>,
+    placed: Option<(Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64))>,
 ) {
     if let Some(cache_path) = cache.cache_path() {
         let placed = placed.filter(|_| bald_input_cache_state::null_allowed(cache.read()));
