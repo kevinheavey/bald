@@ -1,0 +1,112 @@
+# Checking linker scripts against emitted ELF files
+
+`Relr.Dynamic.Script.verify` takes the linker personality, ET_REL byte arrays,
+the literal script source and the output ELF bytes. It computes a layout from
+the first three arguments **before** reading the output. The caller supplies
+no expression trees, selector results, orphan positions, section addresses or
+symbol values. For links with section garbage collection, `gcVerify`
+also takes a GC policy containing the linker personality, exports,
+named roots and marker settings.
+
+## What the Lean proofs establish
+
+* [DynScriptParse](../verification/DynScriptParse.lean) partitions source
+  characters into nonempty lexemes. `source` accounts for comments and
+  whitespace before filtering. For every successful expression parse,
+  `faithful` reconstructs the entire retained token sequence, including
+  grouping, calls, unary operators and conditionals. `rightmost` gives the
+  local precedence tie rule. The [operator table](../verification/DynScriptTable.lean)
+  comes from the Rust parser's binary operator list and enum order.
+* [DynScriptEval](../verification/DynScriptEval.lean) reuses the arithmetic
+  in [DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean) and carries
+  the symbol's section through evaluation. `restored` proves that publishing
+  a rebased symbol recovers its address and owner. `body_number` distinguishes
+  GNU section-relative literals from LLD absolute literals. `addition`,
+  `subtract`, `lld_reject`, `forced` and `choose` cover arithmetic, address
+  ownership, ABSOLUTE and conditional selection. `computed` connects a
+  successful source evaluation to the parsed tree and its published value.
+* [DynScriptOrder](../verification/DynScriptOrder.lean) discovers unclaimed
+  inputs, places them by GNU section class or LLD rank proximity and preserves
+  the original command order and exact command multiplicities (`inventory`).
+  `closest` proves the LLD search attains the maximum proximity among its
+  candidates. `sorted_perm` proves that sorting a selector's matches
+  preserves all occurrences, including with nested sort keys.
+* [DynScriptClaims](../verification/DynScriptClaims.lean) proves
+  `first_match` and `covered`. Every successfully parsed script, in either
+  mode, selects a permutation of the input occurrences after orphan
+  insertion. This holds even before layout or the final exhaustion check.
+  `exhausted` connects the result to the stateful interpreter. Overlapping
+  selectors consume a matching input only at the first match. Equal names
+  do not erase multiplicity. `gcVerified` derives the input graph from
+  the supplied objects using [DynGcElf](../verification/DynGcElf.lean).
+  It adds KEEP matches to the roots, executes the script over exactly the
+  reachable ordinary inputs and checks the resulting image. `keep_root`
+  proves retention of every matching input.
+* [DynScriptPlan](../verification/DynScriptPlan.lean) executes standalone
+  assignments and output descriptions, consumes aligned inputs, moves the
+  location counter, and emits BYTE, SHORT, LONG, QUAD and SQUAD data.
+  `assertion` proves that an in-body ASSERT succeeds without changing the
+  state exactly when its expression evaluates to a nonzero value. `binding`
+  proves lookup and preservation of unrelated symbols. `ordered` establishes
+  pairwise disjoint virtual ranges within the 64-bit address space for a
+  successful walk starting from an ordered state.
+* [DynScriptImage](../verification/DynScriptImage.lean) proves `verified`
+  for every accepted image. The plan is ordered and matches the allocated
+  section list in length and order. `payload` gives equality of each name,
+  address, size, type and file-backed byte sequence. `assigned` witnesses
+  each script symbol in the ELF table with global binding, the predicted
+  value and the actual owner section index or SHN_ABS.
+
+## Reproduce the checks
+
+With the proof modules compiled on `LEAN_PATH` and the debug linker built,
+run these from the repository root.
+
+```sh
+python3 verification/dyn_script.py --check
+python3 verification/dyn_script.py --linker "$PWD/target/debug/bald-elf"
+```
+
+The first command checks all 18 extracted operators and mutates each
+precedence separately. The second builds a
+[Rust probe](../verification/dyn_script_probe.rs) against
+`parse_expression_for` and `eval_in`. It compares 706 expressions in two
+personalities and two scopes, including all 324 ordered operator pairs.
+The [replay](../verification/DynScriptReplay.lean) compares success or
+failure, numeric result and symbol owner. It then checks 48 native links
+using four input variants, three sets of selectors, two base offsets and
+both personalities. The matrix covers 240 sections and 768 assignments.
+It rejects 2,480 changes to section addresses, sizes, bytes, symbol values,
+owner indices, script text and GC mode. Sixteen links include dead sections
+and KEEP selectors under `--gc-sections`. Changing dead data preserves all
+sixteen accepted images. Another 48 native invocations check that a false
+in-body ASSERT fails with the specified message.
+
+## Scope
+
+These are proofs about the Lean interpreter and accepted images. The Rust
+source projection, native comparisons and the compiler remain separate
+trust boundaries. The expression round trip proves token preservation.
+It does not establish equivalence to every Rust parser decision or
+diagnostic.
+
+The composed grammar reads one SECTIONS block with assignments, explicit
+or implicit output addresses, exact and trailing-star patterns, multiple
+patterns within a selector, KEEP, in-body ASSERT with a simple quoted
+message, and data commands. Sort keys include SORT, SORT_BY_NAME,
+SORT_BY_ALIGNMENT, REVERSE and SORT_NONE. Names use letters, digits,
+dots, underscores and dollar signs. Evaluation uses the current environment in source order. The
+expression API accepts region and header values, while the standalone
+planner starts with empty regions, zero header size and equal load and
+virtual addresses. The planner uses [Merge.inputs](../verification/DynMergeImage.lean)
+for nonempty allocated PROGBITS and NOBITS inputs with neither SHF_MERGE
+nor SHF_EXCLUDE. It copies raw input bytes, assumes ordinary zero padding,
+and limits each in-body location-counter gap to 1 MiB.
+
+Further work includes file-qualified and general glob rules, priority
+sorts, PROVIDE, top-level ASSERT, INCLUDE, INSERT, forward references, quoted names,
+special orphan policies, empty-section removal and integrating memory
+regions, overlays and program headers with this source interpreter.
+The image predicate here covers section data and script-assigned symbols.
+Relocation, relaxation, generated sections, segment permissions, file
+offset policy, and exclusion of extra ELF symbols need their own checks.

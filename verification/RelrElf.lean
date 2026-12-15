@@ -85,7 +85,7 @@ def unpacked (b : ByteArray) (w : Nat) (t : Table) : Except String (List Action)
     ops := Action.mk (number b p w) v :: ops
   return ops.reverse
 
-def parse (b : ByteArray) : Except String Parsed := do
+def directory (b : ByteArray) : Except String (Nat × List Segment × Segment × Tags) := do
   let u := number b
   need (b.size ≥ 52 && u 0 4 == 0x464c457f && u 5 2 == 0x0101) "bad ELF identification"
   let w := if u 4 1 == 1 then 4 else 8
@@ -103,6 +103,11 @@ def parse (b : ByteArray) : Except String Parsed := do
   let [dyn] := ss.filter (fun s => s.kind == 2) | throw "expected one PT_DYNAMIC"
   need (mapRange ss b.size dyn.vaddr dyn.filesz == some dyn.offset) "PT_DYNAMIC mapping"
   let ts ← tags b w dyn
+  return (w, ss, dyn, ts)
+
+def parse (b : ByteArray) : Except String Parsed := do
+  let (w, ss, dyn, ts) ← directory b
+  let small := w == 4
   let packed ← table b ss ts 36 35 37 w
   let other ← if small then table b ss ts 17 18 19 8 else table b ss ts 7 8 9 24
   -- Keep this format small. In particular no PLT, Android packed
