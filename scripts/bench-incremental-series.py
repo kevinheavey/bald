@@ -56,7 +56,8 @@ def outcome(stats: str) -> str:
         return 'null'
     if 'incremental re-place:' in stats:
         return 're-place'
-    if 'replace-link' in stats:
+    # A patch in place (`patch-link`), or one that re-placed nothing.
+    if 'replace-link' in stats or 'patch-link' in stats:
         return 'patch'
     reasons = re.findall(r'(?:re-place (?:not tried|declined)|fast relink declined|incremental link resting)[:]? (.*)',
                          stats)
@@ -145,6 +146,10 @@ def checked(executable: Path, check: list[str], source: Path) -> dict:
 
 
 def summarize(report: dict) -> list[str]:
+    for step in report['steps']:
+        if 'links' in step:
+            step['outcomes'] = {arm: outcome('\n'.join(link['stats'])) for arm, link in step['links'].items()
+                                if arm.startswith(('bald-', 'baseline-'))}
     steps = [step for step in report['steps'][1:] if 'links' in step]
     lines = [f"{len(steps)} of {len(report['steps']) - 1} steps after the first linked"]
     for arm in report['arms']:
@@ -176,11 +181,12 @@ def main() -> int:
     system = platform.system()
     cargo_series = sorted(name for name, entry in series_table.SERIES.items() if entry['script'] == 'cargo')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--series', required=True, choices=cargo_series)
-    parser.add_argument('--directory', type=Path, required=True,
+    parser.add_argument('--summarize', type=Path, metavar='REPORT', help="Print an earlier run's summary again")
+    parser.add_argument('--series', choices=cargo_series)
+    parser.add_argument('--directory', type=Path,
                         help="Work directory: the project's checkout, target directory, outputs and logs")
     parser.add_argument('--source', type=Path, help='An existing checkout to use (default: DIRECTORY/source)')
-    parser.add_argument('--bald', type=Path, required=True, help='The Bald binary to measure')
+    parser.add_argument('--bald', type=Path, help='The Bald binary to measure')
     parser.add_argument('--baseline', type=Path, help='Another Bald binary, for paired baseline-* arms')
     parser.add_argument('--rival', action='append', default=[], metavar='NAME=PATH',
                         help='Add or replace a rival linker; NAME= drops a detected one')
@@ -189,6 +195,12 @@ def main() -> int:
     parser.add_argument('--gap', type=float, default=1.0, help='Seconds to wait before each arm link')
     parser.add_argument('--json', type=Path, help='Write the report here (default: DIRECTORY/report.json)')
     args = parser.parse_args()
+    if args.summarize:
+        report = json.loads(args.summarize.read_text())
+        print('\n'.join(summarize(report)))
+        return 0
+    if not (args.series and args.directory and args.bald):
+        parser.error('--series, --directory and --bald are required')
     if system not in ('Linux', 'Darwin'):
         parser.error('Linux and macOS only (Windows: bench-incremental-windows-apps.py)')
     series = series_table.SERIES[args.series]
