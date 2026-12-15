@@ -367,6 +367,23 @@ fn what_no_patch_moved_is_still_patched_in_place() {
     }
 }
 
+/// The input cache names the state of the image a re-placing patch wrote.
+/// Without that state, deleted or another output's, the in-place patch's
+/// records describe another image: an edit that restores an object the
+/// patch laid out again is linked in full, not patched where the records
+/// say it is.
+#[test]
+fn a_re_placed_image_whose_state_is_gone_is_not_patched_in_place() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let value = |body: &str| format!("int value(int x) {{ return {body}; }}\n");
+    let greet = "const char *greet(void) { return \"hello\"; }\n";
+    let inputs = [t.pie("main.c", MAIN), t.pie("value.c", &value("x * 5")), t.pie("greet.c", greet)];
+    expect_route(link(&t, &inputs, false).1, "full");
+    relink_edit(&mut t, &inputs, "value.c", &value("x * 5 + (x > 3 ? x * x : 7)"), "replace");
+    std::fs::remove_file(t.path("cache.elf-replace")).unwrap();
+    relink_edit(&mut t, &inputs, "value.c", &value("x * 5"), "full");
+}
+
 /// A link that sends a branch to a branch on to where that goes
 /// (`--branch-to-branch`, LLD's at `-O2`) has a call to a function that
 /// only jumps on call where the jump went. A patch lays out the code it is

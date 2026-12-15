@@ -54,6 +54,8 @@ impl<'a> ProvisionalImage<'a> {
             return Err("cannot publish the selected archive members".into());
         }
         self.pending = false;
-        Ok(staged.filter(|_| saved))
+        // The image is published either way: without its state, the cache
+        // records an identity no state has.
+        Ok(Some(staged.filter(|_| saved).unwrap_or(bald_elf_replace_state::UNPUBLISHED)))
     }
 }
