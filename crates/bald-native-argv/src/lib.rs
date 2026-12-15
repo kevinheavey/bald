@@ -330,3 +330,26 @@ pub fn classify_option(bytes: &[u8], macho: bool, recognized: impl FnOnce() -> b
 
 #[cfg(kani)]
 mod proofs;
+
+/// Whether `/proc/self/cmdline` (`data`) holds this program's argv.
+///
+/// The file holds what was passed to `execve`. A program started through its
+/// dynamic loader (`ld-linux.so [--library-path DIR] PROGRAM ARGS`) sees the
+/// loader and its options there too, while the C runtime has already shifted
+/// them out of argv and set `program_invocation_name` (glibc and musl) to the
+/// shifted argv[0]. The buffer is used only when its first word is that name.
+#[cfg(target_os = "linux")]
+pub fn proc_cmdline_is_argv(data: &[u8]) -> bool {
+    unsafe extern "C" {
+        static program_invocation_name: *const std::ffi::c_char;
+    }
+    // SAFETY: the C runtime sets this pointer to argv[0], or leaves it null,
+    // before `main` and never frees it.
+    let name = unsafe { program_invocation_name };
+    if name.is_null() {
+        return false;
+    }
+    // SAFETY: argv strings are NUL-terminated and live for the whole process.
+    let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes();
+    data.split(|&b| b == 0).next() == Some(name)
+}
