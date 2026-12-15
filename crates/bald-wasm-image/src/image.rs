@@ -32,6 +32,7 @@ pub fn image(
         bald_wasm_image_layout::layout::Layout {
             signature_stub_ids,
             mut table_functions,
+            pinned_slots,
             got,
             local_got_count: _,
             table_size,
@@ -174,8 +175,11 @@ pub fn image(
         hashbrown::HashMap::new()
     };
     if !call_imports.is_empty() {
-        let indices: hashbrown::HashMap<_, _> =
-            call_imports.iter().map(|(r, &index)| (values[r], u64::from(index))).collect();
+        // Only slots the weak symbols alone asked for follow the loader.
+        let indices: hashbrown::HashMap<_, _> = (call_imports.iter())
+            .map(|(r, &index)| (values[r], u64::from(index)))
+            .filter(|(body, _)| !pinned_slots.contains(body))
+            .collect();
         for function in &mut table_functions {
             if let Some(&index) = indices.get(function) {
                 *function = index;

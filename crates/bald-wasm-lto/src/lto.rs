@@ -594,7 +594,9 @@ impl<'a> Lto<'a> {
                         || opts.wrap.visible_to_lto(name);
                     let bits = u8::from(prevailing)
                         | (u8::from(visible) << 1)
-                        | (u8::from(prevailing && (!opts.pic() || opts.symbolic)) << 2)
+                        // A partial link's output may yet be linked -shared,
+                        // where a definition it keeps can be preempted.
+                        | (u8::from(prevailing && !opts.relocatable() && (!opts.pic() || opts.symbolic)) << 2)
                         | (u8::from(opts.wrap.contains(name)) << 3)
                         | (u8::from(defined && opts.export_dynamic && public) << 4);
                     resolutions.insert(name, bits);
