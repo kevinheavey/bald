@@ -632,7 +632,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 if matches!(s.kind, 0 | 1)
                     && !s.absolute()
                     && ((s.undefined() && !synthetic() && !hidden_undefined.contains(&r))
-                        || (opts.shared() && !opts.symbolic && !s.local() && s.flags & 4 == 0))
+                        || (opts.shared()
+                            && !opts.symbolic
+                            && !s.local()
+                            && s.flags & 4 == 0
+                            // Without threads a library's TLS is its own
+                            // data, which no loader convention resolves
+                            // through GOT.mem: use an internal entry.
+                            && (s.flags & 0x100 == 0 || opts.multithreaded())))
                     && seen_addresses.insert(r)
                 {
                     imported_addresses.push(r);

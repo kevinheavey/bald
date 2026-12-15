@@ -140,11 +140,11 @@ fn pic_tls_without_shared_memory() {
         int through(void) { return *pointer; }
         int *address(void) { return &value; }
         void *base(void) { return __builtin_wasm_tls_base(); }";
-    for wide in crate::harness::widths() {
-        let mut flags = vec!["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"];
-        if wide {
-            flags.push("--target=wasm64");
-        }
+    // Emscripten's -fPIC objects reach default-visibility TLS through the
+    // GOT rather than __tls_base, so a library must not import its own.
+    for (wide, os) in crate::harness::widths().flat_map(|wide| [(wide, "unknown"), (wide, "emscripten")]) {
+        let target = format!("--target=wasm{}-unknown-{os}", if wide { 64 } else { 32 });
+        let flags = ["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory", &target];
         let obj = t.obj("pic_tls", source, &flags);
         let width = crate::harness::wide_flag(wide);
         for inputs in [vec![obj.clone()], vec![t.partial(std::slice::from_ref(&obj), width, Linker::Bald)]] {
@@ -157,7 +157,7 @@ fn pic_tls_without_shared_memory() {
             let offset = if wide { 8 } else { 4 };
             let results = node_json(&[], &PIC_TLS_LOADER.replace("WIDE", &wide.to_string()), &[&main, &side]);
             let row = json!([8, 8, 2, 3, 2, 7, 7, 8, offset, offset, true, true, true, true]);
-            assert_eq!(results, json!([row, row, row, row]), "wide {wide} {inputs:?}");
+            assert_eq!(results, json!([row, row, row, row]), "wide {wide} {os} {inputs:?}");
         }
     }
 }

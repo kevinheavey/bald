@@ -332,7 +332,10 @@ as well as numeric diagnostics and information requests.
   TLS block, `__tls_base` is a mutable global that
   `__wasm_apply_global_relocs` (the start function) sets to `__memory_base`
   plus the block's offset, and a TLS GOT entry is set there to the variable's
-  address, like any data GOT entry. A main module and side modules each find
+  address, like any data GOT entry. A shared library's own TLS variables get
+  such internal entries even with default visibility: no loader convention
+  resolves a `GOT.mem` import for TLS in a module without threads. A main
+  module and side modules each find
   their own TLS in their own data, with no thread-time initialization: there
   is no `__wasm_init_tls`, `__tls_size` or `__tls_align`, as without shared
   memory in wasm-ld.
