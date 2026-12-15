@@ -23,6 +23,8 @@ import tomllib
 from kani import ROOT, balanced_shards, crate_groups, crates_with_proofs, mutation_groups
 
 
+REPLAY = runpy.run_path(str(ROOT / "scripts/kani-mutations.py"))
+
 GLOBAL_FILES = {
     "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".python-version", "uv.toml",
     "scripts/static_elf_verification.py", "scripts/check-kani-roadmap.py",
@@ -230,32 +232,57 @@ def batch_paths(root, base):
     return sorted(set(changed_paths(raw)))
 
 
-def matrix(selection, cases, *, full_review=False):
+def mutation_plan(cases, count):
+    # Charge exclusive replays for both workers when packing runners.
+    # With fewer than two independent shared groups the runner is serial.
+    serial, _ = REPLAY["parallel_batches"](list(cases.values()))
+    exclusive = {case.name for case in serial}
+    groups = mutation_groups(cases.values())
+
+    def duration(batch):
+        return sum(seconds for seconds, _ in mutation_groups(batch))
+
+    def elapsed(shard):
+        # Use the actual replay split. One heavy baseline cannot be
+        # divided between workers even when the runner has spare capacity.
+        alone, workers = REPLAY["parallel_batches"]([cases[name] for name in shard])
+        return duration(alone) + max(map(duration, workers), default=0)
+
+    def pack(work):
+        _, shards = balanced_shards(work, count)
+        return max(map(elapsed, shards), default=0), shards
+
+    # Weighting can still leave one worker idle behind a long baseline.
+    # Keep the original packing if it finishes sooner.
+    original = pack(groups)
+    if not exclusive or len(exclusive) == len(cases) or count == 1:
+        return original
+    weighted = [(seconds * (2 if names[0] in exclusive else 1), names) for seconds, names in groups]
+    return min(original, pack(weighted), key=lambda plan: plan[0])
+
+
+def matrix(selection, cases):
     selected = set(selection["mutations"])
-    groups = {
-        "crates": crate_groups(selection["crates"]),
-        "mutations": mutation_groups(case for name, case in cases.items() if name in selected),
-    }
-    # Two mutation workers per runner leave room for another proof job
-    # within the same 18-runner budget on a full review.
-    if full_review:
-        counts = {"crates": 10, "mutations": 8}
+    crates = crate_groups(selection["crates"])
+    mutations = {name: case for name, case in cases.items() if name in selected}
+    planners = {"crates": partial(balanced_shards, crates), "mutations": partial(mutation_plan, mutations)}
+    counts = {kind: min(9, (len(selection[kind]) + per_job - 1) // per_job)
+              for kind, per_job in (("crates", 6), ("mutations", 5))}
+    if sum(counts.values()) == 18:
+        # Large push batches can be nearly as expensive as full reviews.
+        # Share the same runner budget according to the selected work.
+        def split(n):
+            return {"crates": planners["crates"](n), "mutations": planners["mutations"](18 - n)}
+
+        plans = min((split(n) for n in range(1, 18)), key=lambda plan: max(t for t, _ in plan.values()))
     else:
-        # For smaller selections, use the time estimate for six suites or
-        # five mutations per job as a ceiling.
-        counts = {kind: min(9, (len(selection[kind]) + per_job - 1) // per_job)
-                  for kind, per_job in (("crates", 6), ("mutations", 5))}
-    plans = {kind: balanced_shards(work, counts[kind]) for kind, work in groups.items()}
-    if sum(counts.values()) < 18:
-        # Proofs and mutations run concurrently. Choose the fewest runners
-        # within two minutes of the fastest plan (setup alone takes about
-        # a minute), without raising the estimate for the slowest job.
-        options = {kind: [balanced_shards(work, n) for n in range(1, min(9, len(work)) + 1)]
-                   for kind, work in groups.items() if work}
+        # Stay within two minutes of the fastest plan and no slower than
+        # six suites or five mutations per runner.
+        options = {kind: [plan(n) for n in range(1, min(9, len(selection[kind])) + 1)]
+                   for kind, plan in planners.items() if counts[kind]}
         best = max((min(seconds for seconds, _ in choices) for choices in options.values()), default=0)
-        limit = min(best + 120, max(seconds for seconds, _ in plans.values()))
-        for kind, choices in options.items():
-            plans[kind] = next(plan for plan in choices if plan[0] <= limit)
+        limit = min(best + 120, max(planners[kind](count)[0] for kind, count in counts.items()))
+        plans = {kind: next(plan for plan in choices if plan[0] <= limit) for kind, choices in options.items()}
 
     jobs = []
     for kind, (_, shards) in plans.items():
@@ -275,8 +302,7 @@ def main():
     mode.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
     args = parser.parse_args()
-    mutations = runpy.run_path(str(ROOT / "scripts/kani-mutations.py"))
-    cases = mutations["catalog"](ROOT)
+    cases = REPLAY["catalog"](ROOT)
     suites = crates_with_proofs()
     if args.since_green is not None:
         args.base = args.since_green
@@ -311,8 +337,7 @@ def main():
         selection = select(ROOT, paths, suites, cases)
     if args.proofs_only:
         selection["mutations"] = []
-    full_review = selection["crates"] == suites and selection["mutations"] == sorted(cases)
-    result = matrix(selection, cases, full_review=full_review) if args.matrix else selection
+    result = matrix(selection, cases) if args.matrix else selection
     print(json.dumps(result, separators=(",", ":")))
 
 
