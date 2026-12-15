@@ -247,6 +247,10 @@ verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both
 mutations still triggered the expected assertion. Peak memory fell by
 about 2 GiB per harness. The parser suite now runs two checks at a time.
+The same solver reduced the local response suite from 1,533 to 817
+seconds with identical assertion and witness counts on all 19 proofs.
+All 19 response mutations were caught. Keep those proofs serial since
+a single replay can still use 5 GiB.
 
 ## Verification runs
 
