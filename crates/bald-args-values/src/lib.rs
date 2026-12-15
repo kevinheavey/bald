@@ -38,9 +38,9 @@ pub fn parse_compress_rule(diagnostics: &Diagnostics, text: &str) -> Result<(Str
         Some((s, l)) => (s, Some(l)),
         None => (scheme, None),
     };
-    if let Some(l) = level.filter(|l| !l.is_empty()) {
-        // LLVM's getAsInteger: decimal digits only, and an empty level is the default.
-        if l.starts_with('+') || l.parse::<u32>().is_err() {
+    if let Some(l) = level {
+        // LLVM's getAsInteger(0, unsigned): radix prefixes, no sign, and not empty.
+        if bald_args_spelling::numbers::llvm_unsigned(l, 0).and_then(|n| u32::try_from(n).ok()).is_none() {
             return Err(msg(format!(
                 "--compress-sections: expected a non-negative integer compression level, but got '{l}'"
             )));
