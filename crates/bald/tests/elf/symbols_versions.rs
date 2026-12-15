@@ -1914,9 +1914,16 @@ fn lto_archive_reference_extracts_the_provider_gnu_ld_reaches_first() {
 /// An object's own default version `foo@@V2` defines plain `foo` before an
 /// archive is read, as in GNU ld and lld: the object's reference to `foo`
 /// binds to it and does not pull in an archive member defining `foo`, which
-/// would collide with it.
+/// would collide with it. Both flavors, as lld links pick members in one
+/// pass of their own (libgcc_s's `__getf2` link hit that path).
 #[test]
 fn own_default_version_keeps_an_archive_definition_out() {
+    for flavor in ["ld.bfd", "ld.lld"] {
+        own_default_version_keeps_an_archive_definition_out_in(flavor);
+    }
+}
+
+fn own_default_version_keeps_an_archive_definition_out_in(flavor: &str) {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
@@ -1931,11 +1938,11 @@ fn own_default_version_keeps_an_archive_definition_out() {
     );
     let script = t.write("v.vs", "V2 { global: *; };\n");
     let script = format!("--version-script={}", script.display());
-    let (library, out) = t.link(&["-shared", &script]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let (library, out) = t.link(&["-flavor", flavor, "-shared", &script]);
+    assert!(out.status.success(), "{flavor}: {}", String::from_utf8_lossy(&out.stderr));
     let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &library);
-    assert!(dynsyms.contains("foo@@V2"), "{dynsyms}");
-    assert!(!dynsyms.contains("marker"), "{dynsyms}");
+    assert!(dynsyms.contains("foo@@V2"), "{flavor}: {dynsyms}");
+    assert!(!dynsyms.contains("marker"), "{flavor}: {dynsyms}");
 }
 
 /// `foo@@V` is plain `foo` wherever an object names it: it beats a COMMON
