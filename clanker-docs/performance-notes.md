@@ -2852,6 +2852,33 @@ theirs to the rest that follows the size declines at steps 71 and 72.
 Steps 31 and 98 now stop at "a changed object drops an entry of a
 section that keeps no room".
 
+**The rest after the size declines (2026-12-16).** The two size declines
+at steps 71 and 72 rested the links for 16 links. A resting Mach-O link
+turns the incremental layout off but is still patched in place where the
+plain proof takes its edit: steps 73, 74, 76 and 77 were, and only the
+edits that needed the re-placing patch (75, 78, 85, 86, 87) became full
+links. Two changes:
+
+- A resting link that is patched in place ends the rest
+  (`Record::served`): its edit was small, where a Rust release edit,
+  which the rest is for, never patches in place. Test:
+  `a_resting_link_patched_in_place_ends_the_rest`.
+- That patch goes through `bald_macho_patch::incremental::keeping_state`,
+  which keeps the incremental state in step with the image. With the old
+  `patch::patch`, step 74 refused at once with "the incremental state
+  describes another image".
+
+Also, a size decline followed by a refusal of another kind no longer
+rests: only two size declines in a row do (the flag is bit 31 of the
+record's first word, in the new `bald-elf-replace-counters` crate). This
+was the old step 62/63 case; it no longer arises in this series.
+
+Paired against the binary from before: 80 patches against 77, total
+ratio 0.995 (7.33 s against 7.36 s, on a noisier run where the unchanged
+full arm read 0.933). Steps 75, 85 and 88 patch. Steps 78, 86 and 87,
+hidden by the rest before, refuse for dead-stripped symbols and a
+dropped entry of a section that keeps no room: those refusals are correct.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against

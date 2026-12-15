@@ -331,7 +331,7 @@ fn link_inner(
                         }
                     }
                 } else {
-                    bald_macho_patch::patch::patch(
+                    bald_macho_patch::incremental::keeping_state(
                         par,
                         &bald_macho_patch::patch::PatchRequest {
                             context: input_context,
@@ -352,6 +352,12 @@ fn link_inner(
                 }
                 match patched {
                     Ok(()) => {
+                        // A resting link the plain patch served ends the rest: its
+                        // edit was small, where a Rust release edit never is. ruff's
+                        // debug edits after two large ones lost five patches to it.
+                        if !incremental {
+                            bald_elf_replace_spaced::Record::of(input_context.cache_read().cache_path()).served();
+                        }
                         if !relocatable {
                             ensure_executable(output)?;
                         }

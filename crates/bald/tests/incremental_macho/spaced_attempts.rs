@@ -81,3 +81,33 @@ fn refused_patches_are_spaced_and_resting_links_write_the_plain_layout() {
     assert!(!log.contains("resting"), "{log}");
     assert!(matches_fresh("--incremental"));
 }
+
+#[test]
+fn a_resting_link_patched_in_place_ends_the_rest() {
+    let temp = fixture();
+    let dir = temp.path();
+    compile_asm(dir, "arm64-apple-macos11", "fill", ".data\n.globl _padding\n_padding:.space 16384\n");
+    let edit = |attr: &str, body: &str| {
+        let source = format!(".section __TEXT,__custom,{attr}\n.globl _foo\n_foo:{body};ret\n");
+        compile_asm(dir, "arm64-apple-macos11", "edit", &format!("{source}.subsections_via_symbols\n"));
+    };
+    let attr = |step: usize| if step.is_multiple_of(2) { "regular,pure_instructions" } else { "regular" };
+    let mov = |value: usize| format!("mov w0,#{value}");
+    edit(attr(0), &mov(0));
+    link(dir, "--incremental", true);
+    for step in 1..4 {
+        edit(attr(step), &mov(step));
+        let log = link(dir, "--incremental", true);
+        assert!(log.contains("fast relink declined") && !log.contains("attempts were refused"), "{log}");
+    }
+    // A resting link whose edit only changes an instruction is patched in
+    // place...
+    edit(attr(3), &mov(40));
+    let log = link(dir, "--incremental", true);
+    assert!(log.contains("incremental link resting: 3 more links") && log.contains("patch-link"), "{log}");
+    // ...and the next link tries the patch again, whose state still
+    // describes the image: a function that grows is placed anew.
+    edit(attr(3), &format!("{};nop;nop", mov(41)));
+    let log = link(dir, "--incremental", true);
+    assert!(log.contains("patch-link") && !log.contains("resting") && !log.contains("declined"), "{log}");
+}
