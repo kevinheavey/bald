@@ -14,12 +14,21 @@ struct Slot {
     out: u32,
 }
 
-const EMPTY: Slot = Slot { hash: 0, hash2: 0, len: 0, out: 0 };
+/// `buckets` slots, none initialized.
+fn empty_slots(buckets: usize) -> Vec<std::mem::MaybeUninit<Slot>> {
+    let mut slots = Vec::with_capacity(buckets);
+    // SAFETY: every bit pattern, initialized or not, is a valid MaybeUninit.
+    unsafe { slots.set_len(buckets) };
+    slots
+}
 
 const _: [(); 24] = [(); std::mem::size_of::<Slot>()];
 
 pub struct Table<'link> {
-    slots: Vec<Slot>,
+    /// Uninitialized until occupied: only slots `occupied` marks are read,
+    /// so a new table writes none of its slots (ruff's 32 merge shards
+    /// spent their first round storing empty slots).
+    slots: Vec<std::mem::MaybeUninit<Slot>>,
     occupied: Vec<u64>,
     used: usize,
     lifetime: PhantomData<&'link [u8]>,
@@ -28,7 +37,7 @@ pub struct Table<'link> {
 impl<'link> Table<'link> {
     pub fn with_capacity(entries: usize) -> Self {
         let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
-        Self { slots: vec![EMPTY; buckets], occupied: vec![0; buckets.div_ceil(64)], used: 0, lifetime: PhantomData }
+        Self { slots: empty_slots(buckets), occupied: vec![0; buckets.div_ceil(64)], used: 0, lifetime: PhantomData }
     }
 
     #[inline]
@@ -66,12 +75,13 @@ impl<'link> Table<'link> {
                 }
                 let out = bald_arithmetic::align_up_pow2(*local, align);
                 *local = out + fragment.len() as u64;
-                self.slots[index] = Slot { hash, hash2, len: fragment.len() as u32, out: out as u32 };
+                self.slots[index].write(Slot { hash, hash2, len: fragment.len() as u32, out: out as u32 });
                 self.occupied[index / 64] |= 1 << (index % 64);
                 self.used += 1;
                 return (out, true);
             }
-            let slot = &self.slots[index];
+            // SAFETY: an occupied slot was written before its bit was set.
+            let slot = unsafe { self.slots[index].assume_init_ref() };
             if slot.hash == hash
                 && slot.hash2 == hash2
                 && slot.len as usize == fragment.len()
@@ -85,17 +95,19 @@ impl<'link> Table<'link> {
 
     #[cold]
     fn grow(&mut self) {
-        let mut slots = vec![EMPTY; self.slots.len().checked_mul(2).expect("merge table too large")];
+        let mut slots = empty_slots(self.slots.len().checked_mul(2).expect("merge table too large"));
         let mut occupied = vec![0u64; slots.len().div_ceil(64)];
         for (old, slot) in self.slots.iter().enumerate() {
             if self.occupied[old / 64] & (1 << (old % 64)) == 0 {
                 continue;
             }
+            // SAFETY: as in `get_or_insert`, this slot is occupied.
+            let slot = unsafe { slot.assume_init_ref() };
             let mut index = slot.hash as usize & (slots.len() - 1);
             while occupied[index / 64] & (1 << (index % 64)) != 0 {
                 index = (index + 1) & (slots.len() - 1);
             }
-            slots[index] = *slot;
+            slots[index].write(*slot);
             occupied[index / 64] |= 1 << (index % 64);
         }
         self.slots = slots;
@@ -173,6 +185,6 @@ impl Table<'_> {
     /// Four buckets fit both possible entries below the growth threshold.
     /// Keep the real collision, occupancy and insert logic.
     pub fn empty_for_two_entries() -> Self {
-        Self { slots: Vec::from([EMPTY; 4]), occupied: vec![0], used: 0, lifetime: PhantomData }
+        Self { slots: empty_slots(4), occupied: vec![0], used: 0, lifetime: PhantomData }
     }
 }
