@@ -258,3 +258,72 @@ fn debug_frame_base_of_an_absent_stack_pointer_is_a_tombstone() {
         }
     }
 }
+
+/// Each subprogram's `[low_pc, high_pc)`, `None` for a tombstoned one.
+fn subprogram_ranges(out: &Path) -> Vec<Option<(u64, u64)>> {
+    let hex = |text: &str| u64::from_str_radix(text.trim_start_matches("0x"), 16).ok();
+    let mut ranges = Vec::new();
+    let mut low = None;
+    let mut subprogram = false;
+    for line in dwarfdump(&["--debug-info"], out).lines() {
+        let line = line.trim_start();
+        if line.contains("DW_TAG_") {
+            subprogram = line.contains("DW_TAG_subprogram");
+            low = None;
+        } else if subprogram && let Some(rest) = line.strip_prefix("DW_AT_low_pc") {
+            let value = rest.trim().trim_start_matches('(').trim_end_matches(')');
+            low = Some(if value == "dead code" { None } else { hex(value) });
+        } else if let Some(rest) = line.strip_prefix("DW_AT_high_pc")
+            && let Some(low) = low.take()
+        {
+            let high = hex(rest.trim().trim_start_matches('(').trim_end_matches(')')).unwrap();
+            ranges.push(low.map(|low| (low, high)));
+        }
+    }
+    ranges
+}
+
+/// A definition whose body the link drops, for a strong definition, a
+/// `--wrap` wrapper or a signature-mismatch stub that took its place, has
+/// its debug information tombstoned; it never describes the code that
+/// replaced it.
+#[test]
+fn debug_information_of_replaced_definitions_is_tombstoned() {
+    let Some(t) = W::with(&["llvm-dwarfdump"]) else { return };
+    let cases: [(&str, &str, &str, &[&str]); 3] = [
+        (
+            "__attribute__((weak)) int handler(int x) { volatile int v = x; return v * 3 + 1; }\n\
+             int run(void) { return handler(2); }",
+            "int handler(int x) { return x + 40; }",
+            "e.run()",
+            &[],
+        ),
+        (
+            "int foo(int x) { volatile int v = x; return v * 3 + 1; }\nint run(void) { return foo(2); }",
+            "int __real_foo(int);\nint __wrap_foo(int x) { volatile int v = x; return __real_foo(v) + 100; }",
+            "e.run()",
+            &["--wrap=foo"],
+        ),
+        (
+            "__attribute__((weak)) int f(void) { return 1; }\nint run(void) { return f(); }",
+            "__attribute__((weak)) int f(int a) { volatile int v = a; return v * 3 + 7; }\n\
+             int k(int a) { return f(a); }",
+            "e.run()",
+            &["--export=k"],
+        ),
+    ];
+    for (i, (a, b, call, flags)) in cases.into_iter().enumerate() {
+        let a = t.obj(&format!("replaced_a{i}"), a, &["-O0", "-g"]);
+        let b = t.obj(&format!("replaced_b{i}"), b, &["-O0", "-g"]);
+        let flags = [&["--export=run"], flags].concat();
+        let out = t.link(&[a, b], &flags, Linker::Bald);
+        let expected = [42, 107, 1][i];
+        assert_eq!(execute_with(&out, call, "{}"), expected, "case {i}");
+        let ranges = subprogram_ranges(&out);
+        // A wrapped definition stays live, reached through `__real_foo`.
+        assert_eq!(ranges.iter().filter(|r| r.is_none()).count(), [1, 0, 1][i], "case {i}: {ranges:?}");
+        let mut live: Vec<_> = ranges.into_iter().flatten().collect();
+        live.sort_unstable();
+        assert!(live.windows(2).all(|w| w[0].1 <= w[1].0), "case {i}: overlapping subprograms {live:?}");
+    }
+}

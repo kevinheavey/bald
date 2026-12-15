@@ -824,7 +824,9 @@ pub fn image(
                     let ids = if element { &element_ids } else { &passive_ids };
                     ids.get(&(oi, index)).copied()
                 },
-                bald_wasm_incr_state::offsets::binder(objects, oi, &bodies, |r| patcher.resolve(r)),
+                bald_wasm_incr_state::offsets::binder(objects, oi, &bodies, |r, custom| {
+                    patcher.offset_target(r, custom)
+                }),
                 |custom| custom_offsets.get(&(oi, custom.section)).copied(),
             )
         };

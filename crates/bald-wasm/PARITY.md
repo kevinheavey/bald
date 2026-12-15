@@ -312,6 +312,17 @@ as well as numeric diagnostics and information requests.
   reader and runtime results.
 - **Discarded-function debug relocations.** Retained relocations omit the
   tombstoned debug records of discarded functions.
+- **Debug information of replaced definitions.** wasm-ld 23 relocates an
+  object's `R_WASM_FUNCTION_OFFSET_I32` debug records through the symbol
+  that won, so a weak definition a strong one replaced, a `--wrap`ped
+  definition, or a definition a signature-mismatch stub replaced describes
+  the replacing code with its own length, overlapping other functions. Bald
+  relocates them against the object's own body, or the tombstone where it
+  is not emitted.
+- **Disallowed features in partial output.** wasm-ld 23 writes only used
+  (`+`) features into `-r` output, so code that disallows a feature (Clang's
+  `-shared-mem` for thread-locals compiled without atomics) links with it
+  after a partial link. Bald also writes the `-` features no input uses.
 - **PIC TLS without shared memory.** wasm-ld 23 accepts thread-local data in
   `--pie` and `--shared` output without `--shared-memory` but computes wrong
   addresses, so Bald accepts it and differs on purpose. wasm-ld 23 (LLD

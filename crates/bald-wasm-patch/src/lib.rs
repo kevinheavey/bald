@@ -219,6 +219,21 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     pub fn resolve(&self, r: Ref) -> Ref {
         self.resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(self.inputs.objects(), self.defs, r))
     }
+    /// The definition a function-offset field of `own`'s object names. In
+    /// a custom section (debug information) that is the object's own code,
+    /// not a definition that replaced it (a strong one, a `--wrap` wrapper),
+    /// and `None` where a signature-mismatch stub took its body's place.
+    pub fn offset_target(&self, own: Ref, custom: bool) -> Option<Ref> {
+        let object = &self.inputs.objects()[own.0];
+        let symbol = &object.symbols[own.1];
+        if !custom || symbol.undefined() {
+            return Some(self.resolve(own));
+        }
+        let stubbed = (symbol.index.checked_sub(object.imports.len() as u32))
+            .and_then(|ci| self.function_ids[own.0].get(ci as usize).copied().flatten())
+            .is_some_and(|id| self.signature_stub_ids.contains(&u64::from(id)));
+        (!stubbed).then_some(own)
+    }
     pub fn function_value(&self, r: Ref) -> Option<u64> {
         self.call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| self.values.get(&r).copied())
     }
@@ -297,10 +312,18 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                     continue;
                 }
             }
+            let mut dropped = false;
             let (target, value) = match r.target() {
                 RelocIndex::Type(index) => (None, Some(map_type(index))),
                 RelocIndex::Symbol(index) => {
-                    let target = resolve((oi, index.0 as usize));
+                    let own = (oi, index.0 as usize);
+                    let target = match matches!(r.kind, 8 | 22) {
+                        true => self.offset_target(own, debug).unwrap_or_else(|| {
+                            dropped = true;
+                            own
+                        }),
+                        false => resolve(own),
+                    };
                     ensure!(
                         !matches!(r.kind, 21 | 25) || !objects[target.0].symbols[target.1].undefined(),
                         "relocation R_WASM_MEMORY_ADDR_TLS_SLEB{} cannot be used against an undefined symbol",
@@ -321,9 +344,8 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                     // function or data symbol, or (for offsets) an imported function.
                     let value = if matches!(r.kind, 8 | 22) {
                         let obj = &objects[target.0];
-                        let value = obj.symbols[target.1]
-                            .index
-                            .checked_sub(obj.imports.len() as u32)
+                        let ci = obj.symbols[target.1].index.checked_sub(obj.imports.len() as u32);
+                        let value = (ci.filter(|_| !dropped))
                             .and_then(|ci| code_offsets.get((target.0, ci as usize)))
                             .map(|location| location.relocation_address(r.addend))
                             .transpose()?;
@@ -352,7 +374,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             // As in wasm-ld, a symbol is live in a custom section when its
             // function or segment is emitted, though nothing references it.
             let value = match (value, target) {
-                (None, Some(target)) if debug => self.emitted_value(target),
+                (None, Some(target)) if debug && !dropped => self.emitted_value(target),
                 _ => value,
             };
             let mut value = match (value, tombstone) {

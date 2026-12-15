@@ -73,10 +73,10 @@ pub fn binder<'ctx, 'data>(
     objects: &'ctx [bald_wasm_object::object::Object<'data>],
     oi: usize,
     bodies: &'ctx std::collections::HashMap<(usize, usize), u32>,
-    resolve: impl Fn((usize, usize)) -> (usize, usize) + 'ctx,
-) -> impl Fn(&bald_wasm_object::object::Reloc) -> Option<Binding> + 'ctx {
-    move |r| {
-        let (target, si) = resolve((oi, r.index()));
+    resolve: impl Fn((usize, usize), bool) -> Option<(usize, usize)> + 'ctx,
+) -> impl Fn(&bald_wasm_object::object::Reloc, bool) -> Option<Binding> + 'ctx {
+    move |r, custom| {
+        let (target, si) = resolve((oi, r.index()), custom)?;
         let object = &objects[target];
         let ci = object.symbols[si].index.checked_sub(object.imports.len() as u32)?;
         bodies.get(&(target, ci as usize)).map(|&body| Binding { body, addend: r.addend, delta: None })
@@ -104,8 +104,8 @@ pub fn binder_partial<'ctx, 'data>(
     bodies: &'ctx std::collections::HashMap<(usize, usize), u32>,
     locations: &'ctx hashbrown::HashMap<(usize, usize), bald_wasm_compress::compress::Location>,
     resolve: impl Fn((usize, usize)) -> (usize, usize) + 'ctx,
-) -> impl Fn(&bald_wasm_object::object::Reloc) -> Option<Binding> + 'ctx {
-    move |r| {
+) -> impl Fn(&bald_wasm_object::object::Reloc, bool) -> Option<Binding> + 'ctx {
+    move |r, _| {
         let (oi, si) = resolve((oi, r.index()));
         let object = &objects[oi];
         let ci = object.symbols[si].index.checked_sub(object.imports.len() as u32)? as usize;
