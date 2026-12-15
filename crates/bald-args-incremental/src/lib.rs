@@ -121,8 +121,12 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
     if state.elf_link.args.incremental
         && let Some(probe) = debug_info
     {
-        let paths: Vec<_> = (state.input.inputs.iter())
-            .filter(|input| input.direct)
+        // Objects named in a `-filelist` (as Xcode and SwiftPM pass every
+        // object) are the link's own as much as operands are.
+        let listed = &state.macho.filelist_inputs;
+        let paths: Vec<_> = (state.input.inputs.iter().enumerate())
+            .filter(|&(index, input)| input.direct || listed.iter().any(|range| range.contains(&index)))
+            .map(|(_, input)| input)
             .filter_map(|input| input.kind.file_path().map(std::path::Path::new))
             .collect();
         // Under `--chroot` (a `--repro` replay) the inputs are read where

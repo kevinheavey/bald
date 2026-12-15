@@ -63,3 +63,39 @@ fn pe_layout_uses_the_cargo_target_passed_to_the_parser() {
     assert!(!incremental("lld-link", &explicit, CargoTarget::Binary));
     assert!(!incremental("lld-link", &["/debug", "/opt:ref,icf", "main.obj"], CargoTarget::Binary));
 }
+
+#[test]
+fn objects_in_a_filelist_decide_the_layout_as_operands_do() {
+    // The probe reports release objects when it is shown `listed.o`, and
+    // nothing readable otherwise (which leaves the layout on).
+    let probe: bald_args_incremental::DebugProbe =
+        |paths| paths.iter().any(|path| path.ends_with("listed.o")).then_some(false);
+    let directory = std::env::temp_dir().join(format!("bald-filelist-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let list = directory.join("inputs");
+    std::fs::write(&list, "listed.o\n").unwrap();
+    let parse = |flags: &[&str]| {
+        let hints = Hints { debug_info: Some(probe), ..Hints::default() };
+        let (ControlFlow::Continue(args), _) = bald_test_support_par::par(|par| {
+            bald_args::parse_link(
+                par,
+                &Diagnostics::default(),
+                flags.iter().copied(),
+                Some(OsStr::new("ld64.lld")),
+                hints,
+                &mut None.into(),
+                false,
+            )
+        })
+        .unwrap() else {
+            panic!("expected link arguments")
+        };
+        args.elf.linking.incremental
+    };
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0.0", "11.0.0"];
+    let operand = parse(&[&base[..], &["listed.o"]].concat());
+    let listed = parse(&[&base[..], &["-filelist", list.to_str().unwrap()]].concat());
+    std::fs::remove_dir_all(directory).unwrap();
+    assert!(!operand);
+    assert!(!listed);
+}
