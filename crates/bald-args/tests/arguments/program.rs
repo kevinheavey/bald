@@ -67,7 +67,7 @@ fn conventional_ld_help_uses_the_darwin_driver_selected_by_options() {
 }
 
 #[test]
-fn macho_output_switches_replace_the_kind_but_reject_conflicting_pie_controls() {
+fn macho_output_switches_replace_the_kind_and_the_last_pie_control_wins() {
     for program in ["bald", "ld", "ld64.lld"] {
         let parse = |flags: &[&'static str]| {
             crate::support::driver(program, flags.iter().copied().chain(["-arch", "x86_64", "a.o"]))
@@ -80,9 +80,10 @@ fn macho_output_switches_replace_the_kind_but_reject_conflicting_pie_controls() 
             panic!("unexpected print request");
         };
         assert!(object.common.relocatable && !object.common.shared && !object.macho.bundle, "{program}");
-        for flags in [["-pie", "-no_pie"], ["-no_pie", "-pie"]] {
-            let error = parse(&flags).err().expect("contradictory PIE options should fail");
-            assert!(error.to_string().contains("-pie and -no_pie"), "{program}: {error}");
+        // As in ld64.lld 23, the last of -pie and -no_pie wins.
+        for (flags, no_pie) in [(["-pie", "-no_pie"], true), (["-no_pie", "-pie"], false)] {
+            let ControlFlow::Continue(args) = parse(&flags).unwrap() else { panic!("unexpected print request") };
+            assert_eq!(args.macho.no_pie, no_pie, "{program} {flags:?}");
         }
     }
 }

@@ -95,6 +95,10 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         // ld64 ignores -no_pie for arm64, warning; see the Mach-O driver.
         "-no_pie" => {
+            // ld64.lld takes the last of -pie and -no_pie.
+            if state.common.mode.pie() {
+                state.common.mode.select(bald_args_elf::OutputKind::Executable, true).map_err(anyhow::Error::msg)?;
+            }
             macho.no_pie = true;
             state.macho.output_option = Some("-no_pie");
         }

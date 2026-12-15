@@ -19,13 +19,12 @@ bald-args-common.workspace = true
 bald-symbol-pattern.workspace = true
 bald-lld-lto-options.workspace = true
 anyhow.workspace = true
+bald-args-elf.workspace = true
 bald-args-macho.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-state.workspace = true
 bald-args-values.workspace = true
 
-[dev-dependencies]
-bald-args-elf.workspace = true
 
 [lints]
 workspace = true
