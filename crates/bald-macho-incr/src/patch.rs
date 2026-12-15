@@ -236,6 +236,9 @@ pub fn patch(
         bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
     };
     let mut parsed = parse(&changed)?;
+    if let Some(name) = hidden_export(&request.symbols, &parsed) {
+        return Err(format!("{name} is exported but hidden, which a full link warns about").into());
+    }
     bald_macho_incr_changed::selection::check(
         par,
         &state,
@@ -869,4 +872,17 @@ pub fn read_tables_ahead(output: &std::path::Path) {
     let linkedit = image.segment("__LINKEDIT").map(|segment| (segment.fileoff, segment.filesize));
     let ranges: Vec<_> = tables.chain(linkedit).filter(|&(at, len)| at != 0 && len != 0).collect();
     bald_macho_incr_image::image::read_ahead(&file, &ranges);
+}
+
+/// A private-extern definition an export pattern names, which a full link
+/// warns it cannot export: a patch, which replays the cached link's
+/// warnings, would stay silent about it.
+fn hidden_export(options: &bald_macho_incr_linkedit::linkedit::SymbolOptions<'_>, objects: &[bald_macho_input::MachoObject<'_>]) -> Option<String> {
+    let patterns = bald_symbol_pattern::bytes::PatternSet::new(options.exported?);
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(|(object, symbol)| {
+        let defined = symbol.is_defined_sect() || symbol.is_absolute();
+        let name = object.sym_name(symbol);
+        (!symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext() && defined && patterns.matches(name))
+            .then(|| String::from_utf8_lossy(name).into_owned())
+    })
 }
