@@ -590,3 +590,83 @@ fn reject_wrong_transfer(
         reject(wrong, "retired hosted TLS tail");
     }
 }
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn local_dynamic_tls_binds_a_hidden_definition_in_another_object() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slot.c"), "__attribute__((visibility(\"hidden\"))) __thread int slot[2] = {2, 3};\n")
+        .unwrap();
+    assert!(Command::new("clang").current_dir(dir.path()).args(["-fPIC", "-c", "slot.c"]).status().unwrap().success());
+    let saved = hosted::capture(
+        dir.path(),
+        "clang",
+        "lld",
+        r#"
+        extern __attribute__((visibility("hidden"),tls_model("local-dynamic"))) __thread int slot[2];
+        int read_slot(void){return slot[1];}
+        "#,
+        &["-fPIC", "-shared", "slot.o", "-Wl,-soname,libtls.so,--build-id=0x34567890"],
+    );
+    let selected = bald_validate_invocation::select_dynamic(&saved.invocation).unwrap();
+    let field = selected
+        .objects
+        .iter()
+        .find_map(|bytes| {
+            let obj = bald_validate_elf::parse(bytes).unwrap();
+            let base = obj.relas.iter().find(|r| r.kind == 20 && obj.symbols[r.symbol].section == 0)?;
+            let offset = obj.relas.iter().find(|r| r.kind == 21 && r.symbol == base.symbol && r.addend == 4)?;
+            let reader = obj.symbols.iter().find(|s| s.name == b"read_slot" && s.section == offset.section)?;
+            Some((offset.offset - reader.value) as usize)
+        })
+        .unwrap();
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = parse_pie(&saved.image).unwrap();
+    let text = section(&out, b".text");
+    let entry = out.symbols.iter().find(|s| s.name == b"read_slot" && s.section != 0).unwrap();
+    let start = (text.offset + entry.value - text.addr) as usize;
+    let mut damaged = saved.image.clone();
+    // Redirect the load from slot[1] to the valid but stale slot[0].
+    assert_eq!(&damaged[start + field..start + field + 4], &4i32.to_le_bytes());
+    damaged[start + field] = 0;
+    assert!(matches!(validate_invocation(&saved.invocation, &damaged), Err(Error::Contradiction(_))));
+}
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn script_local_gd_pairs_retain_the_winning_tls_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("exports.map"), "HOOKS { global: read_slots; local: *; };").unwrap();
+    fs::write(dir.path().join("slots.c"), "__thread int first = 11; __attribute__((weak)) __thread int second = 23;")
+        .unwrap();
+    assert!(Command::new("clang").current_dir(dir.path()).args(["-fPIC", "-c", "slots.c"]).status().unwrap().success());
+    let saved = hosted::capture(
+        dir.path(),
+        "clang",
+        "lld",
+        "extern __thread int first, second; int read_slots(void){return first + second;}",
+        &["-fPIC", "-shared", "slots.o", "-Wl,--version-script=exports.map,-soname,libslots.so,--build-id=0x34567890"],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = parse_pie(&saved.image).unwrap();
+    let got = section(&out, b".got");
+    let sites: Vec<_> = section(&out, b".rela.dyn")
+        .data
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .filter(|r| r[8..16] == 16u64.to_le_bytes())
+        .map(|r| (got.offset + u64::from_le_bytes(r[..8].try_into().unwrap()) - got.addr) as usize)
+        .collect();
+    assert_eq!(sites.len(), 2);
+    let offset = |at: usize| u64::from_le_bytes(saved.image[at + 8..at + 16].try_into().unwrap());
+    let mut offsets = [offset(sites[0]), offset(sites[1])];
+    offsets.sort_unstable();
+    assert_eq!(offsets, [0, 4]);
+    let mut wrong = saved.image.clone();
+    // Both offsets still name valid objects. Each call must choose its own.
+    for &at in &sites {
+        wrong[at + 8] ^= 4;
+    }
+    assert!(matches!(validate_invocation(&saved.invocation, &wrong), Err(Error::Contradiction(_))));
+}

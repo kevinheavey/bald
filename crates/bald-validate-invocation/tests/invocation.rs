@@ -527,3 +527,30 @@ fn export_dynamic_follows_response_order_and_requires_a_hosted_executable() {
     raw.push("--export-dynamic=foo".into());
     assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn lld_pie_export_script_requires_a_hosted_exporting_link() {
+    let cwd = Path::new("/test");
+    let read = |path: &Path| match path.to_str().unwrap() {
+        "/test/list" => Ok(b"{ global: prefix_*; local: *; };".to_vec()),
+        "/test/lib.so" => Ok(b"\x7fELF____________\x03\0".to_vec()),
+        _ => Ok(vec![0]),
+    };
+    let mut raw = args(&[
+        "ld.lld",
+        "--no-incremental",
+        "-pie",
+        "--dynamic-linker=/ld.so",
+        "main.o",
+        "lib.so",
+        "--version-script=list",
+        "--undefined-version",
+    ]);
+    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
+    raw.push("-export-dynamic".into());
+    let cmd = capture_with(cwd, &raw, read).unwrap();
+    assert!(cmd.export_dynamic());
+    assert_eq!(cmd.version_script.unwrap().0, cwd.join("list"));
+    raw.push("--no-export-dynamic".into());
+    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
+}

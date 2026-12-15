@@ -1,5 +1,4 @@
-//! Verify the meaning of the observed bytes. Decoding at full address width
-//! rules out a truncated field even when its low bytes look correct.
+//! Decode at full address width to reject truncated fields.
 use crate::Error;
 use bald_validate_elf::Rela;
 use std::ops::Range;
@@ -27,7 +26,6 @@ pub fn width(kind: u32) -> Option<usize> {
 
 // Recover the referenced symbol address S modulo 2^64, extending narrow fields as specified by the ABI.
 fn decode(kind: u32, place: u64, addend: i64, field: &[u8]) -> Option<u64> {
-    // P - A is the next instruction address for a direct call (A = -4).
     let origin = place.wrapping_sub(addend as u64);
     let absolute = match kind {
         ABS64 | TPOFF64 => u64::from_le_bytes(field.try_into().ok()?),
@@ -67,12 +65,11 @@ pub fn check<E: From<Error>>(
     resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
     let dynamic = got.dynamic_tls;
-    check_tls((original, actual), base, relocs, got, |_| dynamic, |_| String::new(), resolve)
+    let via_tls = |r: &Rela| dynamic && crate::tls::paired(r.kind);
+    check_tls((original, actual), base, relocs, got, via_tls, |_| String::new(), resolve)
 }
 
-/// In a PIE, an inter-module TLS reference addresses a GOT slot,
-/// while a reference to its own module can use the fixed TP offset.
-/// The caller determines this from binding before reading any field.
+/// Binding selects a module-local target or an imported GOT/TLS slot.
 pub fn check_tls<E: From<Error>>(
     (original, actual): (&[u8], &[u8]),
     base: u64,
@@ -90,7 +87,12 @@ pub fn check_tls<E: From<Error>>(
     let mut code = crate::instruction::Code::new(original);
     let mut rows = relocs.iter();
     while let Some(r) = rows.next() {
-        let Rela { offset, kind, symbol, addend, .. } = *r;
+        let Rela { offset, mut kind, symbol, addend, .. } = *r;
+        // Preserve r.kind for resolution of mixed COPY and GOT references.
+        if crate::is_got(kind) && imported(r) {
+            got.normalized(kind, PC32, "dynamic_got");
+            kind = PC32;
+        }
         if crate::is_got(kind) || crate::tls::paired(kind) {
             let insn = if crate::tls::paired(kind) {
                 let call = rows.next().ok_or_else(|| Error::Unsupported("missing paired TLS call".into()))?;

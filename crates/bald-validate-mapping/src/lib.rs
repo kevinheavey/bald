@@ -7,6 +7,32 @@ use bald_validate_elf::{Elf, ReadError as Error, Section, Segment};
 use bald_validate_history::{relr, tls, unwind};
 use bald_validate_reserve::{self as hosted, tables::Initial};
 
+/// Restrict default-script data limits to a last, nonempty .data or
+/// .bss. In particular, never guess a fallback for an absent section.
+pub fn data_limit(image: &Elf<'_>, name: &[u8]) -> Result<(usize, u64), Error> {
+    let initialized = match name {
+        b"_edata" => true,
+        b"_end" | b"__bss_start" => false,
+        _ => return Err(Unsupported("unknown data limit".into())),
+    };
+    let (section, s) = image
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.size != 0 && s.flags & 2 != 0 && (!initialized || s.kind != 8))
+        .max_by_key(|(_, s)| s.addr)
+        .filter(|(_, s)| {
+            image.kind == 2
+                && !bald_validate_elf::dynamic::is_client(image)
+                && s.flags == 3
+                && if initialized { s.name == b".data" && s.kind == 1 } else { s.name == b".bss" && s.kind == 8 }
+        })
+        .ok_or_else(|| Unsupported("expected static data limit".into()))?;
+    let value =
+        if name == b"__bss_start" { s.addr } else { s.addr.checked_add(s.size).ok_or("data limit overflow")? };
+    Ok((section, value))
+}
+
 const PAGE: u64 = 4096;
 const LOAD: u32 = 1;
 const PHDR: u32 = 6;
@@ -389,9 +415,25 @@ fn check_loads(
             spares.push(s.name);
         } else {
             let unwind_sections = match group {
+                // LLD can emit all-merge rodata after the ordinary probe base.
+                [base, ro, rest @ ..] if client && base.name == b".stapsdt.base" && ro.name == b".rodata" => rest,
                 [ro, rest @ ..] if ro.name == b".rodata" => rest,
                 _ => group,
             };
+            // Input-derived registry sections can follow LLD's rodata.
+            // check_contents still covers each full section and its gaps.
+            let mut unwind_sections = unwind_sections;
+            while let [s, rest @ ..] = unwind_sections
+                && client
+                && s.kind == 1
+                && match s.name {
+                    b"xray_instr_map" | b"xray_fn_idx" => s.flags == 0x82,
+                    _ => s.flags & !0x20_0000 == 2,
+                }
+                && bald_validate_elf::is_identifier(s.name)
+            {
+                unwind_sections = rest;
+            }
             // GNU can put the property note after optional .rodata in
             // the unwind load. Its contents and note headers are checked
             // separately. Keep the complete group for check_contents.
@@ -405,6 +447,12 @@ fn check_loads(
             };
             let unwind_sections = match unwind_sections {
                 [gdb, rest @ ..] if client && gdb.name == b".debug_gdb_scripts" => rest,
+                _ => unwind_sections,
+            };
+            // A hosted libstdc++ link can place the SystemTap probe
+            // base before the LSDA and the adjacent unwind pair.
+            let unwind_sections = match unwind_sections {
+                [base, rest @ ..] if client && base.name == b".stapsdt.base" => rest,
                 _ => unwind_sections,
             };
             // GNU may place the ABI note after the unwind pair.
@@ -531,11 +579,20 @@ fn check_contents(
             b".iplt" if !dynamic || client => 5,
             b".rela.iplt" if !dynamic => 4,
             b".igot" if !dynamic || client => 6,
-            b".stapsdt.base" if !dynamic => 4,
+            b".stapsdt.base" if !dynamic || client && (s.kind, s.flags, s.size) == (1, 2, 1) => 4,
+            b"xray_instr_map" | b"xray_fn_idx" if !profile.elf32 && s.kind == 1 && s.flags == 0x82 => 4,
             b"__patchable_function_entries"
                 if !dynamic && !profile.elf32 && s.kind == 1 && matches!(s.flags, 3 | 0x83) =>
             {
                 6
+            }
+            name if client && !profile.elf32 && s.kind == 1 && bald_validate_elf::is_identifier(name) => {
+                match s.flags & !0x20_0000 {
+                    2 => 4,
+                    3 => 6,
+                    6 => 5,
+                    _ => return Err(Contradiction("invalid named section flags".into())),
+                }
             }
             name if !dynamic
                 && !profile.elf32
@@ -546,6 +603,7 @@ fn check_contents(
                 4
             }
             b".debug_gdb_scripts" if (!dynamic || client) && s.kind == 1 && s.flags == 0x32 => 4,
+            bald_validate_elf::properties::TOOLKIT | bald_validate_elf::properties::CRASHPAD if client => 4,
             b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !dynamic || client => 4,
             b".rodata" | b".eh_frame" | b".note.gnu.property" | b".note.gnu.build-id" => 4,
             b".gnu.version" | b".gnu.version_d" | b".hash" | b".gnu.hash" | b".dynsym" | b".dynstr" | b".rela.dyn"

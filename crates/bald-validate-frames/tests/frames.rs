@@ -462,3 +462,89 @@ fn cie_padding_can_shrink_only_after_complete_instructions() {
     image[35] = 0x90;
     assert!(matches!(check_one(&input, &image), Err(Error::Contradiction(_))));
 }
+
+#[test]
+fn empty_section_frame_has_no_pc_or_output_record() {
+    let mut input = [&CIE[..], &FDE].concat();
+    input[36] = 0;
+    let mut obj = object(&input);
+    let image = output(&[], None);
+    let validate = |obj: &Elf<'_>| check(std::slice::from_ref(obj), &image, address, false);
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+    obj.sections[1] = Section { flags: 6, ..section(b".text.empty", 0, &[]) };
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+    obj.relas[0].addend = 0;
+    assert_eq!(validate(&obj), Ok(0));
+    assert!(matches!(
+        check(std::slice::from_ref(&obj), &output(&input, None), address, false),
+        Err(Error::Contradiction(_))
+    ));
+    // A zero extent may not hide a misplaced or missing PC relocation,
+    // a different target class, or an unresolved range placeholder.
+    let pc = obj.relas.pop().unwrap();
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+    obj.relas.push(Rela { offset: 36, ..pc });
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+    obj.relas[0] = pc;
+    let section = obj.symbols[0];
+    obj.symbols[0] = Symbol { bind: 1, kind: 2, ..section };
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+    obj.symbols[0] = section;
+    obj.relas.push(Rela { offset: 36, ..pc });
+    assert!(matches!(validate(&obj), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn packed_dwarf32_frames_use_byte_offsets_for_cie_and_pc_fields() {
+    let mut input = [&CIE[..], &FDE, &[0; 2], &FDE, &[0; 6]].concat();
+    input[24] = 18;
+    input[46] = 22;
+    input[50] = 50;
+    let mut obj = object(&input);
+    obj.sections[1] = Section { flags: 6, ..section(b".text.f", 0, &[0; 26]) };
+    obj.relas.push(Rela { section: 0, offset: 54, kind: 2, symbol: 0, addend: 18 });
+    let mut image = input.clone();
+    image[32..36].copy_from_slice(&(-0x101ei32).to_le_bytes());
+    image[54..58].copy_from_slice(&(-0x1024i32).to_le_bytes());
+    let objects = [obj];
+    assert_eq!(check(&objects, &output(&image, None), address, false), Ok(2));
+    for i in [24, 46, 50, 54, 58, 63] {
+        let mut bad = image.clone();
+        bad[i] ^= 1;
+        assert!(matches!(check(&objects, &output(&bad, None), address, false), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+fn folded_fdes_may_differ_only_by_padding_after_a_complete_rule() {
+    // The last FDE in one input is padded by four bytes. Exercise both
+    // possible record lengths modulo eight, and all fixed advance widths.
+    let shared = |_, _| Some(0x1000);
+    for rules in [
+        &[0x0d, 6, 0x41][..],
+        &[0x02, 3, 0x0d, 6, 0x0c, 7, 8],
+        &[0x03, 3, 0, 0x0d, 6, 0, 0],
+        &[0x04, 3, 0, 0, 0, 0x0d, 6],
+    ] {
+        let mut short = [&CIE[..], &FDE[..17], rules].concat();
+        short[24] = (short.len() - 28) as u8;
+        let mut long = [short.as_slice(), &[0; 4]].concat();
+        long[24] += 4;
+        let mut image = short.clone();
+        image[32..36].copy_from_slice(&(-0x101ei32).to_le_bytes());
+        let verify = |a: &[u8], b: &[u8]| check(&[object(a), object(b)], &output(&image, None), shared, false);
+        assert_eq!(verify(&short, &long), Ok(1));
+        for i in [41, short.len(), short.len() + 3] {
+            long[i] ^= 1;
+            assert!(matches!(verify(&short,&long),Err(Error::Contradiction(s)) if s.contains("folded functions")));
+            long[i] ^= 1;
+        }
+        let end = short.len() - 1;
+        // A truncated opcode cannot borrow a zero byte from the padding.
+        short[41..end].fill(0);
+        long[41..end].fill(0);
+        short[end] = 0x03;
+        long[end] = 0x03;
+        assert!(matches!(verify(&short,&long),Err(Error::Contradiction(s)) if s.contains("folded functions")));
+    }
+}

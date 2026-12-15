@@ -10,14 +10,36 @@ use std::process::Command;
 #[test]
 #[ignore = "requires GCC, glibc, Bald and link_snapshot"]
 fn version_parent_and_private_helper() {
+    check_library("bfd");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and link_snapshot"]
+fn lld_version_node_excludes_private_helper() {
+    check_library("lld");
+}
+
+fn check_library(driver: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let script = "V1 { global: old; }; V2 { global: answer; local: *; } V1;";
     fs::write(dir.join("exports.map"), script).unwrap();
+    let mut options = vec![
+        "-shared",
+        "-fPIC",
+        "-fsemantic-interposition",
+        "-Wl,--version-script=exports.map,-soname,libdemo.so,--build-id=0x1234abcd",
+    ];
+    if driver == "lld" {
+        options.extend([
+            "-fno-use-linker-plugin",
+            "-Wl,-z,defs,-z,text,-z,nocopyreloc,-z,pack-relative-relocs,--gc-sections,-z,relro,-z,now",
+        ]);
+    }
     let library = hosted::capture(
         dir,
         "gcc",
-        "bfd",
+        driver,
         r#"
 #include <stdio.h>
 __attribute__((constructor)) static void init(void) {puts("init");}
@@ -25,18 +47,23 @@ __attribute__((noinline)) int helper(int n){return n+2;}
 int old(int n){return n+1;}
 int answer(int n){return helper(n)+1;}
 "#,
-        &[
-            "-shared",
-            "-fPIC",
-            "-fsemantic-interposition",
-            "-Wl,--version-script=exports.map,-soname,libdemo.so,--build-id=0x1234abcd",
-        ],
+        &options,
     );
     validate_invocation(&library.invocation, &library.image).unwrap();
     let surface = bald_validate_provider::read(&library.image).unwrap();
     assert!(surface.lookup(b"helper", None).is_none());
     assert!(surface.lookup(b"answer", Some(b"V2")).is_some());
     assert!(surface.lookup(b"answer", Some(b"V1")).is_none());
+    assert_eq!(surface.lookup(b"V1", None).is_some(), driver == "bfd");
+    // A valid node with the wrong index must fail even if the name and body still match.
+    let row = surface.lookup(b"answer", Some(b"V2")).unwrap().row;
+    let elf = bald_validate_elf::parse_pie(&library.image).unwrap();
+    let section = elf.sections.iter().find(|s| s.name == b".gnu.version").unwrap();
+    let offset = section.offset as usize + 2 * row;
+    let mut wrong = library.image.clone();
+    wrong[offset..offset + 2].copy_from_slice(&2_u16.to_le_bytes());
+    let err = validate_invocation(&library.invocation, &wrong).unwrap_err();
+    assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong shared export version")), "{err:?}");
     let client = tempfile::tempdir().unwrap();
     fs::write(client.path().join("libdemo.so"), &library.image).unwrap();
     let app = hosted::capture(

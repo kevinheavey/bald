@@ -1,6 +1,5 @@
 //! Check the two-relocation TLS sequences from the AMD64 psABI.
-//! Every accepted pair consumes two source records and a single,
-//! length-preserving output instruction sequence.
+//! A pair consumes two records and a length-preserving instruction sequence.
 use crate::Error;
 use bald_validate_elf::{Elf, Rela};
 use std::ops::Range;
@@ -52,9 +51,10 @@ pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
     let mut rows = obj.relas.iter();
     while let Some(first) = rows.next() {
         if matches!(first.kind, TLSLD | DTPOFF32) {
-            if obj.symbols.get(first.symbol).is_none_or(|s| s.kind != 6 || s.section == 0 || s.bind != 0 && s.vis != 2)
-            {
-                return Err("expected defined local dynamic TLS symbol");
+            // A hidden strong reference may bind in another object of the same TLS module.
+            let s = obj.symbols.get(first.symbol).ok_or("missing local dynamic TLS symbol")?;
+            if s.kind != 6 || s.bind != 0 && s.vis != 2 || s.section == 0 && s.bind != 1 {
+                return Err("expected local or hidden dynamic TLS symbol");
             }
             if first.kind == DTPOFF32 {
                 let (end, seen) = local.get_mut(&first.section).ok_or("DTPOFF32 without a TLSLD base")?;
@@ -79,9 +79,13 @@ pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
         }
         if first.kind == TLSLD {
             let end = call.offset.checked_add(4).ok_or("TLSLD offset overflow")?;
-            if local.insert(first.section, (end, false)).is_some_and(|(_, seen)| !seen) {
-                return Err("unused TLSLD base");
+            // A second path can jump back to a shared DTPOFF32. Each
+            // pair produces the same module base, checked by local_dynamic.
+            let (previous, _) = local.entry(first.section).or_insert((0, false));
+            if first.offset < *previous {
+                return Err("overlapping TLSLD bases");
             }
+            *previous = end;
         }
         if matches!(first.kind, TLSGD | TLSLD) {
             let s = obj.symbols.get(call.symbol).ok_or("missing TLS resolver")?;

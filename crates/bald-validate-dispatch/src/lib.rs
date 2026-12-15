@@ -120,7 +120,7 @@ pub fn local_slots(
 
 /// Match every imported pointer by site, symbol and addend. GNU packs
 /// these into a suffix before IRELATIVE. LLD can interleave them with
-/// GLOB_DAT. Keep COPY and IRELATIVE layouts on the suffix path.
+/// GLOB_DAT and COPY. IRELATIVE layouts keep the suffix path.
 pub fn pointers(
     rows: &[[u8; 24]],
     mut expected: BTreeMap<u64, (usize, i64)>,
@@ -129,11 +129,15 @@ pub fn pointers(
 ) -> Result<bool, ReadError> {
     let end = rows.len().checked_sub(tail).ok_or("short IRELATIVE suffix")?;
     let start = end.checked_sub(expected.len()).ok_or("missing imported pointer relocations")?;
+    // A COPY and a GLOB_DAT for the same imported object are distinct
+    // writes. COPY rows are checked independently by the storage proof.
     let mixed = lld
         && tail == 0
-        && !expected.is_empty()
-        && rows[start..].iter().any(|r| word(&r[8..]) == elf::R_X86_64_GLOB_DAT)
-        && !rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY);
+        && (rows[start..].iter().any(|r| word(&r[8..]) != elf::R_X86_64_64)
+            || rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY));
+    if mixed && rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY && expected.contains_key(&long(r))) {
+        return Err("COPY and imported pointer share a location".into());
+    }
     for row in &rows[if mixed { 0 } else { start }..end] {
         let pointer = word(&row[8..]) == elf::R_X86_64_64;
         if mixed && !pointer {
@@ -159,7 +163,7 @@ pub struct Counts {
     pub tls_spare: Option<u64>,
     pub relatives: usize,
     pub trailing: usize,
-    /// Every non-GOT row after the prefix is a verified absolute pointer.
+    /// Every non-GOT row after the prefix is a verified pointer or COPY.
     pub mixed: bool,
     pub iplt: usize,
     pub local_count: usize,
@@ -220,12 +224,18 @@ pub fn check(
     } else {
         return Err("unexpected pointer suffix after TLS module records".into());
     };
-    let end = rows.len().checked_sub(trailing).ok_or("short relocation suffix")?;
+
     let start = layout.start(relatives)?;
-    let globals = rows.get(start..end).ok_or("short relative relocation prefix")?;
+    let rows = layout.globals(rows.get(start..).ok_or("short relative relocation prefix")?)?;
+    let globals =
+        rows.get(..rows.len().checked_sub(trailing).ok_or("short relocation suffix")?).ok_or("short globals")?;
     let kept;
     let global_rows = if mixed {
-        kept = rows[start..].iter().copied().filter(|r| word(&r[8..]) != elf::R_X86_64_64).collect::<Vec<_>>();
+        kept = rows
+            .iter()
+            .copied()
+            .filter(|r| !matches!(word(&r[8..]), elf::R_X86_64_64 | elf::R_X86_64_COPY))
+            .collect::<Vec<_>>();
         if kept.len() != globals.len() {
             return Err("wrong interleaved pointer count".into());
         }
@@ -586,7 +596,10 @@ fn absolute_pointer_batches_have_exact_members() {
     assert!(check(&[p, g], 0, true).unwrap());
     assert!(!check(&[g, c, p, i], 1, false).unwrap());
     assert!(check(&[p, g], 0, false).is_err());
-    assert!(check(&[c, p, g], 0, true).is_err());
+    assert!(check(&[c, p, g], 0, true).is_err()); // same destination
+    let mut separate = c;
+    separate[..8].copy_from_slice(&0x2000u64.to_le_bytes());
+    assert!(check(&[p, g, separate], 0, true).unwrap());
     assert!(check(&[p, g, i], 1, true).is_err());
     assert!(check(&[g], 0, true).is_err());
     assert!(check(&[p, p, g], 0, true).is_err());

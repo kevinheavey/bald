@@ -42,6 +42,8 @@ pub fn special_text_rank(name: &[u8]) -> Option<usize> {
 pub fn family(name: &[u8]) -> Option<&'static [u8]> {
     match name {
         b".debug_gdb_scripts" => return Some(b".debug_gdb_scripts"),
+        bald_validate_elf::properties::CRASHPAD => return Some(bald_validate_elf::properties::CRASHPAD),
+        bald_validate_elf::properties::TOOLKIT => return Some(bald_validate_elf::properties::TOOLKIT),
         b".note.ABI-tag" => return Some(b".note.ABI-tag"),
         b".stapsdt.base" => return Some(b".stapsdt.base"),
         b".note.stapsdt" => return Some(b".note.stapsdt"),
@@ -96,7 +98,11 @@ fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
         (b".text" | b".init" | b".fini", 1, 6)
             | (b".rodata", 1, 2 | 0x82)
             | (b".gcc_except_table" | b".stapsdt.base", 1, 2)
-            | (b".note.ABI-tag", 7, 2)
+            | (
+                b".note.ABI-tag" | bald_validate_elf::properties::TOOLKIT | bald_validate_elf::properties::CRASHPAD,
+                7,
+                2
+            )
             | (b".data" | b".data.rel.ro", 1, 3)
             | (b".bss", 8, 3)
     )
@@ -192,6 +198,8 @@ pub struct Released {
 pub struct Layout {
     sizes: BTreeMap<&'static [u8], u64>,
     gnu: bool,
+    relro_start: u64,
+    bss_prefix: u64,
     // Group live contributions by output family, script class and
     // originating object. The first member can carry extra alignment.
     groups: BTreeMap<(&'static [u8], usize, usize), Vec<usize>>,
@@ -209,7 +217,7 @@ impl Layout {
         gc: bool,
         reserved: bool,
     ) -> Result<Self, Error> {
-        let mut layout = Self { gnu, ..Self::default() };
+        let mut layout = Self { gnu, bss_prefix, ..Self::default() };
         if bss_prefix != 0 {
             layout.sizes.insert(b".bss", bss_prefix);
         }
@@ -237,12 +245,15 @@ impl Layout {
                 return Err(Error::Unsupported(format!("input section {id:?} {:?}", String::from_utf8_lossy(s.name))));
             }
             if !dead {
-                if gnu
-                    && gc
+                if (gnu && gc || lld)
                     && !reserved
-                    && (matches!(name, b".text" | b".data" | b".rodata") || (name == b".bss" && bss_prefix == 0))
+                    && (matches!(name, b".text" | b".data" | b".rodata")
+                        || lld && matches!(name, b".data.rel.ro" | b".gcc_except_table")
+                        || name == b".bss" && (lld || bss_prefix == 0))
                 {
-                    layout.groups.entry((name, rank, id.0)).or_default().push(id.1);
+                    // LLD preserves file order across all text suffixes.
+                    let class = if gnu { rank } else { 4 };
+                    layout.groups.entry((name, class, id.0)).or_default().push(id.1);
                 }
                 layout.add(id, s, name, reserved)?;
             }
@@ -269,7 +280,7 @@ impl Layout {
         Ok(())
     }
 
-    /// A collected GNU client may align a file's contribution to its
+    /// An LLD or collected GNU client may align a file's contribution to its
     /// strongest live member, even if the first section needs less. The
     /// only alternative is minimum alignment. Check the entire intervening
     /// interval and preserve member order. Symbols and relocations must
@@ -299,7 +310,9 @@ impl Layout {
         text: &mut BTreeMap<usize, Released>,
         plugin: bool,
     ) -> Result<Self, Error> {
-        if !plugin && text.is_empty() && !bald_validate_elf::dynamic::is_client(image) {
+        // Shared LLD links use the same input-file alignment as clients.
+        let shared_lld = image.kind == 3 && !self.gnu && !self.groups.is_empty();
+        if !plugin && !shared_lld && text.is_empty() && !bald_validate_elf::dynamic::is_client(image) {
             return Ok(self);
         }
         // An uncollected DSO with matching origins retains input
@@ -314,26 +327,33 @@ impl Layout {
                 }
             }
         }
-        // NOBITS has no file padding to inspect. Prefer ordinary placement
-        // if its rounded extent fits, otherwise try exactly one alternative
-        // with the strongest live alignment at every file boundary.
-        // locate() checks the result, including the terminal word rounding.
-        let natural_bss = self.sizes.get(b".bss".as_slice()).copied().unwrap_or_default();
+        // For NOBITS prefer ordinary layout if its extent fits. Otherwise
+        // align the block after COMMON and every file to its strongest
+        // member. locate() checks the extent including GNU word rounding.
+        let extents = self.sizes.clone();
         let mut current = &[][..];
         let mut cursor = 0u64;
         for ((name, rank, file), members) in std::mem::take(&mut self.groups) {
             if current != name {
                 current = name;
-                cursor = 0;
+                cursor = if name == b".bss" && self.bss_prefix != 0 {
+                    self.block_start(objects, name, self.bss_prefix)?
+                } else {
+                    0
+                };
             }
             let input = &objects[file].sections;
             let Some(out) = image.sections.iter().find(|s| s.name == name) else {
                 continue; // locate() rejects a missing nonempty output.
             };
-            if name == b".bss"
-                && out.addr.checked_add(natural_bss).and_then(|v| v.checked_next_multiple_of(8))
+            let base = if name == b".data.rel.ro" { self.relro_start } else { 0 };
+            let minimal = if self.gnu && name == b".bss" {
+                out.addr.checked_add(extents[name]).and_then(|v| v.checked_next_multiple_of(8))
                     == out.addr.checked_add(out.size)
-            {
+            } else {
+                out.size.checked_sub(base) == Some(extents[name])
+            };
+            if name == b".bss" && minimal {
                 continue;
             }
             let mut released = text.get_mut(&file).filter(|_| name == b".text");
@@ -363,7 +383,7 @@ impl Layout {
                     return Err(Error::Unsupported("invalid prior slot alignment".into()));
                 }
                 // Only a file/class boundary may use the stronger value.
-                let first = if position == 0 { strongest.max(natural) } else { natural };
+                let first = if position == 0 && (self.gnu || !minimal) { strongest } else { natural };
                 let start = [first, natural]
                     .into_iter()
                     .filter_map(|align| cursor.checked_next_multiple_of(align))
@@ -371,7 +391,8 @@ impl Layout {
                         if name == b".bss" {
                             return true;
                         }
-                        let Some(bytes) = out.data.get(cursor as usize..end as usize) else { return false };
+                        let Some(data) = out.data.get(base as usize..) else { return false };
+                        let Some(bytes) = data.get(cursor as usize..end as usize) else { return false };
                         if name == b".text" { code_alignment_padding(bytes) } else { bytes.iter().all(|&b| b == 0) }
                     })
                     .ok_or_else(|| {
@@ -401,12 +422,14 @@ impl Layout {
         self.offsets.iter().map(|(&id, &(name, _))| (id, name))
     }
 
-    /// Return the offset of the aligned ordinary block within shared storage.
-    pub fn share(&mut self, objects: &[Elf<'_>], name: &'static [u8], prefix: u64, total: u64) -> Result<u64, Error> {
-        if !matches!(name, b".bss" | b".data.rel.ro") || prefix > total {
-            return Err(Error::Contradiction("invalid shared section extent".into()));
-        }
-        let size = self.sizes.insert(name, total).unwrap_or_default();
+    /// COPY storage precedes the ordinary RELRO block. Inspect alignment
+    /// gaps in that block only. share() adds the same base to final offsets.
+    pub fn with_relro_prefix(mut self, objects: &[Elf<'_>], prefix: u64) -> Result<Self, Error> {
+        self.relro_start = self.block_start(objects, b".data.rel.ro", prefix)?;
+        Ok(self)
+    }
+
+    fn block_start(&self, objects: &[Elf<'_>], name: &[u8], prefix: u64) -> Result<u64, Error> {
         let align = self
             .offsets
             .iter()
@@ -414,9 +437,18 @@ impl Layout {
             .map(|(&(file, idx), _)| objects[file].sections[idx].align.max(1))
             .max()
             .unwrap_or(1);
-        let start = prefix
+        prefix
             .checked_next_multiple_of(align)
-            .ok_or_else(|| Error::Contradiction("shared section alignment overflow".into()))?;
+            .ok_or_else(|| Error::Contradiction("shared section alignment overflow".into()))
+    }
+
+    /// Return the offset of the aligned ordinary block within shared storage.
+    pub fn share(&mut self, objects: &[Elf<'_>], name: &'static [u8], prefix: u64, total: u64) -> Result<u64, Error> {
+        if !matches!(name, b".bss" | b".data.rel.ro") || prefix > total {
+            return Err(Error::Contradiction("invalid shared section extent".into()));
+        }
+        let size = self.sizes.insert(name, total).unwrap_or_default();
+        let start = self.block_start(objects, name, prefix)?;
         if start > total || size > total - start {
             return Err(Error::Contradiction("ordinary data outside shared section".into()));
         }

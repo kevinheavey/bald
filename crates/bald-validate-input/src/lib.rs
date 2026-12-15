@@ -8,7 +8,7 @@ mod probes;
 pub mod registry;
 
 use bald_validate_bindings::{debug, gc};
-use bald_validate_elf::{Elf, ReadError};
+use bald_validate_elf::{Elf, ReadError, parse};
 use bald_validate_placement::{
     Error,
     ordinary::{Layout, Prior},
@@ -19,9 +19,7 @@ pub fn objects<'a>(inputs: &[&'a [u8]]) -> Result<Vec<Elf<'a>>, Error> {
     inputs
         .iter()
         .enumerate()
-        .map(|(file, bytes)| {
-            bald_validate_elf::parse(bytes).map_err(|s| Error::Unsupported(format!("input {file}: {s}")))
-        })
+        .map(|(i, data)| parse(data).map_err(|err| Error::Unsupported(format!("input {i}: {err}"))))
         .collect()
 }
 
@@ -50,13 +48,14 @@ pub fn inventory(
             return Err(Error::Unsupported("expected a direct ET_REL input".into()));
         }
         for (idx, s) in obj.sections.iter().enumerate() {
-            if s.kind == 4
+            let fields = bald_validate_elf_tables::relocations::advertised(s.kind, s.data);
+            if let Some(count) = fields
                 && !debug::is_debug(&obj.sections[s.info])
                 && obj.sections[s.info].name != b".eh_frame"
                 && !dead.contains(&(file, s.info))
             {
                 // Count advertised records independently from decoded rows.
-                expected.fields += s.data.len() / 24;
+                expected.fields += count;
             }
             if fold
                 && (matches!(s.name, b".init" | b".fini" | b".tm_clone_table")
@@ -84,7 +83,8 @@ pub fn inventory(
                     || s.name == b".note.gnu.property"
                     || bald_validate_archive::excluded_metadata(obj, idx)
                     || bald_validate_bindings::is_warning(obj, idx)
-                    || matches!(s.kind, 0 | 2 | 3 | 4 | 17)
+                    || fields.is_some()
+                    || matches!(s.kind, 0 | 2 | 3 | 17 | 18)
                     || matches!(s.name, b".note.GNU-stack" | b".comment") && s.kind == 1
                 {
                     continue;
@@ -102,10 +102,16 @@ pub fn inventory(
                 && !(fold && bald_validate_icf::code(s))
             {
                 if bald_validate_elf::is_identifier(s.name) {
+                    let xray = bald_validate_groups::xray(s).is_some();
+                    let named = options.driver == Some(Driver::Lld) && bald_validate_groups::named(s);
+                    if gnu && options.gc_sections && xray {
+                        return Err(Error::Unsupported("GNU XRay table collection".into()));
+                    }
+                    let collectible = named || xray || s.name == bald_validate_groups::PATCHABLE;
                     if fold
                         || options.replaced
                         || options.reserved
-                        || (options.gc_sections || discarded) && s.name != bald_validate_groups::PATCHABLE
+                        || (options.gc_sections || discarded) && !collectible
                     {
                         return Err(Error::Unsupported("registry requires full uncollected placement".into()));
                     }

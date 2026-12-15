@@ -43,3 +43,64 @@ fn initial_exec_add_preserves_both_registers_and_sign() {
         }
     }
 }
+
+#[test]
+fn a_later_local_dynamic_base_can_jump_back_to_one_shared_displacement() {
+    use bald_validate_elf::{Elf, Section, Symbol};
+    use bald_validate_got::{fields, tls};
+    // Both branches load the module base before the same MOV. The second
+    // path reaches the MOV by a backward jump.
+    let base = [0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0xe8, 0, 0, 0, 0];
+    let relaxed = [0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0];
+    let build = |pair: &[u8], disp| [pair, &[0x8b, 0x80, disp, 0, 0, 0, 0xc3], pair, &[0xeb, 0xeb]].concat();
+    let input = build(&base, 0);
+    let output = build(&relaxed, 8);
+    let text = Section {
+        name: b".text",
+        kind: 1,
+        flags: 6,
+        addr: 0,
+        offset: 0,
+        size: input.len() as u64,
+        align: 1,
+        entsize: 0,
+        link: 0,
+        info: 0,
+        data: &input,
+    };
+    let null = Symbol { name: b"", kind: 0, bind: 0, vis: 0, section: 0, value: 0, size: 0 };
+    let value = Symbol { bind: 1, vis: 2, kind: 6, name: b"value", ..null };
+    let helper = Symbol { bind: 1, name: b"__tls_get_addr", ..null };
+    let reloc = |kind, offset| Rela {
+        section: 1,
+        kind,
+        offset,
+        symbol: if kind == 4 { 2 } else { 1 },
+        addend: if kind == 21 { 0 } else { -4 },
+    };
+    let mut obj = Elf {
+        kind: 1,
+        entry: 0,
+        phoff: 0,
+        sections: vec![Section { flags: 0, ..text }, text],
+        segments: vec![],
+        symbols: vec![null, value, helper],
+        relas: vec![reloc(20, 3), reloc(4, 8), reloc(21, 14), reloc(20, 22), reloc(4, 27)],
+    };
+    assert_eq!(tls::resolver(&obj), Ok(Some(2)));
+    let check = |bytes: &[u8]| {
+        fields::check::<Error>(&input, bytes, 0, &obj.relas, &mut Table::default(), |r| {
+            Ok(if r.kind == 21 { 8 } else { 0 })
+        })
+    };
+    assert_eq!(check(&output), Ok(5));
+    for at in [0, 14, 19, 32] {
+        let mut bad = output.clone();
+        bad[at] ^= 1;
+        assert!(matches!(check(&bad), Err(Error::Contradiction(_))));
+    }
+    obj.relas.remove(2);
+    assert_eq!(tls::resolver(&obj), Err("missing DTPOFF32 reference after TLSLD"));
+    obj.relas[2..].copy_from_slice(&[reloc(20, 8), reloc(4, 13)]);
+    assert_eq!(tls::resolver(&obj), Err("overlapping TLSLD bases"));
+}

@@ -1,5 +1,4 @@
-//! Local x86-64 GOT references. Prove the observed instruction uses the
-//! resolved input target, directly or through an accounted-for GOT entry.
+//! Check local GOT references against the resolved input target and any intervening GOT entry.
 #![forbid(unsafe_code)]
 
 pub mod fields;
@@ -52,8 +51,11 @@ impl<'a> Table<'a> {
         *self.checked.entry(kind).or_default().entry(disposition).or_default() += 1;
     }
 
-    // Hosted GOT and TLS references are reduced to plain fields before
-    // checking. Transfer those counts back to the original ELF type.
+    pub fn gc_edge(&mut self) {
+        self.record(0, "gc_edge");
+    }
+
+    // Transfer normalized GOT and TLS counts back to the original ELF type.
     pub fn normalized(&mut self, source: u32, kind: u32, disposition: &'static str) {
         self.record(source, disposition);
         if kind != tls::TLSDESC_CALL {
@@ -75,15 +77,12 @@ impl<'a> Table<'a> {
         Ok(std::mem::take(&mut self.checked))
     }
 
-    /// Paired GD and TLSDESC inputs must use a verified dynamic TLS
-    /// slot rather than a fixed displacement.
+    /// Require verified dynamic TLS slots for paired GD and TLSDESC inputs.
     pub fn client() -> Self {
         Self { dynamic_tls: true, ..Self::default() }
     }
 
-    /// Candidate local words from a client GOT after removing the PLT
-    /// prefix and all import slots. The client checker separately binds
-    /// each PIE word to exactly one RELATIVE or packed relocation.
+    /// Local GOT candidates. Client checks each PIE word's loader adjustment.
     pub fn client_with_locals(pie: bool, words: &BTreeMap<u64, u64>) -> Self {
         let local = words.iter().map(|(&site, &word)| (site, (word, false))).collect();
         Self { pie, local, ..Self::client() }

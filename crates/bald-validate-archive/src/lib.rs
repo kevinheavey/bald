@@ -24,35 +24,8 @@ impl From<object::Error> for Error {
     }
 }
 
-fn bitcode(data: &[u8]) -> bool {
-    data.starts_with(b"BC\xc0\xde") || data.starts_with(&[0xde, 0xc0, 0x17, 0x0b])
-}
-
-/// Match inert metadata of native Rust/LLVM input objects. Do not treat
-/// labels, referenced bytes or linker-plugin bitcode as opaque metadata.
 pub fn excluded_metadata(obj: &Elf<'_>, index: usize) -> bool {
-    use object::elf;
-    let Some(s) = obj.sections.get(index) else { return false };
-    if s.flags != u64::from(elf::SHF_EXCLUDE)
-        || s.kind != elf::SHT_PROGBITS
-        || s.align != 1
-        || s.addr != 0
-        || s.link != 0
-        || s.info != 0
-        || s.entsize != 0
-        || s.data.len() as u64 != s.size
-        || obj.symbols.iter().any(|sym| sym.section == index)
-        || obj.relas.iter().any(|r| r.section == index)
-    {
-        return false;
-    }
-    match s.name {
-        b".rmeta" => s.data.starts_with(b"rust\0\0\0"),
-        b".rmeta-link" => s.data.ends_with(b"rust-end-file"),
-        b".llvmbc" => bitcode(s.data),
-        b".llvmcmd" => s.data.is_empty() && obj.sections.iter().any(|section| section.name == b".llvmbc"),
-        _ => false,
-    }
+    bald_validate_provider::archive::excluded_metadata(obj, index)
 }
 
 /// Paths of external members, in physical order, for the invocation
@@ -91,9 +64,9 @@ enum Strength {
     Strong,
 }
 
-// Name, definition strength, ELF symbol type and visibility. Two groups may
+// Name, ELF binding, symbol type and visibility. Two groups may
 // differ in contents, but must advertise the same providers for lookup.
-type Exports<'a> = BTreeMap<Name<'a>, (Strength, u8, u8)>;
+type Exports<'a> = BTreeMap<Name<'a>, (u8, u8, u8)>;
 
 #[derive(Default)]
 struct Object<'a> {
@@ -101,7 +74,7 @@ struct Object<'a> {
     bytes: &'a [u8],
     definitions: Vec<(Name<'a>, Strength)>,
     regular_winners: BTreeSet<Name<'a>>,
-    non_plain: Vec<Name<'a>>,
+    non_plain: Vec<(Name<'a>, bool)>,
     demands: Vec<Name<'a>>,
     tls: Vec<(Name<'a>, bool)>,
     groups: BTreeMap<Name<'a>, Exports<'a>>,
@@ -121,7 +94,7 @@ fn require_native(elf: &Elf<'_>) -> Result<(), Error> {
 
 impl<'a> Object<'a> {
     fn read(bytes: &'a [u8], native_only: bool, aliases: bool, imports: bool) -> Result<Self, Error> {
-        use object::elf;
+        use object::elf::{self, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
         let elf = parse(bytes).map_err(|error| Error::Unsupported(error.to_string()))?;
         if elf.kind != elf::ET_REL || elf.sections.is_empty() || !elf.segments.is_empty() {
             return Err(Error::Unsupported("expected an ELF relocatable object".into()));
@@ -138,47 +111,33 @@ impl<'a> Object<'a> {
         // protected definitions. Binding checks the actual chosen rows.
         let mut names = BTreeSet::new();
         for (row, s) in elf.symbols.into_iter().enumerate().filter(|(_, s)| s.bind != elf::STB_LOCAL) {
-            let common = s.section == usize::from(elf::SHN_COMMON);
-            let tls = s.kind == elf::STT_TLS;
+            let common = s.section == usize::from(elf::SHN_COMMON) && s.section >= elf.sections.len();
+            let tls = s.kind == STT_TLS;
             let unsupported = |why: &str| {
                 Error::Unsupported(format!("{why} for archive symbol {:?}", String::from_utf8_lossy(s.name)))
             };
             // The archive index presents GNU unique objects as concrete
             // definitions. Binding of a selected member is checked separately.
-            let unique = s.bind == elf::STB_GNU_UNIQUE && s.kind == elf::STT_OBJECT && s.section != 0;
+            let unique = s.bind == elf::STB_GNU_UNIQUE && (s.kind == STT_OBJECT || tls) && s.section != 0;
             if s.bind > elf::STB_WEAK && !unique
                 || s.name.is_empty()
                 || s.name.contains(&b'@')
-                    && !(imports
-                        && s.section == 0
-                        && s.bind == elf::STB_GLOBAL
-                        && s.vis == elf::STV_DEFAULT
-                        && matches!(s.kind, elf::STT_NOTYPE | elf::STT_FUNC)
-                        && s.name.split(|&c| c == b'@').count() == 2
-                        && elf.relas.iter().any(|r| r.symbol == row))
-                    && (!aliases
-                        || s.section == 0
-                        || (s.kind, s.bind, s.vis) != (elf::STT_FUNC, elf::STB_GLOBAL, elf::STV_DEFAULT)
-                        || s.size == 0
-                        || groups.get(s.section) != Some(&None)
-                        || elf.relas.iter().any(|r| r.symbol == row))
-                || !matches!(
-                    s.kind,
-                    elf::STT_NOTYPE
-                        | elf::STT_OBJECT
-                        | elf::STT_FUNC
-                        | elf::STT_GNU_IFUNC
-                        | elf::STT_TLS
-                        | elf::STT_COMMON
-                )
+                    && !bald_validate_provider::archive::versioned_symbol(
+                        &s,
+                        aliases,
+                        imports,
+                        groups.get(s.section) != Some(&None),
+                        elf.relas.iter().any(|r| r.symbol == row),
+                    )
+                || !matches!(s.kind, STT_NOTYPE | STT_OBJECT | STT_FUNC | STT_GNU_IFUNC | STT_TLS | STT_COMMON)
             {
                 return Err(unsupported("unsupported binding, name or type"));
             }
             if common
                 && (s.bind != elf::STB_GLOBAL
                     || !s.value.is_power_of_two()
-                    || !matches!(s.kind, elf::STT_OBJECT | elf::STT_COMMON | elf::STT_TLS))
-                || !common && s.kind == elf::STT_COMMON
+                    || !matches!(s.kind, STT_OBJECT | STT_COMMON | STT_TLS))
+                || !common && s.kind == STT_COMMON
             {
                 return Err(unsupported("invalid common definition"));
             }
@@ -192,33 +151,33 @@ impl<'a> Object<'a> {
             obj.tls.push((s.name, tls));
             if s.vis != elf::STV_DEFAULT
                 || s.bind != elf::STB_GLOBAL
-                || !(s.kind == elf::STT_FUNC || s.section == 0 && s.kind == elf::STT_NOTYPE)
+                || !(s.kind == STT_FUNC || s.section == 0 && s.kind == STT_NOTYPE)
                 || s.section != 0 && (s.size == 0 || groups.get(s.section) != Some(&None))
             {
-                obj.non_plain.push(s.name);
+                obj.non_plain.push((s.name, s.section == 0));
             }
             if s.section != 0 {
                 // Absolute definitions participate just like section-relative
                 // providers. The ELF reader checked special section indices.
-                let rank = if common {
-                    Strength::Common
-                } else if s.bind == elf::STB_WEAK {
-                    Strength::Weak
-                } else {
-                    Strength::Strong
+                let rank = match (common, s.bind) {
+                    (true, _) => Strength::Common,
+                    (_, elf::STB_WEAK) => Strength::Weak,
+                    _ => Strength::Strong,
                 };
                 if !names.insert(s.name) {
                     return Err(unsupported("repeated definition in one object"));
                 }
                 if let Some(&Some(group)) = groups.get(s.section) {
-                    obj.groups.entry(group).or_default().insert(s.name, (rank, s.kind, s.vis));
+                    // Hidden definitions still provide the same archive names.
+                    // Bindings merges visibility even when this copy is discarded.
+                    let hidden = s.vis == elf::STV_HIDDEN && matches!(s.kind, STT_FUNC | STT_OBJECT);
+                    let vis = if hidden { elf::STV_DEFAULT } else { s.vis };
+                    obj.groups.entry(group).or_default().insert(s.name, (s.bind, s.kind, vis));
                 }
                 if s.vis == elf::STV_HIDDEN
                     || s.vis == elf::STV_DEFAULT
-                        && matches!(
-                            (s.kind, s.bind),
-                            (elf::STT_FUNC, elf::STB_GLOBAL | elf::STB_WEAK) | (elf::STT_OBJECT, elf::STB_WEAK)
-                        )
+                        && matches!(s.kind, STT_FUNC | STT_OBJECT)
+                        && matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                         && s.size > 0
                 {
                     obj.regular_winners.insert(s.name);
@@ -233,8 +192,9 @@ impl<'a> Object<'a> {
     }
 }
 
-// Require the index to name every definition in member order.
-fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error> {
+// LLD can derive lazy definitions directly from unindexed thin members.
+// When present, the index must still name every definition in member order.
+fn members<'a>(input: &Input<'a>, shared: bool, imports: bool, mode: Mode) -> Result<Vec<Object<'a>>, Error> {
     let bytes = input.bytes;
     let thin = thin_members(bytes)?;
     if thin.len() != input.thin.len() {
@@ -245,9 +205,12 @@ fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error
     }
     let archive = ArchiveFile::parse(bytes)?;
     if !matches!(archive.kind(), ArchiveKind::Gnu | ArchiveKind::Gnu64) {
-        return Err(Error::Unsupported("expected an indexed GNU archive".into()));
+        return Err(Error::Unsupported("expected a GNU archive".into()));
     }
-    let mut index = archive.symbols()?.ok_or_else(|| Error::Unsupported("missing archive index".into()))?;
+    let mut index = archive.symbols()?;
+    if index.is_none() && (mode != Mode::BaldLld || thin.is_empty()) {
+        return Err(Error::Unsupported("missing archive index".into()));
+    }
     let mut objects = Vec::new();
     for (i, member) in archive.members().enumerate() {
         let member = member?;
@@ -255,55 +218,46 @@ fn members<'a>(input: &Input<'a>, shared: bool) -> Result<Vec<Object<'a>>, Error
         if member.header().is_none_or(|h| h.name.starts_with(b"#1/")) {
             return Err(Error::Unsupported("non-GNU member header".into()));
         }
+        let bad_offset = || Error::Unsupported("invalid archive member offset".into());
         let (offset, data) = if member.is_thin() {
-            // External members have no in-archive payload or padding.
-            // Their headers occupy the final contiguous run of the file.
-            let distance = (thin.len() - i).checked_mul(size_of::<Header>());
-            let at = distance
-                .and_then(|n| bytes.len().checked_sub(n))
-                .ok_or_else(|| Error::Unsupported("invalid thin member offset".into()))?;
+            // Thin headers form a contiguous run without payload or padding.
+            let size = (thin.len() - i).checked_mul(size_of::<Header>()).ok_or_else(bad_offset)?;
+            let at = bytes.len().checked_sub(size).ok_or_else(bad_offset)?;
             let data = input.thin[i].as_ref();
             if member.size() != data.len() as u64 {
                 return Err(Error::Unsupported(format!("thin member {i} size mismatch")));
             }
             (at as u64, data)
         } else {
-            let at = member
-                .file_range()
-                .0
-                .checked_sub(size_of::<Header>() as u64)
-                .ok_or_else(|| Error::Unsupported("invalid archive member offset".into()))?;
+            let start = member.file_range().0;
+            let at = start.checked_sub(size_of::<Header>() as u64).ok_or_else(bad_offset)?;
             (at, member.data(bytes)?)
         };
-        if bitcode(data) {
+        if bald_validate_provider::archive::bitcode(data) {
             return Err(Error::Unsupported(format!("bitcode-only archive member at {offset:#x}")));
         }
         // Older rlibs store raw Rust metadata. Whole-archive still requires objects.
-        if !input.native_only
-            && !input.whole_archive
-            && matches!(member.name(), b"lib.rmeta" | b"rust.metadata.bin")
-            && data.starts_with(b"rust\0\0\0")
-            && data.len() > 8
-        {
+        let metadata = matches!(member.name(), b"lib.rmeta" | b"rust.metadata.bin");
+        if metadata && !input.native_only && !input.whole_archive && data.starts_with(b"rust\0\0\0") && data.len() > 8 {
             continue;
         }
-        let mut obj = Object::read(data, input.native_only, shared, false).map_err(|error| match error {
-            Error::Unsupported(reason) => Error::Unsupported(format!(
-                "archive member {:?} at {offset:#x}: {reason}",
-                String::from_utf8_lossy(member.name())
-            )),
+        let label = String::from_utf8_lossy(member.name());
+        let mut obj = Object::read(data, input.native_only, shared, imports).map_err(|error| match error {
+            Error::Unsupported(why) => Error::Unsupported(format!("archive member {label:?} at {offset:#x}: {why}")),
             other @ Error::Contradiction(_) => other,
         })?;
-        for &(name, _) in &obj.definitions {
-            let advertised = index.next().transpose()?;
-            if !advertised.is_some_and(|s| s.offset().0 == offset && s.name() == name) {
-                return Err(Error::Unsupported(format!("archive index mismatch at member {offset:#x}")));
+        if let Some(index) = &mut index {
+            for &(name, _) in &obj.definitions {
+                let advertised = index.next().transpose()?;
+                if !advertised.is_some_and(|s| s.offset().0 == offset && s.name() == name) {
+                    return Err(Error::Unsupported(format!("archive index mismatch at member {offset:#x}")));
+                }
             }
         }
         obj.member = Some(dynamic::Member { index: i, name: member.name(), thin: member.is_thin() });
         objects.push(obj);
     }
-    if index.next().is_some() {
+    if index.is_some_and(|mut rows| rows.next().is_some()) {
         return Err(Error::Unsupported("extra archive index entry".into()));
     }
     Ok(objects)
@@ -340,11 +294,17 @@ struct Operand {
     group: Option<usize>,
 }
 
-fn read<'a>(input: &Input<'a>, objects: &mut Vec<Object<'a>>, shared: bool, imports: bool) -> Result<Operand, Error> {
+fn read<'a>(
+    input: &Input<'a>,
+    objects: &mut Vec<Object<'a>>,
+    mode: Mode,
+    shared: bool,
+    imports: bool,
+) -> Result<Operand, Error> {
     let start = objects.len();
     let archive = input.bytes.starts_with(&MAGIC) || input.bytes.starts_with(&THIN_MAGIC);
     if archive {
-        objects.extend(members(input, shared)?);
+        objects.extend(members(input, shared, imports, mode)?);
     } else {
         if !input.thin.is_empty() {
             return Err(Error::Unsupported("thin snapshots on a direct object".into()));
@@ -422,7 +382,8 @@ fn ordered<'a>(
             let objects = objects.len()..objects.len();
             scope.record(i, input).map(|()| Operand { objects, lazy: false, group: input.group })
         } else {
-            read(input, &mut objects, entry.is_none(), dsos.is_some() && entry.is_some())
+            let hosted = dsos.is_some() && entry.is_some();
+            read(input, &mut objects, mode, entry.is_none() || hosted && mode == Mode::BaldLld, hosted)
         }
         .map_err(|e| match e {
             Error::Unsupported(reason) => Error::Unsupported(format!("input {i}: {reason}")),
@@ -442,9 +403,22 @@ fn ordered<'a>(
         }
     }
     if let (Some(scope), Some(entry)) = (&mut dsos, entry) {
-        scope.discharge(&operands, &mut objects, entry);
+        if mode == Mode::BaldLld {
+            let defs = objects.iter().flat_map(|o| o.definitions.iter().map(|d| d.0));
+            let uses = objects.iter().flat_map(|o| o.demands.iter().copied());
+            let aliases = scope.names.executable_aliases(defs, uses).map_err(|e| Error::Unsupported(e.into()))?;
+            if !aliases.is_empty() {
+                for (name, _) in objects.iter_mut().flat_map(|o| &mut o.definitions) {
+                    *name = aliases.get(name).copied().unwrap_or(name);
+                }
+            }
+        }
+        if rules.is_none() {
+            scope.discharge(&operands, &mut objects, entry);
+        }
     }
-    let selected = match policy::order(mode, &operands, &objects, entry, rules) {
+    let lld = dsos.as_deref_mut().filter(|d| d.lld);
+    let selected = match policy::order(mode, &operands, &objects, entry, rules, lld) {
         // Until we've excluded interactions with the DSO set, a clash
         // in the static projection cannot establish a contradiction.
         Err(Error::Contradiction(why)) if dsos.is_some() => return Err(Error::Unsupported(why)),

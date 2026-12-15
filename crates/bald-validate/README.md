@@ -70,6 +70,14 @@ properties covered by that profile for the supplied bytes.
 | Did the program behave correctly? | Execution tests exercise the compiler, loader and runtime separately. The checker assumes trusted source compilation and native objects. Non-allocated DWARF may be excluded and counted separately. |
 | Did every link in a build pass? | The [Cargo harness](../../scripts/validator-corpus.md#check-the-native-links-in-a-fresh-cargo-build) pairs the application, build scripts and proc-macro libraries with their captures. A single final-image check cannot certify an entire build. |
 
+The runtime check excludes recognized non-allocated DWARF sections, including
+`.debug_pubnames`, only after checking section headers, symbols, relocation
+bounds and isolation. RELA and explicit-addend CREL tables must account for
+every field without overlaps. A zero-addend 64-bit address in `.debug_info` or
+`.debug_addr` may name an external symbol. Its symbol table entry and all
+runtime references still participate in resolution. The exclusion counts
+do not certify debug contents.
+
 [Smoke CI](../../.github/workflows/validator-smoke.yml) checks the Cargo
 graph and the source paths Cargo lists for the two binaries. This catches
 direct source inclusions across the boundary as well as crate dependencies.
@@ -113,6 +121,9 @@ or prove it received the correct files.
   scope. Check aligned contribution placement, load permissions and extents,
   section-to-file mapping, BSS zero fill and entry. Check all unchanged input
   bytes and all non-overlapping RELA fields. Padding bytes are unconstrained.
+  In hosted links with section collection, a zero-addend `R_X86_64_NONE`
+  record in code can retain a defined function or object. Count these
+  records under `gc_edge` and compare all bytes at their offsets.
 * For each ordinary global name require the unique strong definition or the
   first weak definition. Combine default, hidden and protected visibility
   from references and definitions. Undefined weak references resolve to zero. Local
@@ -131,12 +142,20 @@ or prove it received the correct files.
   single resulting note or its omission and matching note and property headers.
   Check the union of x86 ISA-1 needed masks and the Linux ABI tag
   including its note header. Forced features are unsupported.
+  A hosted shared library may place a Mozilla toolkit timestamp immediately
+  before the GNU build ID. Check the original note bytes, timestamp format
+  and exact extent of their combined read-only `PT_NOTE`. Hosted LLD
+  executables may have a Crashpad note between the Linux ABI tag and
+  build ID. Check its header, position and single PC-relative
+  64-bit descriptor against the input relocation and resolved target.
 * Require a read-only-after-relocation prefix for `.data.rel.ro`, including
   page rounding and no ordinary writable data in the protected range.
 
 * For static targets including unresolved weak names, check GOTPCREL, GOTPCRELX and REX_GOTPCRELX
   at instruction boundaries decoded with iced-x86. Accept addend −4 and
-  the CRT's unrelaxed −5 compare with a trailing immediate. Check the original
+  allow −5 for an unrelaxed CMP, TESTB or PINSRQ with a trailing immediate.
+  RIP-relative MOVQ, MOVSD, MOVHPS, PUSH, CMP, TESTB, CMOVcc and PINSRQ slot reads must
+  preserve their opcodes and any immediate and address a verified eight-byte slot. Check the original
   instruction, its direct rewrite or indirect slot, exact effective target
   and every unaffected byte. Account for all generated slots including
   incremental spare capacity. Other rewrites are unsupported.
@@ -206,10 +225,45 @@ Decode instruction boundaries from each function start in both the input
 and the output. This does not prove the compiler's metadata correct. In either mode, repeat `--keep-unique=NAME` to preserve
 specified global functions. The same options work with `--invocation`.
 
+Outside folding mode, a detached `.llvm_addrsig` table with `sh_link=0`
+can carry stale indices after symbol stripping. The checker requires
+an isolated, excluded table of complete nonzero ULEB128 records. It
+never uses these indices to justify sharing storage.
+
 After COMDAT selection and optional section GC, folded functions must agree
 on all unwind records, including resolved exception handlers and tables.
 The profile excludes incremental layouts, merged and TLS sections, startup fragments and arrays,
 GOT rewrites, absolute and common definitions, and retained relocations.
+
+For hosted executables, invocation and snapshot checks accept `--icf=all`
+on full, unstripped LLD links. Whole-function symbols can propose shared
+addresses. Distinguish file-local and hidden functions by extent and
+visibility. For repeated file-local rows with no global definition, try
+the symbol-table order and verify each candidate's bytes, references
+and exact symbol multiplicity. Ordinary placement still packs each
+representative with the remaining code, including startup fragments.
+Members of a folded class must agree on `SHF_GNU_RETAIN`. An output
+retain flag requires a corresponding live retained input.
+In a folded body, PLT and GOT references to an import must agree on the
+name, binding, type and addend. For regular GOT and dynamic TLS references,
+the definition offset and addend must agree separately. References to
+pooled literals may start at unrelated input offsets if the full atom,
+element width, string flag and effective offset agree. Each member still
+needs independent checks of the pool placement, relocated fields, slots
+and TLS sequences.
+
+Hosted LLD retains the first member of a folded class and raises its
+alignment to the maximum requested by any member. Check that position
+in the ordinary file order even if a later object requires the stronger
+alignment.
+
+Hosted LLD may also fold read-only objects and relocation-bearing
+tables in `.data.rel.ro`. A full-size local output symbol, a PC-relative
+code reference or an absolute pointer in a read-only-after-relocation
+table can propose a location. Check the representative against the
+ordinary placement order and reject folds of publicly defined objects. Compare the bytes and relocation targets of every member.
+A folded pointer occupies one address, so require exactly one loader
+write there while checking each input field against the shared bytes.
 
 ## Section garbage collection
 
@@ -226,10 +280,19 @@ the resulting live set. Unstripped images must also omit discarded definitions.
 Ordinary inputs may use per-function and per-data suffixes such as
 `.text.stage0` and `.rodata.table`. Group surviving inputs by output family
 in object and section-table order, respecting individual alignments.
+LLD executables and shared objects can align a file's first contribution
+to its strongest live member. Verify every intervening padding byte and
+the resulting extents before checking symbols and references.
 Special ordering classes such as `.text.hot` remain out of scope.
 Before resolving symbols the checker selects the first COMDAT group per
 signature. It checks group membership, associated relocations, reachability
 of the entire winning group and supported link-order metadata.
+A hidden object or function definition in a discarded copy still restricts
+the winner's visibility. GNU unique objects and TLS definitions require
+a selected data group without competing definitions. TLS signatures must
+fit their member's template. For hosted executables with `--export-dynamic`, the
+validator checks the exact GNU unique binding, address and size of exported
+objects. Dynamic exports of GNU unique TLS symbols remain unsupported.
 The supported startup roots include `.init`, `.fini`, winning hook
 definitions and preinit, init and fini arrays. Verify pointer order by
 priority and input order, generated bounds and stack declarations. The
@@ -243,12 +306,20 @@ different inputs would produce the same bytes and addresses.
 After ordinary `.rodata`, the checker accounts for every string,
 fixed-width constant and alignment gap. The inventory includes all
 live input copies, even if several share one output address. It checks
-one- and four-byte string terminators and constants of 2, 4, 8, 16 or
+one-, two- and four-byte string terminators and constants of 2, 4, 8, 16 or
 32 bytes, including packed constants. The separate `rodata.cst32`
 section has its own extent and alignment checks.
 
 For byte strings with a common alignment, an omitted string may use one
-unambiguous aligned suffix. Mixed pools require whole, disjoint values.
+unambiguous aligned suffix. Mixed pools require whole values. For a
+pool with all 32 FxHash classes represented by nonzero values, the
+checker first tries to reconstruct every placement in class order, then
+by first input occurrence. Each class starts on its strongest alignment.
+A constant and a string may share a slot only if the complete bytes
+including the terminator match and the slot meets both alignments.
+This check accounts for the complete extent and every zero-filled gap.
+
+For other mixed layouts the checker requires disjoint values.
 The checker matches exact bytes and alignment before reading dependent
 fields. A byte that can belong to only one value forces its location.
 Copies at different alignments must have distinct alignment requirements.
@@ -268,10 +339,29 @@ atoms only. Exact bytes establish content. Unresolved ambiguities remain
 unsupported.
 
 Section-symbol addends select an input position before merging. Label
-addends apply after placement. For a RIP-relative MOV using a section
-symbol, both the addend and the position after the four-byte PC bias
-must select the same atom. Separate checks cover the trailing selector
-in SHUFPD and row-relative offsets in LLVM switch tables.
+addends apply after placement. A 64-bit RIP-relative LEA on a local
+byte-string label may compute a one-past-end pointer or a lookup base
+before the first string at offset zero. LEA may also address the exact
+end of a local or hidden global object occupying a whole atom. Each requires
+an independently placed label and checked address arithmetic.
+For a RIP-relative MOV or LEA
+using a section symbol, both the addend and the position after the
+four-byte PC bias must select the same atom. A LEA may form the end
+of a section consisting of a single four-byte constant. For local
+labels, the PC bias includes the trailing immediate in SIMD comparisons,
+PINSRW, SHUFPS, SHUFPD, INSERTPS, BLENDPS/PD, PBLENDW, VINSERTI128, VEX blends, EVEX
+broadcast compares and ternary logic, PCLMULQDQ and word comparisons. Separate
+checks cover row-relative offsets in LLVM switch tables and dedicated
+`.rodata.<name>.rel` arrays. The latter must have a PC32 relocation
+for every four-byte row, with the row offset canceled by the addend
+for each named target. In a switch table of end pointers, the remaining
+addend must exactly equal the size of the named local object.
+A live LEA can identify an embedded switch table whose first row
+targets a pooled string or a single NUL-terminated string in its own
+read-only section. When discarded COMDAT code takes the address of a live table in ordinary
+`.rodata`, require a dense PC32 array through the end of the section.
+The first row identifies the pooled string section. Every subsequent
+row must name a local object in that section and cancel its row offset.
 
 The [pool proofs](../bald-validate-pool/src/lib.rs) cover two predicates.
 For 64-bit offsets and power-of-two alignments, candidate subtraction
@@ -307,7 +397,10 @@ resolver. Require ENDBR64 exactly when the image advertises IBT and
 check the jump from its actual instruction end. The resolver's return
 value depends on the runtime. Check static TLS initialization, zero-fill,
 alignment, symbol offsets and local-exec fields, including the supported
-initial-exec MOV rewrite. See [IFUNC](tests/ifunc.rs) and [TLS](tests/tls.rs).
+initial-exec MOV rewrite. For zero-filled TLS, accept minimal alignment
+or align each file to its strongest live zero-filled TLS section.
+Check both the section extent and the complete TLS segment in either
+case. See [IFUNC](tests/ifunc.rs) and [TLS](tests/tls.rs).
 
 ## Ordinary unwind records
 
@@ -321,14 +414,24 @@ padding, even when two encodings represent the same value.
 
 Each live frame must describe the correct code range and preserve its
 unwind instructions. GNU ld may shorten a CIE or ordinary frame by four
-trailing no-op bytes for alignment. The checker must first establish that
-the retained instructions end at an opcode boundary. An unwind record
+trailing no-op bytes for alignment. Two folded input functions may
+differ by four such bytes when the assembler pads the last frame in a
+section. In both cases the checker must establish that the retained
+instructions end at an opcode boundary. An unwind record
 never makes code live. The report counts these records separately.
+A zero-range input frame can be omitted only for an empty executable
+section named by its section symbol, with a checked PC relocation to
+offset zero, no handler and no range relocation. It contributes no live
+PC, and a fresh link must omit the record from both output tables.
 Signal-frame markers must survive linking.
 For the supported C cleanup and C++ catch records the validator locates
 the personality and LSDA fields from the decoded headers and checks their
 relocations, call-site ranges and type references against live code and
-data. See the [frame tests](../bald-validate-frames/tests/frames.rs) and
+data. An indirect type pointer can share `.data` with other objects.
+Each referenced cell must have one complete, aligned address relocation.
+When the relocation identifies a local section, the validator requires
+a matching local typeinfo object spanning that section.
+See the [frame tests](../bald-validate-frames/tests/frames.rs) and
 [exception tests](tests/exceptions.rs). Compiler correctness and general
 exception handling are outside this check.
 
@@ -455,6 +558,25 @@ lookup through the requested GNU or SysV tables. The API
 The claim covers dynamic exports. It excludes the static symbol table's
 naming convention for private aliases.
 
+## Extended section numbers
+
+For large x86-64 relocatable inputs, read the section count and section
+name table index from the null header when the ELF escape values request
+them. Check each extended symbol index against the corresponding
+`SHT_SYMTAB_SHNDX` row. Real sections numbered `0xfff1` and `0xfff2`
+keep their section-relative addresses even when another input defines
+absolute or COMMON symbols. Large inputs with absolute definitions
+other than file labels, or with COMMON definitions, remain unsupported.
+
+## Compact object relocations
+
+For x86-64 ELF64 objects, the validator accepts explicit-addend CREL
+tables alongside RELA. It decodes symbol, type, offset and addend deltas
+without using the linker, checks group membership and derives the number
+of live fields from the advertised record counts. Truncated records,
+out-of-range symbol references and trailing bytes fail the check. This
+support does not extend to compact dynamic relocations in the output.
+
 ## Hosted executables
 
 The [C and C++ tests](tests/hosted_dynamic.rs) and [Cargo
@@ -466,16 +588,94 @@ See [capture instructions](../../scripts/validator-corpus.md) for larger
 targets and measurement runs. A separate execution probe supplements
 the byte and relocation checks.
 
-For hosted executables, `--export-dynamic` or `-E` makes the visible
+A copied object can have both direct and GOT references in one executable.
+The checker requires direct fields to address the copy and GOT references
+to address the same symbol's `GLOB_DAT` slot. LLD can interleave those
+writes with imported pointers and `COPY` records. Each write needs an
+independently derived destination, width and symbol.
+
+For an unresolved hidden weak hook in an LLD shared object, each
+guarded PLT32 reference must resolve to zero. A GOTPCREL comparison
+or unrelaxed REX_GOTPCRELX load must read the hook's own zero word.
+Exclude that word from both RELA and RELR adjustments. Check that
+retained symbol rows have local binding and hidden visibility, and
+that collection removes hooks with no surviving references.
+
+For an executable with `--wrap=foo`, the [command tests](tests/command_options.rs)
+check archive selection of `__wrap_foo` and resolution of `__real_foo` to
+the original provider. LLD also redirects references through an object's
+own default-visible global function definition. The checker preserves
+the definition and resolves each affected relocation through the wrapper.
+Versioned wrapped references remain unsupported.
+
+In hosted LLD executables, an isolated default function alias such as
+`foo@@V` can satisfy an ordinary reference to `foo`. The checker verifies
+the archive index with the original names before selecting the default.
+It rejects competing regular definitions, multiple defaults, explicit
+version demands and shared libraries that mention the alias family.
+
+The checker places Clang's `xray_instr_map` and `xray_fn_idx` in code
+address order. It verifies the text association, record bytes, PC-relative
+relocations and requested registry boundaries. LLD collection follows
+the owning code. GNU collection with XRay is outside this profile.
+
+For hosted LLD links with garbage collection, identifier-named code and
+data sections use the same liveness graph as ordinary contributions.
+`SHF_GNU_RETAIN` roots an input even without a reference. A live reference
+to a synthesized `__start_` or `__stop_` boundary keeps all winning parts
+of that section under the default `-z nostart-stop-gc`. The checker
+derives permissions from the live inputs, checks alignment, and binds
+the boundary symbols to the resulting extent. Code gaps require x86 NOPs
+or INT3 bytes. Data gaps require zeroes. Executable and data records
+cannot share a section. Empty read-only declarations with byte alignment
+contribute no bytes, padding or additional permissions.
+
+In LLD mode without wrapping, a default-visible global function in the
+first block of shared libraries can satisfy an earlier ordinary strong
+reference before a later archive fallback. The checker rules out an
+earlier regular definition and checks the provider's default version.
+A default function or indirect function with weak or global binding can
+also satisfy plain calls if all regular definitions are weak, lazy and
+later than that provider. Other references may still select the member.
+The checker also handles the opposite direction. A strong, unversioned
+function reference from a shared library can extract an earlier lazy
+member when no shared library defines the name. Process these references
+in dynamic symbol order, including those from as-needed libraries.
+A later archive member may import a shared name when no regular input
+can supply it or when a regular definition already won before the first
+shared library mentioning that name. A competing member selected on
+first encounter must have an independent outstanding demand.
+The [selection tests](../bald-validate-archive/tests/selection.rs)
+exercise both orders and ambiguous candidates.
+
+For hosted executables, `--export-dynamic`, `-export-dynamic` or `-E` makes the visible
 winning definitions in selected objects roots of section GC. The last
 enable or `--no-export-dynamic` wins. Exact `--export-dynamic-symbol=NAME`
 requests still apply when global export is off. The [export tests](tests/executable_exports.rs)
 check functions, data, BSS, TLS, pooled constants and zero-sized CRT
 labels. Hidden names stay private. GNU mode also checks the generated
 `_edata`, `__bss_start` and `_end` against ordinary data and BSS sections.
-The checker requires default visibility for published names and does
-not cover arbitrary export patterns, absolute exports or COMMON storage
-in this profile.
+The checker requires default visibility for published names and excludes
+arbitrary export patterns, absolute exports and COMMON exports. A regular
+object can shadow a single weak shared object of matching size. The
+checker verifies the executable's binding, size and mapped address.
+
+A hosted LLD executable without copy storage can have hidden COMMON
+objects at the start of `.bss`. The checker derives the live slots,
+checks local binding and hidden visibility, and verifies their sizes
+and alignment before placing ordinary BSS contributions. If minimal
+alignment misses the BSS extent, the ordinary block starts at the
+strongest live BSS alignment after COMMON. Each file then starts at
+its own strongest live BSS alignment.
+
+For a nonincremental LLD PIE with dynamic export enabled, an anonymous
+version script may restrict the exported definitions to a list of exact
+names and trailing-star prefixes. The checker applies the list to the
+winning definitions before GC. It requires a final `local: *;` rule.
+For example, `{ global: callback; public_*; local: *; };` keeps
+`callback` and names starting with `public_` public. A private function
+can remain live through a call, but its name must be local. The checker
+accepts hash comments and requires whitespace between list entries.
 
 These cases trust the compiler, the supplied shared libraries and the
 runtime loader. The validator uses the captured lookup scope. It cannot
@@ -598,9 +798,22 @@ archive member and then removes it. Both transitions take full links.
 A displaced weak body can remain valid code. A call to it still fails,
 even if the symbol table agrees with the wrong call.
 
-For hosted GNU libraries with a SONAME, check named version nodes,
-each node's optional earlier parent, exact global and local names,
-the local `_*` rule and a final local `*`. The [shared zlib history](../../scripts/verify-validator-shared-zlib.py)
+For hosted libraries, section GC starts from published definitions,
+startup sections and explicit retain roots. The [shared GC test](tests/command_options.rs)
+uses `-z defs` (also spelled `--no-undefined`). Every live strong import
+must resolve against a retained provider with the required version.
+Discarded calls do not require a provider. The loader write checks
+enforce `-z text` by requiring writable destinations, including packed
+RELR addresses. With `-z nocopyreloc` the checker also rejects COPY
+records. Hosted libraries may use `-z pack-relative-relocs` and the
+same glibc compatibility check as PIEs.
+
+For hosted libraries with a SONAME, check named version nodes, exact
+global and local names, the local `_*` rule and a final local `*`.
+The [script test](tests/hosted_script.rs) checks both drivers. GNU emits
+an absolute symbol for each node and records optional parent names.
+LLD checks parent references in the script but omits both the parent
+records and the extra symbols. The [shared zlib history](../../scripts/verify-validator-shared-zlib.py)
 uses the upstream version map. The [version tests](tests/hosted_versions.rs)
 also cover two direct strong function definitions with the same base
 name. The default and non-default aliases must agree with the version
@@ -726,6 +939,20 @@ See the [small two-edit case](tests/hosted_replacement.rs) and the
 [Cargo driver](../../scripts/validator-corpus.md#exercise-incremental-final-links-from-a-cargo-capture).
 Ambiguous proposals, new writable loads and arbitrary changes in object
 shape are outside this profile.
+
+For hosted DSOs, a local-dynamic reference can name a hidden definition
+in another input. Resolve it against the sole live matching TLS definition
+and check its module offset including any in-object addend. Multiple
+instruction paths can compute the same module base and branch to a
+common offset use, including by a backward jump. Each section needs
+a DTPOFF32 field after its first TLSLD pair. Check every live pair
+against the verified resolver or its exact executable relaxation.
+A GOT may interleave TLS pairs with ordinary dispatch words. Each
+imported global-dynamic pair needs adjacent module and offset writes
+for the same dynamic symbol. Local-dynamic pairs use symbol zero with
+a zero second word. If the version script localizes a global-dynamic
+target, the second word must equal the winning input definition's
+module-relative offset. Both words must lie in the protected GOT.
 
 The [TLS history](../../scripts/verify-validator-hosted-tls.py) validates
 both shared libraries and the executable after growth, shrinkage, provider
@@ -885,10 +1112,18 @@ before GC. A demand in later-discarded code can still pull a member.
 Repeated archive occurrences are distinct. The path-only mode does not
 infer a driver. Use `--invocation` for the GNU backward-demand extension
 or Bald's default lazy extraction order, scoped options, groups,
-whole archives and thin member snapshots. Ambiguous interleaved or
-reordered providers remain unsupported. The input-script reader handles
-a narrow set of input lists, groups, as-needed lists and x86-64 format
-declarations. It rejects unaccounted assignments.
+whole archives and thin member snapshots. In LLD mode a GNU thin archive
+may omit its index. The checker reads the external objects in physical
+order and checks each stored member size. If an index exists, it must
+still agree with the definitions and offsets, even for unselected members.
+With `--wrap`, LLD places lazy members in depth-first extraction order.
+Other hosted LLD links can place a batch of lazy members in archive order.
+The checker uses the selected order for both COMDAT selection and placement.
+Overlapping weak definitions in a reordered batch need a preceding weak
+winner or matching COMDAT signatures and export sets. Ambiguous
+interleaved or reordered providers remain unsupported. The input-script reader handles a narrow set of input lists,
+groups, as-needed lists and x86-64 format declarations. It rejects
+unaccounted assignments.
 
 ## Captured static replacements
 

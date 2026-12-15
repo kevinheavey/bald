@@ -183,12 +183,16 @@ impl Copies {
         library: &Library<'_>,
         definition: Definition,
         owner: Option<Definition>,
+        lld: bool,
     ) -> Result<(), ReadError> {
         let source =
             library.storage(definition.1).ok_or_else(|| ReadError::Unsupported("missing mapped COPY source".into()))?;
         let address = long(&record[8..]);
         let section = usize::from(u16::from_le_bytes(record[6..8].try_into().unwrap()));
-        if record[4] != source.bind << 4 | elf::STT_OBJECT
+        // Direct COPY demands are strong. LLD publishes their binding on
+        // the primary name. Alias names retain their provider binding.
+        let binding = if lld && owner.is_none() { elf::STB_GLOBAL } else { source.bind };
+        if record[4] != binding << 4 | elf::STT_OBJECT
             || record[5] != 0
             || section == 0
             || address == 0
@@ -209,8 +213,8 @@ impl Copies {
         Ok(())
     }
 
-    /// Check the COPY block immediately before absolute pointer writes.
-    /// Return the total number of non-GOT rows at the tail of .rela.dyn.
+    /// Check COPY writes and storage. Return the total number of non-GOT
+    /// rows after the prefix, including interleaved writes in LLD mode.
     pub fn check(
         &self,
         image: &Elf<'_>,
@@ -227,15 +231,16 @@ impl Copies {
         if rows.iter().filter(|r| is_copy(r)).count() != self.sites.len() {
             return Err("wrong COPY count".into());
         }
-        for r in &rows[start..end] {
+        // LLD groups COPY and GLOB_DAT by symbol. Check the exact set of
+        // COPY destinations even when the records are interleaved.
+        for r in rows.iter().filter(|r| is_copy(r)) {
             let row = u32::from_le_bytes(r[12..16].try_into().unwrap()) as usize;
-            if !is_copy(r)
-                || !seen.insert(row)
-                || r[16..] != [0; 8]
-                || self.sites.get(&row).is_none_or(|s| s.address != long(r))
-            {
+            if !seen.insert(row) || r[16..] != [0; 8] || self.sites.get(&row).is_none_or(|s| s.address != long(r)) {
                 return Err(format!("wrong COPY relocation for symbol {row}").into());
             }
+        }
+        if !lld && !rows[start..end].iter().all(is_copy) {
+            return Err("misplaced COPY relocation".into());
         }
         let mut claimed: BTreeSet<_> = sections(image)?.into_iter().map(|s| s.name).collect();
         for (relro, name, kind) in

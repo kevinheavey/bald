@@ -118,11 +118,13 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
     // The call to from_archive pulls a weak definition of token. Neither
     // the stronger but undemanded member nor token@@EX_1 from the later
     // DSO should replace its storage or version the executable export.
-    for driver in ["bfd", "lld"] {
+    for (driver, export_all) in [("bfd", false), ("lld", false), ("lld", true)] {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let source = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
-        source("member.c", "__attribute__((weak)) const int token=37; const int *from_archive(void){return &token;}");
+        // With -E, also check a regular strong object against the weak DSO export.
+        let attr = if export_all { "" } else { "__attribute__((weak))" };
+        source("member.c", &format!("{attr} const int token=37; const int *from_archive(void){{return &token;}}"));
         source("other.c", "const int token=99;");
         source("provider.c", "__attribute__((weak)) const int token=68; const int *provider(void){return &token;}");
         source("exports", "EX_1 { global: token; provider; local: *; };");
@@ -144,6 +146,10 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
         );
         run("clang", &["-fPIC", "-O2", "-c", "member.c", "other.c"]);
         run("ar", &["crs", "libmember.a", "member.o", "other.o"]);
+        let mut flags = vec!["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a", "./libweak.so"];
+        if export_all {
+            flags.push("-Wl,-export-dynamic");
+        }
         let saved = hosted::capture(
             dir,
             "clang",
@@ -151,7 +157,7 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
             "extern const int *from_archive(void), *provider(void);
              const int *(*volatile table)(void) = provider;
              int main(void){ const int *p = from_archive(); return (*p==37 && p==provider() && p==table()) ? 0:1; }",
-            &["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a", "./libweak.so"],
+            &flags,
         );
         let exe = std::process::Command::new(dir.join("app")).env("LD_LIBRARY_PATH", dir).status().unwrap();
         assert!(exe.success());
@@ -175,7 +181,7 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
         let token = row(b"token\0");
         let at = dynsym.offset as usize + 24 * token;
         let ver = section(b".gnu.version").offset as usize;
-        assert_eq!(saved.image[at + 4], 0x21);
+        assert_eq!(saved.image[at + 4], if export_all { 0x11 } else { 0x21 });
         assert_eq!(&saved.image[ver + 2 * token..][..2], &[1, 0]);
         let version = saved.image[ver + 2 * row(b"provider\0")];
         assert!(version > 1);
@@ -210,6 +216,9 @@ __attribute__((weak)) int optional(int n){return n+3;}
 __attribute__((visibility("hidden"))) int hidden(int n){return n+5;}
 int initialized=43, uninitialized;
 __thread int thread_value=4;
+__asm__(".pushsection .data.singleton,\"awG\",@progbits,singleton,comdat\n"
+        ".globl singleton\n.type singleton,@gnu_unique_object\n"
+        "singleton: .long 37\n.size singleton,4\n.popsection");
 int main(void){puts("ok");}
 "#;
     for driver in ["bfd", "lld"] {
@@ -256,12 +265,20 @@ int main(void){puts("ok");}
             b"initialized",
             b"uninitialized",
             b"thread_value",
+            b"singleton",
             b"__data_start",
             b"_IO_stdin_used",
         ] {
             reject(name, 8, "wrong executable export");
         }
         reject(b"optional", 4, "wrong executable export");
+        let unique = symbols.offset as usize + 24 * row(b"singleton").unwrap() + 4;
+        assert_eq!(saved.image[unique], 0xa1);
+        let mut global = saved.image.clone();
+        global[unique] = 0x11;
+        assert!(
+            matches!(validate_invocation(cmd, &global), Err(Error::Contradiction(s)) if s.contains("wrong executable export"))
+        );
         reject(b"__data_start", 6, "wrong executable export");
         for name in [b"_edata".as_slice(), b"__bss_start", b"_end"] {
             if driver == "bfd" {
@@ -292,4 +309,42 @@ fn missing_exports_fail_even_when_the_image_and_hash_table_agree() {
     saved.invocation.unchecked.push("-E".into());
     let result = validate_invocation(&saved.invocation, &saved.image);
     assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("missing executable export")), "{result:?}");
+}
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and link_snapshot"]
+fn lld_anonymous_script_filters_export_roots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let script = "{ global: callback; missing; public_*; local: *; };";
+    std::fs::write(dir.join("exports.map"), script).unwrap();
+    let mut saved = hosted::capture(
+        dir,
+        "clang",
+        "lld",
+        r#"
+extern int puts(const char *);
+int callback(void) { return 1; }
+int public_two(void) { return 2; }
+int private_three(void) { return 3; }
+__attribute__((noinline)) int helper(int n) { return n+5; }
+int main(int argc, char **argv) { puts(argv[0]); return helper(argc); }
+"#,
+        &[
+            "-fPIE",
+            "-pie",
+            "-ffunction-sections",
+            "-Wl,--build-id=fast,--gc-sections,-export-dynamic,--version-script=exports.map",
+            "-Wl,--undefined-version,--fatal-warnings,--color-diagnostics,--no-call-graph-profile-sort",
+        ],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let elf = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    assert!(elf.symbols.iter().any(|s| s.name == b"helper" && s.bind == 0));
+    assert!(!elf.symbols.iter().any(|s| s.name == b"private_three"));
+    for changed in [script.replace("callback;", ""), script.replace("public_*;", "private_*;")] {
+        saved.invocation.version_script.as_mut().unwrap().1 = changed.as_bytes().into();
+        let result = validate_invocation(&saved.invocation, &saved.image);
+        assert!(matches!(result, Err(Error::Contradiction(_))), "{result:?}");
+    }
 }

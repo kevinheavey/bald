@@ -109,6 +109,9 @@ pub fn exports<'a>(
     req: Request<'_>,
 ) -> Result<Exports<'a>, ReadError> {
     bindings.gnu_export_dynamic = cmd.is_some_and(|c| c.driver == Driver::Gnu && c.export_dynamic());
+    for name in bald_validate_exports::anonymous::private(cmd, bindings.winning_symbols(objects))? {
+        bindings.localize(name);
+    }
     let exports = Exports::derive(
         cmd,
         plugin.map(|p| p.names),
@@ -117,7 +120,7 @@ pub fn exports<'a>(
         req.libraries.iter().map(|d| d.library),
     )?;
     match cmd.filter(|c| c.soname.is_some()).and_then(|c| c.version_script.as_ref()) {
-        Some((_, source)) => exports.versioned(source, |name| bindings.localize(name)),
+        Some(_) => exports.versioned(|name| bindings.localize(name)),
         None => Ok(exports),
     }
 }

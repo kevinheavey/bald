@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
+bald-validate-elf-tables = { path = "../bald-validate-elf-tables" }

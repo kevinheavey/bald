@@ -4,7 +4,10 @@
 
 mod content;
 
-use bald_validate_elf::{Elf, ReadError};
+use bald_validate_elf::{
+    Elf, ReadError, Section,
+    properties::{CRASHPAD, TOOLKIT},
+};
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,7 +57,59 @@ impl std::str::FromStr for BuildId {
     }
 }
 
+fn toolkit_note(s: &Section<'_>) -> bool {
+    (s.kind, s.flags, s.align, s.link, s.info, s.entsize, s.size) == (7, 2, 4, 0, 0, 0, 36)
+        && s.data.len() == 36
+        && &s.data[..20] == b"\x08\0\0\0\x0f\0\0\0\x01\0\0\0mzbldid\0"
+        && s.data[20..34].iter().all(u8::is_ascii_digit)
+        && s.data[34..] == [0; 2]
+}
+
+fn crashpad(s: &Section<'_>) -> bool {
+    (s.kind, s.flags, s.align, s.link, s.info, s.entsize, s.size) == (7, 2, 4, 0, 0, 0, 32)
+        && s.data.len() == 32
+        && &s.data[..24] == b"\x09\0\0\0\x08\0\0\0INFOCrashpad\0\0\0\0"
+}
+
 impl BuildId {
+    /// Toolkit timestamps are literal. Crashpad notes contain one PC64
+    /// field whose target the placement and relocation passes prove.
+    pub fn check_link(self, objects: &[Elf<'_>], elf: &Elf<'_>, image: &[u8]) -> Result<(), ReadError> {
+        let mut found = false;
+        let mut toolkit = None;
+        for obj in objects {
+            for (i, s) in obj.sections.iter().enumerate() {
+                if s.name == TOOLKIT
+                    && (toolkit.replace(s.data).is_some()
+                        || !toolkit_note(s)
+                        || obj.relas.iter().any(|r| r.section == i))
+                {
+                    return Err(ReadError::Unsupported("expected one literal toolkit timestamp".into()));
+                }
+                if s.name != CRASHPAD {
+                    continue;
+                }
+                let mut fields = obj.relas.iter().filter(|r| r.section == i);
+                if found
+                    || !crashpad(s)
+                    || s.data[24..] != [0; 8]
+                    || !fields.next().is_some_and(|r| (r.kind, r.offset, r.addend) == (24, 24, 0))
+                    || fields.next().is_some()
+                {
+                    return Err(ReadError::Unsupported("expected one Crashpad note with a PC64 descriptor".into()));
+                }
+                found = true;
+            }
+        }
+        if toolkit != elf.sections.iter().find(|s| s.name == TOOLKIT).map(|s| s.data) {
+            return Err("missing, altered or unexpected toolkit timestamp".into());
+        }
+        if found != elf.sections.iter().any(|s| s.name == CRASHPAD) {
+            return Err("missing or unexpected Crashpad note".into());
+        }
+        self.check(elf, image)
+    }
+
     /// The linker draws an opaque 16-byte identifier. No content digest
     /// or RFC version bits are promised for this style.
     pub fn is_uuid(self) -> bool {
@@ -66,11 +121,30 @@ impl BuildId {
     pub fn check(self, elf: &Elf<'_>, image: &[u8]) -> Result<(), ReadError> {
         let mut sections = elf.sections.iter().filter(|s| s.name == b".note.gnu.build-id");
         let abi = elf.sections.iter().find(|s| s.name == b".note.ABI-tag");
+        let mut crash = elf.sections.iter().filter(|s| s.name == CRASHPAD);
+        let prefix = if let Some(s) = crash.next() {
+            if !crashpad(s)
+                || crash.next().is_some()
+                || self.0 == Style::None
+                || !bald_validate_elf::dynamic::is_client(elf)
+                || !abi.is_some_and(|a| {
+                    s.addr.checked_sub(a.addr) == Some(32) && s.offset.checked_sub(a.offset) == Some(32)
+                })
+            {
+                return Err("invalid Crashpad note or note order".into());
+            }
+            64
+        } else {
+            32
+        };
+        let mut toolkit = elf.sections.iter().filter(|s| s.name == TOOLKIT);
         let mut segments = elf.segments.iter().filter(|p| {
             p.kind == 4 && p.align == 4 && !abi.is_some_and(|s| s.offset == p.offset && p.filesz == s.size)
         });
         let len = match self.0 {
-            Style::None if sections.next().is_none() && segments.next().is_none() => return Ok(()),
+            Style::None if sections.next().is_none() && segments.next().is_none() && toolkit.next().is_none() => {
+                return Ok(());
+            }
             Style::None => return Err("unexpected build ID note".into()),
             Style::Content(n) | Style::Literal(_, n) => n,
             Style::Sha256 => 32,
@@ -79,16 +153,35 @@ impl BuildId {
         let s = sections.next().ok_or("missing .note.gnu.build-id")?;
         let p = segments.next().ok_or("missing build ID PT_NOTE")?;
         let mut expected = (4, s.offset, s.addr, s.size, s.size);
-        // An LLD client can place a 32-byte Linux ABI note immediately
-        // before the build ID in the same PT_NOTE. Admit no padding.
+        // A hosted LLD executable can combine the ABI tag, optional
+        // Crashpad record and build ID in one gapless PT_NOTE.
         if let Some(a) = abi
             && a.offset == p.offset
             && a.size == 32
             && bald_validate_elf::dynamic::is_client(elf)
-            && s.offset.checked_sub(a.offset) == Some(32)
-            && s.addr.checked_sub(a.addr) == Some(32)
+            && s.offset.checked_sub(a.offset) == Some(prefix)
+            && s.addr.checked_sub(a.addr) == Some(prefix)
         {
-            let size = s.size.checked_add(32).ok_or("note size overflow")?;
+            let size = s.size.checked_add(prefix).ok_or("note size overflow")?;
+            expected = (4, a.offset, a.addr, size, size);
+        } else if prefix == 64 {
+            return Err("noncontiguous Crashpad and build ID notes".into());
+        }
+        // LLD can combine a Mozilla toolkit build timestamp with the
+        // GNU build ID. Ordinary placement proves the former's input
+        // bytes. Also require the exact wire record and a gapless pair.
+        if let Some(a) = toolkit.next() {
+            if toolkit.next().is_some()
+                || abi.is_some()
+                || elf.kind != 3
+                || bald_validate_elf::dynamic::is_client(elf)
+                || !toolkit_note(a)
+                || s.offset.checked_sub(a.offset) != Some(a.size)
+                || s.addr.checked_sub(a.addr) != Some(a.size)
+            {
+                return Err("invalid toolkit build ID or note order".into());
+            }
+            let size = s.size.checked_add(a.size).ok_or("note size overflow")?;
             expected = (4, a.offset, a.addr, size, size);
         }
         if sections.next().is_some()

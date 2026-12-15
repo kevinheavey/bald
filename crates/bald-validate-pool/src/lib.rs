@@ -22,7 +22,8 @@ struct Atom<'a> {
 impl<'a> Atom<'a> {
     fn constant(data: &'a [u8]) -> Self {
         // A zero-valued fixed constant can share one slot with an
-        // equally wide empty string. Other representations stay distinct.
+        // equally wide empty string. The unordered solver keeps other
+        // representations distinct.
         Self { data, constant: data.iter().any(|&b| b != 0) }
     }
 }
@@ -766,7 +767,75 @@ fn locate<'a>(
     Ok(locations)
 }
 
-impl Copies<'_> {
+impl<'a> Copies<'a> {
+    // Prove the entire 32-class layout from inputs alone. A constant
+    // and a terminated string can share a slot only for identical full
+    // bytes. Keep their alignment requests and address checks separate.
+    fn ordered_classes(&mut self, out: &Section<'_>, plain: u64, required: &Locations<'a>) -> Option<()> {
+        let mut maxima = [0; 32];
+        let mut witnessed = [false; 32];
+        let mut requests = Vec::new();
+        for (&atom, variants) in &self.origins {
+            let g = group(atom);
+            witnessed[g] |= atom.data.iter().any(|&b| b != 0);
+            for (&alignment, &origin) in variants {
+                maxima[g] = maxima[g].max(alignment);
+                requests.push((g, origin, alignment, atom));
+            }
+        }
+        // All classes must have independent witnesses. A partial match
+        // cannot establish an address for any atom in this profile.
+        if witnessed.contains(&false) {
+            return None;
+        }
+        requests.sort_unstable();
+        let mut cursor = plain;
+        let mut previous = None;
+        let mut slots = BTreeMap::new();
+        let mut locations = Locations::new();
+        let mut lower = BTreeMap::new();
+        for (g, _, alignment, atom) in requests {
+            // A stronger alignment can force another representative.
+            // Preserve the first compatible one for later, weaker requests.
+            let candidates = slots.entry(atom.data).or_insert_with(Vec::<u64>::new);
+            let at = match candidates.iter().copied().find(|at| at.is_multiple_of(alignment)) {
+                Some(at) => at,
+                _ => {
+                    let align = if previous == Some(g) { alignment } else { maxima[g] };
+                    let start = cursor.checked_next_multiple_of(align)?;
+                    let end = start.checked_add(atom.data.len() as u64)?;
+                    if out.data.get(start as usize..end as usize)? != atom.data
+                        || out.data[cursor as usize..start as usize].iter().any(|&b| b != 0)
+                    {
+                        return None;
+                    }
+                    candidates.push(start);
+                    previous = Some(g);
+                    cursor = end;
+                    start
+                }
+            };
+            let address = out.addr.checked_add(at)?;
+            if alignment == required[&atom] {
+                locations.insert(atom, address);
+            } else {
+                lower.insert((atom, alignment), address);
+            }
+        }
+        if cursor != out.size
+            || self.zero.iter().any(|(bytes, va)| {
+                let atom = Atom::constant(bytes);
+                locations.get(&atom) != Some(va)
+                    && !lower.range((atom, 1)..=(atom, u64::MAX)).any(|(_, value)| value == va)
+            })
+        {
+            return None;
+        }
+        self.locations = locations;
+        self.lower = lower;
+        Some(())
+    }
+
     /// Prove disjoint aligned witnesses for the tail after ordinary bytes.
     pub fn check(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
         self.lower.clear();
@@ -788,7 +857,9 @@ impl Copies<'_> {
             }
             required.insert(atom, high);
         }
-        self.locations = locate(&required, self, out, plain)?;
+        if self.ordered_classes(out, plain, &required).is_none() {
+            self.locations = locate(&required, self, out, plain)?;
+        }
         Ok(())
     }
 }

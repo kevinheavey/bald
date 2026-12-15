@@ -260,3 +260,177 @@ fn a_nondefault_version_in_an_unused_member_cannot_answer_a_plain_demand() {
         }
     }
 }
+
+#[test]
+fn shared_lld_archive_pulls_preceding_a_dso_reference_are_settled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fixture(dir);
+    let cmd = |tail: &str| link(dir, &format!("ld.lld -shared -soname libdemo.so {tail}"));
+    // The driver's final entry demand cannot establish an earlier pull.
+    let late = link(dir, "ld.lld -e unnecessary libunused.a libconsumer.so.1");
+    assert!(matches!(select_dynamic(&late),Err(Error::Unsupported(s)) if s.contains("DSO reference")));
+    let regular = cmd("consumer.o libunused.a libconsumer.so.1");
+    let selected = select_dynamic(&regular).unwrap();
+    assert_eq!(selected.objects[1], fs::read(dir.join("unused.o")).unwrap());
+    for tail in [
+        "libunused.a libconsumer.so.1",
+        "libunused.a libconsumer.so.1 consumer.o",
+        "consumer.o libconsumer.so.1 libunused.a",
+    ] {
+        assert!(
+            matches!(select_dynamic(&cmd(tail)),Err(Error::Unsupported(s)) if s.contains("DSO reference")),
+            "{tail}"
+        );
+    }
+}
+
+#[test]
+fn hidden_fallback_in_late_archive_only_conflicts_with_default_version() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    fs::write(dir.join("fallback.s"), ".weak hello\n.hidden hello\nhello: ret\n").unwrap();
+    run(dir, "as", &["--64", "-o", "fallback.o", "fallback.s"]);
+    run(dir, "ar", &["crs", "late.a", "fallback.o"]);
+    fs::write(dir.join("versions"), "V { global: hello; local: *; };").unwrap();
+    for suffix in ["@V", "@@V"] {
+        fs::write(
+            dir.join("vers.s"),
+            format!(".globl impl\n.type impl,@function\nimpl: ret\n.symver impl,hello{suffix}\n"),
+        )
+        .unwrap();
+        run(dir, "as", &["--64", "-o", "vers.o", "vers.s"]);
+        run(dir, "ld.bfd", &["-shared", "--version-script=versions", "-o", "vers.so", "vers.o"]);
+        let cmd = link(dir, "ld.lld start.o thin.a vers.so late.a");
+        let selected = select_dynamic(&cmd);
+        if suffix == "@V" {
+            assert_eq!(selected.unwrap().objects.len(), 3);
+        } else {
+            assert!(matches!(selected, Err(Error::Unsupported(s)) if s.contains("nonisolated")));
+        }
+    }
+}
+
+#[test]
+fn lld_extracts_hidden_archive_functions_for_strong_unversioned_dso_demands() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    let provider = ".globl helper\n.type helper,@function\nhelper: ret\n.size helper,.-helper\n";
+    fs::write(dir.join("public.s"), provider).unwrap();
+    fs::write(dir.join("hidden.s"), format!(".hidden helper\n{provider}")).unwrap();
+    run(dir, "as", &["--64", "-o", "public.o", "public.s"]);
+    run(dir, "as", &["--64", "-o", "hidden.o", "hidden.s"]);
+    run(dir, "ld.bfd", &["-shared", "-soname", "external.so", "-o", "external.so", "public.o"]);
+    run(dir, "ar", &["crs", "hidden.a", "hidden.o"]);
+    for binding in [".globl", ".weak"] {
+        let source = format!("{binding} helper\n.type helper,@function\n.globl use\nuse: call helper@PLT\nret\n");
+        fs::write(dir.join("use.s"), source).unwrap();
+        run(dir, "as", &["--64", "-o", "use.o", "use.s"]);
+        run(dir, "ld.bfd", &["-shared", "-soname", "use.so", "-o", "use.so", "use.o", "external.so"]);
+        let cmd = link(dir, "ld.lld --as-needed start.o thin.a hidden.a use.so");
+        if binding == ".globl" {
+            let selected = select_dynamic(&cmd).unwrap();
+            assert_eq!(selected.objects.len(), 3);
+            assert_eq!(selected.objects[2], fs::read(dir.join("hidden.o")).unwrap());
+            assert_eq!(selected.owners[2].position, 2);
+        } else {
+            assert!(matches!(select_dynamic(&cmd), Err(Error::Unsupported(s)) if s.contains("DSO reference")));
+        }
+        for bad in [
+            "ld.lld start.o thin.a use.so hidden.a",
+            "ld.lld start.o thin.a hidden.a use.so external.so",
+            "ld.bfd start.o thin.a hidden.a use.so",
+        ] {
+            assert!(matches!(select_dynamic(&link(dir, bad)), Err(Error::Unsupported(_))), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn lld_qualified_dso_references_do_not_pull_an_unqualified_archive_member() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    fs::write(dir.join("versions"), "V { global: unnecessary; };").unwrap();
+    run(dir, "ld.bfd", &["-shared", "--version-script=versions", "-soname", "owner.so", "-o", "owner.so", "unused.o"]);
+    run(dir, "ld.bfd", &["-shared", "-o", "needs.so", "consumer.o", "owner.so"]);
+    for tail in ["needs.so libunused.a", "libunused.a needs.so"] {
+        let cmd = link(dir, &format!("ld.lld start.o thin.a {tail}"));
+        let selected = select_dynamic(&cmd).unwrap();
+        assert_eq!(selected.objects.len(), 2);
+    }
+    let cmd = link(dir, "ld.lld start.o thin.a consumer.o needs.so libunused.a");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects.len(), 4);
+}
+
+#[test]
+fn late_lld_member_may_refer_to_an_already_selected_definition() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    fs::write(dir.join("late.s"), ".globl from_archive\nfrom_archive: call hello\nret\n").unwrap();
+    run(dir, "as", &["--64", "-o", "late.o", "late.s"]);
+    run(dir, "ar", &["crs", "late.a", "late.o"]);
+    let cmd = link(dir, "ld.lld start.o provider.o libhello.so.1 late.a");
+    let selected = select_dynamic(&cmd).unwrap();
+    assert_eq!(selected.objects.len(), 3);
+    assert_eq!(selected.objects[2], fs::read(dir.join("late.o")).unwrap());
+    // An unrelated earlier DSO cannot affect a pull already settled by
+    // the time the first provider of this name appears.
+    fs::write(dir.join("function.s"), ".globl hello\n.type hello,@function\nhello: ret\n.size hello,.-hello\n")
+        .unwrap();
+    run(dir, "as", &["--64", "-o", "function.o", "function.s"]);
+    run(dir, "ar", &["crs", "function.a", "function.o"]);
+    let early = link(dir, "ld.lld start.o libconsumer.so.1 function.a libhello.so.1 late.a");
+    let selected = select_dynamic(&early).unwrap();
+    assert_eq!(selected.objects.len(), 3);
+    assert_eq!(selected.owners[1].position, 2);
+    let ambiguous = link(dir, "ld.lld start.o libhello.so.1 late.a libhello.a");
+    assert!(matches!(select_dynamic(&ambiguous), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn lld_archive_overlap_after_a_provider_requires_an_independent_demand() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    fs::write(dir.join("late.s"), ".globl hello,from_archive\n.hidden hello\nhello: ret\nfrom_archive: ret\n").unwrap();
+    run(dir, "as", &["--64", "-o", "late.o", "late.s"]);
+    run(dir, "ar", &["crs", "late.a", "late.o"]);
+    let cmd = link(dir, "ld.lld --wrap=unused start.o libhello.so.1 late.a");
+    assert_eq!(select_dynamic(&cmd).unwrap().objects.len(), 2);
+    fs::write(dir.join("only.s"), ".globl _start\n_start: call hello\nret\n").unwrap();
+    run(dir, "as", &["--64", "-o", "only.o", "only.s"]);
+    let cmd = link(dir, "ld.lld --wrap=unused only.o libhello.so.1 late.a");
+    assert!(matches!(select_dynamic(&cmd),Err(Error::Unsupported(s)) if s.contains("nonisolated")));
+}
+
+#[test]
+fn lld_default_dynamic_function_precedes_later_weak_lazy_fallbacks() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fixture(dir);
+    let function = ".weak hello\n.type hello,@function\nhello: ret\n.size hello,.-hello\n";
+    fs::write(dir.join("weak.s"), function).unwrap();
+    fs::write(dir.join("strong.s"), function.replace(".weak", ".globl")).unwrap();
+    fs::write(dir.join("fallback.s"), format!(".hidden hello\n{function}.globl extra\nextra: ret\n")).unwrap();
+    fs::write(dir.join("extra.s"), ".globl _start\n_start: call hello\ncall extra\nret\n").unwrap();
+    fs::write(dir.join("hidden.s"), ".globl _start\n.hidden hello\n_start: call hello\nret\n").unwrap();
+    for name in ["weak", "strong", "fallback", "extra", "hidden"] {
+        run(dir, "as", &["--64", "-o", &format!("{name}.o"), &format!("{name}.s")]);
+    }
+    run(dir, "ld.bfd", &["-shared", "-soname", "weak.so", "-o", "weak.so", "weak.o"]);
+    run(dir, "ld.bfd", &["-shared", "-soname", "strong.so", "-o", "strong.so", "strong.o"]);
+    run(dir, "ar", &["crs", "fallback.a", "fallback.o"]);
+    let select = |tail: &str| {
+        let cmd = link(dir, &format!("ld.lld --as-needed {tail}"));
+        select_dynamic(&cmd).map(|s| s.objects.len())
+    };
+    assert_eq!(select("start.o thin.a weak.so fallback.a").unwrap(), 2);
+    assert_eq!(select("start.o thin.a strong.so fallback.a").unwrap(), 2);
+    assert_eq!(select("start.o thin.a fallback.a weak.so").unwrap(), 3);
+    assert_eq!(select("extra.o weak.so fallback.a").unwrap(), 2);
+    assert!(matches!(select("hidden.o weak.so fallback.a"), Err(Error::Unsupported(_))));
+}

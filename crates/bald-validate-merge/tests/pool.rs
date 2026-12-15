@@ -191,6 +191,37 @@ fn label_addends_are_separate_from_section_offsets() {
 }
 
 #[test]
+fn rip_lea_can_compute_a_string_end_or_a_biased_lookup_base() {
+    let mut obj = input(b"digits\0tail\0");
+    let out = output(b"tail\0digits\0");
+    let lea = b"\x48\x8d\x15\0\0\0\0";
+    obj.sections[2] = Section { name: b".text", flags: 6, data: lea, size: 7, ..obj.sections[2] };
+    obj.symbols[1] = Symbol { name: b".LC0", kind: 0, ..obj.symbols[1] };
+    let r = Rela { offset: 3, kind: 2, ..reference(3) };
+    for addend in [3, -52] {
+        obj.relas = vec![Rela { addend, ..r }];
+        // A still applies to the original label after reordering.
+        assert_eq!(pool(&obj, &out).unwrap().resolve(0, &obj.relas[0]), Some(BASE + 5));
+    }
+    for addend in [4, i64::MIN, i64::MAX] {
+        obj.relas = vec![Rela { addend, ..r }];
+        assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    }
+    obj.symbols[1].value = 7;
+    obj.relas = vec![Rela { addend: 1, ..r }];
+    assert_eq!(pool(&obj, &out).unwrap().resolve(0, &obj.relas[0]), Some(BASE));
+    obj.relas[0].addend = -5;
+    assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    obj.symbols[1].value = 0;
+    obj.relas = vec![r];
+    for bytes in [b"\x48\x8b\x15\0\0\0\0".as_slice(), b"\x40\x8d\x15\0\0\0\0", b"\x48\x8d\x14\0\0\0\0", &lea[..6]] {
+        obj.sections[2].data = bytes;
+        obj.sections[2].size = bytes.len() as u64;
+        assert!(matches!(pool(&obj, &out), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
 fn reordered_constants_after_strings_require_exact_contents_and_alignment() {
     let source = b"ABCD1234ABCD";
     let mut constants = input(source);
@@ -552,7 +583,19 @@ fn rip_relative_subword_needs_the_same_atom_on_both_sides_of_the_bias() {
         assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
     }
     objects[0].relas[0] = r;
+    objects[0].sections[2].data = &[0x8a, 0x05, 0, 0, 0, 0];
+    assert_eq!(mixed(&objects, bytes).unwrap().resolve(0, &r), Some(BASE + 12));
+    objects[0].sections[2].data = &[0x8a, 0x04, 0, 0, 0, 0];
+    assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
     objects[0].sections[2].data = &[0x8b, 0x0c, 0, 0, 0, 0];
+    assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
+
+    let lea = Rela { offset: 3, ..r };
+    objects[0].relas[0] = lea;
+    objects[0].sections[2].data = &[0x48, 0x8d, 0x35, 0, 0, 0, 0];
+    objects[0].sections[2].size = 7;
+    assert_eq!(mixed(&objects, bytes).unwrap().resolve(0, &lea), Some(BASE + 12));
+    objects[0].relas[0].addend = 4;
     assert!(matches!(mixed(&objects, bytes), Err(Error::Unsupported(_))));
 }
 
@@ -710,6 +753,49 @@ fn shufpd_uses_the_rip_after_its_lane_selector() {
         let mut bad = insn;
         bad[i] ^= 1;
         assert!(matches!(run(&bad, r), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn rip_bias_counts_simd_and_word_compare_immediates() {
+    let data = b"0123456789abcdef";
+    let run = |insn: &[u8], r: Rela| {
+        let mut obj = fixed(data, 16);
+        obj.symbols.push(Symbol { name: b".LC0", kind: 0, ..obj.symbols[1] });
+        obj.relas.push(r);
+        obj.sections[2] = Section { name: b".text", flags: 6, data: insn, size: insn.len() as u64, ..obj.sections[2] };
+        mixed(&[obj], data)
+    };
+    for (prefix, trailing) in [
+        (&[0x0f, 0xc2, 5][..], 1),
+        (&[0x0f, 0xc6, 5], 1),
+        (&[0x44, 0x0f, 0xc6, 0x0d], 1),
+        (&[0xf3, 0x0f, 0xc2, 5], 1),
+        (&[0x66, 0x44, 0x0f, 0xc4, 0x15], 1),
+        (&[0x66, 0x0f, 0xc4, 0x0d], 1),
+        (&[0x66, 0x0f, 0x3a, 0x21, 0x2d], 1),
+        (&[0x66, 0x44, 0x0f, 0x3a, 0x0c, 0x25], 1),
+        (&[0x66, 0x0f, 0x3a, 0x44, 0x15], 1),
+        (&[0x66, 0x0f, 0x3a, 0x0e, 5], 1),
+        (&[0x66, 0x44, 0x0f, 0x3a, 0x0d, 5], 1),
+        (&[0xc5, 0xfa, 0xc2, 5], 1),
+        (&[0xc5, 0xf4, 0xc2, 0x15], 1),
+        (&[0x62, 0xf1, 0x5c, 0x5a, 0xc2, 0x15], 1),
+        (&[0xc4, 0xe3, 0x75, 0x38, 0x25], 1),
+        (&[0xc4, 0x63, 0x19, 0x4c, 5], 1),
+        (&[0xc4, 0xe3, 0x61, 0x0d, 0x15], 1),
+        (&[0x62, 0xf3, 0xad, 0x50, 0x1e, 5], 1),
+        (&[0x62, 0x73, 0x2d, 0x58, 0x25, 0x15], 1),
+        (&[0x66, 0x81, 0x3d], 2),
+    ] {
+        let r = Rela { offset: prefix.len() as u64, symbol: 2, kind: 2, ..reference(-4 - trailing) };
+        let mut insn = prefix.to_vec();
+        insn.extend_from_slice(&[0; 6][..4 + trailing as usize]);
+        assert_eq!(run(&insn, r).unwrap().resolve(0, &r), Some(BASE));
+        assert!(matches!(run(&insn[..insn.len() - 1], r), Err(Error::Unsupported(_))));
+        assert!(matches!(run(&insn, Rela { addend: r.addend - 1, ..r }), Err(Error::Unsupported(_))));
+        insn[prefix.len() - 1] ^= 1;
+        assert!(matches!(run(&insn, r), Err(Error::Unsupported(_))));
     }
 }
 
@@ -939,6 +1025,16 @@ fn embedded_switch_table_requires_a_live_rip_relative_base_and_first_row() {
         assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
         obj.relas[i] = saved;
     }
+    // The first row can also name a private standalone C string.
+    obj.sections.push(Section { data: b"key\0", size: 4, ..obj.sections[2] });
+    obj.symbols.push(Symbol { section: 4, ..obj.symbols[1] });
+    obj.relas[0].symbol = 4;
+    assert_eq!(pool(&obj, &output(bytes)).unwrap().resolve(0, &row), Some(BASE));
+    for invalid in [b"keys", b"k\0y\0"] {
+        obj.sections[4].data = invalid;
+        assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
+    }
+    obj.sections[4].data = b"key\0";
     obj.sections[3].data = &[0x48, 0x8b, 0x0d, 0, 0, 0, 0];
     assert!(matches!(pool(&obj, &output(bytes)), Err(Error::Unsupported(_))));
 }
@@ -1230,4 +1326,174 @@ fn a_zero_starting_a_class_can_have_padding_on_both_sides() {
         bad[i] = 1;
         assert!(mixed(&objects, &bad).is_err(), "{i}");
     }
+}
+
+#[test]
+fn two_byte_strings_split_only_on_aligned_zero_code_units() {
+    fn strings(bytes: &[u8]) -> Elf<'_> {
+        let mut obj = input(bytes);
+        obj.sections[1] = Section { name: b".rodata.str2.2", align: 2, entsize: 2, ..obj.sections[1] };
+        obj
+    }
+    let mut obj = strings(b"A\0\0\x01\0\0B\0\0\0");
+    let out = b"B\0\0\0A\0\0\x01\0\0";
+    for (start, dest, length) in [(0, 4, 6), (6, 0, 4)] {
+        for i in 0..length {
+            let r = reference(start + i);
+            obj.relas = vec![r];
+            let result = mixed(std::slice::from_ref(&obj), out).unwrap();
+            assert_eq!(result.resolve(0, &r).unwrap().wrapping_add_signed(r.addend), BASE + dest + i as u64);
+        }
+    }
+    for bad in [b"A\0".as_slice(), b"A\0\0", b"A\0B\0"] {
+        assert!(matches!(mixed(&[strings(bad)], out), Err(Error::Unsupported(_))));
+    }
+    let mut damaged = *out;
+    damaged[9] = 1;
+    assert!(matches!(mixed(&[obj], &damaged), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn relative_array_requires_a_complete_record_for_every_pointer() {
+    let mut obj = fixed(b"Zero", 4);
+    obj.sections[2] = Section { name: b".rodata.names.rel", align: 4, flags: 2, ..obj.sections[2] };
+    obj.symbols.push(Symbol { name: b".Lobj", kind: 1, size: 4, ..obj.symbols[1] });
+    obj.relas = (0..4).map(|i| Rela { offset: i * 4, symbol: 2, kind: 2, ..reference(i as i64 * 4) }).collect();
+    let run = |obj: &Elf<'_>| mixed(std::slice::from_ref(obj), b"Zero");
+    let table = run(&obj).unwrap();
+    for r in &obj.relas {
+        assert_eq!(table.resolve(0, r), Some(BASE));
+    }
+    let first = obj.relas[0];
+    for bad in [Rela { addend: 1, ..first }, Rela { offset: 4, ..first }, Rela { kind: 1, ..first }] {
+        obj.relas[0] = bad;
+        assert!(matches!(run(&obj), Err(Error::Unsupported(_))));
+    }
+    obj.relas.remove(0);
+    assert!(matches!(run(&obj), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn lea_can_form_the_exact_end_of_a_local_fixed_object() {
+    let data = b"12345678";
+    let run = |opcode, size, addend| {
+        let mut obj = fixed(data, 8);
+        let bytes = [0x48, opcode, 0x35, 0, 0, 0, 0];
+        obj.sections[2] = Section { name: b".text", flags: 6, data: &bytes, size: 7, ..obj.sections[2] };
+        obj.symbols.push(Symbol { name: b".Lanon", kind: 1, size, ..obj.symbols[1] });
+        let r = Rela { offset: 3, symbol: 2, kind: 2, ..reference(addend) };
+        obj.relas.push(r);
+        mixed(&[obj], data).map(|p| p.resolve(0, &r))
+    };
+    assert_eq!(run(0x8d, 8, 4).unwrap(), Some(BASE));
+    for result in [run(0x8b, 8, 4), run(0x8d, 8, 5), run(0x8d, 4, 4)] {
+        assert!(matches!(result, Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn wide_string_padding_can_request_alignment_for_a_live_zero_constant() {
+    let mut wide = input(&[7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    wide.sections[1] = Section { name: b".rodata.str4.16", align: 16, entsize: 4, ..wide.sections[1] };
+    let mut objects = [wide, fixed(&[0; 4], 4)];
+    objects[1].relas.push(reference(0));
+    let mut bytes = [0; 20];
+    bytes[0] = 7;
+    let pool = mixed(&objects, &bytes).unwrap();
+    assert_eq!(pool.resolve(1, &reference(0)), Some(BASE + 16));
+    for i in 8..20 {
+        let mut bad = bytes;
+        bad[i] = 1;
+        assert!(mixed(&objects, &bad).is_err());
+    }
+    objects[0].relas.push(reference(8));
+    assert!(matches!(mixed(&objects,&bytes),Err(Error::Unsupported(s)) if s.contains("padding")));
+}
+
+#[test]
+fn lea_forms_the_end_of_a_single_constant_or_whole_nonpreemptible_object() {
+    let r = Rela { offset: 3, kind: 2, ..reference(0) };
+    let lea = b"\x4c\x8d\x35\0\0\0\0";
+    let run = |insn: &[u8], data: &[u8], sym| {
+        let mut obj = fixed(data, 4);
+        obj.sections[2] = Section { name: b".text", flags: 6, data: insn, size: insn.len() as u64, ..obj.sections[2] };
+        obj.symbols[1] = sym;
+        obj.relas.push(r);
+        mixed(&[obj], data).map(|p| p.resolve(0, &r))
+    };
+    let section = input(b"").symbols[1];
+    let hidden = Symbol { name: b"hidden", bind: 1, vis: 2, kind: 1, size: 4, ..section };
+    for sym in [section, hidden] {
+        assert_eq!(run(lea, b"Zero", sym).unwrap(), Some(BASE));
+        for bad in [&lea[..6], b"\x4c\x8b\x35\0\0\0\0", b"\x4c\x8d\x34\0\0\0\0"] {
+            assert!(matches!(run(bad, b"Zero", sym), Err(Error::Unsupported(_))));
+        }
+    }
+    assert!(matches!(run(lea, b"ZeroNext", section), Err(Error::Unsupported(_))));
+    assert!(matches!(run(lea, b"Zero", Symbol { vis: 0, ..hidden }), Err(Error::Unsupported(_))));
+    let mut obj = input(b"a\0");
+    obj.sections[2] = Section { name: b".text", flags: 6, data: lea, size: 7, ..obj.sections[2] };
+    obj.symbols[1] = Symbol { name: b".Lstr", kind: 1, size: 2, ..section };
+    let r = Rela { addend: -2, ..r };
+    obj.relas.push(r);
+    assert_eq!(pool(&obj, &output(b"a\0")).unwrap().resolve(0, &r), Some(BASE));
+    obj.relas[0].addend += 1;
+    assert!(matches!(pool(&obj, &output(b"a\0")), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn relative_switch_array_cancels_each_row_before_computing_end_pointers() {
+    let mut obj = fixed(b"Zero", 4);
+    obj.sections[2] = Section { name: b".rodata..Lswitch.table.names.rel", align: 4, flags: 2, ..obj.sections[2] };
+    obj.symbols.push(Symbol { name: b".Lanon", kind: 1, size: 4, ..obj.symbols[1] });
+    obj.relas = (0..4).map(|i| Rela { offset: i * 4, symbol: 2, kind: 2, ..reference(i as i64 * 4 + 4) }).collect();
+    let run = |obj: &Elf<'_>| mixed(std::slice::from_ref(obj), b"Zero");
+    let table = run(&obj).unwrap();
+    for r in &obj.relas {
+        assert_eq!(table.resolve(0, r), Some(BASE));
+    }
+    obj.relas[1].addend += 1;
+    assert!(matches!(run(&obj), Err(Error::Unsupported(_))));
+    obj.relas.remove(1);
+    assert!(matches!(run(&obj), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn discarded_comdat_requires_a_complete_pc32_table_in_live_rodata() {
+    let mut obj = input(b"ab\0c\0");
+    obj.sections[2] = Section { name: b".rodata", align: 4, flags: 2, ..obj.sections[2] };
+    obj.sections.push(Section {
+        name: b".text.duplicate",
+        flags: 0x206,
+        data: &[0x48, 0x8d, 0x0d, 0, 0, 0, 0],
+        size: 7,
+        ..obj.sections[2]
+    });
+    obj.symbols.push(Symbol { name: b".L.str", value: 3, size: 2, kind: 1, ..obj.symbols[1] });
+    obj.symbols.push(Symbol { section: 2, ..obj.symbols[1] });
+    let first = Rela { offset: 4, kind: 2, ..reference(0) };
+    let row = Rela { offset: 8, kind: 2, symbol: 2, ..reference(4) };
+    let last = Rela { offset: 12, addend: 8, ..row };
+    let lea = Rela { section: 3, offset: 3, kind: 2, symbol: 3, ..reference(0) };
+    obj.relas = vec![first, last, row, lea];
+    let check_tail =
+        |obj: &Elf<'_>| check(std::slice::from_ref(obj), &output(b"c\0ab\0"), &BTreeSet::from([(0, 3)]), 0, false);
+    assert_eq!(check_tail(&obj).unwrap().resolve(0, &last), Some(BASE));
+    for (i, r) in [
+        (0, Rela { kind: 1, ..first }),
+        (1, Rela { offset: 8, ..last }),
+        (2, Rela { addend: 0, ..row }),
+        (3, Rela { addend: 4, ..lea }),
+        (3, Rela { offset: 2, ..lea }),
+    ] {
+        let saved = obj.relas[i];
+        obj.relas[i] = r;
+        assert!(matches!(check_tail(&obj), Err(Error::Unsupported(_))));
+        obj.relas[i] = saved;
+    }
+    obj.sections[3].flags = 6;
+    assert!(matches!(check_tail(&obj), Err(Error::Unsupported(_))));
+    obj.sections[3].flags = 0x206;
+    obj.relas.remove(2);
+    assert!(matches!(check_tail(&obj), Err(Error::Unsupported(_))));
 }

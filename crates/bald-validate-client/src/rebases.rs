@@ -3,7 +3,7 @@
 use bald_validate_elf::{Elf, ReadError, dynamic::Tables};
 use bald_validate_pie::{Mode, Rebases};
 use object::elf;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn check(
     objects: &[Elf<'_>],
@@ -12,13 +12,13 @@ pub(super) fn check(
     address: impl Fn(usize, usize) -> Option<u64>,
     mode: Mode,
     client: &crate::Client<'_>,
+    folded: &BTreeSet<(usize, usize)>,
 ) -> Result<(usize, usize, usize, bool), ReadError> {
-    let tail = client.indirect.dyn_tail;
     if image.kind != elf::ET_DYN {
         if mode == Mode::Relr || view.section(b".relr.dyn").is_some() {
             return Err("unexpected packed relocations in fixed executable".into());
         }
-        return Ok((0, 0, tail, false));
+        return Ok((0, 0, client.indirect.dyn_tail, false));
     }
     let mut cells = BTreeMap::new();
     let mut pointers = Rebases::new(mode);
@@ -26,7 +26,10 @@ pub(super) fn check(
         for r in obj.relas.iter().filter(|r| r.kind == elf::R_X86_64_64) {
             let Some(base) = address(file, r.section) else { continue };
             let source = obj.sections.get(r.section).ok_or("missing client relocation source")?;
-            if client.indirect.relocated((file, r.symbol)) {
+            // Each proved fold class has one loader write per pointer.
+            // The ordinary field check still visits every member.
+            let probe = source.name == b".note.stapsdt" && source.kind == elf::SHT_NOTE && source.flags == 0;
+            if probe || folded.contains(&(file, r.section)) || client.indirect.relocated((file, r.symbol)) {
                 continue;
             }
             let published = client.published_pointers.get(&(file, r.section, r.offset)).map(|(row, _)| row);
@@ -50,12 +53,10 @@ pub(super) fn check(
             }
         }
     }
-    for (&place, &word) in &client.local {
-        pointers.insert_got(place, word)?;
-    }
+    bald_validate_pie::weak::local_rebases(objects, image, address, &client.local, client.lld, &mut pointers)?;
     let (relatives, packed) = pointers.check_client(view)?;
     let rows = view.section(b".rela.dyn").map_or(&[][..], |s| s.data.as_chunks::<24>().0);
-    let trailing = cells.len() + tail;
-    let mixed = bald_validate_dispatch::pointers(rows, cells, tail, client.lld)?;
+    let trailing = cells.len() + client.indirect.dyn_tail;
+    let mixed = bald_validate_dispatch::pointers(rows, cells, client.indirect.dyn_tail, client.lld)?;
     Ok((relatives, packed, trailing, mixed))
 }

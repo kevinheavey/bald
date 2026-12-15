@@ -1,9 +1,10 @@
 //! Split a hosted DSO's loader tables into ordinary dispatch prefixes
 //! and dedicated TLS suffixes. The full extents remain authoritative
 //! for DT_* bounds and RELRO. Each nonempty suffix needs an input use.
-use super::{Plan, Slots, pairs, resolver_stub, singles};
+use super::{Plan, Slots, pairs, singles};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, dynamic::Tables};
+use bald_validate_tls_slots::{self as modules, resolver_stub};
 use object::elf;
 
 pub struct Prefix<'a> {
@@ -16,6 +17,7 @@ pub struct Prefix<'a> {
     pub static_tls: bool,
     /// Absolute pointer rows removed from data after the TLS records.
     pub pointer_tail: usize,
+    interleaved: usize,
     pairs: Option<(Section<'a>, Section<'a>)>,
     singles: Option<Slots>,
     early: Option<(usize, &'a [u8; 24])>,
@@ -63,6 +65,7 @@ impl<'a> Prefix<'a> {
             module_words: Default::default(),
             static_tls: false,
             pointer_tail: 0,
+            interleaved: 0,
             pairs: None,
             singles: None,
             early: None,
@@ -102,13 +105,25 @@ impl<'a> Prefix<'a> {
             Ok(relative)
         }
     }
+    /// Remove exactly the module records already checked against GOT words.
+    pub fn globals<'b>(&self, rows: &'b [[u8; 24]]) -> Result<std::borrow::Cow<'b, [[u8; 24]]>, ReadError> {
+        if self.interleaved == 0 {
+            return Ok(rows.into());
+        }
+        let kept: Vec<_> = rows.iter().copied().filter(|r| !modules::module(r)).collect();
+        if kept.len() + self.interleaved != rows.len() {
+            return Err("missing interleaved module records".into());
+        }
+        Ok(kept.into())
+    }
+
     pub fn read(
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         view: &mut Tables<'a>,
         shared: bool,
         now: bool,
-        localized: bool,
+        (localized, scripted): (bool, bool),
         reserved: bool,
     ) -> Result<Self, ReadError> {
         let mut layout = Self::ordinary(view);
@@ -136,6 +151,31 @@ impl<'a> Prefix<'a> {
         }
         match model {
             Model::Module => {
+                let data = layout.data.ok_or("missing dynamic TLS records")?.data.as_chunks::<24>().0;
+                if !localized
+                    && !reserved
+                    && (scripted
+                        || data.iter().any(|r| modules::module(r) && super::long(&r[8..]) >> 32 != 0)
+                            && data
+                                .iter()
+                                .rev()
+                                .find(|r| super::long(&r[8..]) as u32 != elf::R_X86_64_64)
+                                .is_some_and(|r| !modules::module(r)))
+                {
+                    let extent =
+                        image.segments.iter().find(|p| scripted && p.kind == elf::PT_TLS).map_or(0, |p| p.memsz);
+                    let slots = modules::read(got, data, extent)?;
+                    layout.module_words = slots.words;
+                    layout.interleaved = slots.writes;
+                    layout.singles = Some(Slots {
+                        localized: false,
+                        descriptor: false,
+                        helper: None,
+                        writes: slots.writes,
+                        entries: slots.entries,
+                    });
+                    return Ok(layout);
+                }
                 // GNU absolute pointers follow the module records. The
                 // rebase pass checks them against the full loader table.
                 if !localized {
@@ -252,14 +292,14 @@ impl<'a> Prefix<'a> {
         objects: &[Elf<'_>],
         image: &Elf<'_>,
         address: impl Fn(usize, usize) -> Option<u64>,
-        (published, first): (&[(&[u8], bool)], usize),
+        (published, first, local_tls): (&[(&[u8], bool)], usize, &super::LocalTls<'_>),
         imported: impl Fn(usize, usize) -> Option<usize>,
         helper: Option<u64>,
     ) -> Result<Plan, ReadError> {
         let slots = if let Some((got, rows)) = self.pairs {
             pairs(got, rows, helper.ok_or("missing hosted TLS helper")?, self.early.map(|(_, r)| r))?
         } else if let Some(mut slots) = self.singles {
-            if slots.localized {
+            if slots.localized || self.interleaved != 0 {
                 slots.helper = Some(helper.ok_or("missing localized TLS helper")?);
             }
             slots
@@ -273,6 +313,7 @@ impl<'a> Prefix<'a> {
             address,
             |name| published.iter().position(|&(n, _)| n == name).map(|i| first + i),
             imported,
+            local_tls,
         )
     }
 }

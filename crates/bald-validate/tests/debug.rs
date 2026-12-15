@@ -192,3 +192,84 @@ value: .zero 8
         assert!(matches!(validate(&options, &[&bad], &output), Err(Error::Unsupported(_))));
     }
 }
+
+#[test]
+fn external_dwarf_addresses_leave_matching_code_references_live() {
+    for section in ["debug_info", "debug_addr"] {
+        check_external(section);
+    }
+}
+
+fn check_external(section: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let source = r#"
+.globl _start
+.hidden outside
+_start: .quad outside
+.section .debug_info,"",@progbits
+.quad outside
+.section .debug_pubnames,"",@progbits
+"#
+    .replace("debug_info", section);
+    let entry = assemble(dir, "entry.o", &source);
+    let body = assemble(dir, "body.o", ".globl outside\noutside: ret\n");
+    let output = link(dir, &["entry.o", "body.o"], false, true);
+    let options = Options { stripped: true, ..Options::default() };
+    let report = validate(&options, &[&entry, &body], &output).unwrap();
+    let obj = parse(&entry).unwrap();
+    assert!(obj.sections.iter().any(|s| s.name == b".debug_pubnames"));
+    // Some assemblers also generate a .debug_line section.
+    let count = obj.sections.iter().filter(|s| s.name.starts_with(b".debug_")).count();
+    assert_eq!((report.fields, report.excluded_debug.fields, report.excluded_debug.sections), (1, 1, count));
+    let text = parse(&output).unwrap().sections.into_iter().find(|s| s.name == b".text").unwrap();
+    let mut bad = output.clone();
+    bad[text.offset as usize] ^= 1;
+    assert!(matches!(validate(&options, &[&entry, &body], &bad), Err(Error::Contradiction(_))));
+
+    for changed in [
+        source.replace("pubnames,\"\"", "pubnames,\"a\""),
+        source.replace("pubnames,\"\"", "pubnames,\"w\""),
+        source.replace(",\"\",@progbits\n.quad outside", ",\"\",@progbits\n.quad outside+1"),
+        source.replace(section, "debug_line"),
+        source.replace(",\"\",@progbits\n.quad", ",\"\",@progbits\n.long"),
+    ] {
+        let input = assemble(dir, "bad.o", &changed);
+        assert!(matches!(validate(&options, &[&input, &body], &output), Err(Error::Unsupported(_))), "{changed}");
+    }
+}
+
+#[test]
+fn compact_debug_fields_require_complete_nonoverlapping_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.quad _start, _start\n";
+    let mut input = assemble(dir, "debug.o", source);
+    let image = link(dir, &["debug.o"], false, true);
+    let options = Options { stripped: true, ..Options::default() };
+    let expected = validate(&options, &[&input], &image).unwrap();
+    assert_eq!(expected.excluded_debug.fields, 2);
+    let obj = parse(&input).unwrap();
+    let idx = obj.sections.iter().position(|s| s.name == b".rela.debug_info").unwrap();
+    let offset = obj.sections[idx].offset as usize;
+    let symbol = obj.symbols.iter().position(|s| s.name == b"_start").unwrap();
+    assert!(symbol < 64);
+    let header = u64::from_le_bytes(input[40..48].try_into().unwrap()) as usize + idx * 64;
+    let text = obj.sections.iter().position(|s| s.name == b".text").unwrap() as u8;
+    let name = input.windows(16).position(|w| w == b".rela.debug_info").unwrap();
+    input[name..name + 5].copy_from_slice(b".crel");
+    input[header + 4..header + 8].copy_from_slice(&0x4000_0014u32.to_le_bytes());
+    for (field, value) in [(32, 5u64), (48, 1), (56, 1)] {
+        input[header + field..header + field + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    // Two explicit R_X86_64_64 records. The second advances eight bytes,
+    // retaining the symbol index, relocation type and zero addend.
+    input[offset..offset + 5].copy_from_slice(&[20, 3, symbol as u8, 1, 64]);
+    assert_eq!(validate(&options, &[&input], &image).unwrap(), expected);
+    // Count mismatch, overlap, overrun, wrong table name, redirected target.
+    for (pos, byte) in [(offset, 12), (offset + 4, 0), (offset + 4, 72), (name + 1, b'x'), (header + 44, text)] {
+        let mut bad = input.clone();
+        bad[pos] = byte;
+        assert!(validate(&options, &[&bad], &image).is_err(), "accepted mutation at {pos}");
+    }
+}

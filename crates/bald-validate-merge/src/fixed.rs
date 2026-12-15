@@ -58,6 +58,10 @@ impl<'a> Fixed<'a> {
         Ok(())
     }
 
+    pub fn zeroes(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
+        self.unique.iter().copied().filter(|data| data.iter().all(|&b| b == 0))
+    }
+
     pub fn uniform(&self, width: u64) -> bool {
         self.widths.len() == 1 && self.widths.contains(&width)
     }

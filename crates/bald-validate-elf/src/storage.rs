@@ -11,13 +11,22 @@ pub struct Object {
 }
 
 pub fn mapped(image: &Elf<'_>, s: Symbol<'_>) -> Option<Object> {
+    if !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK) {
+        return None;
+    }
+    mapped_export(image, s)
+}
+
+/// An executable's own GNU unique data can be exported even though it
+/// is outside the profile for COPY relocations from a shared object.
+pub fn mapped_export(image: &Elf<'_>, s: Symbol<'_>) -> Option<Object> {
     let section = image.sections.get(s.section)?;
     let delta = s.value.checked_sub(section.addr)?;
     let end = s.value.checked_add(s.size)?;
     let align = section.align.max(1);
     if s.kind != elf::STT_OBJECT
         || s.size == 0
-        || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+        || !matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK | elf::STB_GNU_UNIQUE)
         || s.vis != elf::STV_DEFAULT
         || !matches!(section.flags, 2 | 3)
         || !matches!(section.kind, elf::SHT_PROGBITS | elf::SHT_NOBITS)

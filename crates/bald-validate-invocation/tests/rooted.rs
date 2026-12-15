@@ -126,11 +126,34 @@ fn runtime_paths_follow_driver_and_tag_policy_without_filesystem_lookups() {
     }
     for command in [
         "ld.bfd -rpath a -static entry.o",
-        "ld.lld --rpath-link=/etc libx.so",
+        "ld.bfd --rpath-link=/etc libx.so",
+        "ld.bfd -rpath-link dep libx.so",
+        "ld.lld libx.so -rpath-link",
+        "ld.lld libx.so --rpath-link -rpath /lib",
         "ld.bfd -rpath a -rpath a:b libx.so",
         "ld.lld -rpath= libx.so",
         "ld.bfd -rpath=a::b libx.so",
     ] {
         assert!(matches!(capture_with(cwd, &args(command), read), Err(Error::Unsupported(_))));
+    }
+}
+
+#[test]
+fn lld_rpath_link_neither_searches_nor_changes_the_literal_runpath() {
+    for option in ["-rpath-link dep", "--rpath-link dep", "-rpath-link=dep", "--rpath-link=dep"] {
+        let argv = args("ld.lld @rsp");
+        let cmd = capture_with(Path::new("/work"), &argv, |p| match p.to_str().unwrap() {
+            "/work/rsp" => Ok(format!("{option} -Llib -lx -rpath $ORIGIN/../lib:").into_bytes()),
+            "/work/lib/libx.so" => {
+                let mut bytes = vec![0; 18];
+                bytes[..4].copy_from_slice(b"\x7fELF");
+                bytes[16] = 3;
+                Ok(bytes)
+            }
+            _ => panic!("unexpected lookup {p:?}"),
+        })
+        .unwrap();
+        assert_eq!(cmd.directories, [Path::new("/work/lib")]);
+        assert_eq!(cmd.rpath.as_deref(), Some("$ORIGIN/../lib:"));
     }
 }

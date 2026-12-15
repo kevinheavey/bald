@@ -311,3 +311,31 @@ y: .skip 6
         }
     }
 }
+
+#[test]
+fn gnu_unique_tls_comdat_selects_one_template_and_checks_its_binding() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = assemble(dir, "entry.o", ".globl _start\n_start: mov %fs:item@tpoff,%eax; ret\n");
+    let provider = r#"
+.section .tdata.item,"awTG",@progbits,item,comdat
+.globl item
+.type item,@gnu_unique_object
+item: .long 42
+.size item,4
+"#;
+    let first = assemble(dir, "first.o", provider);
+    let second = assemble(dir, "second.o", &provider.replace("42", "77"));
+    let inputs = [&entry[..], &first, &second];
+    let image = link(dir, &["entry.o", "first.o", "second.o"], false, false);
+    let options = Options::default();
+    let proof = validate(&options, &inputs, &image).unwrap();
+    assert_eq!((proof.sections, proof.fields), (2, 1));
+    let swapped = link(dir, &["entry.o", "second.o", "first.o"], false, false);
+    assert!(matches!(validate(&options, &inputs, &swapped), Err(Error::Contradiction(_))));
+    assemble(dir, "plain.o", &provider.replace("@gnu_unique_object", "@tls_object"));
+    let plain = link(dir, &["entry.o", "plain.o"], false, false);
+    assert!(matches!(validate(&options, &inputs, &plain), Err(Error::Contradiction(_))));
+    let weak = assemble(dir, "weak.o", ".section .tbss,\"awT\",@nobits\n.weak item\nitem: .zero 4\n");
+    assert!(matches!(validate(&options, &[&entry, &weak, &first], &image), Err(Error::Unsupported(_))));
+}

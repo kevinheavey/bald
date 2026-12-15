@@ -2,7 +2,7 @@
 //! ordered inputs and their section indices, never output symbol winners.
 #![forbid(unsafe_code)]
 
-use bald_validate_elf::{Elf, ReadError, Section};
+use bald_validate_elf::{Elf, ReadError, Section, Symbol};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +18,7 @@ pub struct Selection {
     /// discarded members, even though only allocated sections enter GC.
     pub discarded: BTreeSet<Id>,
     edges: BTreeMap<Id, Vec<Id>>,
-    ordered: Vec<(Id, Id, bool)>,
+    ordered: Vec<(Id, Id, &'static [u8])>,
 }
 
 impl Selection {
@@ -36,14 +36,13 @@ impl Selection {
         }
         let mut linked = BTreeSet::new();
         let mut order = Vec::new();
-        for &(id, owner, patchable) in &self.ordered {
+        for &(id, owner, name) in &self.ordered {
             let (output, address, text, target) = match (locate(id), locate(owner)) {
                 (Some((output, address)), Some((text, target))) => (output, address, text, target),
                 (None, None) => continue,
                 _ => return Err(format!("inconsistent liveness of associated section {id:?}").into()),
             };
-            let (name, flags) =
-                if patchable { (PATCHABLE, ALLOC | ORDERED | 1) } else { (b".rodata".as_slice(), ALLOC | ORDERED) };
+            let flags = ALLOC | ORDERED | u64::from(name == PATCHABLE);
             if !image
                 .sections
                 .get(output)
@@ -119,6 +118,7 @@ pub fn select(objects: &[Elf<'_>]) -> Result<Selection, ReadError> {
 pub fn select_for(objects: &[Elf<'_>], gnu: bool) -> Result<Selection, ReadError> {
     let mut signatures = BTreeSet::new();
     let mut single = BTreeSet::new();
+    let mut unique = BTreeSet::new();
     let mut result = Selection::default();
     for (file, obj) in objects.iter().enumerate() {
         let mut member_of = vec![None; obj.sections.len()];
@@ -156,18 +156,20 @@ pub fn select_for(objects: &[Elf<'_>], gnu: bool) -> Result<Selection, ReadError
             }
             if s.flags & ORDERED != 0 {
                 let owner = obj.sections.get(s.link).ok_or("invalid SHF_LINK_ORDER index")?;
-                check_ordered(s, owner, member_of[index], member_of[s.link])?;
+                let name = check_ordered(s, owner, member_of[index], member_of[s.link])?;
                 if result.discarded.contains(&(file, s.link)) {
                     result.discarded.insert((file, index));
                 } else {
                     result.edges.entry((file, s.link)).or_default().push((file, index));
-                    result.ordered.push(((file, index), (file, s.link), s.name == PATCHABLE));
+                    result.ordered.push(((file, index), (file, s.link), name));
                 }
             }
         }
         // A relocation table is a group member precisely when its target
         // is. Check both directions after all memberships are known.
-        for (index, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.kind == elf::SHT_RELA) {
+        for (index, s) in
+            obj.sections.iter().enumerate().filter(|(_, s)| matches!(s.kind, elf::SHT_RELA | elf::SHT_CREL))
+        {
             if member_of.get(s.info) != Some(&member_of[index]) {
                 return Err(format!("input {file}: group mismatch for RELA section {index}").into());
             }
@@ -176,6 +178,9 @@ pub fn select_for(objects: &[Elf<'_>], gnu: bool) -> Result<Selection, ReadError
             }
         }
         for (row, symbol) in obj.symbols.iter().enumerate() {
+            if symbol.bind == elf::STB_GNU_UNIQUE && !result.discarded.contains(&(file, symbol.section)) {
+                unique.insert(symbol.name);
+            }
             if let Some(group) = obj.sections.get(symbol.section)
                 && group.kind == elf::SHT_GROUP
                 && row != group.info
@@ -184,7 +189,35 @@ pub fn select_for(objects: &[Elf<'_>], gnu: bool) -> Result<Selection, ReadError
             }
         }
     }
+    // GNU and LLD need not rank GNU unique against weak definitions
+    // identically. Require COMDAT selection to leave a sole provider.
+    if !unique.is_empty() {
+        for (file, obj) in objects.iter().enumerate() {
+            for s in &obj.symbols {
+                if s.bind != elf::STB_LOCAL
+                    && s.bind != elf::STB_GNU_UNIQUE
+                    && s.section != 0
+                    && unique.contains(s.name)
+                    && !result.discarded.contains(&(file, s.section))
+                {
+                    return Err(ReadError::Unsupported("competing definition for GNU unique symbol".into()));
+                }
+            }
+        }
+    }
     Ok(result)
+}
+
+/// GNU unique data definition in a checked group. Dynamic publication
+/// still requires a separate export check.
+pub fn unique_definition(sym: &Symbol<'_>, member: Option<&Section<'_>>) -> bool {
+    sym.bind == elf::STB_GNU_UNIQUE
+        && matches!(sym.kind, elf::STT_OBJECT | elf::STT_TLS)
+        && member.is_some_and(|s| {
+            s.flags & GROUP != 0
+                && matches!(s.kind, elf::SHT_PROGBITS | elf::SHT_NOBITS)
+                && (s.flags & u64::from(elf::SHF_TLS) != 0) == (sym.kind == elf::STT_TLS)
+        })
 }
 
 // An assembler can use an unnamed STT_SECTION as its group
@@ -224,7 +257,9 @@ fn members(
             return Err(format!("invalid or repeated group member {id}").into());
         }
         match s.kind {
-            elf::SHT_RELA if s.flags & !(GROUP | u64::from(elf::SHF_INFO_LINK)) == 0 && s.link == group.link => {
+            elf::SHT_RELA | elf::SHT_CREL
+                if s.flags & !(GROUP | u64::from(elf::SHF_INFO_LINK)) == 0 && s.link == group.link =>
+            {
                 if !obj.sections.get(s.info).is_some_and(|target| target.flags & ALLOC != 0) {
                     return Err("invalid grouped relocation target".into());
                 }
@@ -253,10 +288,19 @@ fn members(
         && sig.value == 0
         && sig.size == 0
         && obj.sections.get(sig.section).is_some_and(|s| !s.name.is_empty());
-    let unique = sig.bind == elf::STB_GNU_UNIQUE && sig.kind == elf::STT_OBJECT;
+    // A C++ thread_local definition can sign its own COMDAT. Its
+    // section-relative extent must lie in the member's TLS template,
+    // even if an earlier copy wins or the archive member is never used.
+    let tls = sig.kind == elf::STT_TLS
+        && obj.sections.get(sig.section).is_some_and(|s| {
+            s.flags & u64::from(elf::SHF_TLS) != 0
+                && matches!(s.kind, elf::SHT_PROGBITS | elf::SHT_NOBITS)
+                && sig.value <= s.size
+                && sig.size <= s.size - sig.value
+        });
     if group.info == 0
-        || !named_section && (sig.name.is_empty() || sig.kind > elf::STT_FUNC)
-        || sig.bind > elf::STB_WEAK && !unique
+        || !named_section && (sig.name.is_empty() || sig.kind > elf::STT_FUNC && !tls)
+        || sig.bind > elf::STB_WEAK && !unique_definition(sig, obj.sections.get(sig.section))
         || !marker && !(members.contains(&sig.section) && obj.sections[sig.section].flags & ALLOC != 0)
     {
         return Err(format!("invalid signature for group {index}").into());
@@ -264,23 +308,88 @@ fn members(
     Ok(members)
 }
 
+// GNU_RETAIN is an input GC root, not an output permission. Ordinary
+// identifier-named sections are packed in file order. No ELF ownership,
+// merge or TLS semantics are implied by an identifier alone.
+const RETAIN: u64 = 0x20_0000;
+
+pub fn named(s: &Section<'_>) -> bool {
+    !matches!(s.name, PATCHABLE | b"xray_fn_idx" | b"xray_instr_map")
+        && s.link == 0
+        && matches!(s.flags & !(RETAIN | GROUP), 2 | 3 | 6)
+        // An assembly declaration can introduce an empty read-only part.
+        // It neither moves the cursor nor adds write/execute permission.
+        && (shape(s) || (s.flags, s.align, s.size, s.kind, s.info, s.entsize) == (2, 1, 0, 1, 0, 0) && s.data.is_empty())
+}
+
+fn shape(s: &Section<'_>) -> bool {
+    (s.kind, s.info, s.entsize) == (1, 0, 0)
+        && s.size != 0
+        && s.size == s.data.len() as u64
+        && s.align.is_power_of_two()
+}
+
+/// A table can inherit writability from any contributor. Every part
+/// must agree on execution permission and whether it follows an owner.
+pub fn permissions<'a>(out: &Section<'_>, parts: impl Iterator<Item = &'a Section<'a>>) -> bool {
+    let mut flags = 0;
+    for part in parts {
+        if (part.flags ^ out.flags) & (ORDERED | u64::from(elf::SHF_EXECINSTR)) != 0 {
+            return false;
+        }
+        flags |= part.flags & !GROUP;
+    }
+    // A final image may omit the link-time retention marker. It cannot
+    // synthesize one, and all runtime permission bits must still match.
+    flags == out.flags || flags & !RETAIN == out.flags
+}
+
+/// Expected section metadata for ordinary registries and link-ordered tables.
+pub fn registry(s: &Section<'_>) -> bool {
+    match s.name {
+        PATCHABLE => {
+            s.align == 8
+                && s.size.is_multiple_of(8)
+                && (s.flags == 3 && s.link == 0 || s.flags == ALLOC | ORDERED | 1 && s.link != 0)
+                && shape(s)
+        }
+        b"xray_instr_map" | b"xray_fn_idx" => xray(s).is_some(),
+        _ => s.flags == 2 && s.link == 0 && shape(s),
+    }
+}
+
+/// Clang emits one or more 32-byte XRay sled records per function,
+/// and 16-byte index entries, each associated with the owning code.
+pub fn xray(section: &Section<'_>) -> Option<&'static [u8]> {
+    if section.flags & !GROUP != ALLOC | ORDERED || section.link == 0 || !shape(section) {
+        return None;
+    }
+    match section.name {
+        b"xray_instr_map" if section.align == 1 && section.size.is_multiple_of(32) => Some(b"xray_instr_map"),
+        b"xray_fn_idx" if section.align == 8 && section.size.is_multiple_of(16) => Some(b"xray_fn_idx"),
+        _ => None,
+    }
+}
+
 fn check_ordered(
     section: &Section<'_>,
     owner: &Section<'_>,
     group: Option<usize>,
     owner_group: Option<usize>,
-) -> Result<(), ReadError> {
+) -> Result<&'static [u8], ReadError> {
     if section.link == 0 || section.info != 0 || owner.flags & ORDERED != 0 || group.is_some() && group != owner_group {
         return Err("invalid SHF_LINK_ORDER association".into());
     }
-    let metadata = if section.name == PATCHABLE {
-        section.flags == ALLOC | ORDERED | 1
+    let output = if section.name == PATCHABLE && section.flags == ALLOC | ORDERED | 1 {
+        Some(PATCHABLE)
+    } else if section.flags & !GROUP == ALLOC | ORDERED
+        && (section.name == b".rodata" || section.name.starts_with(b".rodata."))
+    {
+        Some(b".rodata".as_slice())
     } else {
-        section.flags & !GROUP == ALLOC | ORDERED
-            && (section.name == b".rodata" || section.name.starts_with(b".rodata."))
+        xray(section)
     };
     if section.kind != elf::SHT_PROGBITS
-        || !metadata
         || section.size == 0
         || owner.kind != elf::SHT_PROGBITS
         || owner.flags & !GROUP != ALLOC | u64::from(elf::SHF_EXECINSTR)
@@ -289,5 +398,5 @@ fn check_ordered(
     {
         return Err(ReadError::Unsupported("expected metadata associated with code".into()));
     }
-    Ok(())
+    output.ok_or_else(|| ReadError::Unsupported("expected metadata associated with code".into()))
 }

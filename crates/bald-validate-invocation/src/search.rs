@@ -22,16 +22,9 @@ pub(crate) fn resolve(
             let names = bald_validate_paths::files::candidates(name, state.static_only)?;
             directories.iter().flat_map(|dir| names.iter().map(|n| dir.join(n))).collect()
         };
-        let mut found = None;
-        for logical in paths {
-            let path = roots.physical(&logical);
-            if let Some(bytes) = files.lookup(&path)? {
-                found = Some((logical, path, bytes));
-                break;
-            }
-            missing.push(path);
-        }
-        found.ok_or_else(|| Unsupported(format!("{name} not resolved by explicit search paths: {missing:?}")))?
+        files
+            .search(roots, paths, &mut missing)?
+            .ok_or_else(|| Unsupported(format!("{name} not resolved by explicit search paths: {missing:?}")))?
     } else {
         let logical = roots.expand(name, false);
         let path = roots.physical(&logical);

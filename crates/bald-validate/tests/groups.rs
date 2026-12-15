@@ -281,3 +281,69 @@ bar: nop; ret
         matches!(bald_validate::validate_invocation(&cmd,&one),Err(Error::Unsupported(why)) if why.contains("GRP_COMDAT"))
     );
 }
+
+#[test]
+fn discarded_hidden_definitions_restrict_the_selected_comdat() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = assemble(dir, "entry.o", ENTRY);
+    let source = r#"
+.section .text.foo,"axG",@progbits,foo,comdat
+.weak foo
+.type foo,@function
+foo: ret
+.size foo,.-foo
+.section .data.item,"awG",@progbits,foo,comdat
+.globl item
+.type item,@object
+item: .long 42
+.size item,.-item
+"#;
+    let visible = assemble(dir, "default.o", source);
+    run(dir, Command::new("ar").args(["rcs", "libfoo.a", "default.o"]));
+    let library = fs::read(dir.join("libfoo.a")).unwrap();
+    let options = Options::default();
+    let public = link(dir, &["entry.o", "libfoo.a", "default.o"], false, false);
+    validate(&options, &[&entry, &library, &visible], &public).unwrap();
+    for name in ["foo", "item"] {
+        let hidden = assemble(dir, "hidden.o", &format!(".hidden {name}\n{source}"));
+        let inputs = [&entry[..], &library, &hidden];
+        let image = link(dir, &["entry.o", "libfoo.a", "hidden.o"], false, false);
+        validate(&options, &inputs, &image).unwrap();
+        assert!(matches!(validate(&options, &inputs, &public), Err(Error::Contradiction(_))));
+    }
+}
+
+#[test]
+fn compact_group_relocations_have_the_same_obligations_as_rela() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = assemble(dir, "entry.o", ".globl _start, x\n_start: ret\nx: ret\n");
+    let mut bytes =
+        assemble(dir, "ptr.o", ".section .data.ptr,\"awG\",@progbits,ptr,comdat\n.globl ptr\nptr: .quad x\n");
+    let image = link(dir, &["entry.o", "ptr.o"], false, false);
+    let options = Options::default();
+    let expected = validate(&options, &[&entry, &bytes], &image).unwrap();
+    assert_eq!(expected.fields, 1);
+
+    // Re-encode the single R_X86_64_64 in the same extent. The symbol
+    // and type change from zero. Offset and explicit addend stay zero.
+    let elf = parse(&bytes).unwrap();
+    let index = elf.sections.iter().position(|s| s.name == b".rela.data.ptr").unwrap();
+    let offset = elf.sections[index].offset as usize;
+    let sym = elf.relas[0].symbol;
+    assert!(sym < 64);
+    let header = u64::from_le_bytes(bytes[40..48].try_into().unwrap()) as usize + 64 * index;
+    bytes[header + 4..header + 8].copy_from_slice(&0x4000_0014u32.to_le_bytes());
+    for (field, value) in [(32, 4u64), (48, 1), (56, 1)] {
+        bytes[header + field..header + field + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes[offset..offset + 4].copy_from_slice(&[12, 3, sym as u8, 1]);
+    assert_eq!(validate(&options, &[&entry, &bytes], &image).unwrap(), expected);
+    bytes[header + 32] = 5;
+    bytes[offset + 1] = 7;
+    bytes[offset + 4] = 1;
+    assert!(matches!(validate(&options, &[&entry, &bytes], &image), Err(Error::Contradiction(_))));
+    bytes[header + 32] = 4;
+    assert!(parse(&bytes).is_err());
+}

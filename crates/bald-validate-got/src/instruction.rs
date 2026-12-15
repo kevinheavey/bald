@@ -12,10 +12,7 @@ pub(super) enum Reference {
     Slot(u64),
 }
 
-// Each successful prefix decode certifies an instruction boundary.
-// Continue at that boundary, never at the end of an arbitrary field
-// or at a presumed instruction end. Failed probes (e.g. possible REX
-// prefixes) cannot advance the starting point for the next probe.
+// Only a successful prefix decode can advance the verified boundary.
 pub(super) struct Code<'a> {
     pub(super) bytes: &'a [u8],
     verified: usize,
@@ -27,8 +24,7 @@ impl<'a> Code<'a> {
     }
 
     pub(super) fn boundary(&mut self, end: usize) -> bool {
-        // Preserve the full-prefix check for out-of-order inputs. The
-        // ordinary field walk separately rejects overlapping ownership.
+        // Out-of-order inputs require a fresh full-prefix check.
         let start = if self.verified <= end { self.verified } else { 0 };
         let Some(bytes) = self.bytes.get(start..end) else { return false };
         if iced_x86::Decoder::new(64, bytes, iced_x86::DecoderOptions::NONE).into_iter().any(|i| i.is_invalid()) {
@@ -104,18 +100,29 @@ pub(super) fn check(
         .checked_add(4)
         .filter(|&end| end <= original.len())
         .ok_or_else(|| Error::Unsupported("GOT field outside input".into()))?;
-    // GCC CRT: cmpq $imm8, symbol@GOTPCREL(%rip). The trailing
-    // immediate shifts P + 4 by one. No rewrite is admitted here.
-    if r.addend == -5 {
-        let start = at
-            .checked_sub(3)
-            .filter(|&start| original[start..at] == [0x48, 0x83, 0x3d] && end < original.len() && code.boundary(start))
-            .ok_or_else(|| Error::Unsupported("unexpected GOTPCREL comparison".into()))?;
-        if actual[start..at] != original[start..at] || actual[end] != original[end] {
-            return Err(Error::Contradiction("changed GOTPCREL comparison".into()));
+    // CMP, TESTB and PINSRQ include a trailing byte in the RIP bias.
+    let indirect = match (&original[..at], r.addend) {
+        ([p @ .., 0xff, 0x35], -4) | ([p @ .., 0x48, 0x83, 0x3d] | [p @ .., 0xf6, 0x05], -5) => Some(p.len()),
+        ([p @ .., 0xf3, 0x0f, 0x7e, mode], -4)
+        | ([p @ .., 0x0f, 0x16, mode], -4)
+        | ([p @ .., 0x48 | 0x4c, 0x39, mode], -4)
+        | ([p @ .., 0x48 | 0x4c, 0x0f, 0x40..=0x4f, mode], -4)
+        | ([p @ .., 0xf2, 0x0f, 0x10, mode], -4)
+        | ([p @ .., 0x66, 0x48, 0x0f, 0x3a, 0x22, mode], -5) => (mode & 0xc7 == 5).then_some(p.len()),
+        _ => None,
+    };
+    if let Some(start) = indirect.filter(|&start| r.kind == 9 && code.boundary(start)) {
+        let next = end + usize::from(r.addend == -5);
+        if next > original.len() {
+            return Err(Error::Unsupported("truncated GOTPCREL immediate".into()));
         }
-        let slot = relative(base, end + 1, &actual[at..end])?;
-        return Ok((start..end + 1, Reference::Slot(slot)));
+        if actual[start..at] != original[start..at] || actual[end..next] != original[end..next] {
+            return Err(Error::Contradiction("changed GOTPCREL operand".into()));
+        }
+        return Ok((start..next, Reference::Slot(relative(base, next, &actual[at..end])?)));
+    }
+    if r.addend != -4 {
+        return Err(Error::Unsupported("unexpected GOTPCREL addend".into()));
     }
     let (start, rex, op, mode) =
         input(code, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
@@ -131,9 +138,8 @@ pub(super) fn check(
     let prefix = start + usize::from(apx);
     let header = &actual[prefix..at];
     let field = &actual[at..end];
-    // Both initial-exec forms consume a signed TP displacement. A MOV
-    // becomes a constant. ADD may become LEA with the same register as
-    // both source and destination, never a RIP-relative address.
+    // Initial-exec MOV becomes a constant. ADD may become LEA with
+    // matching registers, never a RIP-relative address.
     if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || !matches!(op, 0x8b | 0x03)) {
         return Err(Error::Unsupported("unexpected GOTTPOFF instruction".into()));
     }

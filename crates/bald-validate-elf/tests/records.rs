@@ -260,3 +260,82 @@ fn rela_tables_cannot_reuse_any_part_of_a_record() {
         }
     }
 }
+
+#[test]
+fn extended_symbol_and_string_indices_require_their_escape_records() {
+    // A real section can have the same numeric index as SHN_ABS.
+    let mut bytes = object();
+    const CODE: u32 = 0xfff1;
+    const STRINGS: u32 = 0xffff;
+    const COUNT: u64 = 0x10000;
+    let side = bytes.len();
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&CODE.to_le_bytes());
+    let table = bytes.len();
+    let at = |index: u32| table + index as usize * 64;
+    bytes.resize(at(COUNT as u32), 0);
+    bytes[40..48].copy_from_slice(&(table as u64).to_le_bytes());
+    bytes[60..64].copy_from_slice(&[0, 0, 255, 255]);
+    bytes[table + 32..table + 40].copy_from_slice(&COUNT.to_le_bytes());
+    bytes[table + 40..table + 44].copy_from_slice(&STRINGS.to_le_bytes());
+    bytes.copy_within(TEXT..TEXT + 64, at(CODE));
+    bytes.copy_within(NAMES..NAMES + 64, at(STRINGS));
+    bytes.copy_within(SYMBOLS..RELA + 64, at(3));
+    bytes[at(3) + 40..at(3) + 44].copy_from_slice(&STRINGS.to_le_bytes());
+    bytes[at(4) + 44..at(4) + 48].copy_from_slice(&CODE.to_le_bytes());
+    bytes[SYM + 6..SYM + 8].fill(255);
+    bytes[at(5) + 4] = 18;
+    bytes[at(5) + 24..at(5) + 32].copy_from_slice(&(side as u64).to_le_bytes());
+    for (field, value) in [(32, 8), (40, 3), (48, 4), (56, 4)] {
+        bytes[at(5) + field] = value;
+    }
+    let parsed = parse(&bytes).unwrap();
+    assert_eq!(parsed.sections.len(), COUNT as usize);
+    assert_eq!(parsed.symbols[1].section, CODE as usize);
+    assert_eq!(parsed.sections[CODE as usize].name, b".text");
+    assert_eq!(parsed.relas[0].section, CODE as usize);
+    assert!(parsed.sections[0].data.is_empty());
+    assert_eq!((parsed.sections[0].size, parsed.sections[0].link), (0, 0));
+    for (offset, value) in [
+        (table + 4, 1),
+        (table + 40, 0),
+        (at(5) + 4, 0),
+        (at(5) + 32, 4),
+        (at(5) + 40, 4),
+        (at(5) + 56, 8),
+        (side, 1),
+        (side + 6, 1),
+        (side + 5, 0),
+        (SYM + 6, 1),
+        (SYM + 4, 4),
+        (16, 2),
+    ] {
+        let previous = std::mem::replace(&mut bytes[offset], value);
+        assert!(parse(&bytes).is_err(), "accepted mutation at {offset}");
+        bytes[offset] = previous;
+    }
+    // Special definitions have no side entry. They are valid ELF but
+    // outside the profile when ordinary section numbers can collide.
+    bytes[side + 4..side + 8].fill(0);
+    for special in [0xfff1u16, 0xfff2] {
+        bytes[SYM + 6..SYM + 8].copy_from_slice(&special.to_le_bytes());
+        assert!(matches!(parse(&bytes), Err(bald_validate_elf::ReadError::Unsupported(_))));
+    }
+    // An unreferenced local FILE label uses raw SHN_ABS. It must never
+    // appear to define a symbol on the real section numbered 0xfff1.
+    bytes[at(3) + 44] = 2;
+    bytes[SYM + 4] = 4;
+    bytes[SYM + 6..SYM + 8].copy_from_slice(&0xfff1u16.to_le_bytes());
+    assert!(parse(&bytes).is_err(), "relocation targeting FILE");
+    bytes[FIELD + 12] = 0;
+    let parsed = parse(&bytes).unwrap();
+    assert!(parsed.symbols[1].is_file());
+    assert!(parsed.sections.get(parsed.symbols[1].section).is_none());
+    bytes[at(3) + 44] = 1;
+    bytes[SYM + 4] = 0x12;
+    bytes[FIELD + 12] = 1;
+    bytes[side + 4..side + 8].copy_from_slice(&CODE.to_le_bytes());
+    bytes[SYM + 6..SYM + 8].fill(255);
+    bytes.copy_within(at(5)..at(6), at(6));
+    assert!(parse(&bytes).is_err());
+}

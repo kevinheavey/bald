@@ -26,6 +26,13 @@ impl Fixture {
         assert!(Command::new("as").current_dir(dir).args(["--64", "-o", file, "input.s"]).status().unwrap().success());
     }
 
+    // Clang's integrated assembler emits .llvm_addrsig for the ICF fixtures.
+    fn assemble_clang(&self, file: &str, source: &str) {
+        let dir = self.temp.path();
+        fs::write(dir.join("twin.s"), source).unwrap();
+        assert!(Command::new("clang").current_dir(dir).args(["-c", "-o", file, "twin.s"]).status().unwrap().success());
+    }
+
     fn args(&self, words: &str) -> Vec<OsString> {
         [self.driver, "--no-fork", "--no-incremental", "-o", "out"]
             .into_iter()
@@ -193,5 +200,1171 @@ fn a_forced_reference_alone_retains_an_as_needed_library() {
         let offset = strings.data.windows(10).position(|s| s == b"libfoo.so\0").unwrap();
         wrong[strings.offset as usize + offset] ^= 1;
         f.contradiction(words, &wrong);
+    })
+}
+
+#[test]
+fn hosted_wrap_pulls_the_wrapper_and_binds_real_to_the_provider() {
+    both(|f| {
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble("main.o", ".globl _start\n_start: call foo\nret");
+        f.assemble(
+            "wrapper.o",
+            ".globl __wrap_foo\n.type __wrap_foo,@function\n__wrap_foo: call __real_foo\nret\n.size __wrap_foo,.-__wrap_foo",
+        );
+        assert!(
+            Command::new("ar")
+                .current_dir(f.temp.path())
+                .args(["crs", "libwrap.a", "wrapper.o"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-undefined --no-export-dynamic main.o libwrap.a libfoo.so";
+        let wrapped = format!("--wrap=foo {args}");
+        let image = f.verified(&wrapped);
+        let plain = f.verified(args);
+        f.contradiction(&wrapped, &plain);
+        f.contradiction(&wrapped.replace("--no-export-dynamic", "--export-dynamic"), &image);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let relro = elf.segments.iter().position(|p| p.kind == 0x6474_e552).unwrap();
+        let header = elf.phoff as usize + relro * 56;
+        let mut unprotected = image.clone();
+        unprotected[header..header + 4].fill(0);
+        f.contradiction(&wrapped, &unprotected);
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+        let mut redirected = image.clone();
+        // Bypass the wrapper and branch to the PLT entry used by __real_foo.
+        let plt = elf.sections.iter().find(|s| s.name == b".plt").unwrap();
+        let displacement = (plt.addr + 16) as i64 - elf.entry as i64 - 5;
+        let offset = (text.offset + elf.entry - text.addr + 1) as usize;
+        redirected[offset..offset + 4].copy_from_slice(&(displacement as i32).to_le_bytes());
+        f.contradiction(&wrapped, &redirected);
+    })
+}
+
+#[test]
+fn lld_does_not_validate_a_use_through_the_original_definition_as_unwrapped() {
+    both(|f| {
+        f.assemble("main.o", ".globl _start,foo,__wrap_foo\n_start: call foo\nret\nfoo: ret\n__wrap_foo: ret");
+        let plain = f.verified("-static main.o");
+        let cmd = f.capture("-static --wrap=foo main.o");
+        let verdict = validate_invocation(&cmd, &plain);
+        if f.driver == "ld.lld" {
+            assert!(
+                matches!(verdict, Err(Error::Unsupported(ref s)) if s.contains("wrapped definition")),
+                "{verdict:?}"
+            );
+        } else {
+            verdict.unwrap();
+        }
+    })
+}
+
+#[test]
+fn hosted_icf_checks_each_plt_reference_and_keeps_ordinary_code() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        // The entry fragment has no whole-function anchor. It must still
+        // be placed independently alongside the shared body.
+        f.assemble("start.o", ".globl _start\n_start: call a\ncall b\nret");
+        let twin = |name: &str, import: &str| {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    ".section .text.{name},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n{name}: call {import}@PLT\nret\n.size {name},.-{name}"
+                ),
+            );
+        };
+        twin("a", "foo");
+        twin("b", "foo");
+        let words = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(words);
+        let checked = validate_invocation(&f.capture(words), &image).unwrap();
+        assert!(checked.checks.folding && checked.checks.dynamic);
+        assert_eq!(checked.folded, 1);
+        f.contradiction(&format!("--keep-unique=b {words}"), &image);
+        for unsupported in [words.replace("--icf=all", "--icf=safe"), format!("--strip-all {words}")] {
+            let result = validate_invocation(&f.capture(&unsupported), &image);
+            assert!(matches!(result, Err(Error::Unsupported(_))), "{result:?}");
+        }
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+        let a = elf.symbols.iter().find(|s| s.name == b"a").unwrap();
+        for start in [elf.entry, a.value] {
+            let mut bad = image.clone();
+            bad[(text.offset + start - text.addr + 1) as usize] ^= 1;
+            f.contradiction(words, &bad);
+        }
+        // Script-private functions still need an independent proof of
+        // identity when their output symbols become local.
+        fs::write(f.temp.path().join("list.map"), "{ global: _start; local: *; };").unwrap();
+        let scripted = format!("-export-dynamic --version-script=list.map --undefined-version {words}");
+        let hidden = f.verified(&scripted);
+        let names = bald_validate_elf::parse_pie(&hidden).unwrap();
+        for name in [b"a", b"b"] {
+            assert_eq!(names.symbols.iter().find(|s| s.name == name).unwrap().bind, 0);
+        }
+        assert_eq!(validate_invocation(&f.capture(&scripted), &hidden).unwrap().folded, 1);
+        twin("b", "bar");
+        let changed = validate_invocation(&f.capture(words), &image);
+        assert!(matches!(&changed, Err(Error::Contradiction(s)) if s.contains("target class")), "{changed:?}");
+    })
+}
+
+#[test]
+fn shared_defs_checks_only_live_imports_and_retains_exports() {
+    both(|f| {
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        let source = |import: &str| {
+            f.assemble(
+                "main.o",
+                &format!(
+                    r#"
+.section .text.api,"ax",@progbits
+.globl api
+.type api,@function
+api: call {import}@PLT
+ret
+.size api,.-api
+.section .text.dead,"ax",@progbits
+dead: call unknown@PLT
+ret
+"#
+                ),
+            );
+        };
+        source("foo");
+        let words = "-shared --gc-sections --hash-style=gnu -z relro -z text -z defs -z nocopyreloc -soname libapi.so main.o libfoo.so";
+        let image = f.verified(words);
+        let cmd = f.capture(words);
+        assert!(cmd.symbols.no_undefined);
+        assert_eq!(cmd.symbols, f.capture(&words.replace("-z defs", "--no-undefined")).symbols);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        assert!(elf.symbols.iter().any(|s| s.name == b"api"));
+        assert!(!elf.symbols.iter().any(|s| s.name == b"dead"));
+        let rela = elf.sections.iter().find(|s| s.name == b".rela.plt").unwrap();
+        let mut bad = image.clone();
+        let at = rela.offset as usize + 8;
+        bad[at..at + 4].copy_from_slice(&5u32.to_le_bytes());
+        let verdict = validate_invocation(&cmd, &bad);
+        assert!(matches!(&verdict, Err(Error::Contradiction(s)) if s.contains("nocopyreloc")), "{verdict:?}");
+        source("bar");
+        assert!(!f.command(words).output().unwrap().status.success());
+        let verdict = validate_invocation(&f.capture(words), &image);
+        assert!(matches!(&verdict, Err(Error::Contradiction(s)) if s.contains("missing provider")), "{verdict:?}");
+    })
+}
+
+#[test]
+fn xray_tables_follow_their_text_through_collection() {
+    both(|f| {
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble(
+            "xray.o",
+            r#"
+.globl _start
+.weak __start_xray_instr_map, __stop_xray_fn_idx
+_start: call foo
+lea __start_xray_instr_map(%rip), %rax
+lea __stop_xray_fn_idx(%rip), %rax
+ret
+.macro tables owner, label
+.section xray_instr_map,"ao",@progbits,\owner
+.Lmap\@: .quad \label - ., \label - .
+.byte 3
+.zero 15
+.section xray_fn_idx,"ao",@progbits,\owner
+.p2align 3
+.quad .Lmap\@ - ., 1
+.endm
+tables .text, _start
+.section .text.unused,"ax",@progbits
+.Lunused: ret
+tables .text.unused, .Lunused
+"#,
+        );
+        let opts = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -s xray.o libfoo.so";
+        let gc = format!("--gc-sections {opts}");
+        let args = if f.driver == "ld.lld" { &gc } else { opts };
+        let image = f.verified(args);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let map = section(b"xray_instr_map");
+        let index = section(b"xray_fn_idx");
+        let count = if f.driver == "ld.lld" {
+            1
+        } else {
+            let verdict = validate_invocation(&f.capture(&gc), &image);
+            assert!(matches!(verdict, Err(Error::Unsupported(ref s)) if s.contains("GNU XRay")), "{verdict:?}");
+            2
+        };
+        assert_eq!((map.size, index.size), (32 * count, 16 * count));
+        let sections = u64::from_le_bytes(image[40..48].try_into().unwrap());
+        let row = elf.sections.iter().position(|s| s.name == index.name).unwrap();
+        let owner = sections + 64 * row as u64 + 40;
+        let boundary = section(b".text").offset + 8;
+        for at in [map.offset, map.offset + 16, index.offset, index.offset + 8, owner, boundary] {
+            let mut bad = image.clone();
+            bad[at as usize] ^= 1;
+            f.contradiction(args, &bad);
+        }
+    })
+}
+
+#[test]
+fn selected_archive_member_keeps_its_exact_import_version() {
+    both(|f| {
+        let dir = f.temp.path();
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        fs::write(dir.join("version.map"), "ABI_1 { global: foo; };").unwrap();
+        assert!(
+            Command::new("ld.bfd")
+                .current_dir(dir)
+                .args(["-shared", "-soname", "libfoo.so", "--version-script=version.map", "-o", "libfoo.so", "foo.o"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        f.assemble("entry.o", ".globl _start\n_start: call helper\nret");
+        f.assemble("helper.o", ".globl helper\n.symver required,foo@ABI_1\nhelper: call required@PLT\nret");
+        assert!(Command::new("ar").current_dir(dir).args(["crs", "lib.a", "helper.o"]).status().unwrap().success());
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both entry.o lib.a libfoo.so";
+        let image = f.verified(args);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let versions = elf.sections.iter().find(|s| s.name == b".gnu.version").unwrap();
+        let mut bad = image.clone();
+        let version = versions.offset as usize + 2;
+        bad[version..version + 2].copy_from_slice(&1u16.to_le_bytes());
+        f.contradiction(args, &bad);
+        assert!(matches!(validate_invocation(&f.capture("-static entry.o lib.a"), &image), Err(Error::Unsupported(_))));
+    })
+}
+
+#[test]
+fn lld_executable_selects_the_default_archive_alias_and_preserves_the_target() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble("main.o", ".globl _start\n_start: call answer\ncall foo\nret");
+        f.assemble(
+            "alias.o",
+            r#"
+.section .text.old,"ax"
+.globl old
+.type old,@function
+old: ret
+.size old,.-old
+.symver old,answer@V1
+.section .text.new,"ax"
+.globl new
+.type new,@function
+new: ret
+.size new,.-new
+.symver new,answer@@V2
+"#,
+        );
+        assert!(
+            Command::new("ar")
+                .current_dir(f.temp.path())
+                .args(["crs", "libalias.a", "alias.o"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libalias.a libfoo.so";
+        let image = f.verified(args);
+        f.verified(&format!("--gc-sections {args}"));
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let address = |name: &[u8]| out.symbols.iter().find(|s| s.name == name).unwrap().value;
+        assert_eq!(address(b"answer"), address(b"new"));
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        let offset = (text.offset + out.entry - text.addr + 1) as usize;
+        let mut changed = image.clone();
+        changed[offset..offset + 4]
+            .copy_from_slice(&((address(b"old") as i64 - out.entry as i64 - 5) as i32).to_le_bytes());
+        f.contradiction(args, &changed);
+        f.assemble("competes.o", ".globl answer\nanswer: ret");
+        let cmd = f.capture(&format!("{args} competes.o"));
+        assert!(matches!(validate_invocation(&cmd,&image),Err(Error::Unsupported(s)) if s.contains("version alias")));
+    })
+}
+
+#[test]
+fn lld_hosted_named_sections_use_live_permissions_and_exact_bounds() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble(
+            "records.o",
+            r#"
+.globl _start
+_start: call foo
+call hook
+lea __start_records(%rip), %rax
+lea __stop_records(%rip), %rax
+lea desc(%rip), %rax
+ret
+.section extra_code,"ax",@progbits
+hook: ret
+.section descriptors,"a",@progbits
+desc: .long 21
+.section unused_records,"a",@progbits
+.long 22
+.section records,"aR",@progbits
+.long 23
+"#,
+        );
+        // The live boundary reference must keep this second, unmarked part.
+        f.assemble("more.o", ".section records,\"aw\",@progbits\n.p2align 3\n.quad 24\n.section extra_code,\"axR\",@progbits\n.p2align 3\nret");
+        let args = "--gc-sections -pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both records.o more.o libfoo.so";
+        let image = f.verified(args);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let section = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap();
+        let records = section(b"records");
+        assert_eq!((records.flags & 7, records.align, records.size), (3, 8, 16));
+        assert!(!elf.sections.iter().any(|s| s.name == b"unused_records"));
+        let shoff = u64::from_le_bytes(image[40..48].try_into().unwrap());
+        let row = elf.sections.iter().position(|s| s.name == records.name).unwrap();
+        let code = section(b"extra_code");
+        assert_eq!(code.size, 9);
+        let mut bad = image.clone();
+        bad[code.offset as usize + 1..code.offset as usize + 8].fill(0);
+        f.contradiction(args, &bad);
+        for at in [
+            records.offset,
+            records.offset + 4,
+            records.offset + 8,
+            section(b"extra_code").offset,
+            section(b"descriptors").offset,
+            section(b".text").offset + 13,
+            shoff + 64 * row as u64 + 8,
+        ] {
+            let mut changed = image.clone();
+            changed[at as usize] ^= 1;
+            f.contradiction(args, &changed);
+        }
+
+        // The empty read-only declaration contributes no bytes. The
+        // writable payload still determines the extent and permissions.
+        f.assemble("hidden.o", ".section records,\"a\",@progbits\n.text\n.globl _start\n.hidden __start_records, __stop_records\n_start: call foo\nlea __start_records(%rip),%rax\nlea __stop_records(%rip),%rax\nret");
+        let opts = args.replace("records.o", "hidden.o");
+        let image = f.verified(&opts);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let records = elf.sections.iter().find(|s| s.name == b"records").unwrap();
+        assert_eq!((records.flags, records.size, records.align), (3, 8, 8));
+        let at = elf.sections.iter().find(|s| s.name == b".symtab").unwrap().offset as usize;
+        let idx = elf.symbols.iter().position(|s| s.name == b"__start_records").unwrap();
+        assert_eq!((elf.symbols[idx].bind, elf.symbols[idx].vis), (0, 2));
+        for offset in [4, 5, 8] {
+            let mut bad = image.clone();
+            bad[at + 24 * idx + offset] ^= 1;
+            f.contradiction(&opts, &bad);
+        }
+    });
+}
+
+#[test]
+fn lld_dso_reference_changes_archive_placement_and_comdat_winner() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("entry.o", ".globl _start\n_start: call b\ncall foo\nret");
+        for (name, body, winner) in [("a", "mov $7,%eax", "mov $7,%eax"), ("b", "call a\ncall pick", "xor %eax,%eax")] {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    r#"
+.globl {name}
+.type {name},@function
+{name}: {body}
+ret
+.size {name},.-{name}
+.section .text.pick,"axG",@progbits,pick,comdat
+.weak pick
+.hidden pick
+.type pick,@function
+pick: {winner}
+ret
+.size pick,.-pick
+"#
+                ),
+            );
+        }
+        assert!(
+            Command::new("ar")
+                .current_dir(f.temp.path())
+                .args(["crsT", "thin.a", "a.o", "b.o"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        // b pulls the preceding a. The DSO reference changes which member
+        // comes first, even though both are selected before the DSO.
+        for (calls_a, body) in
+            [(false, ""), (true, ".type a,@function\ncall a@PLT"), (true, ".weak a\n.type a,@function\ncall a@PLT")]
+        {
+            f.assemble("foo.o", &format!(".globl foo\n.type foo,@function\nfoo: {body}\nret\n.size foo,.-foo"));
+            assert!(f.command("-shared --hash-style=both -soname libfoo.so foo.o").status().unwrap().success());
+            fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+            let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both --gc-sections --export-dynamic entry.o thin.a libfoo.so";
+            let image = f.verified(args);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let symbol = |name: &[u8]| out.symbols.iter().find(|s| s.name == name).unwrap();
+            assert_eq!(symbol(b"b").value < symbol(b"a").value, calls_a);
+            let pick = symbol(b"pick");
+            assert_eq!(pick.size, if calls_a { 3 } else { 6 });
+            let section = out.sections[pick.section];
+            let mut changed = image.clone();
+            changed[(section.offset + pick.value - section.addr) as usize] ^= 1;
+            f.contradiction(args, &changed);
+        }
+    })
+}
+
+#[test]
+fn lld_wrapped_archive_pulls_keep_the_first_weak_definition_in_extraction_order() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble("main.o", ".globl _start\n_start: call trigger\ncall foo\nret");
+        f.assemble("early.o", ".globl dep\ndep: ret\n.weak winner\nwinner: .byte 2");
+        f.assemble("late.o", ".globl trigger\ntrigger: call dep\nret\n.weak winner\nwinner: .byte 3");
+        assert!(
+            Command::new("ar")
+                .current_dir(f.temp.path())
+                .args(["crs", "libtrigger.a", "early.o", "late.o"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic --wrap=unused main.o libtrigger.a libfoo.so";
+        let image = f.verified(args);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        let winner = out.symbols.iter().find(|s| s.name == b"winner").unwrap();
+        let offset = (text.offset + winner.value - text.addr) as usize;
+        assert_eq!(image[offset], 3);
+        let mut changed = image.clone();
+        changed[offset] = 2;
+        f.contradiction(args, &changed);
+    })
+}
+
+#[test]
+fn lld_wrapped_local_function_pointer_uses_wrapper_without_renaming_definition() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble(
+            "main.o",
+            r#"
+.globl _start,foo,__wrap_foo,hook
+_start: ret
+.type foo,@function
+foo: ret
+.size foo,.-foo
+.type __wrap_foo,@function
+__wrap_foo: ret
+.size __wrap_foo,.-__wrap_foo
+.data
+.type hook,@object
+hook: .quad foo
+.size hook,.-hook
+"#,
+        );
+        let plain = f.verified("-static main.o");
+        let args = "-static --wrap=foo main.o";
+        let image = f.verified(args);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        let address = |name: &[u8]| out.symbols.iter().find(|s| s.name == name).unwrap().value;
+        let data = out.sections.iter().find(|s| s.name == b".data").unwrap();
+        let at = (address(b"hook") - data.addr) as usize;
+        assert_eq!(&data.data[at..at + 8], &address(b"__wrap_foo").to_le_bytes());
+        assert_ne!(address(b"foo"), address(b"__wrap_foo"));
+        f.contradiction(args, &plain);
+    })
+}
+
+#[test]
+fn lld_hosted_hidden_common_is_local_and_precedes_ordinary_bss() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        // A second object's reference must bind to the COMMON slot,
+        // even though no regular input section provides that symbol.
+        f.assemble("read.o", ".globl read_cap\nread_cap: lea cap(%rip), %rax\nret");
+        f.assemble(
+            "main.o",
+            r#"
+.globl _start
+_start: call foo
+call read_cap
+lea cap(%rip), %rax
+lea buffer(%rip), %rax
+ret
+.hidden cap
+.comm cap,40,4
+.bss
+.p2align 4
+buffer: .zero 12
+"#,
+        );
+        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o read.o libfoo.so";
+        let image = f.verified(args);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let bss = out.sections.iter().find(|s| s.name == b".bss").unwrap();
+        let symtab = out.sections.iter().find(|s| s.name == b".symtab").unwrap();
+        let (row, cap) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"cap").unwrap();
+        assert_eq!((cap.bind, cap.vis, cap.value, cap.size), (0, 2, bss.addr, 40));
+        assert_eq!(bss.size, 60);
+        for delta in [5, 8, 16] {
+            let mut changed = image.clone();
+            changed[symtab.offset as usize + 24 * row + delta] ^= 1;
+            f.contradiction(args, &changed);
+        }
+    })
+}
+
+#[test]
+fn regular_object_overrides_a_compatible_weak_provider_without_export_dynamic() {
+    both(|f| {
+        f.assemble(
+            "provider.o",
+            ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo\n.data\n.weak token\n.type token,@object\ntoken: .quad 5\n.size token,.-token",
+        );
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        let body = ".globl _start\n_start: call foo\nret\n.data\n.globl token\n.type token,@object\ntoken: .quad 42\n.size token,.-token";
+        f.assemble("main.o", body);
+        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
+        let command = if f.driver == "ld.lld" { args.to_string() } else { args.replace("--gc-sections", "") };
+        let args = command.as_str();
+        let image = f.verified(args);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let dynsym = out.sections.iter().find(|s| s.name == b".dynsym").unwrap();
+        let row = dynsym.data.as_chunks::<24>().0.iter().position(|s| s[4] == 0x11).unwrap();
+        let mut changed = image.clone();
+        changed[dynsym.offset as usize + 24 * row + 4] = 0x21;
+        f.contradiction(args, &changed);
+        f.assemble("main.o", &body.replace(".quad 42", ".long 42"));
+        assert!(
+            matches!(validate_invocation(&f.capture(args),&image),Err(Error::Unsupported(s)) if s.contains("executable export"))
+        );
+    })
+}
+
+#[test]
+fn lld_shared_local_zero_sized_object_is_not_an_export() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble(
+            "local.o",
+            r#"
+.globl foo, label
+.type foo,@function
+foo: call other
+lea label(%rip), %rax
+ret
+.size foo,.-foo
+.section .rodata,"a",@progbits
+.type label,@object
+label: .byte 42
+"#,
+        );
+        f.assemble("provider.o", ".globl other\n.type other,@function\nother: ret\n.size other,.-other");
+        f.verified("-shared --hash-style=both -soname libother.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libother.so")).unwrap();
+        let words =
+            "-shared -soname libdemo.so --hash-style=both --gc-sections --version-script=map local.o libother.so";
+        let script = f.temp.path().join("map");
+        fs::write(&script, "V1 { global: foo; local: *; };").unwrap();
+        let image = f.verified(words);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let row = elf.symbols.iter().position(|s| s.name == b"label").unwrap();
+        assert_eq!((elf.symbols[row].bind, elf.symbols[row].size), (0, 0));
+        let table = elf.sections.iter().find(|s| s.name == b".symtab").unwrap();
+        let mut bad = image.clone();
+        bad[table.offset as usize + row * 24 + 8] ^= 1;
+        f.contradiction(words, &bad);
+        fs::write(script, "V1 { global: foo; label; local: *; };").unwrap();
+        assert!(matches!(validate_invocation(&f.capture(words), &image), Err(Error::Unsupported(_))));
+    });
+}
+
+#[test]
+fn lld_crashpad_note_binds_its_pc_relative_descriptor() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        assert!(f.command("-shared -soname provider.so provider.o").status().unwrap().success());
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("provider.so")).unwrap();
+        f.assemble(
+            "note.o",
+            r#"
+.section .note.ABI-tag,"a",@note
+.p2align 2
+.long 4,16,1
+.asciz "GNU"
+.long 0,3,2,0
+.section .note.crashpad.info,"a",@note
+.p2align 2
+.long 9,8,0x4f464e49
+.asciz "Crashpad"
+.p2align 2
+.quad crash_address-.
+.data
+.globl crash_address
+.hidden crash_address
+.type crash_address,@object
+crash_address: .long 123
+.size crash_address,.-crash_address
+.text
+.globl _start
+.type _start,@function
+_start:
+ call foo@PLT
+ ret
+.size _start,.-_start
+"#,
+        );
+        let words =
+            "-pie -dynamic-linker /ld.so --build-id=0x12345678 --hash-style=gnu --gc-sections note.o provider.so";
+        let image = f.verified(words);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let note = elf.sections.iter().find(|s| s.name == b".note.crashpad.info").unwrap();
+        for i in [0, 8, 20, 24, 31] {
+            let mut changed = image.clone();
+            changed[note.offset as usize + i] ^= 1;
+            f.contradiction(words, &changed);
+        }
+    });
+}
+
+#[test]
+fn hosted_icf_distinguishes_same_named_hidden_and_file_local_functions() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname provider.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("provider.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call a\ncall b\ncall local_caller\nret");
+        for name in ["a", "b"] {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    ".section .text.{name},\"ax\",@progbits\n.globl {name}\n.hidden {name}\n.type {name},@function\n{name}: call foo@PLT\nret\n.size {name},.-{name}"
+                ),
+            );
+        }
+        // A file-local function can have the same name and extent as the
+        // hidden global but different bytes and a different address.
+        f.assemble(
+            "caller.o",
+            r#"
+.globl local_caller
+local_caller: call a
+ret
+.section .text.local,"ax",@progbits
+.type a,@function
+a: mov $13, %eax
+ret
+.size a,.-a
+"#,
+        );
+        let words = "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o caller.o a.o b.o provider.so";
+        let image = f.verified(words);
+        let file = bald_validate_elf::parse_pie(&image).unwrap();
+        let functions = file.symbols.iter().filter(|s| s.name == b"a").collect::<Vec<_>>();
+        assert_eq!(functions.len(), 2);
+        assert_eq!(functions[0].size, functions[1].size);
+        assert_ne!(functions[0].value, functions[1].value);
+        assert_ne!(functions[0].vis, functions[1].vis);
+        assert_eq!(validate_invocation(&f.capture(words), &image).unwrap().folded, 1);
+        for s in functions {
+            let text = file.sections[s.section];
+            let mut changed = image.clone();
+            changed[(text.offset + s.value - text.addr) as usize] ^= 1;
+            f.contradiction(words, &changed);
+        }
+    })
+}
+
+#[test]
+fn hosted_icf_compares_got_and_tls_targets_before_checking_each_field() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo,bar\n.type foo,@function\n.type bar,@function\nfoo: ret\n.size foo,.-foo\nbar: ret\n.size bar,.-bar");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble(
+            "start.o",
+            r#"
+.globl _start
+_start: call a
+call b
+ret
+.section .tdata,"awT",@progbits
+.globl x,y
+.type x,@tls_object
+.type y,@tls_object
+x: .long 42
+.size x,.-x
+y: .long 64
+.size y,.-y
+"#,
+        );
+        let twin = |name: &str, import: &str, tls: &str| {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    ".section .text.{name},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n{name}: mov {import}@GOTPCREL(%rip), %rax\ndata16 leaq {tls}@tlsgd(%rip),%rdi\n.value 0x6666\nrex64\ncall __tls_get_addr@plt\nret\n.size {name},.-{name}"
+                ),
+            );
+        };
+        twin("a", "foo", "x");
+        twin("b", "foo", "x");
+        let words = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(words);
+        assert_eq!(validate_invocation(&f.capture(words), &image).unwrap().folded, 1);
+        let elf = bald_validate_elf::parse_pie(&image).unwrap();
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+        let a = elf.symbols.iter().find(|s| s.name == b"a").unwrap();
+        let mut bad = image.clone();
+        bad[(text.offset + a.value - text.addr + 3) as usize] ^= 1;
+        f.contradiction(words, &bad);
+        twin("b", "foo", "y");
+        f.contradiction(words, &image);
+        twin("b", "bar", "x");
+        let changed = validate_invocation(&f.capture(words), &image);
+        assert!(matches!(&changed, Err(Error::Contradiction(s)) if s.contains("target class")), "{changed:?}");
+    });
+}
+
+#[test]
+fn hosted_icf_checks_repeated_file_local_rows_at_each_proposed_address() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname provider.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("provider.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call ref0\ncall ref1\ncall ref2\nret");
+        for (i, instruction) in ["call foo@PLT", "mov $13,%eax", "call foo@PLT"].iter().enumerate() {
+            f.assemble(
+                &format!("{i}.o"),
+                &format!(
+                    r#"
+.globl ref{i}
+ref{i}: call local_fn
+mov ${i}, %edx
+ret
+.section .text.local,"ax",@progbits
+.type local_fn,@function
+local_fn: {instruction}
+ret
+.size local_fn,.-local_fn
+"#
+                ),
+            );
+        }
+        let words =
+            "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o 0.o 1.o 2.o provider.so";
+        let image = f.verified(words);
+        let file = bald_validate_elf::parse_pie(&image).unwrap();
+        let functions = file.symbols.iter().filter(|s| s.name == b"local_fn").collect::<Vec<_>>();
+        assert_eq!(functions.len(), 3);
+        assert_eq!(functions[0].value, functions[2].value);
+        assert_ne!(functions[0].value, functions[1].value);
+        assert_eq!(validate_invocation(&f.capture(words), &image).unwrap().folded, 1);
+        for s in functions {
+            let text = file.sections[s.section];
+            let mut changed = image.clone();
+            changed[(text.offset + s.value - text.addr + 1) as usize] ^= 1;
+            f.contradiction(words, &changed);
+        }
+    })
+}
+
+#[test]
+fn zero_width_gc_dependencies_retain_both_targets_and_leave_the_instruction_unchanged() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        let source = r#"
+.globl _start
+_start:
+.reloc ., R_X86_64_NONE, retained
+.reloc ., R_X86_64_NONE, item
+nop
+call foo
+ret
+.section .text.r,"ax"
+.weak retained
+.type retained,@function
+retained: ret
+.size retained,.-retained
+.section .data.item,"aw"
+.globl item
+.type item,@object
+item: .quad 5
+.size item,.-item
+"#;
+        f.assemble("main.o", source);
+        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
+        let image = f.verified(args);
+        let coverage = validate_invocation(&f.capture(args), &image).unwrap();
+        assert_eq!(coverage.checked[&0]["gc_edge"], 2);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        for name in [b"_start".as_slice(), b"retained", b"item"] {
+            let symbol = out.symbols.iter().find(|s| s.name == name).unwrap();
+            let section = out.sections[symbol.section];
+            let mut changed = image.clone();
+            changed[(section.offset + symbol.value - section.addr) as usize] ^= 1;
+            f.contradiction(args, &changed);
+        }
+        f.assemble("main.o", &source.replace("NONE, item", "NONE, item+1"));
+        assert!(
+            matches!(validate_invocation(&f.capture(args),&image), Err(Error::Unsupported(s)) if s.contains("zero-width"))
+        );
+    })
+}
+
+#[test]
+fn hosted_icf_requires_matching_retain_flags_within_each_class() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname provider.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("provider.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call foo@PLT\ncall b\nret");
+        let body = |name: &str, flags: &str| {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    ".section .text.{name},\"{flags}\",@progbits\n.globl {name}\n.type {name},@function\n{name}: mov $3,%eax\nret\n.size {name},.-{name}"
+                ),
+            );
+        };
+        body("a", "axR");
+        body("b", "axR");
+        let words =
+            "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o a.o b.o provider.so";
+        let folded = f.verified(words);
+        assert_eq!(validate_invocation(&f.capture(words), &folded).unwrap().folded, 1);
+        body("b", "ax");
+        let separate = f.verified(words);
+        assert_eq!(validate_invocation(&f.capture(words), &separate).unwrap().folded, 0);
+        f.contradiction(words, &folded);
+    })
+}
+
+#[test]
+fn hosted_icf_compares_the_pooled_literal_at_each_input_offset() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call a\ncall b\ncall foo\nret");
+        let twin = |name: &str, prefix: &str, literal: &str| {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    r#"
+.section .text.{name},"ax",@progbits
+.globl {name}
+.type {name},@function
+{name}: lea .Lstr(%rip), %rax
+ret
+.size {name},.-{name}
+.section .rodata.str1.1,"aMS",@progbits,1
+.string "{prefix}"
+.Lstr: .string "{literal}"
+"#
+                ),
+            );
+        };
+        twin("a", "short", "shared literal");
+        twin("b", "longer prefix", "shared literal");
+        let words = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(words);
+        assert_eq!(validate_invocation(&f.capture(words), &image).unwrap().folded, 1);
+        twin("b", "longer prefix", "second literal");
+        let changed = validate_invocation(&f.capture(words), &image);
+        assert!(matches!(&changed, Err(Error::Contradiction(s)) if s.contains("target class")), "{changed:?}");
+    });
+}
+
+#[test]
+fn hosted_icf_distinguishes_hidden_start_and_stop_references() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble(
+            "start.o",
+            ".globl _start\n_start: call a\ncall b\ncall foo\nret\n.section records,\"a\",@progbits\n.long 22",
+        );
+        let twin = |name: &str, boundary: &str| {
+            f.assemble(
+                &format!("{name}.o"),
+                &format!(
+                    ".section .text.{name},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n.hidden {boundary}\n{name}: lea {boundary}(%rip), %rax\nret\n.size {name},.-{name}"
+                ),
+            );
+        };
+        twin("a", "__start_records");
+        twin("b", "__start_records");
+        let words = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(words);
+        assert_eq!(validate_invocation(&f.capture(words), &image).unwrap().folded, 1);
+        twin("b", "__stop_records");
+        let changed = validate_invocation(&f.capture(words), &image);
+        assert!(matches!(&changed, Err(Error::Contradiction(s)) if s.contains("target class")), "{changed:?}");
+    });
+}
+
+#[test]
+fn hosted_icf_checks_private_read_only_objects_and_their_shared_loader_pointer() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        let dir = f.temp.path();
+        fs::rename(dir.join("out"), dir.join("libfoo.so")).unwrap();
+        // This pool item and a.o's ordinary data share a local name and size.
+        // The table order alone cannot identify the folded constant.
+        f.assemble(
+            "start.o",
+            r#"
+.globl _start, method
+_start: call a
+lea stra(%rip),%rax
+call b
+call foo
+ret
+.type method,@function
+method: ret
+.size method,.-method
+.section .rodata.cst4,"aM",@progbits,4
+.type stra,@object
+stra: .long 75
+.size stra,.-stra
+"#,
+        );
+        let twin = |n: &str, target: &str, marker: &str| {
+            let source = format!(
+                r#"
+.section .text.{n},"ax",@progbits
+.globl {n}
+.type {n},@function
+{n}: mov vt{n}@GOTPCREL(%rip),%rax
+lea str{n}(%rip),%rdx
+ret
+.size {n},.-{n}
+.section .data.rel.ro.vt{n},"aw",@progbits
+.p2align 3
+.globl vt{n}
+.hidden vt{n}
+.type vt{n},@object
+vt{n}: .quad 0
+.quad {target}
+.size vt{n},.-vt{n}
+.section .rodata.str{n},"a",@progbits
+.type str{n},@object
+str{n}: .long 42
+.size str{n},.-str{n}
+.addrsig
+{marker}
+.section .note.GNU-stack,"",@progbits
+"#
+            );
+            f.assemble_clang(&format!("{n}.o"), &source);
+        };
+        twin("a", "method", "");
+        twin("b", "method", "");
+        let args = "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(args);
+        let checked = validate_invocation(&f.capture(args), &image).unwrap();
+        assert_eq!((checked.folded, checked.fields, checked.dynamic_fields), (3, 10, 2));
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+        let table = section(b".data.rel.ro");
+        let constant = section(b".rodata");
+        let relocations = section(b".rela.dyn");
+        assert_eq!((table.size, constant.size, relocations.size), (16, 8, 24));
+        for at in [table.offset, table.offset + 8, constant.offset, relocations.offset, relocations.offset + 16] {
+            let mut bad = image.clone();
+            bad[at as usize] ^= 1;
+            f.contradiction(args, &bad);
+        }
+        twin("b", "_start", "");
+        f.contradiction(args, &image);
+        // --icf=all still respects address significance for read-only data.
+        twin("b", "method", ".addrsig_sym vtb");
+        f.contradiction(args, &image);
+        let distinct = f.verified(args);
+        assert_eq!(validate_invocation(&f.capture(args), &distinct).unwrap().folded, 1);
+    })
+}
+
+#[test]
+fn hosted_icf_checks_anonymous_jump_tables_referring_back_to_the_folded_code() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        let dir = f.temp.path();
+        fs::rename(dir.join("out"), dir.join("libfoo.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call a\ncall middle\ncall b\ncall foo\nret");
+        // The first body must stay before middle and inherit b's stronger alignment.
+        f.assemble("middle.o", ".globl middle\nmiddle: nop\nret");
+        let table = |n: &str, target: &str| {
+            let align = if n == "b" { 5 } else { 0 };
+            f.assemble_clang(
+                &format!("{n}.o"),
+                &format!(
+                    r#"
+.section .text.{n},"ax",@progbits
+.p2align {align}
+.globl {n}
+.type {n},@function
+{n}: lea .Ljt(%rip),%rax
+.Lret: ret
+.size {n},.-{n}
+.section .rodata.jt{n},"a",@progbits
+.p2align 2
+.Ljt: .long .Lret-.Ljt
+.long {target}-.Ljt
+.addrsig
+.section .note.GNU-stack,"",@progbits
+"#
+                ),
+            );
+        };
+        table("a", ".Lret");
+        table("b", ".Lret");
+        let args =
+            "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o a.o middle.o b.o libfoo.so";
+        let image = f.verified(args);
+        assert_eq!(validate_invocation(&f.capture(args), &image).unwrap().folded, 2);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let data = out.sections.iter().find(|s| s.name == b".rodata").unwrap();
+        assert_eq!(data.size, 8);
+        let address = |name: &[u8]| out.symbols.iter().find(|s| s.name == name).unwrap().value;
+        assert_eq!(address(b"a") % 32, 0);
+        assert!(address(b"a") < address(b"middle"));
+        let mut changed = image.clone();
+        changed[data.offset as usize + 4] ^= 1;
+        f.contradiction(args, &changed);
+        table("b", "b");
+        f.contradiction(args, &image);
+    })
+}
+
+#[test]
+fn hosted_icf_checks_anonymous_data_referenced_by_a_relro_table_and_code() {
+    both(|f| {
+        if f.driver != "ld.lld" {
+            return;
+        }
+        f.assemble("provider.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
+        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+        let dir = f.temp.path();
+        fs::rename(dir.join("out"), dir.join("libfoo.so")).unwrap();
+        f.assemble("start.o", ".globl _start\n_start: call a\ncall b\ncall foo\nret");
+        let record = |n: &str, access: &str, byte: u8| {
+            f.assemble_clang(
+                &format!("{n}.o"),
+                &format!(
+                    r#"
+.section .text.{n},"ax",@progbits
+.globl {n}
+.type {n},@function
+{n}: lea {access}(%rip),%rax
+ret
+.size {n},.-{n}
+.section .data.rel.ro.entries,"aw",@progbits
+.p2align 3
+.type entries,@object
+entries: .quad .Ldata
+.size entries,.-entries
+.section .rodata,"a",@progbits
+.Ldata: .byte 0,0,{byte},0,0
+.addrsig
+.section .note.GNU-stack,"",@progbits
+"#
+                ),
+            );
+        };
+        record("a", "entries", 1);
+        record("b", ".Ldata", 1);
+        let args = "-pie --dynamic-linker=/ld.so --hash-style=both --gc-sections --icf=all start.o a.o b.o libfoo.so";
+        let image = f.verified(args);
+        assert_eq!(validate_invocation(&f.capture(args), &image).unwrap().folded, 1);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+        assert_eq!(section(b".rodata").size, 5);
+        for at in [section(b".rodata").offset + 2, section(b".data.rel.ro").offset, section(b".rela.dyn").offset + 16] {
+            let mut wrong = image.clone();
+            wrong[at as usize] ^= 1;
+            f.contradiction(args, &wrong);
+        }
+        record("b", ".Ldata", 2);
+        f.contradiction(args, &image);
     })
 }

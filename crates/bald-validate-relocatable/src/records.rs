@@ -116,7 +116,7 @@ impl<'a> Records<'a> {
                 continue;
             }
             let place = places.get(s.section).copied().flatten();
-            if s.bind == 0 && s.vis == 0 && s.kind == 4 && s.section == 0xfff1 && s.value == 0 && s.size == 0 {
+            if s.is_file() && s.vis == 0 && s.value == 0 && s.size == 0 {
                 continue; // STT_FILE, including linker-added rows.
             }
             if s.kind == 3 {
