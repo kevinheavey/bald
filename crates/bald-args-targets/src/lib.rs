@@ -66,6 +66,7 @@ target_options! {
     S390Pgste = "--s390-pgste" => S390,
     FixCortexA8 = "--fix-cortex-a8" ["--no-fix-cortex-a8"] => Arm,
     Be8 = "--be8" => Arm,
+    ThumbEntry = "--thumb-entry" => Arm,
     Be32 = "--be32" => Arm,
     ExecuteOnly = "--execute-only" ["--no-execute-only"] => Aarch64,
     CmseImplib = "--cmse-implib" => Arm,

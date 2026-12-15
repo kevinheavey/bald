@@ -46,12 +46,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.args.entry.set_cli(symbol, state.common.mode.lld());
         }
         s if s.starts_with("--thumb-entry=") || s == "--thumb-entry" => {
-            let symbol = match s.strip_prefix("--thumb-entry=") {
-                Some(symbol) => symbol,
-                None => next(s)?,
-            };
-            state.common.args.entry.set_explicit(symbol);
-            state.common.args.thumb_entry = true;
+            let symbol = s.strip_prefix("--thumb-entry=").map_or_else(|| next(s), Ok)?;
+            state.common.args.thumb_entry = Some(symbol.into());
+            state.elf_link.args.target_options.push(bald_args_targets::TargetOption::ThumbEntry);
         }
         "-R" | "--just-symbols" => separate_symbols_or_rpath(arg, next(arg)?.to_string(), &mut state),
         value if value.starts_with("--just-symbols=") => {

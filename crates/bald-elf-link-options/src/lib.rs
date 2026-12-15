@@ -477,7 +477,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         data_end: None,
         noinhibit_exec: args.elf.linking.noinhibit_exec,
         entry: args.common.entry.as_bytes(),
-        thumb_entry: args.common.thumb_entry,
+        thumb_entry: args.common.thumb_entry.is_some(),
         // GNU warns for requested entries and the unreplaced default ENTRY; LLD for any executable's.
         entry_warning: args.common.entry.explicit()
             || args.elf.linking.ld_lld && (args.common.entry.from_script() || !args.elf.output_kind.is_shared())

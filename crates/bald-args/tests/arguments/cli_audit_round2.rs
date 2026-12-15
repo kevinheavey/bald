@@ -174,3 +174,12 @@ fn gnu_libraries_may_not_nest() {
     }
     assert!(parsed("ld.bfd", &["--start-group", "--start-lib", "a.o", "--end-lib", "--end-group"]).is_ok());
 }
+
+/// GNU ld's --thumb-entry wins over -e in either order.
+#[test]
+fn thumb_entry_overrides_entry() {
+    for argv in [&["--thumb-entry=tf", "-e", "af", "a.o"][..], &["-e", "af", "--thumb-entry", "tf", "a.o"]] {
+        let args = parsed("ld.bfd", argv).unwrap();
+        assert_eq!((args.common.entry.text(), args.common.thumb_entry.as_deref()), ("tf", Some("tf")), "{argv:?}");
+    }
+}
