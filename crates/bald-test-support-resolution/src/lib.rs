@@ -20,6 +20,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         linker_aliases: Vec::new(),
         defsym_aliases: Vec::new(),
         has_common: false,
+        mixed_tls: false,
         undefined: Vec::new(),
         undefined_tail: 0,
         positional_history: Vec::new(),

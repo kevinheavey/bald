@@ -687,7 +687,8 @@ pub fn resolve_finish<'link>(
             dynamic_references: &mut strong_dynamic_references,
         },
     );
-    if !tls_candidates.is_empty() {
+    let mixed_tls = !tls_candidates.is_empty();
+    if mixed_tls {
         bald_resolve_tls::diagnose_tls_mismatches(
             (files, dsos),
             &globals,
@@ -749,6 +750,7 @@ pub fn resolve_finish<'link>(
         linker_aliases,
         defsym_aliases: alias_globals,
         has_common,
+        mixed_tls,
         undefined_tail: globals.len(),
         undefined,
         positional_history,
