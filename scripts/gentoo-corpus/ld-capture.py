@@ -544,7 +544,9 @@ def main() -> int:
         "response_files": rsp_inputs,
         "env": {
             k: os.environ[k]
-            for k in ("CATEGORY", "PF", "EBUILD_PHASE", "LD_RUN_PATH", "LIBRARY_PATH", "LDEMULATION", "GNUTARGET")
+            for k in ("CATEGORY", "PF", "EBUILD_PHASE", "LD_RUN_PATH", "LIBRARY_PATH", "LDEMULATION", "GNUTARGET",
+                      # GCC LTO: lto-wrapper reruns the compiler from these.
+                      "COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER")
             if k in os.environ
         },
     }
