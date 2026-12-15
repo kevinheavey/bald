@@ -3054,3 +3054,81 @@ Prefetching the relocation scan's lookups (16 relocations ahead: the
 symbol's global id and symbol entry; 8 ahead: its flags) did not speed it
 up at 4 or 16 threads (5.0-5.3 against 5.1-6.8 ms, 4.1-4.5 against 4.3-4.6):
 those reads are not what holds it.
+
+### Full links over an existing output: memory traffic and stragglers (2026-12-15)
+
+Per-thread work, not the number of workers, separates Bald from Wild on
+ruff. With one thread, Bald's front end does about 20% more work than
+Wild's (expand + extract + resolve + GC 124 ms against Wild's ~105 ms
+up to layout), layout 87 against 127 ms and the write 160 against 307 ms.
+At 12 workers the same functions retire the same instructions at half
+the IPC (`perf record -e cycles,instructions`, 1 against 12 workers):
+
+| function | IPC, 1 worker | IPC, 12 workers |
+|---|---:|---:|
+| `scan_sections` | 1.86 | 0.82 |
+| `apply_relocations_loop` | 2.49 | 1.22 |
+| reloc scan | 1.92 | 0.77 |
+| `memmove` | 0.54 | 0.20 |
+| build-ID digest | 0.32 | 0.04 |
+
+Bald runs on one CCD, whose fabric link caps its DRAM traffic. The memory
+controllers' CAS counts (`amd_uncore`, `amd_umc_*/umc_cas_cmd.{rd,wr}/`,
+64 bytes each, system-wide during one link) per ruff link:
+
+| | DRAM read | DRAM write |
+|---|---:|---:|
+| Bald | 1.85 GB | 0.60 GB |
+| Wild, pinned to the same CCD | 1.38 GB | 0.31 GB |
+
+By phase (1 ms intervals; boundaries within a millisecond): Bald's front
+end to the end of GC reads 503 MB and writes 155 MB against Wild's 272 and
+39 up to its layout; Bald's layout 488 and 188 against Wild's 345 and 67;
+the write 869 and 259 against 790 and 204. Peak anonymous memory is 262 MB
+against Wild's 102 MB (`smaps_rollup` polled during the link): the thread
+pool alone faults ~40 MB of huge pages before any input is read (each new
+thread's first mimalloc segment and bump chunk), and layout adds 110 MB,
+83 MB of it in binning with the grouped string merge (32-byte records for
+757K fragments in per-shard vectors, dedup tables, fragment tables).
+
+Landed:
+
+- Transparent huge pages stay off on x86-64 (628743b67b): peak anonymous
+  memory 193 MB, DRAM writes 0.43 GB. Over an existing output and fresh:
+  ruff 79.2/level against 81.8, rust-analyzer 179.5/193.8 against
+  184.8/198.9, typst 320.6/316.1 against 329.7/319.7, CMake 73.1/77.5
+  against 77.2/79.8; the scorecard level or faster on all rows but within
+  0.7% (18 rows; w6-nogc 1.05x, bevy-dylib 0.997x, cxx-thinlto 0.993x).
+  This reverses the 2026-12-15 entry below that ruled THP out at -1.4 ms:
+  that measured huge pages off for Bald's advice only, not mimalloc's and
+  the threads' first pages.
+- The ordered archive drain no longer waits for every member's walk
+  (7237c9520c): the pool builds them a chunk at a time beside it, and a
+  member without one yet takes the plain walk. ruff extract 9.5 against
+  10.3 ms.
+- The merged-string fragment tables are filled a piece per task
+  (26579cdc7a). Rayon splits a range by count, and ruff's heavy merge inputs
+sit together: one worker filled 360K of the 757K fragments while the other
+eleven idled for 2 ms. Ruff 82.8 against 84.0 ms over an existing output,
+87.5 against 90.1 fresh.
+
+Not kept:
+
+| Candidate | Observation |
+|---|---|
+| Parallel `needs_copy` scan after GC | The scan does not run on ruff's link (GNU mode, no copy candidates); level |
+| Rayon leaves folded in eight blocks, splitting the rest when a worker is idle | Layout level, resolve +0.5-1 ms: count-sized blocks are as coarse as count-sized leaves |
+| Bump chunks carved 256 KiB at a time (threads share huge pages) | ruff, typst, CMake level; rust-analyzer reuse +7.6 ms |
+| Output population (reused output) in 256 KiB `MADV_POPULATE_WRITE` steps | Level: lock waits total 3.8 ms of all threads' time, none over 0.1 ms |
+| Helpers prefaulting 64 MiB of bump chunks at startup | Fresh -3.5..-4 ms, over an existing output level |
+| Restoring mimalloc's huge-page advice after the pool is built | Level (pool build -0.3 ms, lost later) |
+| idle spinning off (`others_busy` false) at 12 and 16 workers | Level; 16 workers stay ~5 ms slower over an existing output |
+
+Standing after these (11 rounds, medians, ms):
+
+| link | Bald | Wild | Wild pinned |
+|---|---:|---:|---:|
+| ruff fresh / existing | 84.1 / 80.9 | 113.5 / 75.1 | 86.2 / 71.2 |
+| rust-analyzer | 195.0 / 186.3 | 276.4 / 195.9 | 223.3 / 190.4 |
+| typst | 320.7 / 333.2 | 571.1 / 414.5 | 481.5 / 428.9 |
+| CMake | 78.3 / 75.1 | 128.4 / 94.3 | 95.5 / 81.7 |
