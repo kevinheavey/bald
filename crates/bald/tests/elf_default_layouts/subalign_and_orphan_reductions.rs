@@ -97,6 +97,37 @@ fn gnu_subalign_overrides_output_align_for_initialized_and_nobits_sections() {
     }
 }
 
+/// GNU ld 2.44's SUBALIGN replaces ALIGN only once an input section, even
+/// an empty one, lands in the output section. A table of data commands
+/// keeps its ALIGN, so its eight-byte words stay aligned.
+#[test]
+fn gnu_subalign_without_inputs_keeps_output_align() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let object =
+        t.object("table.s", ".section .prefix,\"a\",@progbits\n.byte 1\n.section .empty,\"a\",@progbits\n.p2align 4\n");
+    for subalign in [1u64, 4, 32] {
+        for (body, input) in
+            [("QUAD(1) QUAD(2)", false), ("table = .; QUAD(1)", false), (". += 4;", false), ("*(.empty) QUAD(1)", true)]
+        {
+            let script = format!(
+                "SECTIONS {{ . = 0x10000; .prefix : {{ *(.prefix) }} \
+                 .table : ALIGN(8) SUBALIGN({subalign}) {{ {body} }} }}"
+            );
+            for personality in ["ld", "ld.lld"] {
+                let image = link(&t, personality, &script, &[&object]);
+                // LLD keeps the larger of the two once an input lands.
+                let alignment = match (input, personality) {
+                    (false, _) => 8,
+                    (true, "ld") => subalign,
+                    (true, _) => subalign.max(8),
+                };
+                let expected = 0x10001u64.next_multiple_of(alignment);
+                assert_eq!(section(&image, ".table").0, expected, "{personality} {script}");
+            }
+        }
+    }
+}
+
 #[test]
 fn fixed_address_keeps_declared_start_alignment_separate_from_input_subalign() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
