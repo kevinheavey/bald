@@ -78,14 +78,16 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-aarch64-encoding", "bald-args-brackets", "bald-elf-error-policy", "bald-elf-incr-route",
-    "bald-elf-replace-budget", "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64",
-    "bald-elf-replace-reloc-riscv64", "bald-gc-edges", "bald-icf-partition", "bald-incremental-slots",
-    "bald-input-cache-check", "bald-input-cache-format", "bald-input-facts", "bald-layout-bin-chunks",
-    "bald-macho-chain-encoding", "bald-macho-incr-imports", "bald-macho-incr-live", "bald-macho-incr-slots",
+    "bald-aarch64-encoding", "bald-args-brackets", "bald-args-output-mode", "bald-arm-a8", "bald-elf-arm-pc",
+    "bald-elf-error-policy", "bald-elf-incr-route", "bald-elf-loongarch", "bald-elf-replace-budget",
+    "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64",
+    "bald-gc-edges", "bald-icf-partition", "bald-incremental-slots", "bald-input-cache-check",
+    "bald-input-cache-format", "bald-input-facts", "bald-layout-bin-chunks", "bald-macho-chain-encoding",
+    "bald-macho-incr-imports", "bald-macho-incr-live", "bald-macho-incr-slots", "bald-macho-stubs",
     "bald-macho-unwind-write", "bald-output-apply-util", "bald-pe-directory-merge",
     "bald-pe-incr-weak-frontier", "bald-pe-write-types", "bald-performance-policy", "bald-resolve-binding",
-    "bald-riscv-encoding", "bald-wasm-select",
+    "bald-riscv-encoding", "bald-validate-bindings", "bald-validate-dispatch", "bald-validate-pool",
+    "bald-validate-provider", "bald-veneer-ranges", "bald-wasm-select",
 }
 
 
