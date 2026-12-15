@@ -233,7 +233,7 @@ def batch_paths(root, base):
 
 
 def mutation_plan(cases, count):
-    # Charge exclusive replays for both workers when packing runners.
+    # Charge exclusive replays for all workers when packing runners.
     # With fewer than two independent shared groups the runner is serial.
     serial, _ = REPLAY["parallel_batches"](list(cases.values()))
     exclusive = {case.name for case in serial}
@@ -257,7 +257,8 @@ def mutation_plan(cases, count):
     original = pack(groups)
     if not exclusive or len(exclusive) == len(cases) or count == 1:
         return original
-    weighted = [(seconds * (2 if names[0] in exclusive else 1), names) for seconds, names in groups]
+    weighted = [(seconds * (REPLAY["MAX_WORKERS"] if names[0] in exclusive else 1), names)
+                for seconds, names in groups]
     return min(original, pack(weighted), key=lambda plan: plan[0])
 
 

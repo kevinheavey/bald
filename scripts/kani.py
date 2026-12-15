@@ -391,7 +391,7 @@ def main() -> int:
             try:
                 if expected:
                     raise ValueError(f"{crate} has its own named-witness checks in static_elf_verification.py")
-                bounded_checks[crate](env)
+                bounded_checks[crate](env, parallel=args.parallel)
                 rc = 0
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
