@@ -380,6 +380,35 @@ fn gnu_no_warn_mismatch_permits_a_mismatched_machine() {
     assert_links(&dir, "ld", &["s.o", "i3.o", "--no-warn-mismatch", "-o", "out"]);
 }
 
+/// GNU ld 2.42 and 2.47 given no target (no `-m`, target-prefixed name or
+/// script) link for their default emulation, elf_x86_64 on an x86-64 host,
+/// rather than the first input's: `ld --gc-sections -o conftest conftest.o`
+/// on an i386 object (GCC's libstdc++ configure probe) fails "i386
+/// architecture of input file `conftest.o' is incompatible with i386:x86-64
+/// output", rc 1, and so does `-r`. `-m elf_i386` or an i686 program prefix
+/// links it, `--no-warn-mismatch` and `--noinhibit-exec` exit 0, and LLD 23
+/// takes the target from the input.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn gnu_default_emulation_refuses_a_lone_i386_input() {
+    let dir = scratch_dir();
+    assemble_for(&dir, "i386-linux-gnu", "conftest", ".globl main\nmain: ret\n");
+    for extra in [&["--gc-sections"][..], &["-r"]] {
+        let out = link(&dir, "ld", &[extra, &["-o", "out", "conftest.o"]].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "bald as ld {extra:?} linked a lone i386 input: {stderr}");
+        assert!(
+            stderr.contains("i386 architecture of input file `conftest.o' is incompatible with i386:x86-64 output"),
+            "{stderr}"
+        );
+    }
+    for args in [&["-m", "elf_i386"][..], &["--no-warn-mismatch"], &["--noinhibit-exec"]] {
+        assert_links(&dir, "ld", &[args, &["conftest.o", "-o", "out"]].concat());
+    }
+    assert_links(&dir, "i686-linux-gnu-ld.bfd", &["conftest.o", "-o", "out"]);
+    assert_links(&dir, "ld.lld", &["conftest.o", "-o", "out"]);
+}
+
 /// LLD 23 reports "section type mismatch for .xx" (an OS-specific type next to
 /// SHT_PROGBITS) with `errorOrWarn`; `--noinhibit-exec` makes it a warning and
 /// the output is written (rc 0).

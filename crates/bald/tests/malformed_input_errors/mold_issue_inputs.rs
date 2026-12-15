@@ -226,7 +226,12 @@ fn mold_1773_i386_implicit_addend_past_the_section_end() {
         &control,
         ".rel.data.ref",
         &[1, 2, 3, 4, 0xffff_fffc],
-        &[&["-r"], &["-shared"], &["-static", "-e", "implicit_target"]],
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        &[
+            &["-m", "elf_i386", "-r"],
+            &["-m", "elf_i386", "-shared"],
+            &["-m", "elf_i386", "-static", "-e", "implicit_target"],
+        ],
     );
 }
 

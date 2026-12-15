@@ -115,5 +115,57 @@ pub fn osabi(
         }
     })
 }
+/// GNU ld given no target (no `-m`, `LDEMULATION`, target-prefixed program
+/// name or script `OUTPUT_FORMAT`/`OUTPUT_ARCH`) links for its configured
+/// default emulation, the host's: GCC's configure relies on GNU ld 2.47
+/// refusing a 32-bit i386 `conftest.o` there. Only the x86-64 host's
+/// elf_x86_64 default is modelled. Bald still takes a
+/// foreign-machine input as naming the target (GNU ld does not recognise
+/// one at all), but an input of the default's own family that its output
+/// cannot hold gets GNU's error, naming the first input of the link's `arch`.
+pub fn gnu_default_conflict(
+    args: &LinkArgs<'_, '_>,
+    arch: Arch,
+    files: &[bald_input_types::FileRef<'_>],
+    dsos: &[bald_dynamic::SharedObject<'_>],
+) -> Option<String> {
+    // x32 inputs fail to parse before this; GNU refuses them here too.
+    if arch != Arch::X86
+        || !cfg!(target_arch = "x86_64")
+        || args.elf.linking.ld_lld
+        || args.elf.optimization.emulation.is_some()
+        || !args.elf.script.script_targets.is_empty()
+        || args.elf.script.script_output_arch.is_some()
+    {
+        return None;
+    }
+    let ident = |machine, elf32, big| Arch::from_ident(machine, elf32, big) == Some(arch);
+    let name = files
+        .iter()
+        .find(|f| ident(f.e_machine, f.elf32, f.big_endian))
+        .map(|f| f.name)
+        .or_else(|| dsos.iter().find(|d| ident(d.e_machine, d.elf32, d.big_endian)).map(|d| d.name.as_ref()))?;
+    Some(format!("i386 architecture of input file `{name}' is incompatible with i386:x86-64 output"))
+}
+/// `--[no-]apply-dynamic-relocs` the target's loader cannot honour.
+pub fn check_apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> anyhow::Result<()> {
+    // A REL target keeps its addends in the relocated places, so there is
+    // nothing to leave out; mold refuses the request there too.
+    // SH writes RELA, but glibc's SH loader still reads in-place addends.
+    if args.elf.layout.content.apply_dynamic_relocs == Some(false)
+        && (!arch.uses_rela() || matches!(arch, Arch::Sh4 | Arch::Sh4Be))
+    {
+        return Err(bald_error::unsupported(format!(
+            "--no-apply-dynamic-relocs may not be used on {arch:?}: its dynamic relocations keep their addends in place"
+        )));
+    }
+    if args.elf.layout.content.apply_dynamic_relocs == Some(true) && arch == Arch::Sparc64 {
+        return Err(bald_error::unsupported(
+            "--apply-dynamic-relocs may not be used on Sparc64: its loader adds the \
+             place's contents to the relocation's addend",
+        ));
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod target_tests;

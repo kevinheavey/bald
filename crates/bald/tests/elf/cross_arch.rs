@@ -434,14 +434,16 @@ fn default_interpreter_follows_the_target() {
             );
             object
         };
+        // GNU mode links for the host's x86-64 emulation unless told otherwise.
+        let emulation: &[&str] = if target.starts_with("i386") { &["-m", "elf_i386"] } else { &[] };
         let lib = t.path("libf.so");
         output_ok(
-            bald_ld().args(["-shared", "-o"]).arg(&lib).arg(compile(&lib_src, "lib.o")),
+            bald_ld().args(emulation).args(["-shared", "-o"]).arg(&lib).arg(compile(&lib_src, "lib.o")),
             &format!("{target} library"),
         );
         let exe = t.path("exe");
         output_ok(
-            bald_ld().arg("-o").arg(&exe).arg(compile(&main_src, "main.o")).arg(&lib),
+            bald_ld().args(emulation).arg("-o").arg(&exe).arg(compile(&main_src, "main.o")).arg(&lib),
             &format!("{target} executable"),
         );
         let headers = readelf_stdout(&["-lW"], &exe);

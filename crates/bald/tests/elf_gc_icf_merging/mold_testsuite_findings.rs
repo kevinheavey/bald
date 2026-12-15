@@ -230,7 +230,12 @@ fn copied_relro_data_stays_protected_after_input_transcoding() {
             .checked_as("assemble cross consumer");
         for linker in &linkers {
             let image = t.path("cross-image");
-            let flags: &[&str] = if target.starts_with("armeb") { &["--be8"] } else { &[] };
+            // GNU mode links for the host's x86-64 emulation unless told otherwise.
+            let flags: &[&str] = match target {
+                _ if target.starts_with("armeb") => &["--be8"],
+                _ if target.starts_with("i386") => &["-m", "elf_i386"],
+                _ => &[],
+            };
             uncached(linker)
                 .args(["--no-fork", "--threads=1"])
                 .args(flags)

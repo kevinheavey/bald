@@ -76,7 +76,7 @@ fn i386_local_gotie_uses_frontend_addends_without_a_got_load() {
         let source = format!(".text\n.globl _start\n_start: movl tv@gotntpoff{addend:+}(%ebx),%eax\nret\n{TLS}");
         let obj = t.obj_for("gotie", "i386-linux-gnu", &[], &source);
         for linker in drivers(&t) {
-            let image = link(&t, &linker, &["-no-pie", &obj]);
+            let image = link(&t, &linker, &["-m", "elf_i386", "-no-pie", &obj]);
             assert_eq!(image.contents(image.expect(".text"))[..2], [0xc7, 0xc0], "{}", linker.display());
             let expected = -32 + if linker == gnu { 0 } else { addend };
             assert_eq!(text_i32(&image, 2), expected, "{addend} {}", linker.display());

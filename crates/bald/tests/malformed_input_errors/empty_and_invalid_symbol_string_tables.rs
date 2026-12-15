@@ -239,7 +239,12 @@ fn shared_library_with_an_empty_dynstr_links_only_with_null_names() {
             put(&mut changed, (sym.offset + sym.entsize) as usize, 4, u64::from(bad));
             std::fs::write(t.path("libempty.so"), changed).unwrap();
             for personality in ["ld.bfd", "ld.lld"] {
-                let result = t.link_to(&t.bald(personality), "consumer.so", &["-shared", "libempty.so"], false);
+                let result = t.link_to(
+                    &t.bald(personality),
+                    "consumer.so",
+                    &[emulation(wide), &["-shared", "libempty.so"]].concat(),
+                    false,
+                );
                 let stderr = String::from_utf8_lossy(&result.stderr);
                 assert_eq!(result.status.success(), bad == 0, "wide {wide} {personality} name {bad}: {stderr}");
             }
