@@ -59,6 +59,7 @@ fn deferred_explicit_scripts_share_class_namespace_without_losing_selection() {
                 defer_classes: true,
                 defer_inserts: false,
                 defer_phdrs: false,
+                binary_inputs: false,
             },
         )
         .unwrap()
@@ -85,6 +86,7 @@ fn deferred_explicit_scripts_share_class_namespace_without_losing_selection() {
             defer_classes: true,
             defer_inserts: false,
             defer_phdrs: false,
+            binary_inputs: false,
         },
     );
     assert!(duplicate.is_err());

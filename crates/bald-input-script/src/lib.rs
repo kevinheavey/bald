@@ -115,7 +115,7 @@ pub fn parse_with_memory(
     pages: (Option<u64>, Option<u64>),
     memory: Option<&bald_script_types::memory::Memory>,
 ) -> Result<Option<Script>> {
-    parse_with_memory_and_dirs(data, load, lld, pages, memory, None)
+    parse_with_memory_and_dirs(data, load, lld, pages, memory, None, false)
 }
 
 pub fn parse_with_memory_and_dirs(
@@ -125,6 +125,7 @@ pub fn parse_with_memory_and_dirs(
     pages: (Option<u64>, Option<u64>),
     memory: Option<&bald_script_types::memory::Memory>,
     search_dirs: Option<std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>>>,
+    binary_inputs: bool,
 ) -> Result<Option<Script>> {
     if data.contains(&0) || data.starts_with(b"\x7fELF") {
         return Ok(None);
@@ -141,6 +142,7 @@ pub fn parse_with_memory_and_dirs(
             search_dirs,
             defer_inserts: true,
             defer_phdrs: true,
+            binary_inputs,
             ..Default::default()
         },
     )

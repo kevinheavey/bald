@@ -1,5 +1,5 @@
 use bald_script_parse_expr::ExprParser;
-use bald_script_parse_state::{Acc, Parser, State};
+use bald_script_parse_state::{Acc, InputTarget, Parser, State};
 use bald_script_parse_top::TopParser;
 use bald_script_types::{IncludeLoader, Script};
 
@@ -47,6 +47,9 @@ pub struct Context<'a> {
     pub defer_inserts: bool,
     /// Validate PHDRS after this fragment joins the other input scripts.
     pub defer_phdrs: bool,
+    /// `-b binary` was in force where the script was named: its INPUT and
+    /// GROUP files are data until a `TARGET` says otherwise.
+    pub binary_inputs: bool,
 }
 
 impl<'a> Context<'a> {
@@ -55,7 +58,15 @@ impl<'a> Context<'a> {
         memory: Option<&'a bald_script_types::memory::Memory>,
         classes: Option<&'a bald_script_sections::Classes>,
     ) -> Self {
-        Self { search_dirs, memory, classes, defer_classes: true, defer_inserts: true, defer_phdrs: true }
+        Self {
+            search_dirs,
+            memory,
+            classes,
+            defer_classes: true,
+            defer_inserts: true,
+            defer_phdrs: true,
+            binary_inputs: false,
+        }
     }
 }
 
@@ -101,7 +112,7 @@ fn parse_with_inner(
     default_max_page_size: u64,
     context: Context<'_>,
 ) -> std::result::Result<Script, bald_error::Diagnostic> {
-    let Context { memory, classes, defer_classes, defer_inserts, defer_phdrs, search_dirs } = context;
+    let Context { memory, classes, defer_classes, defer_inserts, defer_phdrs, search_dirs, binary_inputs } = context;
     let mut state = State {
         search_dirs,
         classes: classes.cloned().unwrap_or_default(),
@@ -113,6 +124,7 @@ fn parse_with_inner(
         default_max_page_size,
         linker_version,
         lld,
+        input_target: if binary_inputs { InputTarget::Binary } else { InputTarget::Objects },
         ..State::default()
     };
     if classes.is_some() {

@@ -197,7 +197,8 @@ fn open_groups<'arg: 'link, 'link>(
             stat_len,
             ..context
         };
-        if input.binary {
+        // A -T script's `binary` is the `-b` its INPUT and GROUP files start with.
+        if input.binary && !input.script_applied {
             input_context.note_dependency_order(input.path.as_path(), context.dependency_group);
             return binary_input(par, input_context, input.path, input.rank, index);
         }
@@ -558,6 +559,7 @@ fn expand_input_script<'link>(
         context.input.script_pages(),
         if input.script_applied { None } else { context.memory },
         context.input.script_search_dirs_enabled().then(|| parsed_dirs.clone()),
+        input.script_applied && input.binary,
     )
     .with_context(|| format!("{}: invalid linker script", path.as_path().display()))?
     else {
@@ -884,7 +886,7 @@ fn expand_path<'link>(
     ) else {
         return Ok(RawGroup::Many(Vec::new(), 0));
     };
-    if input.binary {
+    if input.binary && !input.script_applied {
         return binary_input(par, context.input, path, rank, context.remap_position);
     }
     let named = depth == 0 && dso_name.is_none();

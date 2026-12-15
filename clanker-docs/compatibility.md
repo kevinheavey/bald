@@ -151,6 +151,14 @@ reference linkers and known limitations.
   runs as a program (like glibc's libc.so.6) can say which loader runs it
   (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
   library's own `.interp` input still wins.
+- Deliberate difference: a position-dependent executable with no
+  shared-library inputs gets no `.interp` or PT_INTERP from
+  `--dynamic-linker PATH` (also with `-static`, `-Bstatic` or
+  `--export-dynamic`), in both modes, as with GNU ld. LLD 23 writes them but
+  no PT_DYNAMIC, and ld.so crashes starting the program (checked 2026-12-15:
+  a `_start: exit(7)` program linked by LLD 23 with
+  `-dynamic-linker /lib64/ld-linux-x86-64.so.2` dies with SIGSEGV; LLD #107749,
+  #109896).
 - Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
   is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
   names it in (GNU ld refuses the link or exports a second default); a
