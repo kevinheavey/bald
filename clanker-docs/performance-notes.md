@@ -2811,3 +2811,29 @@ of reused output pages before stores (`bald-output-compare-policy`) saved
 1.4 ms. The clock reads `read_hpet` (3.6% of samples) are this host's
 HPET clocksource. What remains is reading and extracting the rlibs (2.5 times
 Wild's wall time there) and layout.
+
+### A full link run alongside the patch attempt: estimated, not built (2026-12-15)
+
+Refused attempts cost the four series 4.5 s, so a full link that starts
+with the attempt, and is dropped if the attempt patches, looked like the
+fix. Before building it, the series replay measured the cost on Bald at
+24ed13910a. An extra arm linked each step's inputs incrementally while a
+`--no-incremental` link of the same inputs ran alongside it. Patches took
+that arm's (contended) time, scaled to start the full link DELAY ms into
+the attempt. Each fallback took the slower of the attempt and DELAY plus the
+full link's work before writing, then the write. An attempt refused before
+DELAY starts the full link at once, as now.
+
+| series | delay 0 | 15 ms | 30 ms | 60 ms |
+|---|---:|---:|---:|---:|
+| ruff (100 steps) | +15.1% | +2.2% | +1.3% | +0.6% |
+| rust-analyzer (first 29 steps) | +18.2% | +9.1% | +7.7% | +5.6% |
+
+A full link alongside slowed ruff's patches by a median 6.8 ms and
+rust-analyzer's re-placements far more (0.99 s over its first 29 steps),
+which costs more than the overlapped refusals save. On 16 CPUs the two
+compete for the same cores and memory bandwidth; smaller machines would
+fare worse. Making the attempt itself cheaper (`replace-prove` hashes every
+member of each rewritten rlib, 47-70 ms on rust-analyzer and typst; the
+reach computation takes 23-53 ms more) would help patches and refusals
+alike.
