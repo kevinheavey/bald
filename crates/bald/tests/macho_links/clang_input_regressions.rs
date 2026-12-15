@@ -265,3 +265,52 @@ fn dropped_weak_copy_contributes_no_fixups() {
          winner's address: {failures:?}"
     );
 }
+
+/// An assembler fills a `non_lazy_symbol_pointers` or `lazy_symbol_pointers`
+/// slot through the LC_DYSYMTAB indirect table, with no relocation. A 64-bit
+/// object's slots were left as zeros with no bind or rebase, so the load
+/// through them read null.
+#[test]
+fn indirect_symbol_pointer_slots_bind_and_rebase_in_64_bit_objects() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let mut failures = Vec::new();
+    for arch in ["arm64", "x86_64"] {
+        let source = t.path(&format!("indirect_{arch}.s"));
+        let ret = if arch == "arm64" { "ret" } else { "retq" };
+        std::fs::write(
+            &source,
+            format!(
+                "  .text\n  .globl _main\n_main: {ret}\n  .globl _local_def\n_local_def: {ret}\n\
+                 \x20 .non_lazy_symbol_pointer\nL_nl:\n  .indirect_symbol _strong\n  .quad 0\n\
+                 L_nl2:\n  .indirect_symbol _local_def\n  .quad 0\n\
+                 \x20 .lazy_symbol_pointer\nL_lz:\n  .indirect_symbol _strong\n  .quad 0\n"
+            ),
+        )
+        .unwrap();
+        let object = source.with_extension("o");
+        Command::new("llvm-mc")
+            .args([&format!("-triple={arch}-apple-macos11"), "-filetype=obj", "-o"])
+            .arg(&object)
+            .arg(&source)
+            .checked_output();
+        let object = object.display().to_string();
+        let out = t.path(&format!("indirect_{arch}"));
+        assert_success(&link(&bald_executable(), arch, &root, &out, &["-fixup_chains", "-lw", &object]), "bald");
+        let binds = chained_binds(&out, "_strong");
+        let local = objdump(&["--macho", "--syms"], &out)
+            .lines()
+            .find(|line| line.ends_with(" _local_def"))
+            .and_then(|line| u64::from_str_radix(line.split_whitespace().next()?, 16).ok())
+            .unwrap();
+        let rebased = objdump(&["--macho", "--dyld-info"], &out).lines().any(|line| {
+            line.contains(" rebase ")
+                && line.split_whitespace().last().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+                    == Some(local)
+        });
+        if binds.len() != 2 || !rebased {
+            failures.push(format!("{arch}: binds {binds:?}, rebase to _local_def {rebased}"));
+        }
+    }
+    assert!(failures.is_empty(), "indirect pointer slots were not bound or rebased: {failures:?}");
+}

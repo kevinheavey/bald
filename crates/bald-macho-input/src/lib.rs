@@ -586,9 +586,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                     if sc.align >= 32 {
                         bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
                     }
-                    if is32 {
-                        sect_reserved1.push(sc.reserved1);
-                    }
+                    sect_reserved1.push(sc.reserved1);
                     sections.push(MachoSection {
                         segname,
                         sectname,
@@ -679,14 +677,20 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         }
     }
 
-    // A 32-bit object's `__nl_symbol_ptr` and `__thread_ptr` slots are bound through the
-    // LC_DYSYMTAB indirect table (section `reserved1` is the first slot's
-    // index), with no relocation of their own. Synthesize the VANILLA
-    // relocs the rest of the pipeline expects, skipping slots an explicit
-    // relocation already covers.
-    let indirect_slots =
-        |flags: u32| matches!(flags & SECTION_TYPE, S_NON_LAZY_SYMBOL_POINTERS | S_THREAD_LOCAL_VARIABLE_POINTERS);
-    if is32 && sections.iter().any(|sec| sec.size != 0 && indirect_slots(sec.flags)) {
+    // Pointer slots an assembler fills through `.indirect_symbol`
+    // (`__nl_symbol_ptr`, `__la_symbol_ptr`, `__thread_ptr`) are bound
+    // through the LC_DYSYMTAB indirect table (section `reserved1` is the
+    // first slot's index), with no relocation of their own. Synthesize the
+    // UNSIGNED/VANILLA relocs the rest of the pipeline expects, skipping
+    // slots an explicit relocation already covers.
+    let indirect_slots = |flags: u32| {
+        matches!(
+            flags & SECTION_TYPE,
+            S_NON_LAZY_SYMBOL_POINTERS | bald_macho_types::S_LAZY_SYMBOL_POINTERS | S_THREAD_LOCAL_VARIABLE_POINTERS
+        )
+    };
+    let (width, length) = if is32 { (4, 2) } else { (8, 3) };
+    if sections.iter().any(|sec| sec.size != 0 && indirect_slots(sec.flags)) {
         let (indirect_off, indirect_count) =
             indirect_table.with_context(|| format!("{name}: pointer section without LC_DYSYMTAB indirect symbols"))?;
         array_bounds::<4>(data, indirect_off as usize, indirect_count as usize, "indirect symbols")?;
@@ -695,14 +699,14 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
             if sec.size == 0 || !indirect_slots(sec.flags) {
                 continue;
             }
-            if !sec.size.is_multiple_of(4) {
-                bail!("{name}: pointer section {} is not a whole number of 4-byte slots", sec.sectname);
+            if !sec.size.is_multiple_of(width) {
+                bail!("{name}: pointer section {} is not a whole number of {width}-byte slots", sec.sectname);
             }
             let first = sect_reserved1[si] as usize;
             let mut explicit: Vec<_> = sec.relocs.iter().map(|r| r.r_address).collect();
             explicit.sort_unstable();
-            for slot in 0..(sec.size / 4) as usize {
-                let offset = i32::try_from(slot * 4).context("indirect pointer offset exceeds 2 GiB")?;
+            for slot in 0..(sec.size / width) as usize {
+                let offset = i32::try_from(slot * width as usize).context("indirect pointer offset exceeds 2 GiB")?;
                 if explicit.binary_search(&offset).is_ok() {
                     continue;
                 }
@@ -714,22 +718,25 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 let info = if symbolnum & 0x4000_0000 != 0 {
                     continue;
                 } else if symbolnum & 0x8000_0000 != 0 {
-                    let value: u32 = read_at(data, sec.offset as usize + slot * 4, "indirect pointer")?;
+                    let at = sec.offset as usize + slot * width as usize;
+                    let value = if is32 {
+                        u64::from(read_at::<u32>(data, at, "indirect pointer")?)
+                    } else {
+                        read_at::<u64>(data, at, "indirect pointer")?
+                    };
                     let ordinal = ranges
                         .iter()
-                        .position(|&(start, size)| {
-                            u64::from(value) >= start && u64::from(value) < start.saturating_add(size)
-                        })
+                        .position(|&(start, size)| value >= start && value < start.saturating_add(size))
                         .with_context(|| {
                             format!("{name}: local indirect pointer {value:#x} is outside its sections")
                         })?
                         + 1;
-                    (2 << 25) | u32::try_from(ordinal)?
+                    (length << 25) | u32::try_from(ordinal)?
                 } else {
                     if symbolnum as usize >= symbols.len() || symbolnum > 0x00ff_ffff {
                         bail!("{name}: indirect symbol {symbolnum} out of range");
                     }
-                    (2 << 25) | (1 << 27) | symbolnum
+                    (length << 25) | (1 << 27) | symbolnum
                 };
                 sec.relocs.push(RelocationInfo { r_address: offset, r_info: info });
             }
