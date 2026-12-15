@@ -613,6 +613,11 @@ fn finish_parse<'arg>(
     if state.macho.ld64_syntax && state.diagnostics.args.save_temps {
         bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
     }
+    if state.macho.ld64_syntax
+        && let Some(option) = state.macho.balanced_order.refused()
+    {
+        bail!("option {option} is not supported by bald: sections are not ordered by balanced partitioning");
+    }
     let warn = |warning: &str| diagnostics.warn(format_args!("{warning}"));
     bald_args_pe_compat::mingw_guard(&mut state.pe, warn);
     let bp = &state.optimization.args.balanced_order;

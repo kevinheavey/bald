@@ -164,3 +164,50 @@ fn selector_stub_options_preserve_operands_and_last_value() {
         assert_eq!(state.macho.objc_stubs_small, small);
     }
 }
+
+/// Feeds an ld64 command line through the Mach-O parser, every argument
+/// claimed; returns the Mach-O state.
+fn claim_all(args: &[&str]) -> Result<ParseState<'static>, String> {
+    let mut state = ParseState::default();
+    state.macho.ld64_syntax = true;
+    let mut argv = args.iter().copied();
+    while let Some(arg) = argv.next() {
+        let view = State { common: &mut state.common, elf_link: &mut state.elf_link, macho: &mut state.macho };
+        let claimed = bald_args_parse_macho::handle(arg, &mut argv, view).map_err(|error| error.to_string())?;
+        assert!(claimed, "{arg} was not claimed");
+    }
+    Ok(state)
+}
+
+/// Balanced-partitioning spellings, deprecated ones included, are aliases
+/// whose last value wins; only a request that would reorder is left.
+#[test]
+fn balanced_order_options_keep_the_last_request() {
+    for (args, refused) in [
+        (&["--bp-compression-sort=none"][..], None),
+        (&["--compression-sort=function"], Some("--compression-sort")),
+        (&["--compression-sort=function", "--bp-compression-sort=none"], None),
+        (&["--bp-compression-sort=none", "--bp-compression-sort=data"], Some("--bp-compression-sort")),
+        (&["--bp-startup-sort=function", "--bp-startup-sort=none"], None),
+        (&["--bp-startup-sort=function"], Some("--bp-startup-sort")),
+        (&["--irpgo-profile-sort", "p.profdata"], Some("--irpgo-profile-sort")),
+        (&["--irpgo-profile", "p.profdata", "--irpgo-profile=q.profdata"], None),
+        (&["--compression-sort-startup-functions"], Some("--compression-sort-startup-functions")),
+        (&["--bp-compression-sort-startup-functions", "--no-compression-sort-startup-functions"], None),
+        (&["--verbose-bp-section-orderer"], None),
+    ] {
+        let state = claim_all(args).unwrap();
+        assert_eq!(state.macho.balanced_order.refused(), refused, "{args:?}");
+    }
+    let error = claim_all(&["--compression-sort=bogus"]).err().unwrap();
+    assert_eq!(error, "unknown value `bogus` for --bp-compression-sort=");
+    assert!(claim_all(&["--bp-startup-sort=data"]).is_err());
+    assert!(claim_all(&["--irpgo-profile"]).is_err());
+}
+
+/// ld64.lld writes one LC_SUB_CLIENT per name, in first-seen order.
+#[test]
+fn allowable_clients_are_deduplicated_in_order() {
+    let state = claim_all(&["-allowable_client", "B", "-allowable_client", "A", "-allowable_client", "B"]).unwrap();
+    assert_eq!(state.macho.allowable_clients, ["B", "A"]);
+}

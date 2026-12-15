@@ -115,11 +115,15 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
             sec.segname = "__DATA_CONST".to_string();
         }
     }
-    // -sectalign raises a section's alignment. It is applied after every
-    // section has its output name, before reserves and addresses are assigned.
-    for (seg, sect, align) in opts.sectalign {
+    // -sectalign sets a section's alignment, the last one given for it
+    // winning as in ld64.lld. ld64.lld can set it below what the section's
+    // inputs need, misaligning them; Bald keeps their alignment. It is
+    // applied after every section has its output name, before reserves and
+    // addresses are assigned.
+    if !opts.sectalign.is_empty() {
         for os in out_secs.iter_mut() {
-            if &os.segname == seg && &os.sectname == sect {
+            let last = opts.sectalign.iter().rev().find(|(seg, sect, _)| *seg == os.segname && *sect == os.sectname);
+            if let Some((_, _, align)) = last {
                 os.align_pow2 = os.align_pow2.max(*align);
                 if matches!(os.flags & SECTION_TYPE, S_THREAD_LOCAL_REGULAR | S_THREAD_LOCAL_ZEROFILL) {
                     tlv_align = tlv_align.max(os.align_pow2);

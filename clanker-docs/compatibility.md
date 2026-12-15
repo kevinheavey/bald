@@ -599,6 +599,14 @@ IR input that no plugin claims. Plugins are never ignored silently:
   warning, as ld64.lld does. `-weak_reference_mismatches` takes only
   `non-weak`.
 - Exported and unexported symbol lists cannot be combined.
+- Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
+  other than `none`, `--bp-startup-sort=function`,
+  `--bp-compression-sort-startup-functions` and their deprecated
+  `--compression-sort*`/`--irpgo-profile-sort` spellings are refused if the
+  last of each still asks for it. `--irpgo-profile` alone and
+  `--verbose-bp-section-orderer` are accepted, as they change nothing.
+- The last `-sectalign` for a section wins, as in ld64.lld, but never lowers
+  the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write
   LC_LOAD_UPWARD_DYLIB in dylibs (ld64.lld ignores them).
 - Deduplication of identical functions runs only at `-O1` and above or with

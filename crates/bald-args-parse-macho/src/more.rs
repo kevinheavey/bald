@@ -52,6 +52,9 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
     };
     let macho = &mut *state.macho;
+    if macho.ld64_syntax && macho.balanced_order.take(name, joined, || value(name))? {
+        return Ok(true);
+    }
     match name {
         // Branch-thunk tuning does not change Bald's placement policy.
         "--slop_scale" if joined.is_some() => {
@@ -136,7 +139,13 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let names = crate::read_symbol_list(state.common, name, file, 17)?;
             (macho.order_file.get_or_insert_default()).extend(names);
         }
-        "-allowable_client" => macho.allowable_clients.push(value(name)?),
+        // ld64.lld writes one LC_SUB_CLIENT per distinct name.
+        "-allowable_client" => {
+            let client = value(name)?;
+            if !macho.allowable_clients.contains(&client) {
+                macho.allowable_clients.push(client);
+            }
+        }
         "-sub_library" => macho.sub_reexports.push((value(name)?, false)),
         "-sub_umbrella" => macho.sub_reexports.push((value(name)?, true)),
         // Names this image for a dylib's -allowable_client list, which Bald,

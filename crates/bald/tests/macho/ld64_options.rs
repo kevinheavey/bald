@@ -1002,6 +1002,19 @@ fn no_op_options_are_byte_identical_and_unsupported_ones_fail() {
         &["-max_relative_cache_size_lto", "10"],
         &["-prune_after_lto", "10"],
         &["-prune_interval_lto", "-1"],
+        // Balanced-partitioning options that order nothing, as ld64.lld
+        // reads them: the last of each wins, and the profile is only read
+        // for startup ordering.
+        &["--bp-compression-sort=none"],
+        &["--compression-sort=none"],
+        &["--bp-compression-sort=both", "--compression-sort=none"],
+        &["--bp-startup-sort=none"],
+        &["--bp-compression-sort-startup-functions", "--no-bp-compression-sort-startup-functions"],
+        &["--compression-sort-startup-functions", "--no-compression-sort-startup-functions"],
+        &["--no-bp-compression-sort-startup-functions"],
+        &["--verbose-bp-section-orderer"],
+        &["--irpgo-profile=missing.profdata"],
+        &["--irpgo-profile", "missing.profdata"],
     ] {
         let image = ld64_link_ok(&t, "arm64", "a.out", &[&main, &stub], option);
         assert!(image == base, "{option:?} changed the output");
@@ -1017,11 +1030,20 @@ fn no_op_options_are_byte_identical_and_unsupported_ones_fail() {
         &["--tail-merge-strings"],
         &["--check-category-conflicts"],
         &["--compression-sort=both"],
+        &["--bp-compression-sort=function"],
+        &["--bp-compression-sort=none", "--bp-compression-sort=data"],
+        &["--bp-startup-sort=function", "--irpgo-profile=missing.profdata"],
+        &["--irpgo-profile-sort=missing.profdata"],
+        &["--bp-compression-sort-startup-functions"],
+        &["--no-compression-sort-startup-functions", "--compression-sort-startup-functions"],
         &["-save-temps"],
     ] {
         let error = ld64_link_err(&t, &[&main, &stub], option);
         assert!(
-            error.contains(&format!("option {} is not supported by bald", option[0].split('=').next().unwrap())),
+            error.contains(&format!(
+                "option {} is not supported by bald",
+                option.last().unwrap().split('=').next().unwrap()
+            )) || error.contains(&format!("option {} is not supported by bald", option[0].split('=').next().unwrap())),
             "{option:?}: {error}"
         );
     }
