@@ -1,4 +1,4 @@
-use crate::support::Ld64Pairs;
+use crate::support::{Ld64Pairs, reference_reads_clang_bitcode};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -27,7 +27,8 @@ fn compatible_options_link_and_the_effective_lto_library_is_used() {
         }
     }
     let bitcode = t.c("arm64", "int root(void){return 42;}", &["-flto"]);
-    for reference in [false, true] {
+    let references: &[bool] = if reference_reads_clang_bitcode() { &[false, true] } else { &[false] };
+    for &reference in references {
         let image = t.link(reference, &[&bitcode], &["-dylib", "-lto_library", "/missing/compatibility/libLTO"]);
         assert!(image.has("_root"), "reference={reference}");
     }
