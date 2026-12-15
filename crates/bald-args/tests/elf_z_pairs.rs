@@ -37,16 +37,13 @@ fn selected(elf: &ElfArgs, positive: &str) -> Option<bool> {
 #[test]
 fn lld_two_way_z_options_resolve_or_warn_in_argument_order() {
     for (positive, negative) in pairs() {
+        // lld 23 takes this pair silently and lays out alike either way.
         let unsupported = positive == "keep-data-section-prefix";
         for mask in 0..8 {
             for joined in [false, true] {
                 let mut argv: Vec<String> = Vec::new();
-                let mut expected_warnings = Vec::new();
                 for index in 0..3 {
                     let word = if mask & (1 << index) != 0 { positive } else { negative };
-                    if unsupported {
-                        expected_warnings.push(format!("unknown -z value: {word}"));
-                    }
                     if joined == (index % 2 == 0) {
                         argv.push(format!("-z{word}"));
                     } else {
@@ -70,7 +67,7 @@ fn lld_two_way_z_options_resolve_or_warn_in_argument_order() {
                 .continue_value()
                 .unwrap();
                 assert!(args.elf.linking.ld_lld);
-                assert_eq!(diag.take_retained_warnings(), expected_warnings, "{argv:?}");
+                assert_eq!(diag.take_retained_warnings(), Vec::<String>::new(), "{argv:?}");
                 assert_eq!(args.common.output.to_str(), Some(operand.as_str()));
                 if !unsupported {
                     assert_eq!(selected(&args.elf, positive), Some(mask & 4 != 0), "{argv:?}");
