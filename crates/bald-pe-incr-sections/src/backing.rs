@@ -19,7 +19,15 @@ pub fn ensure(
     image: &mut Image<'_>,
 ) -> Result<Option<Headers>, Decline> {
     let header = &headers.sections[number];
-    if !initialized || needed <= u64::from(header.raw_size) {
+    if !initialized {
+        return Ok(None);
+    }
+    // The file already holds the section's bytes up to its aligned raw
+    // size, zeros past its initialized data: claim them where they lie.
+    if needed <= u64::from(header.raw_size) {
+        if out.file_off == u64::from(header.raw_offset) {
+            out.raw = out.raw.max(needed);
+        }
         return Ok(None);
     }
     // Below a page the loader maps the file directly: a section's raw

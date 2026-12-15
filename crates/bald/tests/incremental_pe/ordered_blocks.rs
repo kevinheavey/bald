@@ -52,6 +52,44 @@ fn ordered_owner_blocks_survive_repeated_tls_and_callback_edits() {
     }
 }
 
+/// A thread-local block that grows past its section's initialized bytes
+/// stays in the file: the section's file alignment already holds the room.
+#[test]
+fn tls_grows_into_its_sections_file_padding() {
+    skip_unless!(tools());
+    for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
+        let t = P::new();
+        let fixed = t.cc_target(
+            target,
+            "fixed.s",
+            ".text\n.globl entry\nentry: ret\n.section .tls$A,\"dw\"\n.byte 0xa1\n.section .tls$Z,\"dw\"\n.byte 0xc3\n",
+        );
+        for (generation, size) in [4, 8, 16, 64].into_iter().enumerate() {
+            let changed = t.cc_target(
+                target,
+                "changed.s",
+                &format!(".section .tls$M,\"dw\"\n.p2align 2\n.globl tls_values\ntls_values:\n.fill {size},1,0xb2\n"),
+            );
+            let link = |fresh: bool| {
+                let output = crate::support::link_retained(&t, &[&fixed, &changed], fresh);
+                let log = String::from_utf8(output.stderr).unwrap();
+                assert!(output.status.success(), "{target} generation {generation}: {log}");
+                log
+            };
+            let log = link(false);
+            if generation > 0 {
+                assert!(log.contains("patch-link"), "{target} generation {generation}: {log}");
+            }
+            link(true);
+            let expected = [vec![0xa1], vec![0; 3], vec![0xb2; size], vec![0xc3]].concat();
+            let tls = pe_section_bytes(&t.path("warm.exe"), b".tls");
+            assert_eq!(&tls[..expected.len()], expected, "{target} generation {generation}");
+            let fresh_tls = pe_section_bytes(&t.path("fresh.exe"), b".tls");
+            assert_eq!(&fresh_tls[..expected.len()], expected, "{target} generation {generation}");
+        }
+    }
+}
+
 #[test]
 fn merged_registries_reflow_independently_across_repeated_edits() {
     let Some(t) = P::with_tools_quiet() else { return };

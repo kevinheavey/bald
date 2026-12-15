@@ -646,7 +646,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
 
 - **Imports.** Without `/OPT:REF` lld-link also makes jump thunks for
   `dllimport`-only imports; bald deliberately does not (nothing can reach
-  them), so `.text` addresses differ from lld-link's.
+  them), so `.text` addresses differ from lld-link's. An incremental patch
+  that leaves a function import's jump thunk unreferenced (calls now go
+  through `__imp_`, or the import retires) keeps the thunk and its base
+  relocation: dead bytes in linker-made space that no placement reuses
+  (new thunks and cells take fresh reserve), where a full link has none.
 - GNU import libraries (mingw's `libkernel32.a`, `dlltool` output) in an
   lld-link-style link: their `.idata$N` members merge into `.rdata`, and
   incremental links record patch state for them. A patch that would re-place
