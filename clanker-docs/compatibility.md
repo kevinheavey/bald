@@ -744,8 +744,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
   argv).
 - GNU PE links also accept `/EXPORT:` and `-EXPORT:` directives (LLVM
   grammar); lowercase `-export` uses GNU's DEF grammar.
-- GNU `--defsym` takes only `name=value` (32-bit) and `name=other`; other
-  expressions are refused.
+- GNU `--defsym` takes only `name=value` (32-bit) and `name=other`, the
+  last assignment to a name winning; other expressions are refused.
 - `/LLDMAP` (and GNU `-Map`) writes lld's map; `/MAP` writes link.exe's
   format (`/MAPINFO:EXPORTS`). Addresses are bald's: it keeps `.idata`,
   `.edata` and `.bss` in sections of their own.
