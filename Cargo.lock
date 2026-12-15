@@ -4843,6 +4843,7 @@ dependencies = [
 name = "bald-elf-target-defaults"
 version = "16.0.0"
 dependencies = [
+ "anyhow",
  "bald-args",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -4850,6 +4851,7 @@ dependencies = [
  "bald-elf-arm",
  "bald-elf-loongarch",
  "bald-elf-types",
+ "bald-error",
  "bald-input-types",
  "bald-layout-dyn-demand",
  "bald-test-support-par",
