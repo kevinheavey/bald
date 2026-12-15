@@ -281,7 +281,10 @@ fn packed_moves(options: &str) {
         let mut pinned = cold.load();
         pinned.invocation.keep_unique.push("right".into());
         let bad = validate_invocation(&pinned.invocation, &pinned.image);
-        assert!(matches!(&bad, Err(Error::Contradiction(s)) if s.contains("unique function")), "{bad:?}");
+        assert!(
+            matches!(&bad, Err(Error::Contradiction(s)) if s.contains("unique section") && s.contains(".text.right")),
+            "{bad:?}"
+        );
     } else {
         assert_eq!(baseline.folded, 0);
     }
