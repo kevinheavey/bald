@@ -22,6 +22,7 @@ bald-wasm-archive.workspace = true
 bald-wasm-options.workspace = true
 anyhow.workspace = true
 bald-llvm-lto.workspace = true
+bald-llvm-irsymtab.workspace = true
 hashbrown.workspace = true
 bald-input-load.workspace = true
 bald-input-storage.workspace = true

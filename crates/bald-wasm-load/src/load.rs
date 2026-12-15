@@ -232,8 +232,16 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             members.retain(|m| !m.name.ends_with(".rmeta)") && !m.name.ends_with(".rmeta"));
             if !whole {
                 members.retain(|m| {
-                    let usable = m.data.starts_with(b"\0asm") || bald_llvm_lto::is_bitcode(m.data);
-                    if !usable {
+                    // Bitcode for another target is skipped like a foreign
+                    // object: wasm-ld refuses it only if it is extracted.
+                    let wasm_bitcode = || {
+                        let triple = bald_llvm_irsymtab::target_triple(m.data)
+                            .map(<[u8]>::to_vec)
+                            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(m.data).ok().flatten());
+                        triple.is_none_or(|t| t.starts_with(b"wasm32") || t.starts_with(b"wasm64"))
+                    };
+                    let usable = m.data.starts_with(b"\0asm") || (bald_llvm_lto::is_bitcode(m.data) && wasm_bitcode());
+                    if !usable && !bald_llvm_lto::is_bitcode(m.data) {
                         skipped_members.push(bald_input_archive::display_name(m.name).into_owned());
                     }
                     usable

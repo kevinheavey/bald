@@ -23786,6 +23786,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-storage",
+ "bald-llvm-irsymtab",
  "bald-llvm-lto",
  "bald-par",
  "bald-pool",
