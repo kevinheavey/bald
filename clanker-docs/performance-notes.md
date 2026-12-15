@@ -2869,3 +2869,31 @@ slower). The default route creates 24 threads, Wild 16; each new thread's
 first allocation faults a fresh mimalloc segment in as a huge page.
 (An earlier "THP off is 9 ms slower" came from a Python wrapper's start-up,
 not Bald.)
+
+### Full links over an existing output: tail, widths and idle workers (2026-12-15)
+
+Same four captures and timing as above, 12 runs each.
+
+- Tail. The last ~6 ms of ruff's link are the output's unmap on two
+  workers (`discard_pages`), bound by the file's dirty-folio lock. Dropping
+  pages inside the build-ID digest tasks, or hashing and dropping chunks
+  during the copy (the streaming route's `ChunkGate`, enabled for every
+  reused output), left ruff, rust-analyzer and CMake level and made typst
+  15 ms slower: every worker then spins on that lock
+  (`native_queued_spin_lock_slowpath`). Wild's flush and unmap is 9.8 ms
+  of the same link, so Bald does not lose here.
+- Width. ruff and rust-analyzer take the single-pool route: Bald places
+  itself on the large-cache CCD (8 cores, 16 CPUs), starts from the 8
+  physical cores, adds 4 SMT siblings for an SMT-worthy shape (12), and
+  `single_workers` keeps `widths.wide` (12). 14 or 16 workers were slower on
+  all four links (ruff fresh 92.8 / 100.7 / 107.3 ms; rust-analyzer fresh
+  198.5 / 205.7 / 211.8), against Wild, which gains from 16 threads on the
+  same CPUs. From 12 to 16, cycles grow 26%: idle workers (+170M), page
+  zeroing for the new threads' memory (+139M), the rest from SMT siblings
+  sharing cores. Bald does not scale onto SMT siblings; Wild does.
+- Idle workers. Bald reads the clock ~9,500 times a link (Wild once), on
+  this host a syscall (HPET clocksource). Almost all come from rayon's
+  `idle_wait` in its contended window (64 pauses, then a clock read).
+  Turning that window off, or reading the clock every 32nd wait, was level
+  (ruff, typst, CMake) or slower (rust-analyzer reuse +8 ms): as found
+  before, idle-time clock reads cost CPU, not wall time.
