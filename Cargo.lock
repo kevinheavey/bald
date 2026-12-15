@@ -11811,6 +11811,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-indirect-slots"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-macho-read",
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-init-offsets"
 version = "3.0.0"
 dependencies = [
@@ -11839,6 +11848,7 @@ dependencies = [
  "bald-macho-dylib",
  "bald-macho-fat",
  "bald-macho-ids",
+ "bald-macho-indirect-slots",
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-section-name",

@@ -341,6 +341,31 @@ fn sections_in_linkedit_or_pagezero_are_refused() {
     }
 }
 
+/// A lazy pointer's own relocation (`.quad helper`, the classic
+/// `dyld_stub_binding_helper`) only gives the slot's initial value: dyld binds
+/// the slot to its indirect symbol. The relocation used to win, so calls
+/// through the slot reached the helper, and the import was never bound.
+#[test]
+fn lazy_pointer_slots_bind_their_indirect_symbol_over_an_initial_value() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "x86_64",
+        "lazy.s",
+        "  .text\n  .globl _main\n_main:\n  callq *Llazy(%rip)\n  retq\nLhelper:\n  retq\n\
+         \x20 .lazy_symbol_pointer\nLlazy:\n  .indirect_symbol _strong\n  .quad Lhelper\n\
+         \x20 .lazy_symbol_pointer\nLlazy2:\n  .indirect_symbol _strong\n  .quad 6\n",
+    );
+    let out = t.path("lazy");
+    assert_success(
+        &link(&bald_executable(), "x86_64", &root, &out, &["-fixup_chains", "-lw", &object.display().to_string()]),
+        "bald",
+    );
+    let binds = chained_binds(&out, "_strong");
+    assert!(binds.len() == 2 && binds.iter().all(|row| row.contains(" bind 0x0 libw _strong")), "{binds:?}");
+}
+
 /// A `.symbol_resolver` definition returns the function's address; its
 /// callers and export must go through a resolver stub, which bald does not
 /// write. It was exported and called as the function itself.
