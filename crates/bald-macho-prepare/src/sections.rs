@@ -125,10 +125,7 @@ fn merge_impl<const ROUTED: bool>(
         )
         .filter_map(std::convert::identity)
         .collect();
-    let large_zerofill = |kept: &Kept| {
-        use bald_macho_types::{S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL, SECTION_TYPE};
-        kept.size >= 1 << 30 && matches!(kept.flags & SECTION_TYPE, S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL)
-    };
+    let large_zerofill = |kept: &Kept| kept.size >= 1 << 30 && bald_macho_types::is_zerofill_type(kept.flags);
     if order_file.is_none() && kept.iter().any(large_zerofill) {
         kept.sort_by_key(large_zerofill);
     }

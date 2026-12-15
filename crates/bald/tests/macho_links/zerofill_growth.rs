@@ -81,3 +81,46 @@ fn zerofill_growth_has_no_file_payload() {
         }
     }
 }
+
+/// An `S_GB_ZEROFILL` (type 0xc) input section has no file contents, like
+/// `S_ZEROFILL`: ld64 and ld64.lld lay it out as zerofill. Neither clang
+/// nor llvm-mc can name the type, so the object's `__DATA,__gbz` header is
+/// patched from `S_ZEROFILL`. Read as file-backed, the section was refused
+/// (its bytes lie past the end of the object) or copied the object's own
+/// header into the image.
+#[test]
+fn gb_zerofill_sections_have_no_file_payload() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    let amount = 1u64 << 20;
+    for arch in ARCHES {
+        let obj = t.cc_named(
+            arch,
+            "gb_zerofill",
+            &format!(
+                ".text\n.globl _f\n_f:ret\n.data\n.globl _value\n_value:.quad 0x12345678\n\
+                 .zerofill __DATA,__gbz,_big,{amount},4\n"
+            ),
+        );
+        let mut bytes = std::fs::read(&obj).unwrap();
+        // section_64: sectname[16], segname[16], addr, size, offset, align,
+        // reloff, nreloc, then flags at byte 64.
+        let header =
+            bytes.windows(32).position(|w| w.starts_with(b"__gbz\0") && w[16..].starts_with(b"__DATA\0")).unwrap();
+        let flags = header + 64;
+        assert_eq!(bytes[flags], 0x1, "{arch}: __gbz is not S_ZEROFILL");
+        bytes[flags] = 0xc;
+        std::fs::write(&obj, bytes).unwrap();
+        for cache in [false, true] {
+            let what = (arch, cache);
+            let path = t.link(arch, &[&obj], &[], false, cache);
+            let image = Image::read(&path);
+            assert_eq!(image.u64(image.value("_value")), 0x1234_5678, "{what:?}");
+            let gbz = image.section("__DATA", "__gbz").unwrap();
+            assert!(gbz.size >= amount, "{what:?}");
+            assert_eq!(gbz.file_offset, 0, "{what:?}");
+            assert!((image.data.len() as u64) < amount, "{what:?}: {} bytes", image.data.len());
+            let data = segments(&image.data).into_iter().find(|s| s.name == "__DATA").unwrap();
+            assert!(data.vmaddr + data.filesize <= gbz.address.next_multiple_of(16384), "{what:?} {data:?}");
+        }
+    }
+}

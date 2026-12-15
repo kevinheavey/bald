@@ -158,6 +158,9 @@ pub const S_8BYTE_LITERALS: u32 = 0x4;
 pub const S_LITERAL_POINTERS: u32 = 0x5;
 pub const S_NON_LAZY_SYMBOL_POINTERS: u32 = 0x6;
 pub const S_SYMBOL_STUBS: u32 = 0x8;
+/// Zero-fill on demand for sections over 4 GiB; no file contents, like
+/// `S_ZEROFILL`.
+pub const S_GB_ZEROFILL: u32 = 0xc;
 pub const S_16BYTE_LITERALS: u32 = 0xe;
 /// `__DATA,__mod_init_func`: pointers to static initializers.
 pub const S_MOD_INIT_FUNC_POINTERS: u32 = 0x9;
@@ -171,6 +174,13 @@ pub const S_THREAD_LOCAL_REGULAR: u32 = 0x11;
 pub const S_THREAD_LOCAL_ZEROFILL: u32 = 0x12;
 pub const S_THREAD_LOCAL_VARIABLES: u32 = 0x13;
 pub const S_THREAD_LOCAL_VARIABLE_POINTERS: u32 = 0x14;
+
+/// Whether a section's type (in `flags`) has no file contents: `S_ZEROFILL`,
+/// `S_GB_ZEROFILL` or `S_THREAD_LOCAL_ZEROFILL`, as ld64 and ld64.lld treat
+/// them.
+pub const fn is_zerofill_type(flags: u32) -> bool {
+    matches!(flags & SECTION_TYPE, S_ZEROFILL | S_GB_ZEROFILL | S_THREAD_LOCAL_ZEROFILL)
+}
 
 /// Indirect-symbol-table marker for a slot that holds a pointer to something
 /// defined in this image: there is no undefined symbol behind it, so the entry
