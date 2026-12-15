@@ -266,19 +266,17 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         }
         "force-bti" => z.flags.cet.force_bti = true,
         "pac-plt" => z.flags.cet.pac_plt = true,
-        s if s == "pauth-report" || s.starts_with("pauth-report=") => {
-            if lld {
-                z.flags.cet.pauth_report = match s.strip_prefix("pauth-report=").unwrap_or("") {
-                    "none" => bald_args_elf::CetReport::None,
-                    "warning" => bald_args_elf::CetReport::Warning,
-                    "error" => bald_args_elf::CetReport::Error,
-                    value => {
-                        return Err(msg(format!("unknown -z pauth-report= value: {value}")));
-                    }
-                };
-            } else {
-                ignored(s);
-            }
+        // lld's strict policies; GNU ld warns that it ignores them.
+        s if lld && matches!(s.split_once('=').map_or(s, |(key, _)| key), "pauth-report" | "execute-only-report") => {
+            let (key, value) = s.split_once('=').unwrap_or((s, ""));
+            let report = match value {
+                "none" => bald_args_elf::CetReport::None,
+                "warning" => bald_args_elf::CetReport::Warning,
+                "error" => bald_args_elf::CetReport::Error,
+                _ => return Err(msg(format!("unknown -z {key}= value: {value}"))),
+            };
+            let cet = &mut z.flags.cet;
+            *if key == "pauth-report" { &mut cet.pauth_report } else { &mut cet.execute_only_report } = report;
         }
         "zicfiss=always" if lld => z.flags.cet.zicfiss = Some(true),
         "zicfiss=never" if lld => z.flags.cet.zicfiss = Some(false),

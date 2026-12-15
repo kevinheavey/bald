@@ -85,6 +85,14 @@ pub fn compute<'link>(
         bald_layout_script_regions::check_spent(&layout.script.script_regions)
             .with_kind(ErrorKind::InvalidInvocation)?;
     }
+    // Reported once, from the final layout: thunk and relaxation passes lay out again.
+    let report = inputs.options.image.cet.execute_only_report;
+    if report != bald_args_elf::CetReport::None {
+        let (sections, arch) = (&layout.sections, inputs.options.target.arch);
+        let inputs = (files, sections.placements.as_slice(), inputs.folds);
+        bald_arm_purecode::report(diagnostics, inputs, (&sections.outsecs, &sections.order), report, arch)
+            .with_kind(malformed)?;
+    }
     Ok(layout)
 }
 fn compute_impl<'link>(

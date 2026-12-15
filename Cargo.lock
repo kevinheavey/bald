@@ -1152,12 +1152,17 @@ dependencies = [
 name = "bald-arm-purecode"
 version = "11.0.0"
 dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-args-elf",
  "bald-elf-types",
+ "bald-error",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-par",
  "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -2638,6 +2643,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-arm-purecode",
  "bald-dynamic",
  "bald-eh-frame-policy",
  "bald-elf-common-policy",
@@ -6773,8 +6779,10 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-args-elf",
  "bald-arm-exidx",
  "bald-arm-mapping",
+ "bald-arm-purecode",
  "bald-bb-jumps",
  "bald-branch-chain",
  "bald-dynamic",

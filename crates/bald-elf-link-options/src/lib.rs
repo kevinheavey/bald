@@ -772,6 +772,11 @@ fn validate_target_options(
     {
         diagnostics.warn(format_args!("-z pack-relative-relocs ignored"));
     }
+    if args.elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None
+        && !(arch.is_aarch64() || matches!(arch, Arch::Arm | Arch::ArmBe))
+    {
+        anyhow::bail!("-z execute-only-report only supported on AArch64 and ARM");
+    }
     for &name in &args.elf.linking.target_options {
         if args.elf.linking.ld_lld
             && args.elf.output_kind.is_relocatable()
