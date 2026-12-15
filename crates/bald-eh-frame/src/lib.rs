@@ -593,12 +593,8 @@ fn parse_records<'link, const HEADER: bool>(
     // EH-garbage-collection probe writes `.long .L0` as the whole section).
     // GNU ld also refuses to parse such a section; see
     // clanker-docs/compatibility.md.
-    if policy.lld && rest.iter().any(|r| r.rtype() != 0) {
-        return Err(bald_error::message(
-            bald_error_core::ErrorKind::InvalidInput,
-            "relocation is not in any piece",
-        )
-        .into());
+    if !rest.is_empty() && policy.lld {
+        relocations_outside_records(rest)?;
     }
     found.cfi |= !out.is_empty();
     if dropped_fde && out.iter().all(Rec::is_cie) {
@@ -608,6 +604,18 @@ fn parse_records<'link, const HEADER: bool>(
         retain_live_cies(&mut out, &mut keys);
     }
     Ok(Some((out, keys, proof)))
+}
+
+/// The LLD-mode refusal above, kept out of `parse_records`' code.
+#[cold]
+#[inline(never)]
+fn relocations_outside_records(rest: &Relocations<'_>) -> Result<()> {
+    if rest.iter().any(|r| r.rtype() != 0) {
+        return Err(
+            bald_error::message(bald_error_core::ErrorKind::InvalidInput, "relocation is not in any piece").into()
+        );
+    }
+    Ok(())
 }
 /// Compact both CIE ordinals and key storage after GNU drops dead FDE owners.
 fn retain_live_cies(records: &mut Vec<Rec>, keys: &mut Vec<CieKey<'_>>) {

@@ -519,15 +519,25 @@ fn build_object_symbols<'a, 'link, const CURSOR: bool, const WIDE: bool>(
     file_index: usize,
     object: FileRef<'link>,
 ) -> FileSymbols<'link> {
-    if object.symbol_features.has_ifunc() {
-        build_object_symbols_inner::<CURSOR, true, WIDE>(par, context, file_index, object)
-    } else {
-        build_object_symbols_inner::<CURSOR, false, WIDE>(par, context, file_index, object)
+    // Untyped references bound to TLS definitions need a check per global;
+    // only links whose resolution saw mixed TLS bindings compile it in.
+    match (object.symbol_features.has_ifunc(), context.resolution.mixed_tls) {
+        (true, false) => build_object_symbols_inner::<CURSOR, true, WIDE, false>(par, context, file_index, object),
+        (false, false) => build_object_symbols_inner::<CURSOR, false, WIDE, false>(par, context, file_index, object),
+        (true, true) => build_object_symbols_inner::<CURSOR, true, WIDE, true>(par, context, file_index, object),
+        (false, true) => build_object_symbols_inner::<CURSOR, false, WIDE, true>(par, context, file_index, object),
     }
 }
 
 #[inline]
-fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bool>(
+fn build_object_symbols_inner<
+    'a,
+    'link,
+    const CURSOR: bool,
+    const IFUNCS: bool,
+    const WIDE: bool,
+    const MIXED_TLS: bool,
+>(
     par: &Par,
     context: &FileSymbolContext<'a, 'link, '_>,
     file_index: usize,
@@ -575,7 +585,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         let global = &context.resolution.globals[id.index()];
         let value = context.resolution.values.get(id);
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value(value).is_some_and(|value| value != 0) && !tls_definition(context, global) {
+        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
             let mut file_value = SymbolValue::ZERO;
             let mut flag = MaybeUninit::uninit();
             let record = file_local
@@ -823,7 +833,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         let global_index = file_globals[global_offset];
         let merge = symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC);
         let (value, flags) =
-            global_slot::<WIDE>(context, (file_index, object), index, global_index, (symbol_type, merge));
+            global_slot::<WIDE, MIXED_TLS>(context, (file_index, object), index, global_index, (symbol_type, merge));
         values[index] = value;
         symbol_flags[index].write(flags);
     }
@@ -870,7 +880,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
 /// resolves to `global_index` (`build_object_symbols` fills the globals
 /// with these); `merge` is a section symbol placed in a merged section.
 #[inline(always)]
-pub fn global_slot<const WIDE: bool>(
+pub fn global_slot<const WIDE: bool, const MIXED_TLS: bool>(
     context: &FileSymbolContext<'_, '_, '_>,
     (file_index, object): (usize, FileRef<'_>),
     index: usize,
@@ -883,7 +893,7 @@ pub fn global_slot<const WIDE: bool>(
         (bald_input_types::SymbolValue::ZERO, true, 0, false)
     } else {
         let global = &context.resolution.globals[global_index.index()];
-        let tls = symbol_type == STT_TLS || symbol_type == STT_NOTYPE && tls_definition(context, global);
+        let tls = symbol_type == STT_TLS || MIXED_TLS && symbol_type == STT_NOTYPE && tls_definition(context, global);
         let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
         let discarded =
@@ -926,9 +936,10 @@ pub fn global_slot<const WIDE: bool>(
 /// Whether `global` is bound to an STT_TLS definition. LLD links an untyped
 /// reference (`extern int errno;`) to one and resolves it as a typed one,
 /// to the variable's offset in the TLS segment; GNU ld refuses the link.
-/// Resolution records any TLS definition in `global.tls`, so an ordinary
-/// global costs one byte test.
-#[inline(always)]
+/// Only the `MIXED_TLS` instantiations call it: ordinary links have no
+/// global with mixed TLS bindings
+/// ([`bald_resolve_types::Resolution::mixed_tls`]).
+#[inline]
 fn tls_definition(context: &FileSymbolContext<'_, '_, '_>, global: &bald_resolve_types::Global<'_>) -> bool {
     use bald_resolve_types::{Definition, TLS_COMMON, TLS_REFERENCE};
     global.tls & (TLS_REFERENCE | TLS_COMMON) != 0
