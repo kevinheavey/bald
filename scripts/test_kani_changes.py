@@ -366,7 +366,7 @@ class LoopBounds(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual([cmd[-1] for cmd in commands], ["cmp.1:24", "cmp.2:24"])
 
-    def test_serial_runs_and_required_covers_stay_separate(self):
+    def test_serial_runs_stay_separate_and_parallel_lookups_keep_required_covers(self):
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
         reports = [("a", ""), ("b", "")]
         status, commands = self.verify(reports, [complete, complete], parallel=False)
@@ -376,13 +376,20 @@ class LoopBounds(unittest.TestCase):
                    ("lookup::colliding_exports_resolve_to_original_definitions", "")]
         expected = {name: 3 for name, _ in reports}
         with patch("kani.verify", side_effect=[0, 1]) as checked:
-            status, commands = self.verify(reports, [], expected=expected)
+            status, commands = self.verify(reports, [], expected=expected, parallel=False)
         self.assertNotEqual(status, 0)
         self.assertEqual(commands, [])
         self.assertEqual(checked.call_count, 2)
         for (name, _), call in zip(reports, checked.call_args_list, strict=True):
             self.assertNotIn("--jobs", call.args[0])
             self.assertEqual(call.args[3], {name: 3})
+        with patch("kani.verify", return_value=1) as checked:
+            status, commands = self.verify(reports, [], expected=expected)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(commands, [])
+        checked.assert_called_once()
+        self.assertIn("--no-assertion-reach-checks", checked.call_args.args[0])
+        self.assertEqual(checked.call_args.args[3], expected)
 
 
 if __name__ == "__main__":
