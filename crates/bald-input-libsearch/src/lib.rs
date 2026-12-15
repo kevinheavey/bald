@@ -292,8 +292,13 @@ impl<'a> LibrarySearch<'a> {
         if matches_target(target, found) {
             return true;
         }
-        let _ =
-            writeln!(std::io::stderr(), "bald: skipping incompatible {} when searching for {searched}", path.display());
+        if !input_context.quiet_search_mismatch() {
+            let _ = writeln!(
+                std::io::stderr(),
+                "bald: skipping incompatible {} when searching for {searched}",
+                path.display()
+            );
+        }
         // Replacing the archive or any external thin member can change its
         // target. Record only rejected probes; accepted inputs are loaded by
         // the ordinary path and keep their incremental fast path intact.

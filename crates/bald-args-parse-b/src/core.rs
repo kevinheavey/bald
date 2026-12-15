@@ -77,6 +77,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             linking.verbose = true;
         }
         "--gc-keep-exported" => linking.gc_keep_exported = true,
+        "--no-warn-search-mismatch" => state.diagnostics.args.no_warn_search_mismatch = true,
         "--ignore-unresolved-symbol" => linking.ignore_unresolved.push(next(arg)?.to_string()),
         s if s.starts_with("--ignore-unresolved-symbol=") => {
             linking.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())

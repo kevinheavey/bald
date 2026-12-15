@@ -562,11 +562,11 @@ pub struct DiagnosticsArgs {
     pub warn_rwx_segments: bool,
     pub warn_rwx_explicit: bool,
     pub error_rwx_segments: bool,
-    /// `--print-archive-stats=FILE`: how many members each archive holds and
-    /// how many the link extracted.
+    /// `--print-archive-stats=FILE`: how many members each archive holds and how many the link extracted.
     pub print_archive_stats: Option<PathBuf>,
-    /// `--why-extract=FILE`: for each extracted archive member, the
-    /// reference and the symbol that pulled it in.
+    /// GNU `--no-warn-search-mismatch`: skip incompatible `-l` libraries without saying so.
+    pub no_warn_search_mismatch: bool,
+    /// `--why-extract=FILE`: for each extracted archive member, the reference and the symbol that pulled it in.
     pub why_extract: Option<PathBuf>,
     /// `--print-symbol-counts=FILE`: gold's per-file symbol accounting.
     pub print_symbol_counts: Option<PathBuf>,

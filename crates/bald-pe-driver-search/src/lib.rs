@@ -100,8 +100,10 @@ impl Search<'_, '_> {
             };
             if bald_input_probe::exists(input_context.cache_recorder(), &p) {
                 if machine.is_some() && library_file_mismatch(&input_context.resolve(&p), machine) {
-                    let warning = format!("skipping incompatible {} when searching for -l{name}", p.display());
-                    warnings.push(warning.into());
+                    if !input_context.quiet_search_mismatch() {
+                        let warning = format!("skipping incompatible {} when searching for -l{name}", p.display());
+                        warnings.push(warning.into());
+                    }
                     return None;
                 }
                 return Some(p);
