@@ -385,8 +385,6 @@ as well as numeric diagnostics and information requests.
   need a compiler that declares them so (`test_cooperative_threading_wasm64`).
 - **`-r --shared` with data.** wasm-ld 23 crashes; Bald writes the same
   output as without data, plus its memory alignment.
-- **`-r` with `-u`.** wasm-ld rejects `-r` with `--undefined`; Bald extracts
-  the archive members `-u` names, as GNU ld does.
 - **Malformed input.** Overlapping relocations, out-of-range unsigned memory
   offsets and memory64 addresses too wide for 32 bits are errors; wasm-ld
   truncates the addresses.
