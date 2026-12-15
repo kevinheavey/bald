@@ -53,6 +53,22 @@ pub fn apply_relocations<'link>(
         Some(_) | None => Ok(()),
     }
 }
+
+// One marker per instruction set handled by the shared loop. Byte order
+// stays separate because the site writers take it as a const generic.
+trait Target {
+    const FAMILY: Arch;
+}
+macro_rules! targets {
+    ($($name:ident),+) => {$(
+        struct $name;
+        impl Target for $name {
+            const FAMILY: Arch = Arch::$name;
+        }
+    )+};
+}
+targets!(X86_64, X86, Arm, Sh4, S390x, M68k, Aarch64);
+
 fn apply_section<'link>(
     par: &bald_par::Par,
     job: &Job,
@@ -64,23 +80,6 @@ fn apply_section<'link>(
 ) -> Result<()> {
     if obj.lazy_relas.is_empty() && obj.relas.get(job.section.section().index()).is_empty() {
         return Ok(());
-    }
-    macro_rules! apply_arch {
-        ($target:ident) => {
-            apply_arch!($target, false)
-        };
-        ($target:ident, $merge_first:literal) => {
-            apply_relocations_arch::<
-                false,
-                $merge_first,
-                { matches!(Arch::$target, Arch::X86) },
-                { matches!(Arch::$target, Arch::Arm | Arch::ArmBe) },
-                { matches!(Arch::$target, Arch::Sh4 | Arch::Sh4Be) },
-                { matches!(Arch::$target, Arch::S390x) },
-                { matches!(Arch::$target, Arch::M68k) },
-                { matches!(Arch::$target, Arch::ArmBe | Arch::Sh4Be) },
-            >(job, dst, obj, resolution, layout, src, ())
-        };
     }
     let merge_first = || {
         layout.many_merge_frags && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC == 0
@@ -115,21 +114,23 @@ fn apply_section<'link>(
         }
         Arch::Aarch64 => layout.veneer_route.visit(Aarch64Section::<false> { job, dst, obj, resolution, layout, src }),
         Arch::Aarch64Be => layout.veneer_route.visit(Aarch64Section::<true> { job, dst, obj, resolution, layout, src }),
-        Arch::Sh4 => apply_arch!(Sh4),
-        Arch::Sh4Be => apply_arch!(Sh4Be),
-        Arch::S390x => apply_arch!(S390x),
-        Arch::M68k => apply_arch!(M68k),
-        Arch::Arm => apply_arch!(Arm),
-        Arch::ArmBe => apply_arch!(ArmBe),
-        Arch::X86 if merge_first() => apply_arch!(X86, true),
-        Arch::X86 => apply_arch!(X86),
+        Arch::Sh4 => apply_relocations_arch::<Sh4, false, false>(job, dst, obj, resolution, layout, src, ()),
+        Arch::Sh4Be => apply_relocations_arch::<Sh4, false, true>(job, dst, obj, resolution, layout, src, ()),
+        Arch::S390x => apply_relocations_arch::<S390x, false, false>(job, dst, obj, resolution, layout, src, ()),
+        Arch::M68k => apply_relocations_arch::<M68k, false, false>(job, dst, obj, resolution, layout, src, ()),
+        Arch::Arm => apply_relocations_arch::<Arm, false, false>(job, dst, obj, resolution, layout, src, ()),
+        Arch::ArmBe => apply_relocations_arch::<Arm, false, true>(job, dst, obj, resolution, layout, src, ()),
+        Arch::X86 if merge_first() => {
+            apply_relocations_arch::<X86, true, false>(job, dst, obj, resolution, layout, src, ())
+        }
+        Arch::X86 => apply_relocations_arch::<X86, false, false>(job, dst, obj, resolution, layout, src, ()),
         Arch::X86_64 => {
             if let Some(parts) = split_parts(job, dst.len(), obj, layout) {
                 apply_x86_64_parts(par, job, dst, obj, resolution, layout, src, &parts)
             } else if merge_first() {
-                apply_arch!(X86_64, true)
+                apply_relocations_arch::<X86_64, true, false>(job, dst, obj, resolution, layout, src, ())
             } else {
-                apply_arch!(X86_64)
+                apply_relocations_arch::<X86_64, false, false>(job, dst, obj, resolution, layout, src, ())
             }
         }
     }
@@ -210,27 +211,9 @@ fn apply_x86_64_parts<'link>(
         .into_iter(shares)
         .map(|(part, bytes)| {
             if layout.many_merge_frags {
-                apply_relocations_dispatch::<false, true, false, false, false, false, false, false>(
-                    job,
-                    bytes,
-                    obj,
-                    resolution,
-                    layout,
-                    src,
-                    (),
-                    part,
-                )
+                apply_relocations_dispatch::<X86_64, true, false>(job, bytes, obj, resolution, layout, src, (), part)
             } else {
-                apply_relocations_dispatch::<false, false, false, false, false, false, false, false>(
-                    job,
-                    bytes,
-                    obj,
-                    resolution,
-                    layout,
-                    src,
-                    (),
-                    part,
-                )
+                apply_relocations_dispatch::<X86_64, false, false>(job, bytes, obj, resolution, layout, src, (), part)
             }
         })
         .collect();
@@ -264,7 +247,7 @@ impl<const BE: bool> Visitor for Aarch64Section<'_, '_, '_, BE> {
 }
 impl<const BE: bool> Aarch64Section<'_, '_, '_, BE> {
     fn run(self, backend: impl Backend) -> Result<()> {
-        apply_relocations_arch::<true, false, false, false, false, false, false, BE>(
+        apply_relocations_arch::<Aarch64, false, BE>(
             self.job,
             self.dst,
             self.obj,
@@ -275,17 +258,7 @@ impl<const BE: bool> Aarch64Section<'_, '_, '_, BE> {
         )
     }
 }
-fn apply_relocations_arch<
-    'link,
-    const A64: bool,
-    const MERGE_FIRST: bool,
-    const X86: bool,
-    const ARM: bool,
-    const SH4: bool,
-    const S390: bool,
-    const M68K: bool,
-    const BE: bool,
->(
+fn apply_relocations_arch<'link, T: Target, const MERGE_FIRST: bool, const BE: bool>(
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,
@@ -294,9 +267,8 @@ fn apply_relocations_arch<
     src: &'link [u8],
     backend: impl Backend,
 ) -> Result<()> {
-    let discarded_location = apply_relocations_dispatch::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE>(
-        job, dst, obj, resolution, layout, src, backend, WHOLE,
-    )?;
+    let discarded_location =
+        apply_relocations_dispatch::<T, MERGE_FIRST, BE>(job, dst, obj, resolution, layout, src, backend, WHOLE)?;
     if discarded_location {
         preserve_debug_locations(job, dst, obj, layout, src)?;
     }
@@ -327,17 +299,7 @@ fn preserve_debug_locations(
     Ok(())
 }
 #[expect(clippy::too_many_arguments, reason = "one section's fixed applier inputs plus its share")]
-fn apply_relocations_dispatch<
-    'link,
-    const A64: bool,
-    const MERGE_FIRST: bool,
-    const X86: bool,
-    const ARM: bool,
-    const SH4: bool,
-    const S390: bool,
-    const M68K: bool,
-    const BE: bool,
->(
+fn apply_relocations_dispatch<'link, T: Target, const MERGE_FIRST: bool, const BE: bool>(
     job: &Job,
     dst: &mut [u8],
     obj: &ObjectFile<'link>,
@@ -347,37 +309,30 @@ fn apply_relocations_dispatch<
     backend: impl Backend,
     part: Part,
 ) -> Result<bool> {
-    if !A64 && !X86 && !ARM && !SH4 && !S390 && !M68K && layout.arch == Arch::X86_64 && layout.report_errors.is_some() {
+    if matches!(T::FAMILY, Arch::X86_64) && layout.report_errors.is_some() {
         return if layout.lld {
-            apply_relocations_loop::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE, true, true>(
+            apply_relocations_loop::<T, MERGE_FIRST, BE, true, true>(
                 job, dst, obj, resolution, layout, src, backend, part,
             )
         } else {
-            apply_relocations_loop::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE, false, true>(
+            apply_relocations_loop::<T, MERGE_FIRST, BE, false, true>(
                 job, dst, obj, resolution, layout, src, backend, part,
             )
         };
     }
-    if !A64 && !X86 && !ARM && !SH4 && !S390 && !M68K && !layout.lld {
-        apply_relocations_loop::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE, false, false>(
+    if matches!(T::FAMILY, Arch::X86_64) && !layout.lld {
+        apply_relocations_loop::<T, MERGE_FIRST, BE, false, false>(
             job, dst, obj, resolution, layout, src, backend, part,
         )
     } else {
-        apply_relocations_loop::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE, true, false>(
-            job, dst, obj, resolution, layout, src, backend, part,
-        )
+        apply_relocations_loop::<T, MERGE_FIRST, BE, true, false>(job, dst, obj, resolution, layout, src, backend, part)
     }
 }
 #[expect(clippy::too_many_arguments, reason = "one section's fixed applier inputs plus its share")]
 fn apply_relocations_loop<
     'link,
-    const A64: bool,
+    T: Target,
     const MERGE_FIRST: bool,
-    const X86: bool,
-    const ARM: bool,
-    const SH4: bool,
-    const S390: bool,
-    const M68K: bool,
     const BE: bool,
     const LLD_DEBUG: bool,
     const INSPECT: bool,
@@ -404,11 +359,14 @@ fn apply_relocations_loop<
     let symbol_flags = &layout.symbol_flags[job.section.file().index()][..values.len()];
     let tp = layout.tp_addr as i64;
     let shared_dyn = layout.dynamic.as_ref().filter(|dynamic| dynamic.shared);
-    let scalar_pc32 =
-        !A64 && !X86 && !ARM && !SH4 && !S390 && !M68K && layout.arch == Arch::X86_64 && shared_dyn.is_none();
+    let scalar_pc32 = matches!(T::FAMILY, Arch::X86_64) && shared_dyn.is_none();
     let weak_calls = layout.dynamic.is_some()
         && obj.sections[shndx].sh_flags
-            & if ARM || A64 { bald_elf_types::SHF_ALLOC } else { bald_elf_types::SHF_EXECINSTR }
+            & if matches!(T::FAMILY, Arch::Arm | Arch::Aarch64) {
+                bald_elf_types::SHF_ALLOC
+            } else {
+                bald_elf_types::SHF_EXECINSTR
+            }
             != 0;
     let branch_routes = layout
         .branch_routes
@@ -420,8 +378,8 @@ fn apply_relocations_loop<
     let mut merge_state = slot.bind(job, obj, &merge_layout);
     let section_deletions = layout.deletions.section(job.section);
     let jump_flip = layout.x86_jump_flips.get(&job.section);
-    let arm_debug = ARM && obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
     let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
+    let arm_debug = matches!(T::FAMILY, Arch::Arm) && unallocated;
     let tombstone = if unallocated {
         bald_output_apply_routing::discarded::tombstone(obj, shndx, layout.dead_reloc, layout.lld)
             .map(|value| value as i64)
@@ -442,8 +400,7 @@ fn apply_relocations_loop<
     // S + A, written directly; a symbol whose flags or zero value could take
     // another branch still falls through to it.
     let direct_debug_words = MERGE_FIRST
-        && !X86
-        && layout.arch == Arch::X86_64
+        && matches!(T::FAMILY, Arch::X86_64)
         && unallocated
         && !weak_calls
         && section_deletions.is_none()
@@ -509,7 +466,7 @@ fn apply_relocations_loop<
             }
             continue;
         }
-        if S390 && !layout.shared && bald_output_apply_s390x::relaxed_call(relas, i - 1) {
+        if matches!(T::FAMILY, Arch::S390x) && !layout.shared && bald_output_apply_s390x::relaxed_call(relas, i - 1) {
             continue;
         }
         let sym_idx = bald_input_types::SymbolId::from_u32(rela.sym()).index();
@@ -529,12 +486,7 @@ fn apply_relocations_loop<
             unsafe { merge::symbol_value::<MERGE_FIRST>(obj, values, symbol_flags, sym_idx)? }
         };
         let mut a = rela.r_addend;
-        if !A64
-            && !X86
-            && !ARM
-            && !SH4
-            && !S390
-            && !M68K
+        if matches!(T::FAMILY, Arch::X86_64)
             && !is_merge
             && !layout.deletions.is_empty()
             && obj.symbols[sym_idx].sym_type() == bald_elf_types::STT_SECTION
@@ -613,13 +565,14 @@ fn apply_relocations_loop<
         {
             s = address;
         }
+        let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
         // A section symbol's merge fragment depends on S+A, not S alone.
         if is_merge {
             // SAFETY: this context is fixed; sym_idx is bounded and is_merge proves its placement.
             let merged = unsafe { merge_state.resolve(sym_idx, a)? };
-            if MERGE_FIRST && !X86 && rtype == R_X86_64_32 {
+            if MERGE_FIRST && matches!(T::FAMILY, Arch::X86_64) && rtype == R_X86_64_32 {
                 if off + 4 > dst.len() {
-                    return Err(reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"));
+                    return Err(err("has out-of-bounds offset"));
                 }
                 if merged > u32::MAX as u64 {
                     bald_output_apply_x86_64_errors::range_error::<INSPECT>(
@@ -639,9 +592,9 @@ fn apply_relocations_loop<
             a = 0;
         }
         // Finish absolute debug words before computing an unused place address.
-        if MERGE_FIRST && !X86 && rtype == R_X86_64_64 {
+        if MERGE_FIRST && matches!(T::FAMILY, Arch::X86_64) && rtype == R_X86_64_64 {
             if off + 8 > dst.len() {
-                return Err(reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"));
+                return Err(err("has out-of-bounds offset"));
             }
             unsafe {
                 // SAFETY: the relocation dispatch checked the complete written field.
@@ -649,7 +602,7 @@ fn apply_relocations_loop<
             };
             continue;
         }
-        if A64
+        if matches!(T::FAMILY, Arch::Aarch64)
             && backend.absolute_fields()
             && matches!(rtype, bald_elf_types::R_AARCH64_ABS32 | bald_elf_types::R_AARCH64_ABS64)
         {
@@ -668,7 +621,7 @@ fn apply_relocations_loop<
                     got_addr: 0,
                 },
                 layout.lld,
-                &|what| reloc_err(obj, rtype, sym_idx, what),
+                &err,
             )?;
             continue;
         }
@@ -677,12 +630,10 @@ fn apply_relocations_loop<
             && (rtype == bald_elf_types::R_X86_64_PC32
                 || rtype == bald_elf_types::R_X86_64_PLT32 && s != 0 && branch_routes.is_none())
         {
-            let field = dst
-                .get_mut(off..)
-                .and_then(|tail| tail.get_mut(..4))
-                .ok_or_else(|| reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"))?;
+            let field =
+                dst.get_mut(off..).and_then(|tail| tail.get_mut(..4)).ok_or_else(|| err("has out-of-bounds offset"))?;
             let value = if !INSPECT {
-                pc32_value(s, a, p).map_err(|_| reloc_err(obj, rtype, sym_idx, "out of range (target too far)"))?
+                pc32_value(s, a, p).map_err(|_| err("out of range (target too far)"))?
             } else {
                 match pc32_value(s, a, p) {
                     Ok(value) => value,
@@ -690,7 +641,7 @@ fn apply_relocations_loop<
                         bald_elf_error_policy::report(
                             layout.report_errors,
                             layout.lld,
-                            reloc_err(obj, rtype, sym_idx, "out of range (target too far)"),
+                            err("out of range (target too far)"),
                         )?;
                         s.wrapping_add(a).wrapping_sub(p) as u32
                     }
@@ -699,7 +650,7 @@ fn apply_relocations_loop<
             field.copy_from_slice(&value.to_le_bytes());
             continue;
         }
-        if A64
+        if matches!(T::FAMILY, Arch::Aarch64)
             && shared_dyn.is_some()
             && sym_idx >= obj.first_global
             && matches!(
@@ -716,7 +667,9 @@ fn apply_relocations_loop<
             s = address;
         }
         // Short branches need neither GOT/TLS selection nor veneer routing.
-        if A64 && matches!(rtype, bald_elf_types::R_AARCH64_CONDBR19 | bald_elf_types::R_AARCH64_TSTBR14) {
+        if matches!(T::FAMILY, Arch::Aarch64)
+            && matches!(rtype, bald_elf_types::R_AARCH64_CONDBR19 | bald_elf_types::R_AARCH64_TSTBR14)
+        {
             // Like B/BL, an unresolved weak branch falls through when no
             // PLT entry can bind it. This matches lld's P+4 treatment.
             let unresolved = (s == 0 && sym_idx >= obj.first_global)
@@ -726,7 +679,7 @@ fn apply_relocations_loop<
                 })
                 .filter(|(g, value)| g.is_undefined_weak(*value));
             if !layout.lld && unresolved.is_some_and(|(g, value)| !g.is_unbound_weak(value)) {
-                return Err(reloc_err(obj, rtype, sym_idx, "conditional branch to undefined symbol not allowed"));
+                return Err(err("conditional branch to undefined symbol not allowed"));
             }
             let displacement =
                 if unresolved.is_some() { if layout.lld { 4 } else { 0 } } else { s.wrapping_add(a).wrapping_sub(p) };
@@ -736,48 +689,30 @@ fn apply_relocations_loop<
                 displacement,
                 rtype == bald_elf_types::R_AARCH64_CONDBR19,
                 layout.lld,
-                &|what| reloc_err(obj, rtype, sym_idx, what),
+                &err,
             )?;
             continue;
         }
         // GOTOFF already has its settled S and A; it needs no GOT slot,
         // TLS model or dynamic-word selection. i386 arithmetic wraps at 32 bits.
-        if X86 && rtype == bald_elf_types::R_386_GOTOFF {
-            let end = off
-                .checked_add(4)
-                .filter(|&end| end <= dst.len())
-                .ok_or_else(|| reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"))?;
+        if matches!(T::FAMILY, Arch::X86) && rtype == bald_elf_types::R_386_GOTOFF {
+            let end =
+                off.checked_add(4).filter(|&end| end <= dst.len()).ok_or_else(|| err("has out-of-bounds offset"))?;
             let value = s.wrapping_add(a).wrapping_sub(layout.got_base as i64) as u32;
             dst[off..end].copy_from_slice(&value.to_le_bytes());
             continue;
         }
-        let input = bald_output_apply_arm_site::ApplyInput {
+        let site = bald_output_apply_types::site::Site {
             job,
             obj,
             resolution,
             layout,
             rela,
             shared_dyn,
-            off,
-            rtype,
-            sym_idx,
             symbol: s,
             addend: a,
-            place: p,
-            thread_pointer: tp,
         };
-        if A64 {
-            let site = bald_output_apply_types::site::Site {
-                job,
-                obj,
-                resolution,
-                layout,
-                rela,
-                shared_dyn,
-                symbol: s,
-                addend: a,
-            };
-            let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+        if matches!(T::FAMILY, Arch::Aarch64) {
             // A proven TLS pair or rewritten general-dynamic call consumes the next relocation.
             i += usize::from(bald_output_apply_aarch64_site::apply_site::<BE>(
                 dst,
@@ -788,7 +723,7 @@ fn apply_relocations_loop<
             )?);
             continue;
         }
-        if S390 {
+        if matches!(T::FAMILY, Arch::S390x) {
             bald_output_apply_s390x::site::apply_site(
                 dst,
                 bald_output_apply_s390x::site::Site {
@@ -804,51 +739,42 @@ fn apply_relocations_loop<
                     addend: a,
                     place: p,
                 },
-                &|what| reloc_err(obj, rtype, sym_idx, what),
+                &err,
             )?;
             continue;
         }
-        if M68K {
-            let site = bald_output_apply_types::site::Site {
-                job,
-                obj,
-                resolution,
-                layout,
-                rela,
-                shared_dyn,
-                symbol: s,
-                addend: a,
-            };
-            let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+        if matches!(T::FAMILY, Arch::M68k) {
             bald_output_apply_m68k::site::apply_site(dst, site, &err)?;
             continue;
         }
-        if SH4 {
-            let site = bald_output_apply_types::site::Site {
-                job,
-                obj,
-                resolution,
-                layout,
-                rela,
-                shared_dyn,
-                symbol: s,
-                addend: a,
-            };
-            let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+        if matches!(T::FAMILY, Arch::Sh4) {
             bald_output_apply_sh4::site::apply_site::<BE>(dst, site, &err)?;
             continue;
         }
-        if ARM {
+        if matches!(T::FAMILY, Arch::Arm) {
             // A debug section's words are link-time values nothing loads or
             // relocates again: S + A, with none of the branch, GOT and
             // dynamic analysis an allocated word needs.
             if arm_debug && rtype == bald_elf_types::R_ARM_ABS32 {
-                let word = dst
-                    .get_mut(off..off + 4)
-                    .ok_or_else(|| reloc_err(obj, rtype, sym_idx, "has out-of-bounds offset"))?;
+                let word = dst.get_mut(off..off + 4).ok_or_else(|| err("has out-of-bounds offset"))?;
                 bald_elf_arm::store::<BE>(word, bald_elf_arm::Field::Word, (s + a) as u32);
                 continue;
             }
+            let input = bald_output_apply_arm_site::ApplyInput {
+                job,
+                obj,
+                resolution,
+                layout,
+                rela,
+                shared_dyn,
+                off,
+                rtype,
+                sym_idx,
+                symbol: s,
+                addend: a,
+                place: p,
+                thread_pointer: tp,
+            };
             if bald_elf_arm::static_base_relative(rtype) {
                 bald_output_apply_arm_site::apply_arm_static_base::<BE>(dst, input)?;
             } else {
@@ -856,7 +782,7 @@ fn apply_relocations_loop<
             }
             continue;
         }
-        if X86
+        if matches!(T::FAMILY, Arch::X86)
             && (rtype == bald_elf_types::R_386_TLS_GD || rtype == bald_elf_types::R_386_TLS_LDM)
             && let Some(tls) =
                 bald_output_apply_routing::i386_relaxed_tls(obj, resolution, layout, job, relas, i - 1, src)?
@@ -872,18 +798,7 @@ fn apply_relocations_loop<
             i += 1;
             continue;
         }
-        if X86 {
-            let site = bald_output_apply_types::site::Site {
-                job,
-                obj,
-                resolution,
-                layout,
-                rela,
-                shared_dyn,
-                symbol: s,
-                addend: a,
-            };
-            let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
+        if matches!(T::FAMILY, Arch::X86) {
             bald_output_apply_i386::site::apply_site(dst, site, &err)?;
             continue;
         }
