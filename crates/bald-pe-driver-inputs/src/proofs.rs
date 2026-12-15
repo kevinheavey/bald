@@ -109,7 +109,7 @@ fn driver_roots_respect_definition_and_input_kind() {
         if archive { requested_here || optional } else { !lld && requested_here && class == 2 && section != 0 };
     assert!(roots.len() == usize::from(expected));
     if expected {
-        assert!(roots[0].as_slice() == [name]);
+        assert!(roots[0].0.as_slice() == [name]);
     }
     std::mem::forget(roots);
     kani::cover!(!archive && expected && section == 1, "GNU -u keeps a plain object definition");
