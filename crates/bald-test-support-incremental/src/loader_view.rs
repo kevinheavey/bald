@@ -17,6 +17,20 @@ fn x86_jump_target(entry: u64, code: &[u8]) -> Option<u64> {
     next.checked_add_signed(i64::from(displacement))
 }
 
+/// Where a forwarding jump at an entry, given its bytes, goes.
+type JumpTarget = fn(u64, &[u8]) -> Option<u64>;
+
+// AArch64's is a `b`, behind a `bti c` where branches need landing pads.
+fn aarch64_jump_target(entry: u64, code: &[u8]) -> Option<u64> {
+    let jump = code.strip_prefix(&0xd503_245f_u32.to_le_bytes()).unwrap_or(code);
+    let at = entry.checked_add((code.len() - jump.len()) as u64)?;
+    let word = u32::from_le_bytes(jump.try_into().ok()?);
+    (word & 0xfc00_0000 == 0x1400_0000).then_some(())?;
+    // The 26-bit word offset, sign-extended.
+    let offset = i64::from(((word << 6) as i32) >> 6) * 4;
+    at.checked_add_signed(offset)
+}
+
 fn symbol_table<'a>(listing: &'a str, name: &str) -> &'a str {
     listing
         .split("Symbol table '")
@@ -57,8 +71,14 @@ fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
     let header = readelf(image, &["-h"]);
     let machine = header.lines().find(|line| line.contains("Machine:")).unwrap_or_default();
     let relaxed = machine.contains("RISC-V");
-    let bodies =
-        if machine.contains("X86-64") { function_bodies(symbol_table(listing, ".symtab")) } else { HashMap::new() };
+    let jump: Option<(JumpTarget, [usize; 2])> = if machine.contains("X86-64") {
+        Some((x86_jump_target, [5, 9]))
+    } else if machine.contains("AArch64") {
+        Some((aarch64_jump_target, [4, 8]))
+    } else {
+        None
+    };
+    let bodies = if jump.is_some() { function_bodies(symbol_table(listing, ".symtab")) } else { HashMap::new() };
     for line in symbol_table(listing, ".dynsym").lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
         if let [index, _, size, kind, binding, visibility, section, name, ..] = fields[..]
@@ -73,8 +93,10 @@ fn view_with_symbols(image: &Path, listing: &str) -> Vec<String> {
                     let entry = u64::from_str_radix(fields[1], 16).unwrap();
                     if entry == body {
                         format!("defined size {size}")
-                    } else if let Ok(len @ (5 | 9)) = size.parse()
-                        && x86_jump_target(entry, &bald_test_support_base::elf_tools::read_at_va(image, entry, len))
+                    } else if let Some((target, sizes)) = jump
+                        && let Ok(len) = size.parse()
+                        && sizes.contains(&len)
+                        && target(entry, &bald_test_support_base::elf_tools::read_at_va(image, entry, len))
                             == Some(body)
                     {
                         format!("defined size {body_size}")
