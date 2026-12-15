@@ -149,10 +149,16 @@ pub fn thinlto_cache(
         && !options.iter().any(|option| {
             option.starts_with("cache-dir=")
                 || option.starts_with("thinlto-index-only")
-                || matches!(option.as_str(), "emit-llvm" | "emit-asm")
+                || matches!(option.as_str(), "emit-llvm" | "emit-asm" | "save-temps")
+                // A cached module skips the backend and so writes none of its
+                // temporaries: `-save-temps` must see every module compiled.
                 || matches!(
                     bald_lto_control::Control::parse(option),
-                    Some(bald_lto_control::Control::EmitAsm | bald_lto_control::Control::EmitLlvm)
+                    Some(
+                        bald_lto_control::Control::EmitAsm
+                            | bald_lto_control::Control::EmitLlvm
+                            | bald_lto_control::Control::SaveTemps(_)
+                    )
                 )
         });
     let Some(name) = bald_lto_cache_dir::beside(wants, cache.cache_path()).and_then(|d| d.to_str().map(str::to_owned))
