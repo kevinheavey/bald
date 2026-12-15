@@ -87,6 +87,14 @@ class RequiredCovers(unittest.TestCase):
             self.assertEqual(kani.verification_groups(selected, True), [["pkg1", "pkg3"], ["pkg2"]])
             self.assertEqual(kani.verification_groups(selected, False), [["pkg1"], ["pkg2"], ["pkg3"]])
 
+    def test_short_suites_share_bounded_batches_in_selection_order(self):
+        selected = [f"pkg{i}" for i in range(10)]
+        with patch.object(kani, "SHARED_RUN", set(selected)):
+            self.assertEqual(kani.verification_groups(selected, True),
+                             [selected[:4], selected[4:8], selected[8:]])
+            repeated = selected + selected[:1]
+            self.assertEqual(kani.verification_groups(repeated, True), [[name] for name in repeated])
+
     def test_workers_finish_out_of_order_then_reuse_thread(self):
         log = ("Thread 2: " + start("a") + "Thread 1: " + start("b")
                + "Thread 1: " + result(3) + "Thread 1: " + start("c")

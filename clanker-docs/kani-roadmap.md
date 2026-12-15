@@ -225,6 +225,12 @@ that share a baseline together and chooses the fewest runners within two
 minutes of the fastest estimated plan. The slowest job must also fit the
 time estimate for the previous split of six suites or five cases per job.
 
+Within a shard, `--parallel` groups up to four small suites in one Kani
+invocation. Only suites in `SHARED_RUN` are eligible. Required witness
+counts still force a separate invocation. Across ten local groups from
+the full matrix, batching reduced the combined time from 359 to 292
+seconds. All 53 harness reports matched.
+
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
 For full reviews and large batches that would fill all 18 runners, the
@@ -259,6 +265,11 @@ matched across all 13 proofs. Their 11 mutation replays fell from 2,472
 to 2,107 seconds in total, including clean baselines. All were caught.
 Keep the five PE address proofs in separate binaries. Combining them
 saved 61 seconds out of 1,154 but raised peak RSS from 3.0 to 7.9 GiB.
+
+For the ELF loader string and native output conflict proofs, using
+explicit arrays without SAT preprocessing reduced local suite times
+from 510 to 391 seconds and 247 to 231 seconds, respectively. All
+43,872 property results matched, including 18 named witnesses.
 
 ## Verification runs
 
