@@ -422,15 +422,11 @@ pub fn fold_versions<'link>(
                             [canonical, index],
                             (globals, values),
                             files,
-                            // A plain definition assigned to V collides
-                            // with another file's foo@@V (lld's postParse
-                            // checks no file against itself). Other plain
-                            // versions resolve under the default's lookup key
-                            // without that check.
-                            allow_multiple_definitions || plain.0 == versioned.0 || !version_script.is_some_and(|script| {
-                                matches!(script.classify(alias), Some(bald_version_script::ExportVersion::Node(node))
-                                        if script.nodes()[node].name().is_some_and(|bound| bound == &name[at + 2..]))
-                            }),
+                            // A plain definition collides with another
+                            // file's foo@@V whatever version a script gives
+                            // it: lld 23 looks both up under foo, and its
+                            // postParse checks no file against itself.
+                            allow_multiple_definitions || plain.0 == versioned.0,
                             (lld_duplicates, duplicate_warnings),
                             errors,
                         );
