@@ -24,7 +24,6 @@ mod reexport_discovery;
 mod resolved_tbd_cache;
 mod roots_and_requirements;
 mod self_addresses;
-mod signature_page_reuse;
 mod slot_forms;
 mod small_byte_edits;
 mod spaced_attempts;

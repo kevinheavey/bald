@@ -2677,3 +2677,51 @@ A full link the incremental arm makes costs about 18 ms more than one with
 `replace-inputs`, which look for a quiet patch even while re-placements
 rest, and about 4 + 7 ms goes to layout and write for the incremental
 layout's room.
+
+## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
+
+The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
+answers agreed at every step. Times exclude step 0.
+
+| arm | total over 100 relinks | median |
+|---|---:|---:|
+| Bald default | 7.81 s | 31.5 ms |
+| Bald `--no-incremental --cache=0` | 11.88 s | 106.5 ms |
+| Apple `ld` | 16.93 s | 159.5 ms |
+| `ld64.lld` (Homebrew) | 30.77 s | 268.6 ms |
+
+Bald patched 80 relinks (median 27.7 ms) and linked 20 in full (median
+218 ms, against 106 ms with `--no-incremental`). It never re-placed: Mach-O
+has no re-placement.
+
+The full links' extra time went to `macho-commands`: 60-98 ms after a
+compile of more than 17 s, 8-14 ms otherwise, against 3-4 ms with
+`--no-incremental`. The phase waits for the link-edit writers, and a second
+pool ran `bald_macho_sign_reuse`, which compares each page of the new image
+with the previous output to reuse its signature hashes. After a long
+compile the previous output's pages are no longer in memory, and faulting
+them in costs more than hashing the new pages with the M4's SHA-256
+instructions. Measured right after rebuilding `ruff_linter`, four times:
+189-207 ms with reuse, 121-143 ms without, 100-103 ms with
+`--no-incremental`. With the previous output in memory, reuse saved
+nothing (111 ms against 109 ms). The driver no longer attaches it. A
+paired rerun against c83b2984a0 (`--baseline`): the 21 full links took
+3.64 s instead of 4.13 s, with `macho-commands` at 3-5 ms. Over all 100
+relinks the incremental arm took 5.98 s against 6.51 s (ratio 0.919).
+
+A slow `parse` (about 120 ms at 0.6 CPUs) in some full links is not
+Bald's: `--no-incremental` shows it too when it links first after a long
+compile, because the new rlibs have to be read from disk.
+
+The 20 full links:
+
+- 8 from new dependency versions (`the cached input manifest is invalid or
+  incompatible`), as on Linux.
+- 11 from archive selection: 7 new members defining a name the image
+  defines, 3 demands that disappeared, and 1 member that dropped a
+  definition.
+- 1 from CoreFoundation's `$ld$previous` directives. Below macOS 13 they
+  move `NSPort` and `NSMachPort` to Foundation, and the proof refused any
+  dylib with a moved name. Now it refuses only when the move involves a
+  name the proof asks about. That step then stopped at another check (a
+  custom section would contain an internal gap).

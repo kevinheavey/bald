@@ -601,7 +601,6 @@ fn link_inner(
         Some(".") => Some(format!("{}/", std::env::current_dir().context("cannot resolve -oso_prefix .")?.display())),
         other => other.map(str::to_string),
     };
-    bald_macho_driver_load::attach_signature_reuse(input_context, &mut objects);
     // Rollback removes the staged image and may restore the previous output.
     #[cfg(unix)]
     let output_file = {
