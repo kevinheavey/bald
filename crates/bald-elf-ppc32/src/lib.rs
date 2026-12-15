@@ -190,14 +190,20 @@ pub fn load_stub(at: u64, slot: u64) -> [u8; PLT_ENTRY_SIZE as usize] {
 pub const THUNK_SIZE: u64 = 32;
 
 /// A range-extension thunk at `at` that jumps to `target`, the callee or its
-/// PLT entry, from anywhere in the address space.
+/// PLT entry, from anywhere in the address space. It computes the target in
+/// r12, as GNU ld's and lld's do: r11 is live across a branch to GCC's
+/// `_restgpr_N_x`/`_savegpr` helpers, which take the frame in it.
 pub fn branch_stub(at: u64, target: u64) -> [u8; THUNK_SIZE as usize] {
-    let mut out = address_stub::<{ THUNK_SIZE as usize }>(at, target);
+    let offset = target.wrapping_sub(at + 8);
+    let mut out = [0; THUNK_SIZE as usize];
+    store(&mut out, &SELF_ADDRESS);
     store(
-        &mut out[24..],
+        &mut out[16..],
         &[
-            0x7d69_03a6, // mtctr r11
-            0x4e80_0420, // bctr
+            0x3d8c_0000 | u32::from(ha(offset)), // addis r12, r12, offset@ha
+            0x398c_0000 | u32::from(lo(offset)), // addi r12, r12, offset@l
+            0x7d89_03a6,                         // mtctr r12
+            0x4e80_0420,                         // bctr
         ],
     );
     out
@@ -270,8 +276,9 @@ mod tests {
         assert_eq!(word(&header, 15), NOP);
         // A backwards thunk borrows into the high half.
         let thunk = branch_stub(0x1_0000, 0x8000);
-        assert_eq!(word(&thunk, 4), 0x3d6c_ffff);
-        assert_eq!(word(&thunk, 5), 0x396b_7ff8);
+        assert_eq!(word(&thunk, 4), 0x3d8c_ffff);
+        assert_eq!(word(&thunk, 5), 0x398c_7ff8);
+        assert_eq!(word(&thunk, 6), 0x7d89_03a6);
     }
 
     #[test]

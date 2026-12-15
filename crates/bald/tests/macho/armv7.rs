@@ -380,7 +380,8 @@ fn armv7_thread_local_pointer_slots_are_fixed_up() {
     let stub = system_stub(&t, "dyld_stub_binder, __tlv_bootstrap");
     let definer = t.cc_for("armv7-apple-ios10", "def.c", "__thread int tx = 7;\n");
     let user = t.cc_for("armv7-apple-ios10", "use.c", "extern __thread int tx;\nint main(void) { return tx; }\n");
-    let exe = t.link_to_ok("tlv", &[&user, &definer, &stub], &["-arch", "armv7", "-platform_version", "ios", "10.0", "10.0"]);
+    let exe =
+        t.link_to_ok("tlv", &[&user, &definer, &stub], &["-arch", "armv7", "-platform_version", "ios", "10.0", "10.0"]);
     let rebases = objdump(&["--macho", "--rebase"], &exe);
     assert!(rebases.lines().any(|line| line.contains("__thread_ptr")), "{rebases}");
     let indirect = objdump(&["--macho", "--indirect-symbols"], &exe);
