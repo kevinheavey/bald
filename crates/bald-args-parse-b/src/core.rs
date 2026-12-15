@@ -423,6 +423,8 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         match value {
             // MIPS PLT hazard barriers: lld takes the keyword on every target.
             "hazardplt" => return Ok(()),
+            // lld 23 takes these and lays out alike with or without them.
+            "keep-data-section-prefix" | "nokeep-data-section-prefix" => return Ok(()),
             // lld changes the output for these; bald has no such output.
             "wxneeded" | "ifunc-noplt" => return Err(msg(format!("-z {value} is not implemented"))),
             _ => {}
