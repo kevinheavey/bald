@@ -67,11 +67,23 @@ fn gnu_allows(object: &str, symbol: &[u8], i386: bool) -> bool {
             b"cygwin_premain2",
             b"cygwin_premain3",
             b"_NULL_IMPORT_DESCRIPTOR",
+            // The runtime pseudo-relocator and C runtime globals.
+            b"_pei386_runtime_relocator",
+            b"do_pseudo_reloc",
+            b"impure_ptr",
+            b"_impure_ptr",
+            b"_fmode",
+            b"environ",
+            b"__dso_handle",
         ]
         .contains(&name)
+        || (!i386 && matches!(name, b"_cygwin_dll_entry" | b"_cygwin_crt0_common" | b"_cygwin_noncygwin_dll_entry"))
+        || (i386
+            && matches!(name, b"_cygwin_dll_entry@12" | b"_cygwin_crt0_common@8" | b"_cygwin_noncygwin_dll_entry@12"))
         || [b"__rtti_".as_slice(), b"__builtin_", b"__nm_"].iter().any(|prefix| name.starts_with(prefix))
         || [b"_head_".as_slice(), b"_IMPORT_DESCRIPTOR_"].iter().any(|prefix| name.starts_with(prefix))
         || name.ends_with(b"_iname")
+        || name.ends_with(b"_NULL_THUNK_DATA")
     {
         return false;
     }
@@ -188,5 +200,26 @@ mod packed_tests {
         assert!(default_allows_for::<true>("dir/libgcc.a(member.o)", b"user", false));
         assert!(!default_allows("user.o", b"_DllMain@12", true));
         assert!(default_allows("user.o", b"_DllMain@12", false));
+    }
+}
+
+#[cfg(test)]
+mod gnu_tests {
+    /// BFD's `autofilter_symbollist_i386` and suffix list, which x86-64
+    /// uses too: the runtime pseudo-relocator, C runtime globals, Cygwin
+    /// entry hooks and import thunk data are never exported.
+    #[test]
+    fn gnu_filter_keeps_runtime_symbols_private() {
+        for name in ["impure_ptr", "_impure_ptr", "_fmode", "environ", "__dso_handle", "do_pseudo_reloc"] {
+            assert!(!super::gnu_allows("a.o", name.as_bytes(), false), "{name}");
+            assert!(!super::gnu_allows("a.o", format!("_{name}").as_bytes(), true), "_{name}");
+        }
+        for name in ["_pei386_runtime_relocator", "_cygwin_dll_entry", "foo_NULL_THUNK_DATA"] {
+            assert!(!super::gnu_allows("a.o", name.as_bytes(), false), "{name}");
+        }
+        assert!(!super::gnu_allows("a.o", b"__cygwin_dll_entry@12", true));
+        assert!(super::gnu_allows("a.o", b"keep", false));
+        assert!(super::gnu_allows("a.o", b"_keep", true));
+        assert!(super::gnu_allows("a.o", b"environment", false));
     }
 }
