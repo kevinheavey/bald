@@ -10,7 +10,8 @@ type Providers<'a> = BTreeMap<Name<'a>, usize>;
 struct Selection<'a> {
     order: Vec<usize>,
     loaded: BTreeSet<usize>,
-    defined: BTreeMap<Name<'a>, Strength>,
+    // Maximum strength and the position where a provider first became available.
+    defined: BTreeMap<Name<'a>, (Strength, usize)>,
     tls: BTreeMap<Name<'a>, bool>,
     groups: BTreeMap<Name<'a>, Exports<'a>>,
     needed: BTreeSet<Name<'a>>,
@@ -20,10 +21,8 @@ impl<'a> Selection<'a> {
     fn take(&mut self, i: usize, obj: &Object<'a>) -> Result<(), Error> {
         for &(name, tls) in &obj.tls {
             if self.tls.insert(name, tls).is_some_and(|old| old != tls) {
-                return Err(Error::Unsupported(format!(
-                    "inconsistent TLS class for {:?}",
-                    String::from_utf8_lossy(name)
-                )));
+                let name = String::from_utf8_lossy(name);
+                return Err(Error::Unsupported(format!("inconsistent TLS class for {name:?}")));
             }
         }
         // Identical export sets preserve the names available for extraction.
@@ -46,12 +45,10 @@ impl<'a> Selection<'a> {
             if discarded.contains(name) {
                 continue;
             }
-            let previous = self.defined.entry(name).or_insert(Strength::Weak);
+            let (previous, _) = self.defined.entry(name).or_insert((Strength::Weak, self.order.len()));
             if *previous == Strength::Strong && rank == Strength::Strong {
-                return Err(Error::Contradiction(format!(
-                    "duplicate strong definition {:?}",
-                    String::from_utf8_lossy(name)
-                )));
+                let name = String::from_utf8_lossy(name);
+                return Err(Error::Contradiction(format!("duplicate strong definition {name:?}")));
             }
             *previous = (*previous).max(rank);
             self.needed.remove(name);
@@ -69,7 +66,7 @@ impl<'a> Selection<'a> {
             self.needed.contains(name)
                 || mode != Mode::BaldLld
                     && *rank == Strength::Strong
-                    && self.defined.get(name) == Some(&Strength::Common)
+                    && matches!(self.defined.get(name), Some((Strength::Common, _)))
         })
     }
 
@@ -184,9 +181,9 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    fn place_lazy(&mut self, start: usize, objects: &[Object<'a>]) -> Result<(), Error> {
+    fn place_lazy(&mut self, start: usize, objects: &[Object<'a>], ordered: bool) -> Result<(), Error> {
         let batch = &mut self.order[start..];
-        if !batch.is_sorted() {
+        if !ordered && !batch.is_sorted() {
             // Extraction can discover members in the reverse of their
             // placement order. Reordering cannot change the available names
             // for a shared COMDAT signature: take() has already required
@@ -196,6 +193,10 @@ impl<'a> Selection<'a> {
             for &i in batch.iter() {
                 let obj = &objects[i];
                 for &(name, _) in &obj.definitions {
+                    // Reordering weak copies cannot displace a winner from before this batch.
+                    if matches!(self.defined.get(name), Some((Strength::Weak, first)) if *first < start) {
+                        continue;
+                    }
                     if let Some(previous) = names.insert(name, i) {
                         let same_group = obj.groups.iter().any(|(signature, exports)| {
                             exports.contains_key(name) && objects[previous].groups.get(signature) == Some(exports)
@@ -221,9 +222,32 @@ impl<'a> Selection<'a> {
         objects: &[Object<'a>],
         entry: Option<Name<'a>>,
         rules: Option<&'a bald_validate_paths::symbols::Rules>,
+        mut dsos: Option<&mut crate::dynamic::Scope<'a>>,
     ) -> Result<(), Error> {
+        // A DSO reference to a lazy name, like wrapping, requires the
+        // ordered LLD walk. Even weak references change placement and
+        // COMDAT ownership, though only strong references can pull.
+        let ordered = rules.is_some_and(|r| r.wrappers().next().is_some())
+            || dsos.as_ref().is_some_and(|d| {
+                operands
+                    .iter()
+                    .filter(|op| op.lazy)
+                    .flat_map(|op| &objects[op.objects.clone()])
+                    .flat_map(|obj| &obj.definitions)
+                    .any(|(n, _)| d.names.requirements.get(n).is_some_and(|uses| uses.contains(&None)))
+            });
         let mut providers = Providers::new();
-        for op in operands {
+        for (pos, op) in operands.iter().enumerate() {
+            if let Some(dsos) = dsos.as_deref_mut() {
+                let start = self.order.len();
+                for name in dsos.names.pulls(pos, start) {
+                    if providers.contains_key(name) && !self.defined.contains_key(name) {
+                        self.needed.insert(name);
+                        self.demand(&[name], &providers, objects)?;
+                    }
+                }
+                self.place_lazy(start, objects, ordered)?;
+            }
             for i in op.objects.clone() {
                 let obj = &objects[i];
                 if op.lazy && !self.eligible(obj, Mode::BaldLld) {
@@ -231,10 +255,16 @@ impl<'a> Selection<'a> {
                         providers.entry(name).or_insert(i);
                     }
                 } else {
+                    if op.lazy
+                        && let Some(d) = dsos.as_deref_mut()
+                    {
+                        let owed = obj.definitions.iter().map(|d| d.0).filter(|n| self.needed.contains(n));
+                        d.names.forward(pos, i, owed);
+                    }
                     let first = self.order.len() + usize::from(!op.lazy);
                     self.take(i, obj)?;
                     self.demand(&obj.demands, &providers, objects)?;
-                    self.place_lazy(first, objects)?;
+                    self.place_lazy(first, objects, ordered)?;
                 }
             }
         }
@@ -247,7 +277,7 @@ impl<'a> Selection<'a> {
                 self.needed.insert(wrapper);
                 let start = self.order.len();
                 self.demand(&[wrapper], &providers, objects)?;
-                self.place_lazy(start, objects)?;
+                self.place_lazy(start, objects, ordered)?;
             }
         }
         // Unlike GNU, the LLD driver forces the entry after regular inputs.
@@ -257,7 +287,7 @@ impl<'a> Selection<'a> {
             self.needed.insert(entry);
             let start = self.order.len();
             self.demand(&[entry], &providers, objects)?;
-            self.place_lazy(start, objects)?;
+            self.place_lazy(start, objects, ordered)?;
         }
         Ok(())
     }
@@ -269,6 +299,7 @@ pub(super) fn order<'a>(
     objects: &[Object<'a>],
     entry: Option<Name<'a>>,
     rules: Option<&'a bald_validate_paths::symbols::Rules>,
+    dsos: Option<&mut crate::dynamic::Scope<'a>>,
 ) -> Result<Vec<usize>, Error> {
     let mut selection = Selection::default();
     selection.needed.extend(rules.into_iter().flat_map(|r| &r.roots).map(Vec::as_slice));
@@ -280,7 +311,7 @@ pub(super) fn order<'a>(
                 selection.backward(mode, operands, objects)?;
             }
         }
-        Mode::BaldLld => selection.lld(operands, objects, entry, rules)?,
+        Mode::BaldLld => selection.lld(operands, objects, entry, rules, dsos)?,
     }
     Ok(selection.order)
 }

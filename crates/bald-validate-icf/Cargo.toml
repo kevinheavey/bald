@@ -16,4 +16,5 @@ bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-got = { path = "../bald-validate-got" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-startup = { path = "../bald-validate-startup" }
 iced-x86 = { version = "1.21", default-features = false, features = ["decoder", "std"] }

@@ -3,6 +3,7 @@
 //! reader does not establish how the DSO itself was linked or loaded.
 #![forbid(unsafe_code)]
 
+pub mod archive;
 pub mod binding;
 pub mod lookup;
 pub mod upgrade;
@@ -109,7 +110,9 @@ fn definitions<'a>(
                 && (index == 1 && name != soname
                     || hash::sysv(name) != def.vd_hash.get(Le)
                     || names.insert(index, name).is_some()
-                    || !seen.insert(name))
+                    // The base identifies the DSO. A public version node can
+                    // have the same spelling without aliasing another node.
+                    || index != 1 && !seen.insert(name))
             {
                 return Err("inconsistent provider version definition".into());
             }

@@ -17,9 +17,17 @@ pub(super) struct Pins {
 }
 
 impl Pins {
-    pub(super) fn check(&self, members: &[Input]) -> Result<(), Error> {
+    pub(super) fn check(&self, members: &[Input], objects: &[Elf<'_>], address: u64) -> Result<(), Error> {
         if let Some(id) = members.iter().find(|id| self.required.contains(id)) {
-            return Err(Bad(format!("folded address-significant or unique function {id:?}")));
+            let target = &objects[id.0];
+            let section = target.sections[id.1];
+            let name = target.symbols.iter().find(|s| s.section == id.1 && s.kind != 3).map_or(&b""[..], |s| s.name);
+            return Err(Bad(format!(
+                "folded address-significant or unique section {id:?} {:?} symbol {:?} size {} at {address:#x}",
+                String::from_utf8_lossy(section.name),
+                String::from_utf8_lossy(name),
+                section.size
+            )));
         }
         if let Some(id) = members.iter().find(|id| self.unproven.contains(id)) {
             return Err(Unsupported(format!("cannot prove address-insignificance of {id:?}")));
@@ -44,11 +52,15 @@ fn index(bytes: &mut &[u8]) -> Result<usize, Error> {
     Err(Unsupported("malformed .llvm_addrsig ULEB128 index".into()))
 }
 
-pub(super) fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
+pub(super) fn significant(obj: &Elf<'_>, folding: bool) -> Result<BTreeSet<usize>, Error> {
     let mut tables = obj.sections.iter().enumerate().filter(|(_, s)| s.name == NAME || s.kind == ADDRSIG);
     let Some((idx, table)) = tables.next() else {
         return Ok(obj.symbols.iter().enumerate().skip(1).filter_map(|(i, s)| (s.kind != 4).then_some(i)).collect());
     };
+    // objcopy can detach this excluded section when rebuilding the
+    // symbol table. Validate the record stream but never interpret stale
+    // indices as evidence for folding.
+    let detached = !folding && table.link == 0;
     if tables.next().is_some()
         || obj.symbols.iter().any(|s| s.section == idx)
         || obj.relas.iter().any(|r| r.section == idx)
@@ -59,7 +71,7 @@ pub(super) fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
         || table.entsize != 0
         || table.addr != 0
         || table.align != 1
-        || obj.sections.get(table.link).is_none_or(|s| s.kind != 2)
+        || !detached && obj.sections.get(table.link).is_none_or(|s| s.kind != 2)
     {
         return Err(Unsupported("invalid .llvm_addrsig table".into()));
     }
@@ -67,10 +79,12 @@ pub(super) fn significant(obj: &Elf<'_>) -> Result<BTreeSet<usize>, Error> {
     let mut bytes = table.data;
     while !bytes.is_empty() {
         let row = index(&mut bytes)?;
-        if row == 0 || obj.symbols.get(row).is_none_or(|s| s.kind == 4) {
+        if row == 0 || !detached && obj.symbols.get(row).is_none_or(|s| s.kind == 4) {
             return Err(Unsupported("invalid .llvm_addrsig symbol index".into()));
         }
-        rows.insert(row);
+        if !detached {
+            rows.insert(row);
+        }
     }
     Ok(rows)
 }
@@ -101,17 +115,26 @@ pub(super) fn pins(
     // Both personalities apply --keep-unique to resolved global names only.
     let unique: BTreeSet<_> = keep_unique.iter().copied().collect();
     for (file, obj) in objects.iter().enumerate() {
-        let rows = significant(obj)?;
+        let rows = significant(obj, true)?;
         for (row, s) in obj.symbols.iter().enumerate().skip(1) {
             // Bindings accepts this linker marker only when unreferenced.
             if s.name == b"_GLOBAL_OFFSET_TABLE_" && s.section == 0 {
                 continue;
             }
             let explicit = s.bind != 0 && unique.contains(s.name);
-            if !(explicit || mode == Icf::Safe && rows.contains(&row)) {
+            if !(explicit || rows.contains(&row)) {
                 continue;
             }
-            if let Some((id, _)) = resolved(objects, bindings, file, row)? {
+            // An external reference has no input section to pin.
+            if mode == Icf::All && !explicit && s.bind != 0 && !bindings.defines(s.name) {
+                continue;
+            }
+            // Even --icf=all preserves address-significant read-only data.
+            if let Some((id, _)) = resolved(objects, bindings, file, row)?
+                && (explicit
+                    || mode == Icf::Safe
+                    || locations.contains_key(&id) && !crate::code(&objects[id.0].sections[id.1]))
+            {
                 pins.required.insert(id);
             }
         }

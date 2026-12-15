@@ -3,11 +3,13 @@
 //! or holds a module-relative offset with symbol index zero (local).
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Rela, Section, Symbol, dynamic};
+use bald_validate_tls_slots::resolver;
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod hosted;
 
+pub type LocalTls<'a> = BTreeMap<&'a [u8], (usize, Symbol<'a>)>;
 type Key = (usize, u64);
 type Site = (usize, usize, u64);
 
@@ -79,53 +81,6 @@ fn long(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 
-fn rip(code: &[u8], place: u64) -> Option<u64> {
-    let displacement = i32::from_le_bytes(code[..4].try_into().ok()?);
-    place.checked_add(4)?.checked_add_signed(i64::from(displacement))
-}
-
-// The second PLT entry has ENDBR64 and the same link_map push as
-// PLT0. Its final jump must use the dedicated TLS resolver word.
-fn resolver(plt: Section<'_>, header: u64, got: u64) -> bool {
-    let b = plt.data;
-    b.len() == 32
-        && b[..2] == [0xff, 0x35]
-        && rip(&b[2..], plt.addr + 2) == Some(header + 8)
-        && b[6..8] == [0xff, 0x25]
-        && rip(&b[8..], plt.addr + 8) == Some(header + 16)
-        && (b[12..16] == [0x90; 4] || b[12..16] == [0x0f, 0x1f, 0x40, 0])
-        && resolver_stub(&b[16..], plt.addr + 16, header, got)
-}
-
-fn resolver_stub(b: &[u8], address: u64, header: u64, got: u64) -> bool {
-    address.checked_add(16).is_some()
-        && header.checked_add(8).is_some()
-        && b.len() == 16
-        && b[..6] == [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35]
-        && rip(&b[6..], address + 6) == Some(header + 8)
-        && b[10..12] == [0xff, 0x25]
-        && rip(&b[12..], address + 12) == Some(got)
-}
-
-#[cfg(kani)]
-#[kani::proof]
-fn descriptor_resolver_reaches_the_link_map_and_exact_resolver_word() {
-    let (address, header, got, push, jump): (u64, u64, u64, i32, i32) = kani::any();
-    let mut stub = [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0];
-    stub[6..10].copy_from_slice(&push.to_le_bytes());
-    stub[12..].copy_from_slice(&jump.to_le_bytes());
-    let valid = resolver_stub(&stub, address, header, got);
-    let at = i128::from(address);
-    let word = i128::from(header) + 8;
-    assert_eq!(
-        valid,
-        at + 16 <= i128::from(u64::MAX)
-            && word <= i128::from(u64::MAX)
-            && at + 10 + i128::from(push) == word
-            && at + 16 + i128::from(jump) == i128::from(got)
-    );
-    kani::cover!(valid && push < 0 && jump > 0, "backward push and forward resolver");
-}
 /// Called after the load map and dynamic section metadata checks.
 pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>) -> Result<Slots, ReadError> {
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
@@ -232,7 +187,7 @@ impl Slots {
         address: impl Fn(usize, usize) -> Option<u64>,
         export: impl Fn(&[u8]) -> Option<usize>,
     ) -> Result<Plan, ReadError> {
-        self.bind_with_imports(objects, base, address, export, |_, _| None)
+        self.bind_with_imports(objects, base, address, export, |_, _| None, &BTreeMap::new())
     }
 
     fn bind_with_imports(
@@ -242,24 +197,23 @@ impl Slots {
         address: impl Fn(usize, usize) -> Option<u64>,
         export: impl Fn(&[u8]) -> Option<usize>,
         imported: impl Fn(usize, usize) -> Option<usize>,
+        local_tls: &LocalTls<'_>,
     ) -> Result<Plan, ReadError> {
         let mut plan = Plan { writes: self.writes, helper: self.calls_helper(), ..Plan::default() };
         let mut used = BTreeSet::new();
         let mut definitions = BTreeMap::new();
-        if self.localized {
-            for (i, obj) in objects.iter().enumerate() {
-                for &d in &obj.symbols {
-                    if d.kind == elf::STT_TLS && d.bind != 0 && d.section != 0 {
-                        definitions.entry(d.name).and_modify(|v| *v = None).or_insert(Some((i, d)));
-                    }
+        for (i, obj) in objects.iter().enumerate() {
+            for &d in &obj.symbols {
+                if d.kind == elf::STT_TLS && d.bind != 0 && d.section != 0 && address(i, d.section).is_some() {
+                    definitions.entry(d.name).and_modify(|v| *v = None).or_insert(Some((i, d)));
                 }
             }
         }
         for (file, obj) in objects.iter().enumerate() {
             let mut rows = obj.relas.clone();
-            if self.localized {
-                rows.retain(|r| address(file, r.section).is_some());
-            }
+            // GC and COMDAT selection may discard both the reference and
+            // its TLS definition. Only live rows can justify a dynamic slot.
+            rows.retain(|r| address(file, r.section).is_some());
             rows.sort_by_key(|r| (r.section, r.offset));
             let mut previous_end = None;
             let mut local_base = BTreeSet::new();
@@ -281,18 +235,30 @@ impl Slots {
                 if code.flags & 6 != 6 || s.kind != elf::STT_TLS {
                     return Err(Unsupported("expected shared TLS code".into()));
                 }
-                let key = if self.localized {
+                let hidden = s.vis == elf::STV_HIDDEN;
+                // The script can localize some GD targets while retaining
+                // preemptible GD references to external definitions.
+                let private = local_tls.get(s.name).filter(|_| gd && s.bind != elf::STB_LOCAL);
+                let key = if let Some(&(owner, def)) = private {
+                    let input = objects.get(owner).ok_or("missing script-local TLS owner")?;
+                    (0, local_offset(input, def, |idx| address(owner, idx), base.ok_or("missing TLS module")?)?)
+                } else if self.localized || hidden {
                     let (f, def) = if s.bind == elf::STB_LOCAL {
                         (file, s)
                     } else {
                         let &(i, d) = definitions
                             .get(s.name)
                             .and_then(Option::as_ref)
-                            .filter(|(_, d)| d.bind == elf::STB_GLOBAL)
-                            .ok_or_else(|| Unsupported("expected one strong localized TLS definition".into()))?;
+                            .filter(|(_, d)| {
+                                self.localized && d.bind == elf::STB_GLOBAL
+                                    || hidden
+                                        && d.vis == elf::STV_HIDDEN
+                                        && (d.bind == elf::STB_GLOBAL || d.bind == elf::STB_WEAK && s.bind == d.bind)
+                            })
+                            .ok_or_else(|| Unsupported("expected one live non-preemptible TLS definition".into()))?;
                         (i, d)
                     };
-                    if r.kind == elf::R_X86_64_DTPOFF32 && r.addend as u64 >= def.size {
+                    if r.kind == elf::R_X86_64_DTPOFF32 && r.addend != 0 && r.addend as u64 >= def.size {
                         return Err(Unsupported("offset outside localized TLS object".into()));
                     }
                     (0, local_offset(&objects[f], def, |idx| address(f, idx), base.ok_or("missing TLS module")?)?)
@@ -315,7 +281,10 @@ impl Slots {
                     }
                 };
                 let (kind, target) = if r.kind == elf::R_X86_64_DTPOFF32 {
-                    if !local_base.contains(&r.section) || key.0 != 0 || marker(&s) || !self.localized && r.addend != 0
+                    if !local_base.contains(&r.section)
+                        || key.0 != 0
+                        || marker(&s)
+                        || !self.localized && !hidden && r.addend != 0 && r.addend as u64 >= s.size
                     {
                         return Err(Unsupported("nonlocal DTPOFF32 reference".into()));
                     }
@@ -325,7 +294,7 @@ impl Slots {
                         return Err(Unsupported("unexpected TLS GOT addend".into()));
                     }
                     let key = if let Some(plt) = self.helper {
-                        if !self.localized && gd != (key.0 != 0) {
+                        if !self.localized && private.is_none() && gd != (key.0 != 0) {
                             return Err(Unsupported("wrong TLS module reference kind".into()));
                         }
                         let call = iter.next().ok_or("missing __tls_get_addr call")?;

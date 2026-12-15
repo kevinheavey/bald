@@ -168,7 +168,7 @@ impl<'a> Strings<'a> {
             || (s.link, s.info) != (0, 0)
             || flags(s, gc) != 0x32
             || !align.is_power_of_two()
-            || !matches!(width, 1 | 4)
+            || !matches!(width, 1 | 2 | 4)
             || align < width
             || !s.size.is_multiple_of(width)
             || s.data.len() as u64 != s.size
@@ -247,7 +247,12 @@ impl<'a> Strings<'a> {
                 return Err(Error::Unsupported("mixed strings with output entity size".into()));
             }
             self.mixed = true;
-            self.copies.drop_padding(&self.aligned_empty);
+            // An empty string in input alignment fill can share the exact
+            // bytes of a live fixed constant. Preserve its alignment request
+            // without turning the input padding into an addressable string.
+            let mut required = self.aligned_empty.clone();
+            required.extend(constants.zeroes());
+            self.copies.drop_padding(&required);
             collect(constants, &mut self.copies)?;
             self.copies.check(out, plain)?;
             return Ok(BTreeMap::new());
@@ -332,9 +337,70 @@ impl<'a> Strings<'a> {
     }
 }
 
-// Clang may embed a PC-relative string table in ordinary .rodata. A
-// RIP-relative LEA from live code must name its base and the first row
-// must target a mergeable string. Neither witness reads the output.
+// LLVM also gives a relative pointer array its own .rodata.<name>.rel
+// section. Require a dense table of PC32 records. For a named target
+// each addend cancels the row offset in P. A section symbol can encode
+// a target offset. Some switch tables store ends of local objects.
+fn relative_arrays(obj: &Elf<'_>) -> BTreeSet<(usize, u64)> {
+    let mut rows = BTreeMap::<usize, Vec<&Rela>>::new();
+    for r in &obj.relas {
+        let src = obj.sections[r.section];
+        if src.name.ends_with(b".rel")
+            && src.name.starts_with(b".rodata.")
+            && (src.flags, src.kind, src.align) == (2, 1, 4)
+        {
+            rows.entry(r.section).or_default().push(r);
+        }
+    }
+    let mut tables = BTreeSet::new();
+    for (section, mut fields) in rows {
+        fields.sort_unstable_by_key(|r| r.offset);
+        if fields.len() as u64 * 4 == obj.sections[section].size
+            && fields.iter().enumerate().all(|(i, r)| {
+                r.kind == 2
+                    && r.offset == i as u64 * 4
+                    && (obj.symbols[r.symbol].kind == 3
+                        || u64::try_from(r.addend) == Ok(r.offset)
+                        || end_pointer_row(obj.symbols[r.symbol], r, &obj.sections[section]))
+            })
+        {
+            tables.insert((section, 0));
+        }
+    }
+    tables
+}
+
+fn end_pointer_row(s: bald_validate_elf::Symbol<'_>, r: &Rela, src: &Section<'_>) -> bool {
+    (s.kind, s.bind) == (1, 0)
+        && s.size > 0
+        && src.name.starts_with(b".rodata..Lswitch.table.")
+        && src.name.ends_with(b".rel")
+        && u64::try_from(r.addend).ok().and_then(|a| a.checked_sub(r.offset)) == Some(s.size)
+}
+
+// A discarded COMDAT can leave its table in a live .rodata section.
+// Require the whole suffix to be a dense PC32 array. The first row
+// uses a section symbol. Each later row cancels exactly its offset.
+fn string_tail(obj: &Elf<'_>, section: usize, base: u64) -> bool {
+    let mut rows: Vec<_> = obj.relas.iter().filter(|r| r.section == section).collect();
+    rows.sort_unstable_by_key(|r| r.offset);
+    let Some(first) = rows.first() else { return false };
+    let symbol = obj.symbols[first.symbol];
+    symbol.kind == 3
+        && rows.len() >= 2
+        && base.is_multiple_of(4)
+        && obj.sections[section].size.checked_sub(base) == Some(rows.len() as u64 * 4)
+        && rows.iter().enumerate().all(|(i, r)| {
+            let s = obj.symbols[r.symbol];
+            let offset = i as u64 * 4;
+            r.kind == 2
+                && r.offset == base + offset
+                && s.section == symbol.section
+                && (i == 0 || (s.bind, s.kind) == (0, 1) && u64::try_from(r.addend) == Ok(offset))
+        })
+}
+
+// Require an input RIP-relative LEA to the base and a string in the first row.
 fn embedded_tables(obj: &Elf<'_>, file: usize, dead: &BTreeSet<SectionId>) -> BTreeSet<(usize, u64)> {
     let mut bases = BTreeSet::new();
     for r in &obj.relas {
@@ -347,9 +413,9 @@ fn embedded_tables(obj: &Elf<'_>, file: usize, dead: &BTreeSet<SectionId>) -> BT
             && s.value == 0
             && source.flags & 4 != 0
             && obj.sections.get(s.section).is_some_and(|s| s.name == b".rodata" && s.flags == 2)
-            && !dead.contains(&(file, r.section))
             && matches!(source.data.get(..r.offset as usize), Some([..,0x48..=0x4f,0x8d,modrm]) if modrm & 0xc7 == 5)
             && let Some(base) = 4u64.checked_add_signed(r.addend)
+            && (!dead.contains(&(file, r.section)) || source.flags & 0x200 != 0 && string_tail(obj, s.section, base))
         {
             bases.insert((s.section, base));
         }
@@ -362,10 +428,56 @@ fn embedded_tables(obj: &Elf<'_>, file: usize, dead: &BTreeSet<SectionId>) -> BT
         .filter(|r| {
             r.kind == 2
                 && bases.contains(&(r.section, r.offset))
-                && obj.sections.get(obj.symbols[r.symbol].section).is_some_and(|s| is_merge(s) && s.flags & 32 != 0)
+                && obj.sections.get(obj.symbols[r.symbol].section).is_some_and(|s| {
+                    is_merge(s) && s.flags & 32 != 0
+                        || (obj.symbols[r.symbol].kind, r.addend) == (3, 0)
+                            && (s.name, s.kind, s.flags) == (b".rodata", 1, 2)
+                            && s.data.strip_suffix(&[0]).is_some_and(|text| !text.is_empty() && !text.contains(&0))
+                })
         })
         .map(|r| (r.section, r.offset))
         .collect()
+}
+
+// RIP follows both the displacement and any trailing immediate.
+// Match only RIP-relative addressing and require the full immediate.
+fn rip_bias(source: &Section<'_>, offset: u64) -> Result<i128, Error> {
+    let trailing = match source.data.get(..offset as usize) {
+        // CMP r/m16, imm16
+        Some([.., 0x66, 0x81, 0x3d]) => 2,
+        // SHUFPS/SHUFPD without an address-size override.
+        Some([prefix @ .., 0x0f, 0xc6, m])
+            if m & 0xc7 == 5 && !matches!(prefix, [.., 0x67] | [.., 0x67, 0x40..=0x4f]) =>
+        {
+            1
+        }
+        // CMPPS/PD/SS/SD, PINSRW, INSERTPS, BLENDPS/PD, PBLENDW and PCLMULQDQ
+        Some(
+            [.., 0x0f, 0xc2, m]
+            | [.., 0x66, 0x0f, 0xc4, m]
+            | [.., 0x66, 0x40..=0x4f, 0x0f, 0xc4, m]
+            | [.., 0x66, 0x0f, 0x3a, 0x21 | 0x0c..=0x0e | 0x44, m]
+            | [.., 0x66, 0x40..=0x4f, 0x0f, 0x3a, 0x21 | 0x0c..=0x0e | 0x44, m],
+        ) if m & 0xc7 == 5 => 1,
+        // VCMPPS/SS, broadcast VCMPPS and VINSERTI128 each have an imm8.
+        Some([.., 0xc5, p, 0xc2, m]) if matches!(p & 7, 2 | 4) && m & 0xc7 == 5 => 1,
+        Some([.., 0x62, 0xf1, p, 0x58..=0x5f, 0xc2, m]) if p & 0x87 == 4 && m & 0xc7 == 5 => 1,
+        Some([.., 0xc4, 0x63 | 0xe3, p, 0x38, m]) if p & 0x87 == 5 && m & 0xc7 == 5 => 1,
+        // VEX.66.0F3A.W0 VBLENDPS/PD, VBLENDVPS/PD, VPBLENDVB.
+        Some([.., 0xc4, 0x63 | 0xe3, p, 0x0c | 0x0d | 0x4a..=0x4c, m]) if p & 0x83 == 1 && m & 0xc7 == 5 => 1,
+        // EVEX.66.0F3A VPCMP(U)D/Q or VPTERNLOGD/Q with broadcast.
+        Some([.., 0x62, 0x63 | 0x73 | 0xe3 | 0xf3, p, q, 0x1e | 0x1f | 0x25, m])
+            if p & 7 == 5 && q & 0x10 != 0 && q & 0x60 != 0x60 && m & 0xc7 == 5 =>
+        {
+            1
+        }
+        _ => return Ok(4),
+    };
+    let bias = 4 + trailing;
+    if offset.checked_add(bias).is_none_or(|end| end > source.data.len() as u64) {
+        return Err(Error::Unsupported("truncated immediate after pooled displacement".into()));
+    }
+    Ok(i128::from(bias))
 }
 
 // A section symbol's addend selects a byte *before* pooling. A local
@@ -377,6 +489,7 @@ fn target(
     r: &Rela,
     source: &Section<'_>,
     tables: &BTreeSet<(usize, u64)>,
+    input: &Section<'_>,
 ) -> Result<Option<u64>, Error> {
     let code = source.flags & 4 != 0;
     let section = symbol.kind == 3;
@@ -393,13 +506,21 @@ fn target(
     let addr = address(atom)?.map(|base| base + (offset - start));
     if section {
         if code && matches!(r.kind, 2 | 24) {
-            // A RIP-relative MOV can load a subword of a constant via
-            // a section symbol. Require both A and A + 4 to land in
-            // that same atom, so the PC bias cannot select a neighbour.
+            // Keep A and A + 4 in one atom, except for a LEA of the end
+            // of a single fixed atom. It cannot select a neighbour.
             let prefix = source.data.get(..r.offset as usize);
+            let end = input.flags & 32 == 0
+                && input.size == 4
+                && input.entsize == 4
+                && offset == 0
+                && source.kind == 1
+                && source.flags & 6 == 6
+                && r.offset.checked_add(4).is_some_and(|end| end <= source.data.len() as u64)
+                && addr.is_some_and(|a| a.checked_add(4).is_some())
+                && matches!(prefix, Some([.., 0x48..=0x4f, 0x8d, _]));
             if r.kind != 2
-                || offset - start + 4 >= atom.len() as u64
-                || !matches!(prefix,Some([..,0x8b,modrm]) if modrm & 0xc7 == 5)
+                || (!end && offset - start + 4 >= atom.len() as u64)
+                || !matches!(prefix, Some([.., 0x8a | 0x8b, m] | [.., 0x48..=0x4f, 0x8d, m]) if m & 0xc7 == 5)
             {
                 return Err(Error::Unsupported("ambiguous PC bias on pooled section symbol".into()));
             }
@@ -408,15 +529,16 @@ fn target(
         return Ok(addr.map(|a| a.wrapping_sub(offset)));
     }
     let addend = match (r.kind, code) {
-        // SHUFPD has a one-byte lane selector after the disp32.
-        // Require the RIP-relative ModRM and an actual trailing byte.
-        (2, true)
-            if r.offset.checked_add(4).is_some_and(|end| end < source.data.len() as u64)
-                && matches!(source.data[..r.offset as usize], [..,0x66,0x0f,0xc6,modrm] | [..,0x66,0x40..=0x4f,0x0f,0xc6,modrm] if modrm & 0xc7 ==5) =>
+        (2, true) => i128::from(r.addend) + rip_bias(source, r.offset)?,
+        (2, false)
+            if tables.contains(&(r.section, 0))
+                && end_pointer_row(symbol, r, source)
+                && offset == start
+                && symbol.size == atom.len() as u64
+                && addr.is_some_and(|a| a.checked_add(symbol.size).is_some()) =>
         {
-            i128::from(r.addend) + 5
+            return Ok(addr);
         }
-        (2, true) => i128::from(r.addend) + 4, // RIP immediately after disp32
         // LLVM's PC-relative switch table stores S - base. The row
         // offset in A cancels the offset in P, without indexing S.
         (2, false)
@@ -435,7 +557,36 @@ fn target(
         _ => return Err(Error::Unsupported("relocation type on local string label".into())),
     };
     if !(0..atom.len() as i128).contains(&(i128::from(offset - start) + addend)) {
-        return Err(Error::Unsupported("addend crosses a pooled string boundary".into()));
+        // A LEA of a string end or biased base still uses the original
+        // label as S. Preserve A without selecting a neighbouring atom.
+        let string_base = input.flags & 32 != 0
+            && input.entsize == 1
+            && (symbol.kind, symbol.bind, symbol.size) == (0, 0, 0)
+            && (addend == atom.len() as i128 || start == 0 && addend < 0);
+        let object_end = symbol.kind == 1
+            && (symbol.bind == 0 || symbol.bind == 1 && symbol.vis == 2)
+            && symbol.size == atom.len() as u64
+            && addend == i128::from(symbol.size);
+        if (string_base || object_end)
+            && offset == start
+            && addr.is_some_and(|at| u64::try_from(i128::from(at) + addend).is_ok())
+            && r.kind == 2
+            && source.kind == 1
+            && source.flags & 6 == 6
+            && r.offset.checked_add(4).is_some_and(|end| end <= source.data.len() as u64)
+            && matches!(source.data[..r.offset as usize], [.., 0x48..=0x4f, 0x8d, m] if m & 0xc7 == 5)
+        {
+            return Ok(addr);
+        }
+        return Err(Error::Unsupported(format!(
+            "addend crosses a pooled string boundary at {:?}+{:#x}: type {}, addend {}, symbol {:?}, atom {start:#x} + {} bytes",
+            String::from_utf8_lossy(source.name),
+            r.offset,
+            r.kind,
+            r.addend,
+            String::from_utf8_lossy(symbol.name),
+            atom.len()
+        )));
     }
     Ok(addr)
 }
@@ -584,7 +735,8 @@ pub fn check_pool(
                 address(file, s.section, atom).ok_or_else(|| Error::Unsupported("object in pooled padding".into()))?;
             pool.symbols.insert((file, s.section, s.value), (output, address));
         }
-        let tables = embedded_tables(obj, file, dead);
+        let mut tables = embedded_tables(obj, file, dead);
+        tables.extend(relative_arrays(obj));
         for r in &obj.relas {
             let s = obj.symbols[r.symbol];
             if dead.contains(&(file, r.section)) || !obj.sections.get(s.section).is_some_and(is_merge) {
@@ -607,6 +759,7 @@ pub fn check_pool(
                 r,
                 &obj.sections[r.section],
                 &tables,
+                &obj.sections[s.section],
             )?;
             let input = obj.sections[s.section];
             if strings.mixed

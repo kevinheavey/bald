@@ -8,6 +8,14 @@ use std::collections::BTreeMap;
 
 /// Use the same parsed output as the placement and relocation checks.
 pub fn check_output(cmd: &Invocation, out: &bald_validate_elf::Elf<'_>) -> Result<(), ReadError> {
+    if cmd.unchecked.iter().any(|f| f == "-z nocopyreloc")
+        && out.sections.iter().any(|s| {
+            matches!(s.name, b".rela.dyn" | b".rela.plt")
+                && s.data.as_chunks::<24>().0.iter().any(|r| r[8..12] == 5u32.to_le_bytes())
+        })
+    {
+        return Err("R_X86_64_COPY despite -z nocopyreloc".into());
+    }
     for plt in
         out.sections.iter().filter(|s| matches!(s.name, b".plt" | b".plt.got" | b".plt.sec" | b".iplt") && s.size != 0)
     {
@@ -37,30 +45,20 @@ pub fn with_client<R>(
     cmd: &Invocation,
     validate: impl FnOnce(&[&[u8]], Request<'_>, Vec<bald_validate_invocation::Origin>) -> R,
 ) -> Result<R, ReadError> {
-    if cmd.shared && (cmd.interpreter.is_some() || cmd.entry.is_some() || cmd.gc_sections && !cmd.plugin() || cmd.pie) {
-        return Err(Unsupported("unsupported hosted shared object entry, interpreter, GC or PIE".into()));
+    if cmd.shared == cmd.interpreter.is_some() || cmd.shared && (cmd.entry.is_some() || cmd.pie) {
+        return Err(Unsupported("unsupported hosted entry, interpreter or PIE".into()));
     }
-    if !cmd.plugin()
-        && (cmd.soname.is_some() != cmd.shared
-            || cmd.version_script.is_some() && cmd.driver != bald_validate_invocation::Driver::Gnu)
+    if !cmd.plugin() && cmd.soname.is_some() != cmd.shared
         || !(cmd.no_incremental || cmd.incremental_client())
         || cmd.entry.as_deref().is_some_and(|s| s != "_start")
     {
         return Err(Unsupported("dynamic executable profile".into()));
     }
-    if cmd.relr && !cmd.pie || cmd.icf.is_some() || cmd.emit_relocs || !cmd.checkable_options() {
+    if cmd.icf.is_some() && cmd.shared || cmd.emit_relocs || !cmd.checkable_options() {
         return Err(Unsupported("dynamic executable flags outside the client profile".into()));
     }
     let interpreter = cmd.interpreter.as_deref().map(str::as_bytes);
-    if !cmd.shared && interpreter.is_none() {
-        return Err(Unsupported("client without interpreter".into()));
-    }
-    let hashes = match cmd.hash_style {
-        Some(Style::Gnu) => HashStyle::Gnu,
-        Some(Style::Both) => HashStyle::Both,
-        Some(Style::Sysv) => HashStyle::Sysv,
-        None => return Err(Unsupported("explicit executable hash style required".into())),
-    };
+    let hashes = hash_style(cmd.hash_style)?;
     let selected = select_dynamic(cmd).map_err(|why| match why {
         bald_validate_archive::Error::Unsupported(s) => Unsupported(s),
         bald_validate_archive::Error::Contradiction(s) => ReadError::Malformed(s),
@@ -115,20 +113,12 @@ pub fn library_request(cmd: &Invocation) -> Result<bald_validate_dynsym::Request
     if cmd.gcc_plugin.is_some() {
         return Err(Unsupported("GCC shared objects require native input selection".into()));
     }
-    use bald_validate_invocation::HashStyle;
-    let hashes = match cmd.hash_style {
-        Some(HashStyle::Gnu) => bald_validate_dynsym::HashStyle::Gnu,
-        Some(HashStyle::Sysv) => bald_validate_dynsym::HashStyle::Sysv,
-        Some(HashStyle::Both) => bald_validate_dynsym::HashStyle::Both,
-        None => return Err(Unsupported("specify library --hash-style".into())),
-    };
-    let request = bald_validate_dynsym::Request {
+    Ok(bald_validate_dynsym::Request {
         soname: cmd.soname.as_deref().ok_or_else(|| Unsupported("specify library SONAME".into()))?.as_bytes(),
-        hashes,
+        hashes: hash_style(cmd.hash_style)?,
         version_script: cmd.version_script.as_ref().map(|(_, data)| data.as_ref()),
         version_symbols: cmd.driver == bald_validate_invocation::Driver::Gnu,
-    };
-    Ok(request)
+    })
 }
 
 /// Flags which remain to check after ruling out explicit dynamic inputs.
@@ -144,14 +134,9 @@ pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
     {
         return Err(Unsupported("expected an explicit executable layout with _start".into()));
     }
-    if cmd.pie
-        && let Some(hashes) = cmd.hash_style
-    {
-        use bald_validate_invocation::HashStyle;
+    if let (true, Some(hashes)) = (cmd.pie, cmd.hash_style) {
         let elf = bald_validate_elf::parse_pie(image).map_err(|e| ReadError::Malformed(e.to_string()))?;
-        for (name, required) in
-            [(b".hash".as_slice(), hashes != HashStyle::Gnu), (b".gnu.hash", hashes != HashStyle::Sysv)]
-        {
+        for (name, required) in [(b".hash".as_slice(), hashes != Style::Gnu), (b".gnu.hash", hashes != Style::Sysv)] {
             if elf.sections.iter().any(|s| s.name == name) != required {
                 return Err(ReadError::Malformed("PIE hash tables disagree with invocation".into()));
             }
@@ -172,7 +157,9 @@ pub fn field_target(
     if let Some(target) = client.tls.target(file, r) {
         return Ok(Some(target));
     }
-    if paired && let Some(slot) = client.got(file, r.symbol) {
+    if (paired || bald_validate_got::is_got(r.kind))
+        && let Some(slot) = client.got(file, r.symbol)
+    {
         return Ok(Some(slot));
     }
     if !(paired
@@ -185,9 +172,8 @@ pub fn field_target(
     }
     let address = match r.kind {
         1 => client.pointer(file, r).or_else(|| client.direct(file, r.symbol)),
-        2 => client.got(file, r.symbol).or_else(|| client.direct(file, r.symbol)),
         4 => client.target(file, r.symbol),
-        10 | 11 => client.direct(file, r.symbol),
+        2 | 10 | 11 => client.direct(file, r.symbol),
         _ => None,
     };
     Ok(address)
@@ -220,4 +206,13 @@ pub fn packed(cmd: &Invocation, inputs: &[&[u8]]) -> Result<bool, bald_validate_
         return Err(bald_validate_placement::Error::Unsupported("expected static CRT startup objects".into()));
     }
     Ok(crt)
+}
+
+fn hash_style(style: Option<Style>) -> Result<HashStyle, ReadError> {
+    match style {
+        Some(Style::Gnu) => Ok(HashStyle::Gnu),
+        Some(Style::Both) => Ok(HashStyle::Both),
+        Some(Style::Sysv) => Ok(HashStyle::Sysv),
+        None => Err(Unsupported("explicit hash style required".into())),
+    }
 }

@@ -39,13 +39,36 @@ impl<'a> Tables<'a> {
         &self.relas[start..end]
     }
 
+    // An internal-linkage type can use a section relocation. Require
+    // an exact, whole-section local typeinfo object at the same address.
+    fn type_name(&self, r: &Rela) -> Result<&'a [u8]> {
+        let sym = self.obj.symbols.get(r.symbol).ok_or("missing type symbol")?;
+        if (sym.bind, sym.kind, sym.value) != (0, 3, 0) {
+            return Ok(sym.name);
+        }
+        let section = self.obj.sections.get(sym.section).ok_or("missing local type section")?;
+        let name = section.name.strip_prefix(b".data.rel.ro.").ok_or("expected local type in relro")?;
+        let mut matches = self.obj.symbols.iter().filter(|s| s.section == sym.section && s.name == name);
+        if !name.starts_with(b"_ZTI")
+            || section.kind != 1
+            || section.flags != 3
+            || section.size == 0
+            || !matches.next().is_some_and(|s| (s.bind, s.kind, s.vis, s.value, s.size) == (0, 1, 0, 0, section.size))
+            || matches.next().is_some()
+        {
+            return Err("unproved local type object");
+        }
+        Ok(name)
+    }
+
     // An indirect encoding points at a relocated, pointer-sized cell. GCC
     // uses a hidden weak COMDAT. Clang also uses local cells for type info.
     pub fn target(&self, field: &Rela, indirect: bool) -> Result<&'a [u8]> {
         let obj = self.obj;
         let symbol = obj.symbols.get(field.symbol).ok_or("missing exception reference")?;
-        // Clang can pack several indirect type pointers in one .data
-        // array. An input section addend must identify a complete cell.
+        // Clang places indirect type pointers alongside ordinary .data.
+        // Prove the field's own cell here. Ordinary placement, byte and
+        // field checks still cover the whole input contribution.
         if indirect
             && (symbol.bind, symbol.kind, symbol.value) == (0, 3, 0)
             && let Some(s) = obj.sections.get(symbol.section)
@@ -53,20 +76,26 @@ impl<'a> Tables<'a> {
             && s.size > 8
         {
             let at = usize::try_from(field.addend).map_err(|_| "negative type pointer")?;
-            let fields = self.fields(symbol.section);
+            let end = at.checked_add(8).ok_or("type pointer overflow")?;
             if s.flags != 3
                 || s.kind != 1
                 || s.align < 8
                 || s.size != s.data.len() as u64
-                || s.data.len() != fields.len() * 8
                 || !at.is_multiple_of(8)
-                || s.data.iter().any(|&b| b != 0)
-                || fields.iter().enumerate().any(|(i, r)| (r.offset, r.kind, r.addend) != (i as u64 * 8, 1, 0))
+                || s.data.get(at..end) != Some(&[0; 8])
             {
                 return Err("unsupported indirect type array");
             }
-            let r = fields.get(at / 8).ok_or("type reference outside indirect array")?;
-            return Ok(obj.symbols.get(r.symbol).ok_or("missing type symbol")?.name);
+            // No other supported x86-64 field (at most eight bytes)
+            // can touch this pointer, even at a duplicate offset.
+            let fields = self.fields(symbol.section);
+            let first = fields.partition_point(|r| r.offset.saturating_add(8) <= at as u64);
+            let last = fields.partition_point(|r| r.offset < end as u64);
+            let [r] = &fields[first..last] else { return Err("missing or overlapping type relocation") };
+            if (r.offset, r.kind, r.addend) != (at as u64, 1, 0) {
+                return Err("wrong indirect type relocation");
+            }
+            return self.type_name(r);
         }
         if field.addend != 0 {
             return Err("exception reference with offset");
@@ -86,7 +115,7 @@ impl<'a> Tables<'a> {
         }
         let mut fields = self.fields(symbol.section).iter();
         let r = fields.next().ok_or("missing indirect reference relocation")?;
-        let target = obj.symbols.get(r.symbol).ok_or("missing indirect reference target")?.name;
+        let target = self.type_name(r)?;
         if fields.next().is_some()
             || (r.offset, r.kind, r.addend) != (0, 1, 0)
             || named && symbol.name.strip_prefix(b"DW.ref.") != Some(target)
@@ -569,7 +598,32 @@ fn unsorted_fields_and_shared_cells_remain_owned_exactly_once() {
     obj.sections[3].data = &[1; 16];
     assert!(check(&obj).is_err());
     obj.sections[3].data = &[0; 16];
+    // Both type cells follow unrelated initialized data.
+    obj.sections[3].data = &[1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    obj.sections[3].size = 24;
+    obj.relas[0].addend = 16;
+    obj.relas[2].addend = 8;
+    obj.relas[3].offset = 8;
+    obj.relas[4].offset = 16;
+    check(&obj).unwrap();
+    for offset in [1, 7, 8, 9, 15, 16, 21] {
+        obj.relas.push(Rela { offset, ..second });
+        assert!(check(&obj).is_err());
+        obj.relas.pop();
+    }
+    obj.relas[2].addend = 0;
     obj.relas[2].symbol = 2;
+    assert!(check(&obj).is_err());
+    obj.relas[2] = Rela { addend: 8, ..slot };
+    obj.sections.push(Section { name: b".data.rel.ro._ZTIlocal", ..cell });
+    obj.symbols.push(Symbol { section: 4, ..local });
+    obj.symbols.push(Symbol { section: 4, kind: 1, name: b"_ZTIlocal", size: 8, ..local });
+    obj.relas[4].symbol = 6;
+    check(&obj).unwrap();
+    obj.symbols[7].size = 7;
+    assert!(check(&obj).is_err());
+    obj.symbols[7].size = 8;
+    obj.symbols[7].name = b"_ZTIother";
     assert!(check(&obj).is_err());
 }
 

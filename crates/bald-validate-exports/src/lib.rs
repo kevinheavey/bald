@@ -1,6 +1,7 @@
 //! The dynamic definitions published by a hosted executable or library. This profile
 //! derives export roots from the invocation and resolved inputs before collection.
 #![forbid(unsafe_code)]
+pub mod anonymous;
 use bald_validate_dynsym::{HashStyle, Library, script::Script};
 use bald_validate_elf::{Elf, ReadError, Symbol, dynamic, hash};
 use bald_validate_invocation::{Driver, Invocation};
@@ -24,8 +25,11 @@ pub struct Exports<'a> {
     script: Script<'a>,
     markers: BTreeMap<&'a [u8], u16>,
     export_all: bool,
+    lld: bool,
     limits: BTreeSet<&'static [u8]>,
     pub plugin: bool,
+    // The version script binds these winning TLS definitions to this module.
+    local_tls: BTreeMap<&'a [u8], (usize, Symbol<'a>)>,
 }
 
 impl<'a> Exports<'a> {
@@ -64,7 +68,12 @@ impl<'a> Exports<'a> {
                 }
             }
         }
-        let mut exports = Self { soname, export_all, plugin: plugin.is_some(), ..Self::default() };
+        let lld = cmd.is_some_and(|c| c.driver == Driver::Lld);
+        let script = match cmd.filter(|_| soname.is_some()).and_then(|c| c.version_script.as_ref()) {
+            Some((_, source)) => Script::for_output(Some(source), !lld)?,
+            None => Script::default(),
+        };
+        let mut exports = Self { soname, script, export_all, lld, plugin: plugin.is_some(), ..Self::default() };
         if export_all && cmd.is_some_and(|c| c.driver == Driver::Gnu) {
             exports.limits.extend([b"_edata".as_slice(), b"__bss_start", b"_end"]);
         }
@@ -78,11 +87,11 @@ impl<'a> Exports<'a> {
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
-            // Clang's C++ RTTI can shadow a default-version weak DSO
+            // A regular object can shadow a default-version weak DSO
             // object. Require one compatible provider. The regular object
             // is published at its own mapped address, always unversioned.
-            let weak_object = !explicit
-                && (symbol.kind, symbol.bind) == (elf::STT_OBJECT, elf::STB_WEAK)
+            let shadows_weak = !explicit
+                && symbol.kind == elf::STT_OBJECT
                 && providers[name].len() == 1
                 && weak_objects.get(name) == Some(&symbol.size);
             // CRT data labels such as __data_start are zero-sized STT_NOTYPE.
@@ -92,13 +101,21 @@ impl<'a> Exports<'a> {
             {
                 return Err(ReadError::Unsupported(format!("export storage {:?}", String::from_utf8_lossy(name))));
             }
+            // Bindings has proved that this is the winning grouped definition.
+            // Keep GNU_UNIQUE in the output check, including its distinction from GLOBAL.
+            let unique_object =
+                export_all && !exports.shared() && (symbol.bind, symbol.kind) == (elf::STB_GNU_UNIQUE, elf::STT_OBJECT);
             if !(symbol.kind == elf::STT_FUNC
                 || export_all && matches!(symbol.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_TLS)
-                || weak_object
+                || shadows_weak
                 || exports.shared() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
-                || !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                || !unique_object && !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
-                || symbol.size == 0 && !(export_all && symbol.kind == elf::STT_NOTYPE)
+                // A script-local zero-sized data label never reaches the loader.
+                // It still needs an ordinary placement and symbol check.
+                || symbol.size == 0
+                    && !(export_all && symbol.kind == elf::STT_NOTYPE)
+                    && !(symbol.kind == elf::STT_OBJECT && soname.is_some() && exports.script.assign(name)?.is_none())
             {
                 return Err(ReadError::Unsupported(format!("executable export {:?}", String::from_utf8_lossy(name))));
             }
@@ -125,13 +142,14 @@ impl<'a> Exports<'a> {
     }
 
     /// GNU publishes one absolute object for each named version definition.
-    pub fn versioned(mut self, source: &'a [u8], mut localize: impl FnMut(&'a [u8])) -> Result<Self, ReadError> {
-        self.script = Script::parse(Some(source))?;
+    pub fn versioned(mut self, mut localize: impl FnMut(&'a [u8])) -> Result<Self, ReadError> {
         if self.soname.is_none() {
             return Err(ReadError::Unsupported("hosted version script requires a SONAME".into()));
         }
-        for (i, &name) in self.script.nodes().iter().enumerate() {
-            self.markers.insert(name, i as u16 + 2);
+        if !self.lld {
+            for (i, &name) in self.script.nodes().iter().enumerate() {
+                self.markers.insert(name, i as u16 + 2);
+            }
         }
         // Two versions may share the same ELF name and hash. A version
         // index identifies the requested body, and the hidden bit decides
@@ -140,6 +158,9 @@ impl<'a> Exports<'a> {
         let mut versions = BTreeSet::new();
         for (raw, definition) in std::mem::take(&mut self.definitions) {
             let Some((name, version)) = self.script.assign(raw)? else {
+                if definition.symbol.kind == elf::STT_TLS {
+                    self.local_tls.insert(raw, (definition.file, definition.symbol));
+                }
                 localize(raw);
                 continue;
             };
@@ -153,6 +174,10 @@ impl<'a> Exports<'a> {
             self.definitions.insert(raw, definition);
         }
         Ok(self)
+    }
+
+    pub fn local_tls(&self) -> &BTreeMap<&'a [u8], (usize, Symbol<'a>)> {
+        &self.local_tls
     }
 
     pub fn version_count(&self) -> usize {
@@ -317,7 +342,8 @@ impl<'a> Exports<'a> {
                 && if self.plugin && name.starts_with(b"rust_metadata_") {
                     section.name != b".rustc"
                 } else {
-                    bald_validate_elf::storage::mapped(image, Symbol { section: output, value, ..symbol }).is_none()
+                    bald_validate_elf::storage::mapped_export(image, Symbol { section: output, value, ..symbol })
+                        .is_none()
                 }
             || value < section.addr
             || value.checked_add(size).is_none_or(|end| end > section.addr.saturating_add(section.size))

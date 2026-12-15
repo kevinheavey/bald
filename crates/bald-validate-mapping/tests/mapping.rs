@@ -327,3 +327,43 @@ fn arm64_explicit_padding_exactly_occupies_the_zero_fill_tail() {
     elf.segments[2].memsz -= 1;
     assert!(mapping::check_aarch64(&elf).is_err());
 }
+
+#[test]
+fn hosted_probe_base_can_precede_the_exception_and_unwind_tables() {
+    let mut elf = client(true);
+    let check = |elf: &Elf<'_>| mapping::check_client(elf, true, true, None);
+    elf.sections[4] = section(b".rodata", 2, 0x2000, 8);
+    elf.sections[5] = Section { align: 1, ..section(b".stapsdt.base", 2, 0x2008, 1) };
+    elf.sections[6] = Section { align: 4, ..section(b".gcc_except_table", 2, 0x200c, 4) };
+    elf.sections.extend([section(b".eh_frame_hdr", 2, 0x2010, 16), section(b".eh_frame", 2, 0x2020, 32)]);
+    elf.segments[4] = Segment { align: 4, ..segment(PT_GNU_EH_FRAME, 4, 0x2010, 16, 16) };
+    check(&elf).unwrap();
+    let base = elf.sections[5];
+    for bad in [
+        Section { size: 2, ..base },
+        Section { flags: 3, ..base },
+        Section { offset: base.offset + 1, ..base },
+        Section { name: b".other", ..base },
+    ] {
+        elf.sections[5] = bad;
+        assert!(check(&elf).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_read_only_registry_may_precede_but_not_split_unwind_tables() {
+    let mut elf = client(true);
+    let check = |elf: &Elf<'_>| mapping::check_client(elf, true, true, None);
+    elf.sections[4] = section(b".rodata", 2, 0x2000, 8);
+    elf.sections[5] = section(b"registry", 2, 0x2008, 8);
+    elf.sections[6] = section(b".eh_frame_hdr", 2, 0x2010, 16);
+    elf.sections.push(section(b".eh_frame", 2, 0x2020, 32));
+    elf.segments[4] = Segment { align: 4, ..segment(PT_GNU_EH_FRAME, 4, 0x2010, 16, 16) };
+    check(&elf).unwrap();
+    elf.sections[5].flags = 3;
+    assert!(check(&elf).is_err());
+    elf.sections[5] = section(b".eh_frame_hdr", 2, 0x2008, 16);
+    elf.sections[6] = section(b"registry", 2, 0x2018, 8);
+    elf.segments[4] = Segment { align: 4, ..segment(PT_GNU_EH_FRAME, 4, 0x2008, 16, 16) };
+    assert!(check(&elf).is_err());
+}

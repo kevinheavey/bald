@@ -318,12 +318,7 @@ pub fn check_with_dependencies<'a>(
     dependencies: Dependencies<'_>,
 ) -> Result<Library<'a>, ReadError> {
     let mut demands = dependencies::derive(objects, &location, request.soname, dependencies)?;
-    let mut script = Script::parse(request.version_script)?;
-    // LLD accepts parent syntax but publishes only each node's own
-    // auxiliary name. Like the marker symbols, this follows the driver.
-    if !request.version_symbols {
-        script.parents.fill(None);
-    }
+    let script = Script::for_output(request.version_script, request.version_symbols)?;
     let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
     let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base, &demands)?;
     let got = |kind| matches!(kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);

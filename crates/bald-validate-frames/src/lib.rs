@@ -18,7 +18,7 @@ pub enum Error {
 
 use Error::{Contradiction, Unsupported};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Frame<'a> {
     common: &'a [u8],
     handlers: Option<Handlers>,
@@ -29,9 +29,11 @@ struct Frame<'a> {
 }
 
 impl Frame<'_> {
-    // The relocated personality is checked by its resolved address. Every
-    // other header byte must agree. The FDE augmentation length is 0 or 4,
-    // so checking its width also preserves the exact padding.
+    fn same_fold(&self, other: &Self) -> bool {
+        Self { instructions: other.instructions, ..*self } == *other
+            && same_instructions(self.instructions, other.instructions, self.augmentation_width, true)
+    }
+    // Compare the relocated personality by address and every other header byte directly.
     fn same_header(&self, other: &Self) -> bool {
         if self.augmentation_width != other.augmentation_width || self.cie_header != other.cie_header {
             return false;
@@ -46,27 +48,30 @@ impl Frame<'_> {
             }
             _ => false,
         };
-        matches && rules.len() <= original.len() && same_instructions(rules, original, self.cie_header)
+        matches && rules.len() <= original.len() && same_instructions(rules, original, self.cie_header, false)
     }
 }
 
-// GNU ld may align a record to four bytes instead of eight by omitting
-// four trailing DW_CFA_nops. Only allow the difference at a known opcode
-// boundary. A zero byte can also be the final operand of a real instruction.
-fn same_instructions(a: &[u8], b: &[u8], width: u8) -> bool {
+// GNU ld can trim four trailing DW_CFA_nops. LLVM can pad the final
+// FDE of a section starting at either word parity. Prove the boundary.
+fn same_instructions(a: &[u8], b: &[u8], width: u8, folded: bool) -> bool {
     if a == b {
         return true;
     }
     let (mut short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
     // The omitted fixed prefix is eight bytes for a CIE and 16 for an FDE.
-    if (short.len() + usize::from(width)) % 8 != 4 || long.strip_prefix(short) != Some(&[0; 4]) {
+    let residue = (short.len() + usize::from(width)) % 8;
+    if !(residue == 4 || folded && residue == 0) || long.strip_prefix(short) != Some(&[0; 4]) {
         return false;
     }
     while !short.is_empty() {
         short = match short {
-            [0 | 0x40..=0x7f, tail @ ..] => tail,              // nop or advance_loc
-            [0x0e | 0x80..=0xbf, 0..=0x7f, tail @ ..] => tail, // def_cfa_offset or offset
-            [0x0c, 0..=0x7f, 0..=0x7f, tail @ ..] => tail,     // def_cfa
+            [0 | 0x0a | 0x0b | 0x40..=0x7f | 0xc0..=0xff, tail @ ..] => tail,
+            [2, _, tail @ ..] => tail,          // advance_loc1
+            [3, _, _, tail @ ..] => tail,       // advance_loc2
+            [4, _, _, _, _, tail @ ..] => tail, // advance_loc4
+            [0x0d | 0x0e | 0x80..=0xbf, 0..=0x7f, tail @ ..] => tail,
+            [0x0c, 0..=0x7f, 0..=0x7f, tail @ ..] => tail, // def_cfa
             _ => return false,
         };
     }
@@ -116,7 +121,8 @@ fn records(
                 terminated = true;
                 break;
             }
-            if size >= 0xffff_fff0 || !size.is_multiple_of(4) {
+            // Assembly can pack adjacent FDEs on byte boundaries. DWARF32 counts bytes.
+            if size >= 0xffff_fff0 {
                 return Err("unsupported length");
             }
             let body = bytes[base..].get(..size).ok_or("truncated record")?;
@@ -227,11 +233,17 @@ fn sources<'a>(obj: &Elf<'a>) -> Result<Vec<Source<'a>>, &'static str> {
             (1, 2, value) if r.addend == 0 && sym.size == u64::from(frame.range) => (value, Some(r.symbol)),
             _ => return Err("expected a section or a strong whole function for the frame PC"),
         };
-        if code.flags & 6 != 6
-            || frame.range == 0
-            || delta.checked_add(u64::from(frame.range)).is_none_or(|end| end > code.size)
-        {
-            return Err("expected a nonempty range within an executable section");
+        if code.flags & 6 != 6 || delta.checked_add(u64::from(frame.range)).is_none_or(|end| end > code.size) {
+            return Err("expected a range within an executable section");
+        }
+        // A section-relative FDE for an empty code section covers no PC.
+        // Its initial-location relocation was checked above. Keep range
+        // relocations unexplained and reject an emitted FDE on fresh links.
+        if frame.range == 0 {
+            if code.size != 0 || function.is_some() || frame.handlers.is_some() {
+                return Err("unexpected empty FDE");
+            }
+            continue;
         }
         let refs = if let Some(h) = &mut frame.handlers {
             let kind = if h.indirect { 2 } else { 10 };
@@ -272,10 +284,8 @@ fn inputs<'a>(
     address: impl Fn(usize, usize) -> Option<u64>,
     symbol: impl Fn(usize, usize) -> Result<u64, Error>,
 ) -> Result<BTreeMap<u64, Frame<'a>>, Error> {
-    // Folded sections must agree on their *entire* frame sets, including
-    // absent frames. Comparing just the union could accept an FDE inherited
-    // from the wrong function. Resolve handler pointers before comparison.
-    let mut classes = BTreeMap::new();
+    // Compare whole frame sets, including absent FDEs and resolved handlers.
+    let mut classes = BTreeMap::<_, Vec<(u64, Frame<'a>)>>::new();
     for (file, obj) in objects.iter().enumerate() {
         let bad = |why: &str| Unsupported(format!("input {file} .eh_frame: {why}"));
         let mut by_section = BTreeMap::new();
@@ -308,10 +318,14 @@ fn inputs<'a>(
                 return Err(bad("duplicate PC"));
             }
             let key = (start, s.size);
-            if let Some(other) = classes.insert(key, frames)
-                && other != classes[&key]
-            {
-                return Err(Contradiction(format!(".eh_frame: folded functions disagree at {start:#x}")));
+            if let Some(prior) = classes.get(&key) {
+                if prior.len() != frames.len()
+                    || prior.iter().zip(&frames).any(|((pc, a), (q, b))| pc != q || !a.same_fold(b))
+                {
+                    return Err(Contradiction(format!(".eh_frame: folded functions disagree at {start:#x}")));
+                }
+            } else {
+                classes.insert(key, frames);
             }
         }
     }
@@ -590,7 +604,7 @@ pub fn check_resolved(
             || if frame.handlers.is_some() {
                 frame.instructions != expected.instructions
             } else {
-                !same_instructions(frame.instructions, expected.instructions, frame.augmentation_width)
+                !same_instructions(frame.instructions, expected.instructions, frame.augmentation_width, false)
             }
         {
             return Err(Contradiction(format!(".eh_frame: wrong range, common record or instructions at PC {pc:#x}")));

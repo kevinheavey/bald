@@ -299,6 +299,29 @@ fn ordinary_link_accepts_only_valid_address_significance_metadata() {
 }
 
 #[test]
+fn detached_significance_cannot_authorize_folding_or_hide_malformed_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut inputs = objects(dir, MARKED, MARKER, LEAF);
+    let ordinary = link(dir, &["--icf=none"]);
+    let folded = link(dir, &["--icf=all"]);
+    let at = section(&inputs[0], b".llvm_addrsig");
+    let row = parse(&inputs[0]).unwrap().sections.iter().position(|s| s.name == b".llvm_addrsig").unwrap();
+    let shoff = u64::from_le_bytes(inputs[0][40..48].try_into().unwrap()) as usize;
+    let link = shoff + row * 64 + 40;
+    inputs[0][link..link + 4].fill(0);
+    inputs[0][at] = 0x7f; // A stale symbol number following objcopy.
+    let verify = |files: &Inputs, out: &[u8]| validate(&Options::default(), &files.each_ref().map(Vec::as_slice), out);
+    assert_eq!(verify(&inputs, &ordinary).unwrap().folded, 0);
+    assert!(matches!(verify(&inputs, &folded), Err(Error::Contradiction(_))));
+    assert!(matches!(check(&inputs,&folded,Safe,&[]),Err(Error::Unsupported(s)) if s.contains(".llvm_addrsig")));
+    for invalid in [0, 0x80] {
+        inputs[0][at] = invalid;
+        assert!(matches!(verify(&inputs,&ordinary),Err(Error::Unsupported(s)) if s.contains(".llvm_addrsig")));
+    }
+}
+
+#[test]
 fn optimized_cpp_folds_only_equivalent_live_functions_and_unwind_records() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

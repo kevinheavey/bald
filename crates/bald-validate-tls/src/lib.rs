@@ -96,7 +96,8 @@ struct Part {
 
 impl Part {
     fn append(&mut self, id: Input, s: &Section<'_>) -> Result<(), ReadError> {
-        if s.flags != TLS | 3
+        // COMDAT membership has already been validated and discarded copies removed.
+        if s.flags & !u64::from(object::elf::SHF_GROUP) != TLS | 3
             || s.size == 0
             || !s.align.is_power_of_two()
             || s.entsize != 0
@@ -184,6 +185,19 @@ pub fn locate(
         }
     }
 
+    // As with ordinary BSS, a linker can align each file's block to
+    // its strongest live member. Rebuild all offsets consistently.
+    if tbss.is_some_and(|(_, s)| s.size != zero.len) {
+        let prior = std::mem::take(&mut zero);
+        for group in prior.contributions.chunk_by(|a, b| a.0.0 == b.0.0) {
+            let rows = group.iter().map(|&(id, ..)| (id, &objects[id.0].sections[id.1]));
+            let align = rows.clone().map(|(_, s)| s.align).max().unwrap_or(1);
+            zero.len = zero.len.checked_next_multiple_of(align).ok_or("TLS alignment overflow")?;
+            for (id, s) in rows {
+                zero.append(id, s)?;
+            }
+        }
+    }
     let mut segments = out.segments.iter().filter(|s| s.kind == PT_TLS);
     let segment = segments.next();
     if initialized.len == 0 && zero.len == 0 {

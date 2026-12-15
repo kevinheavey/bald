@@ -234,6 +234,7 @@ fn search<'a>(
 }
 
 pub struct Options<'a> {
+    pub folded: &'a BTreeSet<(usize, usize)>,
     pub forced: &'a [Vec<u8>],
     /// Checked ordinary + COMMON block in shared .bss (start, end, COMMON alignment).
     pub common: Option<(u64, u64, u64)>,
@@ -258,7 +259,7 @@ pub fn check<'a>(
     request: Request<'_>,
     options: Options<'_>,
 ) -> Result<Client<'a>, ReadError> {
-    let Options { common, tls_spare, reserved, lld, gc, mode, mut exports, main, stub, prior_strings, forced } =
+    let Options { common, tls_spare, reserved, lld, gc, mode, mut exports, main, stub, prior_strings, forced, .. } =
         options;
     if main.is_some_and(|id| exports.roots().any(|e| e == id)) {
         return Err(ReadError::Unsupported("exported forwarded main".into()));
@@ -299,7 +300,7 @@ pub fn check<'a>(
         &mut view,
         exports.shared(),
         request.now,
-        exports.plugin,
+        (exports.plugin, !exports.local_tls().is_empty()),
         reserved,
     )?;
     exports.tags(image, &mut view, &mut names, request.now, prefix.static_tls, !lld && request.legacy_dtags)?;
@@ -377,7 +378,7 @@ pub fn check<'a>(
                 return Err("local COPY symbol".into());
             }
             let (provider, source) = symbol.definition.ok_or("unresolved COPY")?;
-            copies.register(row, record, request.libraries[provider].library, (provider, source), symbol.owner)?;
+            copies.register(row, record, request.libraries[provider].library, (provider, source), symbol.owner, lld)?;
             if symbol.copy_offset >= u64::from_le_bytes(record[16..].try_into().unwrap()) {
                 return Err(ReadError::Unsupported("PC-relative reference outside COPY object".into()));
             }
@@ -414,7 +415,6 @@ pub fn check<'a>(
                     pc_relative = true;
                 }
                 providers::Access::Direct | providers::Access::DynamicPointer if copy => {}
-                providers::Access::Got if copy => return Err(ReadError::Unsupported("mixed COPY and GOT".into())),
                 providers::Access::Got => got = true,
                 providers::Access::Plt | providers::Access::Direct => plt = true,
                 providers::Access::DynamicPointer => {
@@ -423,8 +423,7 @@ pub fn check<'a>(
             }
             client.references.insert((file, symbol), row);
         }
-        // GOT loads are normalized to PC32 before field checking.
-        if got && pc_relative {
+        if got && pc_relative && !copy {
             return Err(ReadError::Unsupported("mixed canonical PC32 and GOT".into()));
         }
         // In a DSO the TLS plan owns all IE, GD and descriptor words.
@@ -445,8 +444,8 @@ pub fn check<'a>(
         client.published_pointers =
             dispatch::published::pointers(objects, image, &address, view.symbols.data, &published)?;
     }
-    let (relatives, packed, trailing, mixed) = rebases::check(objects, image, &mut view, &address, mode, &client)?;
-    // A replacement may append a new GLOB_DAT after the COPY block.
+    let (relatives, packed, trailing, mixed) =
+        rebases::check(objects, image, &mut view, &address, mode, &client, options.folded)?;
     if stub.is_some() && trailing != 0 {
         return Err(ReadError::Unsupported("new call after pointer relocations".into()));
     }
@@ -478,7 +477,7 @@ pub fn check<'a>(
         objects,
         image,
         &address,
-        (&published, client.imports.len() + 1),
+        (&published, client.imports.len() + 1, exports.local_tls()),
         |f, s| {
             let row = *client.references.get(&(f, s))?;
             let import = client.imports.get(row.checked_sub(1)?)?;

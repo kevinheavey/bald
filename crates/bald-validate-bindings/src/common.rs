@@ -1,6 +1,6 @@
 //! GNU COMMON symbols. Derive which names need space before
 //! inspecting their proposed order in the output symbol table.
-use crate::{Bindings, Definition, Error, SHN_COMMON, gc::Discarded, label};
+use crate::{Bindings, Definition, Error, gc::Discarded, label};
 use bald_validate_elf::{Elf, Symbol};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +13,7 @@ pub(super) struct Common {
 
 impl<'a> Bindings<'a> {
     pub(super) fn tentative(&mut self, s: Symbol<'a>, file: usize, row: usize) -> Result<(), Error> {
-        if (s.bind, s.kind, s.vis) != (1, 1, 0) || !s.value.is_power_of_two() || s.size == 0 {
+        if !matches!((s.bind, s.kind, s.vis), (1, 1, 0 | 2)) || !s.value.is_power_of_two() || s.size == 0 {
             return Err(Error::Unsupported(format!("COMMON symbol {row} metadata")));
         }
         let common = self.commons.entry(s.name).or_insert(Common {
@@ -41,6 +41,11 @@ impl<'a> Bindings<'a> {
         });
     }
 
+    /// These slots cannot be preempted or required as visible exports.
+    pub fn hidden_common(&self) -> bool {
+        self.commons.keys().all(|name| self.visibility.get(name) == Some(&2))
+    }
+
     pub fn common_align(&self) -> u64 {
         self.commons.values().map(|c| c.align).max().unwrap_or(1)
     }
@@ -50,6 +55,7 @@ impl<'a> Bindings<'a> {
         dead: &Discarded,
         out: &Elf<'_>,
         gc: bool,
+        lld: bool,
         mut end: u64,
     ) -> Result<u64, Error> {
         if self.commons.is_empty() {
@@ -66,16 +72,16 @@ impl<'a> Bindings<'a> {
                     if dead.contains(&(file, r.section)) || source.flags & 2 == 0 || source.name == b".eh_frame" {
                         continue;
                     }
-                    if let Some((owner, row)) = self.target(file, r.symbol, obj.symbols[r.symbol])? {
-                        let winner = objects[owner].symbols[row];
-                        if winner.section == SHN_COMMON {
-                            live.insert(winner.name);
-                        }
+                    // resolve_commons retained only winning COMMON names.
+                    let symbol = obj.symbols[r.symbol];
+                    if symbol.bind != 0 && self.commons.contains_key(symbol.name) {
+                        live.insert(symbol.name);
                     }
                 }
             }
         }
-        let globals: BTreeMap<_, _> = out.symbols.iter().filter(|s| s.bind != 0).map(|s| (s.name, s)).collect();
+        let globals: BTreeMap<_, _> =
+            out.symbols.iter().filter(|s| s.bind != 0 || lld && s.vis == 2).map(|s| (s.name, s)).collect();
         let mut slots = Vec::new();
         for (&name, c) in &mut self.commons {
             let Some(s) = globals.get(name) else {
@@ -89,9 +95,10 @@ impl<'a> Bindings<'a> {
                 .get(s.section)
                 .filter(|s| s.name == b".bss" && s.kind == 8 && s.flags == 3)
                 .ok_or_else(|| Error::Contradiction(format!("COMMON {:?} outside .bss", label(name))))?;
+            let vis = self.visibility.get(name).copied().unwrap_or_default();
+            let bind = if lld && vis == 2 { 0 } else { 1 };
             if gc && !live.contains(name)
-                || (s.bind, s.kind, s.vis, s.size)
-                    != (1, 1, self.visibility.get(name).copied().unwrap_or_default(), c.size)
+                || (s.bind, s.kind, s.vis, s.size) != (bind, 1, vis, c.size)
                 || bss.align < c.align
                 || !s.value.is_multiple_of(c.align)
             {

@@ -177,3 +177,97 @@ _.stapsdt.base: .byte 0
     bad.symbols[sig].value = 1;
     assert!(select(&[bad]).is_err());
 }
+
+#[test]
+fn tls_signatures_require_storage_in_the_group_even_on_discarded_copies() {
+    let source = r#"
+.section .tbss.item,"awTG",@nobits,item,comdat
+.globl item
+.type item,@gnu_unique_object
+item: .zero 1
+.size item,1
+"#;
+    let bytes = assemble("as", source);
+    let obj = parse(&bytes).unwrap();
+    let section = index(&obj, b".tbss.item");
+    let sig = obj.sections[index(&obj, b".group")].info;
+    assert_eq!((obj.symbols[sig].bind, obj.symbols[sig].kind), (elf::STB_GNU_UNIQUE, elf::STT_TLS));
+    assert_eq!(bald_validate_groups::signatures(&obj).unwrap()[section], Some(b"item".as_slice()));
+    let selection = select(&[obj, parse(&bytes).unwrap()]).unwrap();
+    assert_eq!(selection.discarded, BTreeSet::from([(1, section)]));
+    for mutation in 0..5 {
+        let mut bad = parse(&bytes).unwrap();
+        match mutation {
+            0 => bad.sections[section].flags &= !u64::from(elf::SHF_TLS),
+            1 => bad.symbols[sig].value = u64::MAX,
+            2 => bad.symbols[sig].size = 2,
+            3 => bad.symbols[sig].name = b"",
+            4 => bad.symbols[sig].kind = elf::STT_FUNC,
+            _ => unreachable!(),
+        }
+        assert!(bald_validate_groups::signatures(&bad).is_err(), "mutation {mutation}");
+        assert!(select(&[parse(&bytes).unwrap(), bad]).is_err(), "mutation {mutation}");
+    }
+}
+
+#[test]
+fn registry_order_is_required_of_every_contributor() {
+    use bald_validate_elf::Section;
+    use bald_validate_groups::{PATCHABLE, permissions, registry};
+
+    let bytes = assemble(
+        "as",
+        r#"
+.text
+handler: ret
+.section __patchable_function_entries,"awo",@progbits,.text
+.balign 8
+.quad handler
+"#,
+    );
+    let obj = parse(&bytes).unwrap();
+    let ordered = obj.sections[index(&obj, PATCHABLE)];
+    let plain = Section { flags: 3, link: 0, ..ordered };
+    assert!(registry(&ordered) && registry(&plain));
+    for out in [&plain, &ordered] {
+        assert!(permissions(out, [out, out].into_iter()));
+        assert!(!permissions(out, [&plain, &ordered].into_iter()));
+        assert!(!permissions(out, [&ordered, &plain].into_iter()));
+    }
+}
+
+#[test]
+fn xray_names_require_whole_records_and_a_code_association() {
+    use bald_validate_elf::Section;
+    use bald_validate_groups::{named, registry, xray};
+
+    let bytes = assemble(
+        "as",
+        r#"
+.text
+handler: ret
+.section xray_instr_map,"ao",@progbits,.text
+.zero 32
+.section xray_fn_idx,"ao",@progbits,.text
+.balign 8
+.zero 16
+"#,
+    );
+    let obj = parse(&bytes).unwrap();
+    for name in [b"xray_instr_map".as_slice(), b"xray_fn_idx"] {
+        let s = obj.sections[index(&obj, name)];
+        assert!(registry(&s) && !named(&s));
+        assert_eq!(xray(&s), Some(name));
+        for bad in [
+            Section { flags: 2, link: 0, ..s },
+            Section { link: 0, ..s },
+            Section { align: 4, ..s },
+            Section { data: &s.data[..8], size: 8, ..s },
+            Section { data: &[], size: 0, ..s },
+            Section { info: 1, ..s },
+        ] {
+            assert!(!registry(&bad) && !named(&bad) && xray(&bad).is_none());
+        }
+        assert!(registry(&Section { flags: 2, link: 0, name: b"records", ..s }));
+    }
+}

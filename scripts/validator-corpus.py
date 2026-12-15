@@ -291,7 +291,11 @@ def replay(name, directory, pin, args, *, after=None, history=()):
         else:
             # A frozen command can carry options the hosted profile checks.
             # Only blame those options if Rust stopped at that boundary.
-            if row["unchecked"] and (record.get("profile") or {}).get("options_eligible") is False:
+            # Eligibility also checks symbol and placement policies. A
+            # rejection there need not involve any of the output switches.
+            output_options = ("unsupported: output options [", "unsupported: unchecked output options [")
+            if (row["unchecked"] and (record.get("profile") or {}).get("options_eligible") is False
+                    and row["diagnostic"].startswith(output_options)):
                 for option in row["unchecked"]:
                     row["blockers"]["unchecked " + option] = "medium" if option == "--strip-debug" else "high"
             else:

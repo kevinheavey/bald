@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod dynamic;
+pub mod weak;
 pub mod writes;
 
 use bald_validate_elf::ReadError::Unsupported;

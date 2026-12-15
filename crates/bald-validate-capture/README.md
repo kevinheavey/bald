@@ -127,9 +127,13 @@ with `--chroot`, remain unsupported.
 
 For hosted links with explicit shared objects the validator checks the
 literal runtime path and the requested `DT_RUNPATH` or `DT_RPATH` tag.
-Use `-rpath` or `--rpath` with nonempty entries. LLD preserves repetitions.
-The GNU profile supports an initial colon-separated list followed by single
-paths, suppressing duplicates on addition. The last `--enable-new-dtags`
+Use `-rpath` or `--rpath` with nonempty arguments. LLD preserves repetitions
+and empty components within an argument, including a trailing colon.
+LLD accepts `-rpath-link` and `--rpath-link` without searching for indirect
+dependencies or adding those paths to the runtime string. GNU's indirect
+dependency search remains unsupported. The GNU profile supports an initial
+colon-separated list of nonempty entries followed by single paths,
+suppressing duplicates on addition. The last `--enable-new-dtags`
 or `--disable-new-dtags` controls the tag, defaulting to `DT_RUNPATH`.
 This checks the loader contract recorded in the file. Library availability
 and environment overrides at execution remain outside it.

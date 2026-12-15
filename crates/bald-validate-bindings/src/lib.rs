@@ -29,10 +29,9 @@ struct Definition {
 // even if no surviving instruction references the name.
 fn select(previous: Option<Definition>, next: Definition) -> Option<Definition> {
     match previous {
-        None => Some(next),
         Some(old) if old.strong && next.strong => None,
-        Some(_) if next.strong => Some(next),
-        other => other,
+        Some(old) if !next.strong => Some(old),
+        _ => Some(next),
     }
 }
 
@@ -44,9 +43,11 @@ pub struct Bindings<'a> {
     defs: BTreeMap<&'a [u8], Definition>,
     // A reference can make a definition in a different object less visible.
     visibility: BTreeMap<&'a [u8], u8>,
+    localized: BTreeSet<&'a [u8]>,
     required: BTreeSet<&'a [u8]>,
     tls_helpers: BTreeSet<(usize, usize)>,
-    has_absolute: bool,
+    absolute_files: BTreeSet<usize>,
+    absolute_binding: bool,
     ifunc: bool,
     absolute: BTreeMap<&'a [u8], (u64, u64, u8)>,
     commons: BTreeMap<&'a [u8], common::Common>,
@@ -91,7 +92,7 @@ fn local(s: &Symbol<'_>) -> bool {
 
 impl<'a> Bindings<'a> {
     pub fn value(&self, s: Symbol<'_>, locations: &Locations, file: usize) -> Result<(usize, u64), Error> {
-        if s.section == SHN_ABS {
+        if s.section == SHN_ABS && self.absolute_files.contains(&file) {
             return Ok((SHN_ABS, s.value));
         }
         if s.kind == 1
@@ -99,13 +100,11 @@ impl<'a> Bindings<'a> {
         {
             return Ok(v);
         }
-        let loc = locations
-            .get(&(file, s.section))
-            .ok_or_else(|| Error::Unsupported(format!("no placement for symbol {:?}", label(s.name))))?;
-        Ok((
-            loc.output,
-            loc.address.checked_add(s.value).ok_or_else(|| Error::Contradiction("symbol value overflow".into()))?,
-        ))
+        let missing = || Error::Unsupported(format!("no placement for symbol {:?}", label(s.name)));
+        let loc = locations.get(&(file, s.section)).ok_or_else(missing)?;
+        let overflow = || Error::Contradiction("symbol value overflow".into());
+        let value = loc.address.checked_add(s.value).ok_or_else(overflow)?;
+        Ok((loc.output, value))
     }
 
     pub fn add(&mut self, file: usize, obj: &Elf<'a>, discarded: &Discarded) -> Result<(), Error> {
@@ -113,16 +112,24 @@ impl<'a> Bindings<'a> {
             self.tls_helpers.insert((file, row));
         }
         for (row, &s) in obj.symbols.iter().enumerate().skip(1) {
-            if self.tls_helpers.contains(&(file, row)) || (s.bind, s.kind, s.section) == (0, 4, SHN_ABS) {
+            if self.tls_helpers.contains(&(file, row)) || s.is_file() {
                 continue; // TLS helper or STT_FILE
             }
-            if obj.sections.get(s.section).is_some_and(|s| s.kind == 17) || discarded.contains(&(file, s.section)) {
+            let section = obj.sections.get(s.section);
+            if discarded.contains(&(file, s.section)) {
+                // A hidden function or object in a losing COMDAT still restricts its winner.
+                if s.bind != 0 && matches!(s.kind, 1 | 2) && s.vis == 2 {
+                    self.visibility.insert(s.name, s.vis);
+                }
+                continue;
+            }
+            if section.is_some_and(|s| s.kind == 17) {
                 continue;
             }
             if is_warning(obj, s.section) || s.section == 0 && is_boundary(s.name) {
                 continue;
             }
-            if s.bind > 2
+            if s.bind > 2 && !bald_validate_groups::unique_definition(&s, section)
                 || s.vis != 0 && (s.bind == 0 || !matches!(s.vis, 2 | 3))
                 || s.kind > 3 && !matches!(s.kind, 6 | 10)
                 || s.bind != 0 && (s.kind == 3 || s.name.is_empty())
@@ -132,10 +139,7 @@ impl<'a> Bindings<'a> {
             if s.kind == 10 {
                 if s.bind == 0
                     || matches!(s.name, b"_start" | b"_init" | b"_fini")
-                    || !obj
-                        .sections
-                        .get(s.section)
-                        .is_some_and(|t| family(t.name) == Some(b".text") && s.value < t.size)
+                    || !section.is_some_and(|t| family(t.name) == Some(b".text") && s.value < t.size)
                 {
                     return Err(Error::Unsupported("expected a defined global IFUNC resolver in code".into()));
                 }
@@ -148,7 +152,7 @@ impl<'a> Bindings<'a> {
             // GNU ld -r emits section labels even on nonallocated metadata.
             if (s.bind, s.kind, s.size, s.value) == (0, 3, 0, 0)
                 && s.name.is_empty()
-                && obj.sections.get(s.section).is_some_and(|s| {
+                && section.is_some_and(|s| {
                     debug::is_debug(s) || s.flags & 2 == 0 && matches!(s.name, b".note.GNU-stack" | b".comment")
                 })
                 && !obj.relas.iter().any(|r| r.symbol == row)
@@ -171,14 +175,18 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            self.has_absolute |= s.section == SHN_ABS;
-            if matches!(s.section, SHN_ABS | SHN_COMMON) && matches!(s.name, b"_start" | b"_init" | b"_fini") {
+            if section.is_none() && matches!(s.name, b"_start" | b"_init" | b"_fini") {
                 return Err(Error::Unsupported("absolute or common startup symbol".into()));
             }
-            if s.section == SHN_COMMON {
+            if section.is_none() && s.section == SHN_COMMON {
                 self.tentative(s, file, row)?;
                 continue;
-            } else if s.section == SHN_ABS {
+            } else if section.is_none() && s.section == SHN_ABS {
+                self.absolute_files.insert(file);
+                // An unused assembler constant has no binding or load-bias
+                // obligations. Its retained symbol value is still checked.
+                self.absolute_binding |=
+                    (s.bind, s.kind, s.size) != (0, 0, 0) || obj.relas.iter().any(|r| r.symbol == row);
                 if s.kind > 2 || s.name.is_empty() || s.vis != 0 {
                     return Err(Error::Unsupported(format!("absolute symbol {row} metadata")));
                 }
@@ -188,9 +196,7 @@ impl<'a> Bindings<'a> {
                     continue;
                 }
             } else {
-                let section = obj
-                    .sections
-                    .get(s.section)
+                let section = section
                     .filter(|sec| sec.flags & 2 != 0 || self.metadata == Some((file, s.section)))
                     .ok_or_else(|| Error::Unsupported(format!("symbol {row} outside ordinary sections")))?;
                 if s.kind != 3 && (s.kind == 6) != bald_validate_tls::is_tls(section) {
@@ -203,7 +209,7 @@ impl<'a> Bindings<'a> {
             if s.bind == 0 {
                 continue;
             }
-            let next = Definition { file, row, strong: s.bind == 1 };
+            let next = Definition { file, row, strong: s.bind != 2 };
             let def = select(self.defs.get(s.name).copied(), next)
                 .ok_or_else(|| Error::Contradiction(format!("duplicate strong definition {:?}", label(s.name))))?;
             self.defs.insert(s.name, def);
@@ -218,7 +224,7 @@ impl<'a> Bindings<'a> {
     pub fn has_special_definitions(&self, allow_ifunc: bool, allow_common: bool, allow_absolute: bool) -> bool {
         // A COMMON overridden by a strong definition after resolve()
         // does not allocate a slot. Its references use the regular winner.
-        self.has_absolute && !allow_absolute || self.has_common() && !allow_common || self.ifunc && !allow_ifunc
+        self.absolute_binding && !allow_absolute || self.has_common() && !allow_common || self.ifunc && !allow_ifunc
     }
 
     pub fn complete(&mut self, defer_unresolved: bool) -> Result<(), Error> {
@@ -253,17 +259,21 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction(format!("missing visible plugin export {:?}", label(name))));
             }
         }
-        for &key in self.defs.keys() {
-            if !names.contains(&key) {
-                self.visibility.insert(key, 2);
-            }
-        }
+        let private = self.defs.keys().filter(|key| !names.contains(key));
+        self.visibility.extend(private.map(|&name| (name, 2)));
         Ok(())
     }
 
-    /// A named version script can demote a visible definition after resolution.
+    /// LLD gives script-local definitions local binding and preserves their default visibility.
     pub fn localize(&mut self, name: &'a [u8]) {
         self.visibility.insert(name, 2);
+        self.localized.insert(name);
+    }
+
+    /// LLD preserves STV_HIDDEN when a global becomes local. An
+    /// anonymous version script instead localizes the default visibility.
+    pub fn hidden_winner(&self, name: &[u8]) -> bool {
+        self.visibility.get(name) == Some(&2) && !self.localized.contains(name)
     }
 
     pub fn defines(&self, name: &[u8]) -> bool {
@@ -313,7 +323,7 @@ impl<'a> Bindings<'a> {
     ) -> Result<u64, Error> {
         let Some((owner, index)) = target else { return Ok(0) };
         let winner = objects[owner].symbols[index];
-        if winner.section == SHN_COMMON {
+        if winner.section == SHN_COMMON && objects[owner].sections.len() <= SHN_COMMON {
             self.commons
                 .get(winner.name)
                 .and_then(|c| c.address)
@@ -333,7 +343,9 @@ impl<'a> Bindings<'a> {
         hosted: Option<(&bald_validate_client::Client<'_>, bald_validate_client::Request<'_>)>,
     ) -> Result<(), Error> {
         let client = self.shared || bald_validate_elf::dynamic::is_client(out);
-        if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name))
+        let weak =
+            if client && lld && out.kind == 3 { bald_validate_pie::weak::unresolved(objects) } else { BTreeSet::new() };
+        if client && self.visibility.keys().any(|&name| !self.defs.contains_key(name) && !weak.contains(name))
             || !client && out.kind != 2 && !self.visibility.is_empty()
         {
             return Err(Error::Unsupported("dynamic symbol visibility".into()));
@@ -358,13 +370,11 @@ impl<'a> Bindings<'a> {
             return Ok(());
         }
 
+        let tls = out.segments.iter().find(|p| p.kind == 7);
         let placed = |sym: Symbol<'_>, file| {
             let (section, address) = self.value(sym, locations, file)?;
             let address = if sym.kind == 6 {
-                out.segments
-                    .iter()
-                    .find(|p| p.kind == 7)
-                    .and_then(|p| address.checked_sub(p.vaddr))
+                tls.and_then(|p| address.checked_sub(p.vaddr))
                     .ok_or_else(|| Error::Contradiction("TLS symbol outside module".into()))?
             } else {
                 address
@@ -372,18 +382,19 @@ impl<'a> Bindings<'a> {
             Ok::<_, Error>((section, address))
         };
         // The CRT and standalone PIE TLS checks establish their own anchors.
-        let anchors = client && objects.iter().flat_map(|o| &o.sections).any(|s| s.name == b".tm_clone_table")
-            || !client && out.kind == 3 && out.segments.iter().any(|s| s.kind == 7);
+        let mut anchors = client && objects.iter().flat_map(|o| &o.sections).any(|s| s.name == b".tm_clone_table")
+            || !client && out.kind == 3 && tls.is_some();
+        if self.shared && !lld && !anchors && !dead.is_empty() {
+            bald_validate_startup::crt::anchors(out, lld).map_err(|e| Error::Contradiction(e.to_string()))?;
+            anchors = true;
+        }
         let mut globals = BTreeMap::new();
         let mut locals = BTreeMap::new();
         for s in &out.symbols {
             if s.kind == 10 && (s.bind == 0 || !self.defs.contains_key(s.name)) {
                 return Err(Error::Contradiction("unexplained IFUNC definition".into()));
             }
-            if is_boundary(s.name) {
-                continue;
-            }
-            if anchors && local(s) && matches!(s.name, b"_GLOBAL_OFFSET_TABLE_" | b"_DYNAMIC") {
+            if is_boundary(s.name) || anchors && local(s) && matches!(s.name, b"_GLOBAL_OFFSET_TABLE_" | b"_DYNAMIC") {
                 continue;
             }
             if local(s) && s.name == b"_GLOBAL_OFFSET_TABLE_" && out.kind == 2 {
@@ -400,9 +411,7 @@ impl<'a> Bindings<'a> {
             }
             // The GNU driver adds a local anchor for the unwind search table.
             if local(s)
-                && s.name == b"__GNU_EH_FRAME_HDR"
-                && s.kind == 0
-                && s.size == 0
+                && (s.name, s.kind, s.size) == (b"__GNU_EH_FRAME_HDR".as_slice(), 0, 0)
                 && out.sections.get(s.section).is_some_and(|t| t.name == b".eh_frame_hdr" && s.value == t.addr)
             {
                 continue;
@@ -438,6 +447,28 @@ impl<'a> Bindings<'a> {
                 return Err(Error::Contradiction(format!("duplicate output symbol {:?}", label(s.name))));
             }
         }
+        for name in weak {
+            let live = dead.is_empty()
+                || objects.iter().enumerate().any(|(file, obj)| {
+                    obj.symbols.iter().enumerate().any(|(row, s)| {
+                        s.name == name
+                            && bald_validate_pie::weak::hook(s)
+                            && obj.relas.iter().any(|r| r.symbol == row && !dead.contains(&(file, r.section)))
+                    })
+                });
+            if !live {
+                if globals.contains_key(name) {
+                    return Err(Error::Contradiction(format!("discarded hidden weak symbol {:?}", label(name))));
+                }
+                continue;
+            }
+            if !globals
+                .get(name)
+                .is_some_and(|s| (s.section, s.bind, s.kind, s.vis, s.value, s.size) == (0, 0, 0, 2, 0, 0))
+            {
+                return Err(Error::Contradiction(format!("wrong hidden weak symbol {:?}", label(name))));
+            }
+        }
         // GNU localizes all hidden definitions for DSOs and -E, otherwise only PLT32 targets in PIEs.
         let localize = !lld && (self.shared || self.gnu_export_dynamic);
         let mut hidden_calls = BTreeSet::new();
@@ -454,7 +485,7 @@ impl<'a> Bindings<'a> {
         }
         for (&name, d) in &self.defs {
             let expected = objects[d.file].symbols[d.row];
-            if expected.section == SHN_COMMON {
+            if expected.section == SHN_COMMON && objects[d.file].sections.len() <= SHN_COMMON {
                 continue; // Metadata and location were checked by common_end.
             }
             if dead.contains(&(d.file, expected.section)) {
@@ -473,7 +504,7 @@ impl<'a> Bindings<'a> {
                 }
                 continue;
             }
-            if vis == 2 && (localize || hidden_calls.contains(name)) {
+            if vis == 2 && (localize || self.localized.contains(name) || hidden_calls.contains(name)) {
                 if globals.contains_key(name) {
                     return Err(Error::Contradiction(format!("global hidden definition {:?}", label(name))));
                 }
@@ -511,8 +542,9 @@ impl<'a> Bindings<'a> {
                     continue;
                 }
                 let (section, address) = placed(s, file)?;
+                let key = (s.name, s.kind, s.size, section, address, s.vis);
                 let count = locals
-                    .get_mut(&(s.name, s.kind, s.size, section, address, s.vis))
+                    .get_mut(&key)
                     .filter(|n| **n > 0)
                     .ok_or_else(|| Error::Contradiction(format!("input {file}: missing local {:?}", label(s.name))))?;
                 *count -= 1;

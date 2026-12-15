@@ -83,18 +83,15 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
                 .filter(|v| !v.starts_with('-'))
                 .ok_or_else(|| Unsupported(format!("expected operand after {arg}")))
         };
+        let joined = arg.split_once('=');
         match arg {
             _ if let (
                 opt @ ("-Ttext" | "--Ttext" | "-Tdata" | "--Tdata" | "-Tbss" | "--Tbss" | "--section-start"
                 | "-section-start"),
                 value,
-            ) = arg.split_once('=').map_or((arg, None), |(o, v)| (o, Some(v))) =>
+            ) = joined.map_or((arg, None), |(o, v)| (o, Some(v))) =>
             {
-                let value = match value {
-                    Some(v) => v,
-                    None => next()?,
-                };
-                flags.placement.start(opt, value).map_err(Unsupported)?;
+                flags.placement.start(opt, value.map_or_else(next, Ok)?).map_err(Unsupported)?;
             }
             "-r" | "--relocatable" => flags.relocatable = true,
             "-u" | "--undefined" => flags.symbols.force(next()?, false)?,
@@ -118,10 +115,8 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "-Bsymbolic-functions" => flags.symbolic = Some(Symbolic::Functions),
             "-static" | "--static" | "-Bstatic" => state.static_only = true,
             "-Bdynamic" => state.static_only = false,
-            "--as-needed" => state.as_needed = true,
-            "--no-as-needed" => state.as_needed = false,
-            "--whole-archive" => state.whole_archive = true,
-            "--no-whole-archive" => state.whole_archive = false,
+            "--as-needed" | "--no-as-needed" => state.as_needed = arg == "--as-needed",
+            "--whole-archive" | "--no-whole-archive" => state.whole_archive = arg == "--whole-archive",
             "--push-state" => stack.push(state),
             "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
             // Nested GNU groups belong to the outermost rescan range.
@@ -130,9 +125,7 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
                 groups.pop().ok_or_else(|| Unsupported("unmatched --end-group".into()))?;
             }
             "--chroot" | "-chroot" => flags.chroot = Some(next()?),
-            _ if let Some(value) = arg.strip_prefix("--chroot=").or_else(|| arg.strip_prefix("-chroot=")) => {
-                flags.chroot = Some(value)
-            }
+            _ if let Some(("--chroot" | "-chroot", value)) = joined => flags.chroot = Some(value),
             "--sysroot" => flags.sysroot = Some(next()?),
             _ if let Some(value) = arg.strip_prefix("--sysroot=") => flags.sysroot = Some(value),
             "-L" | "--library-path" => flags.directories.push(next()?),
@@ -143,23 +136,19 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             _ if let Some(value) = arg.strip_prefix("--output=") => flags.output = Some(value),
             "-e" | "--entry" => flags.entry = Some(next()?),
             _ if let Some(value) = arg.strip_prefix("--entry=") => flags.entry = Some(value),
-            "--gc-sections" => flags.gc_sections = true,
-            "--no-gc-sections" => flags.gc_sections = false,
+            "--gc-sections" | "--no-gc-sections" => flags.gc_sections = arg == "--gc-sections",
             "--emit-relocs" | "-q" => flags.emit_relocs = true,
             "--icf=safe" if flags.icf.is_none() => flags.icf = Some(Icf::Safe),
             "--icf=all" if flags.icf.is_none() => flags.icf = Some(Icf::All),
-            _ if let Some(name) = arg.strip_prefix("--keep-unique=")
+            _ if let Some(("--keep-unique", name)) = joined
                 && !name.is_empty() =>
             {
-                flags.keep_unique.push(name.to_owned())
+                flags.keep_unique.push(name.into())
             }
             "-s" | "--strip-all" => flags.stripped = true,
-            "--no-incremental" => flags.incremental = Some(false),
-            "--incremental" => flags.incremental = Some(true),
+            "--incremental" | "--no-incremental" => flags.incremental = Some(arg == "--incremental"),
             "--build-id" => flags.build_id = "sha1".parse().map_err(Unsupported)?,
-            _ if let Some(style) = arg.strip_prefix("--build-id=") => {
-                flags.build_id = style.parse().map_err(Unsupported)?;
-            }
+            _ if let Some(("--build-id", style)) = joined => flags.build_id = style.parse().map_err(Unsupported)?,
             "--no-build-id" if gnu => flags.build_id = Default::default(),
             // GNU selects one mode. LLD checks shared against the final PIE setting.
             "-pie" | "--pie" => (flags.pie, flags.shared) = (true, !gnu && flags.shared),
@@ -167,21 +156,22 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "-nopie" | "--nopie" if gnu => (flags.pie, flags.shared) = (false, false),
             "-shared" | "--shared" => (flags.pie, flags.shared) = (!gnu && flags.pie, true),
             "-h" | "-soname" | "--soname" => flags.soname = Some(next()?),
-            _ if let Some(name) = arg.strip_prefix("--soname=").or_else(|| arg.strip_prefix("-soname=")) => {
-                flags.soname = Some(name)
-            }
+            _ if let Some(("--soname" | "-soname", name)) = joined => flags.soname = Some(name),
             "--version-script" if flags.version_script.is_none() => flags.version_script = Some(next()?),
-            _ if flags.version_script.is_none()
-                && let Some(name) = arg.strip_prefix("--version-script=") =>
+            _ if let Some(("--version-script", v)) = joined
+                && flags.version_script.is_none() =>
             {
-                flags.version_script = Some(name)
+                flags.version_script = Some(v)
             }
             "--enable-new-dtags" => flags.legacy_rpath = false,
             "--disable-new-dtags" => flags.legacy_rpath = true,
             "-rpath" | "--rpath" => flags.rpath.push(next()?),
-            _ if let Some(value) = arg.strip_prefix("-rpath=").or_else(|| arg.strip_prefix("--rpath=")) => {
-                flags.rpath.push(value)
+            _ if let Some(("-rpath" | "--rpath", value)) = joined => flags.rpath.push(value),
+            // Only GNU searches for indirect DT_NEEDED libraries. LLD never adds this path to the runtime string.
+            "-rpath-link" | "--rpath-link" if !gnu => {
+                next()?;
             }
+            _ if !gnu && matches!(joined, Some(("-rpath-link" | "--rpath-link", _))) => {}
             // GNU diagnoses each occurrence. LLD reads the final value
             // after complete argument expansion, including response files.
             _ if let Some(value) = arg.strip_prefix("--hash-style=") => {
@@ -198,21 +188,21 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             }
             "--pack-dyn-relocs=relr" => flags.relr = true,
             "-z" => match next()? {
+                "defs" => flags.symbols.no_undefined = true,
                 "nodynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(false),
                 "dynamic-undefined-weak" => flags.symbols.dynamic_weak = Some(true),
                 "retpolineplt" => flags.symbols.retpoline = true,
                 "separate-code" => flags.placement.separate_code = true,
                 "pack-relative-relocs" => flags.relr = true,
                 opt @ ("execstack" | "noexecstack") => flags.execstack = Some(opt == "execstack"),
-                opt @ ("relro" | "now" | "lazy" | "text") => flags.unchecked.push(format!("-z {opt}")),
+                opt @ ("relro" | "now" | "lazy" | "text" | "nocopyreloc") => flags.unchecked.push(format!("-z {opt}")),
                 opt => return Err(Unsupported(format!("linker option -z {opt}"))),
             },
             "-dynamic-linker" | "--dynamic-linker" => flags.interpreter = Some(next()?),
-            _ if let Some(name) = arg.strip_prefix("-dynamic-linker=") => flags.interpreter = Some(name),
-            _ if let Some(name) = arg.strip_prefix("--dynamic-linker=") => flags.interpreter = Some(name),
+            _ if let Some(("-dynamic-linker" | "--dynamic-linker", name)) = joined => flags.interpreter = Some(name),
             "--no-dynamic-linker" => no_interpreter = true,
-            "--eh-frame-hdr" => flags.eh_frame_hdr = true,
-            "--no-eh-frame-hdr" => flags.eh_frame_hdr = false,
+            "--eh-frame-hdr" | "--no-eh-frame-hdr" => flags.eh_frame_hdr = arg == "--eh-frame-hdr",
+            "-export-dynamic" => flags.unchecked.push("--export-dynamic".into()),
             "-E" | "--export-dynamic" | "--no-export-dynamic" => flags.unchecked.push(arg.to_owned()),
             // Exact names only. Preserve the frozen flag list for old captures.
             _ if let Some(name) = arg.strip_prefix("--export-dynamic-symbol=")
@@ -224,7 +214,10 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             "--no-undefined-version" | "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
             "-m" if next()? == "elf_x86_64" => {}
             "-nostdlib" => flags.nostdlib = true,
-            "--no-fork" | "--threads=1" | "--stats" => {}
+            "--no-fork" | "--threads=1" | "--stats" | "--fatal-warnings" | "--color-diagnostics" => {}
+            // Layout is checked by contribution, without prescribing a function order.
+            "--no-call-graph-profile-sort" if !gnu => {}
+            "--undefined-version" if !gnu => flags.unchecked.push(arg.into()),
             _ => {
                 let (name, library) = match arg {
                     "-l" | "--library" => (next()?, true),
@@ -255,8 +248,8 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
     if flags.interpreter == Some("") || flags.interpreter.is_some() && no_interpreter {
         return Err(Unsupported("empty or conflicting dynamic linker option".into()));
     }
-    if (flags.soname.is_some() || flags.version_script.is_some()) && !flags.shared {
-        return Err(Unsupported("soname and version scripts require a shared link".into()));
+    if !flags.shared && (flags.soname.is_some() || flags.version_script.is_some() && (gnu || !flags.pie)) {
+        return Err(Unsupported("expected a shared link or an LLD PIE export script".into()));
     }
     if flags.soname == Some("")
         || flags.version_script == Some("")
@@ -272,8 +265,8 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
     if flags.pie && flags.shared {
         return Err(Unsupported("LLD shared output with PIE enabled".into()));
     }
-    if flags.relr && !flags.pie {
-        return Err(Unsupported("RELR outside PIE".into()));
+    if flags.relr && !flags.pie && !flags.shared {
+        return Err(Unsupported("RELR outside PIE or shared link".into()));
     }
     // Partial links search static libraries even when -r follows -l.
     if flags.relocatable {

@@ -130,6 +130,16 @@ impl<'a> Script<'a> {
         Ok(script)
     }
 
+    /// LLD accepts parent syntax but publishes only the node's own auxiliary name.
+    /// The parent references still have to name earlier nodes in the script.
+    pub fn for_output(source: Option<&'a [u8]>, version_symbols: bool) -> Result<Self, ReadError> {
+        let mut script = Self::parse(source)?;
+        if !version_symbols {
+            script.parents.fill(None);
+        }
+        Ok(script)
+    }
+
     pub fn nodes(&self) -> &[&'a [u8]] {
         &self.nodes
     }

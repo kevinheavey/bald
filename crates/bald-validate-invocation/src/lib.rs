@@ -205,10 +205,19 @@ impl Invocation {
                 self.placement, self.pie, self.shared, !self.no_incremental
             ));
         }
+        if self.relr && !self.pie && !(self.shared && self.uses_dsos()) {
+            return Err("expected PIE or hosted library for RELR".into());
+        }
         if self.rpath.is_some() && !self.uses_dsos() {
             return Err("runtime search path without shared library inputs".into());
         }
         let hosted = !self.shared && !self.relocatable && self.interpreter.is_some() && self.uses_dsos();
+        if !self.shared
+            && self.version_script.is_some()
+            && !(hosted && self.no_incremental && self.export_dynamic() && self.driver == Driver::Lld)
+        {
+            return Err("expected a hosted LLD executable with --export-dynamic".into());
+        }
         // Static mapping checks the protected prefix and PT_GNU_RELRO even with reserved space.
         let relro_only = self.unchecked.iter().all(|flag| flag == "-z relro");
         if self.unchecked.is_empty()
@@ -218,7 +227,9 @@ impl Invocation {
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-z lazy" | "-O1")
+                        || self.uses_dsos() && matches!(flag.as_str(), "-z text" | "-z nocopyreloc")
                         || self.plugin() && flag == "--no-undefined-version"
+                        || hosted && self.version_script.is_some() && flag == "--undefined-version"
                         || flag == "--strip-debug"
                             && (self.plugin()
                                 || self.uses_dsos()
@@ -411,13 +422,12 @@ pub fn select_dynamic(cmd: &Invocation) -> Result<DynamicInputs<'_>, bald_valida
     }
     let (mode, files) = archive_arguments(cmd);
     let dso = |a: &Input| a.bytes.starts_with(b"\x7fELF") && a.bytes.get(16..18) == Some(&[3, 0]);
-    let selected = if cmd.shared {
-        dynamic::select_shared(mode, &files)?
-    } else if cmd.inputs.iter().all(|a| !a.state.as_needed || !dso(a)) {
-        dynamic::select_eager(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
-    } else {
-        dynamic::select(mode, &files, cmd.entry.as_deref().map(str::as_bytes))?
-    };
+    let entry = (!cmd.shared).then(|| cmd.entry.as_deref().unwrap_or("_start").as_bytes());
+    // A wrapped demand may name a different provider from the original.
+    // Keep those demands in the ordered archive simulation.
+    let wraps = cmd.symbols.wrappers().next().is_some();
+    let eager = !cmd.shared && !wraps && cmd.inputs.iter().all(|a| !a.state.as_needed || !dso(a));
+    let selected = dynamic::select_with(mode, &files, entry, eager, wraps.then_some(&cmd.symbols))?;
     attributed(cmd, selected)
 }
 

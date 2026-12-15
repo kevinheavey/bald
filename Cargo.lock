@@ -22313,9 +22313,11 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-client",
  "bald-validate-elf",
+ "bald-validate-elf-tables",
  "bald-validate-frames",
  "bald-validate-got",
  "bald-validate-groups",
+ "bald-validate-pie",
  "bald-validate-placement",
  "bald-validate-startup",
  "bald-validate-tls",
@@ -22435,6 +22437,14 @@ dependencies = [
 name = "bald-validate-elf"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-elf-tables",
+ "object",
+]
+
+[[package]]
+name = "bald-validate-elf-tables"
+version = "0.1.0"
+dependencies = [
  "object",
 ]
 
@@ -22512,6 +22522,7 @@ dependencies = [
  "bald-validate-got",
  "bald-validate-invocation",
  "bald-validate-placement",
+ "bald-validate-startup",
  "iced-x86",
 ]
 
@@ -22524,6 +22535,7 @@ dependencies = [
  "bald-validate-client",
  "bald-validate-dynsym",
  "bald-validate-elf",
+ "bald-validate-elf-tables",
  "bald-validate-evidence",
  "bald-validate-exports",
  "bald-validate-frames",
@@ -22723,6 +22735,15 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-placement",
+ "bald-validate-tls-slots",
+ "object",
+]
+
+[[package]]
+name = "bald-validate-tls-slots"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
  "object",
 ]
 

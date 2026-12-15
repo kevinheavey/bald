@@ -46,7 +46,7 @@ fn table(image: &Elf<'_>, driver: Option<Driver>) -> Result<(usize, u64), ReadEr
 
 // The hosted CRT uses local linker-generated labels. Verify the complete
 // label, including its section owner. These values never drive placement.
-fn anchors(image: &Elf<'_>, lld: bool) -> Result<(), ReadError> {
+pub fn anchors(image: &Elf<'_>, lld: bool) -> Result<(), ReadError> {
     let section = |name| image.sections.iter().enumerate().find(|(_, s)| s.name == name);
     for (name, owner) in [
         (b"_DYNAMIC".as_slice(), section(b".dynamic".as_slice())),

@@ -192,6 +192,25 @@ fn lazy_lookup_uses_the_first_provider_already_seen() {
 }
 
 #[test]
+fn lld_reordered_weak_copies_require_a_prior_winner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let root = object(dir, "entry.o", ".globl _start\n_start: .quad trigger\n");
+    let winner = object(dir, "winner.o", ".weak common_label\ncommon_label: .byte 1\n");
+    let early = object(dir, "early.o", ".globl dep\ndep: ret\n.weak common_label\ncommon_label: .byte 2\n");
+    let late = object(dir, "late.o", ".globl trigger\ntrigger: .quad dep\n.weak common_label\ncommon_label: .byte 3\n");
+    let lib = archive(dir, "lib.a", &["early.o", "late.o"]);
+    // The late member pulls the early one. Neither weak copy can displace
+    // winner.o, but without it the first definition changes on reorder.
+    let valid = [file(&root), file(&winner), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &valid, None).unwrap(), [&root[..], &winner, &early, &late]);
+    let ambiguous = [file(&root), file(&lib), file(&winner)];
+    assert!(
+        matches!(select_with(Mode::BaldLld, &ambiguous, None), Err(Error::Unsupported(s)) if s.contains("overlapping providers"))
+    );
+}
+
+#[test]
 fn thin_index_binds_external_snapshots_without_reading_the_files_again() {
     use std::sync::Arc;
     let tmp = tempfile::tempdir().unwrap();
@@ -532,7 +551,15 @@ fn eager_dso_only_discharges_plain_function_uses_before_lazy_candidates() {
             assert!(matches!(select(order), Err(Error::Unsupported(_))));
         }
         let inputs = [&caller, &dso, &lib].map(|bytes| Input { bytes, ..Input::default() });
-        assert!(matches!(dynamic::select(mode, &inputs, None), Err(Error::Unsupported(_))));
+        let result = dynamic::select(mode, &inputs, None);
+        if mode == Mode::BaldLld {
+            // LLD has a live strong demand when it sees the provider, even with --as-needed.
+            assert_eq!(result.unwrap().objects, [caller.as_slice()]);
+        } else {
+            assert!(matches!(result, Err(Error::Unsupported(_))));
+        }
+        let leading = [&dso, &caller, &lib].map(|bytes| Input { bytes, ..Input::default() });
+        assert!(matches!(dynamic::select(mode, &leading, None), Err(Error::Unsupported(_))));
     }
 }
 
@@ -564,4 +591,85 @@ fn unselected_nondefault_alias_cannot_compete_with_a_dso_export() {
             }
         }
     }
+}
+
+#[test]
+fn gnu_unique_tls_comdat_members_satisfy_only_tls_demands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let plain = object(dir, "plain.o", ".globl _start\n_start: .quad item\n");
+    let user = object(dir, "user.o", ".globl _start\n_start: mov %fs:item@tpoff,%eax\n");
+    let provider = object(
+        dir,
+        "provider.o",
+        r#"
+.section .tdata.item,"awTG",@progbits,item,comdat
+.globl item
+.type item,@gnu_unique_object
+item: .long 1
+.size item,4
+"#,
+    );
+    let lib = archive(dir, "lib.a", &["provider.o"]);
+    assert_eq!(select(&[&user, &lib]).unwrap(), [&user[..], &provider]);
+    assert!(matches!(select(&[&plain, &lib]), Err(Error::Unsupported(reason)) if reason.contains("TLS class")));
+}
+
+#[test]
+fn lld_default_version_can_precede_a_hidden_fallback() {
+    use bald_validate_archive::dynamic;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let caller = object(dir, "start.o", ".globl _start\n_start: call f@PLT\n");
+    object(dir, "f.o", ".globl f\n.type f,@function\nf: ret\n.size f,.-f\n");
+    let body = object(dir, "private.o", ".globl f\n.hidden f\n.type f,@function\nf: ret\n.size f,.-f\n");
+    let lib = archive(dir, "lib.a", &["private.o"]);
+    fs::write(dir.join("f.map"), "ABI { global: f; };").unwrap();
+    run(dir, "ld.bfd", &["-shared", "--version-script=f.map", "-soname", "libf.so", "-o", "libf.so", "f.o"]);
+    let dso = fs::read(dir.join("libf.so")).unwrap();
+    let inputs = [&caller, &dso, &lib].map(|bytes| Input { bytes, ..Input::default() });
+    assert_eq!(dynamic::select(Mode::BaldLld, &inputs, None).unwrap().objects, [caller.as_slice()]);
+    let earlier = [&caller, &lib, &dso].map(|bytes| Input { bytes, ..Input::default() });
+    assert_eq!(dynamic::select(Mode::BaldLld, &earlier, None).unwrap().objects, [caller.as_slice(), &body]);
+    let hidden = object(dir, "hidden.o", ".globl _start\n.hidden f\n_start: call f\n");
+    let inputs = [&hidden, &dso, &lib].map(|bytes| Input { bytes, ..Input::default() });
+    assert!(matches!(dynamic::select(Mode::BaldLld, &inputs, None), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn late_archive_member_can_import_without_a_regular_competitor() {
+    use bald_validate_archive::dynamic;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let caller = object(dir, "start.o", ".globl _start\n_start: call helper\n");
+    let helper = object(dir, "helper.o", ".globl helper\nhelper: call f@PLT\n");
+    let lib = archive(dir, "lib.a", &["helper.o"]);
+    object(dir, "f.o", ".globl f\n.type f,@function\nf: ret\n.size f,.-f\n");
+    let fallback = archive(dir, "other.a", &["f.o"]);
+    run(dir, "ld.bfd", &["-shared", "-soname", "libf.so", "-o", "libf.so", "f.o"]);
+    let dso = fs::read(dir.join("libf.so")).unwrap();
+    let inputs = [&caller, &dso, &lib].map(|bytes| Input { bytes, ..Input::default() });
+    let result = dynamic::select(Mode::BaldLld, &inputs, None).unwrap();
+    assert_eq!(result.objects, [caller.as_slice(), &helper]);
+    let conflict = [&caller, &dso, &lib, &fallback].map(|bytes| Input { bytes, ..Input::default() });
+    assert!(matches!(dynamic::select(Mode::BaldLld, &conflict, None), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn lld_reads_unindexed_thin_members_in_physical_order() {
+    use std::sync::Arc;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let root = object(dir, "entry.o", ".globl _start\n_start: .quad a\n");
+    let a = object(dir, "first.o", ".weak a\na: nop\n");
+    let b = object(dir, "second.o", ".weak a\na: ret\n");
+    run(dir, "ar", &["rcST", "no-index.a", "first.o", "second.o"]);
+    let lib = fs::read(dir.join("no-index.a")).unwrap();
+    let thin = [Arc::from(a.as_slice()), Arc::from(b.as_slice())];
+    let args = [file(&root), Input { thin: &thin, ..file(&lib) }];
+    assert!(select_with(Mode::BaldGnu, &args, None).is_err());
+    assert_eq!(select_with(Mode::BaldLld, &args, None).unwrap(), [&root[..], &a]);
+    let bad = [thin[0].clone(), Arc::from(&b[..b.len() - 1])];
+    let args = [file(&root), Input { thin: &bad, ..file(&lib) }];
+    assert!(select_with(Mode::BaldLld, &args, None).is_err());
 }

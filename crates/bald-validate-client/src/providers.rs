@@ -63,7 +63,9 @@ fn demands<'a>(
             return Err(Unsupported("expected direct client object".into()));
         }
         for s in &obj.symbols {
-            if s.section != 0 && s.bind != elf::STB_LOCAL && live(file, s.section) {
+            // COMMON has independent BSS placement, not an input section.
+            let common = s.section == usize::from(elf::SHN_COMMON) && s.section >= obj.sections.len();
+            if s.section != 0 && s.bind != elf::STB_LOCAL && (common || live(file, s.section)) {
                 local.insert(s.name);
                 if s.kind == elf::STT_FUNC
                     && let Some(at) = s.name.windows(2).position(|p| p == b"@@")
@@ -77,8 +79,7 @@ fn demands<'a>(
     let mut absolute_weak = BTreeSet::new();
     let mut resolver = None;
     for (file, obj) in objects.iter().enumerate() {
-        // libstdc++ can require ios_base_library_init without a relocation.
-        // Section GC removes declarations with no live use.
+        // Without GC, libstdc++ may need ios_base_library_init without a relocation.
         if !gc {
             let used: BTreeSet<_> = obj.relas.iter().map(|r| r.symbol).collect();
             for (row, s) in obj.symbols.iter().enumerate() {
@@ -109,14 +110,14 @@ fn demands<'a>(
                 continue;
             }
             let s = obj.symbols.get(r.symbol).ok_or("missing client symbol")?;
-            // The startup checker has already derived script boundaries
-            // from placed sections. Those names do not retain a provider.
+            // Script boundaries do not retain a provider.
             if s.section != 0 || local.contains(s.name) || bald_validate_startup::is_boundary(s.name) {
                 continue;
             }
-            // In fixed-address CRT code, a direct reference to a weak
-            // symbol absent from the whole scope resolves statically to zero.
-            // The field checker still verifies the actual immediate.
+            if lld && !fixed && bald_validate_pie::weak::reference(s, r) {
+                continue;
+            }
+            // Absent weak symbols resolve to zero in fixed CRT immediates.
             if fixed
                 && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S)
                 && (s.bind, s.vis, s.kind, s.value, s.size) == (elf::STB_WEAK, elf::STV_DEFAULT, elf::STT_NOTYPE, 0, 0)
@@ -141,8 +142,7 @@ fn demands<'a>(
                 && s.bind == elf::STB_GLOBAL
                 && (r.addend == -4 || s.kind != elf::STT_FUNC)
             {
-                // The selected provider determines whether a plain PC32
-                // needs a COPY object or the function's canonical PLT.
+                // The provider determines whether PC32 needs COPY or a canonical PLT.
                 if r.addend == -4 { Access::PcRelative } else { Access::Copy }
             } else if fixed
                 && matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64)

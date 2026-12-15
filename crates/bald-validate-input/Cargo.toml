@@ -29,3 +29,4 @@ bald-validate-frames = { path = "../bald-validate-frames" }
 bald-validate-groups = { path = "../bald-validate-groups" }
 bald-validate-mapping = { path = "../bald-validate-mapping" }
 bald-validate-evidence = { path = "../bald-validate-evidence" }
+bald-validate-elf-tables = { path = "../bald-validate-elf-tables" }

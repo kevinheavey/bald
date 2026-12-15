@@ -9,7 +9,7 @@ use bald_validate_placement::{Error, Location, locate, locate_with_history};
 fn section<'a>(name: &'a [u8], addr: u64, data: &'a [u8]) -> Section<'a> {
     let flags = match name {
         b".text" | b".bald.text" => 6,
-        b".rodata" | b".bald.rodata" => 2,
+        b".rodata" | b".bald.rodata" | b".gcc_except_table" => 2,
         _ => 3,
     };
     Section {
@@ -211,13 +211,20 @@ fn materializing_nobits_in_file_backed_data_requires_the_entire_zero_fill() {
 }
 
 #[test]
-fn collected_clients_align_only_across_verified_gaps() {
+fn hosted_clients_align_only_across_verified_gaps() {
     use bald_validate_elf::Segment;
     use bald_validate_placement::ordinary::Layout;
 
-    for name in [b".text".as_slice(), b".rodata", b".data"] {
+    let families = [b".text".as_slice(), b".rodata", b".data"];
+    let gnu = families.map(|name| (name, true));
+    let lld = families.into_iter().chain([b".data.rel.ro".as_slice(), b".gcc_except_table"]).map(|name| (name, false));
+    for (name, gnu) in gnu.into_iter().chain(lld) {
         let first = section(name, 0, &[1]);
-        let head = section(name, 0, &[2]);
+        let mut head = section(name, 0, &[2]);
+        if !gnu && name == b".text" {
+            // LLD must keep the startup fragment after the previous file.
+            head.name = b".text.startup";
+        }
         let tail = Section { align: 8, ..section(name, 0, &[3]) };
         let discarded = Section { align: 32, ..tail };
         let objects = [elf(1, &[first], &[]), elf(1, &[head, tail, discarded], &[])];
@@ -228,12 +235,12 @@ fn collected_clients_align_only_across_verified_gaps() {
                 ((1, 2), &tail, false),
                 ((1, 3), &discarded, true),
             ];
-            let layout = Layout::from_inputs(inputs, 0, true, false, true, false)?;
+            let layout = Layout::from_inputs(inputs, 0, gnu, !gnu, gnu, false)?;
             let mut image = elf(3, &[Section { align: 8, ..section(name, 0x1000, bytes) }], &[]);
             for kind in [2, 3] {
                 image.segments.push(Segment { kind, flags: 4, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 });
             }
-            layout.aligned(&objects, &image)?.locate(&objects, &image, true, None, |_| false)
+            layout.aligned(&objects, &image)?.locate(&objects, &image, gnu, None, |_| false)
         };
         let pad = if name == b".text" { 0xcc } else { 0 };
         for start in [1usize, 8] {
@@ -264,35 +271,40 @@ fn collected_clients_align_only_across_verified_gaps() {
 }
 
 #[test]
-fn collected_client_bss_uses_one_consistent_alignment_policy() {
+fn hosted_bss_uses_one_consistent_alignment_policy() {
     use bald_validate_elf::Segment;
     use bald_validate_placement::ordinary::Layout;
 
     let byte = Section { kind: 8, size: 1, ..section(b".bss", 0, &[]) };
     let aligned = Section { align: 64, ..byte };
     let inputs = [elf(1, &[byte], &[]), elf(1, &[byte, aligned], &[])];
-    let check = |size| {
+    let check = |gnu: bool, shared: bool, size| {
         let mut out = elf(3, &[Section { size, addr: 0x1000, ..aligned }], &[]);
         let dynamic = Segment { kind: 2, flags: 0, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 };
-        out.segments = vec![dynamic, Segment { kind: 3, ..dynamic }];
+        out.segments.push(dynamic);
+        if !shared {
+            out.segments.push(Segment { kind: 3, ..dynamic });
+        }
         let layout = Layout::from_inputs(
             vec![((0, 1), &byte, false), ((1, 1), &byte, false), ((1, 2), &aligned, false)],
             0,
-            true,
-            false,
-            true,
+            gnu,
+            !gnu,
+            gnu,
             false,
         )?;
-        layout.aligned(&inputs, &out)?.locate(&inputs, &out, true, None, |_| false)
+        layout.aligned(&inputs, &out)?.locate(&inputs, &out, gnu, None, |_| false)
     };
-    let minimal = check(72).unwrap();
-    assert_eq!(minimal[&(1, 1)].address, 0x1001);
-    assert_eq!(minimal[&(1, 2)].address, 0x1040);
-    let grouped = check(136).unwrap();
-    assert_eq!(grouped[&(1, 1)].address, 0x1040);
-    assert_eq!(grouped[&(1, 2)].address, 0x1080);
-    for extent in [64, 80, 128, 144] {
-        assert!(matches!(check(extent), Err(Error::Contradiction(_))));
+    for (gnu, shared, end, wrong) in [(true, false, 8, 1), (false, false, 1, 8), (false, true, 1, 8)] {
+        let minimal = check(gnu, shared, 64 + end).unwrap();
+        assert_eq!(minimal[&(1, 1)].address, 0x1001);
+        assert_eq!(minimal[&(1, 2)].address, 0x1040);
+        let grouped = check(gnu, shared, 128 + end).unwrap();
+        assert_eq!(grouped[&(1, 1)].address, 0x1040);
+        assert_eq!(grouped[&(1, 2)].address, 0x1080);
+        for extent in [64, 80, 128, 144, 64 + wrong, 128 + wrong] {
+            assert!(matches!(check(gnu, shared, extent), Err(Error::Contradiction(_))));
+        }
     }
 }
 
@@ -408,4 +420,64 @@ fn forwarding_requires_a_continuous_history_at_each_site() {
         locate_accounted(&objects, &stale, live, &[], prior, true, |_| false),
         Err(Error::Contradiction(_))
     ));
+}
+
+#[test]
+fn relro_file_alignment_is_relative_to_the_end_of_copy_storage() {
+    use bald_validate_elf::Segment;
+    use bald_validate_placement::ordinary::Layout;
+    let name = b".data.rel.ro";
+    let head = section(name, 0, &[1]);
+    let tail = Section { align: 8, ..section(name, 0, &[2]) };
+    let objects = [elf(1, &[head, tail], &[])];
+    let check = |bytes: &[u8]| {
+        let inputs = vec![((0, 1), &head, false), ((0, 2), &tail, false)];
+        let mut image = elf(3, &[Section { align: 8, ..section(name, 0x1000, bytes) }], &[]);
+        for kind in [2, 3] {
+            image.segments.push(Segment { kind, flags: 4, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 });
+        }
+        let mut layout = Layout::from_inputs(inputs, 0, false, true, false, false)?
+            .with_relro_prefix(&objects, 4)?
+            .aligned(&objects, &image)?;
+        assert_eq!(layout.share(&objects, name, 4, bytes.len() as u64)?, 8);
+        layout.locate(&objects, &image, false, None, |_| false)
+    };
+    let mut bytes = [0; 17];
+    bytes[8] = 1;
+    bytes[16] = 2;
+    assert_eq!(check(&bytes).unwrap()[&(0, 2)].address, 0x1010);
+    bytes[10] = 1;
+    assert!(matches!(check(&bytes), Err(Error::Contradiction(_))));
+}
+
+#[test]
+fn grouped_bss_aligns_the_ordinary_block_after_common() {
+    use bald_validate_placement::ordinary::Layout;
+
+    let byte = Section { kind: 8, size: 1, ..section(b".bss", 0, &[]) };
+    let aligned = Section { align: 128, ..byte };
+    let inputs = [elf(1, &[byte], &[]), elf(1, &[byte, aligned], &[])];
+    let check = |size| {
+        let out = elf(3, &[Section { size, addr: 0x1000, ..aligned }], &[]);
+        let layout = Layout::from_inputs(
+            vec![((0, 1), &byte, false), ((1, 1), &byte, false), ((1, 2), &aligned, false)],
+            40,
+            false,
+            true,
+            true,
+            false,
+        )?;
+        layout.aligned(&inputs, &out)?.locate(&inputs, &out, true, None, |_| false)
+    };
+    let minimal = check(129).unwrap();
+    assert_eq!(minimal[&(0, 1)].address, 0x1028);
+    assert_eq!(minimal[&(1, 1)].address, 0x1029);
+    assert_eq!(minimal[&(1, 2)].address, 0x1080);
+    let grouped = check(385).unwrap();
+    assert_eq!(grouped[&(0, 1)].address, 0x1080);
+    assert_eq!(grouped[&(1, 1)].address, 0x1100);
+    assert_eq!(grouped[&(1, 2)].address, 0x1180);
+    for extent in [128, 130, 257, 384, 386] {
+        assert!(matches!(check(extent), Err(Error::Contradiction(_))));
+    }
 }

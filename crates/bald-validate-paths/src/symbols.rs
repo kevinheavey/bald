@@ -43,18 +43,14 @@ impl Rules {
     }
 
     pub fn standalone(&self, shared: bool, pie: bool, dsos: bool, partial: bool, retained: bool) -> Result<(), String> {
-        if *self == Self::default()
-            || dsos && !partial && !shared && !retained && *self == (Self { retpoline: true, ..Default::default() })
-        {
+        let hosted = dsos && !partial && !retained;
+        let base = Self { no_undefined: hosted && self.no_undefined, ..Self::default() };
+        if *self == base || hosted && !shared && *self == (Self { retpoline: true, ..base }) {
             return Ok(());
         }
-        if dsos
-            && !partial
+        if hosted
             && !shared
-            && !retained
-            && !self.roots.is_empty()
-            && self.redirects.is_empty()
-            && !self.no_undefined
+            && (self.roots.is_empty() != self.redirects.is_empty())
             && self.dynamic_weak.is_none()
             && !self.retpoline
         {
@@ -77,11 +73,46 @@ impl Rules {
         Ok(())
     }
 
-    pub fn redirect<'a>(&'a self, objects: &mut [Elf<'a>]) -> Result<(), ReadError> {
-        if self.redirects.is_empty() {
+    pub fn redirect<'a>(&'a self, objects: &mut [Elf<'a>], lld: bool, executable: bool) -> Result<(), ReadError> {
+        if self.redirects.is_empty() && !(executable && lld) {
             return Ok(());
         }
+        // LLD rewrites references through a definition without changing
+        // that definition. Model each such use as a separate undefined
+        // symbol so that GC and relocation checks resolve the wrapper.
+        if lld && !self.redirects.is_empty() {
+            for obj in objects.iter_mut() {
+                let mut refs = BTreeMap::new();
+                for r in &mut obj.relas {
+                    let s = obj.symbols[r.symbol];
+                    if s.bind != 0 && s.section != 0 && self.redirects.contains_key(s.name) {
+                        if (s.bind, s.kind, s.vis) != (1, 2, 0) || s.name.starts_with(b"__real_") {
+                            return Err(Unsupported("unsupported LLD reference to a wrapped definition".into()));
+                        }
+                        r.symbol = *refs.entry(r.symbol).or_insert_with(|| {
+                            obj.symbols.push(bald_validate_elf::Symbol { section: 0, value: 0, size: 0, ..s });
+                            obj.symbols.len() - 1
+                        });
+                    }
+                }
+            }
+        }
         for sym in objects.iter_mut().flat_map(|o| &mut o.symbols) {
+            if let Some(at) = sym.name.iter().position(|&b| b == b'@')
+                && self.redirects.contains_key(&sym.name[..at])
+            {
+                return Err(Unsupported("versioned reference to a wrapped symbol".into()));
+            }
+            // Selection proved these default aliases have no versioned
+            // demands or competing providers. LLD prints their plain names.
+            if lld
+                && executable
+                && sym.section != 0
+                && sym.bind == 1
+                && let Some(at) = sym.name.windows(2).position(|p| p == b"@@")
+            {
+                sym.name = &sym.name[..at];
+            }
             if sym.section == 0
                 && let Some(name) = self.redirects.get(sym.name)
             {
@@ -94,8 +125,11 @@ impl Rules {
         Ok(())
     }
 
-    pub fn check_defined(&self, objects: &[Elf<'_>]) -> Result<(), ReadError> {
-        if !self.no_undefined {
+    /// Hosted links establish -z defs through client::providers::resolve:
+    /// each live strong import needs a retained provider of the right
+    /// version. An object-only check here would reject every such import.
+    pub fn check_defined(&self, objects: &[Elf<'_>], hosted: bool) -> Result<(), ReadError> {
+        if !self.no_undefined || hosted {
             return Ok(());
         }
         let defined: BTreeSet<_> =

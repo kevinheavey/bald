@@ -7,6 +7,7 @@ pub mod hash;
 pub mod properties;
 pub mod storage;
 
+use bald_validate_elf_tables::{extended, name, strings};
 use object::LittleEndian as Le;
 use object::elf;
 use object::read::elf::{FileHeader, ProgramHeader, SectionHeader};
@@ -88,10 +89,16 @@ pub struct Symbol<'a> {
     pub bind: u8,
     pub kind: u8,
     pub vis: u8,
-    /// May also contain SHN_UNDEF, SHN_ABS or SHN_COMMON.
+    /// May also contain SHN_UNDEF, SHN_ABS, SHN_COMMON or usize::MAX (absolute FILE in a large object).
     pub section: usize,
     pub value: u64,
     pub size: u64,
+}
+
+impl Symbol<'_> {
+    pub fn is_file(&self) -> bool {
+        matches!((self.bind, self.kind, self.section), (0, 4, 0xfff1 | extended::EXTENDED_FILE))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -104,24 +111,10 @@ pub struct Rela {
     pub addend: i64,
 }
 
-fn name(table: &[u8], offset: u32) -> Result<&[u8], String> {
-    let tail = table.get(offset as usize..).ok_or("name offset outside string table")?;
-    let end = tail.iter().position(|&b| b == 0).ok_or("unterminated ELF name")?;
-    Ok(&tail[..end])
-}
-
-fn strings<'a>(table: &[elf::SectionHeader64<Le>], index: usize, data: &'a [u8]) -> Result<&'a [u8], String> {
-    let header = table.get(index).filter(|h| h.sh_type(Le) == elf::SHT_STRTAB).ok_or("expected string table")?;
-    let bytes = header.data(Le, data).map_err(|e| e.to_string())?;
-    if bytes.first() != Some(&0) || bytes.last() != Some(&0) {
-        return Err("missing string table sentinel".into());
-    }
-    Ok(bytes)
-}
-
 fn symbols<'a>(
     headers: &[elf::SectionHeader64<Le>],
     table: &Section<'a>,
+    side: &[[u8; 4]],
     data: &'a [u8],
 ) -> Result<Vec<Symbol<'a>>, ReadError> {
     let names = strings(headers, table.link, data)?;
@@ -131,12 +124,10 @@ fn symbols<'a>(
     }
     let mut result = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
-        let section = row.st_shndx.get(Le);
-        if section == elf::SHN_XINDEX || row.st_other > 3 {
+        let section = extended::section(row, index, headers.len(), side)?
+            .ok_or_else(|| ReadError::Unsupported("absolute or COMMON symbol in extended object".into()))?;
+        if row.st_other > 3 {
             return Err(ReadError::Unsupported(format!("metadata on symbol {index}")));
-        }
-        if !matches!(section, elf::SHN_ABS | elf::SHN_COMMON) && usize::from(section) >= headers.len() {
-            return Err(format!("invalid section on symbol {index}").into());
         }
         if (index < table.info) != (row.st_bind() == elf::STB_LOCAL) {
             return Err(format!("symbol {index} contradicts the first global index").into());
@@ -146,7 +137,7 @@ fn symbols<'a>(
             bind: row.st_bind(),
             kind: row.st_type(),
             vis: row.st_visibility(),
-            section: usize::from(section),
+            section,
             value: row.st_value.get(Le),
             size: row.st_size.get(Le),
         });
@@ -157,9 +148,10 @@ fn symbols<'a>(
 /// Ordinary RELAs use the static symbol table. ET_DYN loader writes are checked separately.
 pub fn relocations(kind: u16, sections: &[Section<'_>], symbol_count: usize) -> Result<Vec<Rela>, String> {
     let symtab = sections.iter().position(|s| s.kind == elf::SHT_SYMTAB);
-    // The caller already proved these extents are disjoint in the file.
-    // Avoid geometric growth when retaining many input objects at once.
-    let tables = sections.iter().filter(|s| s.kind == elf::SHT_RELA && (kind != elf::ET_DYN || s.flags & 2 == 0));
+    // These extents are disjoint. Reserve once to avoid geometric growth across large inputs.
+    let tables = sections
+        .iter()
+        .filter(|s| matches!(s.kind, elf::SHT_RELA | elf::SHT_CREL) && (kind != elf::ET_DYN || s.flags & 2 == 0));
     let iplt =
         |s: &Section| kind == elf::ET_EXEC && s.name == b".rela.iplt" && s.flags == 2 && s.link == 0 && s.info == 0;
     let count = tables.clone().filter(|s| !iplt(s)).map(|s| s.data.len() / 24).sum();
@@ -176,21 +168,14 @@ pub fn relocations(kind: u16, sections: &[Section<'_>], symbol_count: usize) -> 
         if Some(table.link) != symtab || table.info == 0 || table.info >= sections.len() {
             return Err("invalid RELA symbol table or target section".into());
         }
-        let entries =
-            object::pod::slice_from_all_bytes::<elf::Rela64<Le>>(table.data).map_err(|_| "partial RELA record")?;
-        for row in entries {
-            let symbol = row.r_sym(Le, false) as usize;
-            if symbol >= symbol_count {
-                return Err(format!("invalid RELA symbol {symbol}"));
-            }
-            result.push(Rela {
-                section: table.info,
-                offset: row.r_offset.get(Le),
-                kind: row.r_type(Le, false),
-                symbol,
-                addend: row.r_addend.get(Le),
-            });
-        }
+        bald_validate_elf_tables::relocations::decode(
+            table.kind,
+            table.data,
+            symbol_count,
+            |offset, kind, symbol, addend| {
+                result.push(Rela { section: table.info, offset, kind, symbol, addend });
+            },
+        )?;
     }
     Ok(result)
 }
@@ -297,8 +282,8 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
     let shnum = header.e_shnum(Le);
     if header.e_phnum(Le) == elf::PN_XNUM
         || shnum >= elf::SHN_LORESERVE
-        || (shoff != 0 && shnum == 0)
-        || header.e_shstrndx(Le) == elf::SHN_XINDEX
+        || (shoff != 0 && shnum == 0 || header.e_shstrndx(Le) == elf::SHN_XINDEX)
+            && (kind != elf::ET_REL || machine != elf::EM_X86_64)
     {
         return Err(ReadError::Unsupported("extended ELF numbering".into()));
     }
@@ -311,14 +296,8 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
     }
     let segments = segments(header, data)?;
     let headers = header.section_headers(Le, data).map_err(|e| e.to_string())?;
-    let names = if headers.is_empty() {
-        &[][..]
-    } else {
-        if object::pod::bytes_of(&headers[0]) != [0; 64] {
-            return Err("invalid null section".into());
-        }
-        strings(headers, usize::from(header.e_shstrndx(Le)), data)?
-    };
+    let names = if shoff == 0 { &[][..] } else { strings(headers, extended::names(header, headers)?, data)? };
+    let side = extended::indices(headers, data)?;
     let mut sections = Vec::with_capacity(headers.len());
     let mut symtab = None;
     for (index, raw) in headers.iter().enumerate() {
@@ -328,13 +307,13 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
             flags: raw.sh_flags(Le),
             addr: raw.sh_addr(Le),
             offset: raw.sh_offset(Le),
-            size: raw.sh_size(Le),
+            size: if index == 0 { 0 } else { raw.sh_size(Le) },
             align: raw.sh_addralign(Le),
             entsize: raw.sh_entsize(Le),
-            link: raw.sh_link(Le) as usize,
+            link: if index == 0 { 0 } else { raw.sh_link(Le) as usize },
             info: raw.sh_info(Le) as usize,
             // A zero-size contribution need not have a backing file range.
-            data: if raw.sh_size(Le) == 0 {
+            data: if index == 0 || raw.sh_size(Le) == 0 {
                 &[]
             } else {
                 raw.data(Le, data).map_err(|_| format!("section {index} exceeds the file"))?
@@ -356,6 +335,16 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
             return Err(ReadError::Unsupported(format!("compressed section {index}")));
         }
         match section.kind {
+            elf::SHT_CREL
+                if kind != elf::ET_REL
+                    || machine != elf::EM_X86_64
+                    || section.entsize != 1
+                    || section.align != 1
+                    || section.flags & !u64::from(elf::SHF_INFO_LINK | elf::SHF_GROUP) != 0
+                    || section.data.first().is_none_or(|byte| byte & 4 == 0) =>
+            {
+                return Err(ReadError::Unsupported("expected explicit x86-64 object CREL".into()));
+            }
             elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if dynamic.is_some() => {
                 let width = if section.kind == elf::SHT_RELR { 8 } else { 24 };
                 if section.entsize != width || !section.size.is_multiple_of(width) {
@@ -370,6 +359,7 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
                     return Err(ReadError::Unsupported("multiple symbol tables".into()));
                 }
             }
+            elf::SHT_SYMTAB_SHNDX if !side.is_empty() => {}
             elf::SHT_REL | elf::SHT_RELR | elf::SHT_DYNSYM | elf::SHT_SYMTAB_SHNDX => {
                 return Err(ReadError::Unsupported(format!("section type {}", section.kind)));
             }
@@ -377,9 +367,7 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
         }
         sections.push(section);
     }
-    // File-backed sections cannot claim the same bytes. In particular a
-    // repeated RELA extent must not multiply the records we allocate below.
-    // The object reader has already checked each range against data.len().
+    // These ranges are in bounds. Reject overlap before repeated RELA extents can multiply allocations.
     let mut ranges = vec![(0, 64), (phoff, 56 * segments.len() as u64), (shoff, 64 * headers.len() as u64)];
     ranges.extend(sections.iter().map(|s| (s.offset, s.data.len() as u64)));
     ranges.retain(|&(_, len)| len != 0);
@@ -390,9 +378,12 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
         }
     }
     let symbols = match symtab {
-        Some(i) => symbols(headers, &sections[i], data)?,
+        Some(i) => symbols(headers, &sections[i], side, data)?,
         None => Vec::new(),
     };
     let relas = if dynamic.is_some() { Vec::new() } else { relocations(kind, &sections, symbols.len())? };
+    if shnum == 0 && relas.iter().any(|r| symbols[r.symbol].kind == elf::STT_FILE) {
+        return Err("extended relocation references a file symbol".into());
+    }
     Ok(Elf { kind, entry: header.e_entry(Le), phoff, sections, segments, symbols, relas })
 }

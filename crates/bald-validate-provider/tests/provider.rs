@@ -159,3 +159,23 @@ fn system_providers_support_versioned_crt_and_eh_imports() {
         }
     }
 }
+
+#[test]
+fn base_record_does_not_reserve_a_public_version_name() {
+    let mut bytes = fixture("both");
+    let image = parse_pie(&bytes).unwrap();
+    let defs = image.sections.iter().find(|s| s.kind == elf::SHT_GNU_VERDEF).unwrap();
+    let base = defs.offset as usize;
+    let old = base + 28;
+    let current = old + 28;
+    // Copy both the first Verdaux string offset and its matching hash.
+    for at in [8, 20] {
+        bytes.copy_within(base + at..base + at + 4, old + at);
+    }
+    let library = read(&bytes).unwrap();
+    assert!(library.lookup(b"work", Some(b"libfixture.so")).is_some());
+    for at in [8, 20] {
+        bytes.copy_within(base + at..base + at + 4, current + at);
+    }
+    assert!(read(&bytes).is_err());
+}

@@ -85,6 +85,9 @@ fn abi<'a>(image: &Elf<'a>) -> Result<Option<Section<'a>>, &'static str> {
     Ok(Some(s))
 }
 
+pub const CRASHPAD: &[u8] = b".note.crashpad.info";
+pub const TOOLKIT: &[u8] = b".note.moz.toolkit-build-id";
+
 fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Result<Option<u64>, ReadError> {
     let mut expected = None;
     for (file, obj) in objects.iter().enumerate() {
@@ -97,14 +100,13 @@ fn check_abi(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Result<Option<u
     let Some(s) = abi(image)? else {
         return if expected.is_some() { Err("missing .note.ABI-tag".into()) } else { Ok(None) };
     };
-    // LLD puts the ABI and build ID in a single four-aligned segment.
-    // The build ID checker also verifies adjacency and the full digest.
     let mut size = s.size;
     if lld
         && crate::dynamic::is_client(image)
         && let Some(id) = image.sections.iter().find(|t| t.name == b".note.gnu.build-id")
     {
-        if id.addr.checked_sub(s.addr) != Some(s.size) || id.offset.checked_sub(s.offset) != Some(s.size) {
+        size += 32 * u64::from(image.sections.iter().any(|n| n.name == CRASHPAD));
+        if id.addr.checked_sub(s.addr) != Some(size) || id.offset.checked_sub(s.offset) != Some(size) {
             return Err("noncontiguous ABI and build ID notes".into());
         }
         size = size.checked_add(id.size).ok_or("note size overflow")?;
@@ -149,12 +151,11 @@ pub fn check_with_driver(objects: &[Elf<'_>], image: &Elf<'_>, lld: bool) -> Res
     // Build IDs have a four-aligned note segment. Their checker
     // verifies its uniqueness, geometry and contents.
     let build_id = image.sections.iter().find(|s| s.name == b".note.gnu.build-id").map(|s| s.offset);
+    let toolkit = image.sections.iter().find(|s| s.name == TOOLKIT).map(|s| s.offset);
     for kind in [elf::PT_GNU_PROPERTY, elf::PT_NOTE] {
         let mut segments = image.segments.iter().filter(|p| {
             p.kind == kind
-                && !(kind == elf::PT_NOTE
-                    && p.align == 4
-                    && (Some(p.offset) == build_id || Some(p.offset) == abi_offset))
+                && !(kind == elf::PT_NOTE && p.align == 4 && [build_id, abi_offset, toolkit].contains(&Some(p.offset)))
         });
         let valid = match (segments.next(), actual) {
             (None, None) => true,

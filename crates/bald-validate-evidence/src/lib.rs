@@ -38,8 +38,15 @@ impl<'a> Options<'a> {
         if self.icf.is_none() && !self.keep_unique.is_empty() {
             return Err("--keep-unique requires explicit ICF mode".into());
         }
-        if self.icf.is_some() && client {
-            return Err("folding requires a standalone image".into());
+        if let Some(mode) = self.icf
+            && client
+            && (mode != bald_validate_invocation::Icf::All
+                || self.driver != Some(bald_validate_invocation::Driver::Lld)
+                || self.stripped
+                || self.reserved
+                || self.replaced)
+        {
+            return Err("hosted folding requires --icf=all and a full, unstripped LLD link".into());
         }
         if self.pie.is_some() && (self.replaced || self.text.is_some() || self.data.is_some()) {
             return Err("PIE with re-placement or fixed bases".into());
@@ -59,6 +66,7 @@ impl<'a> Options<'a> {
 
     pub fn direct_client(&self) -> Result<(Self, bald_validate_pie::Mode), String> {
         if self.emit_relocs
+            || self.icf.is_some()
             || self.text.is_some()
             || self.data.is_some()
             || self.gc_sections && !(self.replaced || self.reserved)
@@ -83,7 +91,7 @@ impl<'a> Options<'a> {
             execstack: cmd.execstack,
             build_id: cmd.build_id,
             eh_frame_hdr: cmd.eh_frame_hdr,
-            pie: cmd.pie.then_some(if cmd.relr {
+            pie: (cmd.pie || cmd.shared && cmd.relr).then_some(if cmd.relr {
                 bald_validate_pie::Mode::Relr
             } else {
                 bald_validate_pie::Mode::Rela

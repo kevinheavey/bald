@@ -2,10 +2,7 @@
 //! the ordered static pulls. The client checker still owes all DSO binding,
 //! as-needed, symbol-version and loader obligations.
 use crate::{Error, Error::Unsupported, Input, Mode, Name, Object, Operand};
-use object::elf;
-use object::{LittleEndian as Le, SymbolIndex, read::elf::FileHeader};
-use std::collections::{BTreeMap, BTreeSet};
-type Requirement<'a> = (Name<'a>, Name<'a>);
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub struct Member<'a> {
@@ -27,35 +24,37 @@ pub struct Selection<'a> {
 #[derive(Default)]
 pub(super) struct Scope<'a> {
     unconditional: bool,
-    defined: BTreeSet<Name<'a>>,
-    requirements: BTreeMap<Name<'a>, BTreeSet<Option<Requirement<'a>>>>,
+    pub(super) lld: bool,
+    pub(super) names: bald_validate_provider::archive::Names<'a>,
     files: Vec<(usize, &'a [u8])>,
 }
 
 pub fn select<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<Name<'a>>) -> Result<Selection<'a>, Error> {
-    selected(mode, inputs, Some(entry.unwrap_or(b"_start")), false)
+    select_with(mode, inputs, Some(entry.unwrap_or(b"_start")), false, None)
 }
 
 /// The caller must check that no DSO is subject to --as-needed.
 pub fn select_eager<'a>(mode: Mode, inputs: &[Input<'a>], entry: Option<Name<'a>>) -> Result<Selection<'a>, Error> {
-    selected(mode, inputs, Some(entry.unwrap_or(b"_start")), true)
+    select_with(mode, inputs, Some(entry.unwrap_or(b"_start")), true, None)
 }
 
 /// Shared links have no implicit entry demand, even if an archive can
 /// supply _start. All ordinary strong references still participate.
 pub fn select_shared<'a>(mode: Mode, inputs: &[Input<'a>]) -> Result<Selection<'a>, Error> {
-    selected(mode, inputs, None, false)
+    select_with(mode, inputs, None, false, None)
 }
 
-fn selected<'a>(
+pub fn select_with<'a>(
     mode: Mode,
     inputs: &[Input<'a>],
     entry: Option<Name<'a>>,
     eager: bool,
+    rules: Option<&'a bald_validate_paths::symbols::Rules>,
 ) -> Result<Selection<'a>, Error> {
-    let mut scope = Scope { unconditional: eager, ..Scope::default() };
+    let lld = mode == Mode::BaldLld;
+    let mut scope = Scope { unconditional: eager, lld, ..Scope::default() };
     let mut owners = Vec::new();
-    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope), Some(&mut owners), None)?;
+    let objects = crate::ordered(mode, inputs, entry, Some(&mut scope), Some(&mut owners), rules)?;
     Ok(Selection { objects, owners, shared: scope.files.into_iter().map(|(i, _)| i).collect() })
 }
 
@@ -68,162 +67,156 @@ impl<'a> Scope<'a> {
         if input.native_only {
             crate::require_native(&dso)?;
         }
-        let mut tables = dso.sections.iter().filter(|s| s.kind == elf::SHT_DYNSYM);
-        let invalid = || Unsupported("expected one ordinary dynamic symbol table".into());
-        let symbols = tables.next().ok_or_else(invalid)?;
-        let strings = dso.sections.get(symbols.link).filter(|s| s.kind == elf::SHT_STRTAB).ok_or_else(invalid)?;
-        if tables.next().is_some() || symbols.data.get(..24) != Some(&[0; 24]) || strings.data.first() != Some(&0) {
-            return Err(invalid());
-        }
-        // Overapproximate both sets: even weak, hidden or versioned symbols
-        // count as possible conflicts. ELF64 widths are checked by parse_pie.
-        let entries = object::pod::slice_from_all_bytes::<elf::Sym64<Le>>(symbols.data).map_err(|_| invalid())?;
-        let sections = elf::FileHeader64::<Le>::parse(input.bytes)
-            .and_then(|h| h.sections(Le, input.bytes))
-            .map_err(|_| invalid())?;
-        let versions = sections.versions(Le, input.bytes).map_err(|_| invalid())?;
-        for (row, symbol) in entries.iter().enumerate().skip(1) {
-            let name =
-                bald_validate_elf::dynamic::string(strings.data, symbol.st_name.get(Le)).map_err(|_| invalid())?;
-            if name.contains(&b'@') {
-                return Err(Unsupported("version suffix in raw DSO symbol name".into()));
-            }
-            if symbol.st_shndx.get(Le) == elf::SHN_UNDEF {
-                let version = match &versions {
-                    Some(v) => v.version(v.version_index(Le, SymbolIndex(row))).map_err(|_| invalid())?,
-                    None => None,
-                };
-                let required = version.and_then(|v| {
-                    let owner = v.file()?;
-                    (bald_validate_elf::hash::sysv(v.name()) == v.hash()).then_some((owner, v.name()))
-                });
-                self.requirements.entry(name).or_default().insert(required);
-            } else {
-                self.defined.insert(name);
-            }
-        }
+        self.names.record(i, &dso, input.bytes).map_err(|e| Unsupported(e.to_string()))?;
         self.files.push((i, input.bytes));
         Ok(())
     }
 
-    // Only the default foo@@V can satisfy an unqualified demand for foo.
     pub(super) fn check_aliases(&self, objects: &[Object<'a>], selected: &[usize]) -> Result<(), Error> {
-        if !objects.iter().flat_map(|o| &o.definitions).any(|(n, _)| n.contains(&b'@')) {
-            return Ok(());
+        let defs = objects
+            .iter()
+            .enumerate()
+            .flat_map(|(i, o)| o.definitions.iter().map(move |d| (i, d.0, o.member.is_none())));
+        let plain = objects.iter().flat_map(|o| o.tls.iter().map(|d| d.0));
+        self.names.shared_aliases(defs, plain, selected).map_err(|why| Unsupported(why.into()))
+    }
+
+    // LLD resolves a preceding ordinary demand against the first block of
+    // DSOs before considering any later lazy fallback. Leave any competing
+    // earlier definition and any non-plain reference outside this proof.
+    fn preceding_demands(&self, ops: &[Operand], objects: &mut [Object<'a>], entry: &[u8]) {
+        let Some(&(first, _)) = self.files.first() else { return };
+        let end = ops[first].objects.start;
+        let mut supplied = BTreeSet::new();
+        for &(pos, data) in &self.files {
+            if ops[pos].objects.start != end {
+                break;
+            }
+            supplied.extend(self.names.functions(data, entry, true));
         }
-        let chosen: BTreeSet<_> = selected.iter().copied().collect();
-        let plain: BTreeSet<_> = objects.iter().flat_map(|o| o.tls.iter().map(|&(n, _)| n)).collect();
-        // A direct foo@@V may serve a plain call if no archive member,
-        // ordinary definition or DSO can supply or demand a competing row.
-        let mut defaults = BTreeMap::new();
-        let mut definitions = BTreeSet::new();
-        for o in objects {
-            for &(name, _) in &o.definitions {
-                definitions.insert(name);
-                if let Some(at) = name.windows(2).position(|s| s == b"@@") {
-                    let direct = o.member.is_none();
-                    defaults.entry(&name[..at]).and_modify(|v| *v = false).or_insert(direct);
-                }
+        for obj in &objects[..end] {
+            for name in obj.non_plain.iter().map(|r| &r.0).chain(obj.definitions.iter().map(|d| &d.0)) {
+                supplied.remove(name);
             }
         }
-        for (i, o) in objects.iter().enumerate() {
-            for &(name, _) in &o.definitions {
-                let Some(at) = name.iter().position(|&b| b == b'@') else { continue };
-                let base = &name[..at];
-                let active = chosen.contains(&i) || name[at + 1..].contains(&b'@') || at + 1 == name.len();
-                let ambiguous =
-                    plain.contains(base) && (definitions.contains(base) || defaults.get(base) != Some(&true));
-                if self.requirements.contains_key(base) || active && (self.defined.contains(base) || ambiguous) {
-                    return Err(Unsupported("versioned export participates in symbol selection".into()));
-                }
-            }
+        for obj in &mut objects[..end] {
+            obj.demands.retain(|name| !supplied.contains(name));
         }
-        Ok(())
     }
 
     // An unconditional DSO can satisfy plain function demands before
     // any lazy candidate. A second name may still extract that member,
     // in which case the client must check the regular winner's export.
     pub(super) fn discharge(&mut self, ops: &[Operand], objects: &mut [Object<'a>], entry: &[u8]) {
+        if self.lld {
+            self.preceding_demands(ops, objects, entry);
+            let defs = ops.iter().enumerate().flat_map(|(pos, op)| {
+                objects[op.objects.clone()].iter().flat_map(move |o| {
+                    o.definitions.iter().map(move |&(n, r)| (pos, n, op.lazy && r == crate::Strength::Weak))
+                })
+            });
+            let non_plain =
+                objects.iter().flat_map(|o| o.non_plain.iter().filter_map(|&(n, demand)| demand.then_some(n)));
+            let weak = self.names.weak_fallbacks(&self.files, defs, non_plain, entry);
+            for obj in objects.iter_mut() {
+                obj.demands.retain(|n| !weak.contains(n));
+            }
+        }
         let [(pos, data)] = self.files.as_slice() else { return };
-        if !self.unconditional || !self.requirements.is_empty() || ops.iter().any(|op| op.group.is_some()) {
+        if !self.unconditional || !self.names.requirements.is_empty() || ops.iter().any(|op| op.group.is_some()) {
             return;
         }
-        let Ok(provider) = bald_validate_provider::read(data) else { return };
-        let earlier = &objects[..ops[*pos].objects.start];
-        let mut excluded: BTreeSet<_> = objects.iter().flat_map(|o| o.non_plain.iter().copied()).collect();
-        excluded.extend(earlier.iter().flat_map(|o| o.definitions.iter().map(|&(n, _)| n)));
-        let mut supplied = BTreeSet::new();
-        for e in provider.exports().iter().filter(|e| e.default && e.version.is_none()) {
-            let s = e.symbol;
-            let plain = (s.kind, s.bind, s.vis) == (elf::STT_FUNC, elf::STB_GLOBAL, elf::STV_DEFAULT);
-            if plain && s.name != entry && !excluded.contains(s.name) {
-                supplied.insert(s.name);
+        let mut supplied = self.names.functions(data, entry, false);
+        for obj in objects.iter() {
+            for (name, _) in &obj.non_plain {
+                supplied.remove(name);
+            }
+        }
+        for obj in &objects[..ops[*pos].objects.start] {
+            for (name, _) in &obj.definitions {
+                supplied.remove(name);
             }
         }
         for obj in objects {
             obj.demands.retain(|name| !supplied.contains(name));
         }
-        self.defined.retain(|name| !supplied.contains(name));
+        self.names.defined.retain(|name| !supplied.contains(name));
     }
 
-    pub(super) fn check(&self, operands: &[Operand], objects: &[Object<'a>], selected: &[usize]) -> Result<(), Error> {
+    pub(super) fn check(&self, ops: &[Operand], objects: &[Object<'a>], selected: &[usize]) -> Result<(), Error> {
         let &(first, _) = self.files.first().ok_or_else(|| Unsupported("no explicit shared library".into()))?;
         if self.unconditional && first == 0 {
             // Every possible provider of DSO imports is outside the
             // archives. The client still checks versions and DT_NEEDED.
-            if self.requirements.keys().any(|n| !self.defined.contains(n)) {
+            if self.names.requirements.keys().any(|n| !self.names.defined.contains(n)) {
                 return Err(Unsupported("missing leading provider for DSO imports".into()));
             }
-            if objects.iter().flat_map(|o| &o.definitions).any(|(name, _)| self.defined.contains(name)) {
+            if objects.iter().flat_map(|o| &o.definitions).any(|(name, _)| self.names.defined.contains(name)) {
                 return Err(Unsupported("regular definition competes with leading provider".into()));
             }
             return Ok(());
         }
-        let providers: Vec<_> = self
-            .files
-            .iter()
-            .filter_map(|(i, data)| bald_validate_provider::read(data).ok().map(|p| (*i, p)))
-            .collect();
+        let providers = bald_validate_provider::archive::Providers::read(&self.files);
         let chosen: BTreeSet<_> = selected.iter().copied().collect();
-        let conflict = |(n, _): &(Name<'_>, bool)| self.defined.contains(n) || self.requirements.contains_key(n);
-        for (pos, operand) in operands.iter().enumerate() {
+        let conflict = |(n, _): &(Name<'_>, bool)| {
+            self.names.unqualified.contains(n) || self.names.requirements.get(n).is_some_and(|r| r.contains(&None))
+        };
+        let settled: BTreeSet<_> = selected[..self.names.before()].iter().copied().collect();
+        let mut imports = BTreeSet::new();
+        for (pos, operand) in ops.iter().enumerate() {
             for i in operand.objects.clone() {
                 let obj = &objects[i];
                 let chosen = chosen.contains(&i);
                 if chosen && pos > first && (!obj.demands.is_empty() || obj.tls.iter().any(conflict)) {
-                    return Err(Unsupported("nonisolated input after shared library".into()));
+                    if !self.lld || !operand.lazy {
+                        return Err(Unsupported("nonisolated input after shared library".into()));
+                    }
+                    imports.extend(obj.tls.iter().filter(|x| conflict(x)).map(|x| x.0));
                 }
                 if !operand.lazy {
                     continue;
                 }
                 for &(name, _) in &obj.definitions {
                     let label = || String::from_utf8_lossy(name);
-                    if chosen && self.defined.contains(name) && !obj.regular_winners.contains(name) {
+                    if chosen && self.names.defined.contains(name) && !obj.regular_winners.contains(name) {
                         return Err(Unsupported(format!(
                             "archive pull competes with a shared definition at {pos}: {:?}",
                             label()
                         )));
                     }
-                    // Only an exact, already available version provider excludes a DSO pull.
-                    let Some(uses) = self.requirements.get(name) else { continue };
-                    for need in uses {
-                        let available = need.is_some_and(|(owner, version)| {
-                            providers.iter().any(|(index, lib)| {
-                                (pos < first || *index < pos)
-                                    && lib.soname() == owner
-                                    && lib.lookup(name, Some(version)).is_some()
-                            })
-                        });
-                        if !available {
-                            return Err(Unsupported(format!(
-                                "DSO reference could cause an archive pull at {pos}: {:?}",
-                                label()
-                            )));
-                        }
+                    let Some(uses) = self.names.requirements.get(name) else { continue };
+                    // LLD looks up the exact qualified name for foo@V.
+                    if self.lld && !uses.contains(&None)
+                        || settled.contains(&i)
+                        || self.lld
+                            && chosen
+                            && pos < first
+                            && obj.regular_winners.contains(name)
+                            && self.names.may_pull(name)
+                    {
+                        continue;
+                    }
+                    if !providers.available(uses, name, first, pos) {
+                        return Err(Unsupported(format!(
+                            "DSO reference could cause an archive pull at {pos}: {:?}",
+                            label()
+                        )));
                     }
                 }
             }
+        }
+        // An earlier regular winner already satisfied the late demand.
+        for (ordinal, &i) in selected.iter().enumerate() {
+            for (name, _) in &objects[i].definitions {
+                if imports.contains(name) && self.names.precedes(name, ordinal) {
+                    imports.remove(name);
+                }
+            }
+        }
+        let mut uncertain = objects.iter().enumerate().filter(|(i, _)| !self.names.independent.contains(i));
+        if let Some((name, _)) = uncertain.find_map(|(_, o)| o.definitions.iter().find(|(n, _)| imports.contains(n))) {
+            let name = String::from_utf8_lossy(name);
+            return Err(Unsupported(format!("nonisolated archive input after shared library: {name:?}")));
         }
         Ok(())
     }

@@ -57,7 +57,7 @@ impl Paths<'_> {
         let Some((&first, rest)) = entries.split_first() else {
             return Ok(None);
         };
-        if entries.iter().any(|e| e.split(':').any(str::is_empty)) {
+        if entries.iter().any(|e| e.is_empty() || self.gnu && e.split(':').any(str::is_empty)) {
             return Err("empty runtime search path".into());
         }
         if !self.gnu {

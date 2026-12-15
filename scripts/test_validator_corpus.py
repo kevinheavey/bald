@@ -316,6 +316,13 @@ class Corpus(unittest.TestCase):
         for option in ("-z now", "-z relro"):
             self.assertIn("unchecked " + option, row["blockers"])
 
+    def test_ineligible_symbol_policy_reports_the_actual_rejection(self):
+        diagnostic = "unsupported: symbol options outside the standalone link profile"
+        row = self.check(2, diagnostic, eligible=False)
+        self.assertEqual(row["blockers"][diagnostic], "high")
+        self.assertFalse(any(key.startswith("unchecked ") for key in row["blockers"]))
+        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
+
     def test_admitted_flags_do_not_hide_an_archive_blocker(self):
         diagnostic = "unsupported: DSO reference could cause an archive pull"
         row = self.check(2, diagnostic)

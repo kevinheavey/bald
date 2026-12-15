@@ -138,3 +138,115 @@ fn uuid_is_a_single_opaque_sixteen_byte_note() {
     bytes[72] ^= 1;
     assert!(id.check(&elf(&bytes), &bytes).is_err());
 }
+
+#[test]
+fn toolkit_timestamp_must_tightly_precede_the_build_id_in_a_shared_note() {
+    let id = "0x11223344".parse::<BuildId>().unwrap();
+    for mutation in 0..7 {
+        let mut bytes = image("11223344");
+        bytes[28..64].copy_from_slice(b"\x08\0\0\0\x0f\0\0\0\x01\0\0\0mzbldid\x0020260810081701\0\0");
+        if mutation == 1 {
+            bytes[50] = b'x';
+        }
+        if mutation == 2 {
+            bytes[63] = 1;
+        }
+        let mut file = elf(&bytes);
+        file.kind = 3;
+        let p = &mut file.segments[0];
+        p.offset -= 36;
+        p.vaddr -= 36;
+        p.memsz += 36;
+        p.filesz += 36;
+        file.sections.push(Section {
+            name: b".note.moz.toolkit-build-id",
+            offset: p.offset,
+            addr: p.vaddr,
+            size: 36,
+            data: &bytes[28..64],
+            ..file.sections[0]
+        });
+        match mutation {
+            3 => p.filesz -= 1,
+            4 => file.sections[1].addr -= 4,
+            5 => file.sections.push(file.sections[1]),
+            6 => file.kind = 2,
+            _ => {}
+        }
+        let mut input = elf(&bytes);
+        input.kind = 1;
+        input.sections = vec![Section { addr: 0, ..file.sections[1] }];
+        let check = |input: &Elf<'_>| id.check_link(std::slice::from_ref(input), &file, &bytes);
+        assert_eq!(check(&input).is_ok(), mutation == 0);
+        if mutation == 0 {
+            assert!(id.check_link(&[], &file, &bytes).is_err());
+            let mut other = bytes[28..64].to_vec();
+            other[33] = b'2';
+            input.sections[0].data = &other;
+            assert!(check(&input).is_err());
+            input.sections[0].data = &bytes[28..64];
+            input.relas.push(bald_validate_elf::Rela { section: 0, offset: 20, kind: 1, symbol: 0, addend: 0 });
+            assert!(check(&input).is_err());
+        }
+    }
+}
+
+#[test]
+fn crashpad_note_requires_one_pc64_descriptor_between_abi_and_build_id() {
+    use bald_validate_elf::{Rela, properties};
+    let id = "0x11223344".parse::<BuildId>().unwrap();
+    for mutation in 0..11 {
+        let mut bytes = image("11223344");
+        bytes[..32].fill(0);
+        bytes[..16].copy_from_slice(b"\x04\0\0\0\x10\0\0\0\x01\0\0\0GNU\0");
+        bytes[32..56].copy_from_slice(b"\x09\0\0\0\x08\0\0\0INFOCrashpad\0\0\0\0");
+        bytes[56..64].fill(0);
+        if mutation == 1 {
+            bytes[47] ^= 1;
+        }
+        let mut file = elf(&bytes);
+        file.kind = 3;
+        let p = &mut file.segments[0];
+        p.offset = 0;
+        p.vaddr -= 64;
+        p.memsz += 64;
+        p.filesz += 64;
+        let abi = Section {
+            name: b".note.ABI-tag",
+            offset: 0,
+            addr: p.vaddr,
+            size: 32,
+            data: &bytes[..32],
+            ..file.sections[0]
+        };
+        let crash = Section { name: properties::CRASHPAD, offset: 32, addr: p.vaddr + 32, data: &bytes[32..64], ..abi };
+        file.sections.extend([abi, crash]);
+        let note = *p;
+        file.segments.extend([Segment { kind: 2, ..note }, Segment { kind: 3, ..note }]);
+        let mut input = elf(&bytes);
+        input.kind = 1;
+        input.segments.clear();
+        input.sections = vec![abi, crash];
+        input.relas.push(Rela { section: 1, offset: 24, kind: 24, symbol: 1, addend: 0 });
+        match mutation {
+            2 => file.segments[0].memsz += 4,
+            3 => file.sections[2].addr -= 4,
+            4 => file.sections.push(crash),
+            5 => file.sections[2].offset += 4,
+            6 => input.relas[0].offset -= 1,
+            7 => input.relas[0].kind = 1,
+            8 => input.relas.clear(),
+            9 => input.sections.push(crash),
+            10 => file.sections[2].flags |= 1,
+            _ => {}
+        }
+        let objects = [input];
+        assert_eq!(id.check_link(&objects, &file, &bytes).is_ok(), mutation == 0, "mutation {mutation}");
+        if mutation == 0 {
+            properties::check_with_driver(&objects, &file, true).unwrap();
+            assert!(properties::check_with_driver(&objects, &file, false).is_err());
+            assert!(id.check_link(&[], &file, &bytes).is_err());
+            assert!(BuildId::default().check(&file, &bytes).is_err());
+        }
+    }
+}

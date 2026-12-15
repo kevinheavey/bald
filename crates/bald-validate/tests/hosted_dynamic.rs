@@ -424,7 +424,7 @@ fn runtime_path_value_order_and_tag_follow_the_captured_driver() {
     for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
         for legacy in [false, true] {
             let tags = if legacy { "-Wl,--disable-new-dtags" } else { "-Wl,--enable-new-dtags" };
-            let args = [
+            let mut args = vec![
                 "-fPIE",
                 "-pie",
                 "-Wl,--build-id=0x1234abcd",
@@ -433,18 +433,19 @@ fn runtime_path_value_order_and_tag_follow_the_captured_driver() {
                 "-Wl,--rpath=/usr/local/lib",
                 "-Wl,-rpath=$ORIGIN/libs",
             ];
-            let saved = hello(cc, driver, &args);
             let expected = if driver == "bfd" {
                 "$ORIGIN/libs:/usr/local/lib"
             } else {
-                "$ORIGIN/libs:/usr/local/lib:$ORIGIN/libs"
+                args.extend(["-Wl,-rpath-link,unused", "-Wl,-rpath,$ORIGIN/../lib:"]);
+                "$ORIGIN/libs:/usr/local/lib:$ORIGIN/libs:$ORIGIN/../lib:"
             };
+            let saved = hello(cc, driver, &args);
             let cmd = saved.invocation;
             assert_eq!(cmd.rpath.as_deref(), Some(expected));
             assert_eq!(cmd.legacy_rpath, legacy);
             let place = saved.image.windows(expected.len()).position(|s| s == expected.as_bytes()).unwrap();
             let mut bad = saved.image.clone();
-            bad[place + 1] ^= 1;
+            bad[place + expected.len() - 1] ^= 1;
             let err = validate_invocation(&cmd, &bad).unwrap_err();
             assert!(matches!(&err, Error::Contradiction(s) if s.contains("wrong library search path")), "{err}");
             let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
@@ -500,4 +501,167 @@ fn gnu_copy_includes_the_providers_other_strong_name() {
     let rela = out.sections.iter().find(|s| s.name == b".rela.dyn").unwrap();
     assert_eq!(rela.data.as_chunks::<24>().0.iter().filter(|r| r[8..12] == 5u32.to_le_bytes()).count(), 1);
     assert!(Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).status().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn copy_and_got_uses_of_one_object_need_distinct_destinations() {
+    let saved = hosted::link(
+        "gcc",
+        "lld",
+        r#"
+        #include <stdio.h>
+        int main(void) {
+            FILE **slot;
+            FILE *direct;
+            asm volatile("mov stdout@GOTPCREL(%%rip), %0\n\tmov stdout(%%rip), %1" : "=r"(slot), "=r"(direct));
+            return *slot != direct;
+        }
+        "#,
+        &["-fPIE", "-pie", "-fno-use-linker-plugin", "-Wl,--build-id=0x1234abcd"],
+        b"",
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let rows = section(b".rela.dyn").data.as_chunks::<24>().0;
+    let copy = rows.iter().find(|r| r[8..12] == 5u32.to_le_bytes()).unwrap();
+    let got = rows.iter().find(|r| r[8..12] == 6u32.to_le_bytes() && r[12..16] == copy[12..16]).unwrap();
+    let text = section(b".text");
+    let address = |r: &[u8]| u64::from_le_bytes(r[..8].try_into().unwrap());
+    for (row, other) in [(got, copy), (copy, got)] {
+        let (offset, _) = text
+            .data
+            .windows(4)
+            .enumerate()
+            .find(|(i, b)| {
+                let next = text.addr + *i as u64 + 4;
+                next.checked_add_signed(i64::from(i32::from_le_bytes((*b).try_into().unwrap()))) == Some(address(row))
+            })
+            .unwrap();
+        let displacement = (address(other) as i64 - (text.addr + offset as u64 + 4) as i64) as i32;
+        let at = text.offset as usize + offset;
+        let mut wrong = saved.image.clone();
+        wrong[at..at + 4].copy_from_slice(&displacement.to_le_bytes());
+        let err = validate_invocation(&saved.invocation, &wrong).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
+    }
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn lld_primary_copy_keeps_the_strong_reference_binding() {
+    let saved = hosted::link(
+        "gcc",
+        "lld",
+        r#"
+        #include <netinet/in.h>
+        int main(void) { return in6addr_any.s6_addr[0] != 0; }
+        "#,
+        &["-fPIE", "-pie", "-fno-use-linker-plugin", "-Wl,--build-id=0x1234abcd"],
+        b"",
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let section = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap();
+    let rows = section(b".rela.dyn").data.as_chunks::<24>().0;
+    let copy = rows.iter().find(|r| r[8..12] == 5u32.to_le_bytes()).unwrap();
+    let row = u32::from_le_bytes(copy[12..16].try_into().unwrap()) as usize;
+    let mut bad = saved.image.clone();
+    let at = section(b".dynsym").offset as usize + row * 24 + 4;
+    assert_eq!(bad[at], 0x11);
+    bad[at] = 0x21;
+    let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+    assert!(matches!(&err,Error::Contradiction(s) if s.contains("COPY symbol metadata")), "{err}");
+}
+
+#[test]
+#[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
+fn systemtap_link_time_pointers_in_a_hosted_pie() {
+    let saved = hosted::link(
+        "gcc",
+        "lld",
+        r#"
+        asm(".pushsection .text.hit,\"ax\",@progbits\n"
+            ".Lhit: nop\n"
+            ".popsection\n"
+            ".pushsection .stapsdt.base,\"aG\",@progbits,.stapsdt.base,comdat\n"
+            ".weak _.stapsdt.base\n.hidden _.stapsdt.base\n"
+            "_.stapsdt.base: .byte 0\n.size _.stapsdt.base,1\n"
+            ".popsection\n"
+            ".pushsection .note.stapsdt,\"\",@note\n"
+            ".balign 4\n.long 8, .Lend-.Lstart, 3\n.asciz \"stapsdt\"\n"
+            ".Lstart: .quad .Lhit, _.stapsdt.base, 0\n"
+            ".asciz \"test\", \"hit\", \"\"\n.Lend:\n.balign 4\n.popsection\n");
+        int main(void) { return 0; }
+        "#,
+        &["-fPIE", "-pie", "-fno-use-linker-plugin", "-Wl,--build-id=0x1234abcd"],
+        b"",
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let note = out.sections.iter().find(|s| s.name == b".note.stapsdt").unwrap();
+    for offset in [20, 28] {
+        let mut bad = saved.image.clone();
+        bad[note.offset as usize + offset] ^= 1;
+        let err = validate_invocation(&saved.invocation, &bad).unwrap_err();
+        assert!(matches!(&err,Error::Contradiction(s) if s.contains("expected target")), "{err}");
+    }
+}
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn hidden_weak_hook_needs_a_null_got_word_and_a_direct_zero_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = hosted::capture(
+        dir.path(),
+        "clang",
+        "lld",
+        r#"
+        asm(".weak trace_hook\n.hidden trace_hook\n"
+            ".globl invoke_hook\n.type invoke_hook,@function\n"
+            "invoke_hook:\n.cfi_startproc\n"
+            "cmpq $0, trace_hook@GOTPCREL(%rip)\n"
+            "je 1f\n"
+            "jmp trace_hook@PLT\n"
+            "1: ret\n.cfi_endproc\n.size invoke_hook, .-invoke_hook\n"
+            ".weak debug_hook\n.hidden debug_hook\n"
+            ".globl invoke_debug\n.type invoke_debug,@function\n"
+            "invoke_debug:\n.cfi_startproc\n"
+            "movq debug_hook@GOTPCREL(%rip), %rax\n"
+            "testq %rax, %rax\n"
+            "je 1f\n"
+            "jmp debug_hook@PLT\n"
+            "1: ret\n.cfi_endproc\n.size invoke_debug, .-invoke_debug\n");
+        "#,
+        &["-fPIC", "-shared", "-Wl,-soname,libhooks.so,--build-id=0x34567890"],
+    );
+    validate_invocation(&saved.invocation, &saved.image).unwrap();
+    let out = bald_validate_elf::parse_pie(&saved.image).unwrap();
+    let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+    let got = out.sections.iter().find(|s| s.name == b".got").unwrap();
+    for (name, opcode, bias, jump) in
+        [(b"invoke_hook".as_slice(), [0x48, 0x83, 0x3d], 8, 10), (b"invoke_debug", [0x48, 0x8b, 0x05], 7, 12)]
+    {
+        let hook = out.symbols.iter().find(|s| s.name == name).unwrap();
+        let start = (text.offset + hook.value - text.addr) as usize;
+        let bytes = &saved.image[start..];
+        assert_eq!(&bytes[..3], &opcode);
+        let displacement = i32::from_le_bytes(bytes[3..7].try_into().unwrap());
+        let slot = (hook.value + bias).checked_add_signed(i64::from(displacement)).unwrap();
+        let word = (got.offset + slot - got.addr) as usize;
+        assert_eq!(&saved.image[word..word + 8], &[0; 8]);
+        assert_eq!(bytes[jump], 0xe9);
+        for offset in [start + 3, word, start + jump + 1] {
+            let mut changed = saved.image.clone();
+            changed[offset] ^= 1;
+            assert!(matches!(validate_invocation(&saved.invocation, &changed), Err(Error::Contradiction(_))));
+        }
+        if bias == 7 {
+            let mut relaxed = saved.image.clone();
+            relaxed[start + 1] = 0x8d;
+            relaxed[start + 3..start + 7].copy_from_slice(&(-(hook.value as i32 + 7)).to_le_bytes());
+            assert!(matches!(validate_invocation(&saved.invocation, &relaxed), Err(Error::Contradiction(_))));
+        }
+    }
 }

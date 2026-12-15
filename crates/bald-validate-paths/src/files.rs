@@ -1,5 +1,14 @@
 //! Preserve positive and negative observations across all input lookups.
-use std::{collections::BTreeMap, ffi::OsString, io, path::Path, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+/// Logical name, resolved host path and observed contents.
+type Located = (PathBuf, PathBuf, Arc<[u8]>);
 
 pub struct Files<'a> {
     read: &'a mut dyn FnMut(&Path) -> io::Result<Arc<[u8]>>,
@@ -23,6 +32,23 @@ impl<'a> Files<'a> {
         };
         self.cache.insert(path.into(), bytes.clone());
         Ok(bytes)
+    }
+
+    /// Retain the misses that establish why a script or library was selected.
+    pub fn search(
+        &mut self,
+        roots: crate::Paths<'_>,
+        candidates: Vec<PathBuf>,
+        missing: &mut Vec<PathBuf>,
+    ) -> io::Result<Option<Located>> {
+        for logical in candidates {
+            let path = roots.physical(&logical);
+            if let Some(bytes) = self.lookup(&path)? {
+                return Ok(Some((logical, path, bytes)));
+            }
+            missing.push(path);
+        }
+        Ok(None)
     }
 
     pub fn require(&mut self, path: &Path) -> Result<Arc<[u8]>, io::Error> {

@@ -151,3 +151,88 @@ fn rex2_immediates_respect_signed_and_unsigned_limits() {
         }
     }
 }
+
+#[test]
+fn gotpcrel_unrelaxed_operands_require_the_same_instruction_and_slot() {
+    for (start, input) in [
+        (0, [0xf3, 0x0f, 0x7e, 0x0d, 0, 0, 0, 0]),
+        (1, [0x90, 0x0f, 0x16, 5, 0, 0, 0, 0]),
+        (2, [0x90, 0x90, 0xff, 0x35, 0, 0, 0, 0]),
+        (1, [0x90, 0x48, 0x39, 0x15, 0, 0, 0, 0]),
+        (1, [0x90, 0x4c, 0x39, 0x2d, 0, 0, 0, 0]),
+        (0, [0x48, 0x0f, 0x45, 0x1d, 0, 0, 0, 0]),
+        (0, [0x48, 0x0f, 0x44, 0x15, 0, 0, 0, 0]),
+        (0, [0x4c, 0x0f, 0x43, 0x25, 0, 0, 0, 0]),
+        (0, [0x48, 0x0f, 0x4d, 0x0d, 0, 0, 0, 0]),
+        (0, [0xf2, 0x0f, 0x10, 0x0d, 0, 0, 0, 0]),
+    ] {
+        let check = |before: &[u8], after: &[u8], kind| {
+            Table::client_with_locals(true, &[(0x1008, 0x1020)].into()).check(
+                before,
+                after,
+                0x1000,
+                &rela(kind, 4),
+                0x1020,
+            )
+        };
+        assert_eq!(check(&input, &input, 9), Ok(start..8));
+        for i in start..8 {
+            let mut changed = input;
+            changed[i] ^= 1;
+            assert!(matches!(check(&input, &changed, 9), Err(Error::Contradiction(_))));
+        }
+        assert!(matches!(check(&input, &input, 41), Err(Error::Unsupported(_))));
+    }
+    let embedded = [0xb8, 0x0f, 0x16, 5, 0, 0, 0, 0];
+    assert!(matches!(Table::default().check(&embedded, &embedded, 0, &rela(9, 4), 0), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn pinsrq_keeps_its_lane_and_uses_the_end_of_the_instruction() {
+    let input = [0x66, 0x48, 0x0f, 0x3a, 0x22, 5, 5, 0, 0, 0, 1];
+    let check = |before: &[u8], after: &[u8], addend| {
+        Table::client_with_locals(true, &[(0x1010, 0x1020)].into()).check(
+            before,
+            after,
+            0x1000,
+            &Rela { addend, ..rela(9, 6) },
+            0x1020,
+        )
+    };
+    assert_eq!(check(&input, &input, -5), Ok(0..11));
+    for i in 0..input.len() {
+        let mut changed = input;
+        changed[i] ^= 1;
+        assert!(matches!(check(&input, &changed, -5), Err(Error::Contradiction(_))));
+    }
+    assert!(matches!(check(&input, &input, -4), Err(Error::Unsupported(_))));
+    assert!(matches!(check(&input[..10], &input[..10], -5), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn testb_checks_the_low_slot_byte_and_keeps_its_immediate_mask() {
+    let input = [0xf6, 0x05, 1, 0, 0, 0, 0x1f];
+    let check = |before: &[u8], after: &[u8], kind, addend| {
+        Table::client_with_locals(true, &[(0x1008, 0x1020)].into()).check(
+            before,
+            after,
+            0x1000,
+            &Rela { addend, ..rela(kind, 2) },
+            0x1020,
+        )
+    };
+    assert_eq!(check(&input, &input, 9, -5), Ok(0..7));
+    for i in 0..input.len() {
+        let mut changed = input;
+        changed[i] ^= 1;
+        assert!(matches!(check(&input, &changed, 9, -5), Err(Error::Contradiction(_))));
+    }
+    for i in [0, 1] {
+        let mut bad = input;
+        bad[i] ^= 1;
+        assert!(matches!(check(&bad, &bad, 9, -5), Err(Error::Unsupported(_))));
+    }
+    assert!(matches!(check(&input, &input, 9, -4), Err(Error::Unsupported(_))));
+    assert!(matches!(check(&input, &input, 41, -5), Err(Error::Unsupported(_))));
+    assert!(matches!(check(&input[..6], &input[..6], 9, -5), Err(Error::Unsupported(_))));
+}
