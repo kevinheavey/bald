@@ -500,7 +500,10 @@ pub fn image(
             let mut body = vec![0];
             for &(_, r) in &constructors {
                 body.push(0x10);
-                uint(&mut body, values[&r].try_into()?);
+                let index = values
+                    .get(&r)
+                    .with_context(|| format!("constructor {} has no function index", objects[r.0].symbols[r.1].name))?;
+                uint(&mut body, (*index).try_into()?);
                 // Like wasm-ld, drop whatever a constructor returns.
                 let ty = objects[r.0].type_info.function(function_type_index(objects, r)?)?;
                 body.extend(ty.results().iter().map(|_| 0x1a));

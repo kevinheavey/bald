@@ -150,6 +150,8 @@ fn initializer_functions(
         }
     }
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
+        // `__wasm_call_ctors` calls each constructor, an undefined one too.
+        functions.extend(object.constructors.iter().map(|&(_, si)| resolve((oi, si))));
         for (_, element) in object.runtime_elements() {
             for value in &element.values {
                 functions.extend(
