@@ -16,6 +16,7 @@ Zstandard frames in the shared store.
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
@@ -159,6 +160,27 @@ def unlisted_file_args(args: list[str]) -> list[str]:
                 out.append(args[i + 1])
             elif a.startswith(opt + "="):
                 out.append(a[len(opt) + 1:])
+    return out
+
+
+def ld_so_conf_files(path: str = "/etc/ld.so.conf", depth: int = 0) -> list[str]:
+    """/etc/ld.so.conf and the files it includes. GNU ld reads them to find
+    the DT_NEEDED entries of shared inputs, and its dependency file does
+    not list them."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    out = [path]
+    for line in lines:
+        words = line.split("#", 1)[0].split()
+        if len(words) >= 2 and words[0] == "include" and depth < 4:
+            for pattern in words[1:]:
+                if not pattern.startswith("/"):
+                    pattern = os.path.join(os.path.dirname(path), pattern)
+                for inc in sorted(glob.glob(pattern)):
+                    out.extend(ld_so_conf_files(inc, depth + 1))
     return out
 
 
@@ -514,7 +536,7 @@ def main() -> int:
         "response_files": rsp_inputs,
         "env": {
             k: os.environ[k]
-            for k in ("CATEGORY", "PF", "EBUILD_PHASE", "LD_RUN_PATH", "LIBRARY_PATH")
+            for k in ("CATEGORY", "PF", "EBUILD_PHASE", "LD_RUN_PATH", "LIBRARY_PATH", "LDEMULATION", "GNUTARGET")
             if k in os.environ
         },
     }
@@ -538,6 +560,8 @@ def main() -> int:
     inputs = []
     seen = set()
     queue = list(deps) + plugin_paths(expanded) + unlisted_file_args(expanded)
+    if flavor == "bfd":
+        queue += ld_so_conf_files()
     while queue:
         d = queue.pop(0)
         if d in seen:

@@ -196,6 +196,33 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
     return problems
 
 
+def restore_ld_so_conf(record: dict, base: Path, root: Path) -> None:
+    """GNU ld finds shared inputs' DT_NEEDED libraries through
+    /etc/ld.so.conf. Records captured before ld-capture.py recorded it get
+    the base root's copy (a job root's dependencies can add directories, which
+    a reference replay then shows as an exit mismatch)."""
+    if record.get("flavor") != "bfd" or not base.is_dir():
+        return
+    if any(i.get("path") == "/etc/ld.so.conf" for i in record.get("inputs", [])):
+        return
+    conf = [base / "etc/ld.so.conf", *sorted((base / "etc/ld.so.conf.d").glob("*.conf"))]
+    for src in conf:
+        dest = root / str(src.relative_to(base))
+        if src.is_file() and not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+
+
+# Recorded variables the linkers read: GNU ld (and Bald) take LD_RUN_PATH as
+# the output's run path when no -rpath is given.
+LINKER_ENV = ("LD_RUN_PATH", "LDEMULATION", "GNUTARGET")
+
+
+def linker_env(record: dict) -> list[str]:
+    env = record.get("env") or {}
+    return [arg for k in LINKER_ENV if k in env for arg in ("--setenv", k, env[k])]
+
+
 def first_error(text: str) -> str:
     """First error line, without the linker name prefix."""
     for line in text.splitlines():
@@ -226,6 +253,7 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         # Every build root has a /tmp (Bald stages special outputs such as
         # /dev/null there); captured inputs under /tmp stay visible.
         (root / "tmp").mkdir(exist_ok=True)
+        restore_ld_so_conf(record, args.base, root)
         if problems:
             result["status"] = "incomplete"
             result["problems"] = problems[:10]
@@ -236,7 +264,7 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             "--dev", "/dev", "--proc", "/proc", "--chdir", record["cwd"],
             "--clearenv", "--setenv", "LD_LIBRARY_PATH", "/corpus-tool/lib",
             "--setenv", "PATH", "/corpus-tool/bin", "--setenv", "LC_ALL", "C",
-            *prefix, *record["args"],
+            *linker_env(record), *prefix, *record["args"],
         ]
         start = time.monotonic()
         try:
