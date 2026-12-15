@@ -10907,6 +10907,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-storage",
+ "bald-llvm-irsymtab",
  "bald-llvm-lto",
  "bald-macho-core",
  "bald-macho-driver-archive",
