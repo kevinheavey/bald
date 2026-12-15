@@ -305,9 +305,6 @@ impl ParseState<'_> {
     pub fn finish_options(&mut self) -> Result<(), &'static str> {
         self.macho.finish_syslibroots();
         if self.macho.ld64_syntax || self.macho.output_option.is_some() {
-            if self.common.mode.pie() && self.macho.no_pie {
-                return Err("-pie and -no_pie may not be used together");
-            }
             if self.common.mode.pie() && self.common.mode.relocatable() {
                 return Err("-r and -pie may not be used together");
             }

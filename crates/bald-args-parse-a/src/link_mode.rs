@@ -29,12 +29,12 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
         "-Bdynamic" | "-dy" | "-call_shared" => state.input.link_static = false,
         // GNU ELF takes the last of -pie, -no-pie and -shared. LLD rejects
         // -shared -pie and treats -no-pie beside -shared as redundant.
+        // ld64.lld takes the last of -pie and -no_pie.
         "-pie" | "--pic-executable" => {
             state.common.mode.select(OutputKind::Pie, macho)?;
+            state.macho.no_pie &= !macho;
         }
-        "-no-pie" | "--no-pie" | "-nopie" | "--nopie" => {
-            state.common.mode.select(OutputKind::Executable, macho)?;
-        }
+        "-no-pie" | "--no-pie" | "-nopie" | "--nopie" => state.common.mode.select(OutputKind::Executable, macho)?,
         "-shared" | "--shared" | "-Bshareable" | "--dll" => {
             if arg == "--dll" {
                 state.common.args.pe_dll_option = Some("--dll");
