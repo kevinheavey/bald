@@ -1,7 +1,11 @@
 #!/bin/bash
 # Build one package inside a disposable corpus job root.
 #
-#   build-one.sh CPV KEYWORD
+#   build-one.sh CPV KEYWORD [all|deps|build]
+#
+# STAGE deps stops after installing dependencies and build skips that step
+# (run-builds.py runs them in separate containers when it reuses dependency
+# layers); all, the default, does both.
 #
 # Installs dependencies (binary packages where the binhost has them, built
 # from source otherwise, never captured), then builds CPV from source with the
@@ -10,6 +14,7 @@
 set -u
 cpv=$1
 keyword=$2
+stage=${3:-all}
 rec=/corpus/records
 mkdir -p "$rec" /etc/portage/package.accept_keywords /etc/corpus
 chmod 1777 "$rec"
@@ -20,6 +25,7 @@ if [ "$keyword" = "~amd64" ]; then
 	echo "=$cpv ~amd64" > /etc/portage/package.accept_keywords/corpus-target
 fi
 
+if [ "$stage" != build ]; then
 date +%s > "$rec/start"
 # Dependencies: binary packages where available; keyword and dependency USE
 # changes as Portage suggests them, never license changes. Record exactly
@@ -33,6 +39,8 @@ if [ "$(cat "$rec/deps.exit")" != 0 ]; then
 	exit 0
 fi
 date +%s > "$rec/deps.end"
+fi
+[ "$stage" = deps ] && exit 0
 
 for mode in lld bfd; do
 	echo "$mode" > /etc/corpus/mode

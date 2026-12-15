@@ -25,6 +25,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import dep_layers
+
 HERE = Path(__file__).resolve().parent
 IN_ROOT_FILES = {
     "ld-capture.py": "ld-capture",
@@ -32,7 +34,11 @@ IN_ROOT_FILES = {
     "collect.py": "collect.py",
     "select-packages.py": "select-packages.py",
     "install-deps.py": "install-deps.py",
+    "resolve-deps.py": "resolve-deps.py",
 }
+# Set in main() with --layers: the dependency layer cache and base packages.
+STORE = None
+BASE_CPVS: set[str] = set()
 LOCK = threading.Lock()
 PRUNE_LOCK = threading.Lock()
 
@@ -157,6 +163,111 @@ def keep_sources(root: Path, rec: Path, license_text: str) -> int:
     return missing
 
 
+def mount_overlay(lowers: list[Path], upper: Path, work: Path, merged: Path) -> None:
+    subprocess.run(
+        ["mount", "-t", "overlay", "overlay", "-o",
+         f"lowerdir={':'.join(map(str, lowers))},upperdir={upper},workdir={work}", str(merged)],
+        check=True,
+    )
+
+
+def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -> list[str]:
+    return [
+        "timeout", "--kill-after=120", str(args.timeout),
+        "systemd-nspawn", "-q", "--register=no", "--keep-unit",
+        "--resolv-conf=copy-host", "--console=pipe", "-D", str(merged),
+        f"--bind={args.root / 'store'}:/corpus/store",
+        f"--bind={rec}:/corpus/records",
+        f"--bind={args.root / 'distfiles'}:/var/cache/distfiles",
+        f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs",
+        f"--setenv=MAKEOPTS=-j{args.jobs} -l{args.load}",
+        *argv,
+    ]
+
+
+def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path, logf):
+    """Install the job's dependencies on reused layers (dep_layers.py).
+
+    Returns (lower dirs for the build, layer chain to release, info), or
+    (None, [], info) when the job must install its dependencies the usual
+    way: planning failed, the install failed, or it did not match the plan.
+    """
+    cpv, keyword = row["cpv"], row["keyword"]
+    info: dict = {}
+    base = args.root / "base"
+    plan = job / "plan"
+    for d in ("upper", "work", "merged"):
+        (plan / d).mkdir(parents=True)
+    mount_overlay([base], plan / "upper", plan / "work", plan / "merged")
+    try:
+        if keyword == "~amd64":
+            kw = plan / "merged/etc/portage/package.accept_keywords"
+            kw.mkdir(parents=True, exist_ok=True)
+            (kw / "corpus-target").write_text(f"={cpv} ~amd64\n")
+        t0 = time.time()
+        subprocess.run(nspawn(args, plan / "merged", rec, [
+            "python3", "/usr/lib/corpus/resolve-deps.py", cpv, "/corpus/records/plan.json",
+            "/corpus/records/plan.log"]), stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        info["plan_seconds"] = round(time.time() - t0, 1)
+    finally:
+        subprocess.run(["umount", str(plan / "merged")], capture_output=True)
+    # The job's configuration (keywords, USE) goes in its own top layer.
+    config = job / "config"
+    for sub in ("package.accept_keywords", "package.use"):
+        src = plan / "upper/etc/portage" / sub
+        if src.is_dir():
+            shutil.copytree(src, config / "etc/portage" / sub)
+    config.mkdir(exist_ok=True)
+    shutil.rmtree(plan)
+    try:
+        planned_list = json.loads((rec / "plan.json").read_text())
+    except (OSError, ValueError):
+        planned_list = {"status": "missing"}
+    if planned_list.get("status") != 0:
+        info["fallback"] = "plan failed"
+        return None, [], info
+    planned = {dep_layers.key_of(p["cpv"], p["use"], p["build_time"]) for p in planned_list["packages"]}
+    from_source = {p["cpv"] for p in planned_list["packages"] if p["type"] != "binary"}
+
+    chain = STORE.acquire(planned)
+    layer = STORE.new_dir()
+    lowers = [config, *(STORE.fs(lid) for lid in chain), base]
+    mount_overlay(lowers, layer / "fs", layer / "work", job / "merged")
+    try:
+        subprocess.run(nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, "deps"]),
+                       stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        installed = dep_layers.vdb_keys(job / "merged", BASE_CPVS)
+    finally:
+        subprocess.run(["umount", str(job / "merged")], capture_output=True)
+    deps_exit = (rec / "deps.exit").read_text().strip() if (rec / "deps.exit").exists() else None
+    # Packages built from source get a new build time: compare those by
+    # version and USE only.
+    loose = lambda keys: {(k[0], k[1], "" if k[0] in from_source else k[2]) for k in keys}
+    info["reused"] = len(STORE.layers[chain[0]]["keys"]) if chain else 0
+    info["installed"] = len(installed) - info["reused"]
+    if deps_exit != "0" or loose(installed) != loose(planned):
+        STORE.release(chain)
+        shutil.rmtree(layer, ignore_errors=True)
+        if deps_exit == "0":
+            diff = sorted(loose(installed) ^ loose(planned))[:10]
+            info["fallback"] = f"installed set differs from plan: {[d[0] for d in diff]}"
+        else:
+            info["fallback"] = f"deps exit {deps_exit}"
+        for name in ("deps.exit", "deps.end", "deps.log", "start", "accept_keywords", "package_use"):
+            (rec / name).unlink(missing_ok=True)
+        return None, [], info
+    if info["installed"] < 3:
+        # Too little to be worth a cached layer: used by this job only and
+        # deleted with it (run_job removes job/private-layer).
+        private = job / "private-layer"
+        shutil.rmtree(layer / "work", ignore_errors=True)
+        os.rename(layer, private)
+        return [config, private / "fs", *(STORE.fs(l) for l in chain), base], chain, info
+    lid = STORE.add(layer, chain, installed)
+    chain = [lid, *chain]
+    return [config, *(STORE.fs(l) for l in chain), base], chain, info
+
+
 def run_job(args: argparse.Namespace, row: dict) -> dict:
     cp, cpv, keyword = row["cp"], row["cpv"], row["keyword"]
     slug = cp.replace("/", "__")
@@ -174,25 +285,19 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
         shutil.rmtree(job)
     for d in ("upper", "work", "merged"):
         (job / d).mkdir(parents=True)
-    subprocess.run(
-        ["mount", "-t", "overlay", "overlay", "-o",
-         f"lowerdir={args.root / 'base'},upperdir={job / 'upper'},workdir={job / 'work'}",
-         str(job / "merged")],
-        check=True,
-    )
     started = time.time()
     log(args.results, f"start {cpv} ({keyword})")
-    cmd = [
-        "timeout", "--kill-after=120", str(args.timeout),
-        "systemd-nspawn", "-q", "--register=no", "--keep-unit",
-        "--resolv-conf=copy-host", "--console=pipe", "-D", str(job / "merged"),
-        f"--bind={args.root / 'store'}:/corpus/store",
-        f"--bind={rec}:/corpus/records",
-        f"--bind={args.root / 'distfiles'}:/var/cache/distfiles",
-        f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs",
-        f"--setenv=MAKEOPTS=-j{args.jobs} -l{args.load}",
-        "/usr/lib/corpus/build-one.sh", cpv, keyword,
-    ]
+    lowers, chain, layer_info = None, [], None
+    logf = open(out / "nspawn.log", "ab")
+    if STORE is not None:
+        try:
+            lowers, chain, layer_info = stage_dependencies(args, row, rec, job, logf)
+        except Exception as e:  # never lose the job to the cache
+            layer_info = {"fallback": f"error: {e!r}"[:300]}
+            lowers, chain = None, []
+    stage = "build" if lowers else "all"
+    mount_overlay(lowers or [args.root / "base"], job / "upper", job / "work", job / "merged")
+    cmd = nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, stage])
     peak = [0]
     done = threading.Event()
 
@@ -203,7 +308,7 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
 
     sampler = threading.Thread(target=sample, daemon=True)
     sampler.start()
-    with open(out / "nspawn.log", "wb") as logf:
+    with logf:
         proc = subprocess.run(cmd, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     done.set()
     sampler.join()
@@ -212,6 +317,8 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
     scratch = max(scratch, peak[0])
     subprocess.run(["umount", str(job / "merged")], capture_output=True)
     shutil.rmtree(job, ignore_errors=True)
+    if STORE is not None:
+        STORE.release(chain)
 
     def exit_of(name: str):
         p = rec / f"{name}.exit"
@@ -226,6 +333,8 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
         "links_lld": len(list((rec / "links-lld").glob("*.json"))) if (rec / "links-lld").exists() else 0,
         "links_bfd": len(list((rec / "links-bfd").glob("*.json"))) if (rec / "links-bfd").exists() else 0,
     }
+    if layer_info is not None:
+        result["layers"] = layer_info
     for name in ("start", "deps.end", "build-lld.end", "build-bfd.end", "end"):
         p = rec / name
         if p.exists():
@@ -254,6 +363,9 @@ def main() -> int:
     ap.add_argument("--min-free-gb", type=int, default=60)
     ap.add_argument("--prune-distfiles-below-gb", type=int, default=100)
     ap.add_argument("--order", choices=["name", "revdeps"], default="revdeps")
+    ap.add_argument("--layers", type=Path,
+                    help="reuse dependency installs from this layer cache (see dep_layers.py)")
+    ap.add_argument("--layers-budget-gb", type=int, default=120)
     args = ap.parse_args()
     args.results = args.results or args.root / "results"
     args.selection = args.selection or args.results / "selection.jsonl"
@@ -271,6 +383,11 @@ def main() -> int:
             counts = reverse_dependency_counts(args.root / "base", set(selected))
             todo.sort(key=lambda r: (-counts.get(r["cp"], 0), r["cp"]))
     install_scripts(args.root / "base")
+    if args.layers:
+        global STORE, BASE_CPVS
+        STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
+        vdb = args.root / "base/var/db/pkg"
+        BASE_CPVS = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
     log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
 
     stop = threading.Event()
