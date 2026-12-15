@@ -774,6 +774,12 @@ pub fn prepare(
         if before.checked_sub(1).is_some_and(|last| ranges[last].1 > global.addr) {
             return fail(format!("{} moves within code the patch places where its jump would go", global.name));
         }
+        // Pointers held elsewhere keep the old address: it must stand where
+        // the new body's alignment would put it, as a full link aligns it.
+        let align = 1u64 << objects[obj.index()].sections[sect.index()].align_pow2.min(12);
+        if global.addr % align != addr % align {
+            return fail(format!("{} moves and its old address no longer meets its alignment", global.name));
+        }
         thunks.push(Thunk { name, at: global.addr, target: addr });
     }
     if !body_users.is_empty() {

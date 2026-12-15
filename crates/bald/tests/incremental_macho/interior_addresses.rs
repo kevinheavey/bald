@@ -325,3 +325,50 @@ fn rip_relative_references_past_trailing_immediates_reach_the_body() {
         }
     }
 }
+
+/// A moved function keeps its old address behind an entry jump, which other
+/// objects' pointers and the export still name. When the function now asks
+/// for more alignment, that address may not meet it: the patch must decline
+/// rather than hand out a less aligned function pointer than a full link.
+#[test]
+fn moved_functions_keep_no_jump_below_their_new_alignment() {
+    let dir = tempfile::tempdir().unwrap();
+    let compile = |name: &str, source: &str| {
+        bald_test_support_incremental::compile_asm(dir.path(), "x86_64-apple-macos11", name, source);
+    };
+    compile("table", ".data\n.p2align 3\n.globl _table\n_table: .quad _f\n");
+    let library = |align: u32| {
+        compile(
+            "library",
+            &format!(".text\n.p2align 4\n.globl _check\n_check: ret\n.p2align {align}\n.globl _f\n_f: ret\n.subsections_via_symbols\n"),
+        );
+    };
+    let link = |fresh: bool| {
+        let output = std::process::Command::new(bald_test_support_base::bald_executable())
+            .current_dir(dir.path())
+            .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+            .args(bald_test_support_incremental::dylib_args("x86_64", "11.0", "/aligned"))
+            // Puts `__text` on a 64-byte boundary, so raising its alignment
+            // keeps its base and the patch reaches the moved function.
+            .args(["-headerpad", "0x40"])
+            .args(["-o", if fresh { "fresh" } else { "out" }, "table.o", "library.o"])
+            .env("BALD_CACHE", if fresh { "0" } else { "cache" })
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let address = |output: &str, name: &str| {
+        let image = std::fs::read(dir.path().join(output)).unwrap();
+        bald_test_support_macho::image::symbol_table(&image).into_iter().find(|s| s.name == name).unwrap().n_value
+    };
+    library(4);
+    link(false);
+    assert!(address("out", "_check").is_multiple_of(64), "the section base must already meet the new alignment");
+    assert!(!address("out", "_f").is_multiple_of(64));
+    library(6);
+    let log = link(false);
+    assert!(address("out", "_f").is_multiple_of(64), "{log}");
+    link(true);
+    assert!(address("fresh", "_f").is_multiple_of(64));
+}
