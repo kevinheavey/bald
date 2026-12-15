@@ -203,6 +203,33 @@ fn wasm_pie_ignore_all_calls_a_trap_stub_for_an_undefined_function() {
     assert_eq!(actual, expected, "bald imports the undefined function instead of calling a trap stub");
 }
 
+/// wasm-ld 23 stubs only strong undefined functions under `--unresolved-symbols=ignore-all`: in PIC
+/// output a weak one is imported, its address taken from `GOT.func`, so a loader that provides it
+/// (here a library loaded alongside, not linked against) makes the call reach it.
+#[test]
+fn wasm_pie_ignore_all_imports_a_weak_undefined_function() {
+    let Some(temp) = setup() else { return };
+    let dir = temp.path();
+    let lib_object = compile(dir, "lib", "int t(void) { return 1000; }\n", &["-fPIC"]);
+    let lib = dir.join("liblib.so");
+    Command::new(reference_lld_path(Flavor::WasmLd))
+        .args(["-shared", "--experimental-pic"])
+        .input_output(&lib_object, &lib)
+        .checked_output();
+    let main = compile(
+        dir,
+        "main",
+        "__attribute__((weak)) extern int t(void);\nextern void __wasm_call_ctors(void);\n\
+         void _start(void) { __wasm_call_ctors(); pl(\"M\"); pr(\"t\", t ? t() : -1); }\n",
+        &["-fPIC"],
+    );
+    let options = ["-pie", "--experimental-pic", "--unresolved-symbols=ignore-all"];
+    let expected = link_and_run_with(dir, true, &options, &[main.as_path()], &[lib.as_path()], false);
+    assert_eq!(expected, "M t=1000", "wasm-ld 23 output changed");
+    let actual = link_and_run_with(dir, false, &options, &[main.as_path()], &[lib.as_path()], false);
+    assert_eq!(actual, expected, "bald calls a trap stub for a weak undefined function it imports");
+}
+
 /// wasm-ld 23 (as with a native object) does not let a later weak definition replace a symbol a shared
 /// library already defines: the bitcode copy is non-prevailing (resolution `s,x`), the PIE imports
 /// `GOT.mem.s`, and every unit reads the library's 101.
