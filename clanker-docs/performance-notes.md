@@ -3158,3 +3158,37 @@ Standing after these (11 rounds, medians, ms):
 | rust-analyzer | 195.0 / 186.3 | 276.4 / 195.9 | 223.3 / 190.4 |
 | typst | 320.7 / 333.2 | 571.1 / 414.5 | 481.5 / 428.9 |
 | CMake | 78.3 / 75.1 | 128.4 / 94.3 | 95.5 / 81.7 |
+
+### Full links over an existing output: page-table locks and the build ID (2026-12-15, later)
+
+With transparent huge pages off, workers faulting 4 KiB pages of one shared
+array spin on its page-table lock (`__pte_offset_map_lock` in
+`do_anonymous_page`): 16 ms of a ruff link's CPU, most of it the grouped
+merge dedup's 32 shards writing a 3 MB result array by fragment index.
+`UninitVec::prefault` faults such an array in first, a 2 MiB run per task
+(b54dbee66f): 5.7 ms of spinning remain, spread thin.
+
+Over an existing output the build ID's separate pass reread the whole image
+(ruff: 157 MB in 3 ms, bandwidth-bound). The chunk gate now also runs for
+the reused copy, whose jobs clear the gaps between them, and hashes each
+chunk as its last job finishes, keeping the pages (37c81f76ff): ruff 78.0
+against 79.6 ms, rust-analyzer 175.2 against 183.7, typst 323.4 against
+328.4, CMake 70.8 against 74.4. Early hashing is off for REL targets and
+memory-tagged images, whose bytes change after the copy.
+
+Not kept: discarding pages behind the digest on two workers (ruff +1.2 ms,
+rust-analyzer +6), four or eight unmap workers instead of two (level),
+rayon chunks of one for `resolve_lazy_members` (extract +0.2 ms), archive
+expansion leaves of 8 members (expand -0.2 ms, not worth a retuned policy),
+pricing through per-directory descriptors (264 directories: slower),
+parallel reused-gap planning (level: not on the critical path), 14 or 16
+workers (level or slower).
+
+Standing (13 rounds, medians, ms; fresh / existing output):
+
+| link | Bald | Wild | Wild pinned |
+|---|---:|---:|---:|
+| ruff | 83.2 / 77.1 | 113.0 / 76.0 | 85.1 / 70.0 |
+| rust-analyzer | 192.3 / 180.1 | 279.2 / 201.1 | 224.5 / 188.7 |
+| typst | 323.8 / 316.3 | 574.3 / 436.2 | 484.6 / 423.9 |
+| CMake | 77.5 / 72.9 | 128.8 / 93.1 | 96.1 / 81.3 |
