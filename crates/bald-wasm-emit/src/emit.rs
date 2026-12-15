@@ -588,10 +588,9 @@ impl<'a> Final<'a, '_> {
                     && !s.undefined()
                     && !s.absolute()
                     && !s.common()
-                    && let Ok(offset) = u64::try_from(i128::from(s.offset) + i128::from(rel.addend))
-                    && let Some(address) = self.strings.address((target.0, s.index as usize), offset)
+                    && let Some(address) = self.strings.address((target.0, s.index as usize), s.offset)
                 {
-                    new.addend = (i128::from(address)
+                    new.addend = (i128::from(address) + i128::from(rel.addend)
                         - i128::from(*retained.get(&target).expect("retained relocation target")))
                     .try_into()?;
                 }

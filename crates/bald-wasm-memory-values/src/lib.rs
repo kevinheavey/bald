@@ -59,7 +59,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                     .data
                     .iter()
                     .filter(|&&(oi, di)| match section {
-                        Some(section) => objects[oi].data_names[di] == section,
+                        Some(section) => objects[oi].data_names[di] == section && !objects[oi].data[di].tls,
                         None => objects[oi].data_names[di].starts_with(".rodata"),
                     })
                     .map(|&(oi, di)| {

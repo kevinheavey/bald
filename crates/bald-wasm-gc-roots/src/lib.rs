@@ -97,7 +97,9 @@ pub fn prepare<'ctx, 'a>(
     .collect();
     let mut section_bounds = HashMap::new();
     for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-        for section in &object.data_names {
+        // Thread-local inputs all go to `.tdata`, as in wasm-ld, so their
+        // input names bound nothing.
+        for (section, _) in object.data_names.iter().zip(&object.data).filter(|(_, d)| !d.tls) {
             if !section.is_empty()
                 && section.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
                 && !section.as_bytes()[0].is_ascii_digit()
