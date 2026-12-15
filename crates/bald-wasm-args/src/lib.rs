@@ -378,8 +378,9 @@ fn parse_with(
                 "--global-base" => {
                     // As in wasm-ld, a zero base is no base: data starts at its
                     // default address.
-                    let base = integer(value()?).context("invalid global base")?;
-                    opts.module.global_base = (base != 0).then_some(base);
+                    // wasm-ld reads it as a signed 64-bit number.
+                    let base = integer::<i64>(value()?).context("invalid global base")?;
+                    opts.module.global_base = (base != 0).then_some(base as u64);
                 }
                 "--help" | "--help-all" | "--help-hidden" | "-h" => help = true,
                 "--version" => version = true,

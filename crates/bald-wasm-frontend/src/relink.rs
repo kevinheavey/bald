@@ -165,7 +165,7 @@ pub fn try_fast(
     let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
             bald_relink_artifact::after_publish(cache.read(), &opts.module.output, path, &transaction);
-            return transaction.commit(par).is_ok();
+            return transaction.commit(par).map(bald_wasm_options::remove_superseded).is_ok();
         }
         true
     };

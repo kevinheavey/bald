@@ -1,7 +1,7 @@
 //! Patch a WebAssembly output in place when only function bodies and data
 //! payloads changed (`crates/bald-wasm/README.md`, "Relinks").
 use bald_wasm_incr_state::stamp::OutputStamp;
-mod build_id;
+pub mod build_id;
 mod map;
 mod reflow;
 
@@ -131,7 +131,9 @@ pub fn write_staged(
     bald_output_patch_write::write_ranges(&file, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())), Some(size))
         .map_err(|_| String::from("the output cannot be written"))?;
     drop(file);
-    transaction.commit(par).map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
+    let committed =
+        transaction.commit(par).map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
+    bald_wasm_options::remove_superseded(committed);
     bald_input_cache_io::touch_modified(path).map_err(|_| String::from("the output cannot be touched"))
 }
 

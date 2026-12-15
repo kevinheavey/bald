@@ -109,6 +109,17 @@ enum Kind {
 /// The bytes a room section's framing takes: id, padded size, name.
 pub const FRAMING: usize = 1 + 5 + 1 + NAME.len();
 
+/// `tail`, appended after a section whose room is `room` bytes, followed by
+/// the room that is left; `None` where the tail does not fit.
+pub fn close(mut tail: Vec<u8>, room: usize) -> Option<Vec<u8>> {
+    let left = room.checked_sub(tail.len() + FRAMING)?;
+    tail.push(0);
+    tail.extend(padded((1 + NAME.len() + left) as u32));
+    tail.push(NAME.len() as u8);
+    tail.extend(NAME.as_bytes());
+    Some(tail)
+}
+
 /// The bytes CODE and the room after it take together, for a CODE section of
 /// `len` bytes (its framing included): a quarter more and 64 KiB, rounded up
 /// to a step of quarter powers of two. A patch that grows CODE within a
@@ -153,6 +164,10 @@ impl DataExtent {
     pub fn for_image(start: u64, occupied: u64) -> Option<Self> {
         let span = checked_span(usize::try_from(occupied.saturating_sub(start)).ok()?)?;
         let reserved = start.checked_add(span as u64)?.checked_next_multiple_of(16)?;
+        // Room is spare: a 32-bit image's stops below 4 GiB, where its
+        // addresses end, whatever its data leaves of it.
+        let last = u64::from(u32::MAX) & !15;
+        let reserved = if occupied <= u64::from(u32::MAX) { reserved.min(last).max(occupied) } else { reserved };
         Self::restore(occupied, reserved)
     }
 
@@ -189,6 +204,10 @@ fn reservations_are_atomic_even_at_the_address_limit() {
     assert_eq!(DataExtent::restore(1, 0), None);
     assert_eq!(DataExtent::for_image(0, u64::MAX), None);
     assert_eq!(DataExtent::for_image(u64::MAX, u64::MAX), None);
+    let top = DataExtent::for_image(0xffff_0000, 0xffff_0010).unwrap();
+    assert_eq!((top.occupied(), top.reserved()), (0xffff_0010, 0xffff_fff0));
+    let full = DataExtent::for_image(0xffff_fff0, 0xffff_fffe).unwrap();
+    assert_eq!(full.reserved(), 0xffff_fffe);
     let mut room = DataExtent::restore(3, 12).unwrap();
     assert_eq!(room.reserve_aligned(64, 0), None);
     assert_eq!(room.reserve_aligned(3, 5), None);

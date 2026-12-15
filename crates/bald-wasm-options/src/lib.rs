@@ -178,7 +178,7 @@ impl Options {
         }
         let transaction = bald_output_io::OutputTransaction::default();
         bald_output_io::write_artifact(par, path, bytes, &transaction)?;
-        transaction.commit(par)?;
+        remove_superseded(transaction.commit(par)?);
         Ok(())
     }
 
@@ -501,5 +501,12 @@ impl LinkerSymbol {
             "__rodata_end" => Self::RodataEnd,
             _ => return None,
         })
+    }
+}
+
+/// Delete the outputs a committed link renamed aside, once it succeeded.
+pub fn remove_superseded(committed: bald_output_io::CommittedOutputs) {
+    for path in committed.take_superseded() {
+        let _cleanup_result = std::fs::remove_file(path);
     }
 }

@@ -166,6 +166,17 @@ pub fn prepare<'ctx, 'a>(
             if s.kind == 1 && s.undefined() && s.name == "__heap_base" {
                 heap_referenced = true;
             }
+            // The link makes these a global, a function and a table: data
+            // naming one would read address 0 (wasm-ld: a type mismatch).
+            if s.kind == 1
+                && s.undefined()
+                && (s.name == opts.stack_pointer_name() || matches!(s.name, "__wasm_call_ctors" | INDIRECT))
+                && !opts.relocatable()
+            {
+                let (oi, ti) = resolve(&objects, &defs, (i, si));
+                let target = &objects[oi].symbols[ti];
+                ensure!(target.kind == 1 && !target.undefined(), "symbol kind mismatch for {}", s.name);
+            }
             if !s.local() && s.name == "__wasm_call_ctors" {
                 if !(s.undefined() || s.weak() || opts.allow_multiple_definition) {
                     return Err(bald_error::resolution(format!(
