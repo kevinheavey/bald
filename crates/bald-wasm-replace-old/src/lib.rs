@@ -4,6 +4,8 @@ use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 pub mod calls;
 pub mod features;
+use bald_wasm_replace_check::indices::BodyIndex;
+use bald_wasm_replace_check::{BindingStrength, binding};
 use hashbrown::{HashMap, HashSet};
 
 /// Where the inputs a patch replaces had their functions and data, and the
@@ -41,6 +43,32 @@ impl<'a> ReusableConstant<'a> {
 }
 
 impl<'s> Old<'s> {
+    /// Leave out the placed weak definitions of `record` that the link binds
+    /// elsewhere, as a full link's record does: a later patch must not take
+    /// a copy that lost for the name's place. The placed inputs bound each
+    /// name first (`functions`, `data`, as `bind` records them).
+    pub fn leave_out_losers(
+        &self,
+        mut record: bald_wasm_replace_state::Object,
+        functions: &HashMap<String, (BodyIndex, BindingStrength)>,
+        data: &HashMap<String, (u64, BindingStrength)>,
+    ) -> bald_wasm_replace_state::Object {
+        let kept = |name: &str| bald_wasm_replace_image::kept(&self.functions, &self.replaced, name).map(BodyIndex);
+        let function = |name: &str| binding(functions.get(name).copied(), || kept(name));
+        let address = |name: &str| {
+            binding(data.get(name).copied(), || bald_wasm_replace_image::kept(&self.data, &self.replaced, name))
+        };
+        let dead = &mut record.dead;
+        let mut lost = |name: &str| {
+            dead.push(name.to_owned());
+            false
+        };
+        (record.functions)
+            .retain(|f| f.local || !f.weak || function(&f.name) == Some(BodyIndex(f.body)) || lost(&f.name));
+        (record.data).retain(|d| d.local || !d.weak || address(&d.name) == Some(d.address) || lost(&d.name));
+        record
+    }
+
     pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {
         self.constants.get(constant.0).copied()
     }

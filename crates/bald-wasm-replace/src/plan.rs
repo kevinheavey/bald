@@ -424,19 +424,19 @@ pub fn plan<'a>(
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, &wrappers, &mut writes)?;
-    let mut state = updated(state, replaced, &placings, inputs, customs);
+    let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
     state.memory = memory;
     Ok(Plan { writes, size, state })
 }
 
-/// The state after the patch: the replaced inputs' records give way to the
-/// placed inputs'.
+/// The state after the patch: the placed inputs' records replace the old ones.
 fn updated(
     state: &State,
     replaced: &HashSet<&str>,
     placings: &[Placing<'_>],
     inputs: &[(String, &[u8])],
     customs: Vec<Vec<bald_wasm_replace_state::Custom>>,
+    resolver: &Resolver<'_, '_>,
 ) -> State {
     use bald_wasm_replace_state::Object as Record;
     let mut objects: Vec<Record> =
@@ -446,7 +446,8 @@ fn updated(
         let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &placing.segments);
         let name = bald_input_name::stable_input_name(path).into_owned();
         let (interface, uses) = bald_wasm_replace_check::link_facts(&placing.object);
-        objects.push(Record { name, functions, data, customs, interface, uses, ..Default::default() });
+        let record = Record { name, functions, data, customs, interface, uses, ..Default::default() };
+        objects.push(resolver.old.leave_out_losers(record, &resolver.functions, &resolver.data));
     }
     // A pulled input's record gains what the patch placed of it.
     for (p, customs) in placings[inputs.len()..].iter().zip(customs) {

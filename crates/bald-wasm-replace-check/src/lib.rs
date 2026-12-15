@@ -146,6 +146,16 @@ pub fn bindings(
     if before != after {
         return Err("the edit changes constructors, exports or data a section's bounds hold".into());
     }
+    // A full link refuses a name that is a function in one input and data
+    // in another: one the edit turns from either to the other links in full.
+    let functions = old.iter().flat_map(|o| o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), true)));
+    let kinds: HashMap<&str, bool> = functions
+        .chain(old.iter().flat_map(|o| o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), false))))
+        .collect();
+    let mut symbols = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.kind <= 1 && !s.undefined() && !s.local());
+    if let Some(s) = symbols.find(|s| kinds.get(s.name).is_some_and(|&function| function != (s.kind == 0))) {
+        return Err(format!("the edit turns `{}` from a function into data or back", s.name));
+    }
     // Whether each name the replaced inputs define has a strong
     // definition among them, before and after.
     let mut strong: HashMap<&str, (bool, bool)> = HashMap::new();
