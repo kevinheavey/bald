@@ -179,6 +179,19 @@ pub(crate) fn macho_tools() -> bool {
     ok
 }
 
+/// Whether `clang` writes bitcode the reference ld64.lld reads. Apple
+/// clang's does not: it carries Apple's own attributes and target features,
+/// and the reference LLVM 23 aborts on it ("Unsupported stack probing
+/// method").
+pub(crate) fn reference_reads_clang_bitcode() -> bool {
+    let version = std::process::Command::new("clang").arg("--version").output();
+    let upstream = version.is_ok_and(|output| !output.stdout.starts_with(b"Apple"));
+    if !upstream {
+        eprintln!("skipping the reference link of bitcode: Apple clang's bitcode is not upstream LLVM's");
+    }
+    upstream
+}
+
 pub(crate) fn lld_pairs() -> Option<LldPairs> {
     macho_tools().then(LldPairs::new)
 }
