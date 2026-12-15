@@ -2837,3 +2837,35 @@ fare worse. Making the attempt itself cheaper (`replace-prove` hashes every
 member of each rewritten rlib, 47-70 ms on rust-analyzer and typst; the
 reach computation takes 23-53 ms more) would help patches and refusals
 alike.
+
+### Wild on full links over an existing output: four links (2026-12-15)
+
+`--reproduce` captures of the series' final links (ruff, rust-analyzer,
+typst, CMake Debug), replayed with `bench_exec` (10 runs each, medians, Bald
+at b032b8cbe0, `--no-incremental --cache=0`; Wild pinned = `taskset -c
+0-7,16-23 --threads=16`):
+
+| link | Bald fresh | Wild fresh | pinned Wild fresh | Bald existing | Wild existing | pinned Wild existing |
+|---|---:|---:|---:|---:|---:|---:|
+| ruff | 88.8 | 111.6 | 85.4 | 84.7 | 77.0 | 71.0 |
+| rust-analyzer | 195.7 | 271.5 | 210.1 | 189.0 | 193.7 | 181.8 |
+| typst | 320.4 | 547.2 | 456.5 | 325.2 | 409.0 | 410.5 |
+| CMake | 78.3 | 127.8 | 93.3 | 77.3 | 91.3 | 80.4 |
+
+Bald loses only on the smaller Rust links over an existing output: ruff to
+both Wilds, rust-analyzer to pinned Wild. On ruff, by phase against pinned
+Wild: startup +2.9 ms (input pricing 1.6 ms, serial below 512 inputs; fork
+1.0 ms), expand + extract + resolve +6.4 ms, GC + layout +8.6 ms, write -2.5
+ms. Bald averages 10.7 busy CPUs of its 16 against Wild's 12, and uses 11%
+more CPU. Its last ~6 ms unmap the output on one or two threads (bound by
+the dirty-folio lock; Wild's flush and unmap takes 9.8 ms).
+
+Ruled out on ruff and rust-analyzer: mimalloc purging (`MIMALLOC_PURGE_DELAY=-1`,
+no change), the reused-output comparison (-1.4 ms), transparent huge pages
+(off: -1.4 and -0.8 ms; Bald then touches 215 MB against Wild's 106 MB, but
+the extra 4 KiB faults cost what the zeroing saved), explicit `--threads=16`
+or `12` (more threads are created, 30-34 against 24, and the link is 3-5 ms
+slower). The default route creates 24 threads, Wild 16; each new thread's
+first allocation faults a fresh mimalloc segment in as a huge page.
+(An earlier "THP off is 9 ms slower" came from a Python wrapper's start-up,
+not Bald.)
