@@ -66,6 +66,7 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
                 definitions: &definitions,
                 local_rvas: &local_rvas,
                 output_sections: &outputs,
+                section_starts: &bald_pe_debug_relocations::section_starts(&outputs),
                 image_base,
                 fallback: &fallback,
             };
@@ -87,4 +88,42 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
             );
         }
     }
+}
+
+/// A target in a section merged into another (`/MERGE:.bss=.data`) has the
+/// destination's number, so its SECREL counts from the destination too.
+#[test]
+fn merged_source_secrel_counts_from_its_destination() {
+    let bytes = fixture(0x8664, [0xb, 0xa, 3]);
+    let object = CoffObject::parse("debug.obj", &bytes).unwrap();
+    let definitions = bald_test_support_par::par(|par| NameMap::<Def>::from_groups(par, &[], |_, _| {}));
+    let section = |name: &[u8], rva, size| OutSec {
+        number: std::num::NonZeroU16::new(3),
+        name: name.to_vec(),
+        chars: 0xc0000040,
+        align: 16,
+        size,
+        rva,
+        file_off: 512,
+        has_raw: true,
+        initialized_size: None,
+    };
+    let outputs = [section(b".data", 0x3000, 0x100), section(b".bss", 0x3080, 0x40)];
+    let placements = [vec![Placement::default()]];
+    let local_rvas = [vec![NO_RVA]];
+    let fallback = |_, _| Some(RelocTarget::image(0x3090, Some(OutputSectionId::from_u32(1))));
+    let context = Context {
+        placements: &placements,
+        definitions: &definitions,
+        local_rvas: &local_rvas,
+        output_sections: &outputs,
+        section_starts: &bald_pe_debug_relocations::section_starts(&outputs),
+        image_base: 0x140000000,
+        fallback: &fallback,
+    };
+    let mut fields = [0u8; 10];
+    Le::put_at(&mut fields, 0, 7u32);
+    relocate(&object, 0, &mut fields, 0, &context).unwrap();
+    assert_eq!(word(&fields, 0), 0x90 + 7);
+    assert_eq!(Le::get_at::<u16>(&fields, 4), 3);
 }

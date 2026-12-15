@@ -44,11 +44,13 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     outsecs: &[OutSec],
     metadata: ModuleMetadata<'_, 'a>,
 ) -> Result<Vec<Module<'a>>> {
+    let section_starts = bald_pe_debug_relocations::section_starts(outsecs);
     let relocation_context = DebugRelocationContext {
         placements,
         definitions: defs,
         local_rvas: local_rva,
         output_sections: outsecs,
+        section_starts: &section_starts,
         fallback: metadata.relocation_target,
         image_base: metadata.image_base,
     };
@@ -119,9 +121,12 @@ fn collect_pdb_module<'a>(
         })?;
         let Some(section) = output.number else { continue };
         let section = section.get();
-        let offset = rva.checked_sub(output.rva).and_then(|value| u32::try_from(value).ok()).with_context(|| {
-            format!("{}: symbol `{}` has an invalid PDB section offset", object.name, String::from_utf8_lossy(name))
-        })?;
+        let offset = rva
+            .checked_sub(context.section_start(output))
+            .and_then(|value| u32::try_from(value).ok())
+            .with_context(|| {
+                format!("{}: symbol `{}` has an invalid PDB section offset", object.name, String::from_utf8_lossy(name))
+            })?;
         symbols.push(PublicSymbol {
             name,
             section,
