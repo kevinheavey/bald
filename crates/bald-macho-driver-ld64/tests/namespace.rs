@@ -2,6 +2,7 @@
 
 use bald_args_macho::{MachoArgs, UndefinedTreatment};
 use bald_macho_driver_ld64::validate_namespace;
+use bald_symbol_pattern::bytes::BytePattern;
 use std::mem::ManuallyDrop;
 
 // These diagnostics display one treatment name and use no debug formatting.
@@ -51,9 +52,12 @@ fn render_namespace(arguments: std::fmt::Arguments<'_>) -> String {
 fn namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports() {
     let mut args = ManuallyDrop::new(MachoArgs::default());
     let (export, hide, current, compat, shared, bundle, flat): (bool, bool, bool, bool, bool, bool, bool) = kani::any();
+    // An unexported list that names nothing (empty, or comments only) does
+    // not conflict with exports, as in ld64.lld.
+    let named: bool = kani::any();
     let policy = kani::any::<u8>() & 3;
     args.exported_symbols = export.then(Vec::new);
-    args.unexported_symbols = hide.then(Vec::new);
+    args.unexported_symbols = hide.then(|| if named { vec![BytePattern::from("_h")] } else { Vec::new() });
     args.current_version = current.then_some(kani::any());
     args.compatibility_version = compat.then_some(kani::any());
     args.bundle = bundle;
@@ -64,7 +68,7 @@ fn namespace_validation_prioritizes_undefined_treatment_then_versions_then_expor
         2 => UndefinedTreatment::Suppress,
         _ => UndefinedTreatment::Warning,
     };
-    let lists = export && hide;
+    let lists = export && hide && named;
     let versions = (current || compat) && (!shared || bundle);
     let namespace = !flat && policy >= 2;
     let result = ManuallyDrop::new(validate_namespace(&args, shared));
@@ -90,4 +94,5 @@ fn namespace_validation_prioritizes_undefined_treatment_then_versions_then_expor
     kani::cover!(!lists && versions && namespace);
     kani::cover!(!lists && !versions && namespace);
     kani::cover!(flat && policy == 3 && result.is_ok());
+    kani::cover!(export && hide && !named && result.is_ok());
 }
