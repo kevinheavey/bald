@@ -37,7 +37,13 @@ mod bald_par {
     pub(crate) struct Par;
 }
 mod bald_elf_replace_state {
-    pub(crate) type Saved = u64;
+    // Keep the reserved identity distinct from every staged revision.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Saved {
+        Revision(u64),
+        Unpublished,
+    }
+    pub(crate) const UNPUBLISHED: Saved = Saved::Unpublished;
 }
 mod bald_output_io {
     use super::Cell;
@@ -88,8 +94,8 @@ pub(super) struct State {
 }
 
 impl State {
-    fn stage_image(&self, _: &u16) -> Option<u64> {
-        self.staged
+    fn stage_image(&self, _: &u16) -> Option<bald_elf_replace_state::Saved> {
+        self.staged.map(bald_elf_replace_state::Saved::Revision)
     }
     fn publish_stage(&self, _: &u16, written: bool) -> bool {
         assert!(self.asked_to_save.replace(Some(written)).is_none());
@@ -125,7 +131,15 @@ fn declined_patch_releases_the_full_link_destination() {
     assert!(tx.attempted.get() == (write_ok && (!required || staged)));
     assert!(result.is_ok() == accepted);
     assert!(state.asked_to_save.get() == Some(image_ok && staged));
-    assert!(result.ok().flatten() == if accepted && save_ok { state.staged } else { None });
+    let expected = if accepted {
+        Some(match state.staged {
+            Some(id) if save_ok => bald_elf_replace_state::Saved::Revision(id),
+            _ => bald_elf_replace_state::Saved::Unpublished,
+        })
+    } else {
+        None
+    };
+    assert!(result.ok().flatten() == expected);
     if !accepted {
         assert!(tx.reserve(path, full).is_ok());
     }

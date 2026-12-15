@@ -938,7 +938,8 @@ missing GNU bloom probe.
   edit and runs `write_and_publish`. It varies staging, write, image and ledger
   publication outcomes, assumes successful discard and runs the spawned task
   eagerly. A counter distinguishes an early publication attempt from a slot that
-  remained empty.
+  remained empty. Success returns the staged revision when saved and the
+  unpublished marker when optional state could not be saved.
 
 * [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
   up to twelve arbitrary bytes, including UTF-8 spellings and empty input. A

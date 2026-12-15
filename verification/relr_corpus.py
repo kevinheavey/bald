@@ -27,7 +27,9 @@ def entry(directory, width, count):
     # This object never changes. The PC-relative instruction and the
     # residual relocation at odd must track changes to other objects.
     if width == 8:
-        lines = [".text", ".globl entry", "entry: .cfi_startproc",
+        # The raw history changes west to TLS. LLD accepts an untyped
+        # reference, so make the ordinary data access explicit.
+        lines = [".text", ".globl entry", ".type west,@object", "entry: .cfi_startproc",
                  "lea target(%rip),%rax", "push %rax", "mov $1,%edi"]
         reports = [("(%rsp)", 1), ("odd(%rip)", 1)]
         reports.extend((f"{name}(%rip)", count) for name in LANES)

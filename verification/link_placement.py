@@ -7,6 +7,19 @@ from elf_facts import Elf
 from static_elf_verification import require, section
 
 
+def check_revision(cache, state):
+    from link_dependencies import xxh3
+
+    # An older side file can survive a full link. Only a matching generation
+    # and output size contribute an identity to this fixture's cache.
+    expected = 0
+    if state and state[8:24] == cache[44:60] and state[24:32] == cache[120:128]:
+        body = state[:-4]
+        digest = xxh3(body, len(body))
+        expected = (digest.high << 64 | digest.low) or 1
+    require(int.from_bytes(cache[216:232], "little") == expected, "wrong placement revision")
+
+
 def capture(work, snap):
     from link_dependencies import checksum
 
@@ -24,6 +37,7 @@ def capture(work, snap):
     if state:
         digest, = struct.unpack_from("<I", state, len(state) - 4)
         require(checksum(state[:-4]) == digest, "invalid replacement checksum")
+    check_revision(data, state)
     (snap / "cache").write_bytes(data)
     (snap / "replace").write_bytes(state)
 
@@ -49,8 +63,24 @@ def controls(trace, changed):
         if not jump:
             continue
         row = next(link.split() for link in trace.links if link.split()[1] == sites.split()[0])
+        cache = Path(row[3]) / "cache"
+        header = bytearray(cache.read_bytes())
+        header[216] ^= 1
+        changed(row, cache, header, "invalid placement cache")
+        header[232] ^= 1
+        changed(row, cache, header, "replacement revision mismatch")
         side = Path(row[3]) / "replace"
         data = side.read_bytes()
+        # Preserve both the complement and the folded checksum. The full
+        # 128-bit identity check at capture must still distinguish the edit.
+        header[220] ^= 1
+        header[236] ^= 1
+        try:
+            check_revision(header, data)
+        except ValueError as error:
+            require(str(error) == "wrong placement revision", str(error))
+        else:
+            raise ValueError("accepted a different replacement revision with the same checksum")
         # These fixtures give the moved provider's .text section index 1.
         placed = struct.pack("<QQ", 1, body)
         require(placed in data, "missing replacement section")
@@ -60,7 +90,7 @@ def controls(trace, changed):
         public, = (p["vaddr"] + jump - p["offset"] for p in image.segments
                    if p["type"] == 1 and p["offset"] <= jump < p["offset"] + p["filesz"])
         name = data.index(struct.pack("<Q6sQ", 6, b"target", public)) + 8 + 6
-        for offset, reason in ((8, "placement mismatch"),
+        for offset, reason in ((8, "missing committed replacement state"),
                                (index, "inconsistent replacement section"),
                                (name + 24, "stale replacement symbol")):
             mutant = bytearray(data)
