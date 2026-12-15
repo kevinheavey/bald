@@ -2628,3 +2628,52 @@ Use more relocations than sections as a provisional density cutoff.
 Recheck that heuristic on application builds, including misses. Walking
 the graph directly on a miss also avoids a second retained graph, which
 took 2,733 µs on the dense case.
+
+## Cargo commit series on Linux: ruff (Ryzen 9 7950X3D, 2026-12-15)
+
+`scripts/bench-incremental-series.py --series ruff-2026-12` builds ruff's
+`ruff` binary (dev profile, `debug = "line-tables-only"`, about 230 MB) at
+each of 100 first-parent commits of its main branch. Each step compiles
+once. The measured link then runs once per arm on the same inputs, in
+rotated order, and every arm's binary lints ruff's fixtures with every rule.
+The arms' answers agreed at every step. Times exclude step 0.
+
+| arm | total over 100 relinks | median |
+|---|---:|---:|
+| Bald default, before the fix (24ed13910a) | 5.76 s | 36 ms |
+| Bald default, after the fix | 4.26 s | 14 ms |
+| Bald `--no-incremental --cache=0` | 8.51 s | 85 ms |
+| Wild | 7.71 s | 77 ms |
+| Mold | 16.01 s | 160 ms |
+
+Wild and Mold come from the first run of the series (before the fix); the
+fix's run was paired against the old binary with `--baseline`.
+
+Before the fix, Bald patched 46 relinks in place (14-18 ms), re-placed 8
+(28-76 ms), and linked 46 in full (about 102 ms, against 85 ms with
+`--no-incremental`). Step 31 changed 15 crates and was refused because the
+edit reached 5 MiB. `Record::refused_for` then remembered every object it
+changed, each on its own, so the next 17 edits that changed only `ruff`'s
+own codegen units were not tried. Those refusals in turn started the
+backoff and resting. Now an edit's objects are remembered as a group, and
+a later edit is not tried only when it changes every object of the group,
+which reaches at least as much. An edit of more than 32 objects is not
+remembered. After the fix: 55 patches, 22 re-placements and 23 full links.
+
+The 23 remaining full links:
+
+- 8 from new dependency versions. The rlib names change, so the command
+  line changes in more than its codegen units.
+- 14 from edits that reach more objects or bytes than a re-placement lays
+  out sooner than a full link. Nine changed `ruff_linter`, so `ruff_linter`
+  and its 5 dependents rebuilt. Five changed 11 to 19 crates.
+  Other `ruff_linter` edits re-placed in 40-76 ms, so the size limits for
+  this project are the next thing to look at.
+- 1 for the first relink after the clean build, which has no cache by
+  design.
+
+A full link the incremental arm makes costs about 18 ms more than one with
+`--no-incremental`. About 11 ms goes to `replace-prove` and
+`replace-inputs`, which look for a quiet patch even while re-placements
+rest, and about 4 + 7 ms goes to layout and write for the incremental
+layout's room.
