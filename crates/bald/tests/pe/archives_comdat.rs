@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
@@ -1080,4 +1081,23 @@ fn import_libraries_never_provide_dll_main() {
         assert!(listed.contains("XInputGetState"), "{}: {listed}", image.display());
         assert!(!listed.contains("DllMain"), "{} imports DllMain: {listed}", image.display());
     }
+}
+
+/// An x86 library in an x64 link (an SDK path for the wrong machine) does
+/// not make the link i386: like lld-link, the first object decides, so
+/// the entry point keeps its x64 spelling and the link succeeds.
+#[test]
+fn foreign_machine_library_does_not_retarget_the_link() {
+    let Some(t) = P::with_llvm("llvm-lib") else {
+        return;
+    };
+    let m = t.cc("m.c", "int mainCRTStartup(void){ return 42; }\n");
+    write_fixture(t.path("x86.def"), "LIBRARY foo\nEXPORTS\n bar\n");
+    let lib = t.path("x86.lib");
+    run(Command::new("llvm-lib")
+        .arg("/machine:x86")
+        .arg(format!("/def:{}", t.path("x86.def").display()))
+        .arg(format!("/out:{}", lib.display())));
+    let exe = t.link_bald("m.exe", "mainCRTStartup", &[&m, &lib]);
+    assert_runs_42(&exe);
 }
