@@ -144,6 +144,24 @@ def parse_response_file(text: str) -> list[str]:
     return args
 
 
+# File-valued options GNU ld 2.47 reads without listing the file in its
+# --dependency-file (LLD lists all of these). Checked: --version-script,
+# --dynamic-list, --export-dynamic-symbol-list, --just-symbols and -T are
+# listed.
+UNLISTED_FILE_OPTIONS = ("-retain-symbols-file", "--retain-symbols-file")
+
+
+def unlisted_file_args(args: list[str]) -> list[str]:
+    out = []
+    for i, a in enumerate(args):
+        for opt in UNLISTED_FILE_OPTIONS:
+            if a == opt and i + 1 < len(args):
+                out.append(args[i + 1])
+            elif a.startswith(opt + "="):
+                out.append(a[len(opt) + 1:])
+    return out
+
+
 def expand_args(args: list[str], cwd: str, depth: int = 0) -> list[str]:
     """Arguments with @response files expanded (recursively, as linkers do)."""
     out: list[str] = []
@@ -519,7 +537,7 @@ def main() -> int:
     expanded = expand_args(args, cwd)
     inputs = []
     seen = set()
-    queue = list(deps) + plugin_paths(expanded)
+    queue = list(deps) + plugin_paths(expanded) + unlisted_file_args(expanded)
     while queue:
         d = queue.pop(0)
         if d in seen:

@@ -157,6 +157,9 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
     args = record.get("args", [])
     for i, a in enumerate(args):
         value = a.split("=", 1)[1] if a.startswith("-") and "=" in a else a
+        if a.startswith("-L") and "=" not in a:
+            # -Ldir: a search directory the linker walks through ".." in.
+            value = a[2:] or (args[i + 1] if i + 1 < len(args) else "")
         if a in ("-Map", "--Map", "--dependency-file") and i + 1 < len(args):
             value = args[i + 1]
         if a.startswith(("--dependency-file=", "-Map=", "--Map=")) or (
@@ -241,6 +244,9 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             ref = first_error(record.get("stderr", ""))
             got = first_error(full_stderr)
             result["status"] = "same-failure" if ref == got else "different-failure"
+        elif out == "/dev/null":
+            # A probe that discards its output: success is all there is.
+            result["status"] = "identical" if args.compare_bytes else "linked"
         elif not op.exists():
             result["status"] = "no-output"
         else:
