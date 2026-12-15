@@ -2993,3 +2993,26 @@ Layout's CPU time grows from ~111 ms at 4 threads to ~249 ms at 16 for
 the same wall time. The levers are per-thread throughput under SMT
 (latency-bound loops: prefetching, smaller per-relocation footprints) and
 the steps that do not shrink at all (`prepare_tail`, parts of `bin_core`).
+
+### Where the scaling gap sits (ruff, 2026-12-15)
+
+Same capture, 8 cores (`taskset -c 0-7`) against 8 cores with SMT (`0-7,16-23`),
+medians in ms:
+
+| | Bald 8 / 16 threads | Wild 8 / 16 threads |
+|---|---:|---:|
+| start through resolution (Wild: through section resolution) | 30.0 / 26.5 | 16.9 / 14.6 |
+| layout (Wild's includes GC) | 22.5 / 22.0 | 19.9 / 16.2 |
+| write | 34.7 / 34.2 | 44.2 / 37.7 |
+
+From 8 to 16 threads both spend ~52% more cycles (`perf stat -M PipelineL1`:
+SMT contention 13% for Bald, 17.5% for Wild; memory-bound backend 41-46% for
+both). Wild turns them into 14 ms; Bald into 4-7. Bald's write is at its
+floor already on 8 threads, and faster than Wild's at both widths. The
+gap is the front end (12 ms at 16 threads) and layout (6 ms), whose phases
+do not speed up past 8 threads.
+
+Prefetching the relocation scan's lookups (16 relocations ahead: the
+symbol's global id and symbol entry; 8 ahead: its flags) did not speed it
+up at 4 or 16 threads (5.0-5.3 against 5.1-6.8 ms, 4.1-4.5 against 4.3-4.6):
+those reads are not what holds it.
