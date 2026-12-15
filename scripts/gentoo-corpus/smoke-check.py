@@ -291,7 +291,7 @@ def check_package(args, pkg: Path, binpkgs: Binpkgs, base_cpvs: set[str]) -> dic
         gpkgs_needed, missing = runtime_plan(installed, gpkgs, binpkgs, base_cpvs)
         with ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda g: unpack_gpkg(g, merged, work), [g for g in gpkgs_needed.values() if g]))
-        result["deps_installed"] = len(needed)
+        result["deps_installed"] = len(gpkgs_needed)
         result["deps_missing"] = missing
         for g in gpkgs:
             unpack_gpkg(g, merged, work)
