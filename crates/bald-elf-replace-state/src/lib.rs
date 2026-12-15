@@ -171,12 +171,16 @@ pub struct State {
     pub selected_members: Option<Vec<String>>,
 }
 
-/// Identifies the ledger bytes staged alongside an output. Optional state
-/// can fail to publish without certifying any archive selection.
+/// Identifies the state staged alongside an output, which the input cache
+/// records: an image whose state goes missing is linked in full, not patched
+/// by the full link's records. Optional state can fail to publish.
 #[derive(Clone, Copy)]
 pub struct Saved {
     pub revision: Option<std::num::NonZeroU128>,
 }
+
+/// What an image whose state could not be published records: no state's.
+pub const UNPUBLISHED: Saved = Saved { revision: Some(std::num::NonZeroU128::MAX) };
 
 /// A state being read ([`State::fetch_for_image`]).
 pub struct Fetching(bald_par::Mutex<Option<Wait>>, bool);
@@ -354,7 +358,7 @@ impl State {
         }
         let (bytes, revision) = self.encoded();
         std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), bytes).ok()?;
-        Some(Saved { revision: self.selected_members.as_ref().map(|_| revision) })
+        Some(Saved { revision: Some(revision) })
     }
     /// Publish a required ledger atomically or retain the last complete one.
     pub fn publish_stage(&self, cache: &std::path::Path, written: bool) -> bool {
@@ -415,7 +419,7 @@ impl State {
         if saved.is_none() && self.selected_members.is_some() {
             return Err("cannot save the selected archive members".into());
         }
-        Ok(saved.and_then(|record| record.revision))
+        Ok(saved.unwrap_or(UNPUBLISHED).revision)
     }
 
     pub fn save(&self, cache: &std::path::Path) -> bool {
@@ -483,9 +487,14 @@ impl State {
         expected: Option<std::num::NonZeroU128>,
     ) -> Result<Option<Self>, String> {
         let record = Self::read_record(path, generation, output_size)?;
-        let actual = record.as_ref().and_then(|(state, id)| state.selected_members.as_ref().map(|_| *id));
-        if actual != expected {
-            return Err("the archive ledger does not match the committed output".into());
+        // The input cache names its image's state: a missing one, or another
+        // output's, does not do. Where it names none, a ledger is another's.
+        let matches = match expected {
+            Some(expected) => record.as_ref().is_some_and(|(_, actual)| *actual == expected),
+            None => record.as_ref().is_none_or(|(state, _)| state.selected_members.is_none()),
+        };
+        if !matches {
+            return Err("the re-placement state does not match the committed output".into());
         }
         Ok(record.map(|(state, _)| state))
     }
