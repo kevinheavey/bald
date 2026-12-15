@@ -231,3 +231,27 @@ fn only_tail_called_imports_get_a_shared_veneer() {
     assert_eq!(targets, [tail, tail], "{disasm}");
     assert_eq!(disasm.matches("\tblx\t").count(), 2, "{disasm}");
 }
+
+/// ld64 sets the Thumb bit on a Thumb function's `LC_FUNCTION_STARTS`
+/// entry (as on its export), so tools reading a stripped image decode it
+/// as Thumb; an ARM function's entry stays even.
+#[test]
+fn thumb_function_start_carries_the_thumb_bit() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios"],
+        "starts.s",
+        ".syntax unified\n.text\n.align 2\n.arm\n.globl _arm\n_arm:\nbx lr\n\
+         .thumb\n.thumb_func _thumb\n.globl _thumb\n_thumb:\nbx lr\n",
+        &[],
+    );
+    let dylib =
+        t.link_to_ok("lib.dylib", &[&input], &["-dylib", "-arch", "armv7", "-platform_version", "ios", "9.0", "10.0"]);
+    let bytes = std::fs::read(&dylib).unwrap();
+    let text = section(&bytes, "__text").0;
+    let starts: Vec<u32> = objdump(&["--macho", "--function-starts"], &dylib)
+        .lines()
+        .filter_map(|line| u32::from_str_radix(line.split_whitespace().next()?, 16).ok())
+        .collect();
+    assert_eq!(starts, [text, (text + 4) | 1], "{starts:x?}");
+}

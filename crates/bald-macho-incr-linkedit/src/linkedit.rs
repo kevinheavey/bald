@@ -633,7 +633,10 @@ pub fn rebuild(
             if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 || input.size == 0 {
                 continue;
             }
-            starts.push(section.addr + placement.offset + (symbol.n_value - input.addr) - base);
+            // A Thumb function's start carries the Thumb bit, as in the full writer.
+            let thumb = object.cputype == bald_macho_types::CPU_TYPE_ARM
+                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
+            starts.push((section.addr + placement.offset + (symbol.n_value - input.addr) - base) | u64::from(thumb));
         }
     }
     let function_starts =

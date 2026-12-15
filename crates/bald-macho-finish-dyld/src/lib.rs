@@ -364,12 +364,21 @@ fn build_function_starts(
                     .addr
                     .checked_add(placement.offset)?
                     .checked_add(symbol.n_value.checked_sub(input_section.addr)?)?;
-                address.checked_sub(base)
+                // As in ld64, a Thumb function's start carries the Thumb bit,
+                // as its export does.
+                Some(address.checked_sub(base)? | thumb_bit(object, symbol))
             })
         })
         .collect();
     par.sort_unstable(&mut starts);
     macho_dyld::encode_function_starts(starts)
+}
+
+/// 1 for an armv7 Thumb function (`N_ARM_THUMB_DEF`), else 0.
+fn thumb_bit(object: &MachoObject, symbol: &bald_macho_types::Nlist64) -> u64 {
+    u64::from(
+        object.cputype == bald_macho_types::CPU_TYPE_ARM && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0,
+    )
 }
 
 fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut FxHashSet<NameId>) {
