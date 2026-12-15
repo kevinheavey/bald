@@ -11205,7 +11205,6 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-unwind",
  "bald-macho-unwind-write",
- "bald-output-field",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",

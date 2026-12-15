@@ -27,7 +27,6 @@ bald-macho-thunks.workspace = true
 bald-macho-unwind.workspace = true
 bald-macho-unwind-write.workspace = true
 bald-parallel-write.workspace = true
-bald-output-field.workspace = true
 
 [lints]
 workspace = true

@@ -255,3 +255,28 @@ fn thumb_function_start_carries_the_thumb_bit() {
         .collect();
     assert_eq!(starts, [text, (text + 4) | 1], "{starts:x?}");
 }
+
+/// A `__thread_vars` descriptor is three pointers, so 12 bytes with its
+/// template offset at byte 8 on armv7. Treated as 24-byte records with the
+/// offset at byte 16, an even number of variables kept absolute addresses
+/// (the wrong thread-local memory at run time) and an odd number was
+/// refused as a partial descriptor.
+#[test]
+fn armv7_thread_local_descriptors_hold_template_offsets() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = system_stub(&t, "dyld_stub_binder, __tlv_bootstrap");
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    for (name, source, expected) in [
+        ("one", "__thread int t = 3;\nint main(void) { return t; }\n", vec![0u32]),
+        ("two", "__thread int t = 3; __thread int u = 4;\nint main(void) { return t + u; }\n", vec![0, 4]),
+    ] {
+        let input = t.cc_for("armv7-apple-ios9", &format!("{name}.c"), source);
+        let exe = t.link_to_ok(name, &[&input, &stub], &base);
+        let bytes = std::fs::read(&exe).unwrap();
+        let (_, descriptors) = section(&bytes, "__thread_vars");
+        assert_eq!(descriptors.len(), 12 * expected.len(), "{name}");
+        let mut offsets: Vec<u32> = descriptors.chunks(12).map(|record| word(record, 8)).collect();
+        offsets.sort_unstable();
+        assert_eq!(offsets, expected, "{name}");
+    }
+}
