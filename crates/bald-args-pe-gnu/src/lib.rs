@@ -297,11 +297,12 @@ pub fn source_date_epoch() -> Result<u32, String> {
         .ok_or_else(|| format!("invalid SOURCE_DATE_EPOCH timestamp: {epoch}.  Expected 32-bit integer"))
 }
 
-/// The time to stamp: `SOURCE_DATE_EPOCH` as GNU ld reads it (strtoll,
-/// so a non-numeric value is 0), else now.
+/// The time to stamp: `SOURCE_DATE_EPOCH` as GNU ld 2.44's
+/// `bfd_get_current_time` reads it (strtoull with base 0, so `0x10` is 16,
+/// `010` is 8 and a non-numeric value is 0), else now.
 fn now() -> u32 {
     match bald_env::get(bald_env::Var::SourceDateEpoch) {
-        Some(epoch) => strtoll(&epoch.to_string_lossy()) as u32,
+        Some(epoch) => strtoul(&epoch.to_string_lossy()) as u32,
         None => {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()) as u32
         }
@@ -312,27 +313,6 @@ fn now() -> u32 {
 /// octal, else decimal, as far as the digits go; 0 without digits.
 fn strtoul(text: &str) -> u64 {
     bald_args_spelling::numbers::strtoul(text).0.unwrap_or(0)
-}
-
-/// C's `strtoll(text, NULL, 10)`: leading space, a sign and the digits
-/// that follow, saturating; 0 without digits.
-fn strtoll(text: &str) -> i64 {
-    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
-    let (negative, digits) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
-    let mut value: i64 = 0;
-    for digit in digits.bytes().take_while(u8::is_ascii_digit) {
-        let digit = i64::from(digit - b'0');
-        value = if negative {
-            value.saturating_mul(10).saturating_sub(digit)
-        } else {
-            value.saturating_mul(10).saturating_add(digit)
-        };
-    }
-    value
 }
 
 /// GNU's configured-output probe has BFD names for ELF and PE, not Mach-O.
@@ -401,13 +381,17 @@ mod tests {
     }
 
     #[test]
-    fn source_date_epoch_reads_as_strtoll() {
-        assert_eq!(strtoll("1700000000"), 1_700_000_000);
-        assert_eq!(strtoll("  42abc"), 42);
-        assert_eq!(strtoll("abc"), 0);
-        assert_eq!(strtoll(""), 0);
-        assert_eq!(strtoll("-1"), -1);
-        assert_eq!(strtoll("99999999999999999999"), i64::MAX);
+    fn source_date_epoch_reads_as_strtoull_base_0() {
+        let stamp = |text| strtoul(text) as u32;
+        assert_eq!(stamp("1700000000"), 1_700_000_000);
+        assert_eq!(stamp("  42abc"), 42);
+        assert_eq!(stamp("0x10"), 16);
+        assert_eq!(stamp("010"), 8);
+        assert_eq!(stamp("abc"), 0);
+        assert_eq!(stamp(""), 0);
+        assert_eq!(stamp("-5"), 4_294_967_291);
+        assert_eq!(stamp("99999999999"), 1_215_752_191);
+        assert_eq!(stamp("99999999999999999999"), u32::MAX);
     }
 
     #[test]

@@ -1220,13 +1220,14 @@ fn unnamed_pdbs_follow_each_linker() {
     assert_eq!(record(&t.path("sub/l.exe")), dotted);
 }
 
-/// GNU ld reads `SOURCE_DATE_EPOCH` for `--insert-timestamp` with strtoll:
-/// leading digits count, and a value without any is 0.
+/// GNU ld 2.44 reads `SOURCE_DATE_EPOCH` for `--insert-timestamp` with
+/// strtoull base 0: leading digits count, `0x` is hexadecimal, a leading `0`
+/// octal, and a value without any digits is 0.
 #[test]
 fn insert_timestamp_reads_source_date_epoch_as_gnu_ld() {
     let Some(t) = P::with_tools() else { return };
     let object = t.cc_target("x86_64-w64-mingw32", "m.c", "int start(void){ return 0; }\n");
-    for (epoch, stamp) in [("abc", "(0x0)"), ("42abc", "(0x2A)")] {
+    for (epoch, stamp) in [("abc", "(0x0)"), ("42abc", "(0x2A)"), ("0x10", "(0x10)"), ("010", "(0x8)")] {
         let image = t.path("t.exe");
         run(bald("start", &image)
             .args(["-m", "i386pep", "--insert-timestamp"])
