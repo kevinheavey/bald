@@ -15398,6 +15398,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-archive-offers"
+version = "1.0.0"
+dependencies = [
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-pe-asan-libs"
 version = "2.0.0"
 dependencies = [
@@ -16703,6 +16710,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-archive-offers",
  "bald-pe-implib",
  "bald-pe-incr-state",
  "bald-pe-incremental",
@@ -17320,6 +17328,7 @@ dependencies = [
  "bald-pe-incr-ordered-record",
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-record-types",
+ "bald-pe-incr-referenced",
  "bald-pe-incr-refs",
  "bald-pe-incr-root-record",
  "bald-pe-incr-selection-order",
@@ -17339,6 +17348,7 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-archive",
+ "bald-pe-archive-offers",
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
  "bald-pe-incr-synthetic",
@@ -17346,6 +17356,17 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bstr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-referenced"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-pe-incr-record-types",
+ "bald-pe-incr-refs",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -18721,6 +18742,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-type-server",
  "bald-pdb-uses",
+ "bald-pe-archive-offers",
  "bald-pe-export-request",
  "bald-pe-guid",
  "bald-pe-image-buf",

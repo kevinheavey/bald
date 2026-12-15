@@ -67,6 +67,7 @@ pub fn record_inputs<'a>(
                 archives: &archives.digests,
                 indexes: &archives.indexes,
                 importable: &archives.importable,
+                offers: &archives.offers,
                 digests: &digests,
                 pdb_states: &[],
                 image: file,

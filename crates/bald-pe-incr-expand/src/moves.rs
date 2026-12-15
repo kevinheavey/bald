@@ -72,7 +72,7 @@ fn inert(state: &State, key: u128, changed: &Changed) -> bool {
     let start = state.undefined.partition_point(|r| r.0 < key);
     let earlier = state.undefined[start..].iter().take_while(|r| r.0 == key).all(|r| in_patch(r.1));
     let words = state.names.len().div_ceil(64);
-    let plane = state.any_comdats.len() == 2 * words
+    let plane = state.any_comdats.len() >= 2 * words
         && state.names.search(key).is_ok_and(|at| state.any_comdats[words + at / 64] >> (at % 64) & 1 == 1);
     plane && earlier && !changed.undefined.contains(&key)
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-referenced.workspace = true
 bald-input-cache-format.workspace = true
 bald-par.workspace = true
 bald-coff-directive-option.workspace = true

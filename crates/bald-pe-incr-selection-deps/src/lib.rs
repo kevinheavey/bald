@@ -115,7 +115,8 @@ fn work_out_skipping(
         && bald_pe_incr_load_order::order_stable(state, oi);
     let member = |o: usize| state.objects.get(o).is_some_and(|o| o.is_member());
     let imported = |key| {
-        !guid_order && imports(state, key)
+        unoffered(state, key)
+            || !guid_order && imports(state, key)
             || ordered
                 && member(oi)
                 && !state.added.contains(key)
@@ -133,7 +134,7 @@ fn work_out_skipping(
         }
         // Copies other objects hold do not make it select anything.
         let at = state.names.search(key);
-        if inert(state, key, at) {
+        if inert(state, key, at) || unoffered(state, key) {
             return true;
         }
         // Other objects that refer to it now: patches' references, and the
@@ -170,7 +171,16 @@ fn work_out_skipping(
 /// ones change their objects' dependencies, or fetch nothing (`without_additions`).
 fn inert(state: &State<'_>, key: u128, at: Result<usize, usize>) -> bool {
     let words = state.names.len().div_ceil(64);
-    state.any_comdats.len() == 2 * words
+    state.any_comdats.len() >= 2 * words
         && at.is_ok_and(|at| state.any_comdats[words + at / 64] >> (at % 64) & 1 == 1)
         && state.undefined.get(state.undefined.partition_point(|r| r.0 < key)).is_none_or(|r| r.0 != key)
+}
+/// Whether no archive offered the name when the full link recorded the
+/// archives' names (`State::any_comdats`' third plane), and none has
+/// changed its index since: its definitions and references fetch nothing.
+fn unoffered(state: &State<'_>, key: u128) -> bool {
+    let words = state.names.len().div_ceil(64);
+    state.any_comdats.len() == 3 * words
+        && state.updated_indexes.is_empty()
+        && state.names.search(key).is_ok_and(|at| state.any_comdats[2 * words + at / 64] >> (at % 64) & 1 == 1)
 }

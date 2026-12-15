@@ -23,6 +23,7 @@ pub struct Inputs<'r, 'a> {
     pub archives: &'r [(String, [u8; 16])],
     pub indexes: &'r [bald_pe_write_plan::ArchiveIndex],
     pub importable: &'r bald_pe_write_plan::Importable,
+    pub offers: &'r bald_pe_archive_offers::Offers,
     pub digests: &'r [[u8; 16]],
     /// Per object, its PDB type-merge state, if recorded.
     pub pdb_states: &'r [Vec<u8>],

@@ -69,7 +69,7 @@ pub struct State<'a> {
     /// object refers to it, or it is an entry point, export or alias.
     pub used: Vec<u64>,
     /// Bit `i` set when `names[i]` is kept as an ANY COMDAT leader; then, a
-    /// plane as long, when nothing refers to it undefined nor roots it.
+    /// plane each, when nothing refers to it undefined nor roots it, and when no archive offers it.
     pub any_comdats: Vec<u64>,
     /// Sorted: the names each object patches laid out refers to now, and a
     /// `PATCHED` entry for each such object. What these objects refer to

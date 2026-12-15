@@ -180,6 +180,21 @@ pub fn record(
         })
         .unzip();
     let archives: Vec<_> = parsed.into_iter().filter_map(|(path, archive)| Some((path, archive?))).collect();
+    // An unreadable or unindexed archive, or a DLL linked directly, could
+    // offer anything: no filter then.
+    let objects = |archive: &bald_coff_archive::Archive<'_>| {
+        archive.members.iter().any(|(_, member)| !matches!(member, bald_coff_archive::Member::Meta))
+    };
+    let offers = if archives.len() == digests.len()
+        && !datas.iter().any(|data| data.starts_with(b"MZ"))
+        && archives.iter().all(|(_, archive)| !archive.index.is_empty() || !objects(archive))
+    {
+        let count = archives.iter().map(|(_, archive)| archive.index.len()).sum();
+        let names = archives.iter().flat_map(|(_, archive)| archive.index.iter().map(|&(symbol, _)| symbol));
+        bald_pe_archive_offers::Offers::new(count, names)
+    } else {
+        bald_pe_archive_offers::Offers::default()
+    };
     let (importable, auto_imports) = import_candidates(par, &archives, delay_load, auto_import);
     let ranks = (!auto_imports.is_empty() && linear).then(|| {
         let mut ranks = rustc_hash::FxHashMap::default();
@@ -209,6 +224,7 @@ pub fn record(
         digests,
         indexes: indexes.into_iter().flatten().collect(),
         importable,
+        offers,
     }
 }
 
