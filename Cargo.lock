@@ -12720,7 +12720,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-par",
  "libc",

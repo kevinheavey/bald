@@ -42,7 +42,19 @@ extern "C" fn small_startup_pages() {
 static SMALL_STARTUP_PAGES: extern "C" fn() = small_startup_pages;
 
 pub fn configure() {
-    if STARTUP_THP_OFF.load(std::sync::atomic::Ordering::Relaxed) {
+    // On x86-64 the link keeps transparent huge pages off. Zeroing whole
+    // 2 MiB pages for partly used per-thread chunks, mimalloc segments and
+    // buffers cost more DRAM traffic than the TLB saved: a ruff link wrote
+    // 0.61 GB to DRAM with them and 0.43 GB without, and the scorecard was
+    // level or faster on 16 of 18 rows (w6-nogc 1.05x, w7-fsections 1.03x;
+    // the worst 0.993x), the captured ruff, typst and CMake links 2-6 ms
+    // faster over an existing output (Ryzen 7950X3D, 2026-12-15). An
+    // explicit MIMALLOC_ALLOW_THP keeps them.
+    if cfg!(target_arch = "x86_64") && !bald_env::mimalloc_set("ALLOW_THP") {
+        // SAFETY: a plain prctl on this process; no memory is touched.
+        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };
+        bald_memory_advice::keep_thp_off();
+    } else if STARTUP_THP_OFF.load(std::sync::atomic::Ordering::Relaxed) {
         // SAFETY: re-enables what the startup constructor disabled.
         unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0) };
     }
