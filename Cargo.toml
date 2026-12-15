@@ -1059,6 +1059,7 @@ bald-pe-incr-pseudo-patch = { path = "crates/bald-pe-incr-pseudo-patch", version
 bald-pe-incr-pseudo-record = { path = "crates/bald-pe-incr-pseudo-record", version = "1.0.0" }
 bald-pe-incr-pseudo-scopes = { path = "crates/bald-pe-incr-pseudo-scopes", version = "1.0.0" }
 bald-pe-incr-pseudo-state = { path = "crates/bald-pe-incr-pseudo-state", version = "1.1.0" }
+bald-pe-incr-adopt = { path = "crates/bald-pe-incr-adopt", version = "1.0.0" }
 bald-pe-incr-pull = { path = "crates/bald-pe-incr-pull", version = "1.0.0" }
 bald-pe-incr-pull-source = { path = "crates/bald-pe-incr-pull-source", version = "1.0.0" }
 bald-pe-incr-same-copy = { path = "crates/bald-pe-incr-same-copy", version = "1.0.0" }
