@@ -2679,7 +2679,52 @@ A full link the incremental arm makes costs about 18 ms more than one with
 rest, and about 4 + 7 ms goes to layout and write for the incremental
 layout's room.
 
-<<<<<<< Updated upstream
+### Four projects (Ryzen 9 7950X3D, main b032b8cbe0, 2026-12-15)
+
+The same replay on four series with Mold and Wild. Times are the sums over
+each series' relinks after the first link. Every arm's check output agreed
+at every step.
+
+| series (output) | Bald default | Bald full | Wild | Mold | best of default and full per step |
+|---|---:|---:|---:|---:|---:|
+| ruff-2026-12 (157 MB) | 4.27 s | 8.51 s | 7.66 s | 15.87 s | 3.61 s |
+| rust-analyzer-2026-12 (473 MB) | 17.57 s | 18.33 s | 19.38 s | 37.77 s | 14.10 s |
+| typst-2026-12 (1.0 GB, full debug info) | 27.31 s | 31.40 s | 36.67 s | 41.27 s | 25.47 s |
+| cmake-2026-12 (Debug C++, 210 MB) | 4.86 s | 4.53 s | 5.10 s | 7.35 s | 4.51 s |
+
+Where the default arm loses time is in the links it makes in full: 0.66 s
+(ruff), 3.40 s (rust-analyzer), 1.10 s (typst) and 0.32 s (CMake) more than
+`--no-incremental` over the same steps. Most of it is the refused attempt
+before the full link starts: 0.40, 2.32, 1.71 and 0.12 s. The rest is the
+room the incremental layout keeps: about 15 ms a link on ruff (1/6 of a
+full link), 22 ms on rust-analyzer (1/8), 5 ms on CMake, and nothing
+measurable on typst, whose image is mostly debug information.
+
+- rust-analyzer: 60 of 100 relinks fall back. A refusal for what the edit
+  reaches, or for its MiB or object count, comes after 58-102 ms of
+  `replace-prove` (hashing 0.6-0.7 GB of rewritten rlibs) and reach
+  computation. Its 9-10 MiB limit is right: a 5 MB re-placement took 238 ms
+  against a 181 ms full link.
+- typst: `replace-prove` hashes 1.35 GB of rlibs in about 70 ms on every
+  attempt, two thirds of a one-object re-placement (104 ms). Its cheap
+  refusals (`InspectionBytePolicy`, about 9 ms) count toward the backoff
+  because a refused link is assumed to keep a sixth of a full link in room,
+  which costs typst nothing: 28 of 91 relinks were not tried.
+- CMake: no relink patched. An edit of `cmake.cxx` moves data that more than
+  400 objects read, and other small edits change 8-9 MB of Debug objects
+  against a 4.6 MB limit. With 4 times the limits a re-placement took 127-155
+  ms against an 80 ms full link.
+
+An experiment binary with 4 times the size limits and
+`BALD_INTERNAL_REPLACE_SPACING=0`, paired against main: typst 27.18 s
+against 27.48 s (45 re-placements against 24, but its 43 refused attempts
+took a median 430 ms against 355 ms in full); CMake 5.94 s against 4.47 s.
+Looser limits or less spacing do not pay while a refused attempt costs this
+much. What would is a refusal that costs the link nothing, for example a full
+link that runs while the attempt is decided (the full link prepares and
+recycles the output at its start, so that would have to wait for the
+verdict).
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
@@ -2728,50 +2773,3 @@ The 20 full links:
   dylib with a moved name. Now it refuses only when the move involves a
   name the proof asks about. That step then stopped at another check (a
   custom section would contain an internal gap).
-=======
-### Four projects (Ryzen 9 7950X3D, main b032b8cbe0, 2026-12-15)
-
-The same replay on four series with Mold and Wild. Times are the sums over
-each series' relinks after the first link. Every arm's check output agreed
-at every step.
-
-| series (output) | Bald default | Bald full | Wild | Mold | best of default and full per step |
-|---|---:|---:|---:|---:|---:|
-| ruff-2026-12 (157 MB) | 4.27 s | 8.51 s | 7.66 s | 15.87 s | 3.61 s |
-| rust-analyzer-2026-12 (473 MB) | 17.57 s | 18.33 s | 19.38 s | 37.77 s | 14.10 s |
-| typst-2026-12 (1.0 GB, full debug info) | 27.31 s | 31.40 s | 36.67 s | 41.27 s | 25.47 s |
-| cmake-2026-12 (Debug C++, 210 MB) | 4.86 s | 4.53 s | 5.10 s | 7.35 s | 4.51 s |
-
-Where the default arm loses time is in the links it makes in full: 0.66 s
-(ruff), 3.40 s (rust-analyzer), 1.10 s (typst) and 0.32 s (CMake) more than
-`--no-incremental` over the same steps. Most of it is the refused attempt
-before the full link starts: 0.40, 2.32, 1.71 and 0.12 s. The rest is the
-room the incremental layout keeps: about 15 ms a link on ruff (1/6 of a
-full link), 22 ms on rust-analyzer (1/8), 5 ms on CMake, and nothing
-measurable on typst, whose image is mostly debug information.
-
-- rust-analyzer: 60 of 100 relinks fall back. A refusal for what the edit
-  reaches, or for its MiB or object count, comes after 58-102 ms of
-  `replace-prove` (hashing 0.6-0.7 GB of rewritten rlibs) and reach
-  computation. Its 9-10 MiB limit is right: a 5 MB re-placement took 238 ms
-  against a 181 ms full link.
-- typst: `replace-prove` hashes 1.35 GB of rlibs in about 70 ms on every
-  attempt, two thirds of a one-object re-placement (104 ms). Its cheap
-  refusals (`InspectionBytePolicy`, about 9 ms) count toward the backoff
-  because a refused link is assumed to keep a sixth of a full link in room,
-  which costs typst nothing: 28 of 91 relinks were not tried.
-- CMake: no relink patched. An edit of `cmake.cxx` moves data that more than
-  400 objects read, and other small edits change 8-9 MB of Debug objects
-  against a 4.6 MB limit. With 4 times the limits a re-placement took 127-155
-  ms against an 80 ms full link.
-
-An experiment binary with 4 times the size limits and
-`BALD_INTERNAL_REPLACE_SPACING=0`, paired against main: typst 27.18 s
-against 27.48 s (45 re-placements against 24, but its 43 refused attempts
-took a median 430 ms against 355 ms in full); CMake 5.94 s against 4.47 s.
-Looser limits or less spacing do not pay while a refused attempt costs this
-much. What would is a refusal that costs the link nothing, for example a full
-link that runs while the attempt is decided (the full link prepares and
-recycles the output at its start, so that would have to wait for the
-verdict).
->>>>>>> Stashed changes
