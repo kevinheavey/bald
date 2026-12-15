@@ -2773,3 +2773,41 @@ The 20 full links:
   dylib with a moved name. Now it refuses only when the move involves a
   name the proof asks about. That step then stopped at another check (a
   custom section would contain an internal gap).
+
+### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
+
+The series' full links of ruff (157 MB output) took Bald 85 ms against
+Wild's 77 ms, though Bald wins rust-analyzer, typst and CMake. A
+`--reproduce` capture of the link, replayed with `scripts/bench_exec.py`
+in alternating order (15 runs each, medians, Bald at 24ed13910a with
+`--no-incremental --cache=0`):
+
+| | fresh output | over an existing output |
+|---|---:|---:|
+| Bald | 87.8 ms | 83.2 ms |
+| Wild (default, 32 threads) | 113.8 ms | 74.3 ms |
+| Wild on Bald's 16 CPUs (`taskset -c 0-7,16-23 --threads=16`) | | 67.0 ms |
+| Mold | 183.2 ms | 149.1 ms |
+
+Bald wins with a fresh output. A relink writes over an existing one, which
+Wild updates in place (no truncate): that saves Wild 40 ms and Bald 5 ms.
+Like for like (pinned Wild, existing output) the gap is 16 ms:
+
+| | Bald | pinned Wild |
+|---|---:|---:|
+| startup / thread pool | 3.7 ms | 0.8 ms |
+| expand + extract / open + load inputs | 15.6 ms | 6.3 ms |
+| resolve + gc / resolve + section resolution | 7.0 ms | 7.6 ms |
+| layout (Wild's includes its GC graph walk) | 21.5 ms | 15.2 ms |
+| write (Wild's: data, build ID, flush and unmap) | 34.0 ms | 36.5 ms |
+
+`perf stat` (10 runs): Bald 892 ms of CPU and 3.31 G instructions (IPC
+0.76), pinned Wild 801 ms and 3.55 G (IPC 0.91). User-space cycles are
+close (2.96 G against 2.85 G); the kernel is not (1.38 G against 1.03 G).
+Zeroing fresh pages (`clear_page_erms`) is 15% of Bald's kernel cycles and
+leads the input-reading window, but turning transparent huge pages off for
+the process made Bald 9 ms slower (92.5 ms). Turning off the comparison
+of reused output pages before stores (`bald-output-compare-policy`) saved
+1.4 ms. The clock reads `read_hpet` (3.6% of samples) are this host's
+HPET clocksource. What remains is reading and extracting the rlibs (2.5 times
+Wild's wall time there) and layout.
