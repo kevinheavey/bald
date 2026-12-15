@@ -512,7 +512,12 @@ pub fn recover_signature_mismatches<'a>(
             // stub like any other mismatched call, where wasm-ld writes a
             // call that does not validate (LLD #242316).
             let wrapped = !s.undefined() && s.name.starts_with("__wrap_");
-            ensure!(wrapped || (s.undefined() && !other.undefined()), "function signature mismatch for {}", s.name);
+            // A copy in a losing COMDAT group is, as in wasm-ld, a reference
+            // to the kept copy: C++ does not mangle return types, so inline
+            // functions from skewed headers can disagree. Its direct calls
+            // get the usual trapping stub.
+            let reference = s.undefined() || o.discarded(s);
+            ensure!(wrapped || (reference && !other.undefined()), "function signature mismatch for {}", s.name);
             if !o.is_called_directly(si) {
                 return Ok(());
             }
