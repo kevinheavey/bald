@@ -76,6 +76,21 @@ pub struct State {
 const MAGIC: &[u8; 8] = b"BWAREPL2";
 
 impl State {
+    /// Which object left out each definition its `dead` names; None when
+    /// several did, as the link would choose among them by strength, which
+    /// the state does not record.
+    pub fn left_out(&self) -> std::collections::HashMap<&str, Option<usize>> {
+        let mut dead = std::collections::HashMap::new();
+        for (o, object) in self.objects.iter().enumerate() {
+            for name in &object.dead {
+                dead.entry(name.as_str())
+                    .and_modify(|first: &mut Option<usize>| *first = first.filter(|&f| f == o))
+                    .or_insert(Some(o));
+            }
+        }
+        dead
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
         word(&mut out, self.output.0);

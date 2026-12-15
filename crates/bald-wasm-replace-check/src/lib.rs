@@ -37,8 +37,9 @@ pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> b
 }
 
 /// The object's constructors (priority and function), the exports it
-/// names itself and its data in [`bounded`] segments (by size and
-/// alignment), hashed and sorted: a patch places none of them anew.
+/// names itself, its data in [`bounded`] segments (by size and
+/// alignment), its custom sections and its explicitly named imports,
+/// hashed and sorted: a patch places none of them anew.
 pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
     let constructors = object.constructors.iter().enumerate().map(|(ordinal, &(priority, symbol))| {
@@ -54,7 +55,22 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         (object.data.iter().zip(&object.data_names)).filter(|(_, name)| bounded(name)).map(|(chunk, name)| {
             hash(&[b"bounded", name.as_bytes(), &(chunk.bytes.len() as u64).to_le_bytes(), &[chunk.alignment() as u8]])
         });
-    let mut items: Vec<u64> = constructors.chain(exports).chain(exported).chain(bounded).collect();
+    // A patch writes neither custom sections (other than DWARF, which it
+    // rewrites itself) nor imports: an edit to either must link in full.
+    let custom = (object.custom.iter())
+        .filter(|c| {
+            !c.name.starts_with(".debug_")
+                && !c.name.starts_with("reloc.")
+                && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
+        })
+        .map(|c| hash(&[b"custom", c.name.as_bytes(), c.chunk.bytes]));
+    // WASM_SYM_EXPLICIT_NAME: an import's identity is not its symbol's name.
+    let imports = (object.symbols.iter())
+        .filter(|s| s.kind == 0 && s.undefined() && s.flags & 0x40 != 0)
+        .filter_map(|s| object.imports.get(s.index as usize).map(|i| (s.name, i)))
+        .map(|(name, i)| hash(&[b"import", name.as_bytes(), i.module.as_bytes(), i.name.as_bytes()]));
+    let mut items: Vec<u64> =
+        constructors.chain(exports).chain(exported).chain(bounded).chain(custom).chain(imports).collect();
     items.sort_unstable();
     items
 }
@@ -147,8 +163,13 @@ pub fn bindings(
     }
     // A name another input defines binds to a strong definition if there is
     // one; one the edit stops defining must not be another input's to use.
-    let changed: HashSet<&str> = strong.iter().filter(|(_, (a, b))| a != b).map(|(&name, _)| name).collect();
     let now: HashSet<&str> = inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).collect();
+    // A name the edit newly defines, even weakly, can take over from
+    // another input's weak definition that comes later.
+    let mut changed: HashSet<&str> = strong.iter().filter(|(_, (a, b))| a != b).map(|(&name, _)| name).collect();
+    // (Its copies the link left out count: they keep their place.)
+    let had_names: HashSet<&str> = old.iter().flat_map(|o| definitions(o)).collect();
+    changed.extend(now.iter().filter(|name| !had_names.contains(*name)));
     let gone: HashSet<&str> =
         old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).filter(|n| !now.contains(n)).collect();
     if changed.is_empty() && gone.is_empty() {

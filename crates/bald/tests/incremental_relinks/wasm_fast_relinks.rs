@@ -1671,30 +1671,31 @@ fn behaviour(path: &Path) -> Option<String> {
 }
 
 /// Link `units` (name, source before, source after; each `<name>.rcgu.c`,
-/// in this order) and, if given, an archive of `member`, with `flags`;
-/// edit every unit whose source changes and relink. The relink must do what
-/// a scratch link of the edited inputs does: fail where it fails, else
-/// give a module that behaves the same.
+/// in this order) and then an archive of each list of `archives`' members,
+/// with `flags`; edit every unit whose source changes and relink. The
+/// relink must do what a scratch link of the edited inputs does: fail where
+/// it fails, else give a module that behaves the same, with the same custom
+/// sections.
 #[track_caller]
-fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Option<&str>) {
+fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], archives: &[&[&str]]) {
     if skip() {
         return;
     }
     let mut all = vec!["--incremental"];
     all.extend_from_slice(flags);
     let mut t = Relink::new(&all);
-    let archive = match member {
-        Some(source) => {
-            let object = t.compile("member.c", source, &["-O1"]);
-            let archive = t.path("lib.a");
-            if !pack_archive(&archive, [&object]) {
-                eprintln!("skipping: llvm-ar unavailable");
-                return;
-            }
-            Some(archive.to_string_lossy().into_owned())
+    let mut archive = Vec::new();
+    for (i, members) in archives.iter().enumerate() {
+        let objects: Vec<_> = (members.iter().enumerate())
+            .map(|(j, source)| t.compile(&format!("member{i}_{j}.c"), source, &["-O1"]))
+            .collect();
+        let path = t.path(&format!("lib{i}.a"));
+        if !pack_archive(&path, &objects) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return;
         }
-        None => None,
-    };
+        archive.push(path.to_string_lossy().into_owned());
+    }
     let build = |t: &mut Relink, after: bool| {
         t.inputs = (units.iter())
             .map(|&(name, before, edited)| {
@@ -1702,7 +1703,7 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Opti
                 t.compile(&format!("{name}.rcgu.c"), source, &["-O1"]).to_string_lossy().into_owned()
             })
             .collect();
-        t.inputs.extend(archive.clone());
+        t.inputs.extend(archive.iter().cloned());
     };
     build(&mut t, false);
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
@@ -1719,6 +1720,35 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], member: Opti
         return;
     };
     assert_eq!(ran, fresh, "the relinked module behaves unlike a scratch link: {log}");
+    let custom = |name| custom_section_bytes(&std::fs::read(t.path(name)).unwrap());
+    assert_eq!(custom("out.wasm"), custom("scratch/out.wasm"), "custom sections differ from a scratch link: {log}");
+}
+
+/// The module's custom sections, but for debug information, names and
+/// the incremental image's own.
+fn custom_section_bytes(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut input = bald_wasm_binary::binary::Reader::new(&bytes[8..]);
+    let mut sections = Vec::new();
+    while !input.done() {
+        let kind = input.byte().unwrap();
+        let len = input.u32().unwrap();
+        let mut payload = bald_wasm_binary::binary::Reader::new(input.take(len as usize).unwrap());
+        if kind != 0 {
+            continue;
+        }
+        let name_len = payload.u32().unwrap();
+        let name = String::from_utf8(payload.take(name_len as usize).unwrap().to_vec()).unwrap();
+        let skipped = ["name", "producers", "target_features", "bald.room"];
+        if name.starts_with(".debug") || skipped.contains(&name.as_str()) {
+            continue;
+        }
+        let mut rest = Vec::new();
+        while !payload.done() {
+            rest.push(payload.byte().unwrap());
+        }
+        sections.push((name, rest));
+    }
+    sections
 }
 
 /// Data kept at its address by name whose alignment the edit raised moves
@@ -1730,7 +1760,7 @@ fn re_placed_data_takes_a_raised_alignment() {
     let b1 = "int g[8] = {1};\nint pad[3] = {1, 2, 3};\nint bf(void) { return pad[1]; }\n";
     let b2 = "int pad[3] = {1, 2, 3};\n_Alignas(64) int g[8] = {1};\nint h(void) { return 0; }\n\
               int bf(void) { return h() + ((unsigned long)g % 64) * 100; }\n";
-    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], None);
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[]);
 }
 
 /// A function whose type an edit changes, which an unchanged unit calls
@@ -1740,7 +1770,7 @@ fn a_function_changing_type_under_an_unchanged_caller_links_as_in_full() {
     let a = "int f(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return f(5); }\n";
     let b1 = "int f(int x) { return x + 1; }\n";
     let b2 = "volatile int s;\nint g(void) { return s; }\nfloat f(float x) { return x + 2 + g(); }\n";
-    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], None);
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[]);
 }
 
 /// An edited unit calling another unit's function with another type: a
@@ -1751,7 +1781,7 @@ fn a_call_of_another_type_links_as_in_full() {
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return bf() + f(1); }\n";
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "float f(float);\nint h(void) { return 7; }\nint bf(void) { return h() + (int)f(2.0f); }\n";
-    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], None);
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[]);
 }
 
 /// An edited unit importing a name another unit imports with another
@@ -1762,7 +1792,7 @@ fn an_import_of_another_type_links_as_in_full() {
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return ext(1) + bf(); }\n";
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "double ext(double);\nint h(void) { return 3; }\nint bf(void) { return (int)ext(2.0) + h(); }\n";
-    relinks_as_scratch(&["--allow-undefined"], &[("a", a, a), ("b", b1, b2)], None);
+    relinks_as_scratch(&["--allow-undefined"], &[("a", a, a), ("b", b1, b2)], &[]);
 }
 
 /// Two edited units newly defining one strong name: a full link refuses
@@ -1774,7 +1804,7 @@ fn a_duplicate_two_edits_define_is_refused() {
               __attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "int dup(void) { return 2; }\nint bf(void) { return dup(); }\n";
-    relinks_as_scratch(&[], &[("a", a1, a2), ("b", b1, b2)], None);
+    relinks_as_scratch(&[], &[("a", a1, a2), ("b", b1, b2)], &[]);
 }
 
 const CTOR_ORDER: &str = "int order[8], n;\nvoid __wasm_call_ctors(void);\n\
@@ -1790,7 +1820,7 @@ fn constructors_reordered_in_a_unit_run_in_their_new_order() {
     let b2 = "extern int order[8], n;\nint h(void) { return 3; }\n\
               __attribute__((constructor)) static void y(void) { order[n++] = 2; }\n\
               __attribute__((constructor)) static void x(void) { order[n++] = 1 + h() - 3; }\n";
-    relinks_as_scratch(&[], &[("a", CTOR_ORDER, CTOR_ORDER), ("b", b1, b2)], None);
+    relinks_as_scratch(&[], &[("a", CTOR_ORDER, CTOR_ORDER), ("b", b1, b2)], &[]);
 }
 
 /// Two edited units trading their constructors change the order they run in.
@@ -1798,7 +1828,7 @@ fn constructors_reordered_in_a_unit_run_in_their_new_order() {
 fn constructors_traded_between_units_run_in_their_new_order() {
     let one = "extern int order[8], n;\n__attribute__((constructor)) static void ia(void) { order[n++] = 1; }\n";
     let two = "extern int order[8], n;\n__attribute__((constructor)) static void ib(void) { order[n++] = 2; }\n";
-    relinks_as_scratch(&[], &[("a", one, two), ("b", two, one), ("c", CTOR_ORDER, CTOR_ORDER)], None);
+    relinks_as_scratch(&[], &[("a", one, two), ("b", two, one), ("c", CTOR_ORDER, CTOR_ORDER)], &[]);
 }
 
 const WEAK_USER: &str = "__attribute__((weak)) int cfg = 1;\n__attribute__((weak)) int wf(void) { return 1; }\n\
@@ -1811,7 +1841,7 @@ const STRONG_MEMBER: &str = "int cfg = 2;\nint wf(void) { return 2; }\nint mfunc
 fn a_member_an_edit_loads_overrides_weak_definitions() {
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "int mfunc(void);\nint bf(void) { return mfunc(); }\n";
-    relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], Some(STRONG_MEMBER));
+    relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], &[&[STRONG_MEMBER]]);
 }
 
 /// A member whose last use an edit removes is no longer loaded: its
@@ -1820,7 +1850,7 @@ fn a_member_an_edit_loads_overrides_weak_definitions() {
 fn a_member_an_edit_stops_using_no_longer_overrides() {
     let b1 = "int mfunc(void);\nint bf(void) { return mfunc(); }\n";
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
-    relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], Some(STRONG_MEMBER));
+    relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], &[&[STRONG_MEMBER]]);
 }
 
 /// A member whose last use an edit removes is no longer loaded: its
@@ -1833,7 +1863,7 @@ fn a_member_an_edit_stops_using_runs_no_constructor() {
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
     let member = "extern int flag;\n__attribute__((constructor)) static void init(void) { flag = 9; }\n\
                   int mfunc(void) { return 5; }\n";
-    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], Some(member));
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[&[member]]);
 }
 
 /// A weak undefined reference loads no archive member: it stays null.
@@ -1843,7 +1873,7 @@ fn a_weak_reference_an_edit_adds_loads_no_member() {
     let b1 = "int bf(void) { return 0; }\n";
     let b2 = "__attribute__((weak)) int opt(void);\nint h(void) { return 7; }\n\
               int bf(void) { return h() + (opt ? opt() * 100 : 1000); }\n";
-    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], Some("int opt(void) { return 5; }\n"));
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[&["int opt(void) { return 5; }\n"]]);
 }
 
 /// Units' local wasm globals of one name stay each unit's own.
@@ -1862,7 +1892,7 @@ fn local_globals_of_one_name_stay_their_units() {
         )
     };
     let (b1, b2) = (b(3, "", ""), b(4, "int h(void) { return 1; }\n", " + h()"));
-    relinks_as_scratch(&[], &[("b", &b1, &b2), ("a", &a, &a)], None);
+    relinks_as_scratch(&[], &[("b", &b1, &b2), ("a", &a, &a)], &[]);
 }
 
 /// An import an edit stops using is no longer imported.
@@ -1871,7 +1901,7 @@ fn an_import_nothing_uses_any_more_goes() {
     let a = "int bf(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return bf(); }\n";
     let b1 = "int ext(int);\nint bf(void) { return ext(1); }\n";
     let b2 = "int h(void) { return 7; }\nint bf(void) { return h(); }\n";
-    relinks_as_scratch(&["--allow-undefined"], &[("a", a, a), ("b", b1, b2)], None);
+    relinks_as_scratch(&["--allow-undefined"], &[("a", a, a), ("b", b1, b2)], &[]);
 }
 
 /// Link `units` (name, source before, source after; compiled with `cflags`
@@ -2206,4 +2236,82 @@ fn re_places_export_pulled_members_like_the_link() {
             assert_eq!(run(&t.path("out.wasm")), run(&t.path("scratch/out.wasm")), "{flag}");
         }
     }
+}
+
+/// An edit that changes a unit's custom section (and adds a function, so
+/// the image would be re-placed) carries the section's new bytes.
+#[test]
+fn re_places_carry_edited_custom_sections() {
+    let b = "int other(int x) { return x + 1; }\n";
+    let a = |text: &str, k: i32, extra: &str| {
+        format!(
+            "int other(int);\n__asm__(\".section .custom_section.mysec,\\\"\\\",@\\n.ascii \\\"{text}\\\"\\n\");\n{extra}\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return other({k}); }}\n"
+        )
+    };
+    let edits = [a("WORLD", 2, "int spare(int y) { return y * 3; }\n"), a("WORLD!!", 2, ""), a("HELLO", 1, "")];
+    for edit in &edits {
+        relinks_as_scratch(&[], &[("a", &a("HELLO", 1, ""), edit), ("b", b, b)], &[]);
+    }
+}
+
+/// An edit that gives an imported function another import name or module,
+/// or takes it back, alone or with a new function, imports it by that name.
+#[test]
+fn re_places_import_functions_by_their_edited_names() {
+    let b = "int other(int x) { return x + 1; }\n";
+    let a = |attributes: &str, extra: &str| {
+        format!(
+            "int other(int);\nint print(int);\n__attribute__(({attributes})) int ext(int);\n{extra}\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return other(1) + print(3) + ext(2); }}\n"
+        )
+    };
+    let before = a("import_name(\"print\")", "");
+    let spare = "int spare(int y) { return y * 3; }\n";
+    for attributes in ["import_name(\"nope\")", "import_module(\"env2\"), import_name(\"print\")"] {
+        for extra in ["", spare] {
+            let edited = a(attributes, extra);
+            relinks_as_scratch(&["--allow-undefined"], &[("a", &before, &edited), ("b", b, b)], &[]);
+            relinks_as_scratch(&["--allow-undefined"], &[("a", &edited, &before), ("b", b, b)], &[]);
+        }
+    }
+}
+
+/// A weak definition an edit adds to an earlier unit wins over a later
+/// unit's, as in a scratch link.
+#[test]
+fn a_weak_definition_an_edit_adds_to_an_earlier_unit_wins() {
+    let main = "int fa(int);\nint w(int);\n\
+                __attribute__((export_name(\"t_a\"))) int t_a(void) { return fa(0) * 100 + w(0); }\n";
+    let a1 = "int fa(int x) { return x + 10; }\n";
+    let a2 = "__attribute__((weak)) int w(int x) { return 1; }\nint fa(int x) { return x + 10; }\n";
+    let b = "__attribute__((weak)) int w(int x) { return 2; }\nint fb(int x) { return x + 20; }\n";
+    relinks_as_scratch(&[], &[("main", main, main), ("a", a1, a2), ("b", b, b)], &[]);
+}
+
+/// An edit that comes to use a definition two loaded members left out, a
+/// weak one and a strong one, binds it as a scratch link does.
+#[test]
+fn a_definition_several_inputs_left_out_binds_as_in_full() {
+    let main1 = "int xl(int);\nint yl(int);\n\
+                 __attribute__((export_name(\"t_a\"))) int t_a(void) { return xl(0) + yl(0); }\n";
+    let main2 = "int g(int);\nint xl(int);\nint yl(int);\n\
+                 __attribute__((export_name(\"t_a\"))) int t_a(void) { return xl(0) + yl(0) + g(0) * 100; }\n";
+    let x = "__attribute__((weak)) int g(int x) { return 1; }\nint xl(int x) { return 7; }\n";
+    let y = "int g(int x) { return 2; }\nint yl(int x) { return 8; }\n";
+    relinks_as_scratch(&[], &[("main", main1, main2)], &[&[x], &[y]]);
+    relinks_as_scratch(&[], &[("main", main1, main2)], &[&[x, y]]);
+}
+
+/// An edit that comes to use two names an archive's members define loads
+/// the member a scratch link loads for each, and binds a weak definition
+/// to the member it loads first.
+#[test]
+fn members_an_edit_loads_bind_as_in_full() {
+    let main1 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 0; }\n";
+    let main2 = "int a(int);\nint w(int);\n\
+                 __attribute__((export_name(\"t_a\"))) int t_a(void) { return a(0) * 100 + w(0); }\n";
+    let m1 = "__attribute__((weak)) int w(int x) { return 1; }\n";
+    let m2 = "int a(int x) { return 2; }\n__attribute__((weak)) int w(int x) { return 3; }\n";
+    relinks_as_scratch(&[], &[("main", main1, main2)], &[&[m1, m2]]);
 }
