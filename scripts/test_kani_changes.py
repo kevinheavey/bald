@@ -241,13 +241,14 @@ class Selection(unittest.TestCase):
         self.assertEqual([j["targets"] for j in jobs], ["client", "dev", "other outside"])
 
     def test_fast_checks_share_a_runner_when_the_other_kind_dominates(self):
-        selection = {"crates": ["dev"], "mutations": list(self.cases)}
-        with patch.dict(MUTATION_SECONDS, {"client": 150, "outside": 140, "other": 130}):
-            jobs = selector["matrix"](selection, self.cases)["include"]
-            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1", "X1.width Y2"])
+        cases = {**self.cases, "Y3": self.case("Y3", "dev", "extra")}
+        selection = {"crates": ["dev"], "mutations": list(cases)}
+        with patch.dict(MUTATION_SECONDS, {"client": 150, "outside": 140, "other": 130, "extra": 120}):
+            jobs = selector["matrix"](selection, cases)["include"]
+            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 Y3", "X1.width Y2"])
             with patch.dict(CRATE_SECONDS, {"dev": 800}):
-                jobs = selector["matrix"](selection, self.cases)["include"]
-            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2"])
+                jobs = selector["matrix"](selection, cases)["include"]
+            self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2 Y3"])
 
     def test_mutation_estimate_includes_serial_work_and_the_slower_worker(self):
         cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-response")}

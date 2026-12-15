@@ -239,17 +239,22 @@ single revision, dispatch **Kani proofs** with mutation replay enabled.
 For full reviews and large batches that would fill all 18 runners, the
 planner tries every split between proof and mutation jobs and minimizes
 the longest estimated job. It compares packing by total replay time
-with counting exclusive replays twice since they occupy both workers.
-Each runner's estimate adds exclusive replay time to the slower worker's
+with charging exclusive replays once per worker since they occupy the whole runner.
+Each runner's estimate adds exclusive replay time to the slowest worker's
 load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
-CI uses `--parallel` to replay independent mutations in two copies of
+CI uses `--parallel` to replay independent mutations in up to three copies of
 the same archive, each with a separate Cargo target directory. Cases
 sharing a baseline stay on one worker. Response expansion, PDB MSF,
 GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
+
+On two sets of four local CPUs, going from two to three workers reduced
+replay time for the same 14 mutations from 276 to 247 seconds and from
+362 to 286 seconds. All 14 failed at the same assertions in every run.
+Peak sampled resident memory across workers rose from 5.2 to 5.8 GiB.
 
 The Kani matrix loads Ubuntu's minimal TCMalloc for the assigned checks
 only. In paired local runs with four logical CPUs per process, the
@@ -305,6 +310,14 @@ For the ELF loader string and native output conflict proofs, using
 explicit arrays without SAT preprocessing reduced local suite times
 from 510 to 391 seconds and 247 to 231 seconds, respectively. All
 43,872 property results matched, including 18 named witnesses.
+
+With `--parallel`, these two suites use four Kani workers while Cargo
+still compiles one job at a time. Kani's terse output omits witness
+descriptions, so the runner checks a temporary JSON report for complete
+results and all 18 required witnesses. On four local CPUs with TCMalloc,
+the suites together took 671 seconds with one worker, 442 with two and
+376 with four. All 43,884 property results matched across the three runs.
+Peak sampled resident memory for the loader suite rose from 3.6 to 5.4 GiB.
 
 ## Verification runs
 
@@ -1112,7 +1125,7 @@ the fraction of all bugs ruled out.
 | PE4 | S | Sufficient | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L39) | [aligned_tail_translation](../crates/bald-pe-incr-reserve/src/proofs.rs#L2) · [all_consumers_receive_one_aligned_shift](../crates/bald-pe-incr-reserve/src/proofs.rs#L75) | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
 | PE5 | A | Sufficient | [pe-gnu-reach::truncated](../crates/bald-pe-gnu-reach/src/lib.rs#L70) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) · [disp32_wraps_before_addend_but_addr32nb_checks_both](../crates/bald-pe-gnu-reach/src/proofs.rs#L35) | Cover the distinct i386 wrap and AMD64 absolute ADDR32NB rules with independent wide arithmetic. Include an undefined weak target, a cancelling addend and sums just outside each limit. |
 | PE6 | A | Sufficient | [pe-incr-ordered-record::runs](../crates/bald-pe-incr-ordered-record/src/ordinary.rs#L7) | [maximal_consecutive_runs](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L3) · [every_ordered_cut_is_maximal](../crates/bald-pe-incr-ordered-record/src/ordinary/proofs.rs#L62) | The first run proof fixes three starts. Walk the entire fold of four ordered ranges with varying starts, owners and flags. Compare every cut with a maximal chain, including a 64 or 65 byte gap after a nested range. |
-| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L814) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
+| PE7 | A | Sufficient | [pe-write-plan::section_at_rva](../crates/bald-pe-write-plan/src/lib.rs#L816) | [earliest_numbered_section](../crates/bald-pe-write-plan/src/proofs.rs#L3) | Among three sections with arbitrary u64 geometry and ordinal, check the lowest containing base and first tie, ignoring unnumbered sections. The comparison uses widened half-open endpoints. |
 | PE8 | S | Sufficient | [pe-gnu-reach::apply_relative](../crates/bald-pe-gnu-reach/src/lib.rs#L42) | [relative_write_is_exact_or_unchanged](../crates/bald-pe-gnu-reach/src/proofs.rs#L3) | In an eight-byte image, arbitrary site, target, field offset and kind. Check the exact signed value for all six GNU fast-path forms and every byte unchanged on refusal. |
 | PDB1 | S | Sufficient | [pdb-msf-write::allocate_blocks](../crates/bald-pdb-msf-write/src/write.rs#L51) | [runs_agree_with_scalar_pages](../crates/bald-pdb-msf-write/src/write/proofs.rs#L3) · [sixteen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L138) · [seventeen_pages_follow_free_ordinals](../crates/bald-pdb-msf-write/src/write/proofs.rs#L145) | Compare the actual 16 and 17 page dispatch with a widened free-page oracle at every starting u32 cursor and each supported MSF block size. Check reserved slots, returned order, next cursor and overflow. Use a symbolic page probe instead of comparing vectors. |
 | PDB2 | S | Sufficient | [pdb-msf::unaliased](../crates/bald-pdb-msf/src/msf.rs#L474) | [ownership_is_union_of_metadata_and_streams](../crates/bald-pdb-msf/tests/kani/msf.rs#L3) · [page_claims_preserve_multiplicity](../crates/bald-pdb-msf/tests/kani/msf.rs#L61) | A page union loses multiplicity. With two streams and two directory pages require rejection of repeated ownership within or across streams and metadata. Check map slots and out-of-file references against an independent multiset. |

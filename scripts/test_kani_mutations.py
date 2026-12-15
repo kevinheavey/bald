@@ -115,30 +115,32 @@ class Mutations(unittest.TestCase):
             root = Path(directory)
             source = root / self.a.source
             source.write_text("original")
-            edits = {"a": [], "b": []}
+            third = fixture("LAY3", "c")
+            edits = {"a": [], "b": [], "c": []}
             roots = {}
-            both = Barrier(2, timeout=10)
+            ready = Barrier(3, timeout=10)
 
             def verify(cmd, *, cwd, env, **kwargs):
                 harness = cmd[cmd.index("--harness") + 1]
                 self.assertEqual(roots.setdefault(harness, cwd), cwd)
                 self.assertEqual(Path(env["CARGO_TARGET_DIR"]), cwd / "target")
-                # Both workers must see the clean tree, then their own
+                # All workers must see the clean tree, then their own
                 # simultaneous edits of the same relative path.
                 if len(edits[harness]) < 2:
-                    both.wait()
+                    ready.wait()
                 value = (cwd / self.a.source).read_text()
                 edits[harness].append(value)
-                caught = value in {"LAY1", "LAY2"}
+                caught = value in {"LAY1", "LAY2", "LAY3"}
                 return subprocess.CompletedProcess(cmd, int(caught), stdout=failure if caught else success)
 
             output = io.StringIO()
             with patch.object(subprocess, "run", verify), redirect_stdout(output), self.assertRaises(SystemExit):
-                runner["run_cases"](root, [self.a, self.b, self.c], parallel=True)
-            self.assertNotEqual(roots["a"], roots["b"])
-            self.assertEqual(edits, {"a": ["original", "LAY1", "LAY2"], "b": ["original", "LAY1.other"]})
+                runner["run_cases"](root, [self.a, self.b, self.c, third], parallel=True)
+            self.assertEqual(len(set(roots.values())), 3)
+            self.assertEqual(edits, {"a": ["original", "LAY1", "LAY2"], "b": ["original", "LAY1.other"],
+                                     "c": ["original", "LAY3"]})
             self.assertEqual(source.read_text(), "original")
-            self.assertIn("Caught 2 of 3 mutations: LAY1 LAY2", output.getvalue())
+            self.assertIn("Caught 3 of 4 mutations: LAY1 LAY2 LAY3", output.getvalue())
             self.assertIn("FAIL LAY1.other survived", output.getvalue())
 
     def test_serial_cases_and_single_harness_need_no_second_checkout(self):

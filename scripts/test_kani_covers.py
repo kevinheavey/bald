@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import kani
 from kani_coverage import REQUIRED, check_report, verify
+from static_elf_verification import check_named_covers
 
 
 def complete(n):
@@ -29,6 +30,23 @@ def result(n):
 
 
 class RequiredCovers(unittest.TestCase):
+    def test_parallel_export_requires_each_named_witness_and_complete_results(self):
+        summary = dict(status="completed", total_harnesses=2, executed=2, successful=2, failed=0)
+        results = [dict(harness_id=name, status="Success", checks=[
+            dict(category="cover", status="Satisfied", description=f"cover condition: {name}")
+        ]) for name in ("left", "right")]
+        report = {"verification_results": {"summary": summary, "results": results}}
+        covers = ("left", "right")
+        check_named_covers(report, 2, covers)
+        for change in ({"status": "Unsatisfiable"}, {"category": "assertion"}, {"description": "left"}):
+            with self.subTest(change=change), patch.dict(results[1]["checks"][0], change), \
+                    self.assertRaisesRegex(ValueError, "right"):
+                check_named_covers(report, 2, covers)
+        for target, change in ((summary, {"executed": 1}), (results[1], {"harness_id": "left"}),
+                               (results[1], {"status": "Failure"}), (results[1], {"checks": []})):
+            with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
+                check_named_covers(report, 2, covers)
+
     def test_suffix_placement_keeps_array_flags_local_to_older_proofs(self):
         placement = "final_placement::final_grown_placement_preserves_both_markers"
         long_name = "proofs::long::long_name_placement"
