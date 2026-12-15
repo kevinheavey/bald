@@ -1,6 +1,6 @@
 [package]
 name = "bald-dso-selection-policy"
-version = "17.0.0"
+version = "18.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
