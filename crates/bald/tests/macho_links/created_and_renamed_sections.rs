@@ -212,3 +212,18 @@ fn section_bounds_name_the_routed_section() {
         }
     }
 }
+
+/// A thread-local descriptor renamed into `__TEXT` still needs its thunk
+/// bound to `__tlv_bootstrap`. Dropping that bind left the thunk 0, so the
+/// first access called null; like any other text pointer it is refused.
+#[test]
+fn thread_local_descriptors_renamed_into_text_are_refused() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let obj = t.c("arm64", "__thread int tv = 3; int main(void){ return tv; }", &[]);
+    for renames in [
+        &["-rename_segment", "__DATA", "__TEXT"][..],
+        &["-rename_section", "__DATA", "__thread_vars", "__TEXT", "__thread_vars"],
+    ] {
+        t.fails(false, &[&obj], &[&["-undefined", "dynamic_lookup", "-no_fixup_chains"], renames].concat());
+    }
+}

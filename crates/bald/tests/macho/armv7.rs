@@ -351,3 +351,38 @@ fn armv7k_frames_of_coalesced_weak_functions_are_pruned() {
         assert_eq!(starts, expected, "{name}:\n{frames}");
     }
 }
+
+/// The assembler leaves a Thumb `bl` to an ARM function in the same object
+/// as written, with a section-based relocation; the linker must turn it into
+/// `blx` from the callee's mode, or the call runs ARM code in Thumb state.
+#[test]
+fn thumb_calls_to_local_arm_functions_switch_mode() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "calls.s",
+        ".syntax unified\n.text\n.thumb\n.thumb_func _main\n.globl _main\n_main:\npush {r7, lr}\nbl _arm\n\
+         pop {r7, pc}\n.section __TEXT,__arm,regular,pure_instructions\n.arm\n.align 2\n_arm:\nbx lr\n",
+        &[],
+    );
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let exe = t.link_to_ok("calls", &[&input, &stub], &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"]);
+    let text = objdump(&["--macho", "-d"], &exe);
+    assert!(text.lines().any(|line| line.contains("blx") && line.contains("_arm")), "{text}");
+}
+
+/// armv7 code reaches another object's thread-local variable through a
+/// `__thread_ptr` slot named only by the indirect symbol table. Without a
+/// fixup the slot stayed 0 and the first access called through null.
+#[test]
+fn armv7_thread_local_pointer_slots_are_fixed_up() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = system_stub(&t, "dyld_stub_binder, __tlv_bootstrap");
+    let definer = t.cc_for("armv7-apple-ios10", "def.c", "__thread int tx = 7;\n");
+    let user = t.cc_for("armv7-apple-ios10", "use.c", "extern __thread int tx;\nint main(void) { return tx; }\n");
+    let exe = t.link_to_ok("tlv", &[&user, &definer, &stub], &["-arch", "armv7", "-platform_version", "ios", "10.0", "10.0"]);
+    let rebases = objdump(&["--macho", "--rebase"], &exe);
+    assert!(rebases.lines().any(|line| line.contains("__thread_ptr")), "{rebases}");
+    let indirect = objdump(&["--macho", "--indirect-symbols"], &exe);
+    assert!(!indirect.contains("extends past"), "{indirect}");
+}
