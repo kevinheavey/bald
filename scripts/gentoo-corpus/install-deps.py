@@ -25,12 +25,14 @@ noted. Jobs without a plan neither read nor write notes.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 MAX_ROUNDS = 8
 # Dependency installs only: skip Portage's per-merge work that cannot change
@@ -44,6 +46,11 @@ LEAN_FEATURES = ("-merge-sync -protect-owned -config-protect-if-modified -binpkg
 PKG_USE = "/etc/portage/package.use/corpus-deps"
 FAILED_DIR = "/var/cache/binpkgs/corpus-known-failures"
 PLAN = "/corpus/records/plan.json"
+# One lock per (version, USE) built from source. Jobs running at once would
+# otherwise each compile the same dependency (rocBLAS nine times over); with
+# buildpkg on, the first to finish leaves a binary package the others use.
+BUILDING_DIR = "/var/cache/binpkgs/corpus-building"
+MAX_WAIT = 10 * 3600
 FAILED = re.compile(r"ERROR: (\S+?)::\S+ failed \((configure|compile|install|prepare) phase\)")
 TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated", "No space left")
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
@@ -89,12 +96,51 @@ def note_failures(planned: dict[str, list[str]], out: str, target: str) -> None:
         os.replace(tmp, note_path(cpv, planned[cpv]))
 
 
+def lock_sources(planned: dict[str, list[str]], log) -> list[int]:
+    """Lock every package the plan builds from source, all or none: a job
+    never waits while holding a lock, so jobs cannot deadlock. Waits while
+    another job builds one of them (up to MAX_WAIT, then builds anyway)."""
+    os.makedirs(BUILDING_DIR, exist_ok=True)
+    paths = sorted({os.path.join(BUILDING_DIR, os.path.basename(note_path(c, u))) for c, u in planned.items()
+                    if not os.path.isdir(f"/var/db/pkg/{c}")})
+    names = {os.path.join(BUILDING_DIR, os.path.basename(note_path(c, u))): c for c, u in planned.items()}
+    start = time.time()
+    waiting_for = None
+    while True:
+        fds: list[int] = []
+        busy = None
+        for path in paths:
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                busy = path
+                break
+            fds.append(fd)
+        if busy is None:
+            if waiting_for:
+                log.write(f"### waited {time.time() - start:.0f}s for dependencies other jobs were building\n")
+            return fds
+        for fd in fds:
+            os.close(fd)
+        if names.get(busy) != waiting_for:
+            waiting_for = names.get(busy)
+            log.write(f"### waiting: another job is building {waiting_for}\n")
+            log.flush()
+        if time.time() - start > MAX_WAIT:
+            log.write("### waited too long; building anyway\n")
+            return []
+        time.sleep(60)
+
+
 def main() -> int:
     cpv, log_path = sys.argv[1], sys.argv[2]
     applied: dict[str, str] = {}
     status = 1
     planned = source_plan()
     with open(log_path, "w") as log:
+        locks = lock_sources(planned, log)  # noqa: F841 - held until exit
         known = known_failure(planned)
         if known:
             log.write(f"### known dependency failure, not retried: {known}")
