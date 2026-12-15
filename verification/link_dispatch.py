@@ -104,20 +104,20 @@ COMPLETE = ({
 MODE = ({
     4: (" = commit_null(", "commitNull"),
     12: ("::Some(move _26)", "success"),
-    20: ("::None", "decline"),
-    21: ("::Some(move _42)", "failure"),
-    24: (" = patch_output_beside(", "patch"),
-    25: ("::and_then", "publishOnOk"),
-    28: ("OutputTransaction::discard(", "discard"),
-    39: (" = commit_patch(", "commitPatch"),
-    45: ("::Some(move _79)", "success"),
-    49: ("::None", "decline"),
-    70: ("::None", "decline"),
+    22: ("::None", "decline"),
+    23: ("::Some(move _44)", "failure"),
+    26: (" = patch_output_beside(", "patch"),
+    27: ("::and_then", "publishOnOk"),
+    30: ("OutputTransaction::discard(", "discard"),
+    41: (" = commit_patch(", "commitPatch"),
+    47: ("::Some(move _81)", "success"),
+    53: ("::None", "decline"),
+    80: ("::None", "decline"),
 }, {
     0: {"0": "full", "1": "nullLink", "2": "patchLink"},
     5: {"0": "ok", "1": "err"},
     14: {"0": "other", "otherwise": "missing"},
-    30: {"0": "ok", "1": "err"},
+    32: {"0": "ok", "1": "err"},
 })
 
 
@@ -208,10 +208,10 @@ def lower(g):
             raise ValueError(f"missing {fn} handoff")
     if " = NotFound;" not in g["missing"]:
         raise ValueError("null error classification")
-    # bb27 tests patched.is_err() and bb30 reads the discriminant of
+    # bb29 tests patched.is_err() and bb32 reads the discriminant of
     # that same Result. Enumerate each result once, excluding contradictions.
     mode = {w for failed in (False, True) for w in paths(g["mode"], *MODE, {
-        27: "otherwise" if failed else "0", 30: str(int(failed))})}
+        29: "otherwise" if failed else "0", 32: str(int(failed))})}
     tables = {
         "mode": sorted(mode),
         "publish": paths(g["publish"], {0: ("OutputTransaction::publish(", "publish"),
@@ -241,11 +241,11 @@ def lower(g):
 
 
 TEMPLATES = {
-    "mode": "f65d527641b6703e19c2961d6ed924877df22a80fe495a6994f9832773f7dc8f",
+    "mode": "7241394a90910fda9fb5422f67b6f45195051985cbfc88e20662edd4ccd65849",
     "publish": "1aae5769553d7e8a44bf2a054ce0caf986e74a9876930d31db6aab60d6f88130",
     "missing": "398355fc42823164df9ead22c3e95873ac338e370da069f00b6dfa5668b4f999",
-    "complete": "dcac72a096b7b4924bae92db197fb95e76cfa501d8c6d16e30d9b04f0ebfe837",
-    "post": "8db02aca5da019c5b73baccbf0514cf9c442bf17707713ff2b68cdb13082003a",
+    "complete": "33366504838ed59fe6545fd3ead735cbe62a3952f5c656eaf359333788ebe196",
+    "post": "62fbf78fc22dba26fff0568a9a92e67088902c57a58c97b9ed0b3272f099b344",
     "inner": "a91b2ec1bcdb402d4a5c7c79949df854a491abf613550cf0a4f6f1b557e617a6",
     "staged": "62580e19586b2489e95777108e33ea895c60d0a7e8d30f81d32ca90f00a918fa",
     "full": "6abedee4ba8212d45783a455069df48f80a4c9fcff3e08df879e1f1cefbd8176",
@@ -272,7 +272,7 @@ def check_controls(g, tables):
     # template validation. Additional operand edits test the template guard.
     edits = [
         ("mode", "[0: bb16, otherwise: bb15]", "[0: bb15, otherwise: bb16]"),
-        ("mode", "[0: bb30, otherwise: bb28]", "[0: bb30, otherwise: bb30]"),
+        ("mode", "[0: bb32, otherwise: bb30]", "[0: bb32, otherwise: bb32]"),
         ("complete", "[1: bb46, 0: bb43,", "[1: bb46, 0: bb45,"),
         ("complete", "[0: bb32, 1: bb31,", "[0: bb32, 1: bb32,"),
         ("inner", "[1: bb33, 0: bb34,", "[1: bb34, 0: bb33,"),
