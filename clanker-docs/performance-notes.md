@@ -2897,3 +2897,25 @@ Same four captures and timing as above, 12 runs each.
   Turning that window off, or reading the clock every 32nd wait, was level
   (ruff, typst, CMake) or slower (rust-analyzer reuse +8 ms): as found
   before, idle-time clock reads cost CPU, not wall time.
+
+### ruff's layout against Wild's (2026-12-15)
+
+ruff's layout is 21.5 ms on 12 workers (about 262 ms of CPU), against 15.2
+ms for pinned Wild's, which includes its GC walk. In order: prepass, GC mark
+and packing (~2 ms), the grouped string merge (scan 5.0, names 0.3, dedup
+1.5, fragment tables 2.4 ms, the last on 2-6 threads), the relocation scan
+with GOT relaxation (~5 ms), `.eh_frame` parsing (~1 ms), ~3 ms of rayon
+work, then local symbols (~2 ms). Every step but the tables keeps all 12
+workers busy, so the gap is work.
+
+- String merging: 9,061 inputs, 55 MB, 757K fragments, 189K unique (29 MB
+  out). The scan is ~60 ms of CPU, 73% of it hashing each string twice
+  (`scan_merge_string_hash::<true>`) and 20% recording it. Wild's split and
+  hash (memchr, foldhash) costs about the same. The second hash is what lets
+  dedup skip byte comparisons, which would reread the input. Not the gap.
+- Relocations: Bald reads them in GC (`gc_pre::file_pre` during extract,
+  the GC phase) and again in layout (`reloc_scan_loop::scan_sections` ~33
+  ms of CPU, `classify_gotpcrel` ~10). Wild reads each live section's
+  relocations once, in its GC walk (`load_object_section_relocations`, ~38
+  ms of CPU), and does layout's bookkeeping there. By function groups,
+  Bald's GC and layout take ~290 ms of CPU against Wild's ~145.
