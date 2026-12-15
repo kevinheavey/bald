@@ -233,7 +233,10 @@ fn arm64_got_load_to_far_target_keeps_the_got_slot() {
             );
             let d = std::fs::read(&exe).unwrap();
             let main_addr = sym_addr(&exe, "_main");
-            assert!(sym_addr(&exe, target_symbol) - main_addr > 0x1_0000_0000, "test layout must put the target out of ADRP reach");
+            assert!(
+                sym_addr(&exe, target_symbol) - main_addr > 0x1_0000_0000,
+                "test layout must put the target out of ADRP reach"
+            );
             let insn = read_at_vmaddr(&d, main_addr, 8).expect("_main bytes");
             let (adrp, ldr) = (Le::get_at::<u32>(&insn, 0), Le::get_at::<u32>(&insn, 4));
             assert_eq!(ldr & 0xffc0_0000, 0xf940_0000, "the load must stay a GOT load: {ldr:#x}");

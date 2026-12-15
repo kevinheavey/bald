@@ -11,8 +11,8 @@ use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_st
 use bald_macho_types::{
     ARM_RELOC_PAIR, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, CPU_TYPE_ARM64, DysymtabCommand, LC_DYSYMTAB,
     LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS,
-    N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_NON_LAZY_SYMBOL_POINTERS, S_THREAD_LOCAL_VARIABLE_POINTERS,
-    SECTION_TYPE, SymtabCommand,
+    N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_NON_LAZY_SYMBOL_POINTERS,
+    S_THREAD_LOCAL_VARIABLE_POINTERS, SECTION_TYPE, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -684,9 +684,8 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
     // index), with no relocation of their own. Synthesize the VANILLA
     // relocs the rest of the pipeline expects, skipping slots an explicit
     // relocation already covers.
-    let indirect_slots = |flags: u32| {
-        matches!(flags & SECTION_TYPE, S_NON_LAZY_SYMBOL_POINTERS | S_THREAD_LOCAL_VARIABLE_POINTERS)
-    };
+    let indirect_slots =
+        |flags: u32| matches!(flags & SECTION_TYPE, S_NON_LAZY_SYMBOL_POINTERS | S_THREAD_LOCAL_VARIABLE_POINTERS);
     if is32 && sections.iter().any(|sec| sec.size != 0 && indirect_slots(sec.flags)) {
         let (indirect_off, indirect_count) =
             indirect_table.with_context(|| format!("{name}: pointer section without LC_DYSYMTAB indirect symbols"))?;
