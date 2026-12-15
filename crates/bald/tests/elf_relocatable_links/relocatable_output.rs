@@ -13,7 +13,7 @@ struct Case {
 impl Case {
     fn new() -> Self {
         let dir = scratch_dir();
-        for name in ["ld", "ld.lld"] {
+        for name in ["ld", "ld.lld", "ld.bfd"] {
             bald_test_support_base::bald_as(&dir, name);
         }
         Self { dir }
@@ -117,6 +117,41 @@ fn ppc64_elfv1_partial_link_adds_no_synthetic_dot_symbols() {
         let names: Vec<String> = case.symbols("r.o").into_iter().map(|(_, name)| name).collect();
         assert!(!names.iter().any(|name| name == ".f"), "{linker}: {names:?}");
         assert!(names.iter().any(|name| name == "f"), "{linker}: {names:?}");
+    }
+}
+
+/// A ppc64 ELFv1 `.opd` descriptor of a function in a losing COMDAT copy
+/// refers to discarded code. GNU ld 2.44 `-r` drops such descriptors without
+/// complaint (`ppc64_elf_action_discarded`). GNU-mode Bald refused the partial
+/// link of two GCC C++ objects with "defined in a discarded section": a call
+/// to a static function, a branch against `.opd`'s section symbol, kept
+/// `.opd` whole. A branch now lets `.opd` split, so the descriptor leaves with
+/// its group; a `.opd` that still cannot split has the descriptor's
+/// relocation neutralized, as Bald's final links do.
+#[test]
+fn ppc64_elfv1_partial_link_drops_discarded_comdat_descriptors() {
+    skip_unless!(available("llvm-mc") && available("llvm-readelf"), "skip: llvm-mc or llvm-readelf unavailable");
+    let case = Case::new();
+    let object = ".section .text.f,\"axG\",@progbits,f,comdat\n.Lf: blr\n\
+                  .section .opd,\"aw\"\n.p2align 3\n.weak f\n.type f,@function\n\
+                  f: .quad .Lf, .TOC.@tocbase, 0\nsfn: .quad .Ls, .TOC.@tocbase, 0\n.text\n.Ls: blr\n";
+    // (reference to the static `sfn`, `.opd` bytes, neutralized relocations)
+    for (reference, bytes, neutralized) in [(".text\nbl sfn\nnop\n", 72, 0), (".data\n.long sfn - .\n", 96, 1)] {
+        for name in ["a", "b"] {
+            case.assemble("powerpc64", name, &format!("{object}{reference}"));
+        }
+        case.link("ld.bfd", &["-r", "a.o", "b.o", "-o", "r.o"]);
+        let sections = case.readelf("-SW", "r.o");
+        let opd: u64 = sections
+            .lines()
+            .filter_map(|line| line.split_once(']'))
+            .map(|(_, rest)| rest.split_whitespace().collect::<Vec<_>>())
+            .filter(|fields| fields[0] == ".opd")
+            .map(|fields| u64::from_str_radix(fields[4], 16).unwrap())
+            .sum();
+        let relocations = case.readelf("-rW", "r.o");
+        let none = relocations.lines().filter(|line| line.contains("R_PPC64_NONE")).count();
+        assert_eq!((opd, none), (bytes, neutralized), "{reference}{sections}{relocations}");
     }
 }
 

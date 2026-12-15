@@ -420,8 +420,9 @@ impl Object {
                     // A PC-relative field's addend also holds the distance
                     // from its anchor (`f-1b@ha`), so it does not say which
                     // descriptor it names: keep `.opd` whole, and the
-                    // reference to it, rather than guess.
-                    if pc_relative(rela.rtype()) {
+                    // reference to it, rather than guess. A branch's addend
+                    // is its target (GCC calls a static function as `.opd+N`).
+                    if pc_relative(rela.rtype()) && !branch(rela.rtype()) {
                         return Ok(false);
                     }
                     let at = rela.r_addend;
@@ -548,6 +549,11 @@ impl Object {
 /// REL32, REL64, the REL24 NOTOC forms, PCREL34/28, and the REL16 family.
 fn pc_relative(rtype: u32) -> bool {
     matches!(rtype, 10..=13 | 26 | 44 | 116 | 124 | 132 | 145 | 240..=246 | 249..=252)
+}
+
+/// A branch: REL24, REL14 and its hinted forms, REL24_NOTOC and REL24_P9NOTOC.
+fn branch(rtype: u32) -> bool {
+    matches!(rtype, 10..=13 | 116 | 124)
 }
 
 /// Native-endian PPC64 inputs also need TOC references normalized before

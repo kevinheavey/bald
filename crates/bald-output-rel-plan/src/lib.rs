@@ -811,10 +811,7 @@ fn plan_for<'link, const LLD: bool>(
                         .sym_real_section(si)
                         .is_some_and(|section| placements[fi][section.index()].out_sec == DROPPED);
                 let discarded_alloc = !LLD && discarded_local && input_section.sh_flags & SHF_ALLOC != 0;
-                if !LLD
-                    && discarded_local
-                    && !bald_output_apply_routing::discarded::gnu_ignored(obj.section_name(input_section))
-                {
+                if !LLD && discarded_local && !bald_output_apply_routing::discarded::gnu_ignored_in(obj, shndx) {
                     bail!(
                         "{}: symbol `{}` referenced in section `{}` is defined in a discarded section",
                         obj.name,
@@ -914,7 +911,7 @@ fn plan_for<'link, const LLD: bool>(
                             .get(gidx.index())
                             .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
                         let holder = obj.section_name(input_section);
-                        if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored(holder) {
+                        if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored_in(obj, shndx) {
                             discarded_global(files, bin, resolution, *gidx, (obj.name, holder))?;
                         }
                         (mapped != 0).then_some((mapped, 0))
