@@ -252,6 +252,14 @@ seconds with identical assertion and witness counts on all 19 proofs.
 All 19 response mutations were caught. Keep those proofs serial since
 a single replay can still use 5 GiB.
 
+On four local CPUs, the resolver extraction, veneer, ENDBR, Wasm table
+and AArch64 memory tagging suites together took 814 seconds with the
+same MiniSat settings, down from 938 seconds. Assertion and cover counts
+matched across all 13 proofs. Their 11 mutation replays fell from 2,472
+to 2,107 seconds in total, including clean baselines. All were caught.
+Keep the five PE address proofs in separate binaries. Combining them
+saved 61 seconds out of 1,154 but raised peak RSS from 3.0 to 7.9 GiB.
+
 ## Verification runs
 
 - Based on `c9286ed143`, Kani 0.68.0. OPT2 passed 12/12 covers

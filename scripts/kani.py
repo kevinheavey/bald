@@ -36,7 +36,10 @@ PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "me
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # On X196 and X213 this saves about 2 GiB each with the same cover counts.
-MINISAT_CRATES = {"bald-args-parse-b", "bald-wasm-types", "bald-response"}
+MINISAT_CRATES = {
+    "bald-aarch64-memtag", "bald-args-parse-b", "bald-elf-incr-endbr", "bald-layout-veneer",
+    "bald-resolve-extract-onepass", "bald-response", "bald-wasm-tables", "bald-wasm-types",
+}
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
 
