@@ -2,7 +2,7 @@
 pretty_name: Gentoo linker corpus
 license: other
 license_name: per-file-upstream-licenses
-license_link: LICENSES.md
+license_link: https://huggingface.co/datasets/{repo_id}/blob/{revision}/LICENSES.md
 tags:
 - linker
 - elf
@@ -21,6 +21,8 @@ configs:
   data_files: objects.parquet
 - config_name: exclusions
   data_files: exclusions.parquet
+- config_name: runtime
+  data_files: runtime.parquet
 ---
 
 # Gentoo linker corpus
