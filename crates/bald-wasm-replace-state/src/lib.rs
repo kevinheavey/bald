@@ -295,6 +295,28 @@ impl State {
     }
 }
 
+/// After an in-place patch rewrote the output that was `before` (its size
+/// and modification time), the state beside `cache` names the output as the
+/// patch left it, if it described the output before. Such a patch changes
+/// only what a changed object's structure fingerprint leaves out: its code
+/// bytes and code relocations. Every body keeps its ordinal and all data its
+/// address, and the symbols, uses and interface recorded here are the same,
+/// so the next re-placing patch need not link in full first.
+pub fn follow(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path) {
+    let Some(mut state) = State::load(cache).filter(|state| state.output == before) else {
+        return;
+    };
+    match bald_input_cache_io::stat_path(output) {
+        Some((_, identity)) => {
+            state.output = (identity.size, identity.mtime_ns);
+            state.save(cache);
+        }
+        None => {
+            let _ = std::fs::remove_file(State::path(cache));
+        }
+    }
+}
+
 pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,

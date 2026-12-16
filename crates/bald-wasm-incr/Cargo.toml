@@ -33,6 +33,7 @@ bald-wasm-incr-state.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
+bald-wasm-replace-state.workspace = true
 bald-wasm-room.workspace = true
 
 [dev-dependencies]

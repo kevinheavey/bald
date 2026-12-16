@@ -523,9 +523,25 @@ A Mach-O static executable (`-static`) is patched as a dynamic one is,
 keeping what a static link writes: no fixups, no dynamic symbol table, no
 export trie, and pointers that hold their targets' addresses. So is an
 image linked with `-no_data_in_code_info`. A patch needs the image's
-UUID, so `-no_uuid` outputs still relink in full. `-why_live` without
+UUID, so `-no_uuid` outputs still relink in full. The byte-for-byte relink
+tests rely on that (`bald_test_support_incremental::macho_static`): a patch
+places a grown atom in its section's reserve, where a fresh link moves its
+neighbours, and toolchains do not pass `-no_uuid`. `-why_live` without
 `-dead_strip` only warns that it is ignored, and leaves relinks
 incremental; with `-dead_strip` its report needs a full link.
+
+rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
+directory: `--version-script=` for ELF, `-exported_symbols_list` for
+Mach-O, `/DEF:` for PE. The relink identity takes such a list by its stable
+name and contents, as it does a Natvis file, so an edit that keeps the
+exports relinks incrementally and one that changes them links in full; a
+PE link then notes no module-definition file as an input either.
+
+A Wasm in-place patch changes only what a changed object's structure
+fingerprint leaves out, its code bytes and code relocations, so every body
+keeps its ordinal and all data its address. It re-stamps the re-place
+state of the image it patched, and the next edit that only a re-place
+takes no longer links in full first.
 
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's

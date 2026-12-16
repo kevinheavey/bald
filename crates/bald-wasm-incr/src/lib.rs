@@ -77,6 +77,7 @@ pub fn patch<T>(
             return Err("a changed input is not one the snapshot recorded".into());
         }
     }
+    let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
     let reframed = reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?;
     let output_size = reframed.size;
     if writes.iter().any(|(at, bytes)| at.saturating_add(bytes.len() as u64) > output_size) {
@@ -92,6 +93,9 @@ pub fn patch<T>(
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
+    if let Some(before) = before {
+        bald_wasm_replace_state::follow(cache_path, before, &opts.module.output);
+    }
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.module.output) {
         Some(stat) => {
@@ -391,8 +395,9 @@ fn patch_chunk(
     Ok(())
 }
 
-/// After a null link moved the output's timestamp: the snapshot follows it,
-/// if it described the output as it was (`before`).
+/// After a null link moved the output's timestamp: the snapshot and the
+/// re-place state follow it, each if it described the output as it was
+/// (`before`).
 pub fn follow_null(
     cache: CacheCommit<'_>,
     output: &std::path::Path,
@@ -403,6 +408,7 @@ pub fn follow_null(
         return;
     };
     let path = path_beside(cache_path);
+    bald_wasm_replace_state::follow(cache_path, (before.identity.size, before.identity.mtime_ns), output);
     match bald_output_stat::stat_output(output) {
         Some(after) => {
             bald_wasm_incr_snapshot::follow(&path, before, OutputStamp::new(after.identity, after.change_ns), renamed);

@@ -1241,6 +1241,35 @@ fn moved_codegen_units_re_place() {
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Null);
 }
 
+/// An in-place patch leaves every body at its ordinal and all data at its
+/// address, so the re-place state still describes the image it patched: an
+/// edit right after it that only a re-place takes re-places, rather than
+/// first linking in full because the output's stamp moved. So does one
+/// after a null link, which moves the stamp too.
+#[test]
+fn re_places_right_after_in_place_patches_and_null_links_re_place() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let run_c = "int value(int);\n__attribute__((export_name(\"run\"))) int run(void) { return value(5); }\n";
+    let value = |k: i32, extra: &str| format!("{extra}int value(int x) {{ return x * 2 + {k}; }}\n");
+    let units = |t: &mut Relink, name: &str, source: String| {
+        t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile(name, &source, &["-O1"]).to_string_lossy().into_owned());
+    };
+    units(&mut t, "a1.rcgu.c", value(1, ""));
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    // A constant edit patches in place; then the unit is renamed and grows
+    // a function, which only a re-place takes; and back.
+    units(&mut t, "a1.rcgu.c", value(2, ""));
+    runs_as_scratch(&t, Verdict::Patch);
+    units(&mut t, "a2.rcgu.c", value(3, "int spare(int y) { return y * 3; }\n"));
+    runs_as_scratch(&t, Verdict::Replace);
+    units(&mut t, "a1.rcgu.c", value(4, ""));
+    runs_as_scratch(&t, Verdict::Replace);
+    runs_as_scratch(&t, Verdict::Null);
+    units(&mut t, "a5.rcgu.c", value(5, "int spare(int y) { return y * 5; }\n"));
+    runs_as_scratch(&t, Verdict::Replace);
+}
+
 /// Data that keeps its address across a re-place takes its new initial
 /// bytes there: a global's value, a static's, and a pointer to a constant
 /// of the same length that moved. One that grows past its place goes
