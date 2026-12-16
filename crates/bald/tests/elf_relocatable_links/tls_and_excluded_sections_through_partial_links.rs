@@ -176,3 +176,31 @@ fn excluded_debug_sections_follow_strip_options_through_partial_links() {
         assert_eq!(kept[1].contains(".debug_info.dwo"), strip.is_empty(), "{strip:?}");
     }
 }
+
+/// GNU ld 2.44 and LLD copy each input's `.llvm_addrsig` (an SHF_EXCLUDE
+/// table) into a `-r` output unchanged, one table after another, with
+/// `sh_link` 0: its symbol indexes no longer name the output's symbols, so a
+/// later LLD `--icf=safe` link warns that it ignores the table.
+#[test]
+fn partial_links_keep_address_significance_tables_unlinked() {
+    let Some(t) = setup() else { return };
+    let first = t.obj("sig1", ".text\n.globl f\nf: ret\n.globl g\ng: ret\n.addrsig\n.addrsig_sym g\n");
+    let second = t.obj("sig2", ".text\n.globl h\nh: ret\n.addrsig\n.addrsig_sym h\n");
+    for (personality, (reference, bald)) in pairs(&t).iter().enumerate() {
+        let results = [reference, bald].map(|linker| {
+            t.link_to_ok(linker, "part.o", &["-r", &first, &second], false);
+            let image = Image::read(&t.path("part.o"));
+            let table = image.expect(".llvm_addrsig");
+            let table = (table.kind, table.flags, table.link, image.contents(table).to_vec());
+            let icf = (personality == 1).then(|| {
+                let output = t.link(linker, &["--icf=safe", "-e", "f", "part.o"]);
+                assert!(output.status.success(), "{}", linker.display());
+                String::from_utf8_lossy(&output.stderr).contains("SHT_LLVM_ADDRSIG [index")
+            });
+            (table, icf)
+        });
+        assert_eq!(results[0], results[1], "{}", bald.display());
+        assert_eq!(results[1].0.2, 0, "{}", bald.display());
+        assert_ne!(results[1].1, Some(false), "{}", bald.display());
+    }
+}

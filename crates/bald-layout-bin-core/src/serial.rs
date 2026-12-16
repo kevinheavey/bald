@@ -1,7 +1,9 @@
 use crate::BinOptions;
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::Pow2Alignment;
-use bald_elf_types::{SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_NOBITS, SHT_PROGBITS};
+use bald_elf_types::{
+    SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NOBITS, SHT_PROGBITS,
+};
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
@@ -104,7 +106,9 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
         for shndx in (0..count).filter(|i| !deferred(i)).chain((0..count).filter(deferred)) {
             let shdr = &obj.sections[shndx];
             let comdat_dropped = comdat_mask.is_some_and(|m| m[shndx]);
-            if !obj.sec_class[shndx].named()
+            // GNU ld and LLD copy a partial link's address-significance tables
+            // unchanged; the writer clears their now stale symbol-table link.
+            if !(obj.sec_class[shndx].named() || relocatable && shdr.sh_type == SHT_LLVM_ADDRSIG)
                 || comdat_dropped
                 || relocatable && opts.mode.lld() && shdr.sh_type == 0x6fff_4c0c
                 || !relocatable && dropped_final_metadata(obj, shndx, opts.mode.lld())?

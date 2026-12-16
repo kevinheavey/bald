@@ -480,7 +480,7 @@ pub fn section_disposition_in<'link>(
     debug: DebugOutput,
     warnings: WarningSections,
 ) -> SectionDisposition<'link> {
-    debug_assert!(!name_irrelevant_type(shdr.sh_type) || name == b".stabstr");
+    debug_assert!(!name_irrelevant_type(shdr.sh_type) || name == b".stabstr" || shdr.sh_type == SHT_LLVM_ADDRSIG);
     if warnings == WarningSections::Gnu && name == b".gnu.warning" {
         return SectionDisposition::Dropped;
     }
