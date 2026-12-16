@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from dyn_publish import fixtures
+from lean_replay import lean_command
 from link_probe import HERE
 
 
@@ -75,20 +76,19 @@ def main():
                         "--", "--emit=mir="+str(mir)], cwd=HERE.parent, check=True)
 
         def replay(module, path, mode):
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / module,
-                            mir, path, mode], cwd=path.parent, check=True)
+            subprocess.run([*lean_command(module), mir, path, mode], cwd=path.parent, check=True)
 
         if args.commands:
-            replay("DynInvocationReplay.lean", args.commands.resolve(), "verify")
+            replay("DynInvocationReplay", args.commands.resolve(), "verify")
         elif args.verify:
-            replay("DynProofReplay.lean", args.verify.resolve(), "verify")
+            replay("DynProofReplay", args.verify.resolve(), "verify")
         else:
             manifest = matrix(args.linker.resolve(), root)
             # Both readers use the same immutable fixtures. Join the worker
             # even on failure before the temporary directory is removed.
             with ThreadPoolExecutor(max_workers=1) as pool:
-                prediction = pool.submit(replay, "DynInvocationReplay.lean", root / "commands.json", "matrix")
-                replay("DynProofReplay.lean", manifest, "matrix")
+                prediction = pool.submit(replay, "DynInvocationReplay", root / "commands.json", "matrix")
+                replay("DynProofReplay", manifest, "matrix")
                 prediction.result()
 
 

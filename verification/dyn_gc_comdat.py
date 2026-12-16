@@ -4,7 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from dyn_gc import HERE, instrument
+from dyn_gc import instrument
+from lean_replay import lean_command
 import link_observed_build as observer
 
 
@@ -106,8 +107,7 @@ never: .quad never
                 (work / "log").write_text("\n".join(r for r in rows if r.startswith("GC ")))
                 (work / "options").write_text(" ".join([mode, str(int(shared)), *labels]))
                 tests.append(work)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynGcComdatReplay.lean",
-                    *tests], check=True)
+    subprocess.run([*lean_command("DynGcComdatReplay"), *tests], check=True)
 
 
 if __name__ == "__main__":

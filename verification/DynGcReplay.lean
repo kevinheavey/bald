@@ -41,7 +41,7 @@ private def verify (path : String) : IO (List Nat) := do
     if flag == "-e" || flag == "-u" then some n else none
   let rhs := opts.filterMap fun flag =>
     match flag.splitOn "=" with
-    | ["--defsym",_,target] => if lld then some target else none
+    | ["--defsym",alias,target] => if lld || named.contains alias then some target else none
     | _ => none
   let roots := (named ++ rhs ++ ["_init","_fini"]).map Flow.Input.string
   let p := Policy.mk lld (opts.contains "-shared") roots (opts.contains "nostart-stop-gc")

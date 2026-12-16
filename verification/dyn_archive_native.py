@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from relr_encode_mir import ROOT
 from link_probe import build_probe
 
@@ -106,5 +107,4 @@ def run(linker):
         for member in ["data", "code"]:
             case("ld.lld", f"--fortran-common {member}.a tent.o")
         (work / "cases").write_text("\n".join(cases)+"\n")
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        ROOT/"verification/DynArchiveReplay.lean", work], cwd=ROOT, check=True)
+        subprocess.run([*lean_command("DynArchiveReplay"), work], cwd=ROOT, check=True)

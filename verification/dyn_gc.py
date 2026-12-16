@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 import link_observed_build as observer
 
 HERE = Path(__file__).resolve().parent
@@ -62,9 +63,9 @@ _start: .quad A, A, pick
 .section .text.local,"ax"
 local: ret
 .section .data.elided,"aw"
-.globl dead
-.hidden dead
-dead: .quad local
+.globl gc_target
+.hidden gc_target
+gc_target: .quad local
 .section .data.pin,"awR"
 .globl fixed
 .hidden fixed
@@ -73,10 +74,10 @@ fixed: .quad local
 .globl link
 .hidden link
 link: .quad fixed
-.section .data.md,"awo",@progbits,dead
+.section .data.md,"awo",@progbits,gc_target
 .globl ld_dead
 .hidden ld_dead
-ld_dead: .quad dead
+ld_dead: .quad gc_target
 .section .init_array,"aw",@init_array
 .globl ctor
 .hidden ctor
@@ -190,9 +191,10 @@ lsda_{name}: .long 0
         add(extra=(frames, ""), flags=("-u", "livefn"))
         add(extra=('.section bins,"aw"\n.quad B\n.section .data.boot,"aw"\n.quad __start_bins\n', ""),
             flags=("-z", "nostart-stop-gc"))
-        add(flags=("--defsym=alternate=dead", "-u", "alternate"))
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynGcReplay.lean", *tests],
-                   check=True)
+        # Use a name that cannot be read as a radix-suffixed number.
+        add(flags=("--defsym=alternate=gc_target",))
+        add(flags=("--defsym=alternate=gc_target", "-u", "alternate"))
+    subprocess.run([*lean_command("DynGcReplay"), *tests], check=True)
 
 
 def main():

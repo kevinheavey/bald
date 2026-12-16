@@ -4,7 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from dyn_gc_comdat import HERE, capture, observer
+from dyn_gc_comdat import capture, observer
+from lean_replay import lean_command
 
 
 def build(root):
@@ -179,8 +180,7 @@ def cases(root, linker, observed):
             (work / "log").write_text("\n".join(r for r in rows if r.startswith("GC ")))
             (work / "options").write_text(" ".join(flags))
             tests.append(work)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynRootsReplay.lean",
-                    *tests], check=True)
+    subprocess.run([*lean_command("DynRootsReplay"), *tests], check=True)
 
 
 if __name__ == "__main__":

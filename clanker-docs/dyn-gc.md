@@ -73,16 +73,22 @@ file. It does not establish their final virtual addresses.
 
 ## Coverage and boundaries
 
-The native matrix includes 18 GNU-mode and LLD-mode links in total,
+The native matrix includes 20 GNU-mode and LLD-mode links in total,
 using two ET_REL inputs for each. It checks executables and shared
 outputs, weak/strong competition, protected and hidden visibility,
 entry and forced roots, constructor arrays, early and late marks,
 conditional unwind edges, COMDAT groups, link-order metadata, marker
 references, `--defsym` and worker fanout across the 64-element boundary.
-The run checked 1,702 input sections, 1,308 graph edges, 608 successful
-atomic transitions and 676 symbol decisions. It rejected 234 changes,
+The run checked 1,800 input sections, 1,364 graph edges, 634 successful
+atomic transitions and 706 symbol decisions. It rejected 260 changes,
 including modified input flags and relocation symbol indices, changed
 mark orders and masks, and zeroed output symbol section indices.
+
+For the direct alias `--defsym=alternate=gc_target`, GNU ld retains the
+target when `-u alternate` requests the alias and sweeps it otherwise.
+LLD retains the target in both cases. The matrix exercises all four.
+The former name `dead` could be read as a radix-suffixed number, which
+hid the forced-alias case until the GNU expression parser changed.
 
 The general certificate accepts arbitrary graphs and prior discard
 masks. The independent object comparison requires x86-64 ELF64

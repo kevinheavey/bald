@@ -8,6 +8,7 @@ import tempfile
 
 from dyn_flow_file import LOADER
 from dyn_tls_use import build
+from lean_replay import lean_command
 from link_probe import artifacts, HERE
 from relr_encode_mir import ROOT
 
@@ -87,5 +88,4 @@ if __name__ == "__main__":
         probe(tmp)
         for replay in ["DynVariantTlsReplay", "DynVariantPltReplay"]:
             extra = ["stress"] if args.stress and replay == "DynVariantTlsReplay" else []
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE/(replay+".lean"), tmp, *extra],
-                           check=True)
+            subprocess.run([*lean_command(replay), tmp, *extra], check=True)

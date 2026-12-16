@@ -30,8 +30,18 @@ out=$(mktemp -d)
 trap 'wait; rm -r -- "$out"' EXIT
 export LEAN_PATH="$out"
 
+dynamic_replays=()
+if [[ -n "${1:-}" ]]; then
+    dynamic_replays=(
+        --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
+        --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
+        --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
+        --exe DynVariantTlsReplay --exe DynVariantPltReplay
+    )
+fi
+
 compile_modules() {
-    python3 ../scripts/compile-lean.py "$@" \
+    python3 ../scripts/compile-lean.py "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynVersionTypes DynVersion DynResolve DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
@@ -144,6 +154,7 @@ check_dynamic_images() {
     # Share this build's exact library paths with the dynamic and static probes.
     cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
+    export BALD_LEAN_BIN="$out"
     export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
     local cross=()
     local clang
@@ -363,7 +374,6 @@ if [[ "${1:-}" == --images ]]; then
     cargo test --locked -p bald-input-cache-store --test cache_wire
     check_dynamic_images
     linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
-    export BALD_LEAN_BIN="$out"
     # The image corpora use their own directories and only need the built linker.
     (
         for corpus in full stress; do

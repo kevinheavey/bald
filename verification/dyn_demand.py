@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from link_probe import HERE
+from lean_replay import lean_command
 
 
 def run(linker, tmp):
@@ -70,5 +70,4 @@ if __name__ == "__main__":
     parser.add_argument("--linker", type=Path, required=True)
     with tempfile.TemporaryDirectory() as work:
         run(parser.parse_args().linker.resolve(), Path(work))
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynDemandReplay.lean",
-                        work], check=True)
+        subprocess.run([*lean_command("DynDemandReplay"), work], check=True)

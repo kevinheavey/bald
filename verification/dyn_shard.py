@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import HERE, artifacts
 
 
@@ -206,7 +207,7 @@ def replay(tmp, ref, linker, exact=None, build_exact=False):
                         "--target-dir", target], cwd=ref, check=True)
         exact = target / "debug/bald-elf"
     links(tmp, linker, exact)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynShardReplay.lean", str(tmp)],
+    subprocess.run([*lean_command("DynShardReplay"), str(tmp)],
                    check=True, cwd=HERE)
 
 

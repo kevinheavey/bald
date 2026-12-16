@@ -247,8 +247,9 @@ phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
 
-For `--images`, the same Lean pass emits C for five replay executables
-and their local imports. The builder compiles the 85 objects once with
+For `--dynamic` and `--images`, the same Lean pass emits C for 14 dynamic
+replays and their local imports. The full `--images` run adds five image
+and link replays. The builder compiles each shared object file once with
 `leanc` and checks each entry point with `nm`. Without a local `main`,
 `leanc` can link Lake's entry point and return success without checking
 any images. [Standalone replays](../verification/lean_replay.py) still
@@ -274,6 +275,14 @@ run of 16 dynamic checks on matched CPU groups took 84.9 seconds before
 and 70.4 seconds with artifact reuse. An earlier trial on different CPU
 types gave the opposite ordering. These timings exclude the hosted queue
 and runner setup.
+
+On `07a7fcbb31`, adding the 14 dynamic executables increased the local
+four-CPU proof build from 147.7 to 160.9 seconds. The 35 checks from
+the start of the reference linker build through both background waits
+took 246.4 seconds interpreted and 165.2 seconds native. Both runs built
+the reference linker from scratch and produced the same 55 sorted result
+lines. Together those two phases saved 68 seconds. Other stages of the
+workflow were outside this measurement.
 
 On four local CPUs the 24 checks from the native loader through DTV took
 101 and 141 seconds in sequence versus 50 and 60 seconds in three

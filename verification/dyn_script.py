@@ -6,6 +6,8 @@ import re
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -178,5 +180,4 @@ if __name__ == "__main__":
             root = Path(tmp)
             probe(root)
             fixtures(args.linker.resolve(), root)
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynScriptReplay.lean",
-                            root], check=True)
+            subprocess.run([*lean_command("DynScriptReplay"), root], check=True)

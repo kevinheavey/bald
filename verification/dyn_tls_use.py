@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from dyn_flow_file import LOADER
+from lean_replay import lean_command
 from relr_encode_mir import ROOT
 
 
@@ -86,8 +87,7 @@ def main():
                 path.mkdir()
                 dirs.append(path)
                 build(args.linker.resolve(), path, mode, *options)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        "verification/DynTlsUseReplay.lean", *dirs], cwd=ROOT, check=True)
+        subprocess.run([*lean_command("DynTlsUseReplay"), *dirs], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
