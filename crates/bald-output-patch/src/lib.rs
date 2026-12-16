@@ -9,7 +9,7 @@ use bald_elf_abi::{Ehdr, Ehdr32, Phdr, Phdr32};
 use bald_elf_types::{
     Arch, EI_OSABI, ELF_MAGIC, ELFCLASS64, ELFDATA2LSB, ET_EXEC, EV_CURRENT, PF_R, PF_W, PF_X, PT_DYNAMIC,
     PT_GNU_EH_FRAME, PT_GNU_PROPERTY, PT_GNU_RELRO, PT_GNU_SFRAME, PT_GNU_STACK, PT_INTERP, PT_LOAD, PT_NOTE, PT_NULL,
-    PT_PHDR, PT_TLS, SHN_LORESERVE, SHN_XINDEX,
+    PT_OPENBSD_NOBTCFI, PT_OPENBSD_WXNEEDED, PT_PHDR, PT_TLS, SHN_LORESERVE, SHN_XINDEX,
 };
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
@@ -69,15 +69,16 @@ pub struct ElfHeaderLayout<'a> {
     pub tls: Option<TlsInfo>,
     pub stack_exec: bool,
     pub gnu_stack: Option<u64>,
+    /// lld's `-z nobtcfi` and `-z wxneeded`: PT_OPENBSD_NOBTCFI and PT_OPENBSD_WXNEEDED.
+    pub openbsd_nobtcfi: bool,
+    pub openbsd_wxneeded: bool,
     pub s390_pgste: bool,
 }
 
-/// A LOAD with nothing in the file (NOBITS alone) still names a place in it.
-/// The loader maps the file page at that offset over the LOAD's first page,
-/// so where another LOAD's file bytes share that page it must be theirs:
-/// the same file page those bytes come from. Otherwise the lowest offset
-/// congruent to its address, as GNU ld gives: past the end, llvm-objcopy
-/// refuses the image.
+/// A LOAD with nothing in the file (NOBITS alone) still names a place in it. The loader maps the file page at that
+/// offset over the LOAD's first page, so where another LOAD's file bytes share that page it must be theirs: the same
+/// file page those bytes come from. Otherwise the lowest offset congruent to its address, as GNU ld gives: past the
+/// end, llvm-objcopy refuses the image.
 fn empty_load_offset(segments: &[Segment], seg: &Segment, p_align: u64) -> u64 {
     let p_align = p_align.max(1);
     let page = seg.vaddr & !(p_align - 1);
@@ -88,11 +89,9 @@ fn empty_load_offset(segments: &[Segment], seg: &Segment, p_align: u64) -> u64 {
         .map_or(seg.vaddr % p_align, |shared| shared.offset + (seg.vaddr - shared.vaddr))
 }
 
-/// The loader protects PT_GNU_RELRO from its start rounded down to a page.
-/// When that page also holds writable or executable bytes below the region
-/// (a script put `.data` just before the RELRO sections), protecting it would
-/// fault their first write or fetch: start at the next page instead, which
-/// protects less but never what must stay writable.
+/// The loader protects PT_GNU_RELRO from its start rounded down to a page. When that page also holds writable or
+/// executable bytes below the region (a script put `.data` just before the RELRO sections), protecting it would fault
+/// their first write or fetch: start at the next page instead, which protects less but never what must stay writable.
 fn relro_off_shared_page(outsecs: &[OutputSection], relro: RelroSegment, page: u64) -> RelroSegment {
     use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
     let below = relro.addr & !(page.max(1) - 1);
@@ -308,8 +307,13 @@ pub fn write_elf_headers(
         p_memsz: size,
         p_align: gnu_stack_align(arch, layout.lld),
     });
-    // The rest in the reference linker's order. lld's createPhdrs: TLS,
-    // DYNAMIC, GNU_RELRO, GNU_EH_FRAME, GNU_STACK, GNU_PROPERTY, the NOTEs,
+    // lld's OpenBSD markers name no section: PF_X, all else 0. GNU ld ignores the keywords.
+    let openbsd = [(layout.openbsd_nobtcfi, PT_OPENBSD_NOBTCFI), (layout.openbsd_wxneeded, PT_OPENBSD_WXNEEDED)]
+        .into_iter()
+        .filter(|&(wanted, _)| wanted)
+        .map(|(_, p_type)| Phdr { p_type, p_flags: PF_X, ..bytemuck::Zeroable::zeroed() });
+    // The rest in the reference linker's order. lld's createPhdrs: TLS, DYNAMIC, GNU_RELRO,
+    // GNU_EH_FRAME, GNU_STACK, OPENBSD_NOBTCFI, OPENBSD_WXNEEDED, GNU_PROPERTY, the NOTEs,
     // then the machine's own (ARM_EXIDX, RISCV_ATTRIBUTES). BFD's
     // _bfd_elf_map_sections_to_segments: DYNAMIC, the NOTEs, TLS,
     // GNU_PROPERTY, GNU_EH_FRAME, GNU_SFRAME, GNU_STACK, GNU_RELRO, with
@@ -317,13 +321,13 @@ pub fn write_elf_headers(
     // PHDR and INTERP.
     if layout.lld {
         phdrs.extend(tls.into_iter().chain(dynamic).chain(relro).chain(eh_frame));
-        phdrs.extend(sframe.into_iter().chain(stack).chain(property).chain(notes));
+        phdrs.extend(sframe.into_iter().chain(stack).chain(openbsd).chain(property).chain(notes));
         phdrs.extend(exidx.into_iter().chain(riscv));
     } else {
         let lead = (phdrs.iter()).take_while(|p| matches!(p.p_type, PT_PHDR | PT_INTERP)).count();
         phdrs.splice(lead..lead, riscv);
         phdrs.extend(dynamic.into_iter().chain(notes).chain(tls).chain(property));
-        phdrs.extend(eh_frame.into_iter().chain(sframe).chain(exidx).chain(stack));
+        phdrs.extend(eh_frame.into_iter().chain(sframe).chain(exidx).chain(stack).chain(openbsd));
         phdrs.extend(bald_layout_mbind::segments(layout.outsecs, layout.paged));
         phdrs.extend(relro);
     }
@@ -333,7 +337,9 @@ pub fn write_elf_headers(
     // A segment that describes sections inside a LOAD is loaded where they
     // are: its p_paddr follows the LOAD's, which a script's AT can move.
     let loads: Vec<(u64, u64, u64)> = layout.segments.iter().map(|seg| (seg.vaddr, seg.memsz, seg.paddr)).collect();
-    for phdr in phdrs.iter_mut().filter(|p| !matches!(p.p_type, PT_LOAD | PT_GNU_STACK | PT_NULL | 0x7000_0000)) {
+    let bare =
+        |t| matches!(t, PT_LOAD | PT_GNU_STACK | PT_OPENBSD_NOBTCFI | PT_OPENBSD_WXNEEDED | PT_NULL | 0x7000_0000);
+    for phdr in phdrs.iter_mut().filter(|p| !bare(p.p_type)) {
         if let Some(&(vaddr, _, paddr)) =
             loads.iter().find(|&&(vaddr, memsz, _)| (vaddr..vaddr + memsz.max(1)).contains(&phdr.p_vaddr))
         {

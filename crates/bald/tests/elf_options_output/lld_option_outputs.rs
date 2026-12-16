@@ -186,3 +186,93 @@ fn dependent_libraries_are_not_skipped_for_unrelated_files_of_the_same_name() {
         }
     }
 }
+
+/// An ELF64 little-endian file's program headers: (type, flags, offset,
+/// vaddr, paddr, filesz, memsz, align).
+fn program_headers(bytes: &[u8]) -> Vec<[u64; 8]> {
+    let word = |at: usize, len: usize| {
+        let mut value = [0u8; 8];
+        value[..len].copy_from_slice(&bytes[at..at + len]);
+        u64::from_le_bytes(value)
+    };
+    let (phoff, phnum) = (word(0x20, 8) as usize, word(0x38, 2) as usize);
+    (0..phnum)
+        .map(|i| {
+            let at = phoff + i * 56;
+            std::array::from_fn(|field| if field < 2 { word(at + 4 * field, 4) } else { word(at + 8 * (field - 1), 8) })
+        })
+        .collect()
+}
+
+/// LLD 23 writes `-z nobtcfi` and `-z wxneeded` as section-less
+/// PT_OPENBSD_NOBTCFI and PT_OPENBSD_WXNEEDED headers on any target, flags
+/// PF_X and every other field 0, right after PT_GNU_STACK and before
+/// PT_GNU_PROPERTY and the notes; repeating a keyword adds nothing. A PHDRS
+/// script lists its own headers (naming PT_OPENBSD_WXNEEDED as 0x65a3dbe7),
+/// and a relocatable link has none. Bald refused `-z wxneeded` and dropped
+/// `-z nobtcfi` as unknown.
+#[test]
+fn openbsd_z_markers_follow_lld() {
+    let Some(w) = Work::new(&["llvm-mc"]) else {
+        return;
+    };
+    w.asm(
+        "a.o",
+        ".globl _start\n_start: ret\n.data\n.quad _start\n\
+         .section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4,16,5\n.asciz \"GNU\"\n\
+         .long 0xc0000002,4,3\n.p2align 3\n\
+         .section .note.x,\"a\",@note\n.long 4,4,1\n.asciz \"ABC\"\n.long 0\n",
+    );
+    w.write(
+        "phdrs.lds",
+        "PHDRS { ph PT_PHDR PHDRS; text PT_LOAD FILEHDR PHDRS; data PT_LOAD; wx PT_OPENBSD_WXNEEDED; \
+         sc PT_OPENBSD_SYSCALLS FLAGS(5); }\n\
+         SECTIONS { . = SIZEOF_HEADERS + 0x200000; .text : { *(.text) } :text .data : { *(.data) } :data }\n",
+    );
+    // Layout (and so every LOAD and section-covering header's place) is Bald's
+    // own; the section-less headers and the order of the rest must be LLD's.
+    let compared =
+        |headers: Vec<[u64; 8]>| -> Vec<[u64; 8]> {
+            headers
+                .into_iter()
+                .filter(|h| h[0] != 1)
+                .map(|h| {
+                    if matches!(h[0], 0x6474_e551 | 0x65a3_dbe0..=0x65a3_dbef) {
+                        h
+                    } else {
+                        [h[0], 0, 0, 0, 0, 0, 0, 0]
+                    }
+                })
+                .collect()
+        };
+    for kind in [
+        &[][..],
+        &["-pie"],
+        &["-shared"],
+        &["-static", "-z", "execstack", "-z", "stack-size=0x2000"],
+        &["-z", "nognustack"],
+        &["-T", "phdrs.lds"],
+        &["-r"],
+    ] {
+        for keywords in
+            [&[][..], &["-z", "wxneeded"], &["-z", "nobtcfi"], &["-z", "wxneeded", "-z", "nobtcfi", "-z", "wxneeded"]]
+        {
+            let headers = |linker, out: &str| {
+                let mut args = vec!["a.o", "-o", out];
+                args.extend_from_slice(kind);
+                args.extend_from_slice(keywords);
+                w.ld_ok(linker, &args);
+                compared(program_headers(&std::fs::read(w.path(out)).unwrap()))
+            };
+            let reference = headers(Linker::Reference, "ref");
+            assert_eq!(headers(Linker::Bald, "bald"), reference, "{kind:?} {keywords:?}");
+            let marked = reference.iter().filter(|h| h[0] & !0xf == 0x65a3_dbe0 && h[1] == 1).count();
+            let expected = if kind.contains(&"-r") || kind.contains(&"phdrs.lds") {
+                0
+            } else {
+                keywords.contains(&"wxneeded") as usize + keywords.contains(&"nobtcfi") as usize
+            };
+            assert_eq!(marked, expected, "LLD 23 wrote {reference:x?} for {kind:?} {keywords:?}");
+        }
+    }
+}

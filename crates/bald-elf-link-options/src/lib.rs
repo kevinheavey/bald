@@ -505,6 +505,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         dead_reloc: &args.elf.linking.z_flags.dead_reloc,
         s390_pgste: arch == Arch::S390x
             && args.elf.linking.target_options.contains(&bald_args_targets::TargetOption::S390Pgste),
+        openbsd_nobtcfi: args.elf.linking.z_flags.nobtcfi,
+        openbsd_wxneeded: args.elf.linking.z_flags.wxneeded,
         gnu_stack: (!args.elf.linking.z_flags.nognustack && gnu_stack.is_none_or(|stack| stack.header()))
             .then(|| args.elf.linking.z_flags.stack_size.unwrap_or(0)),
         shared: args.elf.output_kind.is_shared(),

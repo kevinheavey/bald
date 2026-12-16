@@ -68,6 +68,8 @@ fn emit(sections: &[OutputSection], segments: &[Segment], base: u64, entry: u64)
                 stack_exec: false,
                 gnu_stack: None,
                 s390_pgste: false,
+                openbsd_nobtcfi: false,
+                openbsd_wxneeded: false,
             },
             0,
             0,

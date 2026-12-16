@@ -49,5 +49,7 @@ pub fn of<'a>(layout: &'a Layout<'_>) -> ElfHeaderLayout<'a> {
         stack_exec: layout.image.stack_exec,
         s390_pgste: layout.image.s390_pgste,
         gnu_stack: layout.image.gnu_stack,
+        openbsd_nobtcfi: layout.image.openbsd_nobtcfi,
+        openbsd_wxneeded: layout.image.openbsd_wxneeded,
     }
 }

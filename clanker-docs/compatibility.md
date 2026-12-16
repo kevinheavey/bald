@@ -259,6 +259,13 @@ reference linkers and known limitations.
   during layout; spare words are padding).
 - LLD 23's `-z memtag-*` options work in LLD mode (LLD 23 itself crashes
   writing a dynamic executable's tags); GNU mode ignores them.
+- LLD mode's `-z wxneeded` and `-z nobtcfi` write LLD's section-less
+  PT_OPENBSD_WXNEEDED and PT_OPENBSD_NOBTCFI headers (PF_X, all else 0,
+  after PT_GNU_STACK) on every target; GNU mode warns that they are ignored,
+  as GNU ld does. For an ELFOSABI_OPENBSD output LLD also covers
+  `.openbsd.mutable`/`.randomdata`/`.syscalls` with PT_OPENBSD_MUTABLE/
+  RANDOMIZE/SYSCALLS headers (and lays those sections out its own way);
+  Bald does not.
 
 ### Debug information
 

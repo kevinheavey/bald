@@ -425,8 +425,13 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         match value {
             // lld takes MIPS PLT hazard barriers anywhere and lays out alike with section prefixes.
             "hazardplt" | "keep-data-section-prefix" | "nokeep-data-section-prefix" => return Ok(()),
-            // lld changes the output for these; bald has no such output.
-            "wxneeded" | "ifunc-noplt" => return Err(msg(format!("-z {value} is not implemented"))),
+            // OpenBSD's section-less markers, which lld writes for any target.
+            "nobtcfi" | "wxneeded" => {
+                *if value == "nobtcfi" { &mut link.z.flags.nobtcfi } else { &mut link.z.flags.wxneeded } = true;
+                return Ok(());
+            }
+            // lld changes the output for this; bald has no such output.
+            "ifunc-noplt" => return Err(msg(format!("-z {value} is not implemented"))),
             // lld matches report and policy keywords by the whole name before `=`.
             "cet-report" | "zicfilp" | "zicfiss" => return Err(msg(format!("unknown -z {value}= value: "))),
             _ if bald_args_targets::option(value).is_none()

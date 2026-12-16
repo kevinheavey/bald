@@ -29,6 +29,8 @@ fn layout(arch: Arch, output_machine: u16) -> ElfHeaderLayout<'static> {
         tls: None,
         stack_exec: false,
         s390_pgste: false,
+        openbsd_nobtcfi: false,
+        openbsd_wxneeded: false,
         gnu_stack: None,
     }
 }

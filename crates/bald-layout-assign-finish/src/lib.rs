@@ -382,6 +382,8 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             no_section_headers: opts.image.no_section_headers,
             noinhibit_exec: opts.image.noinhibit_exec,
             s390_pgste: opts.image.s390_pgste,
+            openbsd_nobtcfi: opts.image.openbsd_nobtcfi,
+            openbsd_wxneeded: opts.image.openbsd_wxneeded,
             gnu_stack: opts.image.gnu_stack,
             dead_reloc: opts.image.dead_reloc.to_vec(),
             load_align,

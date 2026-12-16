@@ -13,9 +13,9 @@ CRATES = HERE.parent / "crates"
 DEST = HERE / "DynHeadersRust.lean"
 PINS = {'layout-placement': '54784a2f4aaf4affa3d7d956',
         'layout-segments': '06369115aadfbe440ef11b14',
-        'layout-assign-sections': 'f5d5390037df3101b7b71207',
+        'layout-assign-sections': 'e738d0c32f55e76d77666f97',
         'layout-unloaded': '156ced1c362db87e60d6cc95',
-        'output-patch': '9e40d766811e89e8188168c8',
+        'output-patch': 'd6dfe4681c6b58f76893ee35',
         'output-tail': '2e35bae38cd6dc3f0c24a2bf',
         'output': '9b4a9a31020930938baa4c3b'}
 
@@ -39,7 +39,7 @@ def project(src):
     tail = src["output-tail"]
     alloc = src["output"]
     normal = re.search(r"if layout.lld \{\n        phdrs.extend\((.*?)\n    \} else \{(.*?)\n    \}", output, re.S)
-    lld, gnu = [re.findall(r"\b(tls|dynamic|relro|eh_frame|sframe|stack|property|notes|exidx|riscv)\b", x)
+    lld, gnu = [re.findall(r"\b(tls|dynamic|relro|eh_frame|sframe|stack|openbsd|property|notes|exidx|riscv)\b", x)
                 for x in normal.groups()]
     require("splice(lead..lead, riscv)" in normal[2], "RISC-V lead")
     require("bald_layout_mbind::segments" in normal[2], "GNU MBIND")
@@ -51,6 +51,8 @@ def project(src):
         "mbind_phdrs": "f.mbind.length",
         "opts.image.gnu_stack.is_some()": "bit f.stack",
         "opts.image.s390_pgste": "bit f.pgste",
+        "opts.image.openbsd_nobtcfi": "bit f.nobtcfi",
+        "opts.image.openbsd_wxneeded": "bit f.wxneeded",
         "attribute_phdrs": "f.riscv",
         "has_tls": "bit f.tls",
         "eh_hdr_sec.is_some()": "bit f.eh_frame",
@@ -94,6 +96,8 @@ def project(src):
         for k in words:
             if k == "mbind":
                 result.append("f.mbind")
+            elif k == "openbsd":
+                result.append(f"opt f.nobtcfi {0x65a3dbe8} ++ opt f.wxneeded {0x65a3dbe7}")
             elif k in ["notes", "loads", "riscv"]:
                 result.append(f"List.replicate {'n' if k == 'loads' else 'f.'+k} {types[k]}")
             else:
@@ -126,6 +130,8 @@ structure Features where
   mbind : List Nat := []
   relro : Bool := false
   pgste : Bool := false
+  nobtcfi : Bool := false
+  wxneeded : Bool := false
   spare : Nat := 0
   deriving Repr
 

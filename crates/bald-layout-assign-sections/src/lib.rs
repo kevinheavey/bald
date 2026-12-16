@@ -353,6 +353,8 @@ pub fn prepare<'link>(
     let fixed_extra_phdrs = mbind_phdrs
         + opts.image.gnu_stack.is_some() as u64
         + opts.image.s390_pgste as u64
+        + opts.image.openbsd_nobtcfi as u64
+        + opts.image.openbsd_wxneeded as u64
         + attribute_phdrs
         + has_tls as u64
         + eh_hdr_sec.is_some() as u64

@@ -60,10 +60,21 @@ fn spare_dynamic_tags_wrap_to_32_bits() {
 /// dropped with an "unknown" warning.
 #[test]
 fn lld_z_keywords_bald_cannot_honour_are_errors() {
-    for keyword in ["wxneeded", "ifunc-noplt"] {
-        assert!(parsed("ld.lld", &["a.o", "-z", keyword]).is_err(), "{keyword}");
-    }
+    assert!(parsed("ld.lld", &["a.o", "-z", "ifunc-noplt"]).is_err());
     assert!(parsed("ld.lld", &["a.o", "-z", "hazardplt"]).is_ok());
+}
+
+/// LLD's OpenBSD markers are kept for the program-header table; GNU ld
+/// ignores both keywords.
+#[test]
+fn openbsd_z_markers_are_lld_only() {
+    let args = parsed("ld.lld", &["a.o", "-z", "wxneeded", "-z", "nobtcfi"]).unwrap();
+    let z = &args.elf.linking.z_flags;
+    assert!(z.wxneeded && z.nobtcfi);
+    let args = parsed("ld.lld", &["a.o", "-z", "nobtcfi"]).unwrap();
+    assert!(!args.elf.linking.z_flags.wxneeded && args.elf.linking.z_flags.nobtcfi);
+    let args = parsed("ld.bfd", &["a.o", "-z", "wxneeded", "-z", "nobtcfi"]).unwrap();
+    assert!(!args.elf.linking.z_flags.wxneeded && !args.elf.linking.z_flags.nobtcfi);
 }
 
 /// An explicit /incremental is ignored beside /profile or an explicit REF
