@@ -39,6 +39,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -77,19 +78,33 @@ def output_of(arguments: list[str]) -> int | None:
     return None
 
 
+def expanded(arguments: list[str]) -> list[str]:
+    """`arguments` with each response file (`@path`, as Clang passes a long
+    command line: typst's) read in place, as GNU quoting splits it."""
+    out = []
+    for value in arguments:
+        if value.startswith('@') and Path(value[1:]).is_file():
+            out += expanded(shlex.split(Path(value[1:]).read_text(errors='replace')))
+        else:
+            out.append(value)
+    return out
+
+
 def as_linker(arguments: list[str]) -> int:
     """Clang runs this as its linker during a step."""
     state = json.loads(Path(os.environ[STATE]).read_text())
+    given, arguments = arguments, expanded(arguments)
     at = output_of(arguments)
     output = Path(arguments[at]) if at is not None else Path()
     binary = state['binary']
-    # rustc names a binary's output after its crate (`rust_analyzer-<hash>`).
-    crate = binary.replace('-', '_') + '-'
-    measured = at is not None and (output.name == binary or (output.name.startswith(crate)
-                                                            and '.' not in output.name))
+    # rustc names a binary's output after its crate (`rust_analyzer-<hash>`,
+    # or `rust_analyzer` where Cargo keeps it in `build/<package>/<hash>/out`).
+    crate = binary.replace('-', '_')
+    measured = at is not None and (output.name in (binary, crate) or (output.name.startswith(crate + '-')
+                                                                      and '.' not in output.name))
     if not measured:
         quiet = [state['arms']['bald-full']['command'][0], '--no-incremental', '--cache=0']
-        os.execv(quiet[0], quiet + arguments)
+        os.execv(quiet[0], quiet + given)
     names = list(state['arms'])
     shift = state['step'] % len(names)
     order = names[shift:] + names[:shift]
@@ -98,7 +113,10 @@ def as_linker(arguments: list[str]) -> int:
         spec = state['arms'][arm]
         target = Path(state['outputs']) / arm / binary
         target.parent.mkdir(parents=True, exist_ok=True)
-        command = spec['command'] + arguments[:at] + [str(target)] + arguments[at + 1:]
+        # Through a response file of its own: a long command line may not fit.
+        response = target.parent / 'arguments.rsp'
+        response.write_text(shlex.join(arguments[:at] + [str(target)] + arguments[at + 1:]))
+        command = spec['command'] + [f'@{response}']
         time.sleep(state['gap'])
         started = time.perf_counter()
         process = subprocess.run(command, capture_output=True, text=True, errors='replace')
