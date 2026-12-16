@@ -1,6 +1,7 @@
 //! Weak externals that lld-link accepts are no duplicate definitions:
 //! defaults that name the same global, one of them weak itself, and weak
-//! definitions beside a strong one that /OPT:REF later collects.
+//! definitions beside a strong one that /OPT:REF later collects, and
+//! differing absolute definitions beside such a regular one.
 
 use bald_test_support_pe::pe::{P, bald_msvc, lld_link, run};
 
@@ -30,4 +31,27 @@ fn weak_defaults_naming_one_global_or_beside_a_collected_strong_definition_link(
         run(lld_link("start", &p.path("lld.exe")).arg(opt).args(inputs));
         run(bald_msvc("start", &p.path("bald.exe")).arg(opt).args(inputs).env("BALD_CACHE", "0"));
     }
+}
+
+#[test]
+fn differing_absolutes_beside_a_collected_regular_definition_link() {
+    let Some(p) = P::with_tools() else { return };
+    let triple = "x86_64-windows-msvc";
+    let inputs = [
+        p.assemble("main", triple, ".text\n.globl start\nstart: ret\n"),
+        p.assemble("com", triple, ".section .text,\"xr\",discard,foo\n.globl foo\nfoo: ret\n"),
+        p.assemble("abs1", triple, ".globl foo\nfoo = 0x55\n"),
+        p.assemble("abs2", triple, ".globl foo\nfoo = 0x56\n"),
+    ];
+    for opt in ["/opt:ref", "/opt:noref"] {
+        run(lld_link("start", &p.path("lld.exe")).arg(opt).args(&inputs));
+        run(bald_msvc("start", &p.path("bald.exe")).arg(opt).args(&inputs).env("BALD_CACHE", "0"));
+    }
+    // Without the regular definition the absolutes still conflict.
+    let output = bald_msvc("start", &p.path("bald.exe"))
+        .args([&inputs[0], &inputs[2], &inputs[3]])
+        .env("BALD_CACHE", "0")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting absolute symbol foo"));
 }

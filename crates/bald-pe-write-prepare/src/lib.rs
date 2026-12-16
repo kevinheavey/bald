@@ -106,6 +106,20 @@ impl Prepared<'_> {
     }
     /// Eligibility for native metadata reservations before final output merges.
     #[inline]
+    /// Whether an external definition of `name` lost its section to
+    /// /OPT:REF: it still settled the name when symbols resolved. Scans every
+    /// symbol, so only rare diagnostics ask.
+    pub fn collected_definition(&self, objects: &[CoffObject<'_>], name: &[u8]) -> bool {
+        objects.iter().zip(&self.placements).any(|(object, placements)| {
+            object.symbols.iter().any(|symbol| {
+                symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && symbol.section_number > 0
+                    && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.collected())
+                    && object.symbol_name(symbol) == name
+            })
+        })
+    }
+
     pub fn native_candidate(&self, opts: &bald_pe_write_plan::PeOptions, objects: &[CoffObject<'_>]) -> bool {
         let has_call_graph = || {
             !opts.call_graph_order.is_empty()
