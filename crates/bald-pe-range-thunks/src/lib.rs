@@ -129,6 +129,9 @@ pub fn sites<'a>(
                 };
                 let at = relocation.virtual_address as usize;
                 let instruction = data.get(at..at + 4).map_or(0, |bytes| u32::from_le_bytes(bytes.try_into().unwrap()));
+                if !thunkable(relocation.rtype, instruction) {
+                    continue;
+                }
                 let immediate = BranchAddend::new(arm64_branch_addend(instruction, bits) as i32)
                     .context("unaligned ARM64 branch addend")?;
                 let site = RelocationSite::from_indices_unchecked(object_index, section_index, relocation_index);
@@ -170,6 +173,14 @@ pub fn sites<'a>(
         known::targets(objects, sections, sites, imports)
     });
     Ok(sites)
+}
+
+/// Whether a thunk can stand in for a relocation's target. BRANCH19 also
+/// fixes LDR (literal) and PRFM (literal), which read the target: routing
+/// them through a thunk would load its code, so an unreachable target must
+/// stay a range error.
+fn thunkable(kind: u16, instruction: u32) -> bool {
+    kind != bald_coff_types::IMAGE_REL_ARM64_BRANCH19 || instruction & 0x3b00_0000 != 0x1800_0000
 }
 
 // Count executable outputs in the same pass as the span. Only the distinction

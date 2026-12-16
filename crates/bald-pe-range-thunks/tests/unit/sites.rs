@@ -143,3 +143,18 @@ fn islands_stay_in_each_callers_output_section() {
     }
     assert_eq!(tail, 20);
 }
+
+#[test]
+fn literal_loads_never_take_a_branch_thunk() {
+    use bald_coff_types::{IMAGE_REL_ARM64_BRANCH14, IMAGE_REL_ARM64_BRANCH19, IMAGE_REL_ARM64_BRANCH26};
+    // b.eq, cbz x0, cbnz w1: branches a thunk may stand in for.
+    for branch in [0x5400_0000, 0xb400_0000, 0x3500_0001] {
+        assert!(thunkable(IMAGE_REL_ARM64_BRANCH19, branch));
+    }
+    // ldr w1 / ldr x0 / ldr q0 / ldrsw x2 / prfm (literal) read their target.
+    for load in [0x1800_0001, 0x5800_0000, 0x9c00_0000, 0x9800_0002, 0xd800_0000] {
+        assert!(!thunkable(IMAGE_REL_ARM64_BRANCH19, load));
+    }
+    assert!(thunkable(IMAGE_REL_ARM64_BRANCH26, 0x9400_0000));
+    assert!(thunkable(IMAGE_REL_ARM64_BRANCH14, 0x3600_0000));
+}
