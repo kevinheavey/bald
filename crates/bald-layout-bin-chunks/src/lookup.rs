@@ -1,4 +1,4 @@
-use crate::Chunks;
+use crate::{Chunk, Chunks};
 use bald_elf_types::SHT_NOTE;
 use bald_layout_bin_script::ContribRank;
 use rustc_hash::FxHashMap;
@@ -29,11 +29,14 @@ impl<'link> ChunkLookup<'link> {
     }
     /// Accumulate the section type just as successive output lookups would.
     /// ```compile_fail,E0308
-    /// let lookup = bald_layout_bin_chunks::lookup::ChunkLookup::new(true, false);
-    /// lookup.merge_type(&mut 0, bald_elf_types::SHT_PROGBITS);
+    /// fn add(chunk: &mut bald_layout_bin_chunks::Chunk<'_>) {
+    ///     let lookup = bald_layout_bin_chunks::lookup::ChunkLookup::new(true, false);
+    ///     lookup.merge_type(chunk, bald_elf_types::SHT_PROGBITS);
+    /// }
     /// ```
     #[inline]
-    pub fn merge_type(&self, output: &mut u32, section: bald_layout_bin_names::FoldedSection<'_>) {
+    pub fn merge_type(&self, chunk: &mut Chunk<'_>, section: bald_layout_bin_names::FoldedSection<'_>) {
+        let output = &mut chunk.sh_type;
         let (_, input) = section.parts();
         if *output != input {
             if self.lld {
@@ -48,11 +51,11 @@ impl<'link> ChunkLookup<'link> {
     pub fn find(
         &self,
         chunks: &Chunks<'link>,
-        name: &'link [u8],
+        section: bald_layout_bin_names::FoldedSection<'link>,
         rank: ContribRank,
-        sh_type: u32,
         flags: u64,
     ) -> Option<usize> {
+        let (name, sh_type) = section.parts();
         if let Some(hashed) = &self.hashed {
             return hashed.get(&(name, rank_key(rank, sh_type, flags, self.lld))).copied();
         }
@@ -71,11 +74,11 @@ impl<'link> ChunkLookup<'link> {
     pub fn find_default(
         &mut self,
         chunks: &Chunks<'link>,
-        name: &'link [u8],
+        section: bald_layout_bin_names::FoldedSection<'link>,
         rank: ContribRank,
-        sh_type: u32,
         flags: u64,
     ) -> Option<usize> {
+        let (name, sh_type) = section.parts();
         if !self.default_script || !bald_layout_section_init::default_statement(name) {
             return None;
         }

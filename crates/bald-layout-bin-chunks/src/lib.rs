@@ -86,7 +86,7 @@ const _: [(); 12] = [(); std::mem::size_of::<PackedClass>()];
 /// to `align` (the members' max, so member-level `align_up`s stay exact).
 #[derive(Clone, Copy)]
 pub struct Chunk<'link> {
-    pub name: &'link [u8],
+    name: &'link [u8],
     /// The script input spec that claimed these sections; `ORPHAN` when
     /// no script did. Chunks split on it so one output section's
     /// contributions can be replayed in the script's order.
@@ -95,7 +95,7 @@ pub struct Chunk<'link> {
     pub first_flags: u64,
     /// OR of allocation, write, execution and TLS flags over all contributors.
     pub wx: u64,
-    pub sh_type: u32,
+    sh_type: u32,
     pub size: u64,
     /// The fold can use the maximum without revalidating each file.
     ///
@@ -105,6 +105,40 @@ pub struct Chunk<'link> {
     /// }
     /// ```
     pub align: bald_arithmetic::Pow2Alignment,
+}
+
+impl<'link> Chunk<'link> {
+    /// The first contributor fixes the output name and seeds the merged type.
+    /// Both must come from the same classification, even when no merge follows.
+    #[inline]
+    pub fn first(
+        section: bald_layout_bin_names::FoldedSection<'link>,
+        rank: ContribRank,
+        first_flags: u64,
+        wx: u64,
+        size: u64,
+        align: bald_arithmetic::Pow2Alignment,
+    ) -> Self {
+        let (name, sh_type) = section.parts();
+        Self { name, rank, first_flags, wx, sh_type, size, align }
+    }
+
+    #[inline]
+    pub fn name(&self) -> &'link [u8] {
+        self.name
+    }
+
+    /// Only the typed merge may change a chunk's output type.
+    ///
+    /// ```compile_fail,E0616
+    /// fn reset(chunk: &mut bald_layout_bin_chunks::Chunk<'_>, raw: u32) {
+    ///     chunk.sh_type = raw;
+    /// }
+    /// ```
+    #[inline]
+    pub fn sh_type(&self) -> u32 {
+        self.sh_type
+    }
 }
 
 /// Files contribute to a handful of output names, so an inline array covers

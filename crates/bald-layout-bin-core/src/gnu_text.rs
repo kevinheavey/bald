@@ -3,7 +3,7 @@ use bald_error::implementation::missing;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 pub fn mask(bins: &[&mut bald_layout_bin_classify::FileBin<'_>]) -> u8 {
     bins.iter().flat_map(|bin| bin.chunks.as_slice()).fold(0, |mask, chunk| {
-        if chunk.name == b".text" { mask | chunk.rank.spec().map_or(0, |group| 1u8 << group.get()) } else { mask }
+        if chunk.name() == b".text" { mask | chunk.rank.spec().map_or(0, |group| 1u8 << group.get()) } else { mask }
     })
 }
 pub fn place(
@@ -15,7 +15,7 @@ pub fn place(
     let mut output = None;
     for (fi, bin) in bins.iter().enumerate() {
         for (ci, chunk) in bin.chunks.as_slice().iter().enumerate() {
-            if chunk.name == b".text" {
+            if chunk.name() == b".text" {
                 output = Some(places[fi][ci].0);
                 groups[chunk.rank.spec().map_or(5, |rank| rank.get() as usize)].push((fi, ci));
             }

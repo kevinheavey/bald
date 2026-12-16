@@ -15,6 +15,7 @@ CRATES = {
     "layout-default-names": "section_prefix output_name text_group special_text_group",
     "layout-bin-names": "incremental_pad_eligible default_orphan_name classify parts",
     "layout-section-init": "compatible compatibility default_statement",
+    "layout-bin-chunks": "first name sh_type lookup::find lookup::find_default lookup::merge_type",
     "layout-bin-classify": "pack_section",
     "layout-bin-core": "serial::bin",
     "layout-bin-order": "lay_out slot_advance",
@@ -29,8 +30,10 @@ def read(work):
     for crate, names in CRATES.items():
         bodies = {}
         for m in re.finditer(r"^fn ([^\n(]+)\(.*?^}", (work / (crate+".mir")).read_text(), re.M | re.S):
-            # The two FoldedSection methods have source locations in their MIR names.
-            name = re.sub(r"^<impl at [^>]+>::", "", m[1]) if crate == "layout-bin-names" else m[1]
+            # Keep module prefixes but strip source coordinates from method names.
+            name = m[1]
+            if crate in ("layout-bin-names", "layout-bin-chunks"):
+                name = re.sub(r"<impl at [^>]+>::", "", name)
             if name.split("::{")[0] in names.split():
                 check(name not in bodies, name)
                 bodies[name], = graphs(m[0]).values()
@@ -173,8 +176,19 @@ PINS = {
     "default_statement": "e8b2d81e67b892437bbd786b",
     "classify": "a624a0cf3b1487b3f01928d8",
     "parts": "7a3f798dc36f9dfefabe9652",
-    "pack_section": "e319f90c288f1d621b6875ff",
+    "first": "92cd20ba9db26ea0e80764fe",
+    "name": "0489ba98b25b408b5bc922b4",
+    "sh_type": "4a1554a05a0369b40d339101",
+    "lookup::find": "f448eafed8aa36f2354ca112",
+    "lookup::find::{closure#0}": "a001d7859305f50a5761546f",
+    "lookup::find_default": "fc9789a5aa9bd767353c3b9d",
+    "lookup::find_default::{closure#0}": "393f090c67c1441c683761d7",
+    "lookup::merge_type": "bdc4da22e4775486ba841d75",
+    "pack_section": "d9b3efad75090497221026f8",
     "pack_section::{closure#0}": "e099a350efdf7fd8c3c25817",
+    "pack_section::{closure#1}": "7a9eaf6734709175514e791e",
+    "pack_section::{closure#2}": "651376613c25ab65e937c56f",
+    "pack_section::{closure#3}": "9d170d23da19b2a666047e00",
     "serial::bin": "e9423273c6ea466309891177",
     "lay_out": "6485dddf630dfaf21de50170",
     "slot_advance": "bd755cfcb90bb9ab823eb3ef",

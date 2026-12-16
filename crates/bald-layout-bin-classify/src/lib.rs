@@ -760,51 +760,58 @@ fn pack_section<'link>(
         shdr.sh_type,
         lookup.lld() && rank.spec().is_none(),
     );
-    let (name, sh_type) = folded.parts();
-    let ci = match lookup.find(chunks, name, rank, sh_type, shdr.sh_flags) {
+    let wx = || {
+        shdr.sh_flags
+            & (SHF_ALLOC
+                | SHF_WRITE
+                | SHF_EXECINSTR
+                | SHF_TLS
+                | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 })
+    };
+    let advance = || {
+        if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
+            incremental_slot(sec_size)
+        } else {
+            sec_size
+        }
+    };
+    let packed = |ci: usize, rel| {
+        if ci >= PackedClass::MAX_CHUNKS {
+            return Err(bald_error::unsupported(format!(
+                "{}: too many distinct output sections in one object",
+                obj.name
+            )));
+        }
+        Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel }))
+    };
+    let ci = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
         Some(ci) => ci,
-        None if let Some(ci) = lookup.find_default(chunks, name, rank, sh_type, shdr.sh_flags) => ci,
+        None if let Some(ci) = lookup.find_default(chunks, folded, rank, shdr.sh_flags) => ci,
         None => {
-            let ci = chunks.push(Chunk {
-                name,
-                rank,
-                first_flags: shdr.sh_flags,
-                wx: 0,
-                sh_type,
-                size: 0,
-                align: Pow2Alignment::ONE,
-            });
+            // Offset zero satisfies every alignment. Seed the chunk once.
+            let ci = chunks.push(Chunk::first(folded, rank, shdr.sh_flags, wx(), advance(), align));
             lookup.inserted(chunks, ci, shndx + 1, obj.sections.len());
-            ci
+            return packed(ci, 0);
         }
     };
     let c = &mut chunks.as_mut_slice()[ci];
-    if (c.first_flags ^ shdr.sh_flags) & SHF_TLS != 0 {
-        return Err(bald_elf_section_contracts::tls_mismatch(c.name));
+    // The first contributor already supplied these bits for this file.
+    if c.first_flags != shdr.sh_flags {
+        if (c.first_flags ^ shdr.sh_flags) & SHF_TLS != 0 {
+            return Err(bald_elf_section_contracts::tls_mismatch(c.name()));
+        }
+        c.wx |= wx();
     }
-    c.wx |= shdr.sh_flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS);
-    if obj.e_machine == bald_elf_types::EM_X86_64 {
-        c.wx |= shdr.sh_flags & 0x1000_0000;
-    }
-    lookup.merge_type(&mut c.sh_type, folded);
+    lookup.merge_type(c, folded);
     c.align = c.align.max(align);
-    c.size = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
-    if c.size > u32::MAX as u64 {
+    let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
+    if start > u32::MAX as u64 {
         return Err(bald_error::unsupported(format!(
             "{}: sections named {} exceed 4GiB in one object",
             obj.name,
-            String::from_utf8_lossy(c.name)
+            String::from_utf8_lossy(c.name())
         )));
     }
-    if ci >= PackedClass::MAX_CHUNKS {
-        return Err(bald_error::unsupported(format!("{}: too many distinct output sections in one object", obj.name)));
-    }
-    let class = PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel: c.size as u32 });
-    let advance = if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
-        incremental_slot(sec_size)
-    } else {
-        sec_size
-    };
-    c.size = c.size.checked_add(advance).context("input section size overflows u64")?;
-    Ok(class)
+    c.size = start.checked_add(advance()).context("input section size overflows u64")?;
+    packed(ci, start as u32)
 }

@@ -96,46 +96,43 @@ pub(super) fn bin<'link>(
             let chunks = fb.chunks.as_slice();
             let places = storage.with_arena(|arena| arena.slice_zeroed::<(OutputSectionId, u64)>(chunks.len()));
             for (ci, c) in chunks.iter().enumerate() {
-                let key = (c.name.as_ptr() as usize, c.name.len());
+                let (name, sh_type) = (c.name(), c.sh_type());
+                let key = (name.as_ptr() as usize, name.len());
                 let slot = key.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - SEC_CACHE_BITS);
                 let e = &mut sec_cache[slot];
                 let idx = if !scripted
                     && opts.mode.lld()
-                    && let Some(name) = bald_section_hints::HintedName::from_output(c.name)
+                    && let Some(name) = bald_section_hints::HintedName::from_output(name)
                 {
-                    hinted.section(&mut outsecs, name, c.first_flags, c.sh_type)
+                    hinted.section(&mut outsecs, name, c.first_flags, sh_type)
                 } else if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec)) {
-                    outsecs.get_script_sec(c.name, c.first_flags, c.sh_type, command)
+                    outsecs.get_script_sec(name, c.first_flags, sh_type, command)
                 } else if (e.0, e.1) == key && {
                     let previous = &outsecs.secs[e.2];
                     if !scripted && opts.mode.lld() {
-                        previous.sh_type == c.sh_type
+                        previous.sh_type == sh_type
                     } else {
                         bald_layout_section_init::same_class(
                             previous.flags,
                             previous.sh_type,
                             c.first_flags,
-                            c.sh_type,
+                            sh_type,
                             opts.mode.lld(),
-                        ) || script.is_none() && !opts.mode.lld() && bald_layout_section_init::default_statement(c.name)
+                        ) || script.is_none() && !opts.mode.lld() && bald_layout_section_init::default_statement(name)
                     }
                 } {
                     e.2
                 } else {
                     let idx = match &orphan_classes {
-                        Some(classes) => {
-                            classes.section(&mut outsecs, c.name, c.first_flags, c.sh_type, opts.mode.lld())
-                        }
-                        None if outsecs.append_descriptions => {
-                            outsecs.get_default_sec(c.name, c.first_flags, c.sh_type)
-                        }
+                        Some(classes) => classes.section(&mut outsecs, name, c.first_flags, sh_type, opts.mode.lld()),
+                        None if outsecs.append_descriptions => outsecs.get_default_sec(name, c.first_flags, sh_type),
                         None if !opts.mode.lld()
-                            && bald_layout_section_init::default_statement(c.name)
-                            && outsecs.by_name.contains_key(c.name) =>
+                            && bald_layout_section_init::default_statement(name)
+                            && outsecs.by_name.contains_key(name) =>
                         {
-                            outsecs.by_name[c.name]
+                            outsecs.by_name[name]
                         }
-                        None => outsecs.get_sec_for(c.name, c.first_flags, c.sh_type, opts.mode.lld()),
+                        None => outsecs.get_sec_for(name, c.first_flags, sh_type, opts.mode.lld()),
                     };
                     *e = (key.0, key.1, idx);
                     idx
@@ -146,8 +143,8 @@ pub(super) fn bin<'link>(
                 }
                 osec.inputs.add_ordinary();
                 osec.flags |= c.wx;
-                if osec.sh_type == SHT_NOBITS && c.sh_type != SHT_NOBITS {
-                    osec.sh_type = c.sh_type;
+                if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
+                    osec.sh_type = sh_type;
                 }
                 osec.align = osec.align.max(c.align.get());
                 osec.size = c.align.checked_align_up(osec.size).context("output section alignment overflows u64")?;
@@ -266,7 +263,7 @@ pub(super) fn bin<'link>(
                         let (sec_size, align) = obj.section_geometry(shndx);
                         let sec_size = sec_size - deletions.total(InputSectionId::from_usize_unchecked(fi, shndx));
                         let advance =
-                            if opts.incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, c.name) {
+                            if opts.incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, c.name()) {
                                 incremental_slot(sec_size)
                             } else {
                                 sec_size
