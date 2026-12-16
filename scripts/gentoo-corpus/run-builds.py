@@ -187,7 +187,7 @@ def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -
 
 
 def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path, logf,
-                       extra_etc: dict[str, str] | None = None):
+                       extra_etc: dict[str, str] | None = None, keep_unplanned: bool = False):
     """Install the job's dependencies on reused layers (dep_layers.py).
 
     Returns (lower dirs for the build, layer chain to release, info), or
@@ -253,6 +253,14 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
     loose = lambda keys: {(k[0], k[1], "" if k[0] in from_source else k[2]) for k in keys}
     info["reused"] = len(STORE.layers[chain[0]]["keys"]) if chain else 0
     info["installed"] = len(installed) - info["reused"]
+    if deps_exit == "0" and keep_unplanned and loose(installed) != loose(planned):
+        # The test runner's two arms share whatever was installed: use it
+        # for this job only, not as a cached layer, and say what differed.
+        info["unplanned"] = [d[0] for d in sorted(loose(installed) ^ loose(planned))[:10]]
+        private = job / "private-layer"
+        shutil.rmtree(layer / "work", ignore_errors=True)
+        os.rename(layer, private)
+        return [config, private / "fs", *(STORE.fs(l) for l in chain), base], chain, info
     if deps_exit != "0" or loose(installed) != loose(planned):
         STORE.release(chain)
         shutil.rmtree(layer, ignore_errors=True)

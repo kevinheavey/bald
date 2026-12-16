@@ -272,7 +272,7 @@ def run_package(args: argparse.Namespace, row: dict) -> dict:
     chain: list[str] = []
     logf = open(out / "nspawn.log", "ab")
     try:
-        lowers, chain, info = rb.stage_dependencies(args, row, rec, job, logf, extra_etc)
+        lowers, chain, info = rb.stage_dependencies(args, row, rec, job, logf, extra_etc, keep_unplanned=True)
         result["layers"] = info
         if lowers is None:
             result["status"] = "skipped"
