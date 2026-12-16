@@ -3454,3 +3454,12 @@ ruff, +3.3 rust-analyzer), pre-sized extraction walks (level), longer or
 shorter Rayon idle spinning (128 rounds +1.5 ms, 8 level), the eager GC
 scan after selection instead of beside it (+0.4 ms), zeroed slot
 allocation (mimalloc still writes it).
+
+The wider pool across commit series (2026-12-16, 100 relinks each,
+against 3ae7a71507 reverted): ruff --no-incremental 7.17 s against 7.38
+(-2.8%), default 3.93 s against 3.99; rust-analyzer --no-incremental
+17.75 s against 17.97 (-1.2%), default 17.57 s against 17.33 (+1.4%: its
+33 re-placed relinks were 2-5% slower). The pool is sized before a link
+knows it will patch or re-place, so only a link certain to be full
+(not `--incremental`) is widened (2e24b38eac). Outputs agreed at every
+step.
