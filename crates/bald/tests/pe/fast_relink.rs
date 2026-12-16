@@ -4,8 +4,9 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_output_edits::coarse_times_prove_the_output;
 use bald_test_support_output_edits::flip_byte_keeping_mtime;
 use bald_test_support_pe::pe::{
-    P, PeCommand, assert_exit_in_prefix, assert_ok, file_has_u64, has, header_field, pdb_streams_without_invocation,
-    pe_data_directory, pe_section_bytes, read_at_rva, readobj, run_arm64_pe_payload, stderr, tools, wait_for_teardown,
+    P, PeCommand, assert_exit_in_prefix, assert_ok, assert_runs_42, file_has_u64, has, header_field,
+    pdb_streams_without_invocation, pe_data_directory, pe_section_bytes, read_at_rva, readobj, run_arm64_pe_payload,
+    stderr, tools, wait_for_teardown,
 };
 #[cfg(unix)]
 use bald_test_support_relink::coarse_mount::CoarseMount;
@@ -2790,6 +2791,30 @@ fn comdat_stand_ins_follow_their_providers() {
     t.cc("b.c", "__declspec(selectany) int v=41;int fb(void){return 1;}");
     assert_full(&link_nopdb(&t, &refs), "b's copy changing");
     assert_exit(&t, 43);
+}
+
+/// An archive member a patch leaves cold may give up a COMDAT another
+/// member's identical copy stands for at its old address: the patch keeps
+/// that copy where it is rather than freeing its gap for new contents.
+#[test]
+fn cold_members_given_up_comdats_keep_their_stand_ins() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let entry = t.cc(
+        "entry.c",
+        "const char*fa(void);const char*fb(void);\
+         int entry(void){const char*s=fb();return fa()[0]==s[0]&&s[4]=='o'&&!s[5]?42:1;}",
+    );
+    let a = t.cc("a.c", "const char*fa(void){return \"hello\";}");
+    let b = t.cc("b.c", "const char*fb(void){return \"hello\";}");
+    let archive = t.llvm_ar("s.lib", &[&a, &b]);
+    link_nopdb(&t, &[&entry, &archive]);
+    assert_runs_42(&t.path("app.exe"));
+    t.cc("a.c", "const char*fa(void){return \"held over, a much longer string than before\";}");
+    let archive = t.llvm_ar("s.lib", &[&a, &b]);
+    assert_patched(&link_nopdb(&t, &[&entry, &archive]), "a cold member giving up a stood-in COMDAT");
+    assert_runs_42(&t.path("app.exe"));
+    let rdata = pe_section_bytes(&t.path("app.exe"), b".rdata");
+    assert!(rdata.windows(6).any(|w| w == b"hello\0"), "the stood-in string went");
 }
 
 /// A COMDAT's copies can differ: when the object whose copy the image has

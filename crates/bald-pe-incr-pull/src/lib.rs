@@ -177,10 +177,12 @@ pub fn given_up(
 /// Names cold objects gave up (with each object): those the full link kept
 /// as COMDATs whose copies all select ANY (`State::any_comdats`), and the
 /// rest. A cold object's detail has no slot for the copy it no longer has.
-/// A changed object's copy takes the name over, as a plain one's would.
+/// A changed object's copy takes the name over, as a plain one's would. Each
+/// COMDAT stays pinned in its cold detail, as a warm object's does, so the
+/// gap keeps the copy standing in for it (`keys::keeps_copy`).
 pub fn split_comdats(
     par: &bald_par::Par,
-    state: &State,
+    state: &mut State,
     objects: &[(usize, CoffObject<'_>)],
     given_up: Vec<(usize, Pinned)>,
 ) -> (Vec<Pinned>, Vec<Pinned>) {
@@ -192,6 +194,9 @@ pub fn split_comdats(
                 .search(pin.key)
                 .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
     });
+    for (index, pin) in &comdats {
+        state.objects[*index].detail.iter_mut().for_each(|detail| detail.pinned.push(pin.clone()));
+    }
     (comdats.into_iter().map(|(_, pin)| pin).collect(), plain.into_iter().map(|(_, pin)| pin).collect())
 }
 

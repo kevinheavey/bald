@@ -274,7 +274,7 @@ fn once<'d, D: AsRef<[u8]>>(
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
     let (mut given_up, mut comdats, free) = pull::given_up(par, &state, &objects);
-    let (cold_comdats, cold_plain) = pull::split_comdats(par, &state, &objects, cold_given_up);
+    let (cold_comdats, cold_plain) = pull::split_comdats(par, &mut state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
     match pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
         Ok(verified) => verified.install(),
