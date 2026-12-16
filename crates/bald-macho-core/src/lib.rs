@@ -471,18 +471,16 @@ pub struct MachoOpts<'a> {
     /// `-S`: leave the debug map out. The DWARF it points at is unaffected —
     /// this only drops the stabs that say where to find it.
     pub strip_debug: bool,
-    /// `-init`: a symbol to run when the image is loaded, in addition to any
-    /// initialisers the inputs already carry.
+    /// `-init`: a symbol to run when the image is loaded, besides the initialisers the inputs carry.
     pub init: Option<&'a str>,
     pub emit_map: bool,
     /// `--print-symbol-order`: keep the call-graph profile's symbol order.
     pub print_symbol_order: bool,
     pub header: &'a HeaderOptions<'a>,
-    /// `-bundle_loader`: the loading executable's exports.
+    /// `-bundle_loader`: the loading executable's exports (and below, its weak and sorted TLV ones).
     pub loader_exports: &'a [Vec<u8>],
     pub previous_dylibs: &'a [bald_macho_types::PreviousDylib],
     pub loader_weak_exports: &'a [Vec<u8>],
-    /// The loader's thread-local exports, sorted, for checking TLV references.
     pub loader_thread_local_exports: &'a [Vec<u8>],
     /// `-u`: names that must be defined; dead stripping keeps them.
     pub undefined: &'a [String],
