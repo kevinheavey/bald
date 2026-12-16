@@ -64,6 +64,10 @@ pub struct State<'a> {
     /// Each object's `/EXPORT` directives, for patches to compare and to
     /// write the export table from.
     pub exports: Option<Box<bald_pe_incr_export_state::Exports>>,
+    /// ANY COMDATs whose kept copy a patch left in a later object when an
+    /// earlier one gained an identical copy, which a full link keeps: the
+    /// later copy may not change (sorted).
+    pub shadowed: Vec<u128>,
     /// Sorted by key: the full link's names, which patches leave alone.
     pub names: bald_pe_incr_names::Names<'a>,
     pub roots: Option<Box<bald_pe_incr_roots::Roots<'a>>>,
@@ -571,6 +575,8 @@ impl<'proof> State<'proof> {
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         put(out, usize::from(self.exports_all));
         bald_pe_incr_export_state::Exports::encode_option(self.exports.as_deref(), out);
+        put(out, self.shadowed.len());
+        self.shadowed.iter().for_each(|key| out.extend_from_slice(&key.to_le_bytes()));
         put_names(out, &self.added.to_vec());
         put(out, self.referenced.len() + self.undefined.len());
         let undefined = self.undefined.iter().map(|&(key, object)| (key, object | UNDEFINED));
@@ -790,6 +796,10 @@ impl<'proof> State<'proof> {
         };
         let exports_all = c.num()? != 0;
         let exports = bald_pe_incr_export_state::Exports::decode_option(&mut c)?.map(Box::new);
+        let mut shadowed = Vec::new();
+        for _ in 0..c.count::<16>()? {
+            shadowed.push(u128::from_le_bytes(c.array::<16>()?));
+        }
         let added = Added::from_sorted(read_names(&mut c)?);
         let (mut referenced, mut undefined) = (Vec::new(), Vec::new());
         for _ in 0..c.count::<20>()? {
@@ -940,6 +950,7 @@ impl<'proof> State<'proof> {
             fail_if_mismatch,
             exports_all,
             exports,
+            shadowed,
             names,
             roots,
             added,

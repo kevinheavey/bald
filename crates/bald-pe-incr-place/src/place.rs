@@ -339,7 +339,7 @@ pub fn place(
         if contents && !contents_hold {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        if !bald_pe_incr_select::discards::hold(
+        let Some(shadowed) = bald_pe_incr_select::discards::hold(
             par,
             state,
             oi,
@@ -348,9 +348,20 @@ pub fn place(
             &keep,
             image,
             contents_hold,
-        ) {
+        ) else {
             return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
-        }
+        };
+        state.shadowed.extend(shadowed);
+        state.shadowed.sort_unstable();
+        state.shadowed.dedup();
+    }
+    // A copy the image keeps though an earlier object holds one a full link
+    // would keep instead: the two were alike, and must stay so.
+    if let Some(key) =
+        bald_pe_incr_select::discards::shadowed_change(state, object, (&roles, &leader_keys), &keep, image)
+    {
+        let name = String::from_utf8_lossy(key);
+        return Err(format!("{} changes its copy of `{name}`, which an earlier object also holds", object.name).into());
     }
     // A COMDAT new to the image that this object keeps: objects placed
     // after it discard their copies, as a full link keeps the first.

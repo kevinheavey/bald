@@ -451,6 +451,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         referencer_objects,
         in_patch: Default::default(),
         patch_comdats: Default::default(),
+        shadowed: Vec::new(),
         section_keys: Default::default(),
         selection_dependencies: Default::default(),
         kept_aliases: kept_aliases(par, inputs),

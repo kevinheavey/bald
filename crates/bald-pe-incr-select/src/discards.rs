@@ -21,7 +21,8 @@ pub fn any_comdat(state: &State, key: u128) -> Option<bool> {
 /// that adds or renames an inline function or a string literal): each is
 /// selected as ANY, as is the copy kept, which an object before this one
 /// in input order holds, so the first copy wins either way; and the copy
-/// defines no other name that only it might provide.
+/// defines no other name that only it might provide. `Some` with the names
+/// whose kept copy, identical, is in an object after this one.
 #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's facts")]
 pub fn hold<'i>(
     par: &bald_par::Par,
@@ -32,7 +33,7 @@ pub fn hold<'i>(
     keep: &[Option<bool>],
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
     contents_hold: bool,
-) -> bool {
+) -> Option<Vec<u128>> {
     use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
     // A section defining an external name besides its leader's, found in
     // one pass: an object can discard tens of thousands of COMDATs.
@@ -102,7 +103,38 @@ pub fn hold<'i>(
     };
     use rayon::prelude::*;
     let compare: Result<Vec<_>, ()> = par.iter(roles).enumerate().filter_map(|role| hold(role).transpose()).collect();
-    compare.is_ok_and(|compare| {
-        compare.into_iter().all(|(si, rva, value)| crate::same_copy(state, object, si, (rva, value), image))
+    let compare = compare.ok()?;
+    compare
+        .into_iter()
+        .map(|(si, rva, value)| crate::same_copy(state, object, si, (rva, value), image).then_some(leader_keys[si]))
+        .collect()
+}
+
+/// A COMDAT the object keeps whose copy changed though an earlier object
+/// holds an identical one a full link would keep instead
+/// (`State::shadowed`): its name.
+pub fn shadowed_change<'o, 'i>(
+    state: &State,
+    object: &CoffObject<'o>,
+    (roles, leader_keys): (&[Option<Comdat<'o>>], &[u128]),
+    keep: &[Option<bool>],
+    image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
+) -> Option<&'o [u8]> {
+    if state.shadowed.is_empty() {
+        return None;
+    }
+    object.symbols.iter().find_map(|symbol| {
+        let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
+        let Some(Comdat::Leader { key, .. }) = roles.get(si).copied().flatten() else { return None };
+        let shadowed = keep[si] == Some(true)
+            && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && object.symbol_name(symbol) == key
+            && state.shadowed.binary_search(&leader_keys[si]).is_ok();
+        let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) =
+            shadowed.then(|| state.resolve_key(leader_keys[si])).flatten()
+        else {
+            return None;
+        };
+        (!crate::same_copy(state, object, si, (rva, symbol.value), image)).then_some(key)
     })
 }
