@@ -9,8 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn assemble(t: &TestDir, triple: &str, source: &str) -> PathBuf {
-    let input = t.write("input.s", source);
-    let object = t.path("input.o");
+    assemble_named(t, "input", triple, source)
+}
+fn assemble_named(t: &TestDir, name: &str, triple: &str, source: &str) -> PathBuf {
+    let input = t.write(&format!("{name}.s"), source);
+    let object = t.path(&format!("{name}.o"));
     Command::new("llvm-mc")
         .args(["-filetype=obj", "-triple", triple])
         .input_output(&input, &object)
@@ -151,5 +154,49 @@ fn gnu_partial_aligned_ranges_skip_pointer_padding() {
         link(&t, false, &object, true, &partial);
         assert_eq!(records(&partial, " FDE "), 0, "padding={padding}");
         assert_eq!(records(&partial, " CIE"), 0, "padding={padding}");
+    }
+}
+
+/// `ld.bfd -r` trims the last FDE's padding, so its `.eh_frame` (0x2c bytes,
+/// align 8) is followed by four bytes of alignment fill. LLD-mode `-r` must
+/// fold them into that FDE rather than leave a zero terminator mid-table.
+#[test]
+fn lld_partial_covers_eh_frame_alignment_gap_between_inputs() {
+    skip_unless!(available("llvm-mc"));
+    let t = TestDir::new();
+    let trimmed = assemble_named(
+        &t,
+        "trimmed",
+        "x86_64-linux-gnu",
+        ".text\n.globl _start\n_start: nop\nret\n.Lend:\n\
+        .section .eh_frame,\"a\",@progbits\n.p2align 3\n.Lcie:\n.long .Lce-.Lcb\n.Lcb:\n.long 0\n\
+        .byte 1\n.asciz \"zR\"\n.uleb128 1\n.sleb128 -8\n.byte 16\n.uleb128 1\n.byte 0x1b\n\
+        .byte 0x0c,7,8,0x90,1\n.p2align 3\n.Lce:\n.long .Lfe-.Lfb\n.Lfb:\n.long .-.Lcie\n\
+        .long _start-.\n.long .Lend-_start\n.uleb128 0\n.byte 0,0,0\n.Lfe:\n",
+    );
+    let section = readelf_stdout(&["-SW"], &trimmed);
+    assert!(section.lines().any(|line| line.contains(".eh_frame ") && line.contains(" 00002c ")), "{section}");
+    let other = assemble_named(
+        &t,
+        "other",
+        "x86_64-linux-gnu",
+        ".text\n.globl other\nother:\n.cfi_startproc\nnop\nret\n.cfi_endproc\n",
+    );
+    let partial = t.path("partial.o");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    Command::new(linker)
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "-r"])
+        .args([&trimmed, &other])
+        .arg("-o")
+        .arg(&partial)
+        .checked_as("partial link with an unpadded .eh_frame input");
+    let frames = readelf_stdout(&["--debug-dump=frames"], &partial);
+    assert!(!frames.contains("ZERO terminator"), "{frames}");
+    assert_eq!(records(&partial, " FDE "), 2, "{frames}");
+    for lld in [false, true] {
+        let final_image = t.path(if lld { "final-lld" } else { "final-gnu" });
+        link(&t, lld, &partial, false, &final_image);
+        assert_eq!(records(&final_image, " FDE "), 2, "lld={lld}");
     }
 }

@@ -98,6 +98,14 @@ reference linkers and known limitations.
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
   both.
+- `-r` in LLD mode extends the last record of an input `.eh_frame` over the
+  alignment padding before the next input, as GNU mode (and GNU ld) do.
+  ld.lld (18 to 23) leaves the zero fill, which reads as a terminator when
+  the input's size is not a multiple of its alignment (GNU `ld -r` output
+  trims the last FDE's padding: 0x2c bytes, align 8): every later record is
+  lost, and a final link fails ("relocation is not in any piece") or, with
+  GNU ld, aborts C++ throws. LLD mode only touches records at such gaps; GNU
+  mode also folds bytes after an input's last record into it.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
