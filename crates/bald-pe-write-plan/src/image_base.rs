@@ -17,10 +17,10 @@ pub fn auto_image_base(output: &str, i386: bool, start: Option<u64>) -> u64 {
 }
 
 fn base_from_hash(hash: u64, i386: bool, start: Option<u64>) -> u64 {
-    // GNU ld's pe.em and pep.em: the 32-bit range is smaller, and the
-    // 32-bit ImageBase field truncates a sum past 4 GiB.
+    // PE32 ImageBase arithmetic wraps at the width of the output field.
     if i386 {
-        start.unwrap_or(0x6150_0000).wrapping_add((hash << 16) & 0x0ffc_0000) & 0xffff_ffff
+        let base = std::num::Wrapping(start.unwrap_or(0x6150_0000) as u32);
+        u64::from((base + std::num::Wrapping((hash as u32) << 16 & 0x0ffc_0000)).0)
     } else {
         start.unwrap_or(0x1_c000_0000).wrapping_add((hash << 16) & 0x1_ffff_0000)
     }

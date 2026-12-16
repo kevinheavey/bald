@@ -321,6 +321,23 @@ pub fn place(
     }
 }
 
+/// A header may raise the alignment but cannot lower placement's CFG minimum.
+struct IslandAlignment(u64);
+
+impl IslandAlignment {
+    fn placed(text: &OutSec) -> Self {
+        Self(text.align.max(4))
+    }
+
+    fn include(&mut self, characteristics: u32) {
+        self.0 = self.0.max(align_of_characteristics(characteristics));
+    }
+
+    fn insertion(&self, used: u64) -> u64 {
+        align_up(used, self.0)
+    }
+}
+
 fn place_reserved(
     objects: &[CoffObject<'_>],
     sections: &mut SectionPlan<'_>,
@@ -345,14 +362,14 @@ fn place_reserved(
     // the alignment placement used, which `/guard:cf` raises to 16 for
     // code beyond what the header declares; the output section's own
     // alignment records it.
-    let mut max_align = sections.outsecs[text.index()].align.max(4);
+    let mut alignment = IslandAlignment::placed(&sections.outsecs[text.index()]);
     for (object_index, placements) in sections.placements.iter().enumerate() {
         for (section_index, placement) in placements.iter().enumerate() {
             if placement.dropped() || placement.folded || placement.out != text {
                 continue;
             }
             let header = &objects[object_index].sections[section_index];
-            max_align = max_align.max(align_of_characteristics(header.characteristics));
+            alignment.include(header.characteristics);
             if by_section.contains_key(&(object_index, section_index)) {
                 contributions.push((placement.off, object_index, section_index));
             }
@@ -392,7 +409,7 @@ fn place_reserved(
             continue;
         }
         let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
-        let inserted = align_up(used, max_align);
+        let inserted = alignment.insertion(used);
         for (target, slot) in slots {
             latest.insert(target, slot);
         }

@@ -110,10 +110,10 @@ pub(super) fn members(
         });
         if export.is_data && !export.noname {
             let marker = bstr::concat([b"__nm_".as_slice(), name.as_slice()]);
-            symbols.push((import, 3, 2));
-            symbols.last_mut().unwrap().0 = &marker;
-            index.push((marker.clone(), members.len()));
-            members.push(object(machine, &sections, &symbols)?);
+            symbols.push((&marker, 3, 2));
+            let member = object(machine, &sections, &symbols)?;
+            index.push((marker, members.len()));
+            members.push(member);
             index.push((imp.clone(), members.len() - 1));
             if compat_symbols {
                 index.push((compat.clone(), members.len() - 1));

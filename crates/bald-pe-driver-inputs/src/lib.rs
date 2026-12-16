@@ -57,6 +57,29 @@ pub fn deduplicate_objects(
     aliases.contents
 }
 
+/// Keep member insertion independent of the surrounding /start-lib.
+struct Expanded<'a> {
+    paths: Vec<PathBuf>,
+    datas: Vec<&'a [u8]>,
+    lazy: Vec<bool>,
+}
+
+impl<'a> Expanded<'a> {
+    #[inline]
+    fn member(&mut self, path: PathBuf, bytes: &'a [u8]) {
+        self.paths.push(path);
+        self.datas.push(bytes);
+        self.lazy.push(false);
+    }
+
+    #[inline]
+    fn operand(&mut self, path: PathBuf, bytes: &'a [u8], mode: InputMode) {
+        self.paths.push(path);
+        self.datas.push(bytes);
+        self.lazy.push(mode.lazy);
+    }
+}
+
 /// Expand whole archives into eager inputs, imports and resources.
 pub fn expand_whole_archives<'a>(
     par: &bald_par::Par,
@@ -71,9 +94,11 @@ pub fn expand_whole_archives<'a>(
     resources: &mut Vec<(PathBuf, &'a [u8])>,
     mut load_thin: impl FnMut(&std::path::Path) -> Result<&'a [u8]>,
 ) -> Result<(Vec<bool>, Vec<coff_archive::ShortImport>)> {
-    let mut out_paths = Vec::with_capacity(paths.len());
-    let mut out_datas = Vec::with_capacity(datas.len());
-    let mut lazy = Vec::with_capacity(paths.len());
+    let mut out = Expanded {
+        paths: Vec::with_capacity(paths.len()),
+        datas: Vec::with_capacity(datas.len()),
+        lazy: Vec::with_capacity(paths.len()),
+    };
     let mut whole_imports = Vec::new();
     for ((path, data), mode) in paths.drain(..).zip(datas.drain(..)).zip(modes) {
         if mode.whole && coff_archive::is_archive(data) {
@@ -96,7 +121,7 @@ pub fn expand_whole_archives<'a>(
                             // member stored inline would.
                             let mut import = coff_archive::parse_short_import(bytes)?;
                             import.library = bald_input_file_name::of_path(&path).into_owned();
-                            import.member = (out_paths.len(), *offset);
+                            import.member = (out.paths.len(), *offset);
                             whole_imports.push(import);
                             continue;
                         }
@@ -104,7 +129,7 @@ pub fn expand_whole_archives<'a>(
                     coff_archive::Member::Import(import) => {
                         let mut import = coff_archive::parse_short_import(import)?;
                         import.library = bald_input_file_name::of_path(&path).into_owned();
-                        import.member = (out_paths.len(), *offset);
+                        import.member = (out.paths.len(), *offset);
                         whole_imports.push(import);
                         continue;
                     }
@@ -120,30 +145,24 @@ pub fn expand_whole_archives<'a>(
                     continue;
                 }
                 if mode.group != 0 {
-                    groups.insert(out_paths.len(), mode.group);
+                    groups.insert(out.paths.len(), mode.group);
                 }
                 if bald_llvm_lto::is_bitcode(bytes) {
                     let member = coff_archive::BitcodeMember::from_archive(&path, data, *offset)?;
                     bitcode.insert((bytes.as_ptr() as usize, bytes.len()), member);
                 }
                 origins.insert(member_path.clone(), u32::try_from(bald_input_file_name::of_path(&path).len())?);
-                out_paths.push(member_path);
-                out_datas.push(bytes);
-                // As in lld-link, a whole archive's members are eager even
-                // between /start-lib and /end-lib.
-                lazy.push(false);
+                out.member(member_path, bytes);
             }
         }
         if mode.group != 0 {
-            groups.insert(out_paths.len(), mode.group);
+            groups.insert(out.paths.len(), mode.group);
         }
-        out_paths.push(path);
-        out_datas.push(data);
-        lazy.push(mode.lazy);
+        out.operand(path, data, mode);
     }
-    *paths = out_paths;
-    *datas = out_datas;
-    Ok((lazy, whole_imports))
+    *paths = out.paths;
+    *datas = out.datas;
+    Ok((out.lazy, whole_imports))
 }
 
 /// Diagnose duplicate eagerly loaded short-import definitions. /FORCE keeps
