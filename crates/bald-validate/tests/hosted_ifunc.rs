@@ -14,8 +14,10 @@ const SOURCE: &str = r#"
 typedef int (*fn)(void);
 static int impl_a(void){return 11;}
 static int impl_b(void){return 23;}
-static fn resolver_a(void){return impl_a;}
-static fn resolver_b(void){return impl_b;}
+// Keep both resolver choices opaque. Clang 22 can otherwise fold the
+// calls at -O2, leaving no IPLT for the mutation tests to exercise.
+static fn resolver_a(void){fn volatile selected=impl_a; return selected;}
+static fn resolver_b(void){fn volatile selected=impl_b; return selected;}
 int a(void) __attribute__((ifunc("resolver_a")));
 int b(void) __attribute__((ifunc("resolver_b")));
 #ifdef LIBRARY
