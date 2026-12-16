@@ -172,3 +172,34 @@ fn bitcode_reports_its_debug_information() {
         }
     }
 }
+
+/// A linker script given as an input stands for the objects its `INPUT`
+/// and `GROUP` commands name, beside it or in the working directory.
+#[test]
+fn a_script_input_samples_the_objects_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let (Some(debug), Some(_)) = (
+        object(dir.path(), "debug", "x86_64-linux-gnu", &["-g"]),
+        object(dir.path(), "release", "x86_64-linux-gnu", &[]),
+    ) else {
+        eprintln!("skipping: clang not found");
+        return;
+    };
+    let script = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let release = script("release.ld", "/* objects */ INPUT(release.o -lc =/x.o)\n");
+    let group = script("group.ld", "GROUP ( \"release.o\" AS_NEEDED ( missing.so ) )\n");
+    let nested = script("nested.ld", "INPUT(group.ld)\n# then\nGROUP(debug.o)\n");
+    let empty = script("empty.ld", "INPUT(missing.o)\nSECTIONS { .text : { *(.text) } }\n");
+    assert_eq!(sample([release.as_path()]), Some(false));
+    assert_eq!(sample([group.as_path()]), Some(false));
+    assert_eq!(sample([nested.as_path()]), Some(true));
+    assert_eq!(sample([empty.as_path()]), None);
+    // A script naming itself ends at the depth limit.
+    let cycle = script("cycle.ld", "INPUT(cycle.ld)\n");
+    assert_eq!(sample([cycle.as_path(), debug.as_path()]), Some(true));
+    assert_eq!(sample([cycle.as_path()]), None);
+}

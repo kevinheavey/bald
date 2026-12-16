@@ -65,6 +65,14 @@ fn objects_without_debug_information_link_in_full_by_default() {
     assert_ne!(link(&["release.o"], &[]), link(&["release.o"], &["--incremental"]));
     // A startup object built with -g does not make a release link incremental.
     assert_eq!(link(&["crt1.o", "release.o"], &[]), link(&["crt1.o", "release.o"], &["--no-incremental"]));
+    // Objects named by a script given as an input, or by a response file,
+    // decide as they would as operands.
+    t.write("release.ld", "INPUT(release.o)\n");
+    t.write("debug.ld", "GROUP(debug.o)\n");
+    t.write("release.rsp", "release.o\n");
+    assert_eq!(link(&["release.ld"], &[]), link(&["release.o"], &["--no-incremental"]));
+    assert_eq!(link(&["@release.rsp"], &[]), link(&["release.o"], &["--no-incremental"]));
+    assert_eq!(link(&["debug.ld"], &[]), link(&["debug.o"], &["--incremental"]));
 }
 
 /// `BALD_INCREMENTAL` is `--incremental` or `--no-incremental` for a

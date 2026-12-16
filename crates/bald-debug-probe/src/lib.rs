@@ -10,7 +10,10 @@
 use bald_elf_abi::layout::Layout;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
+
+mod script;
 
 /// How many of the link's own objects to read.
 pub const SAMPLE: usize = 8;
@@ -35,26 +38,46 @@ const TAIL_SECTIONS: u64 = 128;
 /// (ELF, Mach-O, COFF and WebAssembly objects):
 /// `Some(true)` if one does, `Some(false)` if some were read and none does,
 /// `None` if none could be read. Unreadable files and other formats are
-/// passed over; the link reports them itself.
+/// passed over; the link reports them itself. A linker script given as an
+/// input stands for the files its `INPUT` and `GROUP` commands name, read
+/// where it names them, so `ld s.ld` with `INPUT(a.o b.o)` samples what
+/// `ld a.o b.o` does.
 pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
     let mut read = 0;
     for path in paths {
         if read == SAMPLE {
             break;
         }
-        // Opening a FIFO even briefly can consume the link's only writer.
-        if startup_object(path) || !path.is_file() {
-            continue;
-        }
-        let Some(debug) = File::open(path).ok().and_then(|mut file| object_debug_info(&mut file)) else {
-            continue;
-        };
-        if debug {
+        if visit(path, &mut read, 0).is_break() {
             return Some(true);
         }
-        read += 1;
     }
     (read > 0).then_some(false)
+}
+
+/// Sample one input, counting the objects read without debug information
+/// in `read`; `Break` when one has it. `depth` counts the scripts that
+/// named `path`.
+fn visit(path: &Path, read: &mut usize, depth: usize) -> ControlFlow<()> {
+    // Opening a FIFO even briefly can consume the link's only writer.
+    if *read == SAMPLE || startup_object(path) || !path.is_file() {
+        return ControlFlow::Continue(());
+    }
+    let Ok(mut file) = File::open(path) else {
+        return ControlFlow::Continue(());
+    };
+    let mut head = [0u8; 64];
+    match debug_info(&mut file, &mut head) {
+        Some(true) => ControlFlow::Break(()),
+        Some(false) => {
+            *read += 1;
+            ControlFlow::Continue(())
+        }
+        None => {
+            let inputs = script::inputs(&mut file, &head, path, depth).unwrap_or_default();
+            inputs.iter().try_for_each(|input| visit(input, read, depth + 1))
+        }
+    }
 }
 
 /// The C runtime's and compiler's startup and teardown objects, which a
@@ -107,8 +130,13 @@ pub fn startup_object(path: &Path) -> bool {
 /// is not an ELF, Mach-O, COFF, WebAssembly or LLVM bitcode object, or its
 /// headers cannot be read.
 pub fn object_debug_info(file: &mut (impl Read + Seek)) -> Option<bool> {
-    let mut head = [0u8; 64];
-    let len = read_up_to(file, &mut head)?;
+    debug_info(file, &mut [0u8; 64])
+}
+
+/// [`object_debug_info`], leaving the file's first bytes in `head` (zeros
+/// past its end) for [`script::inputs`].
+fn debug_info(file: &mut (impl Read + Seek), head: &mut [u8; 64]) -> Option<bool> {
+    let len = read_up_to(file, head)?;
     let head = &head[..len];
     if head.starts_with(b"\x7fELF") {
         elf(file, head)
