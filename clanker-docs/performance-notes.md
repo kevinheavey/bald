@@ -3595,3 +3595,26 @@ Mold 1151): what limits it.
   787 against 793 ms), clock reads (the host's clocksource is HPET;
   ~60 CPU-ms, mostly idle waits). CREL decoding is ~240 CPU-ms, once at
   parse, branch-bound.
+
+Warm relinks, 2026-12-16 (main 308d7ed0a8, the commit series with rivals):
+
+| series | Bald incremental | Bald full | Wild | Mold |
+|---|---:|---:|---:|---:|
+| ruff-2026-12 | 3.87 s | 7.07 s | 7.70 s | 14.01 s |
+| rust-analyzer-2026-12 | 17.85 s | 18.02 s | | |
+
+An incremental link's full link took the per-section string merge
+whenever the relink cache was on, to keep each section's fragment hashes
+for the next link; the grouped merge ran only without a cache. With the
+cache on, the grouped merge now runs below 128 MiB of merge input. Paired
+over the series: ruff incremental 3.69 s against 3.90 s (0.948; its full
+relinks' layout 25 -> 17 ms), rust-analyzer (244 MB) 1.001, CMake 0.992.
+Unbounded it lost on typst (~500 MB): reusing cached hashes beat the
+grouped scan by ~27 ms of layout a full relink, and the slower links sent
+its attempts resting for 14 links (1.098). Below the bound typst is
+level (1.005).
+
+Not kept: refusing an edit's changed objects by size right after the
+change proof. No "reaches N MiB" refusal on ruff or rust-analyzer had
+enough changed bytes on its own; the archive members the edit pulls in
+take it over the limit, and finding them is most of the attempt's cost.
