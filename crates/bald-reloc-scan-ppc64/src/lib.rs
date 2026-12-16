@@ -370,6 +370,15 @@ pub fn record_attributes(
     }
 }
 
+/// Whether resolution left the site's symbol undefined and weak. On ppc64
+/// the flag's bit also carries a defined callee's local-entry field (see
+/// [`record_attributes`]), so a definition never reads as one.
+#[inline]
+fn undefined_weak(s: &Site<'_>) -> bool {
+    s.flags() & GF_UNDEFINED_WEAK != 0
+        && s.gidx().is_some_and(|g| !matches!(s.cx.common.resolution.globals[g.index()].def, Definition::Section(_)))
+}
+
 /// GNU ld 2.44's position-dependent executable: a writable narrow or
 /// PC-relative field naming a weak reference the loader may bind takes a
 /// record of its own type, as a pointer does (`nopie_weak_words`), so a
@@ -379,7 +388,7 @@ pub fn record_attributes(
 fn loader_weak_field(s: &Site<'_>, rtype: u32) -> bool {
     !s.cx.common.pic
         && !s.cx.common.lld
-        && s.flags() & GF_UNDEFINED_WEAK != 0
+        && undefined_weak(s)
         && matches!(rtype, R_PPC64_ADDR32 | R_PPC64_ADDR16 | R_PPC64_REL32 | R_PPC64_REL64)
         && s.cx.obj.sections[s.shndx].sh_flags & SHF_WRITE != 0
 }
@@ -620,7 +629,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
                 // Direct TOC access would bypass a preemptible IFUNC's loader binding.
                 let dso = if !s.cx.common.lld
                     && toc_relative(rtype)
-                    && s.flags() & GF_UNDEFINED_WEAK == 0
+                    && !undefined_weak(s)
                     && !(shared
                         && s.cx.has_ifuncs
                         && s.interposable().is_some_and(|g| s.cx.common.resolution.defined_ifunc(self.1, g)))
