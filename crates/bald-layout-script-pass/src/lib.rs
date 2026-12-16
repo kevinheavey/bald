@@ -165,7 +165,8 @@ fn check_assertions(failures: &[Vec<u8>]) -> Result<()> {
         None => Ok(()),
     }
 }
-fn check_discarded_plt(sc: &Sections, outsecs: &[OutputSection]) -> Result<()> {
+/// GNU ld refuses a script that discards a table the dynamic output needs.
+pub fn check_discarded_plt(sc: &Sections, outsecs: &[OutputSection]) -> Result<()> {
     let dynstr = !sc.lld && sc.claim_linker_made(b".dynstr") != Some(bald_script_sections::Place::Discard);
     let required_table = |section: &&OutputSection| {
         !sc.lld

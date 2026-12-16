@@ -6560,6 +6560,21 @@ fn lld_tls_file_size_ignores_empty_sections() {
     assert_eq!((fields[4], fields[5]), ("0x000004", "0x000004"), "{tls}");
 }
 
+/// An INSERT script that discards a dynamic table the output needs fails as
+/// a full script does, as in GNU ld, instead of writing a broken image.
+#[test]
+fn gnu_insert_discarding_dynamic_tables_fails() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("plt.s", ".text\n.globl f\nf: call ext@PLT\nret\n");
+    for (section, message) in
+        [(".got.plt", "discarded output section: `.got.plt'"), (".dynsym", "could not find section .dynsym")]
+    {
+        let script = format!("SECTIONS {{ /DISCARD/ : {{ *({section}) }} }} INSERT AFTER .text;\n");
+        let error = link_err(&t, "disc", &script, &["-shared"]);
+        assert!(error.contains(message), "{section}: {error}");
+    }
+}
+
 /// ld.lld keeps an output with only empty inputs, which starts the LOAD and
 /// sets its LMA offset: the next AT> section in it follows that offset.
 #[test]
