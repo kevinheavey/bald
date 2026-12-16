@@ -34,6 +34,12 @@ BLOCKS = {
             "/etc/portage/package.use/corpus-autounmask"),
 }
 SUGGESTED_USE = "/etc/portage/package.use/corpus-deps"
+# USE chosen here to satisfy a package's REQUIRED_USE: the target's own
+# (`any-of ( X wayland )` with neither on by default), or a dependency's when
+# Portage's suggested change would violate it.
+REQUIRED_USE_FILE = "/etc/portage/package.use/corpus-required-use"
+UNMET = re.compile(r'has unmet requirements\.\n- (\S+?)::\S+ ', re.M)
+VIOLATING = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^,)]*), this change violates", re.M)
 # Binary packages whose recorded dependencies demand USE the configuration
 # does not have (a Qt module built against qtbase -opengl): build those from
 # source instead. In env/ so the job's configuration layer carries it.
@@ -77,19 +83,80 @@ def block_lines(out: str, header: str) -> list[str]:
     return lines
 
 
+def required_use_fix(cpv: str, wanted: dict[str, bool]) -> dict[str, bool] | None:
+    """The fewest USE changes to `cpv` that keep `wanted` and satisfy its
+    REQUIRED_USE (earlier flags in REQUIRED_USE first), or None."""
+    import itertools
+    import portage
+    from portage.dep import check_required_use
+
+    portdb = portage.db[portage.root]["porttree"].dbapi
+    settings = portage.config(clone=portage.settings)
+    try:
+        iuse_s, required, eapi = portdb.aux_get(cpv, ["IUSE", "REQUIRED_USE", "EAPI"])
+    except KeyError:
+        return None
+    settings.setcpv(cpv, mydb=portdb)
+    use = set(settings["PORTAGE_USE"].split())
+    iuse = {f.lstrip("+-") for f in iuse_s.split()}
+    forced, masked = set(settings.useforce), set(settings.usemask)
+    for flag, on in wanted.items():
+        (use.add if on else use.discard)(flag)
+
+    def ok(enabled: set[str]) -> bool:
+        return bool(check_required_use(required, enabled, iuse.__contains__, eapi=eapi))
+
+    if ok(use):
+        return dict(wanted)
+    order: list[str] = []
+    for token in required.replace("(", " ").replace(")", " ").split():
+        flag = token.lstrip("!").rstrip("?")
+        if flag in iuse and flag not in wanted and flag not in order:
+            if (flag in use and flag in forced) or (flag not in use and flag in masked):
+                continue
+            order.append(flag)
+    for depth in range(1, 5):
+        if len(order) ** depth > 2_000_000:
+            break
+        for flips in itertools.combinations(order, depth):
+            trial = use ^ set(flips)
+            if ok(trial):
+                return {**wanted, **{f: f in trial for f in flips}}
+    return None
+
+
 def configure(cpv: str, log) -> int:
     written: dict[str, list[str]] = {path: [] for _, path in BLOCKS.values()}
     suggested: dict[str, str] = {}
+    fixed: dict[str, dict[str, bool]] = {}
+    use_changes: dict[str, dict[str, bool]] = {}
     status = 1
     for round_no in range(1, MAX_ROUNDS + 1):
-        proc = subprocess.run([*EMERGE, *exclude_args(), f"={cpv}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # After a REQUIRED_USE choice, Portage's own USE autounmask can undo
+        # it and flip flags back and forth (obs-vkcapture: `wayland`, then
+        # `-wayland`, ...), even with --autounmask-use=n; from then on only
+        # its named suggestions ("Change USE: +X") apply.
+        emerge = [a for a in EMERGE if not a.startswith("--autounmask")] + ["--autounmask=n"] if fixed else EMERGE
+        proc = subprocess.run([*emerge, *exclude_args(), f"={cpv}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         out = proc.stdout.decode("utf-8", "replace")
         log.write(f"### round {round_no}\n{out}")
         status = proc.returncode
         changed = False
         for header, path in BLOCKS.values():
             for line in block_lines(out, header):
-                if line not in written[path]:
+                if path == BLOCKS["use"][1]:
+                    # Latest wins per atom and flag: Portage can ask for
+                    # `wayland` and later `-wayland`; keeping both lines
+                    # leaves the first answer in force.
+                    atom, *flags = line.split()
+                    for flag in flags:
+                        name = flag.lstrip("+-")
+                        if use_changes.setdefault(atom, {}).get(name) != (not flag.startswith("-")):
+                            use_changes[atom][name] = not flag.startswith("-")
+                            changed = True
+                    written[path] = [f"{a} " + " ".join(f if on else f"-{f}" for f, on in fl.items())
+                                     for a, fl in use_changes.items()]
+                elif line not in written[path]:
                     written[path].append(line)
                     changed = True
         for pkg, change in SUGGESTION.findall(out):
@@ -99,6 +166,27 @@ def configure(cpv: str, log) -> int:
             if suggested.get(f"={pkg}") != flags:
                 suggested[f"={pkg}"] = flags
                 changed = True
+        wants: dict[str, dict[str, bool]] = {pkg: {} for pkg in UNMET.findall(out)}
+        # A change that violates REQUIRED_USE, only when Portage offers no
+        # other way (`vulkan-loader +X` beats `obs-vkcapture -X`).
+        for chunk in out.split("One of the following packages is required to complete your request:")[1:]:
+            head, _, parents = chunk.partition("\n(dependency required by")
+            options = re.findall(r"^- .*$", head, re.M)
+            # A binary parent is built from source instead (EXCLUDE below).
+            binary_parent = parents.split("\n", 1)[0].endswith("[binary])")
+            if options and not binary_parent and all("this change violates" in o for o in options):
+                for pkg, change in VIOLATING.findall("\n".join(options)):
+                    wants[pkg] = {f.lstrip("+-"): not f.startswith("-") for f in change.split()}
+        for pkg, wanted in wants.items():
+            fix = required_use_fix(pkg, {**fixed.get(pkg, {}), **wanted})
+            if fix is not None and fix != fixed.get(pkg):
+                fixed[pkg] = fix
+                changed = True
+                log.write(f"### REQUIRED_USE fix for {pkg}: {fix}\n")
+        if fixed:
+            with open(REQUIRED_USE_FILE, "w") as f:
+                f.write("".join(f"={pkg} " + " ".join(fl if on else f"-{fl}" for fl, on in sorted(flags.items())) + "\n"
+                                for pkg, flags in sorted(fixed.items())))
         from portage.versions import cpv_getkey
         for parent in REQUIRED_BY_BINARY.findall(out):
             cp = cpv_getkey(parent)
