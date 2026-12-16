@@ -20,15 +20,26 @@ pub fn load_overrides<'link>(
 ) -> Result<()> {
     loop {
         // Commons are rare (C's -fcommon), so look for them first: without
-        // any, no defined name needs hashing and no member is searched.
+        // any, no member is searched and no defined name is hashed.
         let commons: Vec<Vec<&[u8]>> = par
             .iter(objects.as_slice())
             .map(|object| {
                 (object.symbols.iter()).filter(|symbol| symbol.is_common()).map(|symbol| object.sym_name(symbol)).collect()
             })
             .collect();
-        let mut commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();
+        let commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();
         if commons.is_empty() {
+            return Ok(());
+        }
+        // Which commons each member defines, found in parallel; the ordered
+        // pass below narrows them as members are chosen. A common no member
+        // offers needs no check for a definition among the objects.
+        let offered: Vec<Vec<&[u8]>> = par
+            .iter(remaining.as_slice())
+            .map(|member| member.defined_names().filter(|name| commons.contains(*name)).collect())
+            .collect();
+        let mut wanted: FxHashSet<&[u8]> = offered.iter().flatten().copied().collect();
+        if wanted.is_empty() {
             return Ok(());
         }
         let defined: Vec<Vec<&[u8]>> = par
@@ -39,23 +50,13 @@ pub fn load_overrides<'link>(
                         !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
                     })
                     .map(|symbol| object.sym_name(symbol))
-                    .filter(|name| commons.contains(name))
+                    .filter(|name| wanted.contains(name))
                     .collect()
             })
             .collect();
         for name in defined.into_iter().flatten() {
-            commons.remove(name);
+            wanted.remove(name);
         }
-        if commons.is_empty() {
-            return Ok(());
-        }
-        let mut wanted: FxHashSet<Vec<u8>> = commons.into_iter().map(<[u8]>::to_vec).collect();
-        // Which wanted names each member defines, found in parallel; the
-        // ordered pass below narrows them as members are chosen.
-        let offered: Vec<Vec<&[u8]>> = par
-            .iter(remaining.as_slice())
-            .map(|member| member.defined_names().filter(|name| wanted.contains(*name)).collect())
-            .collect();
         // Only an archive's first definer of a name is asked, as ld64's
         // table-of-contents lookup does.
         let mut asked: FxHashSet<(&str, &[u8])> = FxHashSet::default();
