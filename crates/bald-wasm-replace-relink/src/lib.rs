@@ -56,6 +56,11 @@ fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool
     }
 }
 
+/// Where a full link put each input, where its data ends and where room
+/// after it must stop, and what keeps each import live.
+pub type Recorded =
+    (Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64), Option<Vec<bald_wasm_replace_state::Witness>>);
+
 /// After a full link's cache is stored: the snapshot an in-place patch
 /// starts from and the state a re-placing one does, from where the link put
 /// each input (`placed`), where its data ends and where room after it must
@@ -65,9 +70,12 @@ pub fn record(
     opts: &bald_wasm_options::Options,
     cache_path: &std::path::Path,
     files: &[bald_wasm_incr_snapshot::record::InputFile<'_>],
-    placed: Option<(Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64))>,
+    placed: Option<Recorded>,
 ) {
-    let (mut placed, room) = placed.map_or((None, (0, 0)), |(placed, room)| (Some(placed), room));
+    let (mut placed, room, witnesses) = match placed {
+        Some((placed, room, witnesses)) => (Some(placed), room, witnesses),
+        None => (None, (0, 0), None),
+    };
     let path = bald_wasm_incr_snapshot::path_beside(cache_path);
     let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| (p.name.clone(), std::mem::take(&mut p.replace));
     let replace = placed.as_mut().map(|placed| placed.iter_mut().map(take).collect());
@@ -80,7 +88,8 @@ pub fn record(
     // With no room in memory, none is free: new data declines the patch.
     let room = if opts.reserves_memory_room() { Some(room) } else { None };
     let layout = (opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size), room);
-    bald_wasm_replace_state::record(&opts.module.output, cache_path, replace.filter(|_| saved.is_some()), layout);
+    let replace = replace.filter(|_| saved.is_some());
+    bald_wasm_replace_state::record(&opts.module.output, cache_path, replace, witnesses, layout);
 }
 
 /// Re-place `changes` into the output, or say why the link runs in full;

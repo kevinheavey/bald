@@ -56,7 +56,7 @@ pub fn plan<'a>(
     let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
     let objects: Vec<_> = placings.iter().map(|p| &p.object).collect();
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    bald_wasm_replace_check::bindings(
+    let witnesses = bald_wasm_replace_check::bindings(
         state,
         replaced,
         &objects,
@@ -424,7 +424,7 @@ pub fn plan<'a>(
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
-    state.memory = memory;
+    (state.memory, state.witnesses) = (memory, witnesses);
     Ok(Plan { writes, size, state })
 }
 
@@ -454,5 +454,5 @@ fn updated(
         let parts = (&p.object, &p.bodies[..], &p.segments[..], &p.want);
         bald_wasm_replace_check::update_pull(&mut objects, &pull.name, parts, customs);
     }
-    State { output: state.output, memory: state.memory, replaced: true, objects }
+    State { output: state.output, memory: state.memory, replaced: true, objects, witnesses: None }
 }

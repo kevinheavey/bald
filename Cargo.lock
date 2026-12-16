@@ -23586,6 +23586,7 @@ dependencies = [
  "bald-wasm-image-prefix",
  "bald-wasm-image-sections",
  "bald-wasm-import-names",
+ "bald-wasm-import-witness",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
  "bald-wasm-memory-types",
@@ -23697,6 +23698,16 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-import-witness"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-wasm-object",
+ "bald-wasm-replace-state",
  "hashbrown 0.15.5",
 ]
 
@@ -24068,6 +24079,7 @@ dependencies = [
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
  "bald-wasm-output-kind",
+ "bald-wasm-replace-state",
  "bald-wasm-segments",
  "tempfile",
 ]
@@ -24275,6 +24287,7 @@ name = "bald-wasm-replace-check"
 version = "8.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-wasm-import-witness",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-state",

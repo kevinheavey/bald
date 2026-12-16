@@ -2776,3 +2776,31 @@ fn edited_weak_winners_stay_bound_beside_aliased_losers() {
         relinks_as_scratch(flags, &[("a", &a1, &a2), ("b", b, b)], &[]);
     }
 }
+
+/// An edit that stops calling the only path to an import drops it, as the
+/// link does, though a function the link leaves out still calls it.
+#[test]
+fn dead_callers_an_edit_keeps_keep_no_import() {
+    let user = "int G(int);\n__attribute__((noinline)) int H(int x) { return G(x) * 2; }\n";
+    let a1 = format!("{user}__attribute__((export_name(\"t_a\"))) int t_a(void) {{ return G(5); }}\n");
+    let a2 = format!(
+        "{user}__attribute__((export_name(\"t_a\"))) int t_a(void) {{ return 5; }}\nint x2(void) {{ return 1; }}\n"
+    );
+    let b = "__attribute__((export_name(\"t_b\"))) int t_b(void) { return 3; }\n";
+    let g = "int R(int);\nint G(int x) { return R(x) + 1; }\n";
+    let r = "__attribute__((import_module(\"host\"), import_name(\"old_api\"))) int old_api(int);\n\
+             int R(int x) { return old_api(x) + 1; }\n";
+    relinks_as_scratch(&[], &[("a", &a1, &a2), ("b", b, b)], &[&[g, r]]);
+}
+
+/// An edit that stops calling a function another unit still calls, on the
+/// way to an import, re-places: the import stays live without it.
+#[test]
+fn edits_that_drop_a_call_another_unit_makes_re_place() {
+    let b = "__attribute__((import_module(\"host\"), import_name(\"api\"))) int api(int);\n\
+             __attribute__((noinline)) int g(int x) { return api(x) + 1; }\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) { return g(2); }\n";
+    let a1 = "int g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return g(5); }\n";
+    let a2 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 5; }\nint x2(void) { return 1; }\n";
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", a1, a2), ("b.rcgu.c", b, b)]);
+}

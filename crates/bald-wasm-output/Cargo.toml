@@ -16,6 +16,7 @@ bald-output-bytes.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-segments.workspace = true
 bald-wasm-incr-snapshot.workspace = true
+bald-wasm-replace-state.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true
 

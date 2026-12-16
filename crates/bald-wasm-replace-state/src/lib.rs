@@ -62,6 +62,38 @@ pub struct Object {
     pub weak_uses: Vec<String>,
 }
 
+/// One symbol on a [`Witness`]: the unit defining it, its name and
+/// whether it is local, and `via`, the name its predecessor refers to it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node {
+    pub unit: String,
+    pub name: String,
+    pub local: bool,
+    pub via: String,
+}
+
+/// Why a [`Witness`]'s first node is live: the command line exports it, it
+/// exports itself, it is a constructor, or it names retained data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Root {
+    Option,
+    Export,
+    Constructor,
+    Retained,
+}
+
+/// A chain of references by which the link reached the function import
+/// `module`.`name`: from a root, each node's chunk refers to the next,
+/// and the last to the import as `import`. While it holds the import stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Witness {
+    pub module: String,
+    pub name: String,
+    pub root: Root,
+    pub nodes: Vec<Node>,
+    pub import: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     /// The output's size and modification time when this was written.
@@ -73,9 +105,13 @@ pub struct State {
     /// no longer is the image a full link writes.
     pub replaced: bool,
     pub objects: Vec<Object>,
+    /// A [`Witness`] for each function import, or None if some import has
+    /// none.
+    pub witnesses: Option<Vec<Witness>>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL3";
+const MAGIC: &[u8; 8] = b"BWAREPL4";
+const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
     /// Which object left out each definition its `dead` names; None when
@@ -136,6 +172,18 @@ impl State {
             write_usize(&mut out, object.weak_uses.len());
             object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
+        word(&mut out, u64::from(self.witnesses.is_some()));
+        let witnesses = self.witnesses.as_deref().unwrap_or_default();
+        write_usize(&mut out, witnesses.len());
+        for w in witnesses {
+            [&w.module, &w.name, &w.import].iter().for_each(|text| write_blob(&mut out, text.as_bytes()));
+            word(&mut out, ROOTS.iter().position(|&r| r == w.root).unwrap_or_default() as u64);
+            write_usize(&mut out, w.nodes.len());
+            for n in &w.nodes {
+                [&n.unit, &n.name, &n.via].iter().for_each(|text| write_blob(&mut out, text.as_bytes()));
+                word(&mut out, u64::from(n.local));
+            }
+        }
         bald_cache_codec::seal(out, 0)
     }
 
@@ -171,7 +219,27 @@ impl State {
             let weak_uses = input.list::<8, _>(Cursor::string)?;
             Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses })
         })?;
-        input.is_done().then_some(Self { output, memory, replaced, objects })
+        let complete = match input.word()? {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        let witnesses = input.list::<32, _>(|input| {
+            let (module, name, import) = (input.string()?, input.string()?, input.string()?);
+            let root = *ROOTS.get(usize::try_from(input.word()?).ok()?)?;
+            let nodes = input.list::<32, _>(|input| {
+                let (unit, name, via) = (input.string()?, input.string()?, input.string()?);
+                let local = match input.word()? {
+                    0 => false,
+                    1 => true,
+                    _ => return None,
+                };
+                Some(Node { unit, name, local, via })
+            })?;
+            Some(Witness { module, name, root, nodes, import })
+        })?;
+        let witnesses = complete.then_some(witnesses);
+        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses })
     }
 
     /// Where the state of the link whose cache is at `cache` is kept.
@@ -195,6 +263,7 @@ pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,
     objects: Option<Vec<(String, Object)>>,
+    witnesses: Option<Vec<Witness>>,
     (global_base, stack_first, room): (Option<u64>, Option<u64>, Option<(u64, u64)>),
 ) {
     let memory = match room {
@@ -209,7 +278,7 @@ pub fn record(
             let objects = (objects.into_iter())
                 .map(|(name, object)| Object { name: bald_input_name::stable_input_name(&name).into_owned(), ..object })
                 .collect();
-            State { output, memory, replaced: false, objects }.save(cache);
+            State { output, memory, replaced: false, objects, witnesses }.save(cache);
         }
         None => {
             let _ = std::fs::remove_file(State::path(cache));
@@ -219,7 +288,7 @@ pub fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::{Custom, Data, Function, Object, State};
+    use super::{Custom, Data, Function, Node, Object, Root, State, Witness};
 
     #[test]
     fn states_round_trip_and_reject_truncation() {
@@ -245,6 +314,13 @@ mod tests {
                 uses: vec!["_RNvCs1_2rg4core".into(), "_RNvCs1_2rg4weak".into()],
                 weak_uses: vec!["_RNvCs1_2rg4weak".into()],
             }],
+            witnesses: Some(vec![Witness {
+                module: "wasi_snapshot_preview1".into(),
+                name: "fd_write".into(),
+                root: Root::Constructor,
+                nodes: vec![Node { unit: "rg.abc.rcgu.o".into(), name: "init".into(), local: true, via: String::new() }],
+                import: "__imported_fd_write".into(),
+            }]),
         };
         let bytes = state.encode();
         assert_eq!(&bytes[24..32], &(1u64 << 20).to_le_bytes());
