@@ -86,6 +86,20 @@ fn forward_debug_map<'data>(
         let interned = Name::Named(id);
         let mut output = *symbol;
         match symbol.n_type {
+            // A carried-over object path loses `-oso_prefix` as this
+            // link's own do.
+            N_OSO if input.oso_prefix.is_some() => {
+                let mut path = name.to_vec();
+                bald_macho_debug::strip_oso_prefix(&mut path, input.oso_prefix);
+                events.push(Event::Symbol {
+                    name: Name::Owned(path),
+                    n_type: symbol.n_type,
+                    n_sect: symbol.n_sect,
+                    n_desc: symbol.n_desc,
+                    n_value: symbol.n_value,
+                });
+                continue;
+            }
             N_SO | N_OSO | bald_macho_types::N_AST => {}
             N_GSYM
                 if symbol.n_sect == 0
@@ -155,7 +169,8 @@ fn debug_object<'data>(
     events.push(Event::Symbol {
         name: Name::Owned(object_path),
         n_type: N_OSO,
-        n_sect: 0,
+        // As ld64 writes it: the object's CPU subtype, capability bits aside.
+        n_sect: object.cpusubtype as u8,
         n_desc: 1,
         n_value: oso_paths.timestamp(&object.name, object)?,
     });

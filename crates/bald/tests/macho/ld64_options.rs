@@ -231,6 +231,25 @@ fn oso_prefix_trims_object_paths() {
     assert!(oso.ends_with(" main.o"), "{oso}");
 }
 
+/// The N_OSO entries a `-r` output carries over are written as ld64 writes
+/// its own: `-oso_prefix` trims their paths too, and their n_sect is the
+/// object's CPU subtype (3 for x86_64), which dsymutil reads.
+#[test]
+fn carried_over_debug_map_objects_take_the_prefix_and_subtype() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = t.compile(&["clang", "-target", "x86_64-apple-macos11"], "main.c", MAIN, &["-g"]);
+    let partial = t.link_to_ok("partial.o", &[&object], &["-r"]);
+    let prefix = format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR);
+    for (name, inputs) in [("direct.exe", &object), ("relinked.exe", &partial)] {
+        let exe = t.link_to_ok(name, &[inputs], &["-static", "-e", "_main", "-oso_prefix", &prefix]);
+        let symbols = symbol_table(&std::fs::read(&exe).unwrap());
+        let oso: Vec<_> = symbols.iter().filter(|symbol| symbol.n_type == 0x66).collect();
+        assert_eq!(oso.len(), 1, "{name}: {oso:?}");
+        assert_eq!(oso[0].name, "main.o", "{name}");
+        assert_eq!(oso[0].n_sect, 3, "{name}");
+    }
+}
+
 /// `-add_empty_section` creates the section with nothing in it.
 #[test]
 fn empty_section_is_created() {
