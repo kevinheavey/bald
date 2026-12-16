@@ -31,3 +31,19 @@ fn ignored_undefined_references_are_not_imported_by_a_pie() {
     t.link_ok(&t.bald("ld.bfd"), &["-pie", &object, "-z", "undefs"]);
     assert!(!imports_missing(&t));
 }
+
+/// With a shared library in the link, ld.lld treats an ignored undefined
+/// symbol as one the loader binds, so it refuses a PC-relative data reference
+/// to it instead of resolving the reference to the link-time zero.
+#[test]
+fn ignored_undefined_data_reference_in_a_dynamic_pie_is_refused() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    let t = AsmLinks::new();
+    let library = t.dso(std::path::Path::new("ld.bfd"), "lib", ".data\n.globl other\nother: .long 1\n");
+    let object = t.obj("undefined", ".text\n.globl _start\n_start: movl missing(%rip), %eax\ncall other@PLT\nret\n");
+    for option in [&["-z", "undefs"][..], &["--warn-unresolved-symbols"]] {
+        for linker in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")] {
+            t.link_fails(&linker, &[&["-pie", &object, &library][..], option].concat(), "missing");
+        }
+    }
+}

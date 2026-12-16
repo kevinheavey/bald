@@ -156,7 +156,8 @@ impl RelocScan for X86<'_> {
                             s.rtype(),
                             R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
                         )
-                        && (s.shared() || !s.cx.ignored_undefined(s.gidx())) =>
+                        // ld.lld refuses these even when undefined symbols are ignored.
+                        && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx())) =>
                 {
                     bald_elf_error_policy::report(
                         s.cx.common.report_errors.filter(|_| s.cx.common.lld),
@@ -274,6 +275,8 @@ fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
         si,
         if cx.shared {
             "cannot bind to a preemptible symbol in a shared library"
+        } else if cx.ignored_undefined(cx.global(si)) {
+            "cannot bind to an undefined symbol the loader may bind in a PIE"
         } else {
             "cannot bind to an undefined weak symbol the loader may bind in a PIE"
         },
