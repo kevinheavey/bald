@@ -237,6 +237,7 @@ pub fn launch(name: &str, exercise: Exercise) -> ExitCode {
 
 fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     let archive = name == "archive-members-pe";
+    let x64_only = archive || name == "weak-resolution-pe";
     let mingw = matches!(name, "init-order-pe" | "tls-semantic-pe");
     let native_option = matches!(name, "tls-semantic-pe" | "unwind-semantic-pe");
     let mut args = env::args().skip(1);
@@ -255,7 +256,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
             "--seeds" => count = Some(value()?.parse::<u64>()?),
             "--work" => work = PathBuf::from(value()?),
             "--native" if native_option => native = true,
-            "--arch" if !archive => {
+            "--arch" if !x64_only => {
                 targets = value()?
                     .split(',')
                     .map(|s| match s {
@@ -268,7 +269,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
             "-h" | "--help" => {
                 println!(
                     "fuzz-{name} [seconds] [seed] [--seed N] [--seeds N] [--bald PATH] [--work DIR]{}{}",
-                    if archive { "" } else { " [--arch x64,arm64]" },
+                    if x64_only { "" } else { " [--arch x64,arm64]" },
                     if native_option { " [--native]" } else { "" }
                 );
                 return Ok(true);
@@ -280,7 +281,9 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     ensure!(!native || cfg!(windows), "--native requires Windows");
     let tools: &[&str] = match name {
         "archive-members-pe" => &["clang"],
+        "weak-resolution-pe" => &[],
         "unwind-semantic-pe" => &["clang++", "llvm-nm"],
+        "pdb-semantic-pe" => &["clang++", "llvm-pdbutil", "llvm-symbolizer", "llvm-readobj"],
         _ if mingw => &["clang", "llvm-nm", "llvm-ar"],
         _ => &["clang", "llvm-nm"],
     };
@@ -323,7 +326,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
         }
         let mut rng = Rng::new(seed);
         let mode = if mingw { rng.choice(modes) } else { "msvc" };
-        let arch = if archive || mode == "gnu" { X64 } else { rng.choice(&targets) };
+        let arch = if x64_only || mode == "gnu" { X64 } else { rng.choice(&targets) };
         if !targets.contains(&arch) {
             continue;
         }
@@ -371,6 +374,8 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     let metric = match name {
         "gc-semantic-pe" => "loaded nodes collected",
         "icf-semantic-pe" => "cases with folds",
+        "pdb-semantic-pe" => "data symbols compared",
+        "weak-resolution-pe" => "cases both linkers link",
         _ => "",
     };
     for ((arch, mode), (total, measure)) in &tallies {

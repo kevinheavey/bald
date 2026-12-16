@@ -875,7 +875,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
   link.exe's order, not merged). As lld-link does, an import library never
   provides `DllMain` (LLD #82050), with a warning `/IGNORE:importeddllmain`
   silences. A chain of `/ALTERNATENAME`s lld-link leaves undefined (LLD
-  #159669) resolves, as in link.exe.
+  #159669) resolves, as in link.exe. An `/ALTERNATENAME` whose source a
+  loaded object declares as a weak external with a different default links,
+  taking the object's default; lld-link 23 reports it as a duplicate symbol.
+  `fuzz-weak-resolution-pe` keeps both cases out of its generated links.
 - An archive with a symbol index is read as lld-link reads it: a member is
   read only when a link extracts it, and is named `lib.a(member.o)` in
   diagnostics, maps and PDB modules even when other members share its name.
