@@ -26,6 +26,10 @@ pub(super) fn offsets(
         .position(|header| header.p_type == bald_elf_types::PT_TLS)
         .and_then(|index| membership.members[index].first().copied());
     let mut off = headers;
+    // A later LOAD member goes back to its own segment's bytes, before a
+    // section already placed: the image ends at the furthest end, not the
+    // last one.
+    let mut end = headers;
     for &id in order {
         let i = id.index();
         if outputs[i].flags & SHF_ALLOC == 0 {
@@ -46,6 +50,13 @@ pub(super) fn offsets(
                 // LLD went by address, so sections sharing one (OVERLAY
                 // members) or with their own AT overlapped or spread the
                 // file (LLD #222577, #222593).
+                if outputs[i].lma.get() < outputs[first].lma.get() {
+                    anyhow::bail!(
+                        "section {} loads below the first section of its segment, {}",
+                        String::from_utf8_lossy(&outputs[i].name),
+                        String::from_utf8_lossy(&outputs[first].name)
+                    );
+                }
                 member_offset(&outputs[first], &outputs[i])
             }
         } else {
@@ -54,9 +65,10 @@ pub(super) fn offsets(
         outputs[i].offset = FileOffset::new(pos);
         if !outputs[i].is_nobits() {
             off = pos + outputs[i].size;
+            end = end.max(off);
         }
     }
-    Ok(off)
+    Ok(end)
 }
 
 /// LLD creates headers before address assignment and before removing empty LOADs.
