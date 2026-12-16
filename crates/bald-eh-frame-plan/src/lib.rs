@@ -70,7 +70,10 @@ fn classify(context: &Context<'_, '_>, relocation: bald_elf_abi::Rela, pc_enc: u
     let Context { files, resolution, placements, section: input_section, policy, .. } = context;
     let object = files[input_section.file().index()];
     let symbol = relocation.sym() as usize;
-    let input = &object.symbols[symbol];
+    // Applying the record reports a symbol past the table; plan nothing.
+    let Some(input) = object.symbols.get(symbol) else {
+        return Target::Unknown;
+    };
     if !policy.lld
         && (input.is_undef()
             || symbol >= object.first_global
