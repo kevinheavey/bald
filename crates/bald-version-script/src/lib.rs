@@ -545,9 +545,9 @@ impl VersionScript {
         // global wildcard beats any matching local wildcard; if only the two
         // catch-alls match, global wins. The last non-star global match owns
         // the version.
-        // Anonymous definitions occupy VER_NDX_GLOBAL, before named nodes,
-        // independently of the order in which script files were read.
-        let rank = |i: usize| (self.lld && self.nodes[i].name.is_some(), i);
+        // Anonymous definitions occupy VER_NDX_GLOBAL, before named nodes, whatever file
+        // each came from; LLD ranks them all alike, so a global wildcard beats a local one.
+        let rank = |i: usize| if self.lld { self.nodes[i].name.as_ref().map_or(0, |_| i + 1) } else { i };
         let later = |old: Option<usize>, i: usize| old.is_none_or(|old| rank(i) >= rank(old));
         let mut global = None;
         let mut local = None;

@@ -44,6 +44,7 @@ mod interpreter_requests;
 mod language_toolchains;
 mod lazy_plt_and_weak_import_sweep;
 mod library_symbol_address_equality;
+mod lld_anonymous_version_scripts_split;
 mod lld_dynamic_metadata;
 mod lld_dynamic_no_spare_tags;
 mod lld_dynamic_symbol_tables;
