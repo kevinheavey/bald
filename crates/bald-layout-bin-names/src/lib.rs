@@ -297,9 +297,11 @@ pub fn is_init_priority_output(name: &[u8], lld: bool) -> bool {
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub struct InitPriority(u32);
 impl InitPriority {
+    pub const GNU_DEFAULT: Self = Self(u32::MAX);
+
     #[inline]
     pub fn gnu_compare(self, other: Self) -> Option<std::cmp::Ordering> {
-        if self.0 == u32::MAX || other.0 == u32::MAX {
+        if self == Self::GNU_DEFAULT || other == Self::GNU_DEFAULT {
             return Some(self.cmp(&other));
         }
         if self.0 == u32::MAX - 1 || other.0 == u32::MAX - 1 { None } else { Some(self.cmp(&other)) }
@@ -347,12 +349,11 @@ pub fn init_priority(in_name: &[u8], out_name: &[u8], lld: bool) -> InitPriority
         // LLD's legacy lists sort getPriority in descending order.
         return InitPriority(if matches!(out_name, b".ctors" | b".dtors") { !key } else { key });
     }
-    let default = InitPriority(u32::MAX);
     let suffixed = InitPriority(u32::MAX - 1);
     if in_name.len() > out_name.len() || in_name.starts_with(b".ctors.") || in_name.starts_with(b".dtors.") {
         bald_layout_script_input_order::init_priority_of(in_name).map_or(suffixed, InitPriority::numbered)
     } else {
-        default
+        InitPriority::GNU_DEFAULT
     }
 }
 /// Which non-allocated debug inputs reach the output.

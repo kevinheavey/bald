@@ -70,25 +70,17 @@ pub fn sort_init_priority(
                     let file = files[section.file().index()];
                     file.section_name(&file.sections[section.section().index()])
                 };
-                let compare =
-                    |&(a, pa): &(InputSectionId, bald_layout_bin_names::InitPriority),
-                     &(b, pb): &(InputSectionId, bald_layout_bin_names::InitPriority)| {
-                        pa.gnu_compare(pb)
-                            .unwrap_or_else(|| name(a).cmp(name(b)))
-                            .then_with(|| {
-                                if !sort_names && pa == init_priority(b".init_array", b".init_array", false) {
-                                    std::cmp::Ordering::Equal
-                                } else {
-                                    let (a, b) = (name(a), name(b));
-                                    if outsecs.secs[output_section].name.as_ref() == b".text" {
-                                        gnu_text::group(a).cmp(&gnu_text::group(b)).then_with(|| a.cmp(b))
-                                    } else {
-                                        a.cmp(b)
-                                    }
-                                }
-                            })
-                            .then_with(|| a.cmp(&b))
-                    };
+                // GNU targets here are only .init_array and .fini_array.
+                // Keep unsorted default priorities in input order.
+                let compare = |&(a, pa): &(InputSectionId, InitPriority), &(b, pb): &(InputSectionId, InitPriority)| {
+                    use std::cmp::Ordering::Equal;
+                    match pa.gnu_compare(pb) {
+                        Some(Equal) if !sort_names && pa == InitPriority::GNU_DEFAULT => Equal,
+                        Some(Equal) | None => name(a).cmp(name(b)),
+                        Some(order) => order,
+                    }
+                    .then_with(|| a.cmp(&b))
+                };
                 if contribs.iter().any(|&(_, p)| p.gnu_compare(p).is_none()) {
                     bald_layout_script_input_order::tree_order(&mut contribs, compare);
                 } else {
