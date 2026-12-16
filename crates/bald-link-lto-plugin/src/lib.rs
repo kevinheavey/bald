@@ -10,7 +10,7 @@ use bald_input_scan::is_slim_lto;
 use bald_input_types::RawInput;
 use bald_lto::{GeneratedInputs, InputFdPolicy, LtoPlugin};
 use bald_lto_abi::{LDPO_DYN, LDPO_EXEC, LDPO_PIE, LDPO_REL, OnloadFailed};
-use bald_lto_control::{Control, ControlKind as Kind};
+use bald_lto_control::{Control, ControlKind as Kind, gcc_options, lld_controls};
 use bald_lto_index::host::Host;
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
@@ -139,26 +139,22 @@ fn load_plugin<'link>(
         );
     };
     LtoPlugin::prepare_runtime()?;
-    let gcc = (config.path.is_some() || !llvm)
-        && Path::new(&plugin_path)
-            .file_name()
-            .and_then(|file| file.to_str())
-            .is_some_and(|file| file.contains("lto_plugin"));
-    let barriers = if !config.lld
-        && !wrap.is_empty()
-        && Path::new(&plugin_path).file_name().and_then(|name| name.to_str()).is_some_and(|s| s.starts_with("LLVMgold"))
-    {
+    let filename = || Path::new(&plugin_path).file_name().and_then(|file| file.to_str());
+    let gcc = (config.path.is_some() || !llvm) && filename().is_some_and(|file| file.contains("lto_plugin"));
+    let barriers = if !config.lld && !wrap.is_empty() && filename().is_some_and(|s| s.starts_with("LLVMgold")) {
         runtime::gnu_barriers(raw, wrap)
     } else {
         None
     };
     let wrap = barriers.as_deref().unwrap_or(wrap);
-    let mut options = Control::without(config.arguments, &[Kind::SaveTemps]);
+    let mut options = if gcc && config.lld {
+        gcc_options(lld_controls(config.arguments))
+    } else {
+        Control::without(config.arguments, &[Kind::SaveTemps])
+    };
     let mut resolution_file = None;
     let mut gcc_wrapper = None;
     if gcc {
-        // ld.lld's LTO options (--lto-O, -mllvm, mcpu=) configure LLVM; GCC's plugin would read them as inputs.
-        options.retain(|option| !config.lld || Control::parse(option).is_some());
         let wrapper_option = options.iter().position(|option| option.ends_with("lto-wrapper"));
         let explicit_wrapper = wrapper_option.map(|index| PathBuf::from(&options[index]));
         // ld.lld mode drops the driver's options; collect2 exports its lto-wrapper, which honours -B.

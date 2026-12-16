@@ -1,19 +1,20 @@
-// A full link on a filesystem with no delayed mtime change. Model stat,
-// sealing and the in-place header writes. Between release and teardown a
-// build tool can replace the file by one with any other identity.
-use std::cell::Cell;
+// Model full links with immediate or deferred stat, sealing and in-place
+// header writes. A build tool can replace the file after release.
+use std::cell::{Cell, OnceCell};
 include!("../../src/release.rs");
 
 mod bald_par {
     pub(crate) struct Par;
 }
 type CacheOutputIdentity = u64;
+type OutputDigest = u64;
 pub(super) type CacheCommit<'a> = &'a Path;
 pub(super) struct Path {
     touch: bool,
+    delayed: bool,
     current: Cell<Option<u64>>,
     settled: Cell<Option<u64>>,
-    release: Cell<Option<Option<u64>>>,
+    release: OnceCell<Option<u64>>,
     retried: Cell<bool>,
 }
 
@@ -24,32 +25,43 @@ impl Path {
     fn read(&self) -> &Self {
         self
     }
-    fn released(&self) -> Option<Option<u64>> {
-        self.release.get()
+    fn released_ref(&self) -> Option<Option<&u64>> {
+        self.release.get().map(Option::as_ref)
     }
     fn release(&self, digest: Option<u64>) {
-        assert!(self.release.replace(Some(digest)).is_none());
+        assert!(self.release.set(digest).is_ok());
     }
 }
 
 fn fast_relink_committed(_: &Path) -> bool {
     false
 }
-fn mtime_moves_at_writeback_at(_: &Path) -> bool {
-    false
+fn mtime_moves_at_writeback_at(path: &Path) -> bool {
+    path.delayed
 }
 fn output_digests(path: &Path) -> Option<&Path> {
     Some(path)
 }
-fn take(_: &bald_par::Par, _: &Path, _: (), _: Option<&Path>) -> Option<u64> {
-    unreachable!()
+fn take(_: &bald_par::Par, path: &Path, _: (), _: Option<&Path>) -> Option<u64> {
+    assert!(path.delayed);
+    path.current.get()
 }
 fn build_id_at(_: &Path) {}
 fn touch_modified(path: &Path) -> Result<(), ()> {
     path.touch.then_some(()).ok_or(())
 }
-fn sealed(_: &bald_par::Par, _: &Path, _: &Path, identity: u64) -> u64 {
-    identity
+fn sealed(_: &bald_par::Par, cache: &Path, source: OutputSource<'_>, identity: u64) -> u64 {
+    match source {
+        OutputSource::Foreground(path) => {
+            assert!(std::ptr::eq(path, cache) && path.release.get().is_none());
+            identity
+        }
+        OutputSource::Released(path, digest) => {
+            assert!(std::ptr::eq(path, cache) && path.release.get() == Some(&Some(*digest)));
+            // Abstract confirm: a mismatch disowns the identity.
+            if identity == *digest { identity } else { u64::MAX }
+        }
+    }
 }
 fn settled_output(path: &Path) -> Option<u64> {
     path.settled.get()
@@ -104,15 +116,15 @@ mod refresh {
             path.generation.set(Some(generation));
             Ok(Self(path))
         }
-        pub(super) fn stamp(self, identity: u64) -> Result<(), ()> {
+        pub(super) fn stamp(self, identity: super::Captured) -> Result<(), ()> {
             assert!(self.0.generation.get().is_some());
-            assert!(self.0.stamp.replace(Some(identity)).is_none());
+            assert!(self.0.stamp.replace(Some(identity.0)).is_none());
             Ok(())
         }
     }
 }
 
-fn refresh(path: &Header, pending: Pending, out_stat: Option<u64>) -> Result<(), ()> {
+fn refresh(path: &Header, pending: Pending, out_stat: Option<Captured>) -> Result<(), ()> {
     let stored = Some(());
     include!("../../src/restamp.rs")
 }
@@ -126,9 +138,10 @@ fn refresh_cannot_certify_a_replacement_after_failed_capture() {
     let releasing: bool = kani::any();
     let out = Path {
         touch,
+        delayed: false,
         current: Cell::new(stat_ok.then_some(before)),
         settled: Cell::new(None),
-        release: Cell::new(None),
+        release: OnceCell::new(),
         retried: Cell::new(false),
     };
     let par = bald_par::Par;
@@ -139,8 +152,9 @@ fn refresh_cannot_certify_a_replacement_after_failed_capture() {
 
     let header = Header { update_ok: kani::any(), generation: Cell::new(None), stamp: Cell::new(None) };
     let generation = kani::any();
-    let identity = output_identity(&par, &out, &out);
-    let result = refresh(&header, Pending { generation, code_root: () }, identity);
+    let stamp = Captured::get(&par, &out, &out);
+    let result = refresh(&header, Pending { generation, code_root: () }, stamp);
+    let identity = stamp.map(|value| value.0);
     let permitted = captured || !releasing;
     assert!(header.stamp.get() == (permitted && header.update_ok).then_some(before));
     assert!(header.generation.get() == header.update_ok.then_some(generation));
@@ -156,4 +170,27 @@ fn refresh_cannot_certify_a_replacement_after_failed_capture() {
     kani::cover!(releasing && captured && before != after && result.is_ok(), "pre-release identity retained");
     kani::cover!(captured && result.is_err(), "failed generation update cannot stamp");
     kani::cover!(!releasing && !captured && result.is_ok(), "retry before release");
+}
+
+#[kani::proof]
+fn delayed_writeback_needs_the_digest_held_at_release() {
+    let (before, after, readable): (u64, u64, bool) = kani::any();
+    let out = Path {
+        touch: false,
+        delayed: true,
+        current: Cell::new(readable.then_some(before)),
+        settled: Cell::new(None),
+        release: OnceCell::new(),
+        retried: Cell::new(false),
+    };
+    let par = bald_par::Par;
+    settle_output_before_release(&par, &out, true);
+    assert!(out.settled.get().is_none());
+    out.current.set(Some(after));
+    let identity = output_identity(&par, &out, &out);
+    assert!(identity == readable.then_some(if before == after { before } else { u64::MAX }));
+    assert!(out.retried.get() == readable);
+    kani::cover!(readable && before == after, "confirm the retained bytes");
+    kani::cover!(readable && before != after, "disown a changed output");
+    kani::cover!(!readable && before != after, "failed digest capture prevents a retry");
 }

@@ -16,7 +16,7 @@ pub(super) enum Disposition<'a> {
 
 struct Pending<'a> {
     member: Member<'a>,
-    offset: usize,
+    offset: bald_input_archive::HeaderOffset,
     disposition: Disposition<'a>,
 }
 
@@ -32,7 +32,13 @@ impl<'a> Ready<'_, 'a> {
         self,
         par: &bald_par::Par,
         min_len: usize,
-        construct: impl Fn(&bald_par::Par, Member<'a>, usize, Disposition<'a>, Option<&Index<'a>>) -> Result<T>
+        construct: impl Fn(
+            &bald_par::Par,
+            Member<'a>,
+            bald_input_archive::HeaderOffset,
+            Disposition<'a>,
+            Option<&Index<'a>>,
+        ) -> Result<T>
         + Sync
         + Send,
     ) -> Result<Vec<T>> {
@@ -65,7 +71,7 @@ pub(super) fn prepare<'i, 'a>(
                 && member.data.get(16..18).is_some_and(|kind| {
                     if member.data[5] == bald_elf_types::ELFDATA2MSB { kind != [0, 1] } else { kind != [1, 0] }
                 });
-            let disposition = if index.is_empty(par, offset) {
+            let disposition = if index.is_empty(par, offset.get()) {
                 Disposition::Excluded
             } else if !nonrel && (elf || is_bitcode(member.data)) && !(rlib && member.name.ends_with("(lib.rmeta)")) {
                 Disposition::Scanned(scan_member_retained(par, storage, member.name, member.data)?)
@@ -89,7 +95,7 @@ fn certify(index: &Index<'_>, pending: &[Pending<'_>]) -> bool {
     };
     let mut bytes = index.bytes();
     for (offset, rows) in groups {
-        let Ok(at) = pending.binary_search_by_key(offset, |pending| pending.offset) else {
+        let Ok(at) = pending.binary_search_by_key(offset, |pending| pending.offset.get()) else {
             return false;
         };
         let record = &pending[at];
@@ -184,6 +190,15 @@ fn equal(left: &[u8], right: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+fn header() -> bald_input_archive::HeaderOffset {
+    use bald_input_archive::lto::{LiteralName, parts};
+    let storage = bald_input_storage::LinkStorage::new();
+    let name = storage.retain("a(member)".to_owned()).as_str();
+    storage.note_lto_archive_member(name, 1, 64);
+    parts(LiteralName(name), 1).unwrap().2
+}
+
+#[cfg(test)]
 mod tests {
     use super::{Disposition, Pending, certify, equal};
     use bald_input_archive::Member;
@@ -218,7 +233,7 @@ mod tests {
             let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             let records = [Pending {
                 member: Member { name: "a(member)", data },
-                offset: 64,
+                offset: super::header(),
                 disposition: Disposition::Scanned(scan),
             }];
             assert_eq!(certify(&index, &records), accepted, "{names:?}");
@@ -227,7 +242,8 @@ mod tests {
                 Disposition::Unscanned,
                 Disposition::Scanned(MemberScan { summary: bald_input_scan::Summary::KnownLto, ..scan }),
             ] {
-                let pending = Pending { member: Member { name: "a(member)", data }, offset: 64, disposition };
+                let pending =
+                    Pending { member: Member { name: "a(member)", data }, offset: super::header(), disposition };
                 assert!(!certify(&index, &[pending]));
             }
         }
@@ -239,7 +255,7 @@ mod tests {
             &index,
             &[Pending {
                 member: Member { name: "a(member)", data },
-                offset: 64,
+                offset: super::header(),
                 disposition: Disposition::Scanned(scan)
             }]
         ));
@@ -334,7 +350,7 @@ mod native_tests {
             let index = bald_test_support_par::par(|par| Index::parse(par, &bytes, false)).unwrap();
             let records = [Pending {
                 member: Member { name: "a(native.o)", data: &data },
-                offset: 64,
+                offset: super::header(),
                 disposition: Disposition::Scanned(scan),
             }];
             assert!(certify(&index, &records));
@@ -356,7 +372,7 @@ mod native_tests {
                 &index,
                 &[Pending {
                     member: Member { name: "a(native.o)", data: &data },
-                    offset: 64,
+                    offset: super::header(),
                     disposition: Disposition::Scanned(fake),
                 }]
             ));

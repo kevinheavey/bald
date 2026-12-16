@@ -30,7 +30,7 @@ fn resolver_ownership_uses_code_addends_with_or_without_dynamic_symbols() {
             bytes[64 + 2 * SECTION_SIZE..64 + 3 * SECTION_SIZE].copy_from_slice(&symbols.encode());
         }
         bytes.extend(rela.encode());
-        let image = Image::parse(&bytes).unwrap();
+        let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert!(bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x1200, 1, true)])));
         assert!(!bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x11ff, 1, true)])));
         assert!(!bald_test_support_par::par(|par| image.owns_indirect_resolver(par, &[(0x1200, 1, false)])));
@@ -104,7 +104,7 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
         ],
         Some(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 70_001]),
     );
-    let mut image = Image::parse(&bytes).unwrap();
+    let mut image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     image.parsed.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
     let names = names();
     let globals = bald_test_support_par::par(|par| image.globals(par, &names));
@@ -130,7 +130,7 @@ fn repeated_queries_keep_hidden_duplicate_tls_and_extended_symbols() {
 #[test]
 fn empty_queries_do_not_decode_the_output_symbols() {
     let bytes = fixture(&[("global", STB_GLOBAL << 4, 0, 1, 17)], None);
-    let image = Image::parse(&bytes).unwrap();
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let empty = FxHashSet::default();
     assert!(bald_test_support_par::par(|par| image.globals(par, &empty)).is_empty());
     assert!(bald_test_support_par::par(|par| image.thread_locals(par, &empty)).is_empty());
@@ -145,7 +145,7 @@ fn malformed_extended_indices_never_expose_partial_query_results() {
         [("tls", STB_GLOBAL << 4 | STT_TLS, 0, 1, 7), ("global", STB_GLOBAL << 4, 0, u32::from(SHN_XINDEX), 17)];
     for extended in [None, Some([0u32].as_slice())] {
         let bytes = fixture(&entries, extended);
-        let mut image = Image::parse(&bytes).unwrap();
+        let mut image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         image.parsed.tls = Some(Tls { start: 0x1000, initialized: 0x1008, end: 0x1010, align: 8 });
         assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
         assert!(bald_test_support_par::par(|par| image.thread_locals(par, &names())).is_empty());
@@ -157,7 +157,7 @@ fn malformed_extended_indices_never_expose_partial_query_results() {
 fn each_output_image_decodes_its_own_symbol_values() {
     for value in [17, 91] {
         let bytes = fixture(&[("global", STB_GLOBAL << 4, 0, 1, value)], None);
-        let image = Image::parse(&bytes).unwrap();
+        let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert_eq!(
             bald_test_support_par::par(|par| image.globals(par, &names()))[b"global".as_slice()].unwrap().value,
             value

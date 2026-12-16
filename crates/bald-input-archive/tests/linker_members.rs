@@ -111,12 +111,12 @@ fn duplicate_names_retain_physical_offsets() {
                         for ((member, (at, _)), (offset, name, data)) in
                             entries.into_iter().zip([(first, b"a", b"01"), (second, b"b", b"02")])
                         {
-                            assert_eq!(at, offset);
+                            assert_eq!(at.get(), offset);
                             if !thin {
                                 assert_eq!(member.data, data);
                             }
                             if let Some(index) = index {
-                                assert_eq!(index.names(par, at), [name.as_slice()]);
+                                assert_eq!(index.names(par, at.get()), [name.as_slice()]);
                             }
                         }
                     });

@@ -20,7 +20,8 @@ pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>,
         && let Some(stat) = bald_output_stat::stat_output(out)
         && stat.metadata.is_file()
     {
-        let identity = sealed(par, cache, out, stat.cache_identity());
+        let Some(source) = OutputSource::for_path(cache, out) else { return };
+        let identity = sealed(par, cache, source, stat.cache_identity());
         record_settled_output(cache, identity);
     } else if releasing && let Some(digests) = output_digests(cache.read()) {
         // There is no identity for teardown to confirm. Once the build is
@@ -29,19 +30,41 @@ pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>,
     }
 }
 
-/// The output identity to record: the one settled before release, or else
-/// the output's identity after settling it now, which later callers reuse
-/// rather than settle (and so move) the output again.
-pub fn output_identity(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
-    settled_output(cache.read()).or_else(|| {
-        if matches!(output_digests(cache.read()).and_then(|d| d.released()), Some(None)) {
-            return None;
+/// A path alone can establish an identity only before release. Delayed
+/// writeback must confirm the bytes held at release. Failed capture grants
+/// neither operation, so teardown cannot stat a replacement.
+enum OutputSource<'a> {
+    Foreground(&'a Path),
+    Released(&'a Path, &'a OutputDigest),
+}
+
+impl<'a> OutputSource<'a> {
+    fn for_path<'link: 'a>(cache: CacheCommit<'link>, out: &'a Path) -> Option<Self> {
+        Some(match output_digests(cache.read()).and_then(|d| d.released_ref()) {
+            None => Self::Foreground(out),
+            Some(digest) => Self::Released(out, digest?),
+        })
+    }
+}
+
+/// A raw stat is insufficient to stamp a refreshed generation.
+#[derive(Clone, Copy)]
+struct Captured(CacheOutputIdentity);
+impl Captured {
+    fn get(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) -> Option<Self> {
+        if let Some(identity) = settled_output(cache.read()) {
+            return Some(Self(identity));
         }
+        let source = OutputSource::for_path(cache, out)?;
         settle_output_best_effort(cache);
-        let identity = bald_output_stat::stat_output(out)
-            .filter(|stat| stat.metadata.is_file())
-            .map(|stat| sealed(par, cache, out, stat.cache_identity()))?;
+        let stat = bald_output_stat::stat_output(out).filter(|stat| stat.metadata.is_file())?;
+        let identity = sealed(par, cache, source, stat.cache_identity());
         record_settled_output(cache, identity);
-        Some(identity)
-    })
+        Some(Self(identity))
+    }
+}
+
+/// Reuse the first settled identity without moving the output's mtime again.
+pub fn output_identity(par: &bald_par::Par, cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
+    Captured::get(par, cache, out).map(|captured| captured.0)
 }

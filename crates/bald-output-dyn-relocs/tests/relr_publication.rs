@@ -120,7 +120,7 @@ fn relative(offset: u64, addend: i64) -> Rela {
 
 fn check_publication(file: &[u8], fields: &Fields) {
     check_loader(table(file), &file[PAYLOAD..], fields, 8, false);
-    let reopened = Image::parse(file).unwrap();
+    let reopened = Image::parse(file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let expected: Vec<_> = fields.iter().map(|(&site, &v)| relative(site, v as i64)).collect();
     assert_eq!(relatives(&reopened, RELATIVE), expected);
 }
@@ -170,7 +170,7 @@ fn transaction(par: &Par, file: &mut [u8], fields: &mut Fields, round: u64, batc
     expected[DYNAMIC + 8..DYNAMIC + 16].copy_from_slice(&address.to_le_bytes());
     expected[DYNAMIC + 24..DYNAMIC + 32].copy_from_slice(&size.to_le_bytes());
 
-    let image = Image::parse(file).unwrap();
+    let image = Image::parse(file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut writes = Writes::default();
     // An earlier, unrelated queued write must survive both rejection paths.
     writes.put(512, vec![round as u8]);
@@ -234,14 +234,14 @@ fn malformed_tables_cannot_publish_any_partial_edit() {
         support::emit(Arch::X86_64, &[u64::MAX - 511], 2),
     ] {
         let file = fixture(&wire);
-        let image = Image::parse(&file).unwrap();
+        let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let result = rewrite(&image, &mut state, &|_| false, &edits, RELATIVE, true, &mut writes);
         assert_eq!(result.unwrap_err(), "the packed relocations are malformed");
         assert_eq!(state.relr, area);
         assert_eq!(writes.bytes, [(512, vec![0x37])]);
     }
     let file = fixture(&support::emit(Arch::X86_64, &[BASE], 2));
-    let image = Image::parse(&file).unwrap();
+    let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let (rest, extent) = rewrite(&image, &mut state, &|_| false, &edits, RELATIVE, true, &mut writes).unwrap();
     assert!(rest.is_empty());
     assert_eq!(extent, Some((area.vaddr(), area.offset(), 16)));

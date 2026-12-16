@@ -69,7 +69,7 @@ fn apply(data: &mut [u8], state: &State, writes: Writes, expected: &[Rela]) {
         assert_eq!(word(264), expected[0].offset);
         assert_eq!(word(272), 1 | (1 << ((expected[1].offset - expected[0].offset) / 8)));
     }
-    let image = Image::parse(data).unwrap();
+    let image = Image::parse(data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let actual = relatives(&image, RELATIVE);
     assert_eq!(actual.len(), expected.len());
     for (a, b) in actual.iter().zip(expected) {
@@ -81,7 +81,7 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
     let mut data = fixture(original);
     let mut state = State { relr: DEST, ..State::default() };
     let mut writes = Writes::default();
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let new = [relative(C, first)];
     let (other, extent) = rewrite(&image, &mut state, &|site| site == B, &new, RELATIVE, true, &mut writes).unwrap();
     assert!(other.is_empty());
@@ -90,7 +90,7 @@ fn history(original: i64, first: i64, second: i64, shrink: bool) {
     drop(image);
     apply(&mut data, &state, writes, &[relative(A, original), relative(C, first)]);
 
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut writes = Writes::default();
     let new = [relative(B, second)];
     let insert = if shrink { &[][..] } else { &new[..] };
@@ -116,7 +116,7 @@ fn retained_and_new_sites_overlap_in_both_literal_and_bitmap() {
     let mut data = fixture(4);
     let mut state = State { relr: DEST, ..State::default() };
     let mut writes = Writes::default();
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let new = [relative(B, -7), relative(A, 12)];
     let (other, extent) = rewrite(&image, &mut state, &|_| false, &new, RELATIVE, true, &mut writes).unwrap();
     assert!(other.is_empty());
@@ -130,7 +130,7 @@ fn only_even_symbol_free_relatives_leave_rela() {
     let mut data = fixture(4);
     let mut state = State { relr: DEST, ..State::default() };
     let mut writes = Writes::default();
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let odd = relative(C + 9, -1);
     let symbolic = Rela { sym: 1, ..relative(C + 24, 2) };
     let absolute = Rela { kind: bald_elf_types::R_X86_64_64, ..relative(C + 32, 3) };
@@ -148,7 +148,7 @@ fn only_even_symbol_free_relatives_leave_rela() {
 fn capacity_error_does_not_publish_a_table() {
     let data = fixture(4);
     let mut state = State { relr: Area::new(DEST.vaddr(), DEST.offset(), 0, 8).unwrap(), ..State::default() };
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut writes = Writes::default();
     writes.put(9, vec![37]);
     let new = [relative(C, -5)];
@@ -162,7 +162,7 @@ fn capacity_error_does_not_publish_a_table() {
 fn first_packable_record_after_a_long_unpacked_prefix_requires_a_table() {
     let mut data = fixture(4);
     data[176..224].fill(0); // PT_DYNAMIC has no packed relocation tags.
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut state = State { relr: DEST, ..State::default() };
     let mut writes = Writes::default();
     let mut records: Vec<_> = (0..4096).map(|n| relative(A + 1, n)).collect();
@@ -219,7 +219,7 @@ fn long_rewrites_match_a_fresh_map_after_each_edit() {
                 unpacked.push(other);
             }
         }
-        let image = Image::parse(&data).unwrap();
+        let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let mut writes = Writes::default();
         let (other, extent) = rewrite(&image, &mut state, &gone, &records, RELATIVE, true, &mut writes).unwrap();
         assert_eq!(other, unpacked);
@@ -228,7 +228,7 @@ fn long_rewrites_match_a_fresh_map_after_each_edit() {
         for (at, bytes) in writes.bytes {
             data[at as usize..at as usize + bytes.len()].copy_from_slice(&bytes);
         }
-        let image = Image::parse(&data).unwrap();
+        let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let actual = relatives(&image, RELATIVE);
         let fresh: Vec<_> = expected.iter().map(|(&site, &value)| relative(site, value)).collect();
         assert_eq!(actual, fresh);
@@ -239,7 +239,7 @@ fn long_rewrites_match_a_fresh_map_after_each_edit() {
 fn failed_mapping_keeps_prior_writes_and_allows_a_retry() {
     let mut data = fixture(4);
     let mut state = State { relr: DEST, ..State::default() };
-    let image = Image::parse(&data).unwrap();
+    let image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut writes = Writes::default();
     writes.put(300, vec![1, 2]);
     let new = [relative(C, 7), relative(0xffff_ffff, 23), relative(0x9000, 99)];

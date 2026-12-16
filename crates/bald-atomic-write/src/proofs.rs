@@ -27,6 +27,12 @@ struct Guard<'a> {
     armed: bool,
 }
 
+impl super::RenameSource for Guard<'_> {
+    fn disarm(mut self) {
+        self.armed = false;
+    }
+}
+
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
         if self.armed {
@@ -103,7 +109,6 @@ fn check<const EXCHANGE: bool>() -> Outcome {
             temporary.name.set(Entry::Reused);
             Ok(())
         },
-        |mut temporary| temporary.armed = false,
     );
 
     let ready = create && write;
@@ -196,7 +201,6 @@ fn check_guard<const EXCHANGE: bool>(file: TempPath, write: bool, swap: bool, re
             moved = rename;
             rename.then_some(()).ok_or(Error::Rename)
         },
-        super::after_rename,
     );
 
     assert!(swapped == (write && EXCHANGE && swap));

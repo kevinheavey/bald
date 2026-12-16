@@ -137,8 +137,14 @@ impl<'a> Image<'a> {
         self.localized = resolver;
     }
 
-    pub fn parse(data: &'a [u8]) -> Result<Self, String> {
-        Self::parse_with_rewrites(data, bald_elf_replace_elf::TlsCalls::Relax, |_| false)
+    /// A PIE and a shared object can have the same ELF header. Even an
+    /// inspection must get its TLS policy from the current link.
+    ///
+    /// ```compile_fail,E0061
+    /// let _ = bald_elf_replace_image::Image::parse(&[]);
+    /// ```
+    pub fn parse(data: &'a [u8], tls_calls: bald_elf_replace_elf::TlsCalls) -> Result<Self, String> {
+        Self::parse_with_rewrites(data, tls_calls, |_| false)
     }
 
     pub fn parse_with_rewrites(

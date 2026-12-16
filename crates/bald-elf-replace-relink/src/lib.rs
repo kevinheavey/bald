@@ -14,6 +14,7 @@ mod calls {
 mod exports;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
+use bald_elf_replace_elf::TlsCalls;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::changed_objects;
 use bald_elf_replace_refused::Refused;
@@ -38,6 +39,22 @@ impl CodeTransformations {
     }
 }
 
+/// Only final images pass admission. A PIE and a shared library can both
+/// have ET_DYN headers, so keep the linker's decision for both passes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinalImage {
+    Executable,
+    Shared,
+}
+impl FinalImage {
+    fn tls_calls(self) -> TlsCalls {
+        match self {
+            Self::Executable => TlsCalls::Relax,
+            Self::Shared => TlsCalls::Keep,
+        }
+    }
+}
+
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
@@ -56,7 +73,7 @@ pub struct Attempt<'a> {
     /// `--discard-all`: `.symtab` lists no input's locals.
     discard_locals: bool,
     named_order: bool,
-    shared: bool,
+    output: FinalImage,
     /// The link packs relative relocations (`-z pack-relative-relocs`).
     packs_relative: bool,
     icf: IcfArg,
@@ -128,12 +145,12 @@ pub fn prepare<'cmd>(
             bald_elf_replace_spaced::wait_for_unchanged();
         }
     }
-    let shared = elf.output_kind == OutputKind::Shared;
+    let output = if elf.output_kind.is_shared() { FinalImage::Shared } else { FinalImage::Executable };
     let script = elf.dynamic.version_script.clone().map(std::sync::Arc::new);
     let exports = exports::Policy::of(elf, script.clone()).map(std::sync::Arc::new);
     let required = bald_elf_replace_admit::required(args);
     if inspection == Inspection::Broad {
-        capacity::image_supported(context.cache_read()).map_err(Some)?;
+        capacity::image_supported(context.cache_read(), output.tls_calls()).map_err(Some)?;
     }
     let read = context.cache_read();
     let fetch = |(loaded, path): (&bald_input_cache_format::Loaded<'_>, _)| {
@@ -157,11 +174,11 @@ pub fn prepare<'cmd>(
         parallel: args.common.threads != Some(1),
         localizes: elf.output_kind == OutputKind::Pie
             || elf.linking.ld_lld
-            || shared
+            || output == FinalImage::Shared
             || elf.linking.export_dynamic
             || elf.dynamic.dynamic_list.is_some()
             || elf.dynamic.version_script.is_some(),
-        shared,
+        output,
         packs_relative: elf.layout.pack_relative_relocs,
         icf: args.common.icf,
         code: CodeTransformations {
@@ -288,15 +305,15 @@ fn place(
             .get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation).map(Proof::session))
     };
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|calls| !calls.proof().is_empty());
-    use bald_elf_replace_elf::TlsCalls;
-    let tls_calls = if attempt.shared { TlsCalls::Keep } else { TlsCalls::Relax };
+    let shared = attempt.output == FinalImage::Shared;
     // A full link can rewrite individual landing pads even when another
     // input cleared the image-wide feature bit. Restore them on address
     // takes and keep them on forwarding jumps. GNU ignores this option
     // outside x86-64, while LLD also supports AArch64.
-    let mut parsed = bald_elf_replace_image::Image::parse_with_rewrites(image, tls_calls, |machine| {
-        attempt.code.restores_pads(machine, attempt.lld)
-    })?;
+    let mut parsed =
+        bald_elf_replace_image::Image::parse_with_rewrites(image, attempt.output.tls_calls(), |machine| {
+            attempt.code.restores_pads(machine, attempt.lld)
+        })?;
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
@@ -345,7 +362,7 @@ fn place(
         && attempt.changes.churn.is_none()
         && attempt.exports.is_none();
     let demand = complete::gc::preflight(par, ordinary, &shelf, &tables)?;
-    let call_metadata = !attempt.lld && !attempt.shared && parsed.pie && parsed.symtab.is_some();
+    let call_metadata = !attempt.lld && !shared && parsed.pie && parsed.symtab.is_some();
     if call_metadata {
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
     }
@@ -568,7 +585,7 @@ fn place(
             // RISC-V's: GNU ld PR 31398), so a patch exports what it would.
             let arch = bald_elf_types::Arch::from_machine(parsed.elf.header.machine);
             let loads = riscv
-                && !attempt.shared
+                && !shared
                 && arch.is_some_and(|arch| bald_layout_gnu_got_exports::enabled(arch, attempt.lld, loader));
             if loads && attempt.exports.is_none() {
                 exports = Some(&empty);
@@ -643,7 +660,7 @@ fn place(
                 room,
                 several: !attempt.shuffled && !attempt.named_order,
                 template: template.as_ref(),
-                shared: attempt.shared,
+                shared,
                 export_stands: if loads { Some(&stands) } else { None },
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
@@ -691,7 +708,7 @@ fn place(
                 }
             };
         };
-        let ordinary = !attempt.shared
+        let ordinary = !shared
             && !attempt.gc.enabled()
             && attempt.icf == IcfArg::None
             && attempt.script.is_none()

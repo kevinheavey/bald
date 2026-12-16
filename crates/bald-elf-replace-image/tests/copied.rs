@@ -90,7 +90,7 @@ fn names() -> FxHashSet<&'static [u8]> {
 #[test]
 fn copied_data_is_a_definition_with_an_imported_version() {
     let bytes = fixture();
-    let image = Image::parse(&bytes).unwrap();
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let symbol = bald_test_support_par::par(|par| image.globals(par, &names()))[b"datum".as_slice()].unwrap();
     assert_eq!((symbol.value, symbol.size), (0x4008, 8));
     assert_eq!(
@@ -121,9 +121,11 @@ fn unproved_decorated_symbols_do_not_become_aliases() {
             Le::put_at::<u64>(&mut bytes, start, replacement);
         }
         assert!(
-            bald_test_support_par::par(|par| Image::parse(&bytes).unwrap().globals(par, &names()))
-                .get(b"datum".as_slice())
-                .is_none_or(Option::is_none)
+            bald_test_support_par::par(|par| Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax)
+                .unwrap()
+                .globals(par, &names()))
+            .get(b"datum".as_slice())
+            .is_none_or(Option::is_none)
         );
     }
 }
@@ -134,7 +136,7 @@ fn invalid_copy_destination_declines_instead_of_exposing_a_definition() {
     let elf = Elf::parse(&bytes).unwrap();
     let at = elf.sections[elf.find(b".rela.dyn").unwrap()].offset as usize;
     Le::put_at::<u64>(&mut bytes, at, 0x4010u64);
-    let image = Image::parse(&bytes).unwrap();
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     assert!(bald_test_support_par::par(|par| image.copied_imports(par, &names())).is_err());
     assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
 }
@@ -145,7 +147,7 @@ fn required_version_must_match_the_decorated_definition() {
     let elf = Elf::parse(&bytes).unwrap();
     let at = elf.sections[elf.find(b".dynstr").unwrap()].offset as usize + 8;
     bytes[at] = b'2';
-    let image = Image::parse(&bytes).unwrap();
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     assert_eq!(image.import_version(1).unwrap(), Some(b"V2".as_slice()));
     assert!(bald_test_support_par::par(|par| image.globals(par, &names())).is_empty());
 }
@@ -164,7 +166,9 @@ fn duplicate_decorated_definitions_remain_ambiguous() {
     bytes[at..at + SECTION_SIZE].copy_from_slice(&section.encode());
     bytes.extend(symbols);
     assert_eq!(
-        bald_test_support_par::par(|par| Image::parse(&bytes).unwrap().globals(par, &names()))[b"datum".as_slice()],
+        bald_test_support_par::par(|par| Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax)
+            .unwrap()
+            .globals(par, &names()))[b"datum".as_slice()],
         None
     );
 }
@@ -174,7 +178,7 @@ fn retry_with_a_different_local_resolver_discards_the_previous_miss() {
     let data = fixture();
     let names = FxHashSet::from_iter([b"local".as_slice()]);
     let calls = std::sync::atomic::AtomicUsize::new(0);
-    let mut image = Image::parse(&data).unwrap();
+    let mut image = Image::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     for count in 1..=2 {
         image.set_localized(Some(Box::new(|_, _| {
             calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

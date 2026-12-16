@@ -39,27 +39,41 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
         // std's rename replaces a destination that another handle has open or
         // mapped. tempfile's persist uses MoveFileEx on Windows, which refuses.
         |temporary| rename(temporary, path),
-        after_rename,
     )
 }
 
-// keep() can update attributes on Windows. The source name is already gone,
-// so disarm the guard without touching the path.
-#[inline]
-fn after_rename(mut temporary: tempfile::TempPath) {
-    temporary.disable_cleanup(true);
+/// On success no source path remains available to publication or cleanup.
+/// On error the still-armed guard removes the unpublished file.
+trait RenameSource: Sized {
+    fn disarm(self);
+
+    #[inline]
+    fn publish_by_rename<E>(self, rename: impl FnOnce(&Self) -> Result<(), E>) -> Result<(), E> {
+        rename(&self)?;
+        self.disarm();
+        Ok(())
+    }
+}
+
+impl RenameSource for tempfile::TempPath {
+    #[inline]
+    fn disarm(self) {
+        // keep() can update attributes on Windows. A different file might
+        // already occupy the source name, so only change the guard.
+        let mut temporary = self;
+        temporary.disable_cleanup(true);
+    }
 }
 
 // Keep the publication and guard lifetime decisions here. The filesystem
 // operations above and their Kani models follow the same control flow.
-fn publish<const EXCHANGE: bool, F, T, E>(
+fn publish<const EXCHANGE: bool, F, T: RenameSource, E>(
     file: Result<F, E>,
     write: impl FnOnce(&mut F) -> Result<(), E>,
     regular: impl FnOnce() -> Result<bool, E>,
     exchange: impl FnOnce(&F) -> Result<(), E>,
     close: impl FnOnce(F) -> T,
     rename: impl FnOnce(&T) -> Result<(), E>,
-    disarm: impl FnOnce(T),
 ) -> Result<(), E> {
     let mut file = file?;
     write(&mut file)?;
@@ -68,11 +82,7 @@ fn publish<const EXCHANGE: bool, F, T, E>(
     if EXCHANGE && matches!(regular(), Ok(true)) && exchange(&file).is_ok() {
         return Ok(());
     }
-    let temporary = close(file);
-    rename(&temporary)?;
-    // After rename the temporary name can already belong to someone else.
-    disarm(temporary);
-    Ok(())
+    close(file).publish_by_rename(rename)
 }
 
 #[cfg(kani)]

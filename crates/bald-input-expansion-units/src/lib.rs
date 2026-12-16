@@ -2,6 +2,8 @@ pub mod archive;
 pub mod kind;
 mod pending;
 use anyhow::Result;
+use bald_input_archive::HeaderOffset;
+use bald_input_archive::lto::{LiteralName, parts};
 use bald_input_binary_object::{binary_object, mapped_binary_object};
 use bald_input_cache_format::Key;
 use bald_input_cache_state as cache;
@@ -23,9 +25,9 @@ pub fn lto_unit<'link, const LAZY: bool>(
     (archive_name_len, rank): (u32, u32),
 ) -> RawInput<'link> {
     let offset = (archive_name_len != 0)
-        .then(|| bald_input_archive::lto::parts(name, archive_name_len as usize))
+        .then(|| parts(LiteralName(name), archive_name_len as usize))
         .flatten()
-        .and_then(|(_, _, offset)| std::num::NonZeroU64::new(offset));
+        .map(|(_, _, offset)| offset);
     lto_unit_at::<LAZY>(storage, name, data, scan, (archive_name_len, rank), offset)
 }
 
@@ -37,7 +39,7 @@ fn lto_unit_at<'link, const LAZY: bool>(
     data: &'link [u8],
     scan: MemberScan<'link>,
     (archive_name_len, rank): (u32, u32),
-    archive_offset: Option<std::num::NonZeroU64>,
+    archive_offset: Option<HeaderOffset>,
 ) -> RawInput<'link> {
     // SAFETY: metadata teardown does not read borrowed input.
     RawInput::Lto(storage.with_arena(|arena| unsafe {
@@ -47,7 +49,7 @@ fn lto_unit_at<'link, const LAZY: bool>(
             grouped: false.into(),
             name,
             archive_name_len,
-            archive_offset,
+            archive_offset: archive_offset.and_then(|at| std::num::NonZeroU64::new(at.get() as u64)),
             rank,
             data,
             syms: scan.summary_known().then(|| scan.symbols.rows()),
@@ -73,8 +75,8 @@ fn lazy_indexed_unit_at<'link>(
     name: &'link str,
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
-    archive_offset: Option<usize>,
-    indexed: Option<(&bald_input_archive_index::Index<'link>, usize)>,
+    archive_offset: Option<HeaderOffset>,
+    indexed: Option<(&bald_input_archive_index::Index<'link>, HeaderOffset)>,
 ) -> Result<RawInput<'link>> {
     let scan = scan_member_retained(par, storage, name, data)?;
     Ok(lazy_scanned_unit_at(par, storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
@@ -85,15 +87,14 @@ fn lazy_scanned_unit_at<'link>(
     name: &'link str,
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
-    archive_offset: Option<usize>,
-    (indexed, mut scan): (Option<(&bald_input_archive_index::Index<'link>, usize)>, MemberScan<'link>),
+    archive_offset: Option<HeaderOffset>,
+    (indexed, mut scan): (Option<(&bald_input_archive_index::Index<'link>, HeaderOffset)>, MemberScan<'link>),
 ) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
-        scan = indexed_summary(storage, scan, index.names(par, offset));
+        scan = indexed_summary(storage, scan, index.names(par, offset.get()));
     }
     if scan.is_lto() {
-        let offset = archive_offset.and_then(|offset| std::num::NonZeroU64::new(offset as u64));
-        return lto_unit_at::<true>(storage, name, data, scan, (archive_name_len, rank), offset);
+        return lto_unit_at::<true>(storage, name, data, scan, (archive_name_len, rank), archive_offset);
     }
     // SAFETY: metadata teardown does not read borrowed input.
     RawInput::Member(storage.with_arena(|arena| unsafe {
@@ -149,7 +150,7 @@ pub(crate) fn eager_unit_at<'link>(
     data: &'link [u8],
     cache_key: Option<Key<'link>>,
     (archive_name_len, rank): (u32, u32),
-    archive_offset: Option<usize>,
+    archive_offset: Option<HeaderOffset>,
 ) -> Result<RawInput<'link>> {
     Ok(match parse_object_or_lto(par, storage, recorder, name, data, cache_key)? {
         Some(object) => {
@@ -158,8 +159,7 @@ pub(crate) fn eager_unit_at<'link>(
         }
         None => {
             let scan = scan_member_retained(par, storage, name, data)?;
-            let offset = archive_offset.and_then(|offset| std::num::NonZeroU64::new(offset as u64));
-            lto_unit_at::<false>(storage, name, data, scan, (archive_name_len, rank), offset)
+            lto_unit_at::<false>(storage, name, data, scan, (archive_name_len, rank), archive_offset)
         }
     })
 }

@@ -299,7 +299,7 @@ pub fn load_archive<'link>(
     let bitcode: Vec<(String, Option<String>, &'link [u8])> = bitcode
         .into_iter()
         .map(|member| {
-            let (shown, identifier) = match archive::lto::parts(member.name, name.len()) {
+            let (shown, identifier) = match archive::lto::parts(archive::lto::LiteralName(member.name), name.len()) {
                 Some((archive, member, offset)) => (
                     archive::lto::display(archive, member),
                     Some(archive::lto::format(archive, member, offset, archive::lto::Port::Macho)),

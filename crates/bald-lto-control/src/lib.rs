@@ -6,6 +6,29 @@ pub mod native;
 
 use std::fmt;
 
+/// An option already recognized as a Bald control, with its exact spelling.
+pub struct ControlOption<'a> {
+    spelling: &'a str,
+    kind: ControlKind,
+}
+
+/// LLD uses ordinary plugin options for LLVM. Only the controls cross to GCC.
+pub fn lld_controls(options: &[String]) -> impl Iterator<Item = ControlOption<'_>> {
+    options.iter().filter_map(|spelling| {
+        let kind = Control::parse(spelling)?.kind();
+        Some(ControlOption { spelling, kind })
+    })
+}
+
+/// GCC treats unrecognized options like O2 and mcpu= as input filenames.
+///
+/// ```compile_fail,E0271
+/// let _ = bald_lto_control::gcc_options(["O2", "mcpu=core2"].into_iter());
+/// ```
+pub fn gcc_options<'a>(controls: impl Iterator<Item = ControlOption<'a>>) -> Vec<String> {
+    controls.filter(|c| c.kind != ControlKind::SaveTemps).map(|c| c.spelling.to_owned()).collect()
+}
+
 /// One of Bald's controls among the plugin options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control<'a> {

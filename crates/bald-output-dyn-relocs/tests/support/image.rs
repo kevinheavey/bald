@@ -77,7 +77,7 @@ pub fn patch(data: &[u8], gone: impl Fn(u64) -> bool, records: &[Rela], capacity
     let mut file = fixture(data);
     let mut state = State { relr: destination(SECOND, capacity), ..State::default() };
     let mut writes = Writes::default();
-    let image = Image::parse(&file).unwrap();
+    let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     rewrite(&image, &mut state, &gone, records, R_X86_64_RELATIVE, true, &mut writes)?;
     drop(image);
     let fields = writes
@@ -93,7 +93,7 @@ pub fn patch(data: &[u8], gone: impl Fn(u64) -> bool, records: &[Rela], capacity
 pub fn absent(records: &[Rela]) -> Result<(), String> {
     let mut file = fixture(&[]);
     file[DYNAMIC..DYNAMIC + 64].fill(0);
-    let image = Image::parse(&file).unwrap();
+    let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let mut state = State { relr: destination(SECOND, 4096), ..State::default() };
     let mut writes = Writes::default();
     let result = rewrite(&image, &mut state, &|_| false, records, R_X86_64_RELATIVE, true, &mut writes);

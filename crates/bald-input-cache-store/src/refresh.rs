@@ -1,6 +1,6 @@
 //! Only a successful in-place refresh may associate an existing cache with
 //! the new output. A replacement already includes the complete header.
-use bald_input_cache_format::{CacheHeader, CacheHeaderPatch, CacheOutputIdentity, CodeRoot, Generation, Loaded};
+use bald_input_cache_format::{CacheHeader, CacheHeaderPatch, CodeRoot, Generation, Loaded};
 use bald_input_cache_io::{open_loaded_cache, write_all_at};
 use std::fs::File;
 use std::io::{Error, Result};
@@ -21,8 +21,8 @@ impl Refreshed {
         Ok(Self(file))
     }
 
-    pub(super) fn stamp(self, identity: CacheOutputIdentity) -> Result<()> {
-        write(&self.0, CacheHeader::output_identity_patch(identity))
+    pub(super) fn stamp(self, identity: super::Captured) -> Result<()> {
+        write(&self.0, CacheHeader::output_identity_patch(identity.0))
     }
 }
 

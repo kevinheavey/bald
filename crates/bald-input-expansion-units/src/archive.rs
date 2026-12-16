@@ -60,7 +60,7 @@ pub fn expand<'link>(
     let rlib = path.ends_with(".rlib");
     let construct = |par: &bald_par::Par,
                      member: archive::Member<'link>,
-                     offset: usize,
+                     offset: archive::HeaderOffset,
                      disposition: Disposition<'link>,
                      names: Option<&bald_input_archive_index::Index<'link>>| {
         let indexed = names.map(|index| (index, offset));
@@ -134,7 +134,7 @@ pub fn expand<'link>(
             );
         }
         if let Some(index) = missing {
-            let names = index.names(par, offset);
+            let names = index.names(par, offset.get());
             let symbols = bald_input_scan::retain_summary(
                 storage,
                 storage.name_hash().keys(),

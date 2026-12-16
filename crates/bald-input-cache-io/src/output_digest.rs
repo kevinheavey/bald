@@ -103,7 +103,12 @@ impl OutputDigests {
     /// The digest `release` noted, if the build was released before the
     /// output's identity settled: teardown records it only if it holds.
     pub fn released(&self) -> Option<Option<OutputDigest>> {
-        self.released.get().copied()
+        self.released_ref().map(|value| value.copied())
+    }
+
+    /// Borrow the release proof across writeback without copying a digest.
+    pub fn released_ref(&self) -> Option<Option<&OutputDigest>> {
+        self.released.get().map(Option::as_ref)
     }
 
     /// The digest noted for a `size`-byte output, if any.

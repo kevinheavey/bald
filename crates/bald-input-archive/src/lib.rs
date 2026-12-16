@@ -23,6 +23,21 @@ pub struct Member<'link> {
     pub data: &'link [u8],
 }
 
+/// A header position from the archive walk or its retained LTO metadata.
+/// No textual module name can supply a physical position.
+///
+/// ```compile_fail,E0423
+/// let offset = bald_input_archive::HeaderOffset(88);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct HeaderOffset(usize);
+impl HeaderOffset {
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
 /// The member order is fixed by the header offsets recorded in the parser.
 ///
 /// ```compile_fail,E0616
@@ -34,12 +49,12 @@ pub struct ExpandedArchive<'link> {
     members: Vec<Member<'link>>,
     pub member_bytes: u64,
     /// Reuse the parser's spans until expansion can identify cold IR members.
-    member_spans: Vec<(usize, usize)>,
+    member_spans: Vec<(HeaderOffset, usize)>,
     index: Option<bald_input_archive_index::Index<'link>>,
 }
 
 pub type MemberPairs<'link> =
-    rayon::iter::Zip<rayon::vec::IntoIter<Member<'link>>, rayon::vec::IntoIter<(usize, usize)>>;
+    rayon::iter::Zip<rayon::vec::IntoIter<Member<'link>>, rayon::vec::IntoIter<(HeaderOffset, usize)>>;
 
 impl<'link> ExpandedArchive<'link> {
     pub fn members(&self) -> &[Member<'link>] {
@@ -219,10 +234,10 @@ trait Expansion {
     fn expand<'link>(
         self,
         par: &bald_par::Par,
-        spans: &[(usize, usize)],
+        spans: &[(HeaderOffset, usize)],
         thin: bool,
         bytes: usize,
-        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+        one: impl Fn(&bald_par::Par, &(HeaderOffset, usize)) -> Result<Member<'link>> + Sync + Send,
     ) -> Result<Option<Vec<Member<'link>>>>;
 }
 
@@ -231,10 +246,10 @@ impl Expansion for &mut (dyn FnMut(&[u8]) -> bool + '_) {
     fn expand<'link>(
         self,
         par: &bald_par::Par,
-        spans: &[(usize, usize)],
+        spans: &[(HeaderOffset, usize)],
         _: bool,
         _: usize,
-        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+        one: impl Fn(&bald_par::Par, &(HeaderOffset, usize)) -> Result<Member<'link>> + Sync + Send,
     ) -> Result<Option<Vec<Member<'link>>>> {
         for span in spans {
             if self(one(par, span)?.data) {
@@ -254,10 +269,10 @@ impl Expansion for Collect {
     fn expand<'link>(
         self,
         par: &bald_par::Par,
-        spans: &[(usize, usize)],
+        spans: &[(HeaderOffset, usize)],
         thin: bool,
         bytes: usize,
-        one: impl Fn(&bald_par::Par, &(usize, usize)) -> Result<Member<'link>> + Sync + Send,
+        one: impl Fn(&bald_par::Par, &(HeaderOffset, usize)) -> Result<Member<'link>> + Sync + Send,
     ) -> Result<Option<Vec<Member<'link>>>> {
         // Small archives are not worth a fan-out; a thin one is worth it sooner
         // because every member costs an open and an mmap.
@@ -298,7 +313,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     // two does the real per-member work — long-name resolution, the display
     // name, and for a thin archive an mmap of the member's own file — across
     // every core.
-    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut spans: Vec<(HeaderOffset, usize)> = Vec::new();
     let mut index = None;
     let mut has_index = false;
     let mut long_names: &'link [u8] = &[];
@@ -378,7 +393,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
             pos = next_inline_member(data, body_start, size, archive_name)?;
             continue;
         }
-        spans.push((pos, size));
+        spans.push((HeaderOffset(pos), size));
         if !thin {
             // Inline member bodies are disjoint ranges of this one mapped
             // archive, so their total cannot exceed `data.len()` and therefore
@@ -405,7 +420,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     let archive_bytes = source_path.map_or(archive_name.as_bytes(), |path| path.as_os_str().as_encoded_bytes());
     let native_archive = source_path.is_some_and(|path| path.to_str().is_none());
     let report_thin = thin && joined_thin_names && !context.lld() && context.report_names();
-    let one = |par: &bald_par::Par, &(pos, size): &(usize, usize)| -> Result<Member<'link>> {
+    let one = |par: &bald_par::Par, &(HeaderOffset(pos), size): &(HeaderOffset, usize)| -> Result<Member<'link>> {
         let hdr = &data[pos..pos + 60];
         let body_start = pos.checked_add(60).ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))?;
         // BSD long names ("#1/<len>", written by macOS `ar`): the name is the
@@ -592,6 +607,11 @@ pub fn lto_module_name(name: &str, macho: bool) -> Cow<'_, str> {
             format!("{archive}({member} at {offset})")
         });
     }
+    Cow::Borrowed(name)
+}
+
+/// Only a port that requested unique names embeds an offset in its identifier.
+pub fn encoded_module_name(lto::EncodedName(name): lto::EncodedName<'_>, macho: bool) -> Cow<'_, str> {
     let (prefix, suffix) = display_name_parts(name);
     if suffix.is_empty() {
         return Cow::Borrowed(name);

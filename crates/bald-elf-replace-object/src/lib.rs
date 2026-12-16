@@ -220,6 +220,12 @@ impl<'a> Object<'a> {
     /// The relocations against section `index` a patch applies: all but
     /// the `__tls_get_addr` calls of x86-64's general- and local-dynamic
     /// accesses, which become local-exec in an executable and call nothing.
+    ///
+    /// ```compile_fail,E0061
+    /// fn apply(obj: &bald_elf_replace_object::Object<'_>, par: &bald_par::Par) {
+    ///     let _ = obj.applied_relocations_of(par, 0);
+    /// }
+    /// ```
     pub fn applied_relocations_of(&self, par: &bald_par::Par, index: usize, tls_calls: TlsCalls) -> Vec<Rela> {
         let mut relocations = self.relocations_of(par, index);
         // The same numbers are other types on other machines. RISC-V's

@@ -579,7 +579,7 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
         assert_eq!(image.expect(".data").addr, base);
         assert_eq!(image.contents(relr), [base.to_le_bytes(), 3u64.to_le_bytes()].concat());
         let data = std::fs::read(path).unwrap();
-        let parsed = Input::parse(&data).unwrap();
+        let parsed = Input::parse(&data, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let area = Area::new(relr.addr, relr.offset, 16, 16).unwrap();
         let mut state = State { relr: area, ..State::default() };
         let mut writes = Writes::default();

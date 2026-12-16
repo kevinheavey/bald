@@ -1,7 +1,7 @@
 use bald_cache_gc_codec::{GcPreEncodePlan, GcPreParts};
 use bald_input_cache_fingerprint::decode_patch_blob;
 use bald_input_cache_format::{
-    CacheEntryRecord, CacheHeader, CacheOutputIdentity, Key, MergeScanSec, OUTPUT_DIGEST_LEN,
+    CacheEntryRecord, CacheHeader, CacheOutputIdentity, Key, MergeScanSec, OUTPUT_DIGEST_LEN, OutputDigest,
 };
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
@@ -42,12 +42,13 @@ mod release_proofs {
 fn sealed(
     par: &bald_par::Par,
     cache: CacheCommit<'_>,
-    out: &Path,
+    source: OutputSource<'_>,
     identity: CacheOutputIdentity,
 ) -> CacheOutputIdentity {
     let digests = output_digests(cache.read());
-    match digests.and_then(|digests| digests.released()) {
-        Some(released) => {
+    match source {
+        OutputSource::Released(out, digest) => {
+            let released = Some(*digest);
             let confirmed = confirm(par, identity, out, released);
             if digests.is_some_and(bald_input_cache_io::output_digest::OutputDigests::required)
                 && confirmed.identity().size == identity.identity().size
@@ -57,7 +58,7 @@ fn sealed(
                 confirmed
             }
         }
-        None => seal(par, identity, out, build_id_at(cache), digests),
+        OutputSource::Foreground(out) => seal(par, identity, out, build_id_at(cache), digests),
     }
 }
 
@@ -321,7 +322,7 @@ fn try_persist(
     // whose cache remains structurally reusable and therefore is not
     // rewritten below.
     set_recent_fast_relink_best_effort(cache, false);
-    let out_stat = output_identity(par, cache, output_path);
+    let out_stat = Captured::get(par, cache, output_path);
     let Some(arguments) = args_identity(read) else {
         return Ok(());
     };
@@ -552,7 +553,7 @@ fn try_persist(
     .ok_or_else(|| std::io::Error::other("cache notes size overflow"))?;
     layout.take(notes_len)?;
     let total = layout.position();
-    let output = out_stat.unwrap_or_default();
+    let output = out_stat.map(|captured| captured.0).unwrap_or_default();
     let mut checks: Vec<u32> = Vec::new(); // Each entry's patch blob checksum.
     // Built where it is written: in the new cache file's own pages, not an
     // anonymous image copied there after (a gigabyte for a large debug

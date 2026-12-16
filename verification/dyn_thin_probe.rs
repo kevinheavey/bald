@@ -32,7 +32,8 @@ fn main() {
                     idx.validate(par).unwrap();
                 }
                 let members: Vec<_> = pairs.collect();
-                for (i, (m, (pos, size))) in members.into_iter().enumerate() {
+                for (i, (m, (offset, size))) in members.into_iter().enumerate() {
+                    let pos = offset.get();
                     let names = index.map_or(&[][..], |idx| idx.names(par, pos));
                     let labels = names.iter().map(|n| std::str::from_utf8(n).unwrap()).collect::<Vec<_>>().join(",");
                     lines.push_str(&format!("{pos}\t{size}\t{}\t{labels}\n", m.name));

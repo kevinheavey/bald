@@ -13,8 +13,10 @@ fn main() {
     }
     let before = std::fs::read(&args[1]).unwrap();
     let after = std::fs::read(&args[2]).unwrap();
-    let a = Image::parse(&before).unwrap();
-    let b = Image::parse(&after).unwrap();
+    // Both snapshots are shared libraries linked by dyn_incremental.py.
+    let tls = bald_elf_replace_elf::TlsCalls::Keep;
+    let a = Image::parse(&before, tls).unwrap();
+    let b = Image::parse(&after, tls).unwrap();
     let mut req = Requirements::read(&a).unwrap();
     let mut names = section(&a, b".dynstr").to_vec();
     let mut new = Vec::new();

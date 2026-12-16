@@ -585,3 +585,26 @@ fn every_cached_global_name_requires_a_matching_symbol() {
         assert!(!hit(&[0, 1, 6], 4));
     });
 }
+
+#[test]
+fn delayed_writeback_requires_the_released_digest_even_for_a_same_size_edit() {
+    for edited in [false, true] {
+        let links = Links::new(&format!("release-digest-{edited}"));
+        let output = links.0.join("out");
+        links.link(|handles| {
+            let cache = handles.commit();
+            let digests = bald_input_cache_state::output_digests(cache.read()).unwrap();
+            bald_test_support_par::par(|par| {
+                let digest = bald_input_cache_io::output_digest::take(par, &output, None, Some(digests)).unwrap();
+                digests.release(Some(digest));
+                if edited {
+                    std::fs::write(&output, b"edited").unwrap();
+                }
+                let identity = bald_input_cache_store::output_identity(par, cache, &output).unwrap();
+                assert_eq!(identity.identity().size, if edited { u64::MAX } else { 6 });
+                std::fs::write(&output, b"changed again").unwrap();
+                assert_eq!(bald_input_cache_store::output_identity(par, cache, &output), Some(identity));
+            });
+        });
+    }
+}

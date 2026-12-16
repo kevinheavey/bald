@@ -115,7 +115,7 @@ fn walk(par: &Par, machine: u16, sequence: &[usize]) {
         let by_class = |relative| whole_order.iter().filter(move |r| (r.kind == kinds.relative) == relative);
         assert!(ordered.records.iter().eq(by_class(true).chain(by_class(false))));
         let mut writes = Writes::default();
-        let image = Image::parse(&file).unwrap();
+        let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let (rest, extent) =
             bald_elf_replace_relr::rewrite(&image, &mut state, &gone, &new, kinds.relative, true, &mut writes).unwrap();
         assert!(extent.is_some());
@@ -142,7 +142,7 @@ fn walk(par: &Par, machine: u16, sequence: &[usize]) {
         drop(image);
         writes.store_in(par, &mut file).unwrap();
 
-        let image = Image::parse(&file).unwrap();
+        let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert_eq!(image.relative_count(), Some(count));
         let (address, mut residual) = image.rela_dyn().unwrap();
         assert_eq!(address, BASE + RELA as u64);

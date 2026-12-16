@@ -40,7 +40,7 @@ impl History {
         let area = Area::new(address, at as u64, 0, cap as u64).unwrap();
         let mut state = State { relr: area, ..State::default() };
         let mut writes = Writes::default();
-        let image = Image::parse(&self.file).unwrap();
+        let image = Image::parse(&self.file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let removed = |site| gone.contains(&site);
         let outcome = rewrite(&image, &mut state, &removed, edits, RELATIVE, true, &mut writes);
         drop(image);
@@ -66,7 +66,7 @@ impl History {
             .iter()
             .flat_map(|(at, bytes)| [*at, bytes.len() as u64].into_iter().chain(bytes.iter().copied().map(u64::from))));
         writes.store_in(par, &mut self.file).unwrap();
-        let reopened = Image::parse(&self.file).unwrap();
+        let reopened = Image::parse(&self.file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let live = records(&relatives(&reopened, RELATIVE));
         let args = csv(gone.iter().copied());
         let rows = records(edits);

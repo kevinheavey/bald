@@ -106,9 +106,36 @@ enum Grouping {
     Lld,
 }
 
+// Only the outside transition can borrow the ordinal for allocation. An
+// in-group --start-lib can still change laziness via LldBrackets.
+mod scan {
+    #[derive(Default)]
+    #[cfg_attr(kani, derive(kani::Arbitrary))]
+    pub(super) struct Ordinal(u32);
+    pub(super) struct Outside<'a>(&'a mut Ordinal);
+
+    impl Ordinal {
+        pub(super) fn get(&self) -> u32 {
+            self.0
+        }
+    }
+    impl super::InputGroups {
+        pub(super) fn outside(&mut self) -> Option<Outside<'_>> {
+            (!self.grouped()).then_some(Outside(&mut self.ordinal))
+        }
+    }
+    impl Outside<'_> {
+        pub(super) fn allocate(self) -> Result<(), &'static str> {
+            let ordinal = &mut self.0.0;
+            *ordinal = ordinal.checked_add(1).ok_or("too many archive groups")?;
+            Ok(())
+        }
+    }
+}
+
 pub struct InputGroups {
     grouping: Grouping,
-    ordinal: u32,
+    ordinal: scan::Ordinal,
     lld: LldBrackets,
     // COFF /start-lib and /end-lib select lazy operands independently of ELF brackets.
     coff_lazy: Option<bool>,
@@ -124,7 +151,7 @@ impl InputGroups {
     pub fn new(lld: bool) -> Self {
         Self {
             grouping: if lld { Grouping::Lld } else { Grouping::Gnu { depth: 0 } },
-            ordinal: 0,
+            ordinal: scan::Ordinal::default(),
             lld: LldBrackets::default(),
             coff_lazy: None,
         }
@@ -132,10 +159,10 @@ impl InputGroups {
 
     pub fn advance(&mut self, event: Bracket) -> Result<(), &'static str> {
         use Bracket::{EndGroup, EndLib, StartGroup, StartLib};
-        // Only an opener outside a group starts a new rescan range. In GNU
-        // mode --start-lib inside a group changes laziness alone.
-        if matches!(event, StartGroup | StartLib) && !self.grouped() {
-            self.ordinal = self.ordinal.checked_add(1).ok_or("too many archive groups")?;
+        if matches!(event, StartGroup | StartLib)
+            && let Some(outside) = self.outside()
+        {
+            outside.allocate()?;
         }
         if let Grouping::Gnu { depth } = &mut self.grouping {
             match event {
@@ -173,11 +200,11 @@ impl InputGroups {
     }
 
     pub fn group(&self) -> u32 {
-        if self.grouped() { self.ordinal } else { 0 }
+        if self.grouped() { self.ordinal.get() } else { 0 }
     }
 
     pub fn operand_group(&self) -> u32 {
-        if matches!(self.grouping, Grouping::Gnu { .. }) && self.lazy() { self.ordinal } else { self.group() }
+        if matches!(self.grouping, Grouping::Gnu { .. }) && self.lazy() { self.ordinal.get() } else { self.group() }
     }
 
     /// GNU groups still open at the end of the command line, which GNU ld

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-elf-replace.workspace = true
+bald-elf-replace-elf.workspace = true
 bald-elf-replace-first.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-object.workspace = true

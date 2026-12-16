@@ -4,7 +4,7 @@ use super::{Bracket, Error, Grouping, InputGroups, LldBrackets, Position};
 #[kani::unwind(48)]
 fn archive_group_transition() {
     let mut groups: InputGroups = kani::any();
-    let ordinal = groups.ordinal;
+    let ordinal = groups.ordinal.get();
     let (lld, depth) = match groups.grouping {
         Grouping::Gnu { depth } => (false, depth),
         Grouping::Lld => (true, 0),
@@ -41,7 +41,7 @@ fn archive_group_transition() {
     };
     assert_eq!(result.err(), expected_error);
     if overflow {
-        assert_eq!(groups.ordinal, ordinal);
+        assert_eq!(groups.ordinal.get(), ordinal);
         assert_eq!(groups.coff_lazy, coff_lazy);
         assert_eq!(groups.lld.position.grouped(), grouped);
         assert_eq!(groups.lld.position.lazy(), lib);
@@ -63,7 +63,7 @@ fn archive_group_transition() {
     };
     let grouped_after = if lld { open } else { next_depth != 0 };
     let lazy = if library { open } else { coff_lazy.unwrap_or(lib) };
-    assert_eq!(groups.ordinal, next_id);
+    assert_eq!(groups.ordinal.get(), next_id);
     assert_eq!(groups.lazy(), lazy);
     assert_eq!(groups.group(), if grouped_after { next_id } else { 0 });
     assert_eq!(groups.operand_group(), if grouped_after || !lld && lazy { next_id } else { 0 });
@@ -85,7 +85,7 @@ fn archive_group_transition() {
 // available to verification without opening a state-construction API to callers.
 impl kani::Arbitrary for InputGroups {
     fn any() -> Self {
-        let (lld, grouped, lib, ordinal, depth): (bool, bool, bool, u32, u32) = kani::any();
+        let (lld, grouped, lib, ordinal, depth): (bool, bool, bool, super::scan::Ordinal, u32) = kani::any();
         let position = match (grouped, lib) {
             (false, false) => Position::Outside,
             (true, false) => Position::Group,

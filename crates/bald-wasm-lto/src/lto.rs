@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_input_archive::display_name as member;
+use bald_input_archive::lto::{EncodedName, encoded_llvm_name};
 use bald_llvm_lto::Session;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
 use bald_wasm_output_kind::OutputKind;
@@ -465,8 +466,7 @@ impl<'a> Lto<'a> {
             crate::comdat::Selection::empty(self.inputs.len())
         };
         self.winning_comdats = groups.won.clone();
-        let compiler_names: Vec<_> =
-            self.names.iter().map(|name| bald_input_archive::lto::encoded_llvm_name(name)).collect();
+        let compiler_names: Vec<_> = self.names.iter().map(|name| encoded_llvm_name(EncodedName(name))).collect();
         let saved_output = opts
             .saved_lto
             .as_ref()
@@ -476,7 +476,7 @@ impl<'a> Lto<'a> {
             })
             .transpose()?;
         let skipped_names: Vec<_> =
-            skipped.iter().map(|name| bald_input_archive::lto::encoded_llvm_name(name).into_owned()).collect();
+            skipped.iter().map(|name| encoded_llvm_name(EncodedName(name)).into_owned()).collect();
         let mut adapter = opts.lto_adapter.clone();
         bald_wasm_options::thin_outputs::check_thin_outputs(opts, &compiler_names, &skipped_names)?;
         adapter.regular_object = opts.lto_object.is_some();

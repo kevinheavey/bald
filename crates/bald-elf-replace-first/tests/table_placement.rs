@@ -69,7 +69,7 @@ fn first_patch_relocates_both_unwind_tables_if_either_reservation_is_occupied() 
     ];
     for (neighbor, reuse) in neighbors {
         let bytes = image_with_neighbor(neighbor);
-        let image = Image::parse(&bytes).unwrap();
+        let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let room = Room { unwind: Some(bald_elf_replace_room::Unwind { frame: 32, header: 32 }), ..Room::default() };
         let state = first(&image, [0; 16], bytes.len() as u64, room).unwrap();
         for (area, offset) in [(state.eh_frame, FRAME), (state.eh_frame_hdr, TABLE)] {
@@ -109,7 +109,7 @@ fn moved_frame_reuses_the_terminator_for_the_next_append() {
 #[test]
 fn first_declines_unrepresentable_file_and_address_reservations() {
     let bytes = image_with_neighbor(Section::default());
-    let image = Image::parse(&bytes).unwrap();
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     assert!(first(&image, [0; 16], u64::MAX, Room::default()).is_none());
     let room = Room {
         protected: Some(bald_elf_replace_room::Protected { address: BASE + 16, capacity: u64::MAX }),

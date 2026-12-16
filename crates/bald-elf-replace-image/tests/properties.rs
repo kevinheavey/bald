@@ -66,8 +66,8 @@ fn replacing_the_only_restricting_and_or_contributing_or_input_remerges_properti
     for (kind, before, after) in [(0xc000_0002, 1, 3), (0xc000_8002, 7, 1)] {
         let old_bytes = property_image(kind, before);
         let new_bytes = property_image(kind, after);
-        let old = Image::parse(&old_bytes).unwrap();
-        let new = Image::parse(&new_bytes).unwrap();
+        let old = Image::parse(&old_bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+        let new = Image::parse(&new_bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         // Merging the new contribution into the OLD aggregate leaves it
         // unchanged, but cannot prove removing the old contribution safe.
         assert!(merges_into(&properties(&new.elf).unwrap(), &properties(&old.elf).unwrap(), false, true));
@@ -83,14 +83,14 @@ fn an_equal_full_population_proof_preserves_the_original_contribution_check() {
     for (kind, aggregate, changed) in [(0xc000_0002, 1u32, 3u32), (0xc000_8002, 7, 1)] {
         let bytes = property_image(kind, aggregate);
         let edited = property_image(kind, changed);
-        let mut image = Image::parse(&bytes).unwrap();
-        let object = Image::parse(&edited).unwrap();
+        let mut image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+        let object = Image::parse(&edited, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert!(image.verify_properties(&[(kind, changed.to_le_bytes().to_vec())]).is_err());
         assert!(!image.properties_verified());
         image.verify_properties(&[(kind, aggregate.to_le_bytes().to_vec())]).unwrap();
         assert!(image.check_metadata(&object.elf, Some(notes(&image.elf))).is_ok());
         let restrictive = property_image(kind, if kind == 0xc000_0002 { 0 } else { 15 });
-        let restrictive = Image::parse(&restrictive).unwrap();
+        let restrictive = Image::parse(&restrictive, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert!(image.check_metadata(&restrictive.elf, Some(notes(&image.elf))).is_err());
     }
 }
@@ -101,9 +101,9 @@ fn the_selected_static_proof_is_scoped_to_the_input_bytes_that_were_remerged() {
     let bytes = property_image(kind, 1);
     let source = property_image(kind, 3);
     let independent = source.clone();
-    let mut image = Image::parse(&bytes).unwrap();
-    let object = Image::parse(&source).unwrap();
-    let other = Image::parse(&independent).unwrap();
+    let mut image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+    let object = Image::parse(&source, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+    let other = Image::parse(&independent, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     let had = Some(notes(&image.elf));
     image
         .verify_selected_properties(
@@ -122,10 +122,23 @@ fn equal_note_positions_do_not_share_policy_or_verification() {
     let enabled = property_image(kind, 1);
     assert_eq!(clear.len(), enabled.len());
     let mut first = Image::parse_with_rewrites(&clear, bald_elf_replace_elf::TlsCalls::Relax, |_| true).unwrap();
-    let other = Image::parse(&enabled).unwrap();
+    let other = Image::parse(&enabled, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
     assert!(first.pads.required());
-    assert!(!Image::parse(&clear).unwrap().pads.required());
+    assert!(!Image::parse(&clear, bald_elf_replace_elf::TlsCalls::Relax).unwrap().pads.required());
     first.verify_properties(&[(kind, 0u32.to_le_bytes().to_vec())]).unwrap();
     assert!(first.properties_verified());
     assert!(!other.properties_verified());
+}
+
+#[test]
+fn identical_et_dyn_headers_keep_the_link_policy_for_each_image() {
+    use bald_elf_replace_elf::TlsCalls;
+    let mut bytes = property_image(0xc000_0002, 0);
+    Le::put_at(&mut bytes, 16, bald_elf_types::ET_DYN);
+    Le::put_at(&mut bytes, 18, bald_elf_types::EM_X86_64);
+    let pie = Image::parse(&bytes, TlsCalls::Relax).unwrap();
+    let shared = Image::parse(&bytes, TlsCalls::Keep).unwrap();
+    assert!(pie.pie && shared.pie);
+    assert_eq!(pie.tls_calls, TlsCalls::Relax);
+    assert_eq!(shared.tls_calls, TlsCalls::Keep);
 }
