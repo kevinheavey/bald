@@ -392,3 +392,22 @@ fn version_spelling_requires_the_same_symbol_and_base_name() {
         assert_eq!(exported_spelling(&[file], &symbols, id), id);
     }
 }
+
+#[test]
+fn selected_input_section_tracks_the_winner_and_rejects_missing_definitions() {
+    use bald_input_types::InputSectionId;
+    let storage = LinkStorage::new();
+    let bytes = object(EM_AARCH64, STB_GLOBAL, STT_FUNC);
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "chosen.o", &bytes)).unwrap();
+    let files = [&*file, &*file];
+    let mut globals = [GlobalId::from_u32(0)];
+    let mut symbols =
+        resolution(storage.name_hash().keys(), Definition::Section(InputSymbolId::from_usize_unchecked(1, 1)), 0);
+    assert_eq!(symbols.input_section(&files, 0, 1), None);
+    symbols.file_globals.push(&mut globals);
+    assert_eq!(symbols.input_section(&files, 0, 0), None);
+    assert_eq!(symbols.input_section(&files, 0, 1), Some(InputSectionId::from_usize_unchecked(1, 1)));
+    assert_eq!(symbols.input_section(&files, 0, 2), None);
+    symbols.globals[0].def = Definition::WeakUndef;
+    assert_eq!(symbols.input_section(&files, 0, 1), None);
+}

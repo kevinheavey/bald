@@ -2,7 +2,9 @@
 //! Per-file dense maps let relocations reference globals without hashing names.
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_input_name::NameHashKeys;
-use bald_input_types::{DsoId, FileId, GlobalId, InputSymbolId, SymbolValue};
+use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
+use bald_par::Par;
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 pub const NSHARDS: usize = bald_input_types::NAME_SHARDS;
 pub type ShardEntry = bald_resolve_names::ShardEntry;
@@ -719,7 +721,19 @@ impl<'link> Resolution<'link> {
         !self.defsym_aliases.is_empty() && self.defsym_aliases.binary_search(&global).is_ok()
     }
 
-    pub fn defined_ifunc(&self, files: &[bald_input_types::FileRef<'_>], global: GlobalId) -> bool {
+    /// Follow the selected definition for globals and use the local symbol directly.
+    #[inline]
+    pub fn input_section(&self, files: &[FileRef], file: usize, sym: usize) -> Option<InputSectionId> {
+        let origin = if let Some(slot) = sym.checked_sub(files[file].first_global) {
+            let id = *self.file_globals.get(file)?.get(slot)?;
+            self.globals.get(id.index())?.def.section()?
+        } else {
+            InputSymbolId::from_usize_unchecked(file, sym)
+        };
+        Some(InputSectionId::new(origin.file, files[origin.file.index()].sym_real_section(origin.sym.index())?))
+    }
+
+    pub fn defined_ifunc(&self, files: &[FileRef], global: GlobalId) -> bool {
         self.globals[global.index()].def.section().is_some_and(|origin| {
             files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
         })
@@ -911,13 +925,7 @@ impl<'link> WrapRenames<'link> {
 /// `foo` to `__wrap_foo` (GNU ld renames only undefined references, as
 /// phase 1 did), while `__real_foo` still names `foo`. Only a wrapper that
 /// something defines takes them over.
-pub fn redirect_wrapped_definitions(
-    par: &bald_par::Par,
-    files: &[bald_input_types::FileRef<'_>],
-    resolution: &mut Resolution<'_>,
-    wrap: &[String],
-) {
-    use rayon::prelude::ParallelIterator;
+pub fn redirect_wrapped_definitions(par: &Par, files: &[FileRef], resolution: &mut Resolution<'_>, wrap: &[String]) {
     let renames: FxHashMap<GlobalId, GlobalId> = (wrap.iter())
         .filter_map(|name| {
             let real = resolution.lookup_idx(name.as_bytes())?;
@@ -928,11 +936,8 @@ pub fn redirect_wrapped_definitions(
     if renames.is_empty() {
         return;
     }
-    let mut slots: Vec<_> = (files.iter())
-        .zip(resolution.file_globals.iter_mut())
-        .map(|(file, slots)| (&file.symbols[file.first_global.min(file.symbols.len())..], &mut **slots))
-        .collect();
-    par.iter_mut(&mut slots).for_each(|(symbols, slots)| {
+    par.iter(files).zip(par.iter_mut(&mut resolution.file_globals)).for_each(|(file, slots)| {
+        let symbols = &file.symbols[file.first_global.min(file.symbols.len())..];
         for (symbol, slot) in symbols.iter().zip(slots.iter_mut()) {
             if !symbol.is_undef()
                 && let Some(&wrapper) = renames.get(slot)
@@ -946,13 +951,7 @@ pub fn redirect_wrapped_definitions(
 /// The slots for `Resolution::debug_unwraps`: each reference spelled `foo`
 /// that resolves to `__wrap_foo`, where a wrapper replaced it. References
 /// spelled `__wrap_foo` or `__real_foo` keep their resolution.
-pub fn debug_unwraps(
-    par: &bald_par::Par,
-    files: &[bald_input_types::FileRef<'_>],
-    resolution: &Resolution<'_>,
-    wrap: &[String],
-) -> Vec<DebugUnwrap> {
-    use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
+pub fn debug_unwraps(par: &Par, files: &[FileRef], resolution: &Resolution<'_>, wrap: &[String]) -> Vec<DebugUnwrap> {
     let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
         .filter_map(|name| {
             let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;

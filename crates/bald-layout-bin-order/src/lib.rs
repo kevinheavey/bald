@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA};
-use bald_input_types::{FileRef, InputSectionId, InputSymbolId};
+use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_resolve_types::Resolution;
@@ -240,21 +240,6 @@ pub fn collect_call_graph(
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     placements: &[&mut [Placement]],
 ) -> Result<Vec<CallGraphEdge>> {
-    // A symbol's defining section, following the resolution for globals: a
-    // profile records the call as the compiler saw it, and the definition
-    // that won may be in another object entirely.
-    let section_of_sym = |file: usize, sym: usize| -> Option<InputSectionId> {
-        let obj = &files[file];
-        let sym_ref = if sym >= obj.first_global {
-            let slot = sym - obj.first_global;
-            let gidx = *resolution.file_globals.get(file)?.get(slot)?;
-            resolution.globals.get(gidx.index())?.def.section()?
-        } else {
-            InputSymbolId::from_usize_unchecked(file, sym)
-        };
-        let shndx = files[sym_ref.file.index()].sym_real_section(sym_ref.sym.index())?;
-        Some(InputSectionId::new(sym_ref.file, shndx))
-    };
     let output = |sec: InputSectionId| {
         placements
             .get(sec.file().index())
@@ -350,7 +335,9 @@ pub fn collect_call_graph(
                         obj.name
                     );
                     let weight = u64::from_le_bytes(*count);
-                    let (Some(from), Some(to)) = (section_of_sym(fi, from_sym), section_of_sym(fi, to_sym)) else {
+                    let (Some(from), Some(to)) =
+                        (resolution.input_section(files, fi, from_sym), resolution.input_section(files, fi, to_sym))
+                    else {
                         continue;
                     };
                     add(from, to, weight);

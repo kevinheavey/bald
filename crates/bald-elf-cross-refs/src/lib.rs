@@ -1,7 +1,7 @@
 mod common;
 mod early;
 use anyhow::{Result, bail};
-use bald_input_types::{FileRef, GlobalId, SymbolId};
+use bald_input_types::{FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
@@ -16,6 +16,15 @@ pub enum BoundPolicy {
 pub enum TargetSection<'a> {
     Output(OutputSectionId),
     Named(&'a [u8]),
+}
+
+impl TargetSection<'_> {
+    #[inline(always)]
+    fn placed(files: &[FileRef<'_>], placements: &[&mut [Placement]], symbol: InputSymbolId) -> Option<Self> {
+        let file = symbol.file.index();
+        let section = files[file].sym_real_section(symbol.sym.index())?;
+        Some(Self::Output(placements[file].get(section.index())?.out_sec.output_section()?))
+    }
 }
 
 fn mapped_global(globals: &[GlobalId], first: usize, symbol: usize) -> Option<GlobalId> {
@@ -68,15 +77,10 @@ pub fn check_after<'link>(
                     if earlier && global.is_some() {
                         continue;
                     }
-                    // Where the target lives: a global's definition, or the
-                    // local symbol's own section.
+                    // Keep ordinary definitions out of the alias and script lookup on every relocation.
                     let target_section = match global {
                         Some(global) => match resolution.globals[global.index()].def.section() {
-                            Some(reference) => files[reference.file.index()]
-                                .sym_real_section(reference.sym.index())
-                                .and_then(|section| placements[reference.file.index()].get(section.index()))
-                                .and_then(|placement| placement.out_sec.output_section())
-                                .map(TargetSection::Output),
+                            Some(symbol) => TargetSection::placed(files, placements, symbol),
                             None => target_section(files, resolution, placements, outsecs, base, bounds, global),
                         },
                         None => obj
@@ -128,11 +132,7 @@ pub fn target_section<'a>(
     for _ in 0..=resolution.linker_aliases.len() {
         let symbol = &resolution.globals[global.index()];
         if let Definition::Section(reference) = symbol.def {
-            return files[reference.file.index()]
-                .sym_real_section(reference.sym.index())
-                .and_then(|s| placements[reference.file.index()].get(s.index()))
-                .and_then(|p| p.out_sec.output_section())
-                .map(TargetSection::Output);
+            return TargetSection::placed(files, placements, reference);
         }
         if let Some(owners) = resolution.cross_ref_sections.as_ref() {
             if let Some(&section) = owners.symbols.get(&global) {
