@@ -5,7 +5,7 @@ mod users;
 use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash};
 use bald_elf_replace_old::stable;
-use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_CREL, SHT_RELA, STB_LOCAL};
+use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_CREL, SHT_RELA, STB_GLOBAL, STB_LOCAL};
 use bald_input_cache_format::Loaded;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
@@ -171,7 +171,11 @@ impl<'t> Tables<'t> {
                 if symbol.binding() != STB_LOCAL && (symbol.shndx == u32::from(SHN_UNDEF) || strict) {
                     let name = string(table.strtab, symbol.name)?;
                     if candidates.contains(name) {
-                        symbols.insert(i as u32, (name, symbol.in_section().then_some(symbol.shndx as usize)));
+                        // Only a strong definition is surely the one its own
+                        // section's references reach: a weak or unique copy
+                        // may have lost to another object's.
+                        let own = symbol.in_section() && symbol.binding() == STB_GLOBAL;
+                        symbols.insert(i as u32, (name, own.then_some(symbol.shndx as usize)));
                     }
                 }
             }

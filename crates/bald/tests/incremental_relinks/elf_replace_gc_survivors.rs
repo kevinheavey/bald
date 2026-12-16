@@ -164,3 +164,56 @@ fn replace_keeps_what_a_weak_function_called_from_a_relaid_entry_still_calls() {
     let relinked = status("out");
     assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
 }
+
+/// `b` holds the strong `f` that beats `a`'s weak copy, and the edit drops
+/// `h`'s call to it. `g`, in `a`'s single text section beside its losing
+/// copy, still calls `f`, which reaches `b`'s: the re-placed image must keep
+/// `f` at an address `g`'s call still reaches, as a full link does, rather
+/// than count that call as `a` calling its own copy.
+#[test]
+fn replace_keeps_a_strong_definition_an_unchanged_losing_weak_copy_still_calls() {
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let b = |call: &str| {
+        format!(
+            "void mix(unsigned long long);\nint f(int x) {{ mix(696708ULL + (unsigned)x); return (x ^ 696708) & 0xffff; }}\n\
+             int h(int x) {{ return {call} & 0xffff; }}\nint k(int x) {{ return x; }}\n"
+        )
+    };
+    write(
+        dir,
+        "a.c",
+        "__attribute__((weak)) int f(int x) { return x * 19 - 3; }\nint g(int x) { return f(x & 0xff) + x; }\n",
+    );
+    write(dir, "b.c", &b("f(x * 62 - 72)"));
+    write(
+        dir,
+        "entry.c",
+        "unsigned long long sum = 1469598103934665603ULL;\n\
+         void mix(unsigned long long v) { sum = (sum ^ v) * 1099511628211ULL; }\nint g(int);\n\
+         void _start(void) { for (int i = 0; i < 3; i++) mix(g(i)); \
+         __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"((int)(sum & 255))); __builtin_unreachable(); }\n",
+    );
+    // One text section an object, so `g`'s call to `f` stays inside `a`'s.
+    let compile = |files: &[&str]| {
+        checked(dir, "gcc", "0", &[&["-O1", "-fno-function-sections", "-fdata-sections", "-c"], files].concat())
+    };
+    compile(&["a.c", "b.c", "entry.c"]);
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    let link = |out: &str, cache: &str, extra: &[&str]| {
+        let options = ["--incremental", "--no-fork", "-static", "-e", "_start", "--gc-sections", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &["b.o", "a.o", "entry.o"], extra].concat())
+    };
+    link("out", cache, &[]);
+    write(dir, "b.c", &b("(x * 29 - 294)"));
+    compile(&["b.c"]);
+    let stats = link("out", cache, &["--stats"]);
+    link("fresh", "0", &[]);
+    let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
+    let fresh = status("fresh");
+    assert_eq!(fresh.code(), Some(162), "fresh: {fresh:?}");
+    let relinked = status("out");
+    assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
+}
