@@ -157,7 +157,7 @@ mod linux {
             let body = header.body_start();
             // Symbol tables and the long-name table are stored inline; members
             // are not.
-            let inline = name.starts_with(b"/ ") || name.starts_with(b"/SYM64/");
+            let inline = name.starts_with(b"/ ") || name.starts_with(b"/SYM64/") || name.starts_with(b"/<ECSYMBOLS>/");
             if name.starts_with(b"// ") {
                 long_names = bald_ar::member_body(data, body, size).unwrap_or(&[]);
             }

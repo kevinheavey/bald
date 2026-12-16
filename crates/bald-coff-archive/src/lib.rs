@@ -412,7 +412,7 @@ fn walk<'a, const LEADING: bool>(
             }
         };
         let body_off = header.body_start();
-        let external = thin && !matches!(name, "/" | "//" | "/SYM64/" | "");
+        let external = thin && !matches!(name, "/" | "//" | "/SYM64/" | "/<ECSYMBOLS>/" | "");
         let stored_size = if external { 0 } else { size };
         let body = bald_ar::member_body(data, body_off, stored_size)
             .with_context(|| format!("archive member at {off:#x} extends past end of file"))?;

@@ -65,3 +65,35 @@ fn missing_walked_name_is_distinct_from_a_shared_name() {
     assert_eq!(members.get(offsets[1]).unwrap().1, "");
     assert!(members.get(offsets[2]).is_none());
 }
+
+/// A thin archive stores its symbol indexes inline, an ARM64X library's EC
+/// index among them; only members live in their own files.
+#[test]
+fn thin_archive_keeps_its_ec_symbol_index_inline() {
+    let mut index = 1u32.to_be_bytes().to_vec();
+    index.extend_from_slice(&[0; 4]);
+    index.extend_from_slice(b"one\0");
+    let mut bytes = b"!<thin>\n".to_vec();
+    let slot = bytes.len() + 60 + 4;
+    archive_member(&mut bytes, "/", &index);
+    let mut ec = 1u32.to_le_bytes().to_vec();
+    ec.extend_from_slice(&1u16.to_le_bytes());
+    ec.extend_from_slice(b"#one\0\0");
+    archive_member(&mut bytes, "/<ECSYMBOLS>/", &ec);
+    archive_member(&mut bytes, "//", b"member.obj/\n");
+    let member = bytes.len() as u32;
+    bytes[slot..slot + 4].copy_from_slice(&member.to_be_bytes());
+    // A thin member's header gives its file's size and stores no bytes.
+    let header = format!("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", "/0", 0, 0, 0, 0, 1234);
+    bytes.extend_from_slice(header.as_bytes());
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
+    let thin: Vec<_> = archive
+        .members
+        .iter()
+        .filter_map(|(at, member)| match member {
+            Member::Thin(path) => Some((*at, path.to_path_buf())),
+            Member::Coff(_) | Member::Import(_) | Member::Meta => None,
+        })
+        .collect();
+    assert_eq!(thin, [(u64::from(member), std::path::PathBuf::from("member.obj"))]);
+}

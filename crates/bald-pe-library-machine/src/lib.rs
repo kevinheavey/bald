@@ -43,13 +43,14 @@ fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option
         return machine(&head);
     }
     let mut at = 8;
-    // Past the symbol indexes and the long-name table, if any.
-    for _ in 0..4 {
+    // Past the symbol indexes (an ARM64X library's EC index too) and the
+    // long-name table, if any.
+    for _ in 0..5 {
         let mut header = [0; 60];
         read(at, &mut header)?;
         let name = std::str::from_utf8(&header[..16]).ok()?.trim_end();
         let size: u64 = std::str::from_utf8(&header[48..58]).ok()?.trim().parse().ok()?;
-        if !matches!(name, "/" | "//" | "/SYM64/") && !name.starts_with("__.SYMDEF") {
+        if !matches!(name, "/" | "//" | "/SYM64/" | "/<ECSYMBOLS>/") && !name.starts_with("__.SYMDEF") {
             read(at + 60, &mut head)?;
             return machine(&head);
         }

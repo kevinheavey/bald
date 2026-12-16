@@ -183,6 +183,7 @@ impl Target {
             let special = name.starts_with(b"/ ")
                 || name.starts_with(b"// ")
                 || name.starts_with(b"/SYM64/")
+                || name.starts_with(b"/<ECSYMBOLS>/")
                 || name.starts_with(b"__.SYMDEF");
             if thin && name.starts_with(b"// ") {
                 if size > file.metadata().ok()?.len().saturating_sub(offset + 60) {
