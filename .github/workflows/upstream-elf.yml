@@ -43,7 +43,9 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: clang lld flex m4 libpng-dev libxml2-dev zlib1g-dev ghostscript
+          packages: >-
+            clang lld flex m4 libpng-dev libxml2-dev zlib1g-dev ghostscript
+            bzip2 cmake ninja-build libzstd-dev
       - name: Build ELF linker
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
@@ -52,5 +54,5 @@ jobs:
         with:
           path: target/upstream-sources
           key: upstream-sources-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
-      - name: Build and test Netpbm with Bald and LLD
+      - name: Build and test upstream programs with Bald and LLD
         run: python3 scripts/upstream-elf/run.py target/debug/bald-elf ${{ inputs.full && '--full' || '' }}

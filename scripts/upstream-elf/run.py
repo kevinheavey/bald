@@ -66,30 +66,122 @@ ZLIB = libz.so
     return statuses
 
 
-def build(archive, directory, linker, full):
+def graph_tools():
+    # Keep nauty's output comparator and final status logic. The numeric
+    # cases require dreadtest variants, not the distributed graph programs.
+    lines = Path("runalltests").read_text().splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.startswith("for naut in "))
+    del lines[start:lines.index("done\n", start) + 1]
+    selected = re.compile(r"nautest(?:[b-kmo-qs]|[a-i][a-i])[123]?\.ans$")
+    Path("fast-tests").write_text("".join(
+        line for line in lines if not line.startswith(("runonetest ", "runonetestQ ")) or selected.search(line)
+    ))
+    run("make", "-j4", f"CC={HERE}/cc", "CFLAGS=-O0", "-f", "makefile.basic", "gtoolsbits", "naucompare")
+    output = run("sh", "./fast-tests")
+    if output.count(" OK\n") != 26 or "PASSED ALL TESTS" not in output:
+        raise SystemExit(f"Expected 26 nauty answer comparisons: {output[-1000:]}")
+
+
+def make_project(package):
+    cc = f"CC={HERE}/cc"
+    if package == "nauty":
+        graph_tools()
+    elif package == "giflib":
+        # Skip doc generation. Upstream uses several uninstalled utilities too.
+        tools = "gif2rgb gifbuild gifclrmp giffix giftext giftool gifbg gifcolor gifecho giffilter gifhisto gifinto gifsponge gifwedge"
+        run("make", "-j4", cc, "OFLAGS=-O0", "libgif.so", "libutil.so", *tools.split())
+        # The shell loops in tests/makefile can mask an earlier cmp failure.
+        output = run("make", "-C", "tests", ".SHELLFLAGS=-ec")
+        if "No output is good news" not in output:
+            raise SystemExit("GIFLIB regression checks did not finish")
+    elif package == "cc65":
+        run("make", "-j4", cc, "USER_CFLAGS=-O0", "bin")
+        run("make", "-j4", "none")
+        for suite, comparisons in (("asm", 13), ("dasm", 1)):
+            output = run("make", "-C", f"test/{suite}", "all")
+            if output.count(f"\n../../testwrk/{suite}/bdiff ") != comparisons:
+                raise SystemExit(f"Missing cc65 {suite} byte comparisons")
+    elif package == "quickjs":
+        flags = [cc, "CONFIG_CLANG=y", "CFLAGS_OPT=$(CFLAGS) -O0"]
+        run("make", "-j4", *flags, "qjs", "tests/bjson.so", "examples/point.so")
+        if run("make", *flags, "test").count("./qjs ") != 10:
+            raise SystemExit("Expected ten QuickJS script tests")
+    elif package == "lzip":
+        run("./configure", "CXX=clang++", "CXXFLAGS=-O0", f"LDFLAGS=--ld-path={HERE}/ld")
+        run("make", "-j4")
+        if "tests completed successfully." not in run("make", "check"):
+            raise SystemExit("lzip checks did not finish")
+    elif package == "bzip2":
+        run("make", "-j4", cc, "CFLAGS=-O0", "bzip2", "bzip2recover")
+        if run("make", "check").count("\ncmp ") != 6:
+            raise SystemExit("Expected six bzip2 byte comparisons")
+    else:
+        raise ValueError(package)
+
+
+CTEST_COUNTS = {"cmark": 9, "tiff": 143, "brotli": 14}
+
+
+def cmake_project(package):
+    flags = []
+    if package == "tiff":
+        flags = [f"-D{codec}=OFF" for codec in ("jpeg", "webp", "jbig", "lerc", "libdeflate", "lzma")]
+    run("cmake", "-S", ".", "-B", "build", "-G", "Ninja", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+        "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
+        f"-DCMAKE_EXE_LINKER_FLAGS=--ld-path={HERE}/ld",
+        f"-DCMAKE_SHARED_LINKER_FLAGS=--ld-path={HERE}/ld", *flags)
+    run("cmake", "--build", "build", "-j4")
+    output = run("ctest", "--test-dir", "build", "-j4", "--timeout", "60", "--no-tests=error", "--output-on-failure")
+    tests = sorted(re.findall(r"Test\s+#\d+: (\S+)\s+\.+\s+Passed", output))
+    if len(tests) != CTEST_COUNTS[package]:
+        raise SystemExit(f"Unexpected {package} test coverage: {output[-1200:]}")
+    return tests
+
+
+COUNTS = {"netpbm-free": 322, "nauty": 54, "giflib": 14, "cc65": 12, "tiff": 20,
+          "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1}
+
+
+def is_program(package, path):
+    if package == "netpbm-free":
+        return path.parts[0] in {"analyzer", "converter", "editor", "generator", "other"}
+    if package == "tiff":
+        return path.parent == Path("build/tools")
+    if package in {"cmark", "brotli"}:
+        return path.name == package
+    return ".so" not in path.name and path.name != "naucompare"
+
+
+def build(package, archive, directory, linker, full):
     directory.mkdir()
     subprocess.run(["tar", "xf", archive, "--strip-components=1", "-C", directory], check=True)
     os.chdir(directory)
     log = directory / "links.log"
     os.environ.update(UPSTREAM_LINKER=str(linker), UPSTREAM_LINKS=str(log),
                       BALD_CACHE="0", BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL="0")
-    results = netpbm(full)
+    if package == "netpbm-free":
+        results = netpbm(full)
+    elif package in CTEST_COUNTS:
+        results = cmake_project(package)
+    else:
+        results = make_project(package)
     programs = set()
     for line in log.read_text().splitlines():
         path = Path(line)
-        if path.relative_to(directory).parts[0] in {"analyzer", "converter", "editor", "generator", "other"}:
+        if is_program(package, path.relative_to(directory)):
             with path.open("rb") as binary:
                 if binary.read(4) != b"\x7fELF":
                     raise SystemExit(f"Missing ELF signature: {path}")
             programs.add(path.name)
-    if len(programs) != 322:
-        raise SystemExit(f"Expected 322 Netpbm utilities from {linker}, got {len(programs)}")
+    if len(programs) != COUNTS[package]:
+        raise SystemExit(f"Expected {COUNTS[package]} {package} programs from {linker}, got {len(programs)}")
     return programs, results
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
+    parser.add_argument("--project", action="append", choices=sorted(COUNTS))
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     args = parser.parse_args()
@@ -100,19 +192,28 @@ def main():
         parser.error("ld.lld is required")
     cache = args.archives.absolute()
     cache.mkdir(parents=True, exist_ok=True)
-    digest, filename = SOURCES.read_text().split()
-    archive = cache / filename
-    fetch(archive, digest)
-    start = time.monotonic()
-    with tempfile.TemporaryDirectory() as work:
-        try:
-            actual = build(archive, Path(work) / "bald", bald, args.full)
-            expected = build(archive, Path(work) / "lld", reference, args.full)
-        finally:
-            os.chdir(HERE)
-    if actual != expected:
-        raise SystemExit(f"{filename}: program names or test outcomes differ from LLD")
-    print(f"{filename}: {len(actual[0])} programs, upstream checks matched LLD in {time.monotonic()-start:.1f}s")
+    sources = {filename.split("_")[0]: (digest, filename)
+               for digest, filename in (line.split() for line in SOURCES.read_text().splitlines())}
+    if sources.keys() != COUNTS.keys():
+        parser.error("source manifest and project counts disagree")
+    total = 0
+    for package in dict.fromkeys(args.project or sources):
+        digest, filename = sources[package]
+        archive = cache / filename
+        fetch(archive, digest)
+        print(f"Testing {filename}", flush=True)
+        start = time.monotonic()
+        with tempfile.TemporaryDirectory() as work:
+            try:
+                actual = build(package, archive, Path(work) / "bald", bald, args.full)
+                expected = build(package, archive, Path(work) / "lld", reference, args.full)
+            finally:
+                os.chdir(HERE)
+        if actual != expected:
+            raise SystemExit(f"{filename}: program names or test outcomes differ from LLD")
+        total += len(actual[0])
+        print(f"{filename}: {len(actual[0])} programs linked, upstream checks passed with both linkers in {time.monotonic()-start:.1f}s")
+    print(f"Linked {total} programs per linker. All selected upstream checks passed.")
 
 
 if __name__ == "__main__":
