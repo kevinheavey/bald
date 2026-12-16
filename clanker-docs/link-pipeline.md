@@ -72,6 +72,30 @@ that become public are exactly those of its approval. That driver only
 requires the original image and unwind checks to publish. Checking the
 additional production evidence is an offline operation.
 
+## What remains visible after a sequence of attempts
+
+[Pipeline.Native.history](../verification/LinkPipeline.lean) follows a
+single ordinary output name. For any finite list of backend attempts,
+look backwards for the first success or failure that consumed the old
+inode. A success leaves its candidate visible. A consuming failure
+leaves the name absent. If neither occurred, the starting file or its
+absence persists. This distinguishes a fast cache hit from inode reuse.
+For example, an unchanged hit can commit without installing a file.
+
+The proof takes the result from the runtime trace and the storage
+effects from [rollback](link-rollback.md). It needs faithful observations
+of consumption and swap operations, stable identities, successful
+compensation and error-free rollback. An unchanged hit without a swap
+must match the prior bytes. Early invocation errors before backend
+dispatch are outside the history. Every success requires an approval
+and checked production evidence for the same command and bytes.
+Failures impose no constraint on the candidate bytes.
+
+`Native.published` uses the determining success to recover the physical
+certificate for the visible executable. For every prior cache, the
+corresponding reconstruction agrees with every successful fresh build.
+The theorem does not infer approval from an exit code.
+
 ## Evidence and assumptions
 
 Run `scripts/check-relr-proof.sh --images` as described in the

@@ -4,36 +4,40 @@ import LinkDispatchMir
 The search limit only affects acceptance. Closure is checked even at the limit. -/
 namespace LinkDispatch.Graph
 
-structure Block where
-  events : Trace
+structure Block (E : Type) where
+  events : List E
   returns : Bool
-  edges : List (Nat × Trace)
+  edges : List (Nat × List E)
 
-abbrev Code := List (Nat × Block)
-abbrev State := Nat × Trace
+abbrev Code (E : Type) := List (Nat × Block E)
+abbrev State (E : Type) := Nat × List E
 
-def next (g : Code) (s : State) : List State :=
+variable {E : Type}
+
+def next (g : Code E) (s : State E) : List (State E) :=
   match g.lookup s.1 with
   | none => []
   | some b => b.edges.map fun (pc, t) => (pc, s.2 ++ b.events ++ t)
 
-def finish (g : Code) (s : State) : List Trace :=
+def finish (g : Code E) (s : State E) : List (List E) :=
   match g.lookup s.1 with
   | none => []
   | some b => if b.returns then [s.2 ++ b.events] else []
 
-inductive Reach (g : Code) : State → Prop
+inductive Reach (g : Code E) : State E → Prop
   | start : Reach g (0, [])
   | step {s t} : Reach g s → t ∈ next g s → Reach g t
 
-def search (g : Code) : Nat → List State → List State → List State
+variable [DecidableEq E]
+
+def search (g : Code E) : Nat → List (State E) → List (State E) → List (State E)
   | 0, seen, _ => seen
   | _ + 1, seen, [] => seen
   | n + 1, seen, s :: rest =>
     if s ∈ seen then search g n seen rest
     else search g n (s :: seen) (next g s ++ rest)
 
-theorem sound (g : Code) (fuel : Nat) (seen todo : List State)
+theorem sound (g : Code E) (fuel : Nat) (seen todo : List (State E))
     (hs : ∀ s ∈ seen, Reach g s) (ht : ∀ s ∈ todo, Reach g s) :
     ∀ s ∈ search g fuel seen todo, Reach g s := by
   induction fuel generalizing seen todo with
@@ -54,13 +58,13 @@ theorem sound (g : Code) (fuel : Nat) (seen todo : List State)
           · exact .step ht.1 edge
           · exact ht.2 t tail
 
-def states (g : Code) := search g 10000 [] [(0, [])]
+def states (g : Code E) := search g 10000 [] [(0, [])]
 
-def closed (g : Code) : Bool :=
+def closed (g : Code E) : Bool :=
   let xs := states g
   decide ((0, []) ∈ xs) && xs.all fun s => (next g s).all fun t => decide (t ∈ xs)
 
-theorem reach_iff {g : Code} (h : closed g = true) (s : State) :
+theorem reach_iff {g : Code E} (h : closed g = true) (s : State E) :
     Reach g s ↔ s ∈ states g := by
   simp only [closed, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   constructor
@@ -70,17 +74,18 @@ theorem reach_iff {g : Code} (h : closed g = true) (s : State) :
     | step _ edge ih => exact h.2 _ ih _ edge
   · exact sound g _ [] [(0, [])] (by simp) (by simp [Reach.start]) s
 
-def Returns (gs : List Code) (w : Trace) : Prop :=
+omit [DecidableEq E] in
+def Returns (gs : List (Code E)) (w : List E) : Prop :=
   ∃ g ∈ gs, ∃ s, Reach g s ∧ w ∈ finish g s
 
-def words (gs : List Code) := gs.bind fun g => (states g).bind (finish g)
+def words (gs : List (Code E)) := gs.bind fun g => (states g).bind (finish g)
 
-def check (gs : List Code) (table : List Trace) : Bool :=
+def check (gs : List (Code E)) (table : List (List E)) : Bool :=
   let ws := words gs
   gs.all closed && ws.all (fun w => decide (w ∈ table)) && table.all (fun w => decide (w ∈ ws))
 
 /-- For any finite number of transitions, including paths revisiting a block. -/
-theorem exact_table {gs : List Code} {table : List Trace} (h : check gs table = true) (w : Trace) :
+theorem exact_table {gs : List (Code E)} {table : List (List E)} (h : check gs table = true) (w : List E) :
     Returns gs w ↔ w ∈ table := by
   simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   have eq : w ∈ words gs ↔ w ∈ table := ⟨h.1.2 w, h.2 w⟩

@@ -23,7 +23,7 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let some a := addr | throw "no surviving section label"
   return a
 
-def placements (j : Job) (b : ByteArray) : ResultOf Layout := do
+def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) : ResultOf Layout := do
   let f ← readInfoAs 8 2 b
   let start := number b 32 8
   let n := number b 56 2
@@ -38,7 +38,7 @@ def placements (j : Job) (b : ByteArray) : ResultOf Layout := do
     need (a.sect == 0xfff1 && a.binding == 1 && a.value == value) "stale absolute assignment"
     layout := [Base.mk 0 0 0]
   for p in j.parts do
-    let a ← baseOf j p f
+    let a ← locate j p f
     let some off := mapRange ps b.size a p.size | throw "unmapped contribution"
     let some idx := ps.findIdx? (hit a) | throw "missing load segment"
     let flags := number b (start + idx*56 + 4) 4
@@ -47,6 +47,8 @@ def placements (j : Job) (b : ByteArray) : ResultOf Layout := do
     layout := Base.mk p.block.id a off :: layout
   need (number b 24 8 == target layout j.start) "wrong entry point"
   return layout
+
+def placements := placementsWith baseOf
 
 /-- No expected addresses or fields are supplied by the test driver. -/
 def audit (j : Job) (c : Cache) (b : ByteArray) : ResultOf Output := do

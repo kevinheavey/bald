@@ -51,14 +51,45 @@ derive both cursor bounds without taking them from the trace.
 address from the resulting cursor, that the symbol end equals the new
 section end and that the latter fits the segment. Replay rejects changes
 to the symbol address, section end, segment limit and previous usage.
-The check uses the last nonempty reservation for each edit. It relies on
-the fixture having just one nonempty unpinned section and does not
-predict the first segment's base before the first replacement.
+That comparison uses the last nonempty reservation for each edit.
+
+## Predicting all the reservations for a growing table
+
+[LinkGrowthReplay](../verification/LinkGrowthReplay.lean) reads the
+previous ELF and cache plus the next command and input files before
+opening the next executable. The changed object must contain one
+nonempty allocated contribution. Its global pin spans the range, which
+excludes the old room from both writable reuse buckets. The old size and
+address must agree with the cache's physical owner, the symbol and all
+the table bytes. The reader checks that every other input is unchanged.
+
+The first move uses the full image's load ends, page alignment, section
+sizes and trailing name reserve. This branch models retained unwind
+tables and no dynamic tables. Subsequent moves obtain the writable
+segment from the previous replacement state and cross-check its mapping,
+capacity and used extent against the ELF. The request size and alignment
+come from the edited object. `predicted` proves that every successful
+prediction uses the first aligned address inside the derived bounds,
+disjoint from the old table. `LinkGrowth.published` ties those bounds to
+the decoded owner, cursor, address and payload length in the next image
+and cache. Changing the address, size, state or predecessor fails replay.
+
+Before opening the trace, Lean finds the two input files that name the
+table, charges their sizes against the previous image's movement budget
+and predicts the order of both reservations and the adoption round
+between them. This covers the fixture's single reader and single edited
+owner. Dropping or duplicating a reservation, moving the retry before
+adoption or changing the requested name fails the comparison.
+The initial layout formulas and pin classification are a specification
+checked against these runs. Their full Rust implementations remain
+outside the theorem.
 
 ## Remaining assumptions
 
 The observation applies to each call even if later work abandons the plan.
 It assumes faithful instrumentation and the supplied room ownership, kind
 selection and segment limits. It does not track unrequested kinds, prove
-disjointness of all supplied intervals, cover pinned placements or identify
-which attempts reach publication in general.
+disjointness of all supplied intervals or identify which attempts reach
+publication in general. The separate [ownership replay](link-ownership.md)
+checks pinned placements and shared executable ranges against previous
+and published files.

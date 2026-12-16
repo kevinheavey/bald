@@ -1,3 +1,4 @@
+import LinkRollback
 import LinkProduction
 import LinkDispatch
 import LinkTransaction
@@ -153,6 +154,142 @@ theorem certified {v : Invocation} {a : Driver.Approval v} {e : Evidence}
   rcases branch with ⟨answer,path,reuse⟩ | ⟨answer,path,_,reuse⟩
   · exact .inl ⟨answer,path,by rw [reuse]; rfl⟩
   · exact .inr ⟨answer,path,by rw [reuse]; rfl⟩
+
+/-! Normal outcomes of the native driver. A successful null hit without
+an installation has a separate contract. The cache reuse decision in
+Calls is independent of whether the writer consumed the old inode. -/
+namespace Native
+open LinkRollback
+
+structure Attempt where
+  calls : Calls
+  invocation : Invocation
+  candidate : ByteArray
+  consumed : Bool
+  swap : LinkRollback.Trace
+  undo : Bool
+  change : Change ByteArray
+
+def Attempt.success (a : Attempt) : Bool :=
+  decide (a.calls.runtime.getLast? = some .success)
+
+def Attempt.request (a : Attempt) : Request ByteArray :=
+  ⟨a.candidate,a.consumed,a.swap,a.undo,a.success⟩
+
+def Attempt.outcome (a : Attempt) (old : Option ByteArray) :=
+  finish old a.request a.change
+
+def Attempt.Accepted (a : Attempt) : Prop :=
+  ∃ (b : Driver.Approval a.invocation) (e : Evidence), b.file = a.candidate ∧
+    Nonempty (Checked b e)
+
+/-- A bypass must really name the unchanged candidate. For installations
+the normal syscall preconditions apply, including successful compensation.
+An arbitrary failed candidate needs no certificate. -/
+def Attempt.Valid (a : Attempt) (old : Option ByteArray) :=
+  .earlyError ∉ a.calls.runtime ∧ (a.success → a.Accepted) ∧
+    (a.outcome old).failed = false ∧
+    (Good old a.request ∨
+      (a.calls.reuse ∧ a.success ∧ a.swap = [] ∧ a.consumed = false ∧ old = some a.candidate))
+
+theorem attempted {old : Option ByteArray} {a : Attempt} (ok : a.Valid old) :
+    if a.success then
+      (a.outcome old).visible = some a.candidate ∧ a.Accepted ∧
+        a.calls.commit = [.publish,.ok,.clear,.success]
+    else
+      (a.outcome old).visible = (if a.consumed then none else old) ∧
+        .rollback ∈ a.calls.runtime ∧ .abandon ∈ a.calls.runtime := by
+  obtain ⟨started,cert,finished,stable⟩ := ok
+  have step : (a.outcome old).visible =
+      if a.success then some a.candidate else if a.consumed then none else old := by
+    rcases stable with good | ⟨_,yes,empty,kept,same⟩
+    · unfold Attempt.outcome
+      rw [finish_ok good a.change finished,finish_exact good]
+      cases h : a.success <;> simp [Attempt.request,initial,h]
+    · rw [if_pos yes,←same]
+      simp [Attempt.outcome,finish,staged,swap,initial,Attempt.request,empty,kept,installed]
+  split
+  · rename_i success
+    rw [if_pos success] at step
+    exact ⟨step,cert success,(a.calls.success (of_decide_eq_true success)).2.2.2.2.2⟩
+  · rename_i failed
+    rw [if_neg failed] at step
+    have bad : a.calls.runtime.getLast? ≠ some .success := by
+      simpa [Attempt.success] using failed
+    have rollback := (a.calls.failure started bad).1
+    exact ⟨step,rollback.1,rollback.2.1⟩
+
+/-- Validate each step against its actual predecessor. The policy below
+depends only on status and consumption, never on rollback internals. -/
+def run : Option ByteArray → List Attempt → Option ByteArray
+  | old, [] => old
+  | old, a :: rest => run (a.outcome old).visible rest
+
+def Valid : Option ByteArray → List Attempt → Prop
+  | _, [] => True
+  | old, a :: rest => a.Valid old ∧ Valid (a.outcome old).visible rest
+
+def last : List Attempt → Option Attempt
+  | [] => none
+  | a :: rest => if a.success || a.consumed then some a else last rest
+
+def display (old : Option ByteArray) : Option Attempt → Option ByteArray
+  | none => old
+  | some a => if a.success then some a.candidate else none
+
+private theorem newest (a : Attempt) (xs : List Attempt) :
+    last (xs ++ [a]) = (last xs).or (last [a]) := by
+  induction xs with
+  | nil => rfl
+  | cons b xs ih =>
+    simp only [List.cons_append,last]
+    split
+    · rfl
+    · exact ih
+
+theorem history (old : Option ByteArray) (xs : List Attempt) (ok : Valid old xs) :
+    run old xs = display old (last xs.reverse) ∧
+    ∀ a, last xs.reverse = some a → a.success → a.Accepted := by
+  induction xs generalizing old with
+  | nil => simp [run,last,display]
+  | cons a xs ih =>
+    rw [Valid] at ok
+    obtain ⟨prior,accepted⟩ := ih _ ok.2
+    rw [run,prior,List.reverse_cons,newest]
+    cases h : last xs.reverse with
+    | some b =>
+      rw [h] at accepted
+      exact ⟨rfl,accepted⟩
+    | none =>
+      have step := attempted ok.1
+      cases yes : a.success <;> cases used : a.consumed <;>
+        simp [last,display,yes,used] at step ⊢ <;> simp [step]
+
+/-- The determining success, if there is one, supplies a physical
+certificate for the visible bytes and agrees with fresh reconstruction
+for any prior cache. A later consuming failure would have superseded it. -/
+theorem published {old : Option ByteArray} {xs : List Attempt} {a : Attempt}
+    (ok : Valid old xs) (latest : last xs.reverse = some a) (success : a.success)
+    (prior : State) (extra : Cache) :
+    run old xs = some a.candidate ∧
+    ∃ (b : Driver.Approval a.invocation) (e : Evidence) (c : Checked b e),
+      b.file = a.candidate ∧
+      (Certified ⟨e.report.source,.published a.candidate,[]⟩ ∨
+        Certified ⟨e.report.source,.forwarded a.candidate,[]⟩) ∧
+      let n := a.candidate.size
+      let s := c.job.source
+      let r : Revision := ⟨s,c.proposal,n,c.proposal,n,a.calls.reuse,extra⟩
+      let out := (LinkComdat.stepMir prior r).2.out
+      Correct s out ∧ ∀ l m o, rebuild s l m = some o → observations out = observations o := by
+  obtain ⟨visible,accepted⟩ := history old xs ok
+  obtain ⟨b,e,eq,⟨c⟩⟩ := accepted a latest success
+  obtain ⟨_,_,_,_,_,_,_,physical,correct,_,fresh⟩ :=
+    certified c a.calls (of_decide_eq_true success) prior extra
+  refine ⟨by simpa [latest,display,success] using visible,b,e,c,eq,?_⟩
+  rw [←eq]
+  exact ⟨physical,correct,fresh⟩
+
+end Native
 
 end Pipeline
 end LinkObjects.Production

@@ -62,7 +62,7 @@ compile_modules() {
         DynScratchSplit DynPublish \
         DynComplete \
         DynMirDecode DynMirFrame DynMirLoop DynMirRun DynMirProvider DynMirOutput \
-        DynThinIndex DynThin DynThinExtract DynProofInput DynProof DynProofRows \
+        DynThinIndex DynThin DynThinExtract DynProofInput DynProof DynProofRows DynInvocation \
         DynRestartSource DynRestart DynRestartReset DynRestartOrder \
         DynLtoMir DynLto DynLtoArchive \
         DynScriptTable DynScriptParse DynScriptEval DynScriptOrder DynScriptPlan DynScriptImage DynScriptClaims \
@@ -279,13 +279,13 @@ fi
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
-        LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
+        LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkFold LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
         LinkComdatMir LinkComdat LinkClosureMir LinkClosure \
         LinkAdoptionMir LinkAdoption LinkPrefilterMir LinkPrefilter LinkAllocationMir LinkAllocation \
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
+        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire
 ) &
 modules=$!

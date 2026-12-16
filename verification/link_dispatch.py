@@ -38,7 +38,7 @@ def edges(block):
     raise ValueError(f"unknown normal terminator: {term}")
 
 
-def paths(graph, sites, arms, forced=None):
+def paths(graph, sites, arms, forced=None, *, start=0, stop=()):
     # A site names an instruction and the event it contributes. An arm
     # contributes an event only when the corresponding edge is taken.
     blocks = {
@@ -55,7 +55,8 @@ def paths(graph, sites, arms, forced=None):
     for idx, arm in forced.items():
         if arm not in dict(edges(blocks[idx])):
             raise ValueError(f"bb{idx}: missing forced branch")
-    pending = [(0, ())]
+    # Optional region boundaries include the event at each exit site.
+    pending = [(start, ())]
     visited = set()
     returned = set()
     while pending:
@@ -67,8 +68,9 @@ def paths(graph, sites, arms, forced=None):
             raise ValueError("unbounded event loop")
         if idx in sites:
             word += (sites[idx][1],)
-        if blocks[idx].endswith("return;"):
+        if idx in stop or blocks[idx].endswith("return;"):
             returned.add(word)
+            continue
         for arm, target in edges(blocks[idx]):
             if idx in forced and arm != forced[idx]:
                 continue

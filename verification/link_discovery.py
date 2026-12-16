@@ -20,11 +20,16 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
-def collect(linker, work, args):
+def invoke(linker, work, args):
     run = subprocess.run([linker, *args, "--trace", "--why-extract=why"], cwd=work,
                          env=dict(os.environ, BALD_CACHE="0", BALD_INTERNAL_REPLACE_SPACING="0", DEBUGINFOD_URLS=""),
                          capture_output=True, timeout=30)
     check(run.returncode == 0, f"{work}: {run.stderr!r}")
+    return run
+
+
+def collect(linker, work, args):
+    run = invoke(linker, work, args)
     (work / "trace").write_bytes(run.stdout)
     return " ".join([str(work), *args]) + "\n"
 
@@ -81,14 +86,50 @@ def graphs(root, linker):
     return rows
 
 
-def replay(rows, failure=None):
-    run = subprocess.run(["lean", "-DwarningAsError=true", "--run", REPLAY],
+def replay(rows, failure=None, *, ordered=False):
+    flags = ["ordered"] if ordered else []
+    run = subprocess.run(["lean", "-DwarningAsError=true", "--run", REPLAY, *flags],
                          input="".join(rows), text=True, capture_output=True, timeout=120)
     if failure:
         check(run.returncode != 0 and failure in run.stderr, f"expected {failure}: {run}")
     else:
         check(run.returncode == 0, f"{run.stdout}\n{run.stderr}")
         print(run.stdout, end="")
+
+
+def chronology(root, linker, observer, manifest):
+    """Compare the observer with separate ordinary links of the same inputs."""
+    root.mkdir()
+    ordinary = root / "ld.lld"
+    ordinary.symlink_to(linker)
+    rows = captured(root, ordinary, manifest) + graphs(root, ordinary)
+    for row in rows:
+        directory, *args = row.split()
+        work = Path(directory)
+        private = work / "observed"
+        private.mkdir()
+        for name in args[len(FIXED):]:
+            shutil.copyfile(work / name, private / name)
+        result = invoke(observer, private, args)
+        check(result.stdout == (work / "trace").read_bytes(), "observer changed file trace")
+        for name in ("why", "out"):
+            check((work / name).read_bytes() == (private / name).read_bytes(),
+                  f"{work}: observer changed {name}")
+        events = [s.removeprefix(b"BALD_PULL ") for s in result.stderr.splitlines()
+                  if s.startswith(b"BALD_PULL ")]
+        (work / "pulls").write_bytes(b"".join(s + b"\n" for s in events))
+    replay(rows, ordered=True)
+    path = root / "graph1" / "pulls"
+    lines = path.read_text().splitlines(keepends=True)
+    check(len(lines) == 3, "missing multi-pull control")
+    for changed in (lines[1:], lines + lines[:1], lines[::-1],
+                    [lines[0].replace("0 ", "9 ", 1), *lines[1:]],
+                    [lines[0].rstrip() + "x\n", *lines[1:]]):
+        path.write_text("".join(changed))
+        replay([next(row for row in rows if row.split()[0] == str(path.parent))],
+               "archive chronology mismatch", ordered=True)
+    path.write_text("".join(lines))
+    print("Rejected missing, duplicate, reversed, misattributed and renamed pulls.", flush=True)
 
 
 def controls(row):

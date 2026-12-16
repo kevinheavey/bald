@@ -54,6 +54,13 @@ previous state. Removing the reader must fail the ELF comparison, before
 any budget or final state comparison. Eight other controls per round
 corrupt the inventories, requests, costs and counter.
 
+[Field coverage](link-closure-mir.md) reads both executable layouts
+and the final whole inputs from the same transcript. In all three edits
+that set covers every changed physical field. Removing either the
+provider or its unchanged reader fails this test, giving six negative
+controls. The [reservation replay](link-rooms.md) separately predicts
+the two allocation attempts and the complete round between them.
+
 Run `scripts/check-relr-proof.sh --images` to exercise this fixture.
 The comparison assumes stable direct inputs, faithful observations and
 simple whitespace-free ASCII names. It checks successful address movement

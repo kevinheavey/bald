@@ -6,12 +6,20 @@ import tempfile
 
 from link_history import History, Trace, movement, selection, config, stale, winners
 from link_observed_build import build
+from link_discovery import chronology
 from link_moving import moving
+from link_folds import check as check_folds
 from link_rooms import check as check_rooms
+import link_stores
 from link_observe import check_insertions, instrument
 from link_observe_failures import check_failures
 
 HERE = Path(__file__).resolve().parent
+
+
+def captures(work):
+    for pattern in ("obs-unit-*", "obs-pin-*", "obs-stores-*"):
+        yield from work.glob(pattern)
 
 
 class Observed(History):
@@ -26,14 +34,21 @@ class Observed(History):
     def invoke(self, args, warm):
         if not warm:
             return super().invoke(args, False)
-        for path in self.work.glob("obs-unit-*"):
+        for path in captures(self.work):
             path.unlink()
         result = super().invoke(args, True)
         self.observations = result.stderr.splitlines()
+        queues = [s for s in self.observations if s.startswith("BALD_QUEUE ")]
+        if len(queues) != int((self.work / "obs-stores-queue").is_file()):
+            raise ValueError("inconsistent mapped queue captures")
         self.trace.allocations.extend(s for s in self.observations if s.startswith("BALD_ROOM "))
         rows = [s.removeprefix("BALD_OBS ") for s in self.observations if s.startswith("BALD_OBS ")]
         if not rows:
             raise ValueError(f"missing observation: {result.stderr}")
+        order = [s.removeprefix("BALD_ORDER ") for s in self.observations if s.startswith("BALD_ORDER ")]
+        pins = [s for s in self.observations if s.startswith("BALD_PIN ")]
+        (self.work / "pins").write_text("".join(s + "\n" for s in pins))
+        (self.work / "order").write_text("".join(s + "\n" for s in order))
         (self.work / "observed").write_text("\n".join(rows) + "\n")
         return result
 
@@ -44,18 +59,20 @@ class Capture(Trace):
         self.allocations = []
 
     def inputs(self, work, snap, paths, argv):
+        (work / "order").rename(snap / "order")
         (work / "observed").rename(snap / "observed")
-        for path in work.glob("obs-unit-*"):
+        (work / "pins").rename(snap / "pins")
+        for path in captures(work):
             path.rename(snap / path.name)
         super().inputs(work, snap, paths, argv)
 
 
-def capture(root, linker, observer):
+def capture(root, linker, observer, triples=False):
     trace = Capture(root / "images")
     for test in (movement, selection, config, stale, winners):
         h = Observed(root / test.__name__, linker, observer, trace)
         if test is winners:
-            test(h, 2)
+            test(h, 3 if triples else 2)
         else:
             test(h)
     return trace.links, trace.allocations
@@ -83,6 +100,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--linker", type=Path, required=True)
     cli.add_argument("--baseline", type=Path, required=True)
+    cli.add_argument("--triples", action="store_true", help="use with a link_history.py --triples baseline")
     args = cli.parse_args()
     check_insertions()
     with tempfile.TemporaryDirectory() as temp:
@@ -90,13 +108,17 @@ def main():
         observer = build(root, instrument)
         check_failures(observer)
         linker = args.linker.resolve(strict=True)
-        links, allocations = capture(root, linker, observer)
+        chronology(root / "archive", linker, observer, args.baseline)
+        check_folds(root / "folds", linker, observer)
+        links, allocations = capture(root, linker, observer, args.triples)
         compare(links, args.baseline)
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
         links.extend(moving(root, linker, table, compare))
         check_rooms(allocations + table.trace.allocations)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkObservedReplay.lean"],
-                       input="\n".join(links) + "\n", text=True, check=True)
+        link_stores.check(links)
+        for replay in ("LinkObservedReplay.lean", "LinkPinsReplay.lean"):
+            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / replay],
+                           input="\n".join(links) + "\n", text=True, check=True)
 
 
 if __name__ == "__main__":

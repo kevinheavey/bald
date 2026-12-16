@@ -21,6 +21,8 @@ def matrix(linker, root):
             subprocess.run(["ar", "crsT" if thin else "crs", archive, name+".o", "dead.o"],
                            check=True, cwd=root)
     cases = []
+    commands = []
+    snapshots = {}
     for mode, order, thin, report, policy in itertools.product(
             ["ld.bfd", "ld.lld"], ["mn", "nm"], ["", "mn", "m", "n"], [False, True], range(3)):
         libs = [k+".so" for k in ("fabl" if policy != 2 else "labf")]
@@ -37,13 +39,24 @@ def matrix(linker, root):
         groups = [archives] if grouped else [[a] for a in archives]
         args = ["--start-group", *archives, "--end-group"] if grouped else archives
         output = f"combined{len(cases)}.so"
-        link(output, *flags, *roots, *args, *libs)
+        # The checker reads a single inventory. No effective flags, archive
+        # partitions, input roles or output name are supplied separately.
+        inventory = roots + archives + libs + (["m.o", "n.o", "dead.o"] if thin else [])
+        for name in inventory:
+            if name not in snapshots:
+                snapshots[name] = (root / name).read_bytes()
+        argv = link(output, *flags, *roots, *args, *libs)
+        commands.append(dict(argv=argv, files=sorted(inventory)))
         cases.append(dict(output=output, roots=roots, groups=groups, libraries=libs,
                           externals=["m.o", "n.o", "dead.o"] if thin else [],
                           forced=[], lld=mode == "ld.lld", whole=False, report=report,
                           start=base, asNeeded=needed))
+    for name, data in snapshots.items():
+        if (root / name).read_bytes() != data:
+            raise ValueError(f"input changed during command capture: {name}")
     manifest = root / "links.json"
     manifest.write_text(json.dumps(cases))
+    (root / "commands.json").write_text(json.dumps(commands))
     return manifest
 
 
@@ -52,13 +65,23 @@ def main():
     options = parser.add_mutually_exclusive_group(required=True)
     options.add_argument("--linker", type=Path, help="build and check the regression matrix")
     options.add_argument("--verify", type=Path, help="verify the links described by a JSON array")
+    options.add_argument("--commands", type=Path, help="verify captured argv and a flat file inventory")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         mir = root / "loader.mir"
         subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-layout-dyn-loader",
                         "--", "--emit=mir="+str(mir)], cwd=HERE.parent, check=True)
-        manifest = args.verify.resolve() if args.verify else matrix(args.linker.resolve(), root)
+        if args.commands:
+            manifest = args.commands.resolve()
+        else:
+            manifest = args.verify.resolve() if args.verify else matrix(args.linker.resolve(), root)
+        if not args.verify:
+            cmds = manifest if args.commands else root / "commands.json"
+            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynInvocationReplay.lean",
+                            mir, cmds, "verify" if args.commands else "matrix"], cwd=cmds.parent, check=True)
+        if args.commands:
+            return
         subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynProofReplay.lean",
                         mir, manifest, "verify" if args.verify else "matrix"],
                        cwd=manifest.parent, check=True)

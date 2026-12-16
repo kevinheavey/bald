@@ -90,8 +90,12 @@ one-iteration projections for the output loops. It correlates the completion
 error with a refused commit and the failed field checks with a false status.
 
 This relies on rustc, the extractor, event labels, correlated branches and
-the contracts of calls such as eager array mapping. The Lean dispatch graph
-replay covers separate [driver tables](link-dispatch.md). The transaction
+the contracts of calls such as eager array mapping. The Lean [graph reader](../verification/LinkDispatchGraphReplay.lean)
+parses the normal successors in rustc output independently. It checks
+all 21 transaction tables and all 12 [driver tables](link-dispatch.md)
+for missing and extra traces. The [sites](../verification/LinkTransactionSites.lean)
+supply labels and correlated branch choices. For a loop iteration, a
+second visit to the header marks the end of the item. The transaction
 results establish call order under these assumptions. They leave callee
 internals, races between checks and system calls, durable persistence,
 unwinding and crash recovery open. The five histories provide concrete

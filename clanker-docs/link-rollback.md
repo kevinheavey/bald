@@ -92,6 +92,97 @@ python3 verification/link_rollback_mir.py
 TMPDIR=/dev/shm python3 verification/link_rollback.py
 ```
 
+## Visibility across failed rollbacks
+
+[Recovery.history](../verification/LinkRollbackReplay.lean) covers
+arbitrary sequences of the 13 installation traces and an empty trace for
+a skipped item. It permits a vanished destination, failed compensation,
+lost backups, removal errors and failed restoration. The most recent
+operation that changed visibility determines the final public file.
+A failed cleanup can leave the old generation in place, a failed removal
+can expose the unsuccessful candidate, and a changed identity can leave
+a foreign file visible. The model distinguishes these causes even when
+the bytes happen to agree.
+
+`Native.actual` applies that classification to the pipeline's attempts.
+`Native.committed` recovers the originating successful attempt and its
+approval when the decisive action was a commit and all successes were
+checked. A null hit without installation preserves the preceding origin.
+The replay checks the classification after each native step and exercises
+1,792 combinations of prior file, trace, reuse, compensation, commit and
+rollback outcome. The latter are model checks, including combinations
+that need not be reachable in the real driver.
+
+## Mapped writes and provisional images
+
+[The mapped writer replay](../verification/LinkMappedReplay.lean)
+combines the isolated-piece scheduler with the output guard.
+[The translation](../verification/link_mapped_mir.py) checks six reviewed
+MIR bodies, including the scoped worker, revision filter and destructor.
+It reconstructs normal branches for both serial and parallel state staging.
+Lean checks the event sequence for every combination of the write result,
+required ledger, staging, publication and state save. Six mutation controls
+change branches or operands. This relies on the interpretations of calls
+and on the projection of a successfully staged output.
+
+* With a private working name and successful cleanup, a failed store can
+  leave completed writes only in the working inode. A late failure to
+  publish a required archive ledger causes the guard to discard the
+  candidate, even when the image has been installed. Failure to save
+  optional state allows success with the unpublished revision marker.
+* When an existing executable is writable but its parent directory denies
+  both rename and unlink, Bald can write directly through the public name.
+  A failed removal leaves that inode visible. `failed_direct` and
+  `partial_example` show why this can expose changed bytes even though
+  the operation failed. This fallback is separate from staging under
+  a working name.
+
+[The probe](../verification/link_mapped_probe.rs) uses the actual
+`ProvisionalImage`, `Writes::store_in`, state writer and transaction on
+a shared file mapping. On a Linux filesystem enforcing directory modes,
+288 transactions covered both name policies and both state staging
+modes, with no injected service failure, a blocked staging path, a blocked
+ledger install or a blocked sibling output. The last request varied
+from zero to eight bytes with four bytes of room. Of 128 partial writes
+induced by out-of-range requests, 64 remained visible, all in the
+denied-directory case. Twenty successful image installations were followed
+by required ledger failures. The invalid queues are API tests. They do
+not demonstrate that an ordinary ELF invocation can generate one.
+
+[Normal ELF commands](../verification/link_transaction.py) separately
+exercise seven late dependency errors in a restricted directory. The
+unchanged hit kept the previous output. Six changed commands reported a
+cleanup failure and left a complete, changed executable. Every retry
+matched a cold build, including three reversions to the original inputs,
+and the next invocation hit the cache. Privileged users who bypass
+directory permissions skip these cases.
+
+## Real replacement queues
+
+[The observer](../verification/link_stores.py) captures requests and
+the pre-store mapping from the replacement and repeated replacement
+writers. Python checks that the mapping equals the preceding public file
+resized to the new length, including zero extension. This condition
+restricts these histories to cases where preliminary image copies do not
+change the starting bytes. A separate serial reconstruction must agree
+with the entire output.
+
+[LinkStores.complete](../verification/LinkStoresReplay.lean) starts from
+the preceding public file. Lean checks all write bounds and readback
+ranges and scans every other byte for changes. Under the scheduler's
+ordering and isolation premises, both the serial and split stores
+succeed and reproduce every output byte. The default observer walk
+including the table supplied 25 queues and 439 writes. The two folding
+histories supplied six more queues and 84 writes. The 558-command
+triples walk alone supplied 134 queues and 2,684 writes. No out-of-range
+request was observed in those links.
+
+The results assume normal returns, exclusive access to the mapped inode,
+stable directory permissions in the direct-write case and the stated
+cleanup outcomes. Faults during a memory copy, other writers, process
+death, persistence and general scheduling outside the model remain
+outside these claims. The controls and observers run only in verification.
+
 ## Assumptions
 
 The projection trusts rustc, the extractor and its reviewed labels.
@@ -100,7 +191,8 @@ semantics. In particular a failed operation leaves the names unchanged.
 The model takes the staging choice and identity observations as inputs.
 It assumes private working and saved names, distinct paths, accurate
 metadata, no races during the calls and successful cleanup of unpublished
-working files. `Stable` excludes a concurrently vanished destination
+working files. The simpler success theorem uses `Stable`, which excludes
+a concurrently vanished destination
 and assumes that a missing name on the simple rename path was actually
 absent. The proofs do not cover kept diagnostic reports, aliases between
 outputs, arbitrary combinations of simultaneous failures, process death

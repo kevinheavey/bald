@@ -53,11 +53,36 @@ OBSERVED = """        let skipped = bytes || section.size == 0;
         let at = result?;"""
 
 
+PIN = """
+                {
+                    use std::sync::atomic::{AtomicUsize, Ordering};
+                    static COUNT: AtomicUsize = AtomicUsize::new(0);
+                    let id = COUNT.fetch_add(1, Ordering::Relaxed);
+                    std::fs::write(format!("obs-pin-{id}"), object.elf.data).unwrap();
+                    let claims = pinned_in[i].iter().map(|(v,p)| {
+                        format!("{v},{},{},{}", p.address, p.room, u8::from(p.shared))
+                    }).collect::<Vec<_>>().join(" ");
+                    eprintln!("BALD_PIN {id} {i} {base} {} {} {claims}", section.size, section.align);
+                }"""
+
+
 def instrument(crate: str, source: str) -> str:
     if crate == "bald-elf-replace-spans" and source.count("pub struct Own(") == 1:
         return source + ACCESSOR
     if crate == "bald-elf-replace-plan" and source.count(CALL) == 1:
-        return source.replace(CALL, OBSERVED)
+        source = source.replace(CALL, OBSERVED)
+        for route, anchor, address in (
+            ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {", "at"),
+            ("held", "if let Some(at) = was.filter(|&at| arrayed || object.ordered(i) || identifier || held(at)) {", "at"),
+            ("shared", "if consistent && !unfolded(i) && section.kind != SHT_NOBITS {", "base"),
+            ("pin", "if fits && free {", "base"),
+        ):
+            if source.count(anchor) != 1:
+                raise ValueError(f"unexpected {route} decision in {crate}")
+            report = (f'\n                eprintln!("BALD_PLACE {route} {{}} {{}} {{}}", '
+                      f'String::from_utf8_lossy(object.section_name(i)), {address}, object.elf.sections[i].size);')
+            source = source.replace(anchor, anchor + report + (PIN if route == "pin" else ""))
+        return source
     raise ValueError(f"unexpected allocator source in {crate}")
 
 

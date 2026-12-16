@@ -36,6 +36,31 @@ it also checks the original incremental executable against the same job.
 layouts differ. A control substitutes another revision with the same
 winning member and different instructions.
 
+## Checking event order
+
+The [instrumented build](link-observer-build.md) now observes two
+different stages. On the diagnostic runs it records a callback as each
+member enters the worklist's order vector. The record carries the
+referring file index, member index and symbol. The observer requires
+the same output bytes, printed trace and extraction report as an
+ordinary link of the same inputs.
+
+`LinkDiscovery.chronology_sound` gives an ordered `Justifies` proof for
+the callback list itself. The checker numbers regular files followed by
+**all** archive members, including unused ones. It reconstructs the
+steps from those input objects and compares the entire sequence before
+any report reordering. For example, a link can pull a provider for
+`s`, then its dependency for `t`, then the provider for `u`, while
+printing reasons in the order `s`, `u`, `t`. The callback comparison
+rejects missing, duplicate, reversed, misattributed and renamed pulls.
+
+Without diagnostics the production planner can skip that queue.
+[Warm replay](../verification/LinkObservedReplay.lean) checks the final
+member order from archive preparation against the member indices in the
+predicted sequence. Full expansions include three selected members across
+the five archive revisions. A patch bypasses expansion and emits no
+member order. A direct definition can also leave the archive unused.
+
 ## Coverage and limits
 
 The run checks 31 reports with 65 pulls. It includes all 24 orders of four
@@ -46,10 +71,10 @@ nonallocated section leaves the archive untouched. Seven report controls
 change live files, omit or duplicate an event, or change the referrer,
 provider or symbol.
 
-The extra diagnostic runs disable caching. They test production selection
-on these inputs. The proofs apply to accepted reports and images. They
-do not establish how every Rust queue or speculative path behaves, or
-recover the original incremental process's internal event order. The
+The diagnostic runs disable caching. The observed order concerns the
+instrumented executions. A different build or scheduling policy can take
+other paths. The final order alone cannot recover all internal one-pass
+decisions, speculative work or cache reads. The
 subset uses distinct simple filenames, one short-name GNU archive,
 ordinary symbols, no synthetic assignments and direct output placements.
 

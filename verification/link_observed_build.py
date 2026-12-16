@@ -7,11 +7,13 @@ import subprocess
 import tomllib
 
 from link_probe import artifacts, cargo_artifacts
+import link_stores
 
 ROOT = Path(__file__).resolve().parents[1]
 MOVES = "bald-elf-replace-moves"
 ROOMS = {"bald-elf-replace-plan", "bald-elf-replace-spans"}
-OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver", MOVES, *ROOMS}
+OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald-elf-driver",
+            "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", MOVES, *ROOMS, *link_stores.SITES}
 
 
 def graph(events):
@@ -62,6 +64,8 @@ def build(root, instrument):
             source = file.read_text()
             if crate == MOVES:
                 file.write_text(rounds(source))
+            elif crate in link_stores.SITES:
+                file.write_text(link_stores.instrument(crate, source))
             elif crate in ROOMS:
                 file.write_text(rooms(crate, source))
             else:

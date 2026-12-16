@@ -13,8 +13,9 @@ def fixtures(linker, tmp):
         subprocess.run(["as", "--64", "-o", name+".o"], cwd=tmp, check=True, text=True, input=source)
 
     def link(name, *args):
-        subprocess.run([linker, *args, "-shared", "--hash-style=both", "-soname", name, "-o", name],
-                       cwd=tmp, check=True)
+        argv = [*args, "-shared", "--hash-style=both", "-soname", name, "-o", name]
+        subprocess.run([linker, *argv], cwd=tmp, check=True)
+        return argv
 
     for key, name in zip("fabl", ["foo", "foo", "bar", "lost"]):
         obj(key, f".data\n.globl {name}\n.type {name},@object\n{name}: .quad 88\n.size {name},8\n")

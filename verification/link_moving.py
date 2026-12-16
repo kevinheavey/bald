@@ -50,6 +50,12 @@ table:
             require(nonempty and all(fields[1] == str(size) for fields in nonempty)
                     and nonempty[-1][8] == str(current),
                     "last table reservation disagrees with committed symbol")
+            snap = Path(history.trace.links[-1].split()[3])
+            # Keep the ordering between the two allocation attempts and adoption.
+            events = [row.strip() for row in history.observations
+                      if row.startswith("BALD_ROUND ") or
+                      (row.startswith("BALD_ROOM ") and row.split()[1] != "0")]
+            (snap / "reservations").write_text("\n".join(events) + "\n")
             reservations.append(" ".join(nonempty[-1]))
             rounds += link_rounds.check(history.work, history.observations, objects,
                                         ["right.o"], prior_size=prior, moved=["table"])
@@ -60,7 +66,13 @@ table:
         replay = Path(__file__).with_name("LinkRoomsReplay.lean")
         subprocess.run(["lean", "-DwarningAsError=true", "--run", replay, *paths],
                        input="\n".join(reservations) + "\n", text=True, check=True)
-        require(rounds >= 3, "missing adoption rounds on table growth")
+        # Predict every reservation, including the ones preceding a retry.
+        subprocess.run(["lean", "-DwarningAsError=true", "--run", replay.with_name("LinkGrowthReplay.lean")],
+                       input="\n".join(history.trace.links) + "\n", text=True, check=True)
+        # Check the observed final whole set against every changed physical field.
+        subprocess.run(["lean", "-DwarningAsError=true", "--run", replay.with_name("LinkClosureReplay.lean"),
+                        "observed"], input="\n".join(history.trace.links) + "\n", text=True, check=True)
+        require(rounds == 3, "missing adoption rounds on table growth")
         print(f"Replayed {rounds} in-flight movement rounds across three table moves", flush=True)
 
 
