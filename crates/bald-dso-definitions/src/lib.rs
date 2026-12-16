@@ -24,6 +24,19 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+/// DSO parsing indexes a versioned definition twice: once by its base name
+/// (when it is the default version) and once by a synthetic `base@version`
+/// lookup key for explicit requests. The latter is not an ELF symbol alias
+/// and must never become an extra copy-relocation export.
+#[inline]
+pub fn is_version_lookup_key(name: &[u8], version: Option<&[u8]>) -> bool {
+    version.is_some_and(|version| {
+        name.len() > version.len()
+            && name[name.len() - version.len() - 1] == b'@'
+            && name[name.len() - version.len()..] == *version
+    })
+}
+
 #[derive(Clone, Copy)]
 pub struct DsoSym<'link> {
     pub other: u8,

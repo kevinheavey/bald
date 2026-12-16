@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dso-definitions.workspace = true
 bald-layout-dyn-demand.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true

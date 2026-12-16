@@ -37,14 +37,9 @@ impl<'link> StrongAliases<'link> {
         let index = cell.get_or_init(|| {
             let mut index = Index::default();
             for (&name, &candidate) in source.defs.iter_serial() {
-                let lookup_key = candidate.version.is_some_and(|version| {
-                    name.len() > version.len()
-                        && name[name.len() - version.len() - 1] == b'@'
-                        && name[name.len() - version.len()..] == *version
-                });
                 if candidate.weak
                     || candidate.sym_type != STT_OBJECT
-                    || lookup_key
+                    || bald_dso_definitions::is_version_lookup_key(name, candidate.version)
                     || candidate.is_absolute()
                     || candidate.is_common()
                 {

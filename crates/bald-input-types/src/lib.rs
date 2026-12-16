@@ -427,6 +427,20 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
     }
 }
 
+/// Split at the first `@@`. Earlier single `@` bytes are part of the base name.
+#[inline]
+pub fn split_default_version(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut from = 0;
+    while let Some(at) = bald_byte_search::find(b'@', &name[from..]) {
+        let at = from + at;
+        if name.get(at + 1) == Some(&b'@') {
+            return Some((&name[..at], &name[at + 2..]));
+        }
+        from = at + 1;
+    }
+    None
+}
+
 impl<'link> ObjectFile<'link> {
     /// Keep the archive prefix length paired with this object's own name.
     #[inline]
@@ -485,6 +499,19 @@ impl<'link> ObjectFile<'link> {
     #[inline]
     pub fn sym_name(&self, sym: &Sym) -> &'link [u8] {
         c_str(self.strtab, sym.st_name)
+    }
+
+    /// A definition of `foo@@V` also supplies plain `foo` during archive
+    /// extraction. Undefined and COMMON symbols cannot supply such an alias.
+    #[inline]
+    pub fn default_version_definitions(&self) -> impl Iterator<Item = (&'link [u8], &'link Sym)> {
+        self.symbols[self.first_global.min(self.symbols.len())..].iter().filter_map(|symbol| {
+            if symbol.is_undef() || symbol.is_common() {
+                return None;
+            }
+            let (base, _) = split_default_version(self.sym_name(symbol))?;
+            Some((base, symbol))
+        })
     }
 
     /// Global symbol `sym_idx`'s name, measured by parse when it could be.

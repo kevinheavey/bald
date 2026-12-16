@@ -153,3 +153,26 @@ fn stateless_section_hints_receive_the_link_mode_without_changing_header_facts()
         }
     }
 }
+
+#[test]
+fn archive_aliases_keep_weak_definitions_and_skip_common_and_undefined_symbols() {
+    use bald_elf_types::{SHN_COMMON, STB_WEAK};
+    let bytes = bald_test_support_elf_images::object_bytes(&[
+        (b"strong@@V", false),
+        (b"weak@@V", false),
+        (b"undefined@@V", true),
+        (b"common@@V", false),
+        (b"explicit@V", false),
+        (b"base@part@@V", false),
+    ]);
+    let mut symbols;
+    let storage = LinkStorage::new();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "providers.o", &bytes)).unwrap();
+    symbols = object.symbols.to_vec();
+    symbols[2].st_info = STB_WEAK << 4;
+    symbols[4].st_shndx = SHN_COMMON;
+    object.symbols = &symbols;
+    let definitions: Vec<_> =
+        object.default_version_definitions().map(|(name, sym)| (name, sym.st_info >> 4 == STB_WEAK)).collect();
+    assert_eq!(definitions, [(b"strong".as_slice(), false), (b"weak", true), (b"base@part", false)]);
+}

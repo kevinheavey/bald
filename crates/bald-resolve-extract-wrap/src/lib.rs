@@ -580,20 +580,7 @@ pub fn plugin_roots<'link, T: ExtractionInput<'link>>(
 
 // LLD inserts default-version definitions under their plain spelling.
 fn symbol_name(name: &[u8], definition: bool) -> &[u8] {
-    if definition && let Some(at) = default_version_at(name) { &name[..at] } else { name }
-}
-
-/// The first `@@` in `name`, found from its `@`s: most names have none.
-fn default_version_at(name: &[u8]) -> Option<usize> {
-    let mut from = 0;
-    while let Some(at) = bald_byte_search::find(b'@', &name[from..]) {
-        let at = from + at;
-        if name.get(at + 1) == Some(&b'@') {
-            return Some(at);
-        }
-        from = at + 1;
-    }
-    None
+    if definition && let Some((base, _)) = bald_input_types::split_default_version(name) { base } else { name }
 }
 
 /// Whether every global of `object` has its parse-time name metadata.

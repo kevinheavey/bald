@@ -6674,6 +6674,7 @@ version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-byte-search",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
@@ -8040,6 +8041,7 @@ dependencies = [
  "bald-args-elf",
  "bald-binary-read",
  "bald-byte-search",
+ "bald-dso-definitions",
  "bald-dynamic",
  "bald-elf-hash",
  "bald-elf-types",
@@ -20573,7 +20575,6 @@ dependencies = [
 name = "bald-resolve-extract-wrap"
 version = "12.0.0"
 dependencies = [
- "bald-byte-search",
  "bald-dynamic",
  "bald-input-types",
  "bald-name-routes",

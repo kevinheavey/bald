@@ -49,16 +49,10 @@ pub fn split_symver(name: &[u8]) -> (&[u8], Option<(&[u8], bool)>) {
         None => (name, None),
     }
 }
-/// DSO parsing indexes a versioned definition twice: once by its base name
-/// (when it is the default version) and once by a synthetic `base@version`
-/// lookup key for explicit requests. The latter is not an ELF symbol alias
-/// and must never become an extra copy-relocation export.
+/// Whether this name is a synthetic lookup key rather than an exportable alias.
+#[inline]
 pub fn is_version_lookup_key(name: &[u8], version: Option<&[u8]>) -> bool {
-    version.is_some_and(|version| {
-        name.len() > version.len()
-            && name[name.len() - version.len() - 1] == b'@'
-            && name[name.len() - version.len()..] == *version
-    })
+    bald_dso_definitions::is_version_lookup_key(name, version)
 }
 /// Compute the requested loader-visible name hashes while `name` is hot.
 #[inline]

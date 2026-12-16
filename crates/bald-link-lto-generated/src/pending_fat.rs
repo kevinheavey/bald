@@ -163,13 +163,8 @@ fn weak_pending_demand(
         return false;
     }
     // definition() also accepts foo@@VER through the unversioned default.
-    let defaults: FxHashMap<_, _> = wanted
-        .iter()
-        .filter_map(|(&name, &at)| {
-            let split = name.windows(2).position(|part| part == b"@@")?;
-            Some(((&name[..split], &name[split + 2..]), at))
-        })
-        .collect();
+    let defaults: FxHashMap<_, _> =
+        wanted.iter().filter_map(|(&name, &at)| Some((bald_input_types::split_default_version(name)?, at))).collect();
     for (index, input) in files.iter().enumerate() {
         let RawInput::Dso(dso) = input else { continue };
         if wanted.len() <= dso.defs.len() {
