@@ -399,6 +399,7 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             || !matches!(
                 name,
                 Target::PauthReport
+                    | Target::Zicfilp
                     | Target::Zicfiss
                     | Target::ZicfissReport
                     | Target::ZicfilpUnlabeledReport
@@ -412,9 +413,10 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             link.args.target_options.push(name);
         }
     }
-    if value.starts_with("zicfilp=") {
+    // GNU ld 2.44 has no zicfilp keyword; handle_z warns it is ignored.
+    if lld && value.starts_with("zicfilp=") {
         link.z.flags.cet.zicfilp_never = value == "zicfilp=never";
-        if lld && !matches!(value, "zicfilp=never" | "zicfilp=implicit" | "zicfilp=unlabeled" | "zicfilp=func-sig") {
+        if !matches!(value, "zicfilp=never" | "zicfilp=implicit" | "zicfilp=unlabeled" | "zicfilp=func-sig") {
             return Err(msg(format!("unknown -z {value} value")));
         }
         return Ok(());
@@ -427,6 +429,14 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             "keep-data-section-prefix" | "nokeep-data-section-prefix" => return Ok(()),
             // lld changes the output for these; bald has no such output.
             "wxneeded" | "ifunc-noplt" => return Err(msg(format!("-z {value} is not implemented"))),
+            // lld matches report and policy keywords by the whole name before `=`.
+            "cet-report" | "zicfilp" | "zicfiss" => return Err(msg(format!("unknown -z {value}= value: "))),
+            _ if bald_args_targets::option(value).is_none()
+                && ["bti-report", "gcs-report", "zicfi"].iter().any(|prefix| value.starts_with(prefix)) =>
+            {
+                diagnostics.warn(format_args!("unknown -z value: {value}"));
+                return Ok(());
+            }
             _ => {}
         }
     }

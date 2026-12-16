@@ -790,12 +790,10 @@ fn validate_target_options(
             Family::Riscv => arch.is_riscv(),
             Family::Ppc64 => arch.is_ppc64(),
         };
-        // lld takes `-z zicfilp=never` on RISC-V; Bald implements no other policy.
-        if supported && name == TargetOption::Zicfilp && !(lld && args.elf.linking.z_flags.cet.zicfilp_never) {
-            if lld {
-                anyhow::bail!("-z zicfilp is not implemented for RISC-V");
-            }
-            diagnostics.warn(format_args!("-z {} ignored on {arch:?}", name.name()));
+        // Only ld.lld records `-z zicfilp=` (GNU ld 2.44 ignores the keyword);
+        // lld takes `never` on RISC-V, and Bald implements no other policy.
+        if supported && name == TargetOption::Zicfilp && !args.elf.linking.z_flags.cet.zicfilp_never {
+            anyhow::bail!("-z zicfilp is not implemented for RISC-V");
         }
         if !supported {
             if lld && name == TargetOption::CetReport {

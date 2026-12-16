@@ -1120,7 +1120,8 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   module's thread-local (LLD 23 writes a stand-in value).
 - **Options.** GNU ld's tuning options (`--[no-]tls-get-addr-optimize`,
   `--[no-]toc-optimize`, `--[no-]plt-align`, `--no-multi-toc`,
-  `--emit-stub-syms`, ...) are accepted and do nothing; `--plt-static-chain`,
+  `--emit-stub-syms`, ...) are accepted and do nothing (a `--plt-align=N`
+  outside GNU ld's -8..=8 is still refused); `--plt-static-chain`,
   `--plt-thread-safe`, `--tls-get-addr-regsave` and
   `--no-save-restore-funcs` are refused.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,
