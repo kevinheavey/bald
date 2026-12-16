@@ -1213,6 +1213,10 @@ dependencies = [
 [[package]]
 name = "bald-default-cache"
 version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-par",
+]
 
 [[package]]
 name = "bald-demangle"
@@ -1674,7 +1678,6 @@ dependencies = [
 name = "bald-env"
 version = "2.11.0"
 dependencies = [
- "bald-default-cache",
  "bald-par",
  "windows-sys",
 ]
@@ -5465,6 +5468,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-default-cache",
  "bald-env",
  "bald-error",
  "bald-error-core",
@@ -6343,6 +6347,7 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",
+ "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
  "bald-wasm-incr",

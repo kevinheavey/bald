@@ -31,7 +31,7 @@ workspace = true
 bald-env = { workspace = true, features = ["test-hooks"] }
 bald-binary-read.workspace = true
 bald-test-support-macho = { path = "../bald-test-support-macho" }
-bald-test-support-base.workspace = true
+bald-test-support-base = { path = "../bald-test-support-base" }
 
 [build-dependencies]
 bald-build-runtime.workspace = true
