@@ -19657,6 +19657,7 @@ name = "bald-reloc-scan-i386"
 version = "9.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-elf-abi",
  "bald-elf-i386",
  "bald-elf-types",

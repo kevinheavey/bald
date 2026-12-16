@@ -21,7 +21,7 @@ pub fn merge(
         |index, placed, initial_exec| {
             super::scan_with_models(
                 &context.inputs,
-                context.x86.publish_weak,
+                (context.x86.publish_weak, None),
                 Some(initial_exec),
                 FileId::from_usize_unchecked(index),
                 context.inputs.files[index],
