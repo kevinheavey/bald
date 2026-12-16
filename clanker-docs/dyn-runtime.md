@@ -239,6 +239,22 @@ run. All 347 compiled files matched byte for byte. The full scan still
 covered 7,888 theorem declarations in 197 modules. Both audits rejected
 a test theorem that depended indirectly on an unapproved axiom.
 
+The script checks the program-header source pins before starting either
+compiler. It finishes the LTO fixtures before rebuilding the production
+linker without default features. The runtime, thread and full-link
+fixtures then read that executable and work in private directories.
+The [reference linker](dyn-shard.md) has its own Cargo target directory.
+The script waits for each background group by PID so a failed replay
+fails the job even when the foreground checks pass.
+
+On four local CPUs the 24 checks from the native loader through DTV took
+101 and 141 seconds in sequence versus 50 and 60 seconds in three
+groups. The next 35 checks, including the reference build, took 500
+seconds in sequence and 301 seconds with the reference build and two
+archive replays running alongside the other probes. The command lists
+and reported results matched in each comparison. Timings exclude the
+optional external inputs.
+
 ## Reading the result
 
 The [audit](../verification/DynCheck.lean) checks transitive axiom

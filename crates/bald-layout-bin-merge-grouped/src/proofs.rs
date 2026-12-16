@@ -122,9 +122,6 @@ mod scanner {
 }
 struct Par;
 impl Par {
-    fn iter<'a, T>(&self, rows: &'a Vec<T>) -> impl Iterator<Item = &'a T> {
-        rows.iter()
-    }
     fn into_iter(&self, range: std::ops::Range<usize>) -> impl Iterator<Item = usize> {
         range.inspect(|&sh| ACTIVE.store(sh, Relaxed))
     }
@@ -145,7 +142,6 @@ impl<T: Copy> UninitVec<T> {
 }
 fn scan(data: FileRef<'_>) -> Result<Grouped> {
     type Vec<T> = self::Vec<T, 4>;
-    let par = Par;
     let merge_inputs = [InputSectionId(0), InputSectionId(1), InputSectionId(2)];
     let mut groups = Vec::with_capacity(3);
     for i in 0..3 {

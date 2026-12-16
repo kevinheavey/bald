@@ -22,6 +22,9 @@ for var in "${sources[@]}"; do
         echo "Optional input unset ($var)" >&2
     fi
 done
+# Source pins and the generated header model need neither Cargo nor Lean.
+python3 verification/dyn_headers.py --check
+
 out=$(mktemp -d)
 # Join outstanding checks even on an early exit, before removing their inputs.
 trap 'wait; rm -r -- "$out"' EXIT
@@ -96,7 +99,6 @@ check_dynamic_mir() {
     python3 verification/dyn_archive_queue.py --native
     python3 verification/dyn_place_script.py --check
     python3 verification/dyn_backend_auth.py --check
-    python3 verification/dyn_headers.py --check
     python3 verification/dyn_scratch.py --check
     python3 verification/dyn_restart.py --check
     python3 verification/dyn_lto.py --check
@@ -113,6 +115,29 @@ check_dynamic_mir() {
     python3 verification/dyn_encode.py --mir "$out/dyn-imports.mir" --check
 }
 
+check_dynamic_runtime() {
+    local linker=$1 alloc=()
+    python3 verification/dyn_runtime.py --linker "$linker"
+    if [[ -n "${BALD_GLIBC_TLS_SOURCE:-}" ]]; then
+        alloc=(--source "$BALD_GLIBC_TLS_SOURCE")
+    fi
+    python3 verification/dyn_kernel_native.py --linker "$linker"
+    python3 verification/dyn_alloc.py --linker "$linker" "${alloc[@]}"
+    python3 verification/dyn_machine.py --linker "$linker"
+}
+
+check_dynamic_threads() {
+    local linker=$1 glibc=()
+    if [[ -n "${BALD_GLIBC_LOADER:-}" ]]; then
+        glibc=(--loader "$BALD_GLIBC_LOADER")
+    fi
+    python3 verification/dyn_unified.py --linker "$linker"
+    python3 verification/dyn_glibc.py --linker "$linker" "${glibc[@]}"
+    python3 verification/dyn_lifetime.py --linker "$linker"
+    python3 verification/dyn_concurrent.py --linker "$linker"
+    python3 verification/dyn_dtv.py --linker "$linker"
+}
+
 check_dynamic_images() {
     cargo build --locked -p bald-elf --features lto
     python3 verification/dyn_lto.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
@@ -124,6 +149,13 @@ check_dynamic_images() {
         cross=(--sysroots "$BALD_CROSS_SYSROOTS")
     fi
     local linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    # Each group uses private fixture directories. Run the Cargo probes
+    # in the foreground and check both background groups before continuing.
+    local runtime threads
+    check_dynamic_runtime "$linker" &
+    runtime=$!
+    check_dynamic_threads "$linker" &
+    threads=$!
     python3 verification/dyn_native.py --linker "$linker"
     python3 verification/relr_dynamic.py --linker "$linker"
     python3 verification/dyn_hash_native.py --linker "$linker"
@@ -138,23 +170,19 @@ check_dynamic_images() {
     python3 verification/dyn_ifunc.py --linker "$linker"
     python3 verification/dyn_copy.py --linker "$linker"
     python3 verification/dyn_mixed.py --linker "$linker"
-    python3 verification/dyn_runtime.py --linker "$linker"
-    local alloc=() glibc=()
-    if [[ -n "${BALD_GLIBC_TLS_SOURCE:-}" ]]; then
-        alloc=(--source "$BALD_GLIBC_TLS_SOURCE")
-    fi
-    if [[ -n "${BALD_GLIBC_LOADER:-}" ]]; then
-        glibc=(--loader "$BALD_GLIBC_LOADER")
-    fi
-    python3 verification/dyn_kernel_native.py --linker "$linker"
-    python3 verification/dyn_alloc.py --linker "$linker" "${alloc[@]}"
     python3 verification/dyn_parity.py --linker "$linker"
-    python3 verification/dyn_machine.py --linker "$linker"
-    python3 verification/dyn_unified.py --linker "$linker"
-    python3 verification/dyn_glibc.py --linker "$linker" "${glibc[@]}"
-    python3 verification/dyn_lifetime.py --linker "$linker"
-    python3 verification/dyn_concurrent.py --linker "$linker"
-    python3 verification/dyn_dtv.py --linker "$linker"
+    wait "$runtime"
+    wait "$threads"
+    # The byte-exact reference linker builds in its own workspace and
+    # target directory while the remaining checks use the production one.
+    local shard links
+    python3 verification/dyn_shard.py --linker "$linker" --build-exact &
+    shard=$!
+    (
+        python3 verification/dyn_link.py --linker "$linker"
+        python3 verification/dyn_demand.py --linker "$linker"
+    ) &
+    links=$!
     python3 verification/dyn_emit.py --linker "$linker"
     python3 verification/dyn_flow_file.py --linker "$linker"
     python3 verification/dyn_flow_input.py --linker "$linker"
@@ -173,8 +201,6 @@ check_dynamic_images() {
     python3 verification/dyn_gc_comdat.py --linker "$linker"
     python3 verification/dyn_place_script.py --linker "$linker"
     python3 verification/dyn_backend_auth.py --linker "$linker"
-    python3 verification/dyn_link.py --linker "$linker"
-    python3 verification/dyn_demand.py --linker "$linker"
     python3 verification/dyn_export.py --linker "$linker"
     python3 verification/dyn_tls_use.py --linker "$linker"
     python3 verification/dyn_headers.py --linker "$linker"
@@ -189,7 +215,8 @@ check_dynamic_images() {
     python3 verification/dyn_roots.py --linker "$linker"
     python3 verification/dyn_scan.py --linker "$linker"
     python3 verification/dyn_variant.py --linker "$linker"
-    python3 verification/dyn_shard.py --linker "$linker" --build-exact
+    wait "$shard"
+    wait "$links"
     python3 verification/dyn_dso.py --linker "$linker"
     python3 verification/dyn_portable.py --linker "$linker"
     local special=()
@@ -309,13 +336,16 @@ RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-h
     --test relr_file_history -- --ignored
 cargo test --locked -p bald-output-dyn-relocs --test relr_publication
 cargo test --locked -p bald-elf-replace-tables --lib
+# The dual-codec examples have no trace inputs and take about as long
+# as the other five replays combined.
+lean -DwarningAsError=true --run verification/RelrDualExamples.lean &
+dual=$!
 lean -DwarningAsError=true --run verification/RelrTrace.lean < "$out/trace"
 lean -DwarningAsError=true --run verification/RelrWrites.lean < "$out/writes"
 lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-history"
-lean -DwarningAsError=true --run verification/RelrDualExamples.lean
 lean -DwarningAsError=true --run verification/RelrSourceEditExamples.lean
-
 lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
+wait "$dual"
 
 # Linux x86-64 integration. Build the exact linker under test. Run the
 # freestanding PIE fixtures only on a filesystem supporting write leases.
