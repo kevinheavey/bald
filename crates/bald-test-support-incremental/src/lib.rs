@@ -87,7 +87,10 @@ impl<const N: usize> Linker<'_, N> {
     }
 }
 
-pub fn macho_static<'a>(dir: &'a Path, arch: &'a str) -> Linker<'a, 16> {
+/// A cached static Mach-O link whose output a fresh link reproduces byte for
+/// byte: `-no_uuid` keeps every relink full, as a patch places grown atoms
+/// in their sections' reserve. `incremental_macho` covers patches.
+pub fn macho_static<'a>(dir: &'a Path, arch: &'a str) -> Linker<'a, 14> {
     Linker {
         dir,
         flags: [
@@ -98,8 +101,6 @@ pub fn macho_static<'a>(dir: &'a Path, arch: &'a str) -> Linker<'a, 16> {
             "-arch",
             arch,
             "-e",
-            "_entry",
-            "-why_live",
             "_entry",
             "-no_uuid",
             "-no_adhoc_codesign",
