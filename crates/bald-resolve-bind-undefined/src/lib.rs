@@ -268,8 +268,10 @@ pub fn classify<'link, const HEADER_START: bool>(
                 || (global.name() == b"__tls_get_offset" && arch == Some(Arch::S390x)))
             && !inputs.shared
             && !weak_ref
-            // LLD settles it to zero, as any other, when undefined symbols are waived.
-            && !(inputs.symbols.ld_lld && (inputs.undef_action != UndefAction::Fail
+            // LLD settles it to zero, as any other, when undefined symbols are
+            // waived. Only warned about, it stays deferred: relaxation that
+            // consumes every reference leaves nothing to warn about.
+            && !(inputs.symbols.ld_lld && (inputs.undef_action == UndefAction::ReportOnly
                 || matches!(inputs.unresolved, Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles)))
         {
             global.def = Definition::DeferredUndef;

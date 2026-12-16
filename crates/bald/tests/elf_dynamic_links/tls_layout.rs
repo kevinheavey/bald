@@ -179,3 +179,21 @@ fn a34_tlslayout_06_gnu_sort_common_orders_tls_commons() {
     linked(t, "ld", &["--sort-common=ascending", "a.o", "-o", "a.out"]);
     assert_eq!(offsets(&t.join("a.out")), [4, 0x40, 8, 0], "--sort-common=ascending (GNU ld: t4, t1, t3, t2)");
 }
+
+/// A static link relaxes general-dynamic TLS to local-exec and drops every
+/// call to `__tls_get_addr`, so nothing is left undefined. LLD reports
+/// nothing under `--warn-unresolved-symbols`, and `--fatal-warnings` does
+/// not fail the link.
+#[test]
+fn lld_warn_unresolved_symbols_ignores_a_relaxed_away_tls_get_addr() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj(
+        "gd",
+        ".text\n.globl _start\n_start:\n  data16 leaq x@tlsgd(%rip), %rdi\n  \
+         data16 data16 rex64 call __tls_get_addr@PLT\n  ret\n\
+         .section .tdata,\"awT\",@progbits\n.globl x\nx: .long 1\n",
+    );
+    let output = t.link(&t.bald("ld.lld"), &["-static", "--warn-unresolved-symbols", "--fatal-warnings", &object]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && !stderr.contains("__tls_get_addr"), "{stderr}");
+}
