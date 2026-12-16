@@ -460,3 +460,36 @@ fn absolute_movw_movt_is_refused_in_slidable_images() {
     let args: Vec<&str> = base.iter().chain(&["-no_pie"]).copied().collect();
     t.link_to_ok("fixed", &[&input, &stub], &args);
 }
+
+/// So is an absolute pointer word in `__TEXT`, as an ARM literal pool or a
+/// `__TEXT,__const` table holds: dyld slides text only for i386, and the
+/// signed text pages cannot be written, so a rebase or bind there faulted
+/// or broke the signature at launch.
+#[test]
+fn absolute_pointers_in_text_are_refused_in_slidable_images() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = |name: &str, target: &str| {
+        let src = format!(
+            ".syntax unified\n.text\n.globl _main\n.arm\n_main:\n  ldr r0, L1\n  ldr r0, [r0]\n  bx lr\n\
+             L1: .long {target}\n.data\n.globl _g\n_g: .long 5\n"
+        );
+        t.compile(&["clang", "-target", "armv7-apple-ios9"], name, &src, &[])
+    };
+    let rebased = source("rebased.s", "_g");
+    let bound = source("bound.s", "dyld_stub_binder");
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    for (input, fixup) in [(&rebased, "rebase"), (&bound, "bind")] {
+        for extra in [&[][..], &["-dylib", "-install_name", "/x/a.dylib"][..]] {
+            let args: Vec<&str> = base.iter().chain(extra).copied().collect();
+            let (_, out) = t.link_to("slid", &[input, &stub], &args);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let expected = format!("needs a {fixup} (a text relocation)");
+            assert!(!out.status.success() && stderr.contains(&expected), "{args:?}: {stderr}");
+        }
+    }
+    let args: Vec<&str> = base.iter().chain(&["-no_pie"]).copied().collect();
+    let fixed = t.link_to_ok("fixed", &[&rebased, &stub], &args);
+    let rebases = objdump(&["--macho", "--rebase"], &fixed);
+    assert!(!rebases.contains("__text"), "{rebases}");
+}

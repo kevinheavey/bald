@@ -257,7 +257,11 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                             sec.sectname
                         );
                     }
-                    if !arm && field_addr < data_vmaddr {
+                    // armv7 too: dyld slides text only for i386, and the
+                    // signed text pages cannot be written. ld64 turns PIE
+                    // off instead, or refuses a dylib; as for movw/movt,
+                    // `-no_pie` links it.
+                    if field_addr < data_vmaddr {
                         bail!(
                             "{}: pointer at {field_addr:#x} in read-only {},{} needs a \
                                  {fixup} (a text relocation)",
@@ -269,12 +273,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     if bound {
                         continue; // bound, not rebased
                     }
-                    let segment = if arm && field_addr < data_vmaddr {
-                        Some((text_segment_index, image_base))
-                    } else {
-                        data_segment(data_segments, text_segment_index, field_addr)
-                    };
-                    let Some((seg, seg_base)) = segment else {
+                    let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
                         continue;
                     };
                     if let Some(name) = weak_name {
@@ -382,13 +381,7 @@ pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -
                         None => pointer_addend(obj, sec, r)?,
                     };
                     let field_addr = out_addr + r.r_address as u64;
-                    let segment =
-                        if obj.cputype == bald_macho_types::CPU_TYPE_ARM && field_addr < image_base + text_vmsize {
-                            Some((text_seg_idx, image_base))
-                        } else {
-                            data_segment(data_segs, text_seg_idx, field_addr)
-                        };
-                    let Some((seg, seg_base)) = segment else {
+                    let Some((seg, seg_base)) = data_segment(data_segs, text_seg_idx, field_addr) else {
                         // A bind dropped here leaves the field 0, as a thread-local
                         // descriptor's thunk renamed into __TEXT would be.
                         if field_addr < image_base + text_vmsize {
