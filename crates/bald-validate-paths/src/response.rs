@@ -79,3 +79,22 @@ pub fn expand<E: From<String>>(
     }
     Ok(result)
 }
+
+pub fn gnu_driver(argv: &[OsString]) -> Result<(bool, &[OsString]), String> {
+    let Some((program, args)) = argv.split_first() else { return Err(String::from("missing driver")) };
+    let name = Path::new(program).file_name().and_then(|v| v.to_str());
+    let driver = match name {
+        Some("bald" | "bald-elf") if args.first().is_some_and(|s| s == "--flavor") => {
+            let driver = match args.get(1).and_then(|s| s.to_str()) {
+                Some("ld.bfd") => true,
+                Some("ld.lld") => false,
+                _ => return Err(String::from("expected ELF driver after --flavor")),
+            };
+            return Ok((driver, &args[2..]));
+        }
+        Some("ld.bfd" | "x86_64-linux-gnu-ld.bfd") => true,
+        Some("bald" | "bald-elf" | "ld" | "ld.lld" | "x86_64-linux-gnu-ld" | "x86_64-linux-gnu-ld.lld") => false,
+        _ => return Err(format!("unknown linker personality {program:?}")),
+    };
+    Ok((driver, args))
+}

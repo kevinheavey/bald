@@ -6,7 +6,7 @@ pub mod image;
 use bald_validate_capture::Replay;
 use bald_validate_capture::members::Members;
 use bald_validate_elf::ReadError::Unsupported;
-use bald_validate_elf::{Elf, ReadError, Section, parse, parse_pie};
+use bald_validate_elf::{Elf, ReadError, Section, parse};
 use bald_validate_invocation::{Invocation, Origin, select_dynamic};
 use bald_validate_merge::is_merge;
 use bald_validate_merge::prior::{self, Span};
@@ -190,7 +190,7 @@ pub fn retain(initial: &Replay) -> Result<Baseline, ReadError> {
     if initial.invocation.gc_sections {
         return Err(Unsupported("missing live set for initial collected link".into()));
     }
-    let cold = parse_pie(&initial.image)?;
+    let cold = bald_validate_elf::parse_dynamic_debug(&initial.image, true)?;
     let mut saved = None;
     let selected = select_dynamic(&initial.invocation).map_err(|why| Unsupported(format!("{why:?}")))?;
     Pass::Start(&initial.invocation, &mut saved).prepare(

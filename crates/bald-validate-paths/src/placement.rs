@@ -169,7 +169,7 @@ impl Placement {
             return Err("combined or oversized layout script".into());
         }
         let text = std::str::from_utf8(bytes).map_err(|_| "expected a UTF-8 layout script")?;
-        let mut words = super::script::tokens(text, true)?.into_iter().peekable();
+        let mut words = bald_validate_script::tokens(text, true)?.into_iter().peekable();
         expect(&mut words, "SECTIONS")?;
         expect(&mut words, "{")?;
         while words.next_if_eq(&"}").is_none() {
@@ -305,7 +305,11 @@ impl Placement {
         if self.is_empty() {
             return Ok(());
         }
-        let elf = if pie { bald_validate_elf::parse_pie(image)? } else { parse(image)? };
+        let elf = if pie {
+            bald_validate_elf::parse_dynamic_debug(image, true)?
+        } else {
+            bald_validate_elf::parse_companion(image)?
+        };
         if self.scripted() {
             self.check_script(&elf, inputs)?;
         }

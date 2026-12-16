@@ -135,7 +135,8 @@ pub fn executable(cmd: &Invocation, image: &[u8]) -> Result<(), ReadError> {
         return Err(Unsupported("expected an explicit executable layout with _start".into()));
     }
     if let (true, Some(hashes)) = (cmd.pie, cmd.hash_style) {
-        let elf = bald_validate_elf::parse_pie(image).map_err(|e| ReadError::Malformed(e.to_string()))?;
+        let elf =
+            bald_validate_elf::parse_dynamic_debug(image, true).map_err(|e| ReadError::Malformed(e.to_string()))?;
         for (name, required) in [(b".hash".as_slice(), hashes != Style::Gnu), (b".gnu.hash", hashes != Style::Sysv)] {
             if elf.sections.iter().any(|s| s.name == name) != required {
                 return Err(ReadError::Malformed("PIE hash tables disagree with invocation".into()));

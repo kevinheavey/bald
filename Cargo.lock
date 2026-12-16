@@ -22647,7 +22647,9 @@ dependencies = [
  "bald-validate-bindings",
  "bald-validate-elf",
  "bald-validate-invocation",
+ "bald-validate-placement",
  "miniz_oxide",
+ "ruzstd",
 ]
 
 [[package]]
@@ -22801,6 +22803,7 @@ dependencies = [
  "bald-validate-archive",
  "bald-validate-bindings",
  "bald-validate-client",
+ "bald-validate-compression",
  "bald-validate-dynsym",
  "bald-validate-elf",
  "bald-validate-elf-tables",
@@ -22871,6 +22874,7 @@ name = "bald-validate-paths"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
+ "bald-validate-script",
 ]
 
 [[package]]
@@ -22972,6 +22976,14 @@ dependencies = [
  "bald-validate-placement",
  "object",
  "tempfile",
+]
+
+[[package]]
+name = "bald-validate-script"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "bald-validate-placement",
 ]
 
 [[package]]

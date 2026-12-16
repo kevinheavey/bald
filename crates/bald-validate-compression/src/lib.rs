@@ -1,21 +1,23 @@
-//! Check embedded zlib DWARF independently of the runtime image. Keep
+//! Check embedded DWARF independently of the runtime image. Keep
 //! on-disk offsets, sizes and bytes intact for mapping and build-ID checks.
 #![forbid(unsafe_code)]
-pub mod zlib;
+pub mod codec;
+pub mod fields;
 
 use bald_validate_bindings::debug::is_debug;
-use bald_validate_elf::{Elf, ReadError, ReadError::Unsupported, Section};
+use bald_validate_elf::{Elf, ReadError, ReadError::Unsupported, Rela, Section};
 use bald_validate_invocation::{Driver, Invocation};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Part<'a> {
+    id: (usize, usize),
     source: Section<'a>,
-    fields: Vec<(u64, usize)>,
+    fields: Vec<Rela>,
 }
 
 // Debug-origin relocations remain excluded from the runtime proof. The
 // input checker verifies their kinds, bounds, targets and disjointness.
-fn check_bytes(output: &Section<'_>, parts: &[Part<'_>]) -> Result<(), ReadError> {
+fn check_bytes(output: &Section<'_>, parts: &[Part<'_>], pending: &mut fields::Pending) -> Result<(), ReadError> {
     let mut rest = output.data;
     let mut used = 0u64;
     for part in parts {
@@ -27,13 +29,22 @@ fn check_bytes(output: &Section<'_>, parts: &[Part<'_>]) -> Result<(), ReadError
         if gap.iter().any(|&b| b != 0) {
             return Err("nonzero DWARF padding".into());
         }
+        pending.offsets.insert(part.id, used + pad as u64);
         let mut start = 0;
-        for &(offset, width) in &part.fields {
-            let end = usize::try_from(offset).map_err(|_| "DWARF offset overflow")?;
+        for &r in &part.fields {
+            let end = usize::try_from(r.offset).map_err(|_| "DWARF offset overflow")?;
             if data.get(start..end).is_none() || data[start..end] != part.source.data[start..end] {
                 return Err("changed DWARF bytes before relocation".into());
             }
+            let width = match r.kind {
+                1 | 17 => 8,
+                10 | 21 => 4,
+                _ => return Err(Unsupported("DWARF relocation kind".into())),
+            };
             start = end.checked_add(width).filter(|&n| n <= data.len()).ok_or("invalid DWARF field")?;
+            let mut bytes = [0; 8];
+            bytes[..width].copy_from_slice(&data[end..start]);
+            pending.rows.push((part.id.0, r, u64::from_le_bytes(bytes)));
         }
         if data[start..] != part.source.data[start..] {
             return Err("changed DWARF bytes".into());
@@ -69,16 +80,38 @@ fn check_strings(output: &Section<'_>, parts: &[Part<'_>]) -> Result<(), ReadErr
     Ok(())
 }
 
-pub fn read_static<'a>(
-    image: &'a [u8],
+pub fn prepare(
+    out: &Elf<'_>,
     command: Option<&Invocation>,
     objects: &[Elf<'_>],
     inputs: &[&[u8]],
-) -> Result<Elf<'a>, ReadError> {
-    let Some(cmd) = command.filter(|cmd| cmd.unchecked.iter().any(|f| f == bald_validate_invocation::ZLIB)) else {
-        return bald_validate_elf::parse(image);
+    stripped: bool,
+) -> Result<fields::Fields, ReadError> {
+    let mode =
+        command.and_then(|cmd| cmd.unchecked.iter().rev().find_map(|f| bald_validate_invocation::compression(f)));
+    let codec = match mode {
+        Some("zstd") => Some(codec::Codec::Zstd),
+        Some("zlib") => Some(codec::Codec::Zlib),
+        _ => None,
     };
-    let out = bald_validate_elf::parse_companion(image)?;
+    let compressed = codec.is_some();
+    if stripped || command.is_some_and(|c| c.unchecked.iter().any(|f| f == "--strip-debug")) {
+        if command.is_some() && out.sections.iter().any(|s| s.flags & 2 == 0 && s.name.starts_with(b".debug_")) {
+            return Err("debug section retained after stripping".into());
+        }
+        return Ok(fields::Fields::default());
+    }
+    if !compressed && out.sections.iter().any(|s| s.flags & codec::COMPRESSED != 0) {
+        return Err("unexpected compressed DWARF".into());
+    }
+    // The separate-file validator checks the companion named by .gnu_debuglink.
+    if !compressed && out.sections.iter().any(|s| s.name == b".gnu_debuglink") && !out.sections.iter().any(is_debug) {
+        return Ok(fields::Fields::default());
+    }
+    if !compressed && !objects.iter().any(|o| o.sections.iter().any(is_debug)) {
+        return Ok(fields::Fields::default());
+    }
+    let mut pending = fields::Pending::default();
     let mut expected = BTreeMap::<_, Vec<Part<'_>>>::new();
     // Account for inter-object alignment gaps, without trusting alignments
     // or sizes from the compressed output to bound allocation.
@@ -86,29 +119,26 @@ pub fn read_static<'a>(
         .iter()
         .try_fold(0u64, |sum, bytes| sum.checked_add(bytes.len() as u64))
         .ok_or_else(|| Unsupported("inputs too large".into()))?;
-    for obj in objects {
+    for (file, obj) in objects.iter().enumerate() {
         let mut fields = BTreeMap::<_, Vec<_>>::new();
         for r in &obj.relas {
             if obj.sections.get(r.section).is_some_and(is_debug) {
-                let width = match r.kind {
-                    1 | 17 => 8,
-                    10 | 21 => 4,
-                    _ => return Err(Unsupported("DWARF relocation kind".into())),
-                };
-                fields.entry(r.section).or_default().push((r.offset, width));
+                fields.entry(r.section).or_default().push(*r);
             }
         }
         for (index, &source) in obj.sections.iter().enumerate().filter(|(_, s)| is_debug(s) && s.size != 0) {
             let mut fields = fields.remove(&index).unwrap_or_default();
-            fields.sort_unstable();
-            expected.entry(source.name).or_default().push(Part { source, fields });
+            fields.sort_unstable_by_key(|r| r.offset);
+            expected.entry(source.name).or_default().push(Part { id: (file, index), source, fields });
         }
     }
 
     let mut storage = Vec::new();
     let mut sections = out.sections.clone();
-    let align = if cmd.driver == Driver::Gnu { 8 } else { 1 };
-    zlib::expand(&mut sections, &mut storage, budget, align)?;
+    let align = if command.is_none_or(|cmd| cmd.driver == Driver::Gnu) { 8 } else { 1 };
+    if let Some(codec) = codec {
+        codec::expand(&mut sections, &mut storage, budget, align, codec)?;
+    }
     for (raw, section) in out.sections.iter().zip(&sections) {
         if !section.name.starts_with(b".debug_") || section.flags & 2 != 0 {
             continue;
@@ -120,24 +150,23 @@ pub fn read_static<'a>(
         {
             return Err("wrong DWARF section metadata".into());
         }
-        if raw.flags & zlib::COMPRESSED != 0 {
+        if raw.flags & codec::COMPRESSED != 0 {
             if raw.size >= section.size {
                 return Err("compressed DWARF did not shrink".into());
             }
-        } else if section.size > 256 * 1024 {
-            // Multiple independent shards can change the keep-or-shrink decision.
-            return Err(Unsupported("large uncompressed DWARF with zlib requested".into()));
-        } else if miniz_oxide::deflate::compress_to_vec_zlib(section.data, 1).len() + 24 < section.data.len() {
-            return Err("missing zlib compression".into());
+        } else if let Some(codec) = codec
+            && codec.shrinks(section.data)?
+        {
+            return Err("missing requested DWARF compression".into());
         }
         if section.flags & 0x10 != 0 {
             check_strings(section, &parts)?;
         } else {
-            check_bytes(section, &parts)?;
+            check_bytes(section, &parts, &mut pending)?;
         }
     }
     if !expected.is_empty() {
         return Err("missing DWARF section".into());
     }
-    Ok(out)
+    pending.resolve(objects, &sections)
 }

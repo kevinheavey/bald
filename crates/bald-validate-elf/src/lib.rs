@@ -244,6 +244,10 @@ pub fn parse_companion(data: &[u8]) -> Result<Elf<'_>, ReadError> {
     read(data, Profile::Companion)
 }
 
+pub fn parse_dynamic_debug(data: &[u8], pie: bool) -> Result<Elf<'_>, ReadError> {
+    read(data, if pie { Profile::DebugPie } else { Profile::DebugExec })
+}
+
 fn read(data: &[u8], profile: Profile) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
@@ -321,8 +325,8 @@ fn read(data: &[u8], profile: Profile) -> Result<Elf<'_>, ReadError> {
             return Err(format!("invalid section {index} metadata").into());
         }
         if section.flags & u64::from(elf::SHF_COMPRESSED) != 0
-            && !(matches!(profile, Profile::Companion)
-                && kind == elf::ET_EXEC
+            && !(matches!(profile, Profile::Companion | Profile::DebugPie | Profile::DebugExec)
+                && kind != elf::ET_REL
                 && section.kind == elf::SHT_PROGBITS
                 && section.flags & 2 == 0
                 && section.name.starts_with(b".debug_"))

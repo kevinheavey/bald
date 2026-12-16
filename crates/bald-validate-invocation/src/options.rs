@@ -1,27 +1,5 @@
 use crate::Symbolic;
 use crate::{Driver, Error, Error::Unsupported, HashStyle, Icf, State};
-use std::ffi::OsString;
-use std::path::Path;
-
-pub(crate) fn driver(argv: &[OsString]) -> Result<(Driver, &[OsString]), Error> {
-    let Some((program, args)) = argv.split_first() else { return Err(Unsupported("missing driver".into())) };
-    let name = Path::new(program).file_name().and_then(|v| v.to_str());
-    let driver = match name {
-        Some("bald" | "bald-elf") if args.first().is_some_and(|s| s == "--flavor") => {
-            let driver = match args.get(1).and_then(|s| s.to_str()) {
-                Some("ld.bfd") => Driver::Gnu,
-                Some("ld.lld") => Driver::Lld,
-                _ => return Err(Unsupported("expected ELF driver after --flavor".into())),
-            };
-            return Ok((driver, &args[2..]));
-        }
-        Some("ld.bfd" | "x86_64-linux-gnu-ld.bfd") => Driver::Gnu,
-        Some("bald" | "bald-elf" | "ld" | "ld.lld" | "x86_64-linux-gnu-ld" | "x86_64-linux-gnu-ld.lld") => Driver::Lld,
-        _ => return Err(Unsupported(format!("unknown linker personality {program:?}"))),
-    };
-    Ok((driver, args))
-}
-
 pub(crate) struct Operand<'a> {
     pub name: &'a str,
     pub library: bool,
@@ -211,8 +189,20 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             {
                 flags.unchecked.push(arg.to_owned())
             }
-            "--no-undefined-version" | "--strip-debug" | "-O1" | "--relax" | "--no-relax" | crate::ZLIB => {
+            "--no-undefined-version" | "--strip-debug" | "-O1" | "--relax" | "--no-relax" => {
                 flags.unchecked.push(arg.into())
+            }
+            _ if matches!(arg, "--compress-debug-sections" | "-compress-debug-sections")
+                || matches!(joined, Some(("--compress-debug-sections" | "-compress-debug-sections", _))) =>
+            {
+                let mode = joined.map_or_else(next, |(_, v)| Ok(v))?;
+                let name = if gnu { mode.to_ascii_lowercase() } else { mode.to_owned() };
+                let codec = match name.as_str() {
+                    "zlib" | "zstd" | "none" => name.as_str(),
+                    "zlib-gabi" | "zlib-gnu" if gnu => "zlib",
+                    _ => return Err(Unsupported(format!("debug compression {mode}"))),
+                };
+                flags.unchecked.push(format!("--compress-debug-sections={codec}"));
             }
             "-m" if next()? == "elf_x86_64" => {}
             "-nostdlib" => flags.nostdlib = true,

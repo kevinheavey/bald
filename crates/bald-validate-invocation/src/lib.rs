@@ -123,7 +123,10 @@ pub struct Invocation {
     pub unchecked: Vec<String>,
 }
 
-pub const ZLIB: &str = "--compress-debug-sections=zlib";
+pub fn compression(flag: &str) -> Option<&str> {
+    flag.strip_prefix("--compress-debug-sections=").filter(|s| matches!(*s, "zlib" | "zstd" | "none"))
+}
+
 impl Invocation {
     /// Explicit GNU static CRT links only. The caller must also prove the
     /// selected objects contain the startup records for this layout.
@@ -220,14 +223,18 @@ impl Invocation {
         let relro_only = self.unchecked.iter().all(|flag| flag == "-z relro");
         let standalone = executable && !self.uses_dsos() && (self.incremental || self.no_incremental);
         if self.unchecked.is_empty()
-            || standalone && self.unchecked.iter().all(|s| matches!(s.as_str(), "--relax" | "--no-relax"))
+            || !self.relocatable
+                && self.unchecked.iter().all(|s| {
+                    compression(s).is_some()
+                        || standalone && matches!(s.as_str(), "--relax" | "--no-relax" | "--strip-debug")
+                })
             || relro_only && !self.relocatable && self.incremental_crt()
             || (self.no_incremental || self.incremental_client())
                 && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-z lazy" | "-O1")
-                        || standalone && !self.pie && !self.stripped && flag == ZLIB
+                        || !self.relocatable && compression(flag).is_some()
                         || executable && self.no_incremental && matches!(flag.as_str(), "--relax" | "--no-relax")
                         || self.uses_dsos() && matches!(flag.as_str(), "-z text" | "-z nocopyreloc")
                         || self.plugin() && flag == "--no-undefined-version"
@@ -315,7 +322,8 @@ pub fn inventory_with<B: Into<Arc<[u8]>>>(
     }
     let mut lookup = |path: &Path| read(path).map(Into::into);
     let mut files = Files::new(&mut lookup);
-    let (driver, args) = options::driver(argv)?;
+    let (gnu, args) = response::gnu_driver(argv)?;
+    let driver = if gnu { Driver::Gnu } else { Driver::Lld };
     let mut responses = Vec::new();
     let expanded = response::expand(cwd, args, &mut responses, |path| files.require(path).map_err(Error::from))?;
     let (mut flags, gcc_plugin) = gcc::parse(driver, &expanded, &mut files)?;

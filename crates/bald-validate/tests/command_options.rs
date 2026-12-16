@@ -1868,3 +1868,118 @@ fn incremental_no_relax_without_unwind_inputs_checks_slots_and_padding() {
         }
     });
 }
+
+#[test]
+fn embedded_dwarf_checks_relocated_values_even_after_valid_recompression() {
+    both(|f| {
+        let source = r#".globl _start
+_start: nop
+ret
+.section .debug_info,"",@progbits
+.quad _start+1
+.long .debug_info+4
+.long .debug_str+2
+.zero 4096
+.section .debug_str,"MS",@progbits,1
+.asciz "alphabet"
+.asciz "other"
+"#;
+        for words in ["-static debug.o", "-static --compress-debug-sections=zlib debug.o"] {
+            f.assemble("debug.o", source);
+            let original = f.verified(words);
+            for (from, to) in
+                [("_start+1", "_start+0"), ("debug_info+4", "debug_info+8"), ("debug_str+2", "debug_str+3")]
+            {
+                f.assemble("debug.o", &source.replace(from, to));
+                let altered = f.verified(words);
+                f.contradiction(words, &original);
+                f.assemble("debug.o", source);
+                f.contradiction(words, &altered);
+            }
+        }
+    });
+}
+
+#[test]
+fn debug_relocations_follow_gc_winners_and_tls_offsets() {
+    both(|f| {
+        let source = r#".globl _start
+_start: ret
+.section .text.dead,"ax"
+dead: nop
+ret
+.section .debug_info,"",@progbits
+.quad _start, dead+1
+.long value@dtpoff
+.quad value@dtpoff
+.section .debug_ranges,"",@progbits
+.quad dead, dead+1
+.section .tdata,"awT",@progbits
+.quad 0
+.type value,@tls_object
+value: .quad 1
+"#;
+        f.assemble("debug.o", source);
+        for words in ["-static debug.o", "-static --gc-sections debug.o"] {
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse(&image).unwrap();
+            for (name, offsets) in [(".debug_info", &[0, 8, 16, 20][..]), (".debug_ranges", &[0, 8][..])] {
+                let section = out.sections.iter().find(|s| s.name == name.as_bytes()).unwrap();
+                for off in offsets {
+                    let mut bad = image.clone();
+                    bad[section.offset as usize + off] ^= 1;
+                    f.contradiction(words, &bad);
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn compressed_debug_across_link_modes_and_codecs() {
+    both(|f| {
+        f.assemble(
+            "main.o",
+            ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.quad _start\n.zero 530000",
+        );
+        for mode in ["-static --incremental", "-pie", "-pie --incremental", "-static --incremental --eh-frame-hdr"] {
+            for codec in ["zlib", "zstd"] {
+                let words = format!("{mode} --compress-debug-sections={codec} main.o");
+                let image = f.verified(&words);
+                let out = if mode.starts_with("-pie") {
+                    bald_validate_elf::parse_dynamic_debug(&image, true)
+                } else {
+                    bald_validate_elf::parse_companion(&image)
+                }
+                .unwrap();
+                let info = out.sections.iter().find(|s| s.name == b".debug_info").unwrap();
+                assert_eq!(info.flags, 0x800);
+                let mut bad = image.clone();
+                bad[(info.offset + info.size - 1) as usize] ^= 1;
+                f.contradiction(&words, &bad);
+                f.contradiction(&format!("{words} --compress-debug-sections=none"), &image);
+                let other = if codec == "zlib" { "zstd" } else { "zlib" };
+                f.contradiction(&format!("{words} --compress-debug-sections={other}"), &image);
+            }
+        }
+        f.verified("-static --compress-debug-sections=zstd --compress-debug-sections none main.o");
+        f.verified("-static --strip-all --compress-debug-sections=zlib main.o");
+        if f.driver == "ld.bfd" {
+            f.verified("-static --compress-debug-sections=ZLIB-GABI main.o");
+        }
+    });
+}
+
+#[test]
+fn shared_library_dwarf_uses_the_selected_export() {
+    both(|f| {
+        let body = ".globl f\n.type f,@function\nf: nop\nret\n.size f,.-f\n.section .debug_info,\"\",@progbits\n.quad f\n.zero 4096";
+        for codec in ["zlib", "zstd"] {
+            let words = format!("-shared --hash-style=both -soname libf.so --compress-debug-sections={codec} lib.o");
+            f.assemble("lib.o", body);
+            let image = f.verified(&words);
+            f.assemble("lib.o", &body.replace(".quad f", ".quad f+1"));
+            f.contradiction(&words, &image);
+        }
+    });
+}

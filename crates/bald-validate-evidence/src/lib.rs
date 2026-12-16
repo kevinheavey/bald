@@ -6,6 +6,8 @@ pub mod static_link;
 /// These facts come from the invocation, never from the image.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options<'a> {
+    /// Captured script and debug-output policy for command validation.
+    pub invocation: Option<&'a bald_validate_invocation::Invocation>,
     pub icf: Option<bald_validate_invocation::Icf>,
     pub keep_unique: &'a [&'a [u8]],
     pub stripped: bool,
@@ -79,8 +81,9 @@ impl<'a> Options<'a> {
         Ok((opts, mode))
     }
 
-    pub fn command(cmd: &bald_validate_invocation::Invocation, keep_unique: &'a [&'a [u8]]) -> Self {
+    pub fn command(cmd: &'a bald_validate_invocation::Invocation, keep_unique: &'a [&'a [u8]]) -> Self {
         Self {
+            invocation: Some(cmd),
             reserved: cmd.incremental,
             icf: cmd.icf,
             keep_unique,

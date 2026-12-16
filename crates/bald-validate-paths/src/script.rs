@@ -9,40 +9,6 @@ pub enum Directive<'a> {
     Extern(&'a str),
 }
 
-pub(super) fn tokens(mut text: &str, layout: bool) -> Result<Vec<&str>, String> {
-    let separators = if layout { "();,{}:=" } else { "();," };
-    let mut words = Vec::new();
-    loop {
-        text = text.trim_ascii_start();
-        if text.is_empty() {
-            return Ok(words);
-        }
-        if let Some(comment) = text.strip_prefix("/*") {
-            text = comment.split_once("*/").ok_or("unterminated script comment")?.1;
-        } else if text.starts_with('#') {
-            text = text.split_once('\n').map_or("", |(_, rest)| rest);
-        } else if let Some(rest) = text.strip_prefix('"') {
-            let end = rest.find('"').ok_or("unterminated quoted script name")? + 2;
-            words.push(&text[..end]);
-            text = &text[end..];
-            if text.starts_with(|c: char| !c.is_ascii_whitespace() && !"();,".contains(c)) {
-                return Err("expected separator after quoted script name".into());
-            }
-        } else if text.starts_with(|c: char| separators.contains(c)) {
-            words.push(&text[..1]);
-            text = &text[1..];
-        } else {
-            let end = text.find(|c: char| c.is_ascii_whitespace() || separators.contains(c)).unwrap_or(text.len());
-            let word = &text[..end];
-            if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b) || layout && b == b'*') {
-                return Err(format!("script token {word:?}"));
-            }
-            words.push(word);
-            text = &text[end..];
-        }
-    }
-}
-
 fn path(token: Option<&str>) -> Result<&str, String> {
     let word = token.ok_or("expected a script path")?;
     let word = word.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(word);
@@ -53,7 +19,7 @@ fn path(token: Option<&str>) -> Result<&str, String> {
 }
 
 pub fn parse(text: &str) -> Result<Vec<Directive<'_>>, String> {
-    let words = tokens(text, false)?;
+    let words = bald_validate_script::tokens(text, false)?;
     let mut tokens = words.into_iter().peekable();
     let mut directives = Vec::new();
     let mut format = false;

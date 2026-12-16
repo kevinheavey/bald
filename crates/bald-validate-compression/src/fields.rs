@@ -1,0 +1,114 @@
+//! Keep debug references out of reachability. Check section offsets and
+//! strings while expanded bytes are available, then check machine addresses
+//! once symbol selection, garbage collection and placement are complete.
+use bald_validate_bindings::{Bindings, Error, debug::is_debug, gc::Discarded};
+use bald_validate_elf::{Elf, ReadError, ReadError::Unsupported, Rela, Section};
+use bald_validate_placement::Locations;
+use std::collections::{BTreeMap, BTreeSet};
+
+type Id = (usize, usize);
+
+#[derive(Default)]
+pub struct Fields {
+    rows: Vec<(usize, Rela, u64)>,
+    tls: BTreeSet<usize>,
+}
+
+#[derive(Default)]
+pub(crate) struct Pending {
+    pub offsets: BTreeMap<Id, u64>,
+    pub rows: Vec<(usize, Rela, u64)>,
+}
+
+fn string(data: &[u8], offset: u64) -> Result<&[u8], ReadError> {
+    usize::try_from(offset)
+        .ok()
+        .and_then(|n| data.get(n..))
+        .and_then(|s| s.split_inclusive(|&b| b == 0).next())
+        .filter(|s| s.ends_with(&[0]))
+        .ok_or_else(|| "bad DWARF string offset".into())
+}
+
+impl Pending {
+    pub fn resolve(self, objects: &[Elf<'_>], sections: &[Section<'_>]) -> Result<Fields, ReadError> {
+        let mut runtime = Fields::default();
+        let outputs: BTreeMap<_, _> = sections.iter().filter(|s| is_debug(s)).map(|s| (s.name, s.data)).collect();
+        for (file, r, actual) in self.rows {
+            let obj = &objects[file];
+            let sym = obj.symbols.get(r.symbol).ok_or("invalid DWARF symbol")?;
+            let Some(target) = obj.sections.get(sym.section).filter(|s| is_debug(s)) else {
+                if matches!(r.kind, 17 | 21) {
+                    runtime.tls.insert(file);
+                }
+                runtime.rows.push((file, r, actual));
+                continue;
+            };
+            let offset = sym
+                .value
+                .checked_add_signed(r.addend)
+                .filter(|&v| v <= target.size)
+                .ok_or_else(|| Unsupported("DWARF target outside contribution".into()))?;
+            if target.flags & 0x10 != 0 {
+                let strings = outputs.get(target.name).ok_or("missing DWARF strings")?;
+                if string(target.data, offset)? != string(strings, actual)? {
+                    return Err("DWARF relocation selects a different string".into());
+                }
+            } else if self.offsets.get(&(file, sym.section)).and_then(|base| base.checked_add(offset)) != Some(actual) {
+                return Err("wrong DWARF contribution offset".into());
+            }
+        }
+        Ok(runtime)
+    }
+}
+
+impl Fields {
+    pub fn tls(&self, file: usize) -> bool {
+        self.tls.contains(&file)
+    }
+
+    pub fn check(
+        self,
+        objects: &[Elf<'_>],
+        bindings: &Bindings<'_>,
+        locations: &Locations,
+        (dead, folded): (&Discarded, &Discarded),
+        out: &Elf<'_>,
+        lld: bool,
+    ) -> Result<(), Error> {
+        let tls = out.segments.iter().find(|p| p.kind == 7);
+        for (file, r, actual) in self.rows {
+            let obj = &objects[file];
+            let sym = obj.symbols[r.symbol];
+            let target = bindings.target(file, r.symbol, sym)?;
+            let discarded = target.is_some_and(|(owner, row)| {
+                let id = (owner, objects[owner].symbols[row].section);
+                dead.contains(&id) || lld && obj.sections[r.section].name != b".debug_line" && folded.contains(&id)
+            });
+            let expected = if discarded {
+                // The tombstone replaces the entire expression, including the addend.
+                match obj.sections[r.section].name {
+                    b".debug_ranges" => 1,
+                    b".debug_loc" if lld => 1,
+                    b".debug_names" if lld && r.kind == 10 => u32::MAX.into(),
+                    b".debug_names" if lld => u64::MAX,
+                    _ => 0,
+                }
+            } else {
+                let mut value = bindings.resolved_address(objects, locations, target)?;
+                if matches!(r.kind, 17 | 21) {
+                    let base = tls.ok_or_else(|| Error::Contradiction("missing DWARF TLS module".into()))?.vaddr;
+                    value = value.checked_sub(base).ok_or_else(|| Error::Contradiction("invalid DTPOFF".into()))?;
+                }
+                value.wrapping_add_signed(r.addend)
+            };
+            if actual != expected {
+                let name = String::from_utf8_lossy(obj.sections[r.section].name);
+                return Err(Error::Contradiction(format!(
+                    "input {file} {name}+{:#x}: wrong relocated debug bytes, expected {expected:#x}, got {actual:#x}",
+                    r.offset
+                )));
+            }
+        }
+        Ok(())
+    }
+}

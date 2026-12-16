@@ -11,7 +11,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-placement = { path = "../bald-validate-placement" }
 bald-validate-bindings = { path = "../bald-validate-bindings" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 miniz_oxide.workspace = true
+ruzstd.workspace = true

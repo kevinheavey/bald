@@ -96,9 +96,11 @@ pub fn verify<'a>(
         return Err(Unsupported("library folding requires explicit ICF and unstripped full output".into()));
     }
     let mut objects = crate::objects(inputs).map_err(classify!(bald_validate_placement))?;
+    let out = &bald_validate_elf::parse_dynamic_debug(image, true)?;
+    let dwarf = bald_validate_compression::prepare(out, options.invocation, &objects, inputs, stripped);
     let excluded_debug = debug::exclude(&mut objects).map_err(classify!(bald_validate_bindings))?;
     let mut coverage = Coverage { excluded_debug, ..Coverage::default() };
-    let (bindings, dead) = select(&mut objects, request, gc, icf.is_some())?;
+    let (bindings, dead) = select(&mut objects, request, gc, icf.is_some() || excluded_debug.fields != 0)?;
     coverage.checks.collection = gc;
     let (layout, counts) =
         crate::inventory(&objects, options, None, &dead, 0, &Default::default(), &Default::default())
@@ -106,7 +108,6 @@ pub fn verify<'a>(
     if objects.iter().flat_map(|o| &o.sections).any(|s| s.flags & 0x80 != 0 || s.name == b".preinit_array") {
         return Err(Unsupported("ordered library contribution".into()));
     }
-    let out = &bald_validate_elf::parse_pie(image)?;
     options.build_id.check(out, image)?;
     coverage.checks.build_id = true;
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
@@ -132,6 +133,7 @@ pub fn verify<'a>(
         })
         .map_err(classify!(bald_validate_placement))?;
 
+    let mut folded = gc::Discarded::new();
     if let Some(mode) = icf {
         let mut unique = keep_unique.to_vec();
         if mode == bald_validate_invocation::Icf::Safe {
@@ -154,6 +156,7 @@ pub fn verify<'a>(
         )?;
         coverage.checks.folding = true;
         coverage.folded = plan.folded.len();
+        folded = plan.folded;
         locations.extend(plan.locations);
     }
     bald_validate_tls::locate(&objects, out, &dead, &mut locations)?;
@@ -163,6 +166,9 @@ pub fn verify<'a>(
             return Err("overlapping startup contribution".into());
         }
     }
+    dwarf?
+        .check(&objects, &bindings, &locations, (&dead, &folded), out, driver == Some(Driver::Lld))
+        .map_err(classify!(bald_validate_bindings))?;
     let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
     let exports = bald_validate_dynsym::check_with_dependencies(
         &objects,

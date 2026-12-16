@@ -154,8 +154,7 @@ fn command(cmd: &Invocation, image: &[u8], initial: Option<retired::Pass<'_>>) -
         let c = bald_validate_relocatable::validate_invocation(cmd, image)?;
         return Ok(c.into());
     }
-    // Static mapping checks PT_GNU_RELRO and excludes dynamic binding.
-    // -O1 still owes all byte, relocation and string merge checks.
+    // Static -O1 links still owe the full mapping and byte checks.
     let keep_unique: Vec<_> = cmd.keep_unique.iter().map(String::as_bytes).collect();
     let options = Options::command(cmd, &keep_unique);
     if cmd.uses_dsos() {
@@ -353,18 +352,19 @@ fn check<'a>(
         cmd.symbols.redirect(&mut objects, cmd.driver == bald_validate_invocation::Driver::Lld, !cmd.shared)?;
         cmd.symbols.check_defined(&objects, request.is_some())?;
     }
-    let mut bindings = Bindings::default();
     let plugin = plugin::read(invocation, &objects)?;
+    let mut bindings = Bindings::default();
     bindings.metadata = plugin.as_ref().map(|p| p.id);
     let out = if fixed {
-        bald_validate_elf::parse_dynamic_exec(image)
+        bald_validate_elf::parse_dynamic_debug(image, false)
     } else if options.pie.is_some() && options.emit_relocs {
         bald_validate_relocatable::parse_retained_pie(image)
     } else if dynamic {
-        bald_validate_elf::parse_pie(image)
+        bald_validate_elf::parse_dynamic_debug(image, true)
     } else {
-        bald_validate_compression::read_static(image, invocation, &objects, inputs)
+        bald_validate_elf::parse_companion(image)
     }?;
+    let dwarf = bald_validate_compression::prepare(&out, invocation, &objects, inputs, options.stripped);
     let excluded_debug = debug::exclude(&mut objects)?;
     let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu);
     let groups = bald_validate_groups::select_for(&objects, gnu).map_err(|e| Error::Unsupported(e.to_string()))?;
@@ -637,7 +637,7 @@ fn check<'a>(
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = vec![Vec::new(); obj.sections.len()];
-        let mut local_exec = false;
+        let mut local_exec = lld && dwarf.as_ref().is_ok_and(|d| d.tls(file));
         for rela in &obj.relas {
             if obj.sections[rela.section].name != b".eh_frame" && !dead.contains(&(file, rela.section)) {
                 local_exec |= rela.kind == 17 || bald_validate_tls::is_tpoff(rela.kind);
@@ -794,6 +794,7 @@ fn check<'a>(
     checks.folding = options.icf.is_some();
     coverage.folded = code.folded.len();
     coverage.dynamic_fields = iplt.finish()?;
+    dwarf?.check(&objects, &bindings, &locations, (&dead, &code.folded), &out, lld)?;
     coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_resolved(
         &objects,

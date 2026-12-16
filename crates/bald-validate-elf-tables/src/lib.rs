@@ -32,11 +32,13 @@ pub enum Profile {
     Pie,
     DynamicExec,
     Companion,
+    DebugPie,
+    DebugExec,
 }
 
 impl Profile {
     pub fn is_dynamic(self) -> bool {
-        matches!(self, Self::Pie | Self::DynamicExec)
+        matches!(self, Self::Pie | Self::DynamicExec | Self::DebugPie | Self::DebugExec)
     }
 
     pub fn accepts(self, header: &elf::FileHeader64<Le>) -> bool {
@@ -53,8 +55,8 @@ impl Profile {
             Self::StaticRiscv64 => {
                 ordinary && machine == elf::EM_RISCV && header.e_flags(Le) & !elf::EF_RISCV_RVC == 0 && sysv
             }
-            Self::Pie => machine == elf::EM_X86_64 && kind == elf::ET_DYN,
-            Self::DynamicExec => machine == elf::EM_X86_64 && kind == elf::ET_EXEC,
+            Self::Pie | Self::DebugPie => machine == elf::EM_X86_64 && kind == elf::ET_DYN,
+            Self::DynamicExec | Self::DebugExec => machine == elf::EM_X86_64 && kind == elf::ET_EXEC,
         }
     }
 }

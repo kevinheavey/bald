@@ -111,15 +111,20 @@ page addresses. Each output accepts one matching selector such as
 such as `.text.main`. The checker requires every nonempty allocated input
 to match and checks output order, addresses and individual contributions.
 
-For unstripped, non-incremental static invocations with
-`--compress-debug-sections=zlib`, check the ELF compression headers,
-driver alignment, exact stream lengths and checksums. Expansion is bounded
-by the selected input files. Compare the resulting DWARF contributions
-outside relocation fields and allow merged string suffixes. Small sections
-can stay raw if compression would save no space. Raw sections larger than
-256 KiB need a separate check of the compression decision and are unsupported.
-The runtime report still excludes DWARF relocation values and does not
-certify debugger behavior.
+For embedded DWARF, check every supported relocation against its selected
+definition, including code and data addresses, module-relative TLS offsets,
+discarded-section tombstones and references to other debug contributions
+or merged strings. Debug references never keep runtime sections alive.
+The exclusion counters describe the runtime pass. Separate debug files
+have their own checker.
+
+Both drivers accept `--compress-debug-sections=zlib`, `zstd` and `none`
+on supported executable, PIE and shared-library layouts, including
+incremental executables. The final switch controls the codec. The checker
+bounds expansion by the selected files, validates headers, streams and
+alignment, and checks whether raw sections would have shrunk. The evidence
+covers relocation values and intervening bytes. It does not certify the
+source-level meaning of DWARF expressions or debugger behavior.
 
 ## Contract
 

@@ -1,5 +1,5 @@
 //! Last checked image for layouts with retired ranges and forwarding jumps.
-use bald_validate_elf::{Elf, ReadError, parse};
+use bald_validate_elf::{Elf, ReadError, parse_companion};
 use bald_validate_placement::forward::Forwarders;
 use std::borrow::Cow;
 
@@ -24,7 +24,7 @@ impl History {
             self.0 = Some((image.into_owned(), next));
             return Ok(result);
         };
-        let prior = Prior { elf: parse(bytes)?, bytes, forwarding: std::mem::take(forwarding) };
+        let prior = Prior { elf: parse_companion(bytes)?, bytes, forwarding: std::mem::take(forwarding) };
         match check(&image, Some(&prior)) {
             Ok((result, next)) => {
                 self.0 = Some((image.into_owned(), next));

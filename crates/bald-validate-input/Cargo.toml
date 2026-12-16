@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-validate-compression = { path = "../bald-validate-compression" }
 bald-validate-exports = { path = "../bald-validate-exports" }
 bald-validate-got = { path = "../bald-validate-got" }
 bald-validate-icf = { path = "../bald-validate-icf" }
