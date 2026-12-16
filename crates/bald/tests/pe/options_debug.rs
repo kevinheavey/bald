@@ -1153,6 +1153,38 @@ fn i386_pdbs_carry_new_fpo_frame_data() {
     assert_eq!(bald, fpo_dump(&t, &mut reference_lld(Flavor::LldLink), "lld", &[object]));
 }
 
+/// The New FPO stream lists frames by RVA, which a relink's patch does not
+/// rewrite: after an edit moves and grows a function, the PDB's frame data
+/// must still describe the new code, as a fresh link's does.
+#[test]
+fn i386_incremental_relinks_keep_fpo_frame_data_current() {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
+        return;
+    };
+    let object = |body: &str| {
+        t.cc_flags(
+            "i686-pc-windows-msvc",
+            "a.c",
+            &format!(
+                "int __declspec(noinline) f(int x) {{ int r = 0; for (int i = 0; i < x; i++) {{ {body} }} return r; }}\n\
+                 int __declspec(noinline) g(int x) {{ return x + 1; }}\n\
+                 int entry(void) {{ return f(5) + g(2); }}\n"
+            ),
+            &["-O2", "-g", "-gcodeview"],
+        )
+    };
+    let dump = |name: &str, object: &Path| {
+        let mut command = t.as_lld_link();
+        command.arg("/incremental").env_remove("BALD_CACHE");
+        fpo_dump(&t, &mut command, name, &[object.to_path_buf()])
+    };
+    dump("inc", &object("r += i * x; r ^= (r << 3) + x * 77 - i % 5;"));
+    let grown = object("r += i * x; r ^= (r << 3) + x * 77 - i % 5; r += r / 3; r ^= r >> 7; r += x * i * 13;");
+    let patched = dump("inc", &grown);
+    assert!(patched.contains("$T0 .raSearch"), "{patched}");
+    assert_eq!(patched, dump("fresh", &grown));
+}
+
 /// MSVC's x86 objects carry FPO_DATA records in `.debug$F`: the PDB's old
 /// FPO stream takes them, relocated and in input order, as lld-link's does.
 #[test]

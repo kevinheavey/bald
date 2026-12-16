@@ -50,6 +50,20 @@ include!("aliases.rs");
 #[cfg(kani)]
 mod proofs;
 
+/// Whether the DBI stream (3) of `pdb` names an old or new FPO stream in
+/// the optional debug header that ends it: x86 frame records listed by
+/// RVA. None if unreadable.
+fn has_frame_data(reader: &bald_pe_pdb::PatchReader<'_>, pdb: &[u8]) -> Option<bool> {
+    let mut header = [0u8; 22];
+    let mut at = 0;
+    for (offset, length) in reader.ranges_from_end(3, header.len(), header.len())? {
+        header[at..at + length].copy_from_slice(pdb.get(offset..offset + length)?);
+        at += length;
+    }
+    let stream = |index: usize| u16::from_le_bytes([header[2 * index], header[2 * index + 1]]);
+    Some(stream(0) != u16::MAX || stream(9) != u16::MAX)
+}
+
 pub struct Bindings<'a> {
     pub aliases: &'a [Vec<u8>],
     pub publics: &'a [(Vec<u8>, u64, u32)],
@@ -79,6 +93,12 @@ pub fn update(
     let pdb_guid = reader.guid_offset().ok_or("the PDB is unreadable")?;
     if pdb.get(pdb_guid..pdb_guid + 16) != Some(&old_guid[..]) {
         return Err("the PDB does not match the image".into());
+    }
+    // x86 frame data (the DBI's FPO streams) lists frames by RVA, which a
+    // patch does not rewrite: relink in full rather than leave records
+    // that describe the old code to debuggers walking the stack.
+    if has_frame_data(&reader, pdb) != Some(false) {
+        return Err("a patch does not update the PDB's x86 frame data".into());
     }
     // Output sections in header order give the PDB's section numbers.
     let numbers = section_numbers(state, headers);
@@ -173,6 +193,9 @@ pub fn update(
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;
+        if !input.frame_data.is_empty() || !input.old_fpo.is_empty() {
+            return Err(format!("{}: a patch does not add x86 frame data to the PDB", object.name));
+        }
         let archives = state.archives.iter().map(|(path, _)| path.as_str());
         bald_pe_write_types::name_as_full_link(&mut input, archives, pdb_input.source_path);
         // Names the patch defines anew get public symbols, and the first
