@@ -109,11 +109,8 @@ pub fn write_symbols<'link>(
     // gave them, in ascending order.
     let aliases = &dynamic.copy_aliases;
     let ordinary = 1 + dynamic.dynsyms.len() + aliases.len();
-    let total = ordinary
-        .max(dynamic.sparc_registers.last().map_or(0, |(index, _)| index.index() + 1))
-        .max(dynamic.unaligned_base.map_or(0, |(index, _)| index.index() + 1));
-    if dynamic.dynsym_name_offs.len() != dynamic.dynsyms.len()
-        || aliases.windows(2).any(|pair| pair[0].index.index() >= pair[1].index.index())
+    let total = output_ranges.symbol_count;
+    if aliases.windows(2).any(|pair| pair[0].index.index() >= pair[1].index.index())
         || aliases.first().is_some_and(|alias| alias.index.index() == 0)
         || aliases.last().is_some_and(|alias| alias.index.index() >= total)
     {
@@ -659,6 +656,7 @@ fn alias_symbol(
 }
 
 struct SymbolOutputRanges {
+    symbol_count: usize,
     interp: Option<Range<usize>>,
     dynstr: Range<usize>,
     dynsym: Range<usize>,
@@ -676,13 +674,7 @@ fn validate_output_ranges(
     if dynamic.dynsyms.len() != dynamic.dynsym_name_offs.len() {
         return Err(bald_error::internal("internal error: dynamic symbols and name offsets differ in length"));
     }
-    let symbol_count = 1usize
-        .checked_add(dynamic.dynsyms.len())
-        .and_then(|count| count.checked_add(dynamic.copy_aliases.len()))
-        .context("dynamic-symbol count overflows")?;
-    let symbol_count = symbol_count
-        .max(dynamic.sparc_registers.last().map_or(0, |(index, _)| index.index() + 1))
-        .max(dynamic.unaligned_base.map_or(0, |(index, _)| index.index() + 1));
+    let symbol_count = dynamic.checked_dynsym_len().context("dynamic-symbol count overflows")?;
     if symbol_count > u32::MAX as usize {
         bail!("too many dynamic symbols");
     }
@@ -702,6 +694,7 @@ fn validate_output_ranges(
         .get(info.layout.dynsym_sec.index())
         .internal_context("internal error: missing .dynsym output section")?;
     Ok(SymbolOutputRanges {
+        symbol_count,
         interp,
         dynstr: validate_payload_range(output_len, outsecs, info.layout.dynstr_sec, dynamic.dynstr.len(), ".dynstr")?,
         dynsym: validate_payload_range(output_len, outsecs, info.layout.dynsym_sec, dynsym_len, ".dynsym")?,

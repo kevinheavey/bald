@@ -4,8 +4,7 @@ use bald_got_types::{GotOffset, GotTable, GotTarget};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
 use bald_layout_merge_types::{LinkOrderTarget, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement, Segment};
-use bald_layout_script_types::EhFrames;
-use bald_layout_script_types::{MemoryRegionUsage, ScriptWrite};
+use bald_layout_script_types::{EhFrames, MemoryRegionUsage, ScriptWrite};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::hash_map::Entry;
 bald_id::define_u32_id! {
@@ -255,17 +254,10 @@ pub struct DynamicSymbolHash {
     pub gnu: u32,
 }
 
-impl DynamicSymbolHash {
-    #[inline]
-    const fn new(elf: u32, gnu: u32) -> Self {
-        Self { elf, gnu }
-    }
-}
-
 impl From<(u32, u32)> for DynamicSymbolHash {
     #[inline]
     fn from((elf, gnu): (u32, u32)) -> Self {
-        Self::new(elf, gnu)
+        Self { elf, gnu }
     }
 }
 
@@ -357,9 +349,17 @@ pub struct DynamicMetadata {
 
 impl DynamicMetadata {
     pub fn dynsym_len(&self) -> usize {
-        (1 + self.dynsyms.len() + self.copy_aliases.len())
-            .max(self.sparc_registers.last().map_or(0, |(index, _)| index.index() + 1))
-            .max(self.unaligned_base.map_or(0, |(index, _)| index.index() + 1))
+        self.checked_dynsym_len().expect("dynamic-symbol count overflows")
+    }
+
+    /// Include the null entry and any reserved slots past the ordinary symbols.
+    pub fn checked_dynsym_len(&self) -> Option<usize> {
+        self.dynsyms
+            .len()
+            .checked_add(self.copy_aliases.len())?
+            .max(self.sparc_registers.last().map_or(0, |(index, _)| index.index()))
+            .max(self.unaligned_base.map_or(0, |(index, _)| index.index()))
+            .checked_add(1)
     }
 }
 /// Synthetic output sections and loader flags assigned after dynamic metadata
