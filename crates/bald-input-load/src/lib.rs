@@ -257,6 +257,23 @@ impl<'a> InputContext<'a> {
     pub fn shared_reference(&self, name: &'a [u8]) -> &'a [u8] {
         self.wrap.as_ref().and_then(|map| map.get(name).copied()).unwrap_or(name)
     }
+    /// Apply GNU --wrap once to a newly parsed library. A reference to a
+    /// specific version must keep its original spelling in both lists.
+    pub fn wrap_shared_references(&self, dso: &mut bald_dynamic::SharedObject<'a>) {
+        if !self.wraps_shared_references() {
+            return;
+        }
+        for reference in &mut dso.refs {
+            if !reference.versioned {
+                reference.name = self.shared_reference(reference.name);
+            }
+        }
+        for (name, version) in &mut dso.strong_undefs {
+            if version.is_none() {
+                *name = self.shared_reference(name);
+            }
+        }
+    }
     pub fn with_script_pages(mut self, pages: (Option<u64>, Option<u64>)) -> Self {
         self.script_pages = (pages != (None, None)).then(|| Box::new(pages));
         self

@@ -390,17 +390,8 @@ impl<'link> Search<'_, 'link> {
         let Ok(mut library) = parsed else {
             return Ok(self.unusable(file));
         };
-        if fresh && context.wraps_shared_references() {
-            for reference in &mut library.refs {
-                if !reference.versioned {
-                    reference.name = context.shared_reference(reference.name);
-                }
-            }
-            for (name, version) in &mut library.strong_undefs {
-                if version.is_none() {
-                    *name = context.shared_reference(name);
-                }
-            }
+        if fresh {
+            context.wrap_shared_references(&mut library);
         }
         if (library.e_machine, library.elf32, library.big_endian) != self.target {
             return Ok(self.unusable(file));

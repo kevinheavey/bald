@@ -56,18 +56,7 @@ pub fn shared_object<'link>(
     if !context.lld() && dso.is_pie {
         bail!("cannot use executable file '{path}' as input to a link");
     }
-    if context.wraps_shared_references() {
-        for reference in &mut dso.refs {
-            if !reference.versioned {
-                reference.name = context.shared_reference(reference.name);
-            }
-        }
-        for (name, version) in &mut dso.strong_undefs {
-            if version.is_none() {
-                *name = context.shared_reference(name);
-            }
-        }
-    }
+    context.wrap_shared_references(&mut dso);
     dso.copy_needed = copy_needed;
     (dso.rank, dso.grouped) = (rank, grouped);
     if let Some(native) = native {

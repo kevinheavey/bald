@@ -6199,6 +6199,7 @@ dependencies = [
  "bald-binary-read",
  "bald-cache-path-policy",
  "bald-chroot",
+ "bald-dynamic",
  "bald-elf-types",
  "bald-env",
  "bald-error",

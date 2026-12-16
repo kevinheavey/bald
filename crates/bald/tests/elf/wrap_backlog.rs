@@ -206,3 +206,47 @@ fn shared_symver_own_node_matches_only_base() {
         }
     }
 }
+
+#[test]
+fn gnu_wraps_shared_references_once_even_when_needed_search_reuses_a_library() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.add_source("leaf.s", ".text\n.globl leaf\nleaf: jmp target@PLT\n");
+    t.add_source("mid.s", ".text\n.globl mid\nmid: jmp leaf@PLT\n");
+    t.add_source(
+        "main.s",
+        ".text\n.globl _start,__wrap_target,__wrap___wrap_target\n_start: call mid; ret\n\
+         __wrap_target: ret\n__wrap___wrap_target: ret\n",
+    );
+    link(&t, "libleaf.so", &["-shared", "-soname", "libleaf.so", "leaf.o"], false);
+    link(&t, "libmid.so", &["-shared", "mid.o", "./libleaf.so"], false);
+    for (libraries, direct) in [
+        (&["./libmid.so", "./libleaf.so"][..], true),
+        (&["./libmid.so"], false),
+        (&["--as-needed", "./libleaf.so", "--no-as-needed", "./libmid.so"], false),
+    ] {
+        let mut args = vec!["main.o", "--wrap=target", "--wrap=__wrap_target", "-rpath-link", "."];
+        args.extend_from_slice(libraries);
+        link(&t, "exe", &args, false);
+        let dynamic = readelf_stdout(&["-dW"], &t.path("exe"));
+        assert_eq!(dynamic.contains("libleaf.so"), direct, "{args:?} {dynamic}");
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("exe"));
+        assert!(symbols.lines().any(|line| line.ends_with(" __wrap_target")), "{args:?} {symbols}");
+        assert!(!symbols.contains("__wrap___wrap_target"), "{args:?} {symbols}");
+    }
+}
+
+#[test]
+fn gnu_wrap_preserves_versioned_shared_library_references() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.add_source("provider.s", ".text\n.globl target\ntarget: ret\n");
+    t.write("v.ld", "V1 { global: target; local: *; };\n");
+    link(&t, "libv.so", &["-shared", "-soname", "libv.so", "--version-script=v.ld", "provider.o"], false);
+    t.add_source("leaf.s", ".text\n.globl leaf\nleaf: jmp target@PLT\n");
+    link(&t, "libleaf.so", &["-shared", "leaf.o", "./libv.so"], false);
+    let imports = readelf_stdout(&["--dyn-syms", "-W"], &t.path("libleaf.so"));
+    assert!(imports.contains("target@V1"), "{imports}");
+    t.add_source("main.s", ".text\n.globl _start,__wrap_target\n_start: call leaf; ret\n__wrap_target: ret\n");
+    link(&t, "exe", &["main.o", "--wrap=target", "--wrap=target@V1", "-rpath-link", ".", "./libleaf.so"], false);
+    let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("exe"));
+    assert!(!symbols.contains("__wrap_target"), "{symbols}");
+}
