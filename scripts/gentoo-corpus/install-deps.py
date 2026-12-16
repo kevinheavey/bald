@@ -51,6 +51,10 @@ PLAN = "/corpus/records/plan.json"
 # buildpkg on, the first to finish leaves a binary package the others use.
 BUILDING_DIR = "/var/cache/binpkgs/corpus-building"
 MAX_WAIT = 10 * 3600
+# Binary packages resolve-deps.py found built against USE this configuration
+# lacks (the job's copy of its env/): build those from source here too, or
+# emerge picks the binaries again and fails as the planner first did.
+USEPKG_EXCLUDE = "/etc/portage/env/corpus-usepkg-exclude"
 FAILED = re.compile(r"ERROR: (\S+?)::\S+ failed \((configure|compile|install|prepare) phase\)")
 TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated", "No space left")
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
@@ -134,6 +138,14 @@ def lock_sources(planned: dict[str, list[str]], log) -> list[int]:
         time.sleep(60)
 
 
+def usepkg_exclude() -> list[str]:
+    try:
+        names = open(USEPKG_EXCLUDE).read().split()
+    except OSError:
+        return []
+    return [f"--usepkg-exclude={' '.join(names)}"] if names else []
+
+
 def main() -> int:
     cpv, log_path = sys.argv[1], sys.argv[2]
     applied: dict[str, str] = {}
@@ -152,7 +164,7 @@ def main() -> int:
                 ["emerge", "--oneshot", "--onlydeps", "--usepkg", "--getbinpkg",
                  "--autounmask=y", "--autounmask-use=y", "--autounmask-license=n",
                  "--autounmask-keep-masks=y", "--autounmask-write=y",
-                 "--autounmask-continue=y", "--jobs=4", f"={cpv}"],
+                 "--autounmask-continue=y", "--jobs=4", *usepkg_exclude(), f"={cpv}"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 env={**os.environ, "FEATURES": LEAN_FEATURES})
             out = proc.stdout.decode("utf-8", "replace")
