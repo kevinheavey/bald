@@ -175,7 +175,9 @@ reference linkers and known limitations.
   `.interp` and PT_INTERP naming PATH, in both modes, so a library that also
   runs as a program (like glibc's libc.so.6) can say which loader runs it
   (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
-  library's own `.interp` input still wins.
+  library's own `.interp` input still wins. GNU-mode `-n` or `-N` (also
+  `-r` before `-no-pie -shared`) drops it as GNU ld does: one unpaged
+  segment leaves no room for PT_PHDR.
 - Deliberate difference: a position-dependent executable with no
   shared-library inputs gets no `.interp` or PT_INTERP from
   `--dynamic-linker PATH` (also with `-static`, `-Bstatic` or
@@ -403,6 +405,11 @@ reference linkers and known limitations.
 - GNU treats `-shared`, `-pie`, and `-no-pie` as ordered mode selectors.
   The LLVM driver rejects a shared link with PIE enabled and allows
   `-no-pie` with a shared link.
+- As in GNU ld, GNU-mode `-r` also does what `-N` and `-Bstatic` do, which
+  shows when a later `-no-pie` or `-shared` replaces the partial output (one
+  writable, unpaged segment unless `--no-omagic` follows). GNU-mode `-pie`
+  after `-n` or `-N` (so also `-r -no-pie -pie`) is refused; GNU ld fails
+  such a link too, unless a script with PHDRS places the headers.
 - Glob patterns match bytes in the C locale (GNU ld uses `LC_CTYPE`).
 - The automatic ELF driver accepts GNU, gold, mold and LLVM options,
   including gold's `--demangle[=STYLE]` (`none`, `auto`, `gnu-v3`, `java`,
