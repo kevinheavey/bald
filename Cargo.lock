@@ -8540,15 +8540,14 @@ name = "bald-layout-emit-relocs"
 version = "13.0.0"
 dependencies = [
  "anyhow",
- "bald-address-domains",
  "bald-elf-types",
  "bald-folded-sections",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-layout-section-init",
  "bald-layout-types",
- "bald-output-section-bits",
  "rustc-hash",
 ]
 

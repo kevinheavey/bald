@@ -9,8 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-address-domains.workspace = true
-bald-output-section-bits.workspace = true
+bald-layout-section-init.workspace = true
 bald-folded-sections.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-placement.workspace = true
