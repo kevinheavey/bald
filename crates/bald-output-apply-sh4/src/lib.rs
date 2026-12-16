@@ -125,7 +125,9 @@ fn instruction<const BE: bool>(
     };
     let insn = Order::<BE>::get16(field);
     let (mask, shift, value, signed) = if rtype == R_SH_IND12W {
-        (0xfff, 1, s + a - p - 4, true)
+        // GAS's addend already subtracts the four bytes the CPU adds to the
+        // branch's address (`bra` to `.L` at `.L - 4`), as GNU ld reads it.
+        (0xfff, 1, s + a - p, true)
     } else {
         // GAS already encoded same-section references; the relocation only
         // lets a relaxing linker adjust them when it removes instructions.
@@ -165,10 +167,10 @@ mod tests {
             // A stale encoded displacement must be replaced, not added.
             if be {
                 instruction::<true>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, 0x1000, &error).unwrap();
-                assert_eq!(u16::from_be_bytes(bytes), 0xbffc);
+                assert_eq!(u16::from_be_bytes(bytes), 0xbffe);
             } else {
                 instruction::<false>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, 0x1000, &error).unwrap();
-                assert_eq!(u16::from_le_bytes(bytes), 0xbffc);
+                assert_eq!(u16::from_le_bytes(bytes), 0xbffe);
             }
         }
     }
@@ -191,10 +193,10 @@ mod tests {
 
     #[test]
     fn branch_rejects_overflow_and_unaligned_targets() {
-        for target in [0x2004, -0x0ffe, 5] {
+        for target in [4096, -4098, 5] {
             assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, 0, &error).is_err());
         }
-        for target in [-4092, 4098] {
+        for target in [-4096, 4094] {
             assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, 0, &error).is_ok());
         }
     }
