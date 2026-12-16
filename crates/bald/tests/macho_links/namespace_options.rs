@@ -77,3 +77,22 @@ fn flat_namespace_aliases_are_bound_by_alias_name() {
         }
     }
 }
+
+/// ld64 binds a flat-namespace dylib's references to its own exported
+/// commons by flat lookup, as it does a strong definition's, so every image
+/// shares one copy. bald resolved them to the dylib's private copy.
+#[test]
+fn flat_namespace_commons_are_bound_by_flat_lookup() {
+    let Some(t) = crate::support::macos11_fixture() else { return };
+    let source = ".text\n.globl _g\n_g:\nadrp x8, _cm@GOTPAGE\nldr x8, [x8, _cm@GOTPAGEOFF]\nret\n\
+                  .data\n.globl _v\n_v: .quad _cm\n.comm _cm, 8, 3\n";
+    let obj = t.asm("arm64", source);
+    let (out, _) = t.link("arm64", false, &[&obj], &["-dylib", "-flat_namespace", "-no_fixup_chains"], true);
+    let binds = objdump(&["--macho", "--bind"], &out.unwrap());
+    let sections: Vec<_> = binds
+        .lines()
+        .filter(|line| line.split_whitespace().collect::<Vec<_>>().ends_with(&["flat-namespace", "_cm"]))
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    assert!(sections.contains(&"__got") && sections.contains(&"__data"), "{binds}");
+}

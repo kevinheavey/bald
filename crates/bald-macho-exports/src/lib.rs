@@ -335,7 +335,8 @@ pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -
 /// A `-flat_namespace` dylib's exported strong definitions: dyld looks each
 /// reference up by name in every image, so the dylib's own calls, GOT loads
 /// and pointers to them are bound by flat lookup, as ld64.lld makes them
-/// interposable. Weak definitions are `weak_definitions`' already.
+/// interposable. Commons count too, as in ld64 (ld64.lld leaves them out).
+/// Weak definitions are `weak_definitions`' already.
 pub fn interposable_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
     if !input.mode.has_dyld() || !input.mode.is_dylib_like() {
         return FxHashSet::default();
@@ -346,7 +347,7 @@ pub fn interposable_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<N
             if symbol.is_stab()
                 || !symbol.is_ext()
                 || symbol.is_private_ext()
-                || !symbol.is_defined_sect()
+                || !(symbol.is_defined_sect() || symbol.is_common())
                 || symbol.is_weak_def()
             {
                 continue;
