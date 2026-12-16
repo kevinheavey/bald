@@ -23,6 +23,8 @@ configs:
   data_files: exclusions.parquet
 - config_name: runtime
   data_files: runtime.parquet
+- config_name: test_suites
+  data_files: test-suites.parquet
 ---
 
 # Gentoo linker corpus
@@ -86,6 +88,7 @@ build was rebuilt with GNU ld; both attempts' links are kept (`attempt`).
 | `objects.parquet` | SHA-256 → pack, byte offset and size of the stored object |
 | `exclusions.parquet` | cases, packages and runtime roots left out, with reasons |
 | `runtime.parquet` | per startup-checked package: its runtime root's objects, where its shipped outputs go, and the reference linker's probe results |
+| `test-suites.parquet` | per sampled package: test-suite outcome with the reference linker and with Bald |
 | `data/pack-*.tar` | plain tar files; each member `<sha256>.zst` is one object compressed with Zstandard: a link input, or a runtime root's base tar or binary package |
 | `tools/fetch-case.py`, `tools/replay.py`, `tools/runtime-root.py` | fetch, replay and startup-check scripts |
 | `SHA256SUMS` | checksums of everything above |
@@ -143,6 +146,28 @@ uv run runtime-root.py --base "$base" --out corpus --package {runtime_example} -
 This is a smoke check, not a test suite: it catches outputs that do not load,
 crash at startup or behave differently on their first instructions. Probes
 whose reference result varied between runs are marked `reference_flaky`.
+
+## Package test suites
+
+`test-suites.parquet` records a second check: the test suites of 250
+packages, sampled with seed 20261216 from the 4,417 that built here, ship
+linked files and have tests. The sample is stratified by build system
+(autotools, CMake, Meson, Cargo, Python, Perl, other) and link count. Each
+package was built and tested twice from the same root and dependencies: once
+with the reference linker and once with Bald doing every link under the same
+linker name and flags. Each test phase had a 30-minute limit. A test failing
+only with Bald was rerun once in both arms before counting.
+
+| Outcome | Packages |
+| --- | --- |
+| same test results with both linkers | 239 |
+| test dependencies could not be installed | 8 |
+| test phase timed out with both linkers | 3 |
+
+Per-test counts come from the harness where it reports them (Meson, CTest,
+Automake, pytest, `cargo test`), otherwise from the test phase's exit status.
+Each row gives both arms' build and test exit statuses, pass/fail/skip counts,
+link counts, and the tests that failed in both arms or in one only.
 
 ## How it was built
 

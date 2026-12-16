@@ -185,6 +185,35 @@ doing every link.
   about 100-400 worker-hours for 250 packages, so 4-15 hours of the
   96-core host at the full run's 28 workers, depending on test lengths. Results go next to the smoke check's and are published in
   the dataset as per-package outcomes (no new objects).
+- **Results (2026-12-16).** Seed 20261216, 250 of a pool of 4,417; 14
+  workers at `-j8`, 2 h 6 min, then 18 packages rerun in 1 h 17 min.
+  Published as `test-suites.parquet` (`scripts/gentoo-corpus/tests-table.py`).
+  239 `same`, 8 skipped (7 dependency plans that do not resolve with test
+  USE: atuin, luasystem, luv, contourpy, kde-gtk-config, libblockdev,
+  kitty; ppx_import's dependency build fails), 3 timed out in both arms
+  (pyzmq, vim-classic, POE-XS-Loop-EPoll), no Bald failures. 99 packages
+  gave per-test counts: 67,758 passed and 84 failed with the reference
+  linker, 67,797 and 82 with Bald. 13 packages have tests failing in both
+  arms (environment: no TPM, no network, sandboxed cgroups and the like);
+  2 failed one more test with the reference only (elfutils
+  `run-backtrace-data.sh`, one libnbd test), not rerun since they are not
+  findings.
+  - The one Bald failure in the first pass was elfutils `run-strip-g.sh`
+    and `run-strip-nothing.sh`: they `rmdir` their scratch directory, which
+    then held Bald's default relink cache. That led to moving the default
+    cache to `~/.cache/bald/links` (Bald 00b0ea1d4b,
+    `clanker-docs/compatibility.md`); the rerun with that build passes.
+  - 17 first-pass skips were "installed set differs from plan", the
+    runner's own mistake: base-system packages whose test-USE rebuild Portage
+    did not schedule (pambase, gnutls, libxml2) counted as missing because
+    the base's key set was taken as "everything in the base"; the check now
+    skips only keys identical to the base's. The KDE ones
+    (kteatime, klines, lokalize, ...) were binary-package instances
+    differing between the plan and the install; the test runner now keeps
+    the actual install in a private layer for that job (both arms share it)
+    and records the difference instead of skipping. All 18 reruns (these
+    plus elfutils, on Bald 00b0ea1d4b) are `same`; the rest of the sample
+    ran on e2d1d4907f (`bald_commit` per row).
 
 ## Pilot findings (2026-12-15)
 
