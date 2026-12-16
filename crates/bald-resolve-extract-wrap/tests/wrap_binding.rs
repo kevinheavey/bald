@@ -143,3 +143,24 @@ fn late_real_demand_preserves_an_existing_weak_original_reference() {
     assert!(late_roots(&[Input(&refs)], &[true], &["foo".into()]).is_empty());
     assert!(late_roots(&[LazyInput(&provider)], &[false], &["foo".into()]).is_empty());
 }
+
+#[test]
+fn eager_summary_definitions_and_references_keep_their_binding() {
+    let symbols = [
+        LazySym::WeakUndef(b"weak_ref"),
+        LazySym::StrongUndef(b"strong_ref"),
+        LazySym::Def(b"weak_def@@VER"),
+        LazySym::StrongDef(b"strong_def@@VER"),
+        LazySym::Common(b"common"),
+    ];
+    let files = [Input(&symbols)];
+    let wrap = ["weak_ref", "strong_ref", "weak_def", "strong_def", "common"].map(String::from);
+    let roots = bald_resolve_extract_wrap::roots(&files, &[], &wrap, |_| false);
+    assert_eq!(
+        roots.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
+        [b"__wrap_strong_ref".as_slice(), b"__wrap_strong_def", b"__wrap_common"]
+    );
+    for (name, expected) in wrap.iter().zip([false, true, false, true, true]) {
+        assert_eq!(forces_wrapper(&files, name.as_bytes(), false, false), expected);
+    }
+}

@@ -102,7 +102,7 @@ impl BindingStats {
         self.dso_strong |= later.dso_strong;
         self.dso_weak |= later.dso_weak;
     }
-    /// `binding`'s triple from these observations.
+    /// Effective definition, strong reference and weak reference.
     fn binding(&self) -> (Option<bool>, bool, bool) {
         let regular = self.strong || self.weak;
         (
@@ -121,7 +121,18 @@ impl BindingStats {
     }
 }
 
-/// Note, in order, the same eager binding observations `binding` makes,
+/// The original spelling, definition status and strength before wrapping.
+#[inline]
+fn summary_binding(symbol: LazySym<'_>) -> (&[u8], bool, bool) {
+    match symbol {
+        LazySym::Def(name) => (name, true, false),
+        LazySym::StrongDef(name) | LazySym::Common(name) => (name, true, true),
+        LazySym::StrongUndef(name) => (name, false, true),
+        LazySym::WeakUndef(name) => (name, false, false),
+    }
+}
+
+/// Note, in order, the same eager binding observations `observe_name` makes,
 /// for each wrapped name at its slot.
 fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, stats: &mut [BindingStats]) {
     // A slot names the whole symbol name, or a definition's name before its
@@ -152,12 +163,7 @@ fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, 
         ExtractionView::Summary { syms, meta, lazy: false, .. } => {
             let routes = (meta.len() == syms.len()).then(routes);
             for (index, symbol) in syms.iter().enumerate() {
-                let (name, definition, strong) = match symbol {
-                    LazySym::Def(name) => (*name, true, false),
-                    LazySym::StrongDef(name) | LazySym::Common(name) => (*name, true, true),
-                    LazySym::StrongUndef(name) => (*name, false, true),
-                    LazySym::WeakUndef(name) => (*name, false, false),
-                };
+                let (name, definition, strong) = summary_binding(*symbol);
                 // Only a default-version definition answers for a shorter name.
                 let slot = match (routes, meta.get(index)) {
                     (Some(routes), Some(meta)) if meta.flags & GsymMeta::DEFAULT_VERSION == 0 => {
@@ -193,16 +199,14 @@ fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, 
 }
 
 pub fn forces_wrapper<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8], lazy: bool, forced: bool) -> bool {
-    let (definition, strong, weak) = binding(files, name);
-    definition.unwrap_or(strong || forced || lazy && !weak)
+    observe_name(files, name).forces(lazy, forced)
 }
 
 /// A forced real-name alias does not strengthen an unextracted weak Lazy.
 pub fn real_root<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8]) -> bool {
-    let (definition, strong, weak) = binding(files, name);
-    definition.is_some() || strong || !weak
+    observe_name(files, name).real_root()
 }
-fn binding<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8]) -> (Option<bool>, bool, bool) {
+fn observe_name<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8]) -> BindingStats {
     let mut stats = BindingStats::default();
     for file in files {
         match file.extraction_view() {
@@ -215,12 +219,7 @@ fn binding<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8]) -> (Optio
             }
             ExtractionView::Summary { syms, lazy: false, .. } => {
                 for symbol in syms {
-                    let (original, definition, strong) = match symbol {
-                        LazySym::Def(original) => (*original, true, false),
-                        LazySym::StrongDef(original) | LazySym::Common(original) => (*original, true, true),
-                        LazySym::StrongUndef(original) => (*original, false, true),
-                        LazySym::WeakUndef(original) => (*original, false, false),
-                    };
+                    let (original, definition, strong) = summary_binding(*symbol);
                     if symbol_name(original, definition) == name {
                         stats.note(definition, strong);
                     }
@@ -241,7 +240,7 @@ fn binding<'link, T: ExtractionInput<'link>>(files: &[T], name: &[u8]) -> (Optio
             ExtractionView::Summary { lazy: true, .. } => {}
         }
     }
-    stats.binding()
+    stats
 }
 
 /// Each deferred name is demanded once, even when an input's versioned
@@ -569,7 +568,7 @@ pub fn plugin_roots<'link, T: ExtractionInput<'link>>(
     }
     let mut roots = Vec::new();
     for name in wrap {
-        if weak.contains(name.as_bytes()) && binding(files, name.as_bytes()).0 == Some(true) {
+        if weak.contains(name.as_bytes()) && observe_name(files, name.as_bytes()).binding().0 == Some(true) {
             roots.push(format!("__wrap_{name}").into());
         }
     }
