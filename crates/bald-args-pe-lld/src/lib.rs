@@ -94,6 +94,17 @@ impl BuildId {
     }
 }
 
+/// ld.lld's MinGW driver warns that the last `-rpath` has no effect, naming
+/// it as given when its value is separate and as `--rpath` when joined.
+pub fn rpath_spelling(arg: &str) -> Option<&'static str> {
+    match arg {
+        "-rpath" => Some("-rpath"),
+        "--rpath" => Some("--rpath"),
+        _ if arg.starts_with("-rpath=") || arg.starts_with("--rpath=") => Some("--rpath"),
+        _ => None,
+    }
+}
+
 pub fn handle(arg: &str, original: &str, build_id: &mut BuildId) -> Result<bool> {
     if arg == "--build-id" {
         *build_id = BuildId::Enabled;

@@ -62,6 +62,7 @@ pub fn parse_options<'arg>(
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
+    let mut mingw_rpath = None;
     let mut short_options = Vec::new();
     let mut mingw_xlink = Vec::new();
     let reply =
@@ -226,6 +227,12 @@ pub fn parse_options<'arg>(
                 argv.next().ok_or_else(|| anyhow::anyhow!("-Ttext-segment requires an argument"))?;
             }
             continue;
+        }
+        if pe_gnu
+            && syntax
+            && let Some(spelling) = bald_args_pe_lld::rpath_spelling(original_arg)
+        {
+            mingw_rpath = Some(spelling);
         }
         if pe_gnu && syntax && bald_args_pe_lld::handle(arg, original_arg, &mut mingw_build_id)? {
             continue;
@@ -497,6 +504,12 @@ pub fn parse_options<'arg>(
     if state.pe.lld_link && !state.pe.lld_mingw {
         state.pe.export_all_symbols = false;
     }
+    if state.pe.runtime_pseudo_reloc_v1 {
+        bail!(
+            "--enable-runtime-pseudo-reloc-v1 is not supported: bald writes version 2 \
+             pseudo-relocations only (--enable-runtime-pseudo-reloc-v2)"
+        );
+    }
     if pe_gnu {
         bald_args_pe_defaults::gnu::finish(&mut state);
     }
@@ -504,6 +517,9 @@ pub fn parse_options<'arg>(
         // Stripping suppresses MinGW's default build ID unless a PDB was requested.
         let stripped = state.common.args.strip_all || state.common.args.strip_debug;
         state.pe.build_id = mingw_build_id.finish(!stripped || state.pe.pdb.is_some(), diagnostics);
+        if let Some(spelling) = mingw_rpath {
+            diagnostics.warn(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
+        }
     }
     if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {
         diagnostics.report_warnings_as_errors();

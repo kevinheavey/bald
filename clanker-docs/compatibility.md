@@ -837,8 +837,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--[no-]guard-longjmp`, `--delayload=DLL`, `--dependent-load-flag=`,
   `--functionpadmin[=N]`, `--Xlink=OPTION`.
 - **Direct linking to a DLL:** ordinal-only exports cannot be imported.
-- **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused. ARM64 split
-  instruction relocations cannot be auto-imported (use
+- **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused unless a
+  later pseudo-relocation option overrides it, as GNU ld's last one wins.
+  ARM64 split instruction relocations cannot be auto-imported (use
   `__declspec(dllimport)` or `.refptr`).
 - **Librarian mode.** `lld-link /lib` is refused; use `llvm-lib`.
 - **COMDAT** size mismatches are an error in every PE driver (GNU ld only

@@ -100,7 +100,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         // An empty name: the output's, with `.pdb` (resolved at the end).
         "--pdb" => pe.pdb = Some(PathBuf::from(operand()?)),
         "--base-file" => pe.base_file = Some(PathBuf::from(operand()?)),
-        "--out-implib" => pe.out_implib = bald_driver_options::report_path(operand()?),
+        "--out-implib" => pe.out_implib = Some(operand()?).filter(|name| !lld || !name.is_empty()).map(Into::into),
         "--output-def" => {
             if joined == Some("") {
                 bail!("--output-def: missing output path");
@@ -151,15 +151,15 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
         "--disable-auto-import" => pe.auto_import = Some(false),
         // Only MinGW-w64's version 2 list format is written.
         "--enable-runtime-pseudo-reloc" | "--enable-runtime-pseudo-reloc-v2" => {
-            pe.disable_runtime_pseudo_reloc = false;
+            (pe.disable_runtime_pseudo_reloc, pe.runtime_pseudo_reloc_v1) = (false, false);
         }
-        "--enable-runtime-pseudo-reloc-v1" => bail!(
-            "--enable-runtime-pseudo-reloc-v1 is not supported: bald writes version 2 \
-             pseudo-relocations only (--enable-runtime-pseudo-reloc-v2)"
-        ),
+        // Refused once parsing ends unless a later choice overrides it.
+        "--enable-runtime-pseudo-reloc-v1" => pe.runtime_pseudo_reloc_v1 = true,
         "--enable-auto-image-base" => pe.auto_image_base = true,
         "--disable-auto-image-base" => pe.auto_image_base = false,
-        "--disable-runtime-pseudo-reloc" => pe.disable_runtime_pseudo_reloc = true,
+        "--disable-runtime-pseudo-reloc" => {
+            (pe.disable_runtime_pseudo_reloc, pe.runtime_pseudo_reloc_v1) = (true, false)
+        }
         // Accepted and ignored.
         "--use-nul-prefixed-import-tables" => {}
         // --compat-implib needs GNU long-format import members, not weak aliases.
