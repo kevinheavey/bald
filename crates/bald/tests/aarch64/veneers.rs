@@ -568,3 +568,30 @@ far2: add x0, x0, #12
         assert_eq!(run.code(), Some(status), "{loaded} alone: {run}");
     }
 }
+
+/// A section placed by its own size (`TOP - SIZEOF(.boot)`) moves down when
+/// its islands grow; once they shrink to what the route used, the branch can
+/// leave range again. The reserved islands then stay, as GNU ld and lld link.
+#[test]
+fn size_placed_section_keeps_islands_its_route_needs() {
+    let Some(t) = A::with_tools() else { return };
+    let o = clang_object(
+        &t.path("boot.c"),
+        "asm(\".text\\n.globl g\\ng: mov x0, #7\\nret\\n.section .boot,\\\"ax\\\"\\n.globl _start\\n\
+         _start: bl g\\nmov x8, #93\\nsvc #0\\n\");\n",
+        &["--target=aarch64-none-elf", "-ffreestanding"],
+    );
+    for top in ["0x8010010", "0x8010018", "0x8010020", "0x8010024"] {
+        let script = write_fixture(
+            t.path("boot.ld"),
+            format!(
+                "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} .boot ({top} - SIZEOF(.boot)) : {{ *(.boot) }} }}\n"
+            ),
+        );
+        let exe = t.path("boot.elf");
+        bald_ok(&exe, &["-e", "_start", "-T", script.to_str().unwrap()], &[&o]);
+        let (start, g) = (sym_addr(&exe, "_start"), sym_addr(&exe, "g"));
+        let reached = start - g <= 1 << 27 || veneers(&exe).values().any(|&target| target == g);
+        assert!(reached, "{top}: _start {start:#x} cannot reach g {g:#x}");
+    }
+}

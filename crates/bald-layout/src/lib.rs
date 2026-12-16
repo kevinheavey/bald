@@ -343,12 +343,22 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         if let Some(shrunk) = islands.shrink_to(&route)?
             && !islands.slack_is_negligible(&route, &layout.sections.outsecs)
         {
-            islands = shrunk;
             let prepared = retained.take(par, &mut layout, storage);
-            layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
+            layout = self.island_build(resolution, prepared, &shrunk, patches, false, hints)?;
             let view = bald_layout_veneer_view::of(&layout, resolution);
-            route = veneer::route(par, files, view, range, &veneer_plan, &islands)?
-                .ok_or_else(|| bald_error::internal("shrinking aarch64 thunks lengthened a branch"))?;
+            // A script address that depends on a section's size (`ADDR - SIZEOF`)
+            // can move a branch back out of range once its islands shrink:
+            // keep the reserved islands then.
+            let fits = |route: &veneer::Route| shrunk.shrink_to(route).is_ok();
+            if let Some(shrunk_route) = veneer::route(par, files, view, range, &veneer_plan, &shrunk)?.filter(fits) {
+                (islands, route) = (shrunk, shrunk_route);
+            } else {
+                let prepared = retained.take(par, &mut layout, storage);
+                layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
+                let view = bald_layout_veneer_view::of(&layout, resolution);
+                route = veneer::route(par, files, view, range, &veneer_plan, &islands)?
+                    .ok_or_else(|| bald_error::internal("restoring aarch64 thunks lengthened a branch"))?;
+            }
         }
         veneer::finalize(
             par,
