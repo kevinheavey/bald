@@ -1,8 +1,7 @@
 //! Cold provenance for excluded definitions that resolution left unresolved.
 use anyhow::Result;
-use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_LINK_ORDER, SHT_NOBITS, STB_WEAK};
+use bald_elf_types::{SHF_EXCLUDE, SHT_NOBITS, STB_WEAK};
 use bald_input_types::{FileRef, InputSymbolId};
-use bald_layout_bin_names::is_eh_frame_section;
 use bald_resolve_types::{Definition, DynamicSource, RANK_STRONG, Resolution, merge_visibility};
 use bald_script_sections::Sections;
 
@@ -77,22 +76,8 @@ pub(super) fn restore_referenced(
     }
     for (file, object) in files.iter().enumerate() {
         for (section, header) in object.sections.iter().enumerate() {
-            let name = object.section_name(header);
-            if header.sh_flags & SHF_ALLOC == 0
-                || header.sh_type == SHT_NOBITS
-                || discarded[file].as_ref().is_some_and(|mask| mask[section])
-                || gone[file].get(section) == Some(&true)
-                || is_eh_frame_section(name)
-                || name == b".gcc_except_table"
-                || (header.sh_flags & SHF_LINK_ORDER != 0 && gone[file].get(header.sh_link as usize) == Some(&true))
-                || script.is_some_and(|script| {
-                    bald_layout_script_flags::input_relocations_discarded(
-                        script,
-                        object.origin.source(object.name),
-                        name,
-                        header.sh_flags,
-                    )
-                })
+            if header.sh_type == SHT_NOBITS
+                || super::reference_source(object, section, discarded[file].as_deref(), &gone[file], script).is_none()
             {
                 continue;
             }

@@ -109,6 +109,41 @@ pub fn discard_common(
     })
 }
 
+/// Excluded definitions are restored and diagnosed for the same live
+/// referrers. Skip dead sections before looking up names or script rules.
+#[inline]
+fn reference_source<'a>(
+    file: &ObjectFile<'a>,
+    index: usize,
+    discarded: Option<&[bool]>,
+    gone: &[bool],
+    script: Option<&Sections>,
+) -> Option<&'a [u8]> {
+    let section = &file.sections[index];
+    if section.sh_flags & SHF_ALLOC == 0
+        || discarded.is_some_and(|mask| mask[index])
+        || gone.get(index) == Some(&true)
+        || section.sh_flags & SHF_LINK_ORDER != 0 && gone.get(section.sh_link as usize) == Some(&true)
+    {
+        return None;
+    }
+    let name = file.section_name(section);
+    if is_eh_frame_section(name)
+        || name == b".gcc_except_table"
+        || script.is_some_and(|script| {
+            bald_layout_script_flags::input_relocations_discarded(
+                script,
+                file.origin.source(file.name),
+                name,
+                section.sh_flags,
+            )
+        })
+    {
+        return None;
+    }
+    Some(name)
+}
+
 /// A live allocated section's relocation against a global whose defining
 /// section a script's `/DISCARD/` removed, or that a final link drops
 /// silently (any `SHF_EXCLUDE` section, a non-empty `.note.GNU-stack`, GCC
@@ -257,25 +292,10 @@ pub fn check_script_discarded_references(
     }
     let reports = par.iter(files).enumerate().map(|(fi, file)| -> Result<Vec<String>> {
         let mut reports = Vec::new();
-        for (si, section) in file.sections.iter().enumerate() {
-            let name = file.section_name(section);
-            if section.sh_flags & SHF_ALLOC == 0
-                || dropped(fi, si)
-                || gone[fi].get(si) == Some(&true)
-                || is_eh_frame_section(name)
-                || name == b".gcc_except_table"
-                || (section.sh_flags & SHF_LINK_ORDER != 0 && gone[fi].get(section.sh_link as usize) == Some(&true))
-                || script.is_some_and(|script| {
-                    bald_layout_script_flags::input_relocations_discarded(
-                        script,
-                        file.origin.source(file.name),
-                        name,
-                        section.sh_flags,
-                    )
-                })
-            {
+        for si in 0..file.sections.len() {
+            let Some(name) = reference_source(file, si, discarded[fi].as_deref(), &gone[fi], script) else {
                 continue;
-            }
+            };
             for relocation in file.relas_for(si)? {
                 let symbol = relocation.sym() as usize;
                 let Some(local) = symbol.checked_sub(file.first_global) else {
