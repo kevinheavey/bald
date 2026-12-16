@@ -14,13 +14,13 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from relr_corpus import SYMBOLS, anchor, entry, snapshot
 from relr_images import LANES, LOADER, assemble, require
 from relr_raw_controls import controls
 
 SLOTS = 11
 OBJECTS = ["entry.o", *(name + ".o" for name in LANES)]
-CHECK = Path(__file__).with_name("RelrRawCheck.lean")
 REVISIONS = Path(__file__).with_name("RelrRevisionExamples.lean")
 
 
@@ -281,9 +281,9 @@ def corpus(out, linker):
     require(counts["refused"] == counts["withdrawn"] == len(FAILURES), "missing failure policy")
     require(counts["fallback"] == 1 and counts["replaced"] == 27, "missing replacement history")
     print(dict(counts), flush=True)
-    lean = ["lean", "-DwarningAsError=true", "--run"]
-    subprocess.run([*lean, CHECK, batch], check=True, timeout=180)
-    subprocess.run([*lean, REVISIONS, *fixed(out / "fixed", linker)], check=True, timeout=180)
+    subprocess.run([*lean_command("RelrRawCheck"), batch], check=True, timeout=180)
+    subprocess.run(["lean", "-DwarningAsError=true", "--run", REVISIONS, *fixed(out / "fixed", linker)],
+                   check=True, timeout=180)
 
 
 def main():

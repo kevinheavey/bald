@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe
 
 HERE = Path(__file__).resolve().parent
@@ -23,7 +24,7 @@ def main():
             "bald_input_types", "bald_script_expr",
         })
         with args.manifest.open() as manifest:
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkInputsReplay.lean", exe, root],
+            subprocess.run([*lean_command("LinkInputsReplay"), exe, root],
                            stdin=manifest, check=True)
 
 

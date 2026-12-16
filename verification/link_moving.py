@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 
+from lean_replay import lean_command
 from link_history import History, Trace, assemble, mapped, require, static_image, symbols
 import link_rounds
 
@@ -70,8 +71,8 @@ table:
         subprocess.run(["lean", "-DwarningAsError=true", "--run", replay.with_name("LinkGrowthReplay.lean")],
                        input="\n".join(history.trace.links) + "\n", text=True, check=True)
         # Check the observed final whole set against every changed physical field.
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", replay.with_name("LinkClosureReplay.lean"),
-                        "observed"], input="\n".join(history.trace.links) + "\n", text=True, check=True)
+        subprocess.run([*lean_command("LinkClosureReplay"), "observed"],
+                       input="\n".join(history.trace.links) + "\n", text=True, check=True)
         require(rounds == 3, "missing adoption rounds on table growth")
         print(f"Replayed {rounds} in-flight movement rounds across three table moves", flush=True)
 

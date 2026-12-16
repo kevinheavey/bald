@@ -16,6 +16,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from static_elf_verification import require, section, static_image
 from elf_facts import Elf
+from lean_replay import lean_command
 from link_unwind import controls as unwind_controls
 from link_placement import capture as capture_placement, controls as placement_controls
 from verify_static_relink_image import mapped, symbols
@@ -213,7 +214,7 @@ def controls(path, value, **options):
 
 
 def lean_controls(trace):
-    command = ["lean", "-DwarningAsError=true", "--run", Path(__file__).with_name("LinkReplay.lean")]
+    command = lean_command("LinkReplay")
     # The first row is the unmodified direct seed. Make independent
     # corruptions in both the producer's input and its observed file.
     row = trace.links[0].split()

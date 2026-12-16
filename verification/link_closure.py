@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe
 
 HERE = Path(__file__).resolve().parent
@@ -18,7 +19,7 @@ def main():
         names = {"bald_elf_replace_inputs_tables", "bald_elf_replace_elf", "bald_par", "rustc_hash"}
         build_probe(HERE / "link_closure_probe.rs", exe, names)
         with args.manifest.open() as manifest:
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkClosureReplay.lean", exe, work],
+            subprocess.run([*lean_command("LinkClosureReplay"), exe, work],
                            stdin=manifest, check=True)
 
 

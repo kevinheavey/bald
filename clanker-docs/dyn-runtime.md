@@ -247,12 +247,33 @@ phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
 
+For `--images`, the same Lean pass emits C for five replay executables
+and their local imports. The builder compiles the 85 objects once with
+`leanc` and checks each entry point with `nm`. Without a local `main`,
+`leanc` can link Lake's entry point and return success without checking
+any images. [Standalone replays](../verification/lean_replay.py) still
+use `lean --run` when the script has not supplied its temporary binaries.
+
 The script finishes the LTO fixtures before rebuilding the production
-linker without default features. The runtime, thread and full-link
-fixtures then read that executable and work in private directories.
+linker without default features. It saves Cargo's artifact messages for
+that build in the temporary proof directory. [Probes](../verification/link_probe.py)
+reuse those paths for the same build. Probes with their own target or
+feature selection supply their own artifact messages. The runtime,
+thread and full-link fixtures read the executable in private directories.
 The [reference linker](dyn-shard.md) has its own Cargo target directory.
 The script waits for each background group by PID so a failed replay
 fails the job even when the foreground checks pass.
+
+In a four-CPU local comparison, building the proof modules took 144.2
+seconds before and 147.7 seconds with the five executables. All 351
+existing `.olean` files matched byte for byte. The final image and link
+checks after `check_dynamic_images` took 117.8 seconds before, 85.3 with
+the executables and 79.8 with artifact reuse as well. Both endpoints
+reported the same 113 result lines after sorting. A separate sequential
+run of 16 dynamic checks on matched CPU groups took 84.9 seconds before
+and 70.4 seconds with artifact reuse. An earlier trial on different CPU
+types gave the opposite ordering. These timings exclude the hosted queue
+and runner setup.
 
 On four local CPUs the 24 checks from the native loader through DTV took
 101 and 141 seconds in sequence versus 50 and 60 seconds in three
