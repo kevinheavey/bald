@@ -352,7 +352,13 @@ pub fn scan_prepare(
         explicit_ver.extend(nonexported_versions.into_inner());
     }
     if shared {
-        bald_layout_version_checks::undeclared(version_script, resolution, files, &explicit_ver, lld_exports)?;
+        bald_layout_version_checks::undeclared(
+            version_script,
+            resolution,
+            files,
+            &explicit_ver,
+            (lld_exports, diagnostics),
+        )?;
     }
     let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());

@@ -167,7 +167,7 @@ pub fn undeclared(
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
     explicitly_versioned: &FxHashMap<bald_input_types::GlobalId, (Vec<u8>, bool)>,
-    lld: bool,
+    (lld, diagnostics): (bool, Option<&bald_args_diagnostics::Diagnostics>),
 ) -> anyhow::Result<()> {
     let declared = |version: &[u8]| {
         version.is_empty()
@@ -192,7 +192,11 @@ pub fn undeclared(
     if undeclared.is_empty() {
         return Ok(());
     }
-    let text = undeclared.iter().map(report).collect::<Vec<_>>().join("\n");
+    let mut reports: Vec<_> = undeclared.iter().map(report).collect();
+    if let Some(diagnostics) = diagnostics.filter(|_| lld) {
+        reports = diagnostics.apply_error_limit(reports);
+    }
+    let text = reports.join("\n");
     Err(bald_error::message(bald_error_core::ErrorKind::InvalidInput, text).into_anyhow())
 }
 
@@ -590,8 +594,14 @@ pub fn check(
             }
         }
     }
-    let unreported = unreported.into_inner();
+    let mut unreported = unreported.into_inner();
     if !unreported.is_empty() {
+        // Each is one of lld's errors, so `--error-limit` trims them.
+        if script.lld()
+            && let Some(diagnostics) = diagnostics
+        {
+            unreported = diagnostics.apply_error_limit(unreported);
+        }
         return Err(bald_error::invalid_invocation(unreported.join("\n")));
     }
     Ok(())

@@ -61,6 +61,7 @@ pub fn parse_options<'arg>(
     state.pe.lld_mingw = driver == Driver::Mingw;
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
+    let mut empty_soname = false;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
     let mut mingw_rpath = None;
     let mut short_options = Vec::new();
@@ -268,9 +269,13 @@ pub fn parse_options<'arg>(
                 Some((_, name)) => name,
                 None => bald_args_values::required_value(argv, arg)?,
             };
-            if name.is_empty() && !lld {
-                diagnostics.warn(format_args!("SONAME must not be empty string; ignored"));
+            // GNU ld keeps an earlier name over an empty one at once, but
+            // warns about a final empty SONAME only after the whole command
+            // line, where -w and a later --fatal-warnings apply to it.
+            if name.is_empty() && !lld && state.common.args.soname.is_some() {
+                diagnostics.warn(format_args!("SONAME must not be empty string; keeping previous one"));
             } else {
+                empty_soname = name.is_empty() && !lld;
                 state.common.args.soname = (!name.is_empty()).then(|| name.to_owned());
             }
             continue;
@@ -459,6 +464,9 @@ pub fn parse_options<'arg>(
             }
             return Err(error);
         }
+    }
+    if empty_soname {
+        diagnostics.warn(format_args!("SONAME must not be empty string; ignored"));
     }
     if selected.native_output(
         &state.pe,

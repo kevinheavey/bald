@@ -432,6 +432,38 @@ fn lld_noinhibit_exec_writes_the_output_through_an_undefined_version_script_symb
     assert_links(&dir, "ld.lld", &["-shared", "f.o", "--version-script", "v.map", "--noinhibit-exec", "-o", "out"]);
 }
 
+/// LLD 23 counts each undefined version-script name against `--error-limit`
+/// (20 by default), then says "too many errors emitted, stopping now".
+#[test]
+fn lld_error_limit_trims_undefined_version_script_symbols() {
+    let dir = scratch_dir();
+    assemble(&dir, "f", ".globl f\nf: ret\n");
+    let names: String = (0..25).map(|i| format!("n{i}; ")).collect();
+    std::fs::write(dir.join("v.map"), format!("V1 {{ global: {names}}};\n")).unwrap();
+    for (limit, shown) in [(None, 20), (Some("--error-limit=2"), 2), (Some("--error-limit=0"), 25)] {
+        let out = link(
+            &dir,
+            "ld.lld",
+            &[&["-shared", "f.o", "--version-script", "v.map", "-o", "out"][..], limit.as_slice()].concat(),
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{limit:?}: {stderr}");
+        assert_eq!(stderr.matches("failed: symbol not defined").count(), shown, "{limit:?}: {stderr}");
+        assert_eq!(stderr.contains("too many errors emitted"), shown < 25, "{limit:?}: {stderr}");
+    }
+    // So does each definition `.symver` puts in a version no script declares.
+    let source: String =
+        (0..25).map(|i| format!(".globl x{i}_impl\nx{i}_impl: ret\n.symver x{i}_impl, x{i}@NOPE\n")).collect();
+    assemble(&dir, "u", &source);
+    for (limit, shown) in [(None, 20), (Some("--error-limit=2"), 2), (Some("--error-limit=0"), 25)] {
+        let out = link(&dir, "ld.lld", &[&["-shared", "u.o", "-o", "out"][..], limit.as_slice()].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{limit:?}: {stderr}");
+        assert_eq!(stderr.matches("has undefined version NOPE").count(), shown, "{limit:?}: {stderr}");
+        assert_eq!(stderr.contains("too many errors emitted"), shown < 25, "{limit:?}: {stderr}");
+    }
+}
+
 /// GNU ld 2.42 `--warn-common` also reports a COMMON meeting a shared library's
 /// definition: "libd8.so: warning: definition of `x' overriding common from
 /// c2.o" (common first) and "c2.o: warning: common of `x' overridden by
