@@ -329,6 +329,21 @@ fn first_binary_release_keeps_its_version_after_the_bald_placeholder() {
 
 #[test]
 #[ignore = "requires managed Python"]
+fn first_library_release_after_a_placeholder_is_1_0_0_without_a_semver_check() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = json!({"registry": {"reserved": [{"num": "0.0.1"}]}});
+    let first = batch(temp.path(), &[package(temp.path(), "reserved", "1.0.0", &[])], registry.clone());
+    assert_eq!(first["error"], Value::Null);
+    assert_eq!(first["steps"], json!([["reserved", "msrv"], ["reserved", "dry-run"]]));
+    assert!(messages(&first, "output").contains("first 1.0.0 release"));
+
+    let bumped = batch(temp.path(), &[package(temp.path(), "reserved", "1.1.0", &[])], registry);
+    assert!(messages(&bumped, "error").contains("first publication must be version 1.0.0"));
+    assert_eq!(bumped["steps"], json!([]));
+}
+
+#[test]
+#[ignore = "requires managed Python"]
 fn dry_run_and_upload_obey_dependencies_and_limits() {
     let temp = tempfile::tempdir().unwrap();
     let package = |name, deps| package(temp.path(), name, "1.0.0", deps);
