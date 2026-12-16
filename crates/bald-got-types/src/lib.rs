@@ -559,24 +559,26 @@ impl GotTable {
     }
     #[inline]
     fn entry_target(&self, kind: AddendKind, entry: GotEntry) -> Option<(GotTarget, i64)> {
-        let (slot, target) = match entry {
-            GotEntry::Addr(target) => (AddendKind::Address, Some(target)),
-            GotEntry::AddrAt(..) => (AddendKind::Address, None),
-            GotEntry::TpOff(target) => (AddendKind::ThreadOffset, Some(target)),
-            GotEntry::TpOffAt(..) => (AddendKind::ThreadOffset, None),
-            GotEntry::DtpOff(target) => (AddendKind::ModuleOffset, Some(target)),
-            GotEntry::DtpOffAt(..) => (AddendKind::ModuleOffset, None),
-            GotEntry::NegTpOff(_)
-            | GotEntry::TlsIndex(_)
-            | GotEntry::TlsLdIndex
-            | GotEntry::TlsDesc(_)
-            | GotEntry::AuthAddr(_)
-            | GotEntry::AuthTlsDesc(_) => return None,
-        };
-        if kind != slot {
-            return None;
+        match (kind, entry) {
+            (AddendKind::Address, GotEntry::Addr(target))
+            | (AddendKind::ThreadOffset, GotEntry::TpOff(target))
+            | (AddendKind::ModuleOffset, GotEntry::DtpOff(target)) => Some((target, 0)),
+            (AddendKind::Address, GotEntry::AddrAt(..))
+            | (AddendKind::ThreadOffset, GotEntry::TpOffAt(..))
+            | (AddendKind::ModuleOffset, GotEntry::DtpOffAt(..)) => self.addends.as_ref()?.targets.get(&entry).copied(),
+            (AddendKind::ModuleOffset | AddendKind::ThreadOffset, GotEntry::Addr(_) | GotEntry::AddrAt(..))
+            | (AddendKind::Address | AddendKind::ModuleOffset, GotEntry::TpOff(_) | GotEntry::TpOffAt(..))
+            | (AddendKind::Address | AddendKind::ThreadOffset, GotEntry::DtpOff(_) | GotEntry::DtpOffAt(..))
+            | (
+                _,
+                GotEntry::NegTpOff(_)
+                | GotEntry::TlsIndex(_)
+                | GotEntry::TlsLdIndex
+                | GotEntry::TlsDesc(_)
+                | GotEntry::AuthAddr(_)
+                | GotEntry::AuthTlsDesc(_),
+            ) => None,
         }
-        if let Some(target) = target { Some((target, 0)) } else { self.addends.as_ref()?.targets.get(&entry).copied() }
     }
     #[inline]
     pub fn address_slot(&self, entry: GotEntry) -> Option<AddressEntry> {
