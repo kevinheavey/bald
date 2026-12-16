@@ -42,6 +42,27 @@ users, changed files and owners of new or relocated sites.
   observed current image on every live physical field. This leaves
   unrelated padding in the observed image unconstrained.
 
+## Checking the final set of whole objects
+
+[LinkClosure.covered_repair](../verification/LinkClosureReplay.lean)
+allows any final set of whole objects. A retry may have promoted an input
+or satisfied a dependency without asking for every moved name. Check
+each live site outside the set against the preceding source. It must have
+existed, have the same physical field at the two resolved placements and
+avoid every potentially redirected name. This check needs the two sources
+and layouts. It never consults the old field contents.
+
+Given a valid predecessor with the required direct fields and a valid
+current image, selective writes under that condition equal full repair of
+the same starting bytes and agree on all current physical fields. This
+sufficiency test accepts redundant adoption. It says nothing about the
+number or cost of retries. The ordinary replay checks candidate sets
+including new and relocated sections. It also rejects every deletion
+control that would have left a stale field.
+
+The [growing-table replay](link-rounds.md) uses the actual final whole
+set from each observed adoption round, without adding any objects.
+
 ## Replay and scope
 
 Run `scripts/check-relr-proof.sh` for the proof and MIR checks. Include
@@ -57,6 +78,12 @@ population. The default run covered 106 transitions, three forwarded
 images, 64 nonempty movement queries with 199 users and 11,483 retained
 fields. Each spurious index and single-user deletion was rejected. In 57
 deletion tests the missed object would leave a stale current field.
+
+With the [longer walk](link-history.md) covering all 512 ordered
+triples, the check covered 555 transitions, 26 forwarded images and
+394 movement queries with 1,187 users. It retained 45,969 fields. The
+new coverage condition rejected all 341 deletion cases where omission
+would have left stale bytes.
 
 These are candidate repairs between observed endpoints. The probe records
 every regular object and archive member by ordinal, including unselected

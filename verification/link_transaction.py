@@ -17,15 +17,20 @@ def keys(work):
     return tuple(struct.unpack_from("<Q", data, i)[0] for i in (32, 112))
 
 
-def trial(root, linker, route, busy=False):
+def trial(root, linker, route, busy=False, denied=False, restore=False):
     work = root / ("busy" if busy else route)
     h = History(work, linker, None)
+    if denied:
+        (work / "bin").mkdir()
+        h.out = work / "bin/out"
     args = ["left.o", "--dependency-file=dep.d"]
     dep = work / "dep.d"
 
     def link(expected, fail=False):
         result = h.invoke(args, True)
         if fail:
+            if denied and route != "null":
+                require("cannot remove failed output" in result.stderr, result.stderr)
             require(result.returncode > 0 and "writing --dependency-file dep.d" in result.stderr,
                     f"expected a late dependency failure: {result}")
         else:
@@ -52,22 +57,36 @@ def trial(root, linker, route, busy=False):
     dep.mkdir()
     # A reader prevents reusing the previous inode. With no reader on
     # tmpfs the in-place patch and full write can consume the old output.
-    with h.out.open("rb") if busy else nullcontext():
-        link(route, fail=True)
+    if denied:
+        h.out.parent.chmod(0o500)
+    try:
+        with h.out.open("rb") if busy else nullcontext():
+            link(route, fail=True)
+    finally:
+        if denied:
+            h.out.parent.chmod(0o700)
     if busy or route == "null":
         require(h.out.read_bytes() == before, f"{route}: lost an untouched predecessor")
+    elif denied:
+        require(h.out.read_bytes() != before, "expected an unremoved candidate")
+        audit(h.out, value, gc="--gc-sections" in args)
     else:
         require(not h.out.exists(), f"{route}: expected withdrawal of the reused output")
     require(keys(work) == (initial if route == "full" else (0, 0)), f"{route}: wrong command keys")
 
+    if restore:
+        value, padding = 5, 0
+        provider(work, "left", "strong", value)
+        if route == "full":
+            args.remove("--gc-sections")
     dep.rmdir()
     link("full")
     require(all(keys(work)), "repair did not publish both keys")
-    repaired = audit(h.out, value, gc=route == "full")
+    repaired = audit(h.out, value, gc="--gc-sections" in args)
     recovered = h.out.read_bytes()
     fresh = h.invoke(args, False)
     require(fresh.returncode == 0, fresh.stderr)
-    reference = audit(work / "fresh", value, gc=route == "full")
+    reference = audit(work / "fresh", value, gc="--gc-sections" in args)
     require(repaired.observations == reference.observations, "recovery disagrees with a fresh executable")
     # Same layout flags, separate output directory with an empty cache.
     cold = History(work / "cold", linker, None)
@@ -88,6 +107,28 @@ def main():
         for route in ("null", "patch", "replace", "full"):
             trial(Path(root), linker, route)
         trial(Path(root), linker, "full", busy=True)
+        # Privileged users may bypass directory permission checks.
+        private = Path(root) / "restricted"
+        private.mkdir()
+        private.chmod(0o500)
+        try:
+            (private / "probe").touch()
+        except PermissionError:
+            blocked = True
+        else:
+            blocked = False
+        finally:
+            private.chmod(0o700)
+        if blocked:
+            for route in ("null", "patch", "replace", "full"):
+                trial(private, linker, route, denied=True)
+            revert = private / "revert"
+            revert.mkdir()
+            for route in ("patch", "replace", "full"):
+                trial(revert, linker, route, denied=True, restore=True)
+            print("Checked 7 denied-directory failures and full/null recoveries including 3 reversions")
+        else:
+            print("Directory permissions bypassed. Skipped denied-directory recoveries.")
     print("Checked 5 late failures, 2 preserved outputs, 3 withdrawals and 5 full/null recoveries")
 
 

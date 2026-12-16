@@ -171,6 +171,56 @@ structure Piece where
   size : Nat
   deriving DecidableEq, Repr
 
+/-- A physical alias has to agree in both coordinate systems and extent.
+The caller decides which sections are eligible for read-only sharing. -/
+def Piece.same (x y : Piece) :=
+  x.base.address = y.base.address ∧ x.base.file = y.base.file ∧ x.size = y.size
+
+def Piece.apart (x y : Piece) :=
+  (x.base.file + x.size ≤ y.base.file ∨ y.base.file + y.size ≤ x.base.file) ∧
+  (x.base.address + x.size ≤ y.base.address ∨ y.base.address + y.size ≤ x.base.address)
+
+def Safe (share : Piece → Bool) (ps : List Piece) :=
+  ∀ x ∈ ps, 0 < x.size ∧ x.base.address + x.size ≤ 2^64 ∧
+    ∀ y ∈ ps, x = y ∨ x.apart y ∨ (share x ∧ share y ∧ x.same y)
+
+instance (share : Piece → Bool) (ps : List Piece) : Decidable (Safe share ps) := by
+  unfold Safe Piece.apart Piece.same
+  infer_instance
+
+def Piece.contains (x : Piece) (p : Nat) (coord : Base → Nat) :=
+  coord x.base ≤ p ∧ p < coord x.base + x.size
+
+variable {ps : List Piece} {share : Piece → Bool} {x y : Piece}
+
+theorem Safe.overlap (ok : Safe share ps) (hx : x ∈ ps) (hy : y ∈ ps) {p : Nat}
+    (hit : (x.contains p Base.file ∧ y.contains p Base.file) ∨
+           (x.contains p Base.address ∧ y.contains p Base.address)) :
+    x = y ∨ (share x ∧ share y ∧ x.same y) := by
+  rcases (ok x hx).2.2 y hy with e | disjoint | alias
+  · exact .inl e
+  · unfold Piece.contains at hit
+    unfold Piece.apart at disjoint
+    omega
+  · exact .inr alias
+
+/-- Any queue of subrange writes confined to other physical owners
+preserves every byte of a retained section, even if it has many names. -/
+theorem Safe.preserved (ok : Safe share ps) (hx : x ∈ ps)
+    (b : Relr.Store.File) (ws : List Relr.Store.Write)
+    (owners : ∀ w ∈ ws, ∃ z ∈ ps, ¬ x.same z ∧ z.base.file ≤ w.offset ∧
+      w.offset + w.bytes.length ≤ z.base.file + z.size) :
+    Relr.Store.read (Relr.Store.queue b ws) x.base.file x.size =
+      Relr.Store.read b x.base.file x.size := by
+  apply Relr.Store.read_frame
+  intro w hw
+  obtain ⟨z,hz,different,lo,hi⟩ := owners w hw
+  rcases (ok x hx).2.2 z hz with rfl | apart | alias
+  · exact False.elim (different ⟨rfl,rfl,rfl⟩)
+  · have := apart.1
+    omega
+  · exact False.elim (different alias.2.2)
+
 /-- Recover the address from a physical copy job without using a symbol.
 Round-trip the entire interval through the program header mapping. -/
 private def copied (ps : List Segment) (size idx : Nat) (r : Copy) : ResultOf Piece := do
@@ -242,7 +292,7 @@ def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool 
     return number b (Forward.directField j l ptr).file 8 == d.entry
 
 def Matches (j : Job) (l : Layout) (m : Metadata) : Prop :=
-  layout j m = l ∧ (m.pieces.map (fun p => p.base.id)).Nodup ∧
+  (layout j m = l ∧ Safe (fun _ => false) m.pieces) ∧ (m.pieces.map (fun p => p.base.id)).Nodup ∧
   m.pieces.Perm (j.parts.map (fun p => Piece.mk (atId l p.block.id) p.size)) ∧
   ∀ p ∈ j.parts, (atId l p.block.id).id = p.block.id ∧ atId l p.block.id ∈ l
 
@@ -274,10 +324,21 @@ theorem audit_sound {v j l b cache side proposal}
       split at h
       · rename_i defs
         injection h with e
-        rw [← e,ok.1]
+        rw [← e,ok.1.1]
         exact ⟨rfl,m,d,ok,List.all_eq_true.mp defs⟩
       · contradiction
     · contradiction
+
+/-- No two effective owners can cover the same file or virtual byte.
+The result applies to the decoded records after replacement overrides. -/
+theorem Certified.unique {v j l b cache side} (ok : Certified v j l b cache side)
+    {m} (d : decode v b cache side = .ok m) (hx : x ∈ m.pieces) (hy : y ∈ m.pieces)
+    {p : Nat} (hit : (x.contains p Base.file ∧ y.contains p Base.file) ∨
+      (x.contains p Base.address ∧ y.contains p Base.address)) : x = y := by
+  obtain ⟨m',e,h,_⟩ := ok
+  rw [d] at e
+  cases e
+  simpa using h.1.2.overlap hx hy hit
 
 /-- Every live part has its exact coordinates and size in the effective
 records. Conversely every decoded nonempty copy or replacement contributes

@@ -43,6 +43,7 @@ import DynThinExtract
 import DynProofInput
 import DynProof
 import DynProofRows
+import DynInvocation
 import DynRestart
 import DynRestartReset
 import DynRestartOrder
@@ -223,6 +224,10 @@ run_cmd do
     ``Dynamic.ProofInput.readAt,
     ``Dynamic.ProofInput.object,
     ``Dynamic.ProofInput.provenance,
+    ``Dynamic.Invocation.inputs,
+    ``Dynamic.Invocation.predicted,
+    ``Dynamic.Invocation.agreement,
+    ``Dynamic.Invocation.publication,
     ``Dynamic.Restart.initialGnu,
     ``Dynamic.Restart.initialLld,
     ``Dynamic.Restart.owner,

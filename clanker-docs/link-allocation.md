@@ -59,7 +59,11 @@ tail threshold, miss invalidation and cursor fit must change both the
 translation and the native observations. Six additional MIR edits must fail
 template review.
 
-The proof begins with the supplied rooms in BTreeSet order and a valid
+The [growing table prediction](link-rooms.md) also reconstructs the
+first writable segment and the later cursors for a single edited owner.
+It checks all six nonempty requests, including the attempts before retries.
+
+The general proof begins with the supplied rooms in BTreeSet order and a valid
 segment cursor. It assumes the chosen kinds, segment and room ownership
 are appropriate and the free intervals do not overlap unrelated data.
 Pinned and folded sections, segment construction, thunk emission and later

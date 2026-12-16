@@ -114,6 +114,18 @@ def instrument(crate: str, source: str) -> str:
         insert("        inputs,\n        layout_prepopulate,\n    )", inspect("prepare"))
         insert("prepared.write_workers = write_workers;", SELECTED, before=True)
         insert("        driver.execution.layout_tuning,\n        prepared,\n    )", inspect("finish"))
+    elif crate == "bald-elf-archive-prepare":
+        insert("    } = selection;", """
+    for member in &order {
+        eprintln!("BALD_ORDER {member}");
+    }""")
+    elif crate == "bald-resolve-extract-pipeline":
+        insert("worklist.order.push(member);", """
+        if let Some((symbol, bald_resolve_extract_types::WhyReferrer::File(index))) = cause {
+            eprintln!("BALD_PULL {} {} {}", index.index(), member, String::from_utf8_lossy(symbol));
+        } else {
+            eprintln!("BALD_PULL - {} -", member);
+        }""")
     elif crate == "bald-elf-relink":
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
         insert("lazy.apply(par, cache, output, transaction)", inspect("lazy"))
@@ -153,6 +165,8 @@ def check_insertions():
 
     crates = Path(__file__).resolve().parents[1] / "crates"
     anchors = {
+        "bald-elf-archive-prepare": "    } = selection;",
+        "bald-resolve-extract-pipeline": "worklist.order.push(member);",
         "bald-elf-driver": "prepared.write_workers = write_workers;",
         "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
         "bald-native-runtime": "output_transaction.commit(par)",
@@ -169,4 +183,4 @@ def check_insertions():
                     raise
             else:
                 raise ValueError(f"{crate}: accepted invalid observer site")
-    print("Rejected eight missing or duplicated production observer sites", flush=True)
+    print(f"Rejected {2 * len(anchors)} missing or duplicated production observer sites", flush=True)

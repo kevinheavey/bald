@@ -1,4 +1,5 @@
 import LinkDispatchSites
+import LinkTransactionSites
 
 open LinkDispatch LinkDispatch.Graph
 
@@ -29,10 +30,17 @@ private def successors (term : String) : Result (List (String × Nat)) := do
         (unwind == "unwind continue" || unwind == "unwind unreachable" || unwind.startsWith "unwind: bb") do throw term
     return [("", ← bb dest)]
 
-private def parse (mir name : String) (labels : Labels) (forced : Choices) : Result Code := do
-  let [_, rest] := mir.splitOn ("\nfn " ++ name ++ "(") | throw s!"function {name}"
+private def parseRegion {E : Type} (mir name : String) (receiver : Option String)
+    (sites : List (Nat × String × E)) (arms : List (Nat × String × E))
+    (start : Nat) (stop : List Nat) (iteration : Bool) (forced : Choices) : Result (Code E) := do
+  let bodies := (mir.splitOn "\nfn ").drop 1 |>.filter fun item =>
+    let header := (item.splitOn "\n").head!
+    match receiver with
+    | none => header.startsWith (name ++ "(")
+    | some arg => (header.splitOn (">::" ++ name ++ "(" ++ arg)).length == 2
+  let [rest] := bodies | throw s!"function {name}"
   let body := (rest.splitOn "\n}").head!
-  let mut code : Code := []
+  let mut code : Code E := []
   let mut choices : Choices := []
   let mut expected := 0
   for chunk in (body.splitOn "\n    bb").drop 1 do
@@ -45,23 +53,44 @@ private def parse (mir name : String) (labels : Labels) (forced : Choices) : Res
     unless header == s!"{pc}: " ++ "{" do throw header
     let some term := (lines.takeWhile (· != "    }")).getLast? | throw header
     let mut events := []
-    if let some (snippet, event) := labels.sites.lookup pc then
+    if let some (snippet, event) := sites.lookup pc then
       unless (chunk.splitOn snippet).length > 1 do throw s!"missing {snippet}"
       events := [event]
     let mut edges := []
     for (arm, dest) in ← successors term.trim do
       choices := (pc, arm) :: choices
-      if (forced.lookup pc).getD arm == arm then
-        let es := labels.arms.filterMap fun (n, key, e) =>
+      if !stop.contains pc && (forced.lookup pc).getD arm == arm then
+        let es := arms.filterMap fun (n, key, e) =>
           if n == pc && key == arm then some e else none
-        edges := (dest, es) :: edges
-    code := (pc, ⟨events, term.trim == "return;", edges⟩) :: code
-  unless !code.isEmpty && labels.sites.all (fun s => (code.lookup s.1).isSome) &&
-      labels.arms.all (fun (n, k, _) => choices.contains (n, k)) &&
+        -- Reserve 0 for entry and 1 for the iterator exit. An iterator region returns as soon as
+        -- it would enter the same header a second time.
+        let target := if iteration && dest == start then 1 else dest+2
+        edges := (target, es) :: edges
+    code := (pc+2, ⟨events, stop.contains pc || term.trim == "return;", edges⟩) :: code
+  unless (code.lookup (start+2)).isSome && stop.all (fun n => (code.lookup (n+2)).isSome) &&
+      sites.all (fun s => (code.lookup (s.1+2)).isSome) &&
+      arms.all (fun (n, k, _) => choices.contains (n, k)) &&
       forced.all choices.contains &&
-      code.all (fun b => b.2.edges.all (fun e => (code.lookup e.1).isSome)) do
+      code.all (fun b => b.2.edges.all (fun e => e.1 == 1 || (code.lookup e.1).isSome)) do
     throw s!"invalid labels or edges for {name}"
-  return code
+  return (0,⟨[],false,[(start+2,[])]⟩) :: (1,⟨[],true,[]⟩) :: code
+
+private def parse (mir name : String) (labels : Labels) (forced : Choices) : Result (Code Event) :=
+  parseRegion mir name none labels.sites labels.arms 0 [] false forced
+
+private def transactions (dir : System.FilePath) : IO Unit := do
+  let mut sources := []
+  for r in LinkTransaction.regions do
+    let mir ← match sources.lookup r.crate with
+      | some src => pure src
+      | none => IO.FS.readFile (dir / (r.crate ++ ".mir"))
+    if (sources.lookup r.crate).isNone then sources := (r.crate, mir) :: sources
+    let reader := parseRegion mir r.name r.receiver r.sites r.arms r.start r.stop r.iteration
+    let gs ← IO.ofExcept (r.choices.mapM reader)
+    unless check gs r.table do throw (IO.userError s!"inexact transaction table for {r.name}")
+    if check gs r.table.tail || check gs ([.rollback, .rollback] :: r.table) then
+      throw (IO.userError s!"accepted changed transaction table for {r.name}")
+  IO.println s!"Lean checked {LinkTransaction.regions.length} transaction tables against rustc MIR."
 
 private def audit (mir name : String) (labels : Labels) (table : List Trace)
     (variants : List Choices := [[]]) : IO Unit := do
@@ -73,6 +102,7 @@ private def audit (mir name : String) (labels : Labels) (table : List Trace)
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected MIR directory")
   let dir := System.FilePath.mk path
+  transactions dir
   let fast ← IO.FS.readFile (dir / "fast-relink.mir")
   let elf ← IO.FS.readFile (dir / "elf-relink.mir")
   let driver ← IO.FS.readFile (dir / "elf-driver.mir")

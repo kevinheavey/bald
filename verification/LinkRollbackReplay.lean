@@ -1,4 +1,138 @@
-import LinkRollback
+import LinkPipeline
+namespace LinkRollback.Recovery
+
+variable {α : Type}
+
+/-- Normal-return effects even if a destination vanishes or compensation
+fails. A failed second rename can strand the old file at the backup. -/
+theorem stages (old : Option α) (new : α) (undo : Bool) :
+    ∀ w ∈ [] :: Mir.swap, swap old new undo w =
+      if installed w then ⟨some new,if w.contains .vacant then none else old⟩
+      else if w.contains .vanished then ⟨none,none⟩
+      else if w.contains .undo && !undo then ⟨none,old⟩
+      else ⟨old,none⟩ := by
+  cases undo <;>
+    simp [Mir.swap, swap, operate, installed, List.contains, List.elem, List.foldl]
+
+/-- The rollback error flag alone cannot identify who owns the pathname.
+Keep the explanation separate from the value even for equal byte strings. -/
+inductive Cause (α : Type) where
+  | absent | committed (value : α) | unremoved (value : α) | foreign (value : α)
+
+def Cause.value : Cause α → Option α
+  | .absent => none
+  | .committed v | .unremoved v | .foreign v => some v
+
+abbrev Step (α : Type) := Request α × Change α
+
+def cause (step : Step α) : Option (Cause α) :=
+  let (r,c) := step
+  if installed r.trace then
+    if r.commit then some (.committed r.new)
+    else match c with
+      | .occupied x => some (.foreign x)
+      | .removeError => some (.unremoved r.new)
+      | .backup _ | .linkError => some .absent
+      | _ => if r.reuse || r.trace.contains .vacant then some .absent else none
+  else if r.reuse || r.trace.contains .vanished || (r.trace.contains .undo && !r.undo) then
+    some .absent
+  else none
+
+def display (old : Option α) : Option (Cause α) → Option α
+  | none => old
+  | some why => why.value
+
+theorem revision {r : Request α} (old : Option α) (c : Change α)
+    (path : r.trace ∈ [] :: Mir.swap) :
+    (finish old r c).visible = display old (cause (r,c)) := by
+  unfold finish staged
+  rw [stages _ _ _ _ path]
+  cases inst : installed r.trace
+  · cases vanish : r.trace.contains .vanished <;> cases undo : r.trace.contains .undo <;>
+      cases ok : r.undo <;> cases reuse : r.reuse <;>
+      simp only [cause, initial, inst, vanish, undo, ok, reuse] <;> rfl
+  · cases commit : r.commit
+    · cases vacant : r.trace.contains .vacant <;> cases reuse : r.reuse <;> cases old <;>
+        cases c <;> simp only [cause, initial, inst, vacant, commit, reuse] <;> rfl
+    · simp [cause, display, Cause.value, inst, commit]
+
+def run : Option α → List (Step α) → Option α
+  | old, [] => old
+  | old, (r,c)::rs => run (finish old r c).visible rs
+
+/-- No assumption of successful compensation or successful rollback.
+The most recent effective action determines the public name. -/
+theorem history (old : Option α) (xs : List (Step α))
+    (paths : ∀ x ∈ xs, x.1.trace ∈ [] :: Mir.swap) :
+    run old xs = display old (xs.reverse.findSome? cause) := by
+  induction xs generalizing old with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨r,c⟩ := x
+    have rest := fun y hy => paths y (List.mem_cons_of_mem (r,c) hy)
+    rw [run, ih _ rest, revision (r := r) old c (paths (r,c) (by simp)), List.reverse_cons,List.findSome?_append]
+    cases xs.reverse.findSome? cause <;> cases e : cause (r,c) <;> simp [display,e]
+
+end LinkRollback.Recovery
+
+namespace LinkObjects.Production.Pipeline.Native
+open LinkRollback
+
+def evidence (a : Attempt) : Recovery.Step ByteArray := (a.request,a.change)
+
+/-- Identify the cause even when a preceding compensation or retraction
+failed. A null hit with no install leaves the previous origin intact. -/
+theorem actual (old : Option ByteArray) (xs : List Attempt)
+    (paths : ∀ a ∈ xs, a.swap ∈ [] :: Mir.swap) :
+    run old xs = Recovery.display old ((xs.map evidence).reverse.findSome? Recovery.cause) := by
+  have mapped : run old xs = Recovery.run old (xs.map evidence) := by
+    clear paths
+    induction xs generalizing old with
+    | nil => rfl
+    | cons a _ ih => exact ih (a.outcome old).visible
+  rw [mapped]
+  apply Recovery.history
+  intro x hx
+  obtain ⟨a,m,rfl⟩ := List.mem_map.mp hx
+  exact paths a m
+
+private theorem witness {α β : Type} {f : α → Option β} {xs : List α} {y : β}
+    (ok : xs.findSome? f = some y) : ∃ x ∈ xs, f x = some y := by
+  induction xs with
+  | nil => contradiction
+  | cons x xs ih =>
+    cases e : f x with
+    | none =>
+      simp [e] at ok
+      obtain ⟨a,m,h⟩ := ih ok
+      exact ⟨a,List.mem_cons_of_mem x m,h⟩
+    | some b =>
+      simp [e] at ok
+      exact ⟨x,by simp,by rw [e,ok]⟩
+
+/-- Only a committed origin permits the certificate conclusion. Failure
+to remove an unapproved candidate can leave it visible, so visibility
+alone is insufficient. -/
+theorem committed {old : Option ByteArray} {xs : List Attempt} {file : ByteArray}
+    (paths : ∀ a ∈ xs, a.swap ∈ [] :: Mir.swap)
+    (checks : ∀ a ∈ xs, a.success → a.Accepted)
+    (lastCommit : (xs.map evidence).reverse.findSome? Recovery.cause = some (.committed file)) :
+    run old xs = some file ∧ ∃ a ∈ xs, a.success ∧ a.candidate = file ∧ a.Accepted := by
+  refine ⟨by rw [actual old xs paths,lastCommit]; rfl,?_⟩
+  obtain ⟨s,m,e⟩ := witness lastCommit
+  obtain ⟨a,mem,rfl⟩ := List.mem_map.mp (List.mem_reverse.mp m)
+  have yes : a.success ∧ a.candidate = file := by
+    change Recovery.cause (a.request,a.change) = _ at e
+    simp only [Recovery.cause,Attempt.request] at e
+    split at e
+    · split at e
+      · rename_i h
+        exact ⟨h,by simpa using e⟩
+      · split at e <;> first | (solve | simp at e) | (split at e <;> simp at e)
+    · split at e <;> simp at e
+  exact ⟨a,mem,yes.1,yes.2,checks a mem yes.1⟩
+
+end LinkObjects.Production.Pipeline.Native
 
 open LinkRollback
 
@@ -38,7 +172,28 @@ private def covered (old : Option Nat) (r : Request Nat) :=
   letI : Decidable (Good old r) := by unfold Good Stable; infer_instance
   decide (Good old r)
 
+-- Include the MIR failure exits which require a particular syscall
+-- interleaving and cannot be forced by the filesystem probe.
+private def combinations : IO Unit := do
+  let mut count := 0
+  let flags := [false,true]
+  let changes : List (Change Nat) := [.quiet,.gone,.occupied 3,.backup none,
+    .backup (some 4),.removeError,.linkError,.unlinkError]
+  for old in [none,some 1] do
+    for path in [] :: Mir.swap do
+      for reuse in flags do
+        for undo in flags do
+          for commit in flags do
+            for c in changes do
+              let r : Request Nat := ⟨2,reuse,path,undo,commit⟩
+              let why := Recovery.cause (r,c)
+              unless Recovery.display old why == (finish old r c).visible do
+                throw (IO.userError "visibility mismatch")
+              count := count + 1
+  IO.println s!"Checked {count} modeled installation and rollback combinations."
+
 def main : IO Unit := do
+  combinations
   let input ← IO.getStdin
   let mode := (← input.getLine).trim
   unless mode == "permissions 0" || mode == "permissions 1" do
@@ -50,6 +205,7 @@ def main : IO Unit := do
   let mut reversals := 0
   for history in tests do
     let mut old := none
+    let mut steps := []
     for (index,(reuse,k)) in history.enum do
       let prior := if reuse then none else old
       let t := path prior k
@@ -63,6 +219,9 @@ def main : IO Unit := do
       let row := String.intercalate " " (expected.map toString)
       unless observed == row do
         throw (IO.userError s!"row {total}, request {k}, expected {row}, got {observed}")
+      steps := (r,change k) :: steps
+      unless Recovery.display none (steps.findSome? Recovery.cause) == after.visible do
+        throw (IO.userError "wrong visible generation across rollback history")
       old := after.visible
       total := total + 1
       errors := errors + after.failed.toNat

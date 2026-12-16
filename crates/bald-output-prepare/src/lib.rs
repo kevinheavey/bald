@@ -105,7 +105,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     } else {
         (Vec::new(), Vec::new())
     };
-    let mut job_gaps = Vec::with_capacity(jobs.len());
+    let mut job_gaps = if reused { vec![JobGap::new(0); jobs.len()] } else { Vec::new() };
     let mut upfront = Vec::new();
     let mut upfront_code = Vec::new();
     // Sections a script nested inside another (linker-made sections a
@@ -143,7 +143,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     for &span in &spans {
         let range = span.range();
         let section_jobs =
-            jobs.get_mut(range).internal_context("internal error: copy-job span exceeds the job table")?;
+            jobs.get_mut(range.clone()).internal_context("internal error: copy-job span exceeds the job table")?;
         // Debug links have millions of jobs: check their order in parallel.
         if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
             // ClickHouse orders a million jobs: sorting them on one thread
@@ -154,7 +154,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
             let output = &job_layout.outsecs[span.output_section];
             let pieces_to =
                 if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
-            let mut previous_end = usize::try_from(output.offset)
+            let previous_end = usize::try_from(output.offset)
                 .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
             let output_end = output
                 .offset
@@ -165,39 +165,37 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
                 && nested.is_empty()
                 && output.flags & bald_elf_types::SHF_EXECINSTR != 0
                 && output.name.starts_with(b".text");
-            // Where the previous job's slot ends, if inside the gap after it.
-            let mut slot_end = None;
-            for job in section_jobs.iter() {
-                let start = job.output.start();
-                if start < previous_end {
-                    return Err(bald_error::internal("internal error: reused copy jobs overlap"));
+            let gaps = &mut job_gaps[range.clone()];
+            let start_state = GapState { previous_end, slot_end: None };
+            let (previous_end, slot_end) = if section_jobs.len() > GAP_CHUNK * 2 {
+                // ruff's 188K jobs took 1.1 ms on one thread while the pool
+                // waited. A chunk starts from the job before it.
+                let states: Vec<GapState> = (0..section_jobs.len().div_ceil(GAP_CHUNK))
+                    .map(|chunk| match chunk.checked_mul(GAP_CHUNK).and_then(|at| at.checked_sub(1)) {
+                        None => start_state,
+                        Some(before) => GapState::after(&section_jobs[before], slotted),
+                    })
+                    .collect();
+                let planned: Vec<(Vec<(u64, u64)>, GapState)> = par
+                    .chunks(section_jobs, GAP_CHUNK)
+                    .zip(par.chunks_mut(gaps, GAP_CHUNK))
+                    .zip(par.iter(&states))
+                    .map(|((jobs, gaps), &state)| {
+                        let mut pieces = Vec::new();
+                        plan_gaps(jobs, gaps, state, (slotted, &nested), &mut pieces).map(|end| (pieces, end))
+                    })
+                    .collect::<Result<_>>()?;
+                let mut end = start_state;
+                for (pieces, state) in planned {
+                    pieces_to.extend(pieces);
+                    end = state;
                 }
-                let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
-                    pieces_to.push((previous_end as u64, split as u64));
-                    (start - split) as u64
-                } else if nested.is_empty() {
-                    (start - previous_end) as u64
-                } else {
-                    let mut leading = 0;
-                    nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
-                        if to == start as u64 {
-                            leading = to - from;
-                        } else {
-                            pieces_to.push((from, to));
-                        }
-                    });
-                    leading
-                };
-                job_gaps.push(JobGap::new(
-                    u32::try_from(leading)
-                        .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
-                ));
-                previous_end = job.output.end();
-                slot_end = slotted
-                    .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
-                    .filter(|&end| end > previous_end);
-            }
-            if let Some(last) = job_gaps.last_mut() {
+                (end.previous_end, end.slot_end)
+            } else {
+                let end = plan_gaps(section_jobs, gaps, start_state, (slotted, &nested), pieces_to)?;
+                (end.previous_end, end.slot_end)
+            };
+            if let Some(last) = job_gaps[..range.end].last_mut() {
                 if output_end < previous_end {
                     return Err(bald_error::internal("internal error: copy job exceeds its output section"));
                 }
@@ -265,6 +263,69 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         upfront_code.sort_unstable();
     }
     Ok(OpenPlan { output, jobs, spans, job_gaps, upfront, upfront_code })
+}
+
+/// Reused-output jobs per gap-planning task.
+const GAP_CHUNK: usize = 4096;
+
+/// Where the gap before the next reused-output job starts: the previous
+/// job's end, and where its slot ends if inside that gap.
+#[derive(Clone, Copy)]
+struct GapState {
+    previous_end: usize,
+    slot_end: Option<usize>,
+}
+
+impl GapState {
+    /// The state after `job`, as [`plan_gaps`] leaves it.
+    fn after(job: &Job, slotted: bool) -> Self {
+        let (start, previous_end) = (job.output.start(), job.output.end());
+        let slot_end = slotted
+            .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
+            .filter(|&end| end > previous_end);
+        Self { previous_end, slot_end }
+    }
+}
+
+/// Plan the leading gaps of `jobs` (sorted, in one output section) into
+/// `gaps`, from `state`, pushing the ranges cleared up front to `pieces_to`
+/// in job order.
+fn plan_gaps(
+    jobs: &[Job],
+    gaps: &mut [JobGap],
+    mut state: GapState,
+    (slotted, nested): (bool, &NestedRanges),
+    pieces_to: &mut Vec<(u64, u64)>,
+) -> Result<GapState> {
+    for (job, gap) in jobs.iter().zip(gaps) {
+        let GapState { previous_end, slot_end } = state;
+        let start = job.output.start();
+        if start < previous_end {
+            return Err(bald_error::internal("internal error: reused copy jobs overlap"));
+        }
+        let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
+            pieces_to.push((previous_end as u64, split as u64));
+            (start - split) as u64
+        } else if nested.is_empty() {
+            (start - previous_end) as u64
+        } else {
+            let mut leading = 0;
+            nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
+                if to == start as u64 {
+                    leading = to - from;
+                } else {
+                    pieces_to.push((from, to));
+                }
+            });
+            leading
+        };
+        *gap = JobGap::new(
+            u32::try_from(leading)
+                .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
+        );
+        state = GapState::after(job, slotted);
+    }
+    Ok(state)
 }
 
 // The file ranges of the loaded sections lying inside another section's.
@@ -666,6 +727,41 @@ fn validate_upfront_ranges(ranges: &[(u64, u64)], output_len: usize) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunked_gap_planning_matches_one_pass() {
+        // Jobs with gaps of 0..3 bytes, a nested range over some gaps, and
+        // incremental slots for code: chunks seeded from the job before
+        // them must plan what one pass does.
+        let mut at = 100usize;
+        let jobs: Vec<Job> = (0..GAP_CHUNK * 3 + 17)
+            .map(|i| {
+                at += i % 4;
+                let len = 1 + i % 5;
+                // SAFETY: a synthetic range, read only by the planner.
+                let output = unsafe { bald_output_apply_types::OutputRange::new_unchecked(at, len) };
+                at += len;
+                Job { section: bald_input_types::InputSectionId::from_u32(0, i as u32), output, addr: 0 }
+            })
+            .collect();
+        for (slotted, nested) in [(false, vec![(1000, 1003), (20_000, 20_009)]), (true, Vec::new())] {
+            let nested = NestedRanges::new(nested).unwrap();
+            let start = GapState { previous_end: 90, slot_end: None };
+            let mut one = vec![JobGap::new(0); jobs.len()];
+            let mut one_pieces = Vec::new();
+            let one_end = plan_gaps(&jobs, &mut one, start, (slotted, &nested), &mut one_pieces).unwrap();
+            let mut chunked = vec![JobGap::new(0); jobs.len()];
+            let mut chunked_pieces = Vec::new();
+            let mut end = start;
+            for (index, (jobs_here, gaps)) in jobs.chunks(GAP_CHUNK).zip(chunked.chunks_mut(GAP_CHUNK)).enumerate() {
+                let state = if index == 0 { start } else { GapState::after(&jobs[index * GAP_CHUNK - 1], slotted) };
+                end = plan_gaps(jobs_here, gaps, state, (slotted, &nested), &mut chunked_pieces).unwrap();
+            }
+            assert!(one.iter().zip(&chunked).all(|(a, b)| (a.leading(), a.trailing()) == (b.leading(), b.trailing())));
+            assert_eq!(one_pieces, chunked_pieces);
+            assert_eq!((one_end.previous_end, one_end.slot_end), (end.previous_end, end.slot_end));
+        }
+    }
 
     fn reused_file(file: &tempfile::NamedTempFile, size: u64) -> MapRequest<'_> {
         MapRequest {

@@ -29,7 +29,7 @@ without this gate.
 
 The [combined production proof](link-pipeline.md) now connects a
 successful normal Rust path to a checked snapshot under explicit call
-and capture assumptions. **Native failure does not guarantee preservation.**
+and capture assumptions. **Default native failure can withdraw an image.**
 In a [late failure test](link-transaction.md) outside the command grammar
 below, three of five invocations removed the previous executable. The
 opt-in driver isolates the public file from these producer effects.
@@ -85,9 +85,9 @@ same execution. Statistics alone cannot recover internal call results.
   and expander. Lean matched 540 units across all 109 default commands
   and 2,785 across 558 commands in the longer walk. This includes the
   unselected archive members. [Archive discovery](link-discovery.md)
-  checked 65 pulls in 31 diagnostic reruns, with each triggering symbol,
-  referrer and provider justified. The original five incremental archive
-  images also passed for those inputs.
+  checked 65 pulls in 31 diagnostic reruns, including the order of
+  extraction callbacks, triggering symbol, referrer and provider. The
+  five incremental archive images also passed for those inputs.
 * [Cache admission](link-cache.md) has six Kani harnesses using extracted
   production Rust bodies. They check the fast-link gates, input verdict,
   restoration and retry conditions with explicit external service models.
@@ -133,6 +133,11 @@ same execution. Statistics alone cannot recover internal call results.
   [Production.transition](../verification/LinkProduction.lean) proves
   agreement on every live physical field, including forwarding jumps,
   for a checked pair and reverse-index answer.
+* [Physical ownership](link-ownership.md) checks separation in both file
+  and virtual coordinates, including retained jump reservations in the
+  pin replay. Lean predicted 60 pins in the default run. Two additional
+  folding histories checked 576 logical fields through two splits and
+  compared 1,064 Rust lookups with the interval model.
 * [Movement filtering](link-prefilter.md) checked 106 prior cache
   snapshots. Separate Rust probes checked 12,316 [adoption budget](link-adoption.md)
   pairs and 9,838 [allocation decisions](link-allocation.md), including
@@ -140,13 +145,14 @@ same execution. Statistics alone cannot recover internal call results.
   inside the instrumented links. On [three table moves](link-rounds.md)
   the planner added the unchanged reader each time. The last reservation,
   the published symbol and the address loaded by the reader agreed.
-  For the two later moves, the previous ELF section end and segment
-  boundary supplied both allocation limits independently.
+  [Independent prediction](link-rooms.md) derives the writable area from
+  the initial ELF, then the previous ELF and cache. All six nonempty
+  reservations across the three moves agree with the predictions.
 * [Driver dispatch](link-dispatch.md) checks normal Rust control flow.
-  Lean independently reads rustc text and checks all 12 dispatch tables
-  for missing and spurious return traces. This still trusts the event
-  labels, correlated switch choices and interpretation of MIR. Other
-  translations, including transaction paths, still use Python extractors.
+  Lean independently reads rustc text and checks all 12 dispatch and
+  21 transaction tables for missing and spurious return traces. This
+  still trusts the event labels, region boundaries, correlated switch
+  choices and interpretation of MIR.
 * [Publication and rollback](link-transaction.md) follow the calls to
   install, commit, remove, restore and withdraw cache identities.
   Every normal error after entering the backend result split requests
@@ -157,6 +163,14 @@ same execution. Statistics alone cannot recover internal call results.
 * [Filesystem rollback](link-rollback.md) distinguishes errors that leave
   the old file, the new file or neither at the public name. The native
   comparison covered 3,032 revisions including 13 rollback errors.
+  A history theorem identifies the visible generation even after a
+  failed compensating rename or removal. It distinguishes an unremoved
+  candidate from a checked commit.
+  [Mapped write replay](link-rollback.md#real-replacement-queues)
+  reconstructs all bytes in 134 actual replacement outputs in the
+  triples walk. The separate permission-denial probe demonstrates
+  that an invalid write queue can expose a partial result if neither
+  rename nor removal succeeds.
   [Short writes](link-partial.md) checked 197 cache updates through sync,
   reopen and retry. A failed withdrawal can clear the strict command key
   while leaving the rename key intact. Every retry in these trials matched
@@ -193,17 +207,21 @@ the default Rust driver.
 1. **Invocation.** The in-process records rely on faithful observation
    sites, stable inputs and accurate transport of the records. Agreement
    with the ordinary build on these runs does not prove equivalence for
-   all executions. Internal cache reads and the full chronology of archive
-   extraction remain outside the observed call stream.
+   all executions. Internal cache reads and speculative work remain
+   outside the observed extraction callbacks and final selection order.
 2. **Placement.** The allocator proof starts with supplied free intervals,
-   segment bounds and ownership. It does not derive them from the prior
-   ELF and cache, or cover every pinned or folded placement. The growing
-   table connects one movement path to the published bytes. General
-   coverage of movement requests across retries and promotions remains open.
+   segment bounds and ownership. The growing table derives those inputs
+   for one layout and one edited owner. The pin and fold checks require
+   identifiable prior owners or representatives. They do not derive
+   arbitrary free lists from every Rust planner path. The final whole set
+   can be checked for sufficient coverage across arbitrary retries and
+   promotions. The observer captures that set for the growing table.
+   Proving every Rust path supplies such a set remains open.
 3. **Storage.** The effect proofs require the stated syscall and metadata
    contracts. The synchronized short-write tests cover specific cache
-   records. Mapped writes, concurrent writers, process death and durability
-   after power loss remain outside the result. A successful exit alone
+   records. The mapped-store proof assumes completed copies and models
+   specific cleanup outcomes. Concurrent writers, memory faults, process
+   death and durability after power loss remain outside the result. A successful exit alone
    still does not imply a certified executable.
 
 The general script evaluator, compiler, library contracts and OS remain

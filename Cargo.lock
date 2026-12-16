@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "bald-build-runtime"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-bumpalloc"
@@ -10024,7 +10024,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lld-lto-options"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -15119,7 +15119,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-dbi"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15136,7 +15136,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-globals"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15154,7 +15154,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15182,7 +15182,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-edits"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15216,7 +15216,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-linker"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15236,7 +15236,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-servers"
-version = "4.0.2"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-incremental",
@@ -15251,7 +15251,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15269,7 +15269,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15285,7 +15285,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-linker"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15325,7 +15325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf-write"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15339,7 +15339,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-sections"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15392,7 +15392,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15411,7 +15411,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18163,7 +18163,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb-chunks"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-pdb-model",
@@ -20679,7 +20679,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-lazy-providers"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-resolve-scan-order",
 ]

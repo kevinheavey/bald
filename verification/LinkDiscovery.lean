@@ -110,6 +110,24 @@ theorem accept_sound {i : Input} {name : Names} {r : Report}
   simp only [accept,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
   exact ⟨ok.1,(select_exact _ _).mp rfl,select_closed i,_,ok.2,justify name _ _ _ (Nat.le_refl _)⟩
 
+/-- The private build records the ordered list at the extraction callback,
+before diagnostics reorder records. File ordinals count all regular files
+and all archive members, including unselected members. -/
+def ordinal (i : Input) : Names := fun o => toString ((i.regular ++ i.archive).indexOf o)
+
+def chronology (i : Input) (es : List Event) : Bool :=
+  decide ((i.regular ++ i.archive).Nodup ∧
+    es = explain (ordinal i) i.archive.length i.regular i.archive)
+
+theorem chronology_sound {i : Input} {es : List Event} (ok : chronology i es) :
+    (i.regular ++ i.archive).Nodup ∧
+    Justifies (ordinal i) i.regular i.archive (select i) es ∧
+    (select i).length = i.regular.length + es.length := by
+  unfold chronology at ok
+  obtain ⟨distinct,rfl⟩ := of_decide_eq_true ok
+  have proof := justify (ordinal i) i.archive.length i.regular i.archive (Nat.le_refl _)
+  exact ⟨distinct,proof,proof.count⟩
+
 -- Names are recovered from the same bytes that supplied the ordered
 -- members. Reject ambiguous labels instead of identifying by path alone.
 def catalog (v : Invocation) (cmd : LinkConfig.Command) (i : Input) : ResultOf Names := do

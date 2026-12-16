@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Check late ELF publication, output rollback and patch cache markers in Rust dev MIR."""
+"""Check ELF publication, rollback and patch cache markers in Rust dev MIR."""
 
 import argparse
+from dataclasses import dataclass
+import json
 from pathlib import Path
 import re
 
@@ -13,38 +15,44 @@ def method(data, name, receiver):
     return body(data, fn)
 
 
-def load(directory):
-    native, outcome, io, commit, store, fmt = [(directory / f"{name}.mir").read_text() for name in
-        ("native-runtime", "link-outcome", "output-io", "fast-relink-commit", "input-cache-store", "input-cache-format")]
+def functions():
+    # The optional third component selects a method by receiver.
     return {
-        "runtime": body(native, "run::{closure#16}"),
-        "complete": body(outcome, "complete_link"),
-        "rollback": body(outcome, "rollback_output_reporting"),
-        "abandon": body(outcome, "disown_failed_commit"),
-        "publish": method(io, "publish", "_1: &OutputTransaction"),
-        "extend": method(io, "publish::{closure#3}", ""),
-        "rename": method(io, "publish::{closure#2}", ""),
-        "commit": method(io, "commit", "_1: OutputTransaction"),
-        "undo": method(io, "rollback", "_1: OutputTransaction"),
-        "phases": method(io, "roll_back", "_1: &mut OutputTransaction"),
-        "remove": body(io, "remove_tracked_output"),
-        "regular": body(io, "remove_tracked_output::{closure#0}"),
-        "nullCommit": body(commit, "commit_null"),
-        "openNull": body(commit, "commit_null::{closure#0}"),
-        "prepareNull": method(commit, "prepare_null", "_1: Transaction"),
-        "publishNull": method(commit, "publish", "_1: PreparedNull"),
-        "patch": body(commit, "commit_patch"),
-        "open": body(commit, "commit_patch::{closure#0}"),
-        "prepare": method(commit, "prepare_patch", "_1: Transaction"),
-        "seal": method(commit, "seal", "_1: ReadyToSeal"),
-        "marker": method(commit, "seal_identity", "_1: ReadyToSeal"),
-        "bestEffort": body(store, "disown_output_best_effort"),
-        "disown": body(store, "disown_output"),
-        "writeKey": body(store, "disown_output::{closure#1}"),
-        **{k: method(fmt, k, "") for k in
+        "runtime": ("native-runtime", "run::{closure#16}"),
+        "complete": ("link-outcome", "complete_link"),
+        "rollback": ("link-outcome", "rollback_output_reporting"),
+        "abandon": ("link-outcome", "disown_failed_commit"),
+        "publish": ("output-io", "publish", "_1: &OutputTransaction"),
+        "extend": ("output-io", "publish::{closure#3}", ""),
+        "rename": ("output-io", "publish::{closure#2}", ""),
+        "commit": ("output-io", "commit", "_1: OutputTransaction"),
+        "undo": ("output-io", "rollback", "_1: OutputTransaction"),
+        "phases": ("output-io", "roll_back", "_1: &mut OutputTransaction"),
+        "remove": ("output-io", "remove_tracked_output"),
+        "regular": ("output-io", "remove_tracked_output::{closure#0}"),
+        "nullCommit": ("fast-relink-commit", "commit_null"),
+        "openNull": ("fast-relink-commit", "commit_null::{closure#0}"),
+        "prepareNull": ("fast-relink-commit", "prepare_null", "_1: Transaction"),
+        "publishNull": ("fast-relink-commit", "publish", "_1: PreparedNull"),
+        "patch": ("fast-relink-commit", "commit_patch"),
+        "open": ("fast-relink-commit", "commit_patch::{closure#0}"),
+        "prepare": ("fast-relink-commit", "prepare_patch", "_1: Transaction"),
+        "seal": ("fast-relink-commit", "seal", "_1: ReadyToSeal"),
+        "marker": ("fast-relink-commit", "seal_identity", "_1: ReadyToSeal"),
+        "bestEffort": ("input-cache-store", "disown_output_best_effort"),
+        "disown": ("input-cache-store", "disown_output"),
+        "writeKey": ("input-cache-store", "disown_output::{closure#1}"),
+        **{k: ("input-cache-format", k, "") for k in
            ("withdraw_strict_patch", "withdraw_rename_patch", "args_hash_patch", "rename_args_hash_patch",
             "output_identity_patch", "output_times_patch")},
     }
+
+
+def load(directory):
+    sources = {crate: (directory / f"{crate}.mir").read_text()
+               for crate in {entry[0] for entry in functions().values()}}
+    return {key: (body if len(entry) == 2 else method)(sources[entry[0]], *entry[1:])
+            for key, entry in functions().items()}
 
 
 def iteration(g, header):
@@ -60,34 +68,54 @@ def iteration(g, header):
 """
 
 
+@dataclass
+class Region:
+    source: str | tuple[str, int]
+    sites: dict
+    arms: dict
+    forced: dict | None = None
+    start: int = 0
+    stop: tuple = ()
+    variants: tuple = ()
+
+    def choices(self):
+        return self.variants or (self.forced or {},)
+
+    def project(self, g):
+        graph = (g[self.source] if isinstance(self.source, str)
+                 else iteration(g[self.source[0]], self.source[1]))
+        return sorted({word for forced in self.choices()
+                       for word in paths(graph, self.sites, self.arms, forced,
+                                         start=self.start, stop=self.stop)})
+
+
 def runtime(g):
     # bb283 constructs Err on a completion error. Otherwise bb288 sees
     # the commit Result with its payloads mapped on each arm.
-    return sorted({word for completion, committed in (("0", "0"), ("0", "1"), ("1", "1"))
-                   for word in paths(g, {
-                       149: ("::from_residual(", "earlyError"),
-                       271: ("::record_cached_dependencies(", "dependencies"),
-                       280: (" = complete_link(", "complete"),
-                       284: ("OutputTransaction::commit(", "commit"),
-                       289: (" = rollback_output_reporting(", "rollback"),
-                       292: (" = disown_failed_commit(", "abandon"),
-                       294: ("::Err(move _484)", "failure"),
-                       335: ("::finish::", "finish"),
-                       359: ("::Ok(move _652)", "success"),
-                       360: (" = rollback_output_reporting(", "rollback"),
-                       362: (" = disown_failed_commit(", "abandon"),
-                       374: ("::Err(move _618)", "failure"),
-                       394: ("::Err(move _650)", "failure"),
-                   }, {264: {"0": "linked", "1": "backendError"},
-                       282: {"0": "ok", "1": "err"},
-                       288: {"0": "accepted", "1": "refused"}},
-                       {282: completion, 288: committed})})
+    return Region(g, {
+        149: ("::from_residual(", "earlyError"),
+        271: ("::record_cached_dependencies(", "dependencies"),
+        280: (" = complete_link(", "complete"),
+        284: ("OutputTransaction::commit(", "commit"),
+        289: (" = rollback_output_reporting(", "rollback"),
+        292: (" = disown_failed_commit(", "abandon"),
+        294: ("::Err(move _484)", "failure"),
+        335: ("::finish::", "finish"),
+        359: ("::Ok(move _652)", "success"),
+        360: (" = rollback_output_reporting(", "rollback"),
+        362: (" = disown_failed_commit(", "abandon"),
+        374: ("::Err(move _618)", "failure"),
+        394: ("::Err(move _650)", "failure"),
+    }, {264: {"0": "linked", "1": "backendError"},
+        282: {"0": "ok", "1": "err"},
+        288: {"0": "accepted", "1": "refused"}},
+        variants=({282: "0", 288: "0"}, {282: "0", 288: "1"}, {282: "1", 288: "1"}))
 
 
 def prepare(g):
     # bb19 assigns false to the shared field status. The code-root
     # writer is the sole remaining source of this status at bb20.
-    outcomes = paths(g, {
+    return Region(g, {
         2: ("::withdraw_identity(", "withdraw"),
         4: ("::None", "failed"),
         9: ("write_repair_fields", "repairs"),
@@ -100,14 +128,14 @@ def prepare(g):
         22: ("::Some(", "ready"),
     }, {1: {"0": "noRoot", "otherwise": "hasRoot"},
         3: {"0": "err", "otherwise": "ok"},
-        20: {"0": "badFields", "otherwise": "goodFields"}})
-    return [w for w in outcomes if not ("invalid" in w and "goodFields" in w)]
+        20: {"0": "badFields", "otherwise": "goodFields"}},
+        variants=({20: "0"}, {i: "otherwise" for i in (10, 12, 15, 17, 20)}))
 
 
-def lower(g):
+def projections():
     return {
-        "runtime": runtime(g["runtime"]),
-        "complete": paths(g["complete"], {
+        "runtime": runtime("runtime"),
+        "complete": Region("complete", {
             0: ("validate_recording(", "validate"),
             5: ("write_side_reports(", "reports"),
             14: ("write_dependency_file(", "dependency"),
@@ -117,85 +145,85 @@ def lower(g):
             71: ("::Ok(", "success"),
             **{i: ("::from_residual(", "failure") for i in (6, 11, 18, 33, 39, 68)}
         }, {17: {"0": "dependencyOk", "1": "dependencyError"}, 31: {"0": "ok", "1": "err"}}),
-        "commit": paths(g["commit"], {
+        "commit": Region("commit", {
             0: ("OutputTransaction::publish(", "publish"),
             2: ("Box::<OutputTransaction>::new(", "retain"),
             3: ("::Err(", "failure"),
             5: ("take::<TransactionState>", "clear"),
             12: ("::Ok(", "success"),
         }, {1: {"0": "ok", "1": "err"}}),
-        "publish": paths(g["publish"], {
+        "publish": Region("publish", {
             15: ("::Err(", "failure"), 16: ("::with::<Result", "install"),
             20: ("::from_residual(", "failure"), 22: ("::Ok(", "success"),
             33: ("::with::<()", "saveRetractions"), 34: ("::Ok(", "success"),
         }, {18: {"0": "ok", "1": "err"}}),
-        "rename": paths(iteration(g["rename"], 4), {
+        "rename": Region(("rename", 4), {
             8: ("::take::<Vec", "takeRecords"), 17: ("::Err(", "failure"),
             22: (" = publish(", "swap"), 25: ("::unstage(", "unstage"),
             33: ("Vec::<DisplacedOutput>::push", "save"),
             28: ("Location::Staged", "restage"), 35: ("::Err(", "failure"), 39: ("::Ok(", "success"),
         }, {5: {"0": "done", "1": "item"}, 26: {"0": "ok", "1": "err"},
             27: {"1": "displaced", "0": "absent"}}),
-        "record": paths(iteration(g["publish"], 27), {
+        "record": Region(("publish", 27), {
             29: ("::call_once(", "record"), 31: ("::push(", "queueRetraction"),
         }, {}, {28: "1"}),
-        "retract": paths(iteration(g["phases"], 8), {11: ("::call_once(", "retract")}, {}, {9: "1"}),
-        "rollbackItem": paths(iteration(g["phases"], 19), {
+        "retract": Region(("phases", 8), {11: ("::call_once(", "retract")}, {}, {9: "1"}),
+        "rollbackItem": Region(("phases", 19), {
             43: ("remove_tracked_output(", "remove"), 46: ("::push(", "report"),
         }, {44: {"0": "ok", "1": "err"}}, {20: "1", 23: "0"}),
-        "rollback": paths(g["rollback"], {
+        "rollback": Region("rollback", {
             0: ("OutputTransaction::rollback(", "rollback"), 3: ("report_boundary_error", "report")
         }, {1: {"0": "ok", "1": "err"}}),
-        "phases": paths(g["phases"], {
+        "phases": Region("phases", {
             1: ("take::<TransactionState>", "clear"), 5: ("::rev(", "retractReverse"),
             16: ("::rev(", "removeReverse"), 57: ("::rev(", "restoreReverse"),
             116: ("::Ok(", "success"), 125: ("::Err(", "failure"),
         }, {}),
-        "remove": paths(g["remove"], {
+        "remove": Region("remove", {
             4: ("remove_if_same_file(", "removeWorking"), 7: ("entry_identity(", "identity"),
             22: ("remove_file::<", "removeOutput"),
         }, {0: {"1": "staged", "otherwise": "visible"},
             17: {"0": "same", "otherwise": "other"}, 21: {"0": "other", "otherwise": "regular"}}),
-        "restore": paths(iteration(g["phases"], 60), {
+        "restore": Region(("phases", 60), {
             98: ("restore_absent(", "restore"),
         }, {64: {"0": "known", "otherwise": "unknown"},
             69: {"0": "same", "otherwise": "other"}, 83: {"0": "statFailed", "otherwise": "occupied"}},
             {61: "1"}),
-        "nullCommit": paths(g["nullCommit"], {
+        "nullCommit": Region("nullCommit", {
             0: ("::open(", "openCache"), 1: ("::and_then", "prepareIfOpen"),
             4: ("touch_modified(", "touch"), 9: ("::from_residual(", "failure"),
             12: ("::publish(", "publish"), 16: ("::mark_null(", "mark"),
             17: ("::Ok(", "success"),
         }, {6: {"0": "ok", "1": "err"}, 8: {"0": "failed", "1": "ready"}}),
-        "prepareNull": paths(g["prepareNull"], {
+        "prepareNull": Region("prepareNull", {
             1: ("write_repair_fields", "repairs"), 5: ("::is_none_or", "renameIfNeeded"),
             15: ("::reseal_notes", "checksum"), 16: ("::then_some", "test"),
         }, {2: {"0": "invalid"}, 6: {"0": "invalid"}, 10: {"0": "changed"},
             13: {"0": "changed", "otherwise": "unchanged"}}),
-        "publishNull": paths(g["publishNull"], {
+        "publishNull": Region("publishNull", {
             1: ("patched_identity(", "identity"), 3: ("::output_identity_patch(", "writeMarker"),
             4: ("::write_header::<80>", "write"), 5: ("stat_output(", "stat"),
             7: ("::output_times_patch(", "times"), 8: ("::write_header::<16>", "write"),
         }, {0: {"0": "existing", "otherwise": "restored"}}),
-        "patch": paths(g["patch"], {
+        "patch": Region("patch", {
             0: ("mark_fast_relink_committed(", "mark"),
             3: ("::open(", "openCache"), 4: ("::and_then", "prepareIfOpen"),
             6: ("settle_output_best_effort(", "settle"), 7: ("::seal(", "seal"),
         }, {5: {"0": "failed", "1": "ready"}}),
-        "prepare": prepare(g["prepare"]),
-        "sealPatch": paths(g["seal"], {
+        "prepare": prepare("prepare"),
+        "sealPatch": Region("seal", {
             0: ("patched_identity(", "identity"),
             3: ("_0 = const false", "failed"), 4: ("::seal_identity(", "writeMarker"),
         }, {1: {"0": "absent", "1": "present"}}),
-        "marker": paths(g["marker"], {
+        "marker": Region("marker", {
             0: ("crash_point(", "crashPoint"), 1: ("output_identity_patch(", "identity"),
             4: ("::write_field(", "write"),
         }, {}),
-        "abandon": paths(g["abandon"], {
+        "abandon": Region("abandon", {
             1: ("fast_relink_committed(", "check"),
             3: ("disown_output_best_effort(", "withdraw"),
         }, {2: {"0": "cold", "otherwise": "fast"}}),
-        "disown": paths(g["disown"], {
+        "disown": Region("disown", {
             5: ("open_loaded_cache(", "openCache"),
             11: ("::withdraw_rename_patch(", "renameKey"),
             13: ("::withdraw_strict_patch(", "strictKey"),
@@ -203,6 +231,10 @@ def lower(g):
             16: ("::collect::<", "collect"),
         }, {4: {"0": "absent", "1": "loaded"}, 9: {"0": "ok", "1": "err"}}),
     }
+
+
+def lower(g):
+    return {name: region.project(g) for name, region in projections().items()}
 
 
 TEMPLATES = {
@@ -325,6 +357,33 @@ def generate(tables, writes, ranges):
     return "\n".join(out)
 
 
+def generate_sites():
+    # Export labels and branch correlations, never edges or return sites.
+    # Lean reads those independently from the compiler's text.
+    lines = ["-- Generated by link_transaction_mir.py. No successor lists are supplied.",
+             "import LinkTransactionMir", "", "namespace LinkTransaction", "",
+             "structure Region where", "  crate : String", "  name : String", "  receiver : Option String",
+             "  sites : List (Nat × String × Event)", "  arms : List (Nat × String × Event)",
+             "  choices : List (List (Nat × String))", "  start : Nat", "  stop : List Nat",
+             "  iteration : Bool", "  table : List Trace", ""]
+    names = []
+    for name, r in projections().items():
+        loop = isinstance(r.source, tuple)
+        source, start = r.source if loop else (r.source, r.start)
+        crate, func, *args = functions()[source]
+        receiver = 'some ' + json.dumps(args[0]) if args else 'none'
+        sites = [f'({pc}, {json.dumps(text)}, .{event})' for pc, (text, event) in r.sites.items()]
+        arms = [f'({pc}, "{arm}", .{event})' for pc, choices in r.arms.items() for arm, event in choices.items()]
+        variants = ["[" + ", ".join(f'({pc}, "{arm}")' for pc, arm in v.items()) + "]" for v in r.choices()]
+        lines.extend([f'def {name}Region : Region :=',
+                      f'  ⟨"{crate}", "{func}", {receiver},',
+                      '   [' + ',\n    '.join(sites) + '],', '   [' + ',\n    '.join(arms) + '],',
+                      f'   [{", ".join(variants)}], {start}, {list(r.stop)}, {str(loop).lower()}, Mir.{name}⟩', ''])
+        names.append(name + "Region")
+    lines.extend(["def regions : List Region :=", "  [" + ",\n   ".join(names) + "]", "", "end LinkTransaction", ""])
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -334,12 +393,13 @@ def main():
     review(graphs)
     tables = lower(graphs)
     controls(graphs, tables)
-    target = Path(__file__).with_name("LinkTransactionMir.lean")
-    generated = generate(tables, keys(graphs), spans(graphs))
-    if args.write:
-        target.write_text(generated)
-    elif target.read_text() != generated:
-        raise ValueError(f"stale {target}")
+    for filename, generated in [("LinkTransactionMir.lean", generate(tables, keys(graphs), spans(graphs))),
+                                ("LinkTransactionSites.lean", generate_sites())]:
+        target = Path(__file__).with_name(filename)
+        if args.write:
+            target.write_text(generated)
+        elif target.read_text() != generated:
+            raise ValueError(f"stale {target}")
 
 
 if __name__ == "__main__":

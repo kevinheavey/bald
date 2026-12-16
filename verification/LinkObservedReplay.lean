@@ -1,3 +1,4 @@
+import LinkDiscovery
 import LinkObserved
 import LinkSnapshot
 
@@ -19,6 +20,13 @@ private def negative (r : Observed.Record) (v : Invocation) (report : LinkInputs
 private def replaceLine (r : Observed.Record) (key replacement : String) : Observed.Record :=
   {r with lines := r.lines.map (fun s => if s.startsWith key then replacement else s)}
 
+/-- A fast route bypasses archive expansion. A full route reports
+the final order of lazy members, separately from file-table order. -/
+private def orderFor (k : Kind) (i : LinkResolve.Input) : List String :=
+  if k.warm then [] else
+    (LinkDiscovery.explain (LinkDiscovery.ordinal i) i.archive.length i.regular i.archive).map
+      LinkDiscovery.Event.member
+
 def main : IO Unit := do
   let stdin ← IO.getStdin
   let mut last := none
@@ -27,6 +35,7 @@ def main : IO Unit := do
   let mut warm := 0
   let mut refused := 0
   let mut members := 0
+  let mut ordered := 0
   let mut units := 0
   repeat
     let line ← stdin.getLine
@@ -60,6 +69,9 @@ def main : IO Unit := do
       negative (replaceLine r "rollback " "rollback err") v report i
     else
       last := some file
+    let order := (← IO.FS.lines (dir / "order")).toList
+    unless order == orderFor k i do throw (IO.userError s!"{dir}: archive selection order mismatch")
+    ordered := ordered + order.length
     if k.warm then
       warm := warm + 1
       negative {r with lines := r.lines.erase "cached"} v report i
@@ -81,5 +93,5 @@ def main : IO Unit := do
       negative (replaceLine r "commit " "commit err") v report i
       negative (replaceLine r "publish " "publish err") v report i
   unless [Kind.cold,.retry,.replace,.patch,.nullHit].all kinds.contains &&
-      refused > 0 && members > 0 do throw (IO.userError "missing observed paths")
-  IO.println s!"Observed {full} full preparations ({units} units, {members} members, {refused} refused) and {warm} fast completions."
+      refused > 0 && members > 0 && ordered > 0 do throw (IO.userError "missing observed paths")
+  IO.println s!"Observed {full} full preparations ({units} units, {members} members, {ordered} pulls, {refused} refused) and {warm} fast completions."

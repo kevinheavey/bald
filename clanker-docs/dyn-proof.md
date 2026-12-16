@@ -30,10 +30,27 @@ The [underlying publication checks](dyn-link.md) also compare the data
 payload and version words. This combines x86-64 shared links with
 writable .data, R_X86_64_64 input sites, hidden object targets, direct
 versioned imports and one public data export. It retains the 4 KiB layout
-template and selection agreement check. The manifest supplies ordered
-files and effective options. It does not reconstruct the invocation or
-the filesystem from an output. LTO, arbitrary scripts, other relocation
-families and general provider graphs have separate checks.
+template and selection agreement check.
+
+The [command checker](../verification/DynInvocation.lean) takes the
+argument vector passed to Bald and a flat inventory of named file bytes.
+It uses ELF types, archive magic and group boundaries to build the job.
+It rejects ambiguous names, an input used as the output, invalid groups
+and unrecognized arguments. `predict` computes the plan, DT_NEEDED list
+and version words before receiving any output bytes. `agreement` proves
+that any two accepted images for that request agree on these results.
+`publication` connects this prediction to the retention MIR and the
+origin of every physical relocation.
+
+This grammar covers the commands in the matrix below. It requires a flat
+directory, direct filenames, the stated argument order, explicit driver
+and retention policy, GC, both hash tables and a SONAME equal to the
+output name. It allows the report and explicit data placement switches.
+It assumes faithful capture and stable inputs. The matrix snapshots each
+input before its first use and checks it again at the end. The original
+role-based manifest remains available for the lower-level checker.
+LTO, arbitrary scripts, other relocation families and general provider
+graphs have separate checks.
 
 ## Replay
 
@@ -41,6 +58,7 @@ Run from the repository root with the modules on LEAN_PATH.
 
 ```sh
 python3 verification/dyn_proof.py --linker target/debug/bald-elf
+python3 verification/dyn_proof.py --commands path/to/commands.json
 python3 verification/dyn_proof.py --verify path/to/links.json
 ```
 
@@ -48,8 +66,25 @@ The first command creates 96 links in GNU and LLD modes with separate
 archives, groups, thin and regular members, both orders, both retention
 policies and explicit placement. It checks 1,056 records and rejects 648
 changes to relocation data, provider order, roots, input bytes and
-external snapshots. The second command checks supplied files without
-linking them. Both commands ask the pinned Rust toolchain for the MIR.
+external snapshots. The command checker rejects 576 additional changes
+to arguments, inputs, placement and output names.
+
+The two replay modes read existing files relative to the supplied JSON
+file. All modes request retention MIR from the pinned Rust compiler.
+For `--commands`, use a nonempty array of objects with just `argv`
+(excluding the executable name) and `files` (including external thin
+members). For example, the first matrix entry has this form.
+
+```json
+[{
+  "argv": ["--flavor", "ld.bfd", "--gc-sections", "--as-needed",
+           "entry.o", "extra.o", "m.a", "n.a", "f.so", "a.so", "b.so", "l.so",
+           "-shared", "--hash-style=both", "-soname", "combined0.so", "-o", "combined0.so"],
+  "files": ["a.so", "b.so", "entry.o", "extra.o", "f.so", "l.so", "m.a", "n.a"]
+}]
+```
+
+For `--verify`, use the role-based manifest.
 The [reader](../verification/DynProofReplay.lean) uses a nonempty JSON
 array. Paths are relative to the manifest's directory. Here is one
 entry using the fixture names.
