@@ -208,6 +208,11 @@ start_release_section "tooling regression tests"
 cargo test --locked -p bald-test-support-python --test tooling -- --ignored --skip guards::duplicates || exit 1
 echo
 
+start_release_section "ELF verifier type check"
+uv run --managed-python --no-project --with mypy==2.4.1 mypy --warn-unreachable \
+    --cache-dir=target/elf-mypy scripts/elf_facts.py scripts/elf_verify.py || exit 1
+echo
+
 start_release_section "Rust crate-size guard"
 uv run --managed-python --script scripts/check-crate-size.py || exit 1
 echo
