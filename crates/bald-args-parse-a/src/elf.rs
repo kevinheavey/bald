@@ -134,9 +134,7 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
             linking.spare_dynamic_tags = Some(spare_tags(value));
         }
         // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
-        "--build-id" => {
-            state.elf_layout.build_id.apply(Request::DefaultStyle, state.common.mode.lld());
-        }
+        "--build-id" => state.elf_layout.build_id.apply(Request::DefaultStyle, state.common.mode.lld()),
         "--allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(true),
         "--no-allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(false),
         s if s.starts_with("--orphan-handling=") => {
@@ -174,11 +172,15 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
             reports.warn_execstack_explicit = arg == "--warn-execstack";
         }
         "--no-warn-execstack" => reports.warn_execstack = false,
-        "--error-execstack" => {
-            reports.error_execstack = true;
-        }
+        "--error-execstack" => reports.error_execstack = true,
         "--no-error-execstack" => reports.error_execstack = false,
-        "--warn-textrel" | "--warn-shared-textrel" => reports.warn_textrel = Some(true),
+        "--warn-textrel" | "--warn-shared-textrel" => {
+            reports.warn_textrel = Some(true);
+            // GNU ld's one text-relocation policy: `--warn-textrel` replaces an earlier `-z text`.
+            if !state.common.gold_or_mold && arg == "--warn-textrel" {
+                state.elf_link.z.flags.notext = state.elf_link.z.flags.notext.filter(|&notext| notext);
+            }
+        }
         "--warn-common" => reports.warn_common = true,
         "--no-warn-common" => reports.warn_common = false,
         // LLD (and mold) accept `--sort-common` and ignore it; gold sorts.
@@ -203,9 +205,7 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
             reports.warn_rwx_explicit = true;
         }
         "--no-warn-rwx-segments" => reports.warn_rwx_segments = false,
-        "--error-rwx-segments" => {
-            reports.error_rwx_segments = true;
-        }
+        "--error-rwx-segments" => reports.error_rwx_segments = true,
         "--no-error-rwx-segments" => reports.error_rwx_segments = false,
         // lld/mold spellings a build may reach for. Implemented:
         "--print-icf-sections" => layout.print_icf_sections = true,

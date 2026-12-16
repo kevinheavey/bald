@@ -95,3 +95,38 @@ fn arm_no_warn_mismatch_links_mixed_vfp_abi_objects() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// GNU ld keeps one text-relocation policy, so the last of `-z text`,
+/// `-z notext` and `--warn-textrel` wins: GNU ld 2.44
+/// `ld -shared -z text --warn-textrel` links with "creating DT_TEXTREL in a
+/// shared object", and `--warn-textrel -z notext` links silently. Bald
+/// refused the first and warned for the second. GNU ld also names
+/// "-z execstack command line option" when `--warn-execstack` reports it.
+#[test]
+fn gnu_textrel_policy_is_last_wins() {
+    let triple = "x86_64-linux-gnu";
+    bald_test_support_host_tools::skip_unless!(available(&format!("{triple}-gcc")), "skipping: no {triple}-gcc");
+    let t = TestDir::new();
+    let object = cc(&t, triple, "table.c", "extern int ext;\nint *const table = &ext;\n", &["-O2", "-fno-pic"]);
+    let reference = "/opt/bald-test/binutils-2.44/bin/ld";
+    for (options, warns) in
+        [(&["-z", "text", "--warn-textrel"][..], true), (&["--warn-textrel", "-z", "notext"], false)]
+    {
+        let args: Vec<&str> =
+            ["-shared", "-o", "libtable.so", object.as_str()].into_iter().chain(options.iter().copied()).collect();
+        if Path::new(reference).exists() {
+            let output = command_in(reference, t.dir.path()).args(&args).output().unwrap();
+            assert!(output.status.success(), "GNU ld {options:?}:\n{}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8_lossy(&output.stderr).contains("DT_TEXTREL"), warns, "GNU ld {options:?}");
+        }
+        let output = bald(&t, triple, &args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "bald {options:?}:\n{stderr}");
+        assert_eq!(stderr.contains("DT_TEXTREL"), warns, "bald {options:?}:\n{stderr}");
+    }
+    let start = cc(&t, triple, "start.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
+    let output = bald(&t, triple, &["-z", "execstack", "--warn-execstack", "-o", "image", start.as_str()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("enabling an executable stack because of -z execstack command line option"), "{stderr}");
+}
