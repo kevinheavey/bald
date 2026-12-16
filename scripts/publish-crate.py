@@ -209,9 +209,10 @@ def release_package(package, versions, args, root, cargo, upload, targets=None):
     published = [v["num"] for v in versions or ()]
     if version in published:
         raise ReleaseError(f"{name} {version} is already published; bump this crate's version")
-    # bald 0.0.1 reserved the name before the linker was released.
+    # A lone 0.0.1 is an empty placeholder that reserved the name; the real
+    # release after it is the first one and has no API to check against.
     library = has_library(package)
-    placeholder = name == "bald" and published == ["0.0.1"] and not library
+    placeholder = published == ["0.0.1"]
     if versions is None or placeholder:
         if library:
             if version != "1.0.0":

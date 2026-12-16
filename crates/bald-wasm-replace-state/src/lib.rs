@@ -58,6 +58,8 @@ pub struct Object {
     pub interface: Vec<u64>,
     /// The global names it refers to and does not define.
     pub uses: Vec<String>,
+    /// Those of `uses` it refers to only weakly: they request no member.
+    pub weak_uses: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -73,7 +75,7 @@ pub struct State {
     pub objects: Vec<Object>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL2";
+const MAGIC: &[u8; 8] = b"BWAREPL3";
 
 impl State {
     /// Which object left out each definition its `dead` names; None when
@@ -131,6 +133,8 @@ impl State {
             object.interface.iter().for_each(|&item| word(&mut out, item));
             write_usize(&mut out, object.uses.len());
             object.uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
+            write_usize(&mut out, object.weak_uses.len());
+            object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
         bald_cache_codec::seal(out, 0)
     }
@@ -164,7 +168,8 @@ impl State {
             let unplaced = (chunks()?, chunks()?);
             let interface = input.list::<8, _>(Cursor::word)?;
             let uses = input.list::<8, _>(Cursor::string)?;
-            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses })
+            let weak_uses = input.list::<8, _>(Cursor::string)?;
+            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses })
         })?;
         input.is_done().then_some(Self { output, memory, replaced, objects })
     }
@@ -237,7 +242,8 @@ mod tests {
                 dead: vec!["_RNvCs1_2rg6unused".into()],
                 unplaced: (vec![3], vec![0, 2]),
                 interface: vec![1, 5],
-                uses: vec!["_RNvCs1_2rg4core".into()],
+                uses: vec!["_RNvCs1_2rg4core".into(), "_RNvCs1_2rg4weak".into()],
+                weak_uses: vec!["_RNvCs1_2rg4weak".into()],
             }],
         };
         let bytes = state.encode();

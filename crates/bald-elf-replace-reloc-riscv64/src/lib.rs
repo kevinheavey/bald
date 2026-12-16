@@ -273,9 +273,15 @@ pub fn apply(
         // A low part names its high part's instruction, whose value it
         // takes: of itself it does not say what the pair addresses.
         R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S => {
-            let label = target.address.wrapping_add(if context.lld { addend as u64 } else { 0 });
-            let high = paired.highs.get(&label).ok_or("a PC-relative low part names no high part of its section")?;
-            low(section, at, kind == R_RISCV_PCREL_LO12_I, high.wrapping_add(addend))?;
+            // As in a full link: the label alone names the high part, and
+            // LLD ignores the addend. GNU ld adds it only after checking the
+            // high part's carry and kind, which the full link does.
+            if addend != 0 && !context.lld {
+                return Err("a PC-relative low part with an addend needs a full link".into());
+            }
+            let high =
+                paired.highs.get(&target.address).ok_or("a PC-relative low part names no high part of its section")?;
+            low(section, at, kind == R_RISCV_PCREL_LO12_I, *high)?;
         }
         R_RISCV_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S => {
             if target.import.is_some() {

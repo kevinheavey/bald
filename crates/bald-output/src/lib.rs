@@ -435,30 +435,42 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 }
                 let partials = (hash_id && content_res.is_ok() && dyn_eh_res.is_ok()).then(|| {
                     if early_digest {
-                        par.into_iter(0..boundary_chunk)
-                            .map(|chunk| {
-                                early_partials[chunk].with(Option::take).unwrap_or_else(|| {
-                                    if zero_chunks.binary_search(&chunk).is_ok() {
-                                        return bald_output_digest::digest_zero_chunk(chunk);
+                        // Hash only the chunks the copy left, one task each:
+                        // they lie together (code, the debug sections' ends),
+                        // and split by count over every chunk they fell to a
+                        // few workers for ~1.3 ms of ruff's link.
+                        let missing: Vec<usize> = (0..boundary_chunk)
+                            .filter(|&chunk| early_partials[chunk].with(|partial| partial.is_none()))
+                            .collect();
+                        let hashed: Vec<_> = par
+                            .iter(&missing)
+                            .with_max_len(1)
+                            .map(|&chunk| {
+                                if zero_chunks.binary_search(&chunk).is_ok() {
+                                    return bald_output_digest::digest_zero_chunk(chunk);
+                                }
+                                let start = chunk * DIGEST_CHUNK;
+                                let bytes = &content[start..start + DIGEST_CHUNK];
+                                let partial = digest_chunk_partial(chunk, bytes);
+                                // Only a streaming write drops its pages here.
+                                #[cfg(target_os = "linux")]
+                                if early_digest_discard {
+                                    unsafe {
+                                        libc::madvise(
+                                            bytes.as_ptr() as *mut libc::c_void,
+                                            bytes.len(),
+                                            libc::MADV_DONTNEED,
+                                        );
                                     }
-                                    let start = chunk * DIGEST_CHUNK;
-                                    let bytes = &content[start..start + DIGEST_CHUNK];
-                                    let partial = digest_chunk_partial(chunk, bytes);
-                                    // Only a streaming write drops its pages here.
-                                    #[cfg(target_os = "linux")]
-                                    if early_digest_discard {
-                                        unsafe {
-                                            libc::madvise(
-                                                bytes.as_ptr() as *mut libc::c_void,
-                                                bytes.len(),
-                                                libc::MADV_DONTNEED,
-                                            );
-                                        }
-                                    }
-                                    partial
-                                })
+                                }
+                                partial
                             })
-                            .collect()
+                            .collect();
+                        let mut hashed = hashed.into_iter();
+                        (0..boundary_chunk)
+                            .map(|chunk| early_partials[chunk].with(Option::take).or_else(|| hashed.next()))
+                            .collect::<Option<Vec<_>>>()
+                            .expect("every chunk is digested")
                     } else {
                         // SAFETY: joined content writers; prefix owns complete shared-file pages.
                         unsafe { digest_mapped_prefix(par, content, boundary_chunk, compare_reused, &zero_chunks) }

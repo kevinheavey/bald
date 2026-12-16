@@ -35,11 +35,11 @@ PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "me
 # can exhaust memory. Use the same solver for proofs and fault replays.
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
-# On X196 and X213 this saves about 2 GiB each with the same cover counts.
+# Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-aarch64-memtag", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
-    "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index", "bald-resolve-extract-onepass",
-    "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
+    "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
+    "bald-elf-incr-endbr", "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index",
+    "bald-resolve-extract-onepass", "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
 }
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,17 +79,32 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-aarch64-encoding", "bald-args-brackets", "bald-args-output-mode", "bald-arm-a8", "bald-elf-arm-pc",
-    "bald-elf-error-policy", "bald-elf-incr-route", "bald-elf-loongarch", "bald-elf-replace-budget",
-    "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64",
-    "bald-gc-edges", "bald-icf-partition", "bald-incremental-slots", "bald-input-cache-check",
-    "bald-input-cache-format", "bald-input-facts", "bald-layout-bin-chunks", "bald-macho-chain-encoding",
+    "bald-aarch64-auth-relr", "bald-aarch64-encoding", "bald-aarch64-got-relax", "bald-args-brackets",
+    "bald-args-output-mode", "bald-arm-a8", "bald-binary-write", "bald-bumpalloc-classes",
+    "bald-codeview-reindex", "bald-elf-arm-pc", "bald-elf-error-policy", "bald-elf-incr-route",
+    "bald-elf-loongarch", "bald-elf-replace-budget", "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64",
+    "bald-elf-replace-reloc-riscv64", "bald-gc-edges", "bald-icf-partition", "bald-icf-prefilter",
+    "bald-incremental-slots", "bald-input-cache-check", "bald-input-cache-format",
+    "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
+    "bald-input-patch-compare", "bald-input-patch-relocs", "bald-input-rank", "bald-layout-bin-chunks",
+    "bald-layout-relax-drift", "bald-lld-lto-options", "bald-llvm-lto-types", "bald-macho-chain-encoding",
     "bald-macho-incr-imports", "bald-macho-incr-live", "bald-macho-incr-slots", "bald-macho-stubs",
-    "bald-macho-unwind-write", "bald-output-apply-util", "bald-pe-directory-merge",
-    "bald-pe-incr-weak-frontier", "bald-pe-write-types", "bald-performance-policy", "bald-resolve-binding",
-    "bald-riscv-encoding", "bald-validate-bindings", "bald-validate-dispatch", "bald-validate-pool",
-    "bald-validate-provider", "bald-veneer-ranges", "bald-wasm-select",
+    "bald-macho-unwind-write", "bald-memory-advice", "bald-output-apply-util", "bald-pe-directory-merge",
+    "bald-pe-gnu-reach", "bald-pe-incr-reserve", "bald-pe-incr-weak-frontier", "bald-pe-lto-support",
+    "bald-pe-write-types", "bald-performance-policy", "bald-pool-topology", "bald-range-index",
+    "bald-reloc-scan", "bald-resolve-binding", "bald-riscv-encoding", "bald-validate-bindings",
+    "bald-validate-dispatch", "bald-validate-merge", "bald-validate-pool", "bald-validate-provider",
+    "bald-validate-replacement", "bald-validate-slots", "bald-validate-startup", "bald-validate-tls-slots",
+    "bald-veneer-ranges", "bald-wasm-data-order", "bald-wasm-select", "bald-x86-retpoline",
 }
+
+
+def minisat_options(crate):
+    # Compare all 25 bytes of __indirect_function_table without
+    # increasing the unwind limit of every table layout loop.
+    if crate == "bald-wasm-types":
+        return (*MINISAT, "--unwindset", "memcmp.0:26")
+    return MINISAT
 
 
 def crate_groups(crates):
@@ -154,10 +169,13 @@ def harness_options(harness, report, cbmc_args):
     backend = ["-Z", "unstable-options"]
     if harness == "proofs::long::long_name_placement":
         return list(EXPLICIT_ARRAYS), 0
-    # Whole arrays cost several GiB on final placement. Keep that
-    # setting for the older suffix proofs, including the retain case.
-    if (cbmc_args == ("--no-array-field-sensitivity",)
-            and harness != "final_placement::final_grown_placement_preserves_both_markers"):
+    # The placement and name proofs share the default array encoding
+    # used in their mutation replays. Keep whole arrays for span edits.
+    if cbmc_args == ("--no-array-field-sensitivity",) and harness not in {
+        "final_placement::final_grown_placement_preserves_both_markers",
+        "proofs::replacement_respects_whole_name_order",
+        "proofs::short_name_recovers_every_suffix_byte",
+    }:
         return [*backend, "--cbmc-args", *cbmc_args], 0
     args = []
     lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
@@ -380,18 +398,19 @@ def main() -> int:
         elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
-            # Four workers fit the relocation writer suite. Keep the
-            # replacement proofs at their existing two-worker limit.
-            workers = "4" if crate == "bald-output-dyn-relocs" else "2"
-            jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
+            # Bound both suites even on hosts with more than four CPUs.
+            jobs = ["--jobs", "4", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
             # Keep the response frame proofs at two workers. Each can
             # use several GiB and response mutations still run alone.
-            workers = {"bald-args-parse-a": "4", "bald-args-parse-b": "3", "bald-pdb-type-index": "3"}.get(crate, "2")
+            workers = {
+                "bald-args-diagnostics": "4", "bald-args-parse-a": "4",
+                "bald-args-parse-b": "3", "bald-pdb-type-index": "3",
+            }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
+            rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
             rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pe-driver-lld-options":
@@ -400,13 +419,15 @@ def main() -> int:
             # CBMC 6.11 loses the moved span when Vec::retain removes
             # the first of two owners with array field splitting.
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--no-array-field-sensitivity",))
+                                         workers=3, cbmc_args=("--no-array-field-sensitivity",))
         elif crate == "bald-args-pe-options":
             rc = verify_pe_options([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                    dict(env, CARGO_BUILD_JOBS="4" if args.parallel else "1"), expected, args.parallel)
         elif crate == "bald-layout-dyn-gnu-order":
+            # The two lookup proofs spend more time eliminating variables
+            # than solving. The remaining seven use the default encoding.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--arrays-uf-never",))
+                                         workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate == "bald-gc-mark":
             # Variable elimination dominates solving the activation scan.
             # Four concurrent proofs peaked above 11 GiB locally.

@@ -102,7 +102,6 @@ impl BuildId {
     }
 }
 /// --unresolved-symbols=<mode>: which undefined references are errors.
-///
 /// Reporting policy for unresolved references in regular objects and shared libraries.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Unresolved {
@@ -474,10 +473,11 @@ pub struct LinkingArgs {
     /// `NOCROSSREFS` groups from a script: (to_only, output section names).
     pub no_cross_refs: Vec<(bool, Vec<Vec<u8>>)>,
     pub no_cross_refs_from: Option<usize>,
-    /// -plugin <path>: the LTO plugin shared object (GCC's liblto_plugin.so
-    /// or LLVM's LLVMgold.so).
+    /// -plugin <path>: the LTO plugin (GCC's liblto_plugin.so or LLVM's LLVMgold.so).
     pub plugins: Vec<(String, Vec<String>)>,
     pub plugin: Option<String>,
+    /// ld.lld mode: the driver's compiler plugin, which LLD ignores; slim GCC IR uses it.
+    pub lld_driver_plugin: Option<String>,
     /// Plugin options in command-line order, including `-mllvm` and `--lto-O` aliases.
     pub plugin_opts: Vec<String>,
     pub fat_lto_objects: bool,

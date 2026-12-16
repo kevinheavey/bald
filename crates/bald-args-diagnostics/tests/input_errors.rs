@@ -2,8 +2,9 @@
 
 use bald_args_diagnostics::input_errors::{Terminal, finish};
 
+// Eight input results and one final iterator check.
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(9)]
 fn elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix() {
     let failed: [bool; 8] = kani::any();
     let limit: usize = kani::any();
@@ -54,8 +55,9 @@ fn elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix() {
     );
 }
 
+// Five inputs plus one option error can fill all six report slots.
 #[kani::proof]
-#[kani::unwind(9)]
+#[kani::unwind(7)]
 fn rejected_elf_options_share_the_input_budget_in_argv_order() {
     use bald_args_diagnostics::input_errors::{OptionError, finish_rejected};
 

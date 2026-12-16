@@ -47,17 +47,21 @@ class RequiredCovers(unittest.TestCase):
             with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
                 check_named_covers(report, 2, covers)
 
-    def test_suffix_placement_keeps_array_flags_local_to_older_proofs(self):
+    def test_suffix_placement_shares_default_array_flags_with_names(self):
         placement = "final_placement::final_grown_placement_preserves_both_markers"
         long_name = "proofs::long::long_name_placement"
         removal = "proofs::after_removal_fits_agrees_with_every_retained_contribution"
         flags = ("--no-array-field-sensitivity",)
         for parallel in (False, True):
-            reports = [(placement, ""), (removal, ""), (long_name, "")]
-            groups = list(kani.harness_groups(reports, flags, parallel, {placement: 4, long_name: 3}))
-            self.assertEqual(len(groups), 3)
+            shared = [placement, "proofs::replacement_respects_whole_name_order",
+                      "proofs::short_name_recovers_every_suffix_byte"]
+            reports = [(name, "") for name in [*shared, removal, long_name]]
+            expected = dict(zip([*shared, long_name], [6, 5, 4, 3], strict=True))
+            groups = list(kani.harness_groups(reports, flags, parallel, expected))
+            self.assertEqual(len(groups), 3 if parallel else 5)
             by_name = {tuple(names): list(args) for names, args in groups}
-            self.assertEqual(by_name[(placement,)], [])
+            for group in [tuple(shared)] if parallel else [(name,) for name in shared]:
+                self.assertEqual(by_name[group], [])
             self.assertEqual(by_name[(long_name,)], list(kani.EXPLICIT_ARRAYS))
             self.assertEqual(by_name[(removal,)], ["-Z", "unstable-options", "--cbmc-args", *flags])
 
@@ -90,7 +94,9 @@ class RequiredCovers(unittest.TestCase):
         self.assertEqual(args[-1], "batch.0:5,batch.1:1,batch.2:4")
 
     def test_parallel_flag_reaches_loop_discovery_suites(self):
-        crates = ["bald-gc-mark", "bald-layout-dyn-gnu-order", "bald-pdb-msf", "bald-pe-incr-suffix-order"]
+        workers = {"bald-gc-mark": 3, "bald-layout-dyn-gnu-order": 4,
+                   "bald-pdb-msf": 2, "bald-pe-incr-suffix-order": 3}
+        crates = list(workers)
         for flags in ([], ["--parallel"]):
             with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
                     patch.object(kani, "crates_with_proofs", return_value=crates), \
@@ -98,13 +104,15 @@ class RequiredCovers(unittest.TestCase):
                     patch("kani.verify_with_loop_bounds", return_value=0) as verify_loops, redirect_stdout(StringIO()):
                 self.assertEqual(kani.main(), 0)
             self.assertEqual(verify_loops.call_count, len(crates))
-            for call in verify_loops.call_args_list:
+            for crate, call in zip(crates, verify_loops.call_args_list, strict=True):
+                self.assertIn(crate, call.args[0])
                 self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
-                workers = 3 if "bald-gc-mark" in call.args[0] else 2
-                self.assertEqual(call.kwargs.get("workers", 2), workers)
+                self.assertEqual(call.kwargs.get("workers", 2), workers[crate])
+                if crate == "bald-layout-dyn-gnu-order":
+                    self.assertEqual(call.kwargs["cbmc_args"], ("--arrays-uf-never", "--no-sat-preprocessor"))
 
     def test_relocation_workers_keep_loop_contracts_and_object_limits(self):
-        for crate, workers in (("bald-output-dyn-relocs", "4"), ("bald-elf-replace-relr", "2")):
+        for crate in ("bald-output-dyn-relocs", "bald-elf-replace-relr"):
             for flags in ([], ["--parallel"]):
                 with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
                         patch.object(kani, "crates_with_proofs", return_value=[crate]), \
@@ -116,7 +124,7 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(command[-2:], ["--object-bits", "11"])
                 self.assertEqual(expected, REQUIRED[crate])
                 if flags:
-                    self.assertEqual(command[command.index("--jobs") + 1], workers)
+                    self.assertEqual(command[command.index("--jobs") + 1], "4")
                 else:
                     self.assertNotIn("--jobs", command)
 
@@ -181,6 +189,21 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(options["jobs"], 4 if parallel else None)
                 self.assertEqual(env["CARGO_BUILD_JOBS"], "8")
 
+    def test_diagnostics_keep_minisat_in_both_modes(self):
+        crate = "bald-args-diagnostics"
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            command = proof.call_args.args[0]
+            self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
+            if flags:
+                self.assertEqual(command[command.index("--jobs") + 1], "4")
+            else:
+                self.assertNotIn("--jobs", command)
+
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)
@@ -195,8 +218,11 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(kani.main(), 0)
             with patch("subprocess.run") as mutation:
                 replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
+            options = list(kani.MINISAT)
+            if name == "X196":
+                options.extend(["--unwindset", "memcmp.0:26"])
             for command in (proof.call_args.args[0], mutation.call_args.args[0]):
-                self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
+                self.assertEqual(command[command.index("--solver"):], options)
             command = proof.call_args.args[0]
             workers = {"X121": "4", "X213": "3", "MEM5": "3"}
             self.assertEqual(command[command.index("--jobs") + 1], workers.get(name, "2"))
@@ -226,6 +252,20 @@ class RequiredCovers(unittest.TestCase):
         with patch.object(kani, "SHARED_RUN", set(selected)), patch.dict(REQUIRED, {"pkg2": {"a": 1}}):
             self.assertEqual(kani.verification_groups(selected, True), [["pkg1", "pkg3"], ["pkg2"]])
             self.assertEqual(kani.verification_groups(selected, False), [["pkg1"], ["pkg2"], ["pkg3"]])
+
+    def test_batching_does_not_drop_package_specific_flags(self):
+        # Run eligible packages individually to catch overrides bypassed
+        # when the runner handles a multi-package group.
+        selected = sorted(kani.SHARED_RUN - REQUIRED.keys())
+        with patch.object(sys, "argv", ["kani.py", "--parallel", *selected]), \
+                patch.object(kani, "SHARED_RUN", set()), \
+                patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                patch.object(kani, "verify", return_value=0) as verify_one, redirect_stdout(StringIO()):
+            self.assertEqual(kani.main(), 0)
+        self.assertEqual(verify_one.call_count, len(selected))
+        for crate, call in zip(selected, verify_one.call_args_list, strict=True):
+            self.assertEqual(call.args[0], ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate,
+                                           "--jobs", "--output-format=terse"])
 
     def test_short_suites_share_bounded_batches_in_selection_order(self):
         selected = [f"pkg{i}" for i in range(10)]

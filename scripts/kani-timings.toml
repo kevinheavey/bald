@@ -58,9 +58,9 @@ bald-pe-driver-lld-options = 75
 bald-layout-bin-merge-scan = 80
 bald-output-record-copy = 120
 bald-input-format = 70
-# Nine serial harnesses including table serialization and both lookups.
-# Allow for loop discovery and per-harness compilation.
-bald-layout-dyn-gnu-order = 240
+# Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
+# with four workers and no preprocessing on the two lookups.
+bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by
@@ -84,7 +84,6 @@ bald-elf-incr-endbr = 105
 bald-aarch64-memtag = 75
 bald-version-script-lex = 105
 bald-call-graph-sort = 105
-bald-veneer-bins = 140
 bald-layout-merge-types = 90
 bald-bucket-sort = 90
 bald-llvm-lto-policy = 140
@@ -92,11 +91,8 @@ bald-script-expr = 70
 bald-parallel-write = 65
 bald-resolve-shards = 65
 bald-eh-frame = 75
-bald-layout-placement = 120
 bald-pe-icf-candidates = 80
-bald-wasm-tables = 120
 bald-wasm-segments = 80
-bald-elf-replace-symtab = 110
 bald-layout-bin-merge-grouped = 110
 bald-resolve-comdat = 40
 bald-pdb-index = 50
@@ -124,19 +120,22 @@ bald-args-pe-options = 200
 bald-args-parse-b = 165
 bald-args-native = 75
 bald-layout-dyn-strings = 120
-bald-wasm-types = 170
+# Two checked map slots and a separate memcmp bound for X196.
+bald-wasm-types = 35
 bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
-bald-args-threads = 125
+# Mean of 49670538548, 49746684828 and 49751306657, scaled by the
+# local ratios for thread selection (209 / 411) and diagnostics
+# (median of three runs, 198 seconds against a 343-second baseline).
+bald-args-threads = 60
+bald-args-diagnostics = 125
 bald-wasm-options = 152
 bald-wasm-replace-image = 60
 bald-elf-replace-population = 80
 bald-sframe = 85
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-args-diagnostics = 126
 bald-macho-incr-image = 121
-bald-args-values = 116
 bald-input-selection = 116
 bald-args-pe-defaults = 110
 bald-elf-replace-spans = 110
@@ -156,6 +155,70 @@ bald-args-parser = 71
 bald-macho-dyld = 67
 bald-macho-incr-next = 50
 bald-macho-incr-state = 48
+
+# Median of runs 49653928728, 49661498055, 49670538548, 49746684828
+# and 49751306657 for estimates off by at least 45 seconds and 20%.
+bald-args-values = 60
+bald-elf-replace-symtab = 55
+bald-layout-placement = 60
+bald-pdb-type-index = 80
+bald-veneer-bins = 80
+bald-wasm-tables = 75
+
+# Replace the 20-second default for short suites sharing an invocation
+# and for suites taking at least twice the default. Median individual
+# times from runs 49653928728, 49661498055 and 49670538548, rounded
+# to five seconds with a five-second minimum.
+bald-aarch64-auth-relr = 5
+bald-aarch64-got-relax = 5
+bald-archive-providers = 65
+bald-args-build-elf = 50
+bald-args-pe-conflicts = 45
+bald-args-pe-mingw = 45
+bald-binary-write = 10
+bald-bumpalloc-classes = 5
+bald-codeview-reindex = 5
+bald-driver-options = 55
+bald-driver-options-trie = 45
+bald-elf-replace-reach = 50
+bald-gc-unwind = 40
+bald-icf-prefilter = 10
+bald-input-cache-merge-scan = 10
+bald-input-dedup = 10
+bald-input-file-name = 10
+bald-input-name = 50
+bald-input-patch-compare = 5
+bald-input-patch-relocs = 15
+bald-input-rank = 10
+bald-layout-relax-drift = 5
+bald-lld-lto-options = 15
+bald-llvm-lto-types = 10
+bald-macho-core = 40
+bald-macho-fat = 60
+bald-macho-incr-thunks = 45
+bald-memory-advice = 15
+bald-output-patch-windows = 50
+bald-pdb-dbi = 50
+bald-pe-extract-scan = 55
+bald-pe-gnu-reach = 15
+bald-pe-incr-ordered-record = 45
+bald-pe-incr-reserve = 10
+bald-pe-lto-support = 10
+bald-pe-pseudo-reloc = 45
+bald-pe-write-validate = 50
+bald-pool-topology = 10
+bald-range-index = 10
+bald-reloc-scan = 10
+bald-reproduce = 45
+bald-section-hints = 50
+bald-symbol-insertion-names = 70
+bald-validate-merge = 5
+bald-validate-replacement = 10
+bald-validate-slots = 10
+bald-validate-startup = 10
+bald-validate-tls-slots = 5
+bald-wasm-data-order = 5
+bald-x86-retpoline = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
 bald-aarch64-encoding = 8
@@ -201,11 +264,12 @@ bald-timing = 20
 # File writes, mapped reads and reopening (X171–X183).
 bald-elf-replace-elf = 100
 bald-elf-replace-image = 80
+# Still 130 after scaling 211 seconds in run 49751306657 by the
+# local four-worker to two-worker time ratio (234 / 382).
 bald-elf-replace-relr = 130
 bald-macho-thunks = 70
 bald-output-patch = 295
 bald-pauth-relr = 60
-bald-pdb-type-index = 125
 # Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
 # the local two-worker time ratio (348 / 644), rounded to five seconds.
 bald-response = 460
@@ -217,7 +281,9 @@ bald-args-macho = 110
 bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
 bald-native-argv = 105
-bald-pe-incr-suffix-order = 165
+
+# Three PE name and placement proofs share one invocation.
+bald-pe-incr-suffix-order = 135
 
 # Hosted run 49137010382, with OPT5, X14, X16 and completed X25–X36
 # cases from 49150304998. For each harness, sum the seconds from
@@ -225,6 +291,80 @@ bald-pe-incr-suffix-order = 165
 # Divide by (cases + 1) and round to the nearest five seconds per run.
 # The default is 35 seconds for unlisted harnesses.
 [mutations]
+# Median of runs 49653928728, 49661498055, 49670538548, 49746684828
+# and 49751306657 for estimates off by at least 45 seconds and 20%.
+# Divide each group by its edits plus one clean baseline. Round to five
+# seconds per invocation, with a five-second minimum. Keep the separate
+# estimates for X159 and X196, which changed after the sample.
+a_listed_worker_never_closes_an_unrelated_handle = 10
+a_missing_table_refuses_the_first_packable_record = 5
+a_rewrite_preserves_pointwise_membership_and_rela_order = 5
+a_symbolic_word_checks_every_spare_byte = 5
+added_segment_stays_below_the_published_data_end = 5
+arbitrary_relr_pass_forwards_only_the_fitting_current_table = 5
+arbitrary_relr_slot_partitions_the_reserved_output = 10
+automatic_discovery_matches_a_fresh_expansion = 65
+branch_modes_preserve_targets_and_link_intent = 5
+cached_short_page_accepts_only_complete_chunks = 10
+claimed_and_reopened_descriptors_preserve_prepared_bytes = 10
+combine_matches_one_adler_step = 5
+custom_array_repair_publishes_the_cursor_without_private_room = 10
+debug_map_keeps_each_size_with_its_own_function = 10
+declined_patch_releases_the_full_link_destination = 10
+decoded_pc32_iff_exact_signed_field = 5
+default_insertion_reclassifies_cached_global_rows = 10
+discarded_input_keeps_its_definition_after_the_script = 10
+empty_child_response_still_returns_a_frame = 60
+every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
+every_certified_table_byte_maps_contiguously_and_excludes_bss = 60
+every_word_advances_or_resets_a_checked_cursor = 5
+exchanging_rela_rows_changes_only_a_colliding_addend = 45
+explicit_cache_replacement_requires_a_complete_signature = 5
+failed_map_file_stops_both_linkers_before_stdout = 5
+flushing_emits_exactly_the_pending_sites_and_makes_progress = 10
+full_width_fields_match_the_forward_expression = 5
+gnu_low_must_fit_the_already_written_high = 10
+gnu_tails_terminate_without_a_shared_external = 10
+grouped_and_conditional_drain_matches_transitive_closure = 170
+imported_branches_reach_the_arm_stub_without_changing_link_intent = 10
+induction_keeps_every_unreachable_local_site = 10
+induction_preserves_checked_span_and_executable_count = 10
+inserting_a_sorted_site_marks_exactly_its_slot_once = 10
+lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 20
+legacy_mov_preserves_its_neighbors = 10
+legacy_mov_scan_covers_layout_drift = 5
+legacy_sites_are_only_complete_mov_or_call = 5
+library_bounds_decline_only_escaping_writable_placements = 5
+lld_low_uses_its_label_without_the_addend = 5
+missing_child_response_retains_the_decoded_marker = 65
+module_header_preserves_every_field = 5
+module_index_survives_dbi_encoding_without_aliasing_nil = 10
+native_option_distinguishes_names_values_and_library_paths = 10
+only_the_sealed_predecessor_is_restored = 25
+only_tls_nobits_preserves_the_load_cursor = 10
+ordinary_shards_preserve_file_order_and_winner = 60
+overlapping_repairs_still_require_valid_fields = 75
+padding_keeps_the_full_count_or_preserves_the_old_setting = 60
+pending_routes_reach_the_file_before_clearance = 165
+refresh_cannot_certify_a_replacement_after_failed_capture = 5
+relative_site_partition_after_relaxation = 10
+remaining_slots_partition_the_word_until_exhaustion = 5
+replacement_respects_whole_name_order = 60
+replacing_an_edge_preserves_survivors_and_pops_the_minimum = 130
+retained_candidates_keep_fresh_indices = 105
+retained_empty_bss_shares_the_file_load = 10
+routed_section_bounds_bracket_the_same_output = 10
+segment_sizes_reserve_space_but_section_headers_hide_private_tails = 25
+signature_history_preserves_demand_and_unrelated_variants = 5
+stack_option_reaches_the_encoded_note_without_input_properties = 5
+string_reservation_and_signing_follow_indirect_symbols = 55
+sysv_single_bucket_reaches_both_rows_exactly_once = 10
+tls_headers_track_each_class_after_rebuilding = 20
+two_fields_partition_every_byte = 5
+two_group_activation_matches_the_new_frontier = 60
+unplaced_symbol_cannot_contribute_a_function_or_boundary = 10
+version_memo_cannot_change_a_rewritten_symtab_binding = 10
+
 # Median group times in 49653928728, 49661498055 and 49670538548,
 # for groups off by at least a minute and 20%. Divide by the number
 # of edits plus one baseline as above. The revised X159 uses the default.
@@ -256,9 +396,9 @@ ordinary_child_response_has_two_words = 65
 ordinary_publication_preserves_the_previous_generation_on_error = 5
 outer_escaped_response_tokens = 55
 outer_plain_response_tokens = 45
-partial_table_marker_preserves_unrelocated_calls_at_zero = 135
+# X196 took 56 seconds locally for the baseline and mutation together.
+partial_table_marker_preserves_unrelocated_calls_at_zero = 30
 pe_exclusions_keep_exactly_nonempty_names = 95
-pending_routes_reach_the_file_before_clearance = 125
 provider_remembers_early_demand_and_never_extracts_twice = 5
 reopening_a_published_table_recovers_the_mapped_addend = 35
 rollback_restores_only_the_unwritten_move = 40
@@ -285,7 +425,6 @@ the_last_overlapping_word_wins_at_each_file_byte = 35
 disjoint_mapped_writes_commute_and_preserve_the_gap = 25
 queuing_an_addend_preserves_the_earlier_bytes_and_skips_empty_intervals = 10
 reparsed_load_headers_use_the_first_file_backed_match = 35
-every_certified_table_byte_maps_contiguously_and_excludes_bss = 90
 disjoint_application_and_table_extents_do_not_alias_in_the_file = 60
 translated_table_read_needs_both_file_and_segment_bounds = 30
 dynamic_lookup_preserves_the_first_relocation_destinations = 20
@@ -293,10 +432,6 @@ dynamic_lookup_preserves_the_first_relocation_destinations = 20
 real_guard_releases_the_source_name_after_rename = 5
 redirected_failure_does_not_unlink_a_new_owner = 5
 got_discovery_never_resolves_a_type_index = 5
-lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 50
-only_the_sealed_predecessor_is_restored = 55
-tls_headers_track_each_class_after_rebuilding = 45
-segment_sizes_reserve_space_but_section_headers_hide_private_tails = 55
 definition_origin_controls_merged_section_directives = 30
 deferred_section_sentinels_count_reloc_once = 20
 assembly_follows_callback_ids_across_holes = 10
@@ -312,8 +447,6 @@ heap_follows_both_ranges_and_aligns_only_when_needed = 5
 exidx_merge_respects_every_boundary_and_terminal = 35
 only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
-string_reservation_and_signing_follow_indirect_symbols = 80
-padding_keeps_the_full_count_or_preserves_the_old_setting = 30
 explicit_padding_is_never_a_machine_default = 115
 # X83–X93 use local clean and fault runs until hosted timings are available.
 name_length_preserves_all_significant_bits_and_cursor = 10
@@ -382,7 +515,6 @@ elf32_loader_recovers_exactly_three_sites = 70
 elf32_stream_visits_exactly_the_input_sites = 25
 elf64_history_loads_the_last_published_value = 90
 empty_child_has_no_response_tokens = 20
-empty_child_response_still_returns_a_frame = 85
 empty_child_resumes_the_outer_tokens = 20
 empty_first_matches_the_wire_image = 10
 empty_group_preserves_each_fragment_and_shard = 60
@@ -404,7 +536,6 @@ flags_require_consensus = 5
 folded_tails_follow_the_first_word = 20
 generated_ring_visits_just_the_roots_group = 15
 gnu_longest_token_and_value = 30
-grouped_and_conditional_drain_matches_transitive_closure = 130
 grouped_comparisons_cover_each_shard_boundary = 5
 headers_preserve_definition_identity = 65
 heap_operand_obeys_signed_width_and_byte_limit = 50
@@ -418,7 +549,6 @@ lookup_matches_each_grammar_independently = 40
 malformed_origin_never_dispatches_record_slots = 15
 marked_ordinals_publish_in_serial_order = 15
 materialized_members_only_pass_strong_references = 10
-missing_child_response_retains_the_decoded_marker = 95
 missing_escaped_marker_stays_literal = 15
 missing_outer_file_preserves_the_entire_command = 15
 mixed_formats_advance_to_the_terminator_or_fail_once = 30
@@ -438,7 +568,6 @@ ordinary_amd64_rel32_writes_only_representable_displacements = 70
 ordinary_drain_consumes_every_reachable_seed = 225
 # Local DRV3 took 259 s including its clean baseline.
 outer_files_produce_exact_response_frames = 130
-overlapping_repairs_still_require_valid_fields = 50
 page_claims_preserve_multiplicity = 15
 page_edge_hits_follow_instruction_boundaries = 5
 partial_words_equal_the_zero_padded_suffix = 10
@@ -458,11 +587,9 @@ relaxed_placements_use_only_final_extents = 15
 remapped_sites_choose_exactly_one_dynamic_table = 5
 removed_indices_repair_all_boundaries = 5
 removing_all_sites_retains_unpacked_rela = 30
-replacing_an_edge_preserves_survivors_and_pops_the_minimum = 105
 representative_results_expand_in_fragment_order = 25
 reserved_gather_uses_only_the_stream_prefix = 30
 resolved_import_precedes_the_implicit_table = 75
-retained_candidates_keep_fresh_indices = 80
 retained_map_requires_both_generation_identities = 20
 retained_shares_follow_the_winning_owner = 80
 retry_keeps_the_final_bitmap = 45
@@ -473,7 +600,6 @@ elf32_encoder_pushes_visit_each_input_site_once = 35
 elf64_encoder_pushes_visit_each_input_site_once = 40
 the_written_reservation_preserves_loader_effects = 95
 a_rela_row_updates_exactly_the_mapped_addend_bytes = 35
-exchanging_rela_rows_changes_only_a_colliding_addend = 85
 a_common_suffix_erases_the_difference_at_its_first_matching_write = 40
 only_a_published_patch_exposes_a_staged_difference = 10
 scaled_chunks_keep_records_and_rebase_references = 50

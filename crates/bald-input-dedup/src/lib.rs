@@ -126,8 +126,37 @@ pub fn repeated_members_positioned(units: &mut Vec<RawInput<'_>>, object_bytes: 
     dedup_members(units, positions)
 }
 
+/// Whether two members may share a byte range. An archive's members follow
+/// one another in its mapping, so its run of members spans one interval;
+/// only overlapping intervals (a mapping read twice) can repeat a member.
+/// Checking a few hundred intervals spared ruff's link a 4,000-entry table
+/// built on the main thread (0.1 ms) when nothing repeats.
+fn may_repeat(units: &[RawInput<'_>]) -> bool {
+    /// The most bytes between members a run spans: a header and padding.
+    const RUN_GAP: usize = 4096;
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for unit in units {
+        let RawInput::Member(member) = unit else {
+            continue;
+        };
+        let (start, end) = (member.data.as_ptr() as usize, member.data.as_ptr() as usize + member.data.len());
+        match runs.last_mut() {
+            // Only a member's header separates it from the one before. A
+            // zero-length member starts its own run: its range is a point
+            // another member can share.
+            Some(run) if (run.1..=run.1 + RUN_GAP).contains(&start) && start > run.0 && end > start => run.1 = end,
+            _ => runs.push((start, end)),
+        }
+    }
+    runs.sort_unstable();
+    runs.windows(2).any(|pair| pair[1].0 < pair[0].1 || pair[1].0 == pair[0].0)
+}
+
 #[inline(never)]
 fn dedup_members(units: &mut Vec<RawInput<'_>>, positions: &mut [u32]) -> u64 {
+    if !may_repeat(units) {
+        return 0;
+    }
     let capacity = units.len();
     let mut seen = FxHashMap::default();
     let mut removed = 0u64;
@@ -183,6 +212,36 @@ fn dedup_members(units: &mut Vec<RawInput<'_>>, positions: &mut [u32]) -> u64 {
 mod tests {
     use super::*;
     use bald_input_types::{LtoUnit, MemberUnit};
+
+    fn member<'a>(data: &'a [u8]) -> MemberUnit<'a> {
+        MemberUnit {
+            grouped: false.into(),
+            has_deplibs: false,
+            name: "a(member)",
+            archive_name_len: 0,
+            rank: 0,
+            read_until: Default::default(),
+            data,
+            symbols: bald_input_types::MemberSymbols::EMPTY,
+        }
+    }
+
+    #[test]
+    fn only_a_range_read_twice_may_repeat() {
+        let first = [0u8; 256];
+        let second = [0u8; 64];
+        // Two archives' consecutive members, each archive's after a gap.
+        let units = [member(&first[..60]), member(&first[120..200]), member(&second[..32]), member(&second[40..])];
+        let raw: Vec<_> = units.iter().map(RawInput::Member).collect();
+        assert!(!may_repeat(&raw));
+        // The first archive read again, after the second.
+        let again = [member(&first[..60]), member(&first[120..200])];
+        let repeated: Vec<_> = units.iter().chain(&again).map(RawInput::Member).collect();
+        assert!(may_repeat(&repeated));
+        // Zero-length members at the same point.
+        let empty = [member(&first[250..250]), member(&first[250..250])];
+        assert!(may_repeat(&empty.iter().map(RawInput::Member).collect::<Vec<_>>()));
+    }
 
     #[test]
     fn keeps_first_occurrence_aliases_distinct_ranges_and_lto_claims() {

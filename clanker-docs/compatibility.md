@@ -516,7 +516,11 @@ several `-plugin` entries may be given, each `--plugin-opt` belonging to the
 preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
 `-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
 options are ignored (a `-plugin` that is not a compiler's gets a warning,
-below).
+below), except that slim GCC IR, which LLD would link as empty objects, is
+compiled through the GCC plugin the driver named (its `lto-wrapper` is the one
+beside it). Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
+The driver's plugin comes first because the `gcc` on PATH need not be the
+compiler that wrote the IR.
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
@@ -652,7 +656,26 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
-  gives the alias its target's visibility.
+  gives the alias its target's visibility. An alias of a hidden absolute
+  symbol is exported as an absolute.
+- These follow ld64 where ld64.lld differs:
+  - `-dead_strip` keeps every regular, zerofill, coalesced, TLV and
+    `__interpose` section of an object without `MH_SUBSECTIONS_VIA_SYMBOLS`
+    (`SymboledSection::dontDeadStrip`). It still strips that object's
+    literals, C strings, pointer sections, `__eh_frame`, `__cfstring` and
+    ObjC lists.
+  - `__objc_imageinfo` keeps arm64e class_ro signing (0x10) when every
+    input has it; a mismatch warns, as `-warn_on_class_ro_signing_mismatches`
+    makes ld64 do. Bits 16-31 keep the oldest Swift language version.
+  - A `-flat_namespace` dylib binds its own references to its exported
+    commons by flat lookup, as it does its strong definitions'. A common
+    that a hidden definition or hidden copy makes local stays unbound.
+  - A `-static` executable gets no chained fixups, so its initializers stay
+    in `__mod_init_func` rather than becoming `__init_offsets`.
+  - An x86_64h object is refused in a plain x86_64 image; plain x86_64
+    objects may go into an x86_64h image.
+  - Bitcode archive members for another architecture are skipped like
+    native ones.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated

@@ -32,7 +32,7 @@ pub fn plan<'a>(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[(String, &'a [u8])],
-    pull_from: &dyn crate::pull::Inputs<'a>,
+    pull_from: &dyn bald_wasm_replace_check::Inputs<'a>,
 ) -> Result<Plan, String> {
     let image = Image::read(bytes)?;
     let old = Old::of(state, replaced, &image);
@@ -62,6 +62,7 @@ pub fn plan<'a>(
         &objects,
         image.import_count != 0,
         (opts.export_all, &named, dynamic),
+        pull_from,
     )?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Functions keep their slots by name; global data its address.
@@ -385,19 +386,17 @@ pub fn plan<'a>(
     }
     bald_wasm_replace_image::edit::append_data(&image, bytes, &segments, &mut writes)?;
     let mut placed_at = hashbrown::HashMap::new();
-    // New bodies and the ones outgrown functions moved to are named.
-    let names: Vec<(u64, &str)> = (appended.iter().enumerate().map(|(n, &at)| (image.body_count() + n, at)))
-        .chain(renamed)
-        .map(|(body, (oi, ci))| {
-            let object = &placings[oi].object;
-            let name = (object.symbols.iter())
-                .find(|s| s.kind == 0 && !s.undefined() && s.index as usize == ci + object.imports.len())
-                .map_or("", |s| s.name);
-            (u64::from(image.import_count) + body as u64, name)
-        })
-        .collect();
+    // Every placed body is named, as is each one an outgrown function moved to.
+    let (index, mut names) = (|body: usize| u64::from(image.import_count) + body as u64, Vec::new());
+    for (oi, p) in placings.iter().enumerate() {
+        let placed = (0..p.bodies.len()).filter(|&ci| p.want.0[ci]);
+        let placed = placed.filter_map(|ci| Some((ci, index(p.bodies[ci]?.index().0 as usize))));
+        let moved = renamed.iter().filter(|&&(_, (o, _))| o == oi).map(|&(target, (_, ci))| (ci, index(target)));
+        bald_wasm_replace_names::names_of(&p.object, placed.chain(moved), &mut names);
+    }
+    bald_wasm_replace_image::append::code(&image, bytes, &new_bodies, &mut writes, &mut placed_at)?;
     let (size, names_end) =
-        bald_wasm_replace_image::append::code(&image, bytes, &new_bodies, &names, &mut writes, &mut placed_at)?;
+        bald_wasm_replace_names::rename(&image, bytes, image.body_count() as u64, &names, &mut writes)?;
     // Each body's code offset, an outgrown one's where it went.
     let code_payload = image.section::<10>().ok_or("no CODE")?.payload;
     let offset = |body: u32| -> Option<u64> {
@@ -445,8 +444,8 @@ fn updated(
     for ((placing, (path, _)), customs) in placings.iter().zip(inputs).zip(customs.by_ref()) {
         let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &placing.segments);
         let name = bald_input_name::stable_input_name(path).into_owned();
-        let (interface, uses) = bald_wasm_replace_check::link_facts(&placing.object);
-        let record = Record { name, functions, data, customs, interface, uses, ..Default::default() };
+        let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(&placing.object);
+        let record = Record { name, functions, data, customs, interface, uses, weak_uses, ..Default::default() };
         objects.push(resolver.old.leave_out_losers(record, &resolver.functions, &resolver.data));
     }
     // A pulled input's record gains what the patch placed of it.

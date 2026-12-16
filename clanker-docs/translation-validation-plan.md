@@ -30,7 +30,7 @@ comparison with another linker can support that claim. None alone closes it.
 | 3. Complete static programs | A musl C executable built by the compiler driver, then a multi-file C++ program with templates, constructors and unwinding | Static musl and glibc programs pass. A three-file static G++ program throws, unwinds, runs cleanup and catches the exception |
 | 4. Dynamic ELF | A PIE and its own shared library, then ordinary GCC and Clang programs linked against the system runtime | Hosted GCC and Clang executables, versioned providers and glibc client edits pass in the profiles below |
 | 5. Real toolchains | Cargo rebuilds, a Rust CLI, a C++ application and a self-hosted Bald link, including incremental dynamic edits | Cargo workspace, ripgrep dev and release, Ninja with two compilers and the native Bald self-link pass. See the separate edit results below |
-| 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | Seven manifests inventoried. None of those seven original captures replayed here |
+| 6. Application corpus | Replay and validate the seven Linux application links below, with the original settings | [Six of seven original links verified](#original-mold-workload-results), each with a rejected stale input. Clang debug inputs checked, replay pending |
 | 7. Other targets and formats | Independent per-target application and edit-history results | AArch64, RV64, i386 and ARM/Thumb freestanding checks pass under QEMU. Wasm32 and memory64 check a zlib function with edits. See the target matrix |
 
 Milestone numbers give the preferred delivery order. Some work can
@@ -72,12 +72,11 @@ programs to check both the successful links and what happens after edits.
   in PRs. Run compiler-driven histories in deep validation. Document
   exclusions and keep the validator out of production links.
 
-**Separate scalability milestone.** C2 and C3 still require the seven
-original Mold workload and build-mode pairs. For each, retain the response
-file, input identities, successful image check and semantic rejection with
-a separately pinned stale input. Record costs on the intended machines
-before setting budgets. All seven remain unmeasured. The benchmark's 21
-timing rows cannot establish these results.
+**Separate scalability milestone.** All seven [original Mold workloads](#original-mold-workload-results)
+have pinned inventories (C2). Six passed replay and the stale-input control
+(C3). Finish Clang debug and measure repeated validator costs on the intended
+machines before setting budgets (C5). The benchmark's 21 linker timing rows
+cannot establish validator costs.
 
 ### Baseline to protect
 
@@ -706,16 +705,48 @@ The [deep job](../.github/workflows/deep-validation.yml) exercises the
 16-target Cargo workspace, fresh executable builds, both Rust CLI function
 edits, compiler-driven Linux links, archive edits and recovery.
 
-Keep seven separate rows in the result ledger for **Clang debug, Clang
-release, ClickHouse release, Firefox debug, Firefox release, Godot release
-and Chrome x86-64 release**. All seven have pinned inventories. The [corpus report](../scripts/validator-corpus.md)
-separates manifest coverage, actual captured links and missing raw files.
-The original images and replays remain unmeasured. The
-[corpus workflow](../.github/workflows/validator-corpus.yml) needs a
-provisioned runner. The gate also accepts one pinned archive stream
-for a single workload. Its miniature fixtures test the harness only. Keep unavailable
-captures visible. The first release application is meaningful on its own,
-even if the other six remain blocked.
+#### Original Mold workload results
+
+On 15 December 2026, Bald linked six of the seven original Linux x86-64
+workloads. The [hosted validator](../crates/bald-validate/README.md#hosted-executables)
+verified all six sealed images. For each image it rejected a separately
+pinned startup object with one altered instruction byte, reporting an
+unrelocated byte mismatch at offset zero. These checks cover the runtime
+image. They exclude non-allocated DWARF contents and do not exercise edits.
+
+| Workload | Pinned files | Replay | Stale input | Contributions | Relocation fields | Unwind records | Dynamic fields |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Clang debug | 219 | Unattempted | Unattempted | — | — | — | — |
+| Clang release | 219 | Verified | Rejected | 232,073 | 3,057,047 | 165,289 | 261,536 |
+| ClickHouse release | 1,092 | Verified | Rejected | 1,619,607 | 11,804,803 | 718,243 | 1,171,665 |
+| Firefox debug | 2,652 | Verified | Rejected | 2,176,510 | 11,291,696 | 1,849,072 | 630,056 |
+| Firefox release | 2,648 | Verified | Rejected | 469,210 | 3,831,834 | 324,036 | 487,186 |
+| Godot release | 151 | Verified | Rejected | 172,470 | 3,858,784 | 177,743 | 306,938 |
+| Chrome x86-64 release | 45,308 | Verified | Rejected | 1,497,598 | 16,035,563 | 776,816 | 1,052,415 |
+
+All seven input sets, including the original response files, matched the
+[SHA-256 manifest](../scripts/corpora/mold-readme.json.gz) for the
+[Zenodo archive](https://zenodo.org/records/21882261). Clang debug's
+response file names 18.1 GiB of inputs on a host with 16 GiB of RAM.
+The originals and their sealed copies alone exceed the 32 GiB filesystem.
+Only the streaming input check completed for this workload.
+
+The runs used the changes on top of `23ad3c4a3c` that landed in
+`29ed7b64c1`. The release validator's SHA-256 was
+`e4336f7b4094fa7764926337f505c5064b3eebacae98b134e2df3d074166bcfb`.
+We combined individual [corpus harness](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads)
+runs with `--runs 0 --timeout 1800`. To finish the remaining case on a
+larger host, build the release tools and run from the repository root.
+
+```sh
+python3 scripts/validator-corpus.py --workload clang-debug --archive bench.tar.gz \
+    --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
+    --validator target/release/bald-validate --runs 0 --timeout 1800 --json clang-debug.json
+```
+
+Repeated wall time and peak RSS measurements remain open for all seven.
+Use the [corpus workflow](../.github/workflows/validator-corpus.yml) on a
+provisioned runner before setting scheduling budgets.
 
 ## 7. Other architectures and formats
 
@@ -937,7 +968,7 @@ for the intended reason, and a clear boundary for missing evidence.
 Record the observed route. A clean fallback exercises recovery and
 cannot establish that replacement worked.
 
-**Evidence from the Linux campaign, 14 December 2026**
+**Evidence from the Linux campaign, 14–15 December 2026**
 
 | Rows | What passed | Scope and route |
 | --- | --- | --- |
@@ -949,7 +980,7 @@ cannot establish that replacement worked.
 | 18–19 | [ThinLTO minigzip](../scripts/verify-validator-thinlto.py) and [separate DWARF](../crates/bald-validate-debug/README.md) | The three IR modules provide the compression policy. Compiler transformations remain trusted. Two fresh split-debug links per compiler move a function to a different address and line. |
 | 20 | Correlated mutations and alternative layouts | Wrong calls with consistent symbols, paired PLT and lookup changes, substituted vtable targets and old debug addresses with refreshed checksums are rejected. Keep adding such cases with each extension. |
 | 21 | [Repeated history measurements](../scripts/validator-corpus.md#repeat-the-bald-self-link-on-a-dedicated-runner) | Both [full Bald histories](#full-bald-replay-on-shared-storage) passed on a shared host. Dedicated repetitions and scheduling budgets remain open. |
-| 22–23 | No original benchmark verdicts | The [Clang release stream](https://github.com/kevinheavey/bald/actions/runs/49316931601) inventoried one input set. Capture stopped on `--export-dynamic` before linking. The [hosted profile](../crates/bald-validate/README.md#hosted-executables) now checks that flag. Repeat the [single workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads) with the original response file and stale startup control. All seven original verdicts remain open. |
+| 22–23 | [Six original Mold links and six stale-input controls](#original-mold-workload-results) | Clang release passed with the original `--export-dynamic` that blocked the [earlier stream](https://github.com/kevinheavey/bald/actions/runs/49316931601). Clang debug needs a larger host. |
 | 24 | Smoke tests, [deep campaign](../.github/workflows/deep-validation.yml) and opt-in scale workflow | Deep validation records attempted and completed application histories, routes and reproduction commands. Scheduled runner results require a provisioned host. |
 
 #### Full Bald replay on shared storage
@@ -1094,8 +1125,8 @@ establish correctness for arbitrary runtime search paths or plugins.
 | # | Work | Evidence needed to close it |
 | --- | --- | --- |
 | 21 | Repeat Bald's large self-link histories | On a dedicated runner repeat cold, function addition, removal, dependency and restart cases. Report time, peak RSS, scratch space and retained memory by stage. Set scheduling budgets from those runs. |
-| 22 | Replay the original Clang release link | Use the [single-workload path](../scripts/validator-corpus.md#link-and-validate-the-seven-benchmark-workloads). Keep original flags and input hashes, verify the image and reject the pinned damaged input. Record the first blocker if it fails. |
-| 23 | Expand the original application set | Follow with Clang debug, then prioritize shared blockers across ClickHouse, Firefox debug and release, Godot and Chrome. Keep seven distinct results. Missing inputs remain unmeasured. |
+| 22 | Replay the original Clang release link | [Passed](#original-mold-workload-results). Keep the original flags, pinned inputs and stale startup control on repeat runs. |
+| 23 | Finish the original application set | Run [Clang debug](#original-mold-workload-results) with enough RAM and scratch space for capture and replay. Require the same image check and stale-input rejection as the other six. |
 | 24 | Keep passing histories passing | Add small regressions to smoke CI, compiler histories to deep validation and measured large runs to scheduled jobs. Report complete histories over attempted and planned, route changes, unsupported cases and the command to reproduce each failure. |
 
 At each review, show the largest complete build, the longest fully

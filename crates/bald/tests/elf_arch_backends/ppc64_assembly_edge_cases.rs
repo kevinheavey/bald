@@ -184,6 +184,32 @@ fn got_pcrel34_with_an_addend_addresses_the_symbol_directly() {
     }
 }
 
+/// An absolute symbol does not move with a position-independent image, so
+/// `pld rt, abs@got@pcrel+8` cannot become a PC-relative `paddi`: it stays
+/// a load from a slot holding `abs+8`, as GNU ld leaves it.
+#[test]
+fn got_pcrel34_with_an_addend_keeps_an_absolute_symbol_in_its_slot() {
+    let Some(t) = ready().then(TestDir::new) else { return };
+    let object = clang_object(
+        &t.path("start.s"),
+        ".abiversion 2\n.text\n.globl _start\n_start:\n\
+         pld 6, abs@got@pcrel+8\nblr\n\
+         .globl abs\n.set abs, 0x12340\n",
+        &[LE, &["-mcpu=power10"]].concat(),
+    );
+    for (lld, flags) in [(false, &["-pie"][..]), (false, &["-shared"]), (true, &["-pie"])] {
+        let image = success(link(&t, lld, &[&object], flags));
+        let start = sym_addr(&image, "_start");
+        let words = words_le(&image, start, 2);
+        // pld 6, disp(0), 1
+        assert_eq!(words[0] & 0xfffc_0000, 0x0410_0000, "{flags:?}: {words:x?}");
+        assert_eq!(words[1] & 0xffff_0000, 0xe4c0_0000, "{flags:?}: {words:x?}");
+        let disp = (u64::from(words[0] & 0x3_ffff) << 16) | u64::from(words[1] & 0xffff);
+        let slot = read_at_va(&image, start + disp, 8);
+        assert_eq!(u64::from_le_bytes(slot.try_into().unwrap()), 0x12348, "{flags:?}");
+    }
+}
+
 /// TOC-relative references measure from `.got` + 0x8000 even when nothing
 /// needs a GOT slot or names `.TOC.`: the link still has a `.got`, as with
 /// GNU ld and lld, and a kernel-style script that gathers `.toc` into it

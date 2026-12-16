@@ -23,6 +23,17 @@ pub fn bounded(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The link's inputs, as a patch may pull from them.
+pub trait Inputs<'a> {
+    /// The direct input the state records under a stable name: (path, bytes).
+    fn open(&self, name: &str) -> Option<(String, &'a [u8])>;
+    /// The archive member that defines `symbol`, from the first archive
+    /// that does: (its stable name, bytes).
+    fn member(&self, symbol: &str) -> Option<(String, &'a [u8])>;
+    /// Every archive member that defines `symbol`, by stable name.
+    fn members(&self, symbol: &str) -> Vec<String>;
+}
+
 /// A new archive member must not introduce exports or retained symbols.
 /// The patch only places chunks reached through changed code and data.
 pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> bool {
@@ -51,9 +62,12 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let exported = (object.symbols.iter())
         .filter(|s| !s.undefined() && s.flags & 0x20 != 0)
         .map(|s| hash(&[b"exported", s.name.as_bytes()]));
+    // Bounded data keeps its unit: its order among the section's is the units'.
+    let unit = bald_input_name::stable_input_name(&object.name);
     let bounded =
         (object.data.iter().zip(&object.data_names)).filter(|(_, name)| bounded(name)).map(|(chunk, name)| {
-            hash(&[b"bounded", name.as_bytes(), &(chunk.bytes.len() as u64).to_le_bytes(), &[chunk.alignment() as u8]])
+            let (len, align) = ((chunk.bytes.len() as u64).to_le_bytes(), [chunk.alignment() as u8]);
+            hash(&[b"bounded", unit.as_bytes(), name.as_bytes(), &len, &align])
         });
     // A patch writes neither custom sections (other than DWARF, which it
     // rewrites itself) nor imports: an edit to either must link in full.
@@ -75,9 +89,17 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     items
 }
 
-/// The object's [`interface`] and [`uses`].
-pub fn link_facts(object: &Object<'_>) -> (Vec<u64>, Vec<String>) {
-    (interface(object), uses(object))
+/// The object's [`interface`] and [`uses`], and those of the uses it makes
+/// only weakly.
+pub fn link_facts(object: &Object<'_>) -> (Vec<u64>, Vec<String>, Vec<String>) {
+    let uses = uses(object);
+    let mut weak = Vec::new();
+    if object.symbols.iter().any(|s| s.undefined() && s.weak()) {
+        let strong: HashSet<&str> =
+            (object.symbols.iter()).filter(|s| s.undefined() && !s.weak()).map(|s| s.name).collect();
+        weak = uses.iter().filter(|name| !strong.contains(name.as_str())).cloned().collect();
+    }
+    (interface(object), uses, weak)
 }
 
 /// The global names the object refers to and does not define.
@@ -130,14 +152,17 @@ pub fn bindings(
     inputs: &[&Object<'_>],
     has_imports: bool,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
+    archives: &dyn Inputs<'_>,
 ) -> Result<(), String> {
     exported(all, named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
     }
-    let had: HashSet<&str> = state.objects.iter().flat_map(definitions).collect();
-    imported(state, replaced, inputs, &had)?;
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
+    let mut had: HashSet<&str> = unchanged.iter().copied().flat_map(definitions).collect();
+    several(&old, inputs, &had, |name| archives.members(name).iter().any(|m| !replaced.contains(m.as_str())))?;
+    had.extend(old.iter().copied().flat_map(definitions));
+    imported(state, replaced, inputs, &had)?;
     lost_requests(&old, &unchanged, inputs, has_imports.then_some(&had))?;
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
@@ -198,6 +223,30 @@ pub fn bindings(
     Ok(())
 }
 
+/// The link chooses among several definitions of a name by strength, input
+/// order, COMDAT and archive member selection, which the state does not
+/// keep: a name the edit defines, or the replaced inputs defined, that
+/// another input defines too (live or left out, `elsewhere`) links in full.
+/// So does a weak one an archive member defines (`in_member`), as members
+/// record no definitions they left out.
+fn several(
+    old: &[&bald_wasm_replace_state::Object],
+    inputs: &[&Object<'_>],
+    elsewhere: &HashSet<&str>,
+    in_member: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    let mut placed = HashSet::new();
+    for (name, strength) in inputs.iter().flat_map(|o| defined(o)) {
+        if !placed.insert(name) || elsewhere.contains(name) || (strength == BindingStrength::Weak && in_member(name)) {
+            return Err(format!("`{name}` has several definitions for the link to choose among"));
+        }
+    }
+    match old.iter().copied().flat_map(definitions).find(|name| elsewhere.contains(name)) {
+        Some(name) => Err(format!("`{name}` has several definitions for the link to choose among")),
+        None => Ok(()),
+    }
+}
+
 fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str> {
     strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str))
 }
@@ -223,6 +272,14 @@ fn lost_requests(
     if defined.is_some_and(|had| lost.iter().any(|n| !had.contains(n))) {
         return Err("the edit may remove a function import".into());
     }
+    // A full link drops what only the edit's inputs reached, and imports
+    // that only it calls: a name nothing else refers to may lead to one.
+    if defined.is_some() {
+        let used: HashSet<&str> = unchanged.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
+        if let Some(name) = lost.iter().find(|name| !used.contains(*name)) {
+            return Err(format!("the edit stops using `{name}`, which may alone reach an import"));
+        }
+    }
     // Batch all retiring members so dropping many requests still takes
     // just one pass over the other definitions.
     let mut retiring = HashMap::new();
@@ -234,6 +291,13 @@ fn lost_requests(
         retiring.extend(strengths(member).map(|(n, _)| (n, &member.name)));
     }
     if !retiring.is_empty() {
+        // A weak reference requests no member: one the link no longer
+        // selects leaves it unresolved.
+        let weak = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && s.weak()).map(|s| s.name);
+        let mut weak = unchanged.iter().flat_map(|o| o.weak_uses.iter().map(String::as_str)).chain(weak);
+        if let Some(name) = weak.find(|name| retiring.contains_key(name)) {
+            return Err(format!("a member defining `{name}`, which is referred to weakly, may no longer be selected"));
+        }
         for other in old.iter().chain(unchanged) {
             if definitions(other).any(|n| retiring.get(n).is_some_and(|owner| **owner != other.name)) {
                 return Err("a member overriding another definition may no longer be selected".into());
@@ -545,8 +609,8 @@ pub fn update_pull(
             let name = unit.to_string();
             let all = |n: usize| (0..n as u32).collect();
             let unplaced = (all(object.code.len()), all(object.data.len()));
-            let (interface, uses) = link_facts(object);
-            objects.push(Record { name, unplaced, interface, uses, ..Default::default() });
+            let (interface, uses, weak_uses) = link_facts(object);
+            objects.push(Record { name, unplaced, interface, uses, weak_uses, ..Default::default() });
             objects.len() - 1
         }
     };

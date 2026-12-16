@@ -45,6 +45,7 @@ pub(super) struct Object<'a> {
 }
 include!("../keeps.rs");
 
+const MAP_SLOTS: usize = 6;
 include!("storage.rs");
 macro_rules! vec {
     () => {

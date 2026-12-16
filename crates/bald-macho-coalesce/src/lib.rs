@@ -160,13 +160,17 @@ fn coalesced_row(
 /// Merge every input's 8-byte `__objc_imageinfo` record into the first, as
 /// ld64.lld does, final link or `-r`: the output has one record whose
 /// class-properties flag (0x40) needs every input to set it, and whose
-/// Swift ABI version (bits 8-15) is the one the Swift inputs agree on.
+/// Swift ABI version (bits 8-15) is the one the Swift inputs agree on. As in
+/// ld64, the arm64e signed-class_ro flag (0x10) is kept when every input sets
+/// it (the runtime drops that enforcement for the whole process when an image
+/// lacks it), and bits 16-31 keep the oldest Swift language version.
 pub fn merge_objc_image_info(
     objects: &mut [MachoObject],
     output_segment: Option<&str>,
     warn: &mut impl FnMut(String),
 ) -> Result<(), String> {
     const HAS_CATEGORY_CLASS_PROPERTIES: u32 = 1 << 6;
+    const SIGNED_CLASS_RO: u32 = 1 << 4;
     let mut records = Vec::new();
     let mut collision = None;
     for (object_index, object) in objects.iter().enumerate() {
@@ -191,6 +195,8 @@ pub fn merge_objc_image_info(
         ));
     }
     let mut properties = true;
+    let mut signed: Option<(bool, usize)> = None;
+    let mut language = 0u32;
     let mut swift: Option<(u32, usize)> = None;
     for &(object_index, section_index) in &records {
         let object = &objects[object_index];
@@ -205,6 +211,25 @@ pub fn merge_objc_image_info(
             u32::from_le_bytes(bytes[4..8].try_into().unwrap_or_default())
         };
         properties &= flags & HAS_CATEGORY_CLASS_PROPERTIES != 0;
+        let has_signed = flags & SIGNED_CLASS_RO != 0;
+        match signed {
+            None => signed = Some((has_signed, object_index)),
+            Some((first, first_object)) if first != has_signed => {
+                warn(format!(
+                    "{} was{} built with class_ro_t pointer signing enabled, but {} was{}",
+                    object.name,
+                    if has_signed { "" } else { " not" },
+                    objects[first_object].name,
+                    if first { "" } else { " not" },
+                ));
+                signed = Some((false, first_object));
+            }
+            Some(_) => {}
+        }
+        let file_language = flags >> 16;
+        if file_language != 0 && (language == 0 || file_language < language) {
+            language = file_language;
+        }
         let version = (flags >> 8) & 0xff;
         match swift {
             _ if version == 0 => {}
@@ -222,7 +247,8 @@ pub fn merge_objc_image_info(
         }
     }
     let properties = if properties { HAS_CATEGORY_CLASS_PROPERTIES } else { 0 };
-    let flags = properties | swift.map_or(0, |(version, _)| version << 8);
+    let signed = if signed.is_some_and(|(signed, _)| signed) { SIGNED_CLASS_RO } else { 0 };
+    let flags = properties | signed | swift.map_or(0, |(version, _)| version << 8) | language << 16;
     for (position, &(object_index, section_index)) in records.iter().enumerate() {
         let section = &mut objects[object_index].sections[section_index];
         section.flags = 0;

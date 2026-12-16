@@ -18,6 +18,8 @@ mod examples {
     }
 }
 
+// Only the ABI symbol and one explicit table can index the checked map.
+const MAP_SLOTS: usize = 2;
 include!("../../bald-wasm-tables/src/tables/storage.rs");
 macro_rules! vec {
     () => {
@@ -127,9 +129,10 @@ impl Extra {
     }
 }
 
+// At most two objects, symbols, chunks, operands or map slots per loop.
+// The runner gives memcmp its own bound for the 25-byte ABI name.
 #[kani::proof]
-#[kani::unwind(7)]
-#[kani::stub(<[u8] as std::prelude::v1::PartialEq<[u8]>>::eq, same_bytes)]
+#[kani::unwind(3)]
 fn partial_table_marker_preserves_unrelocated_calls_at_zero() {
     let legacy: bool = kani::any();
     let discarded: bool = kani::any();

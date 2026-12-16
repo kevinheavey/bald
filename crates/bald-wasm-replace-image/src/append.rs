@@ -37,20 +37,16 @@ fn leb_len(value: u64) -> usize {
     out.len()
 }
 
-/// Append `bodies` to CODE and the function and name sections, in the
-/// room after them; returns the output's new size, and where the rewritten
-/// name section ends in the image as it was, past which every byte moves
-/// by the difference of the sizes.
+/// Append `bodies` to CODE, in the room after it.
 pub fn code(
     image: &Image<'_>,
     bytes: &[u8],
     bodies: &[(u32, Vec<u8>, u32)],
-    named: &[(u64, &str)],
     writes: &mut Writes,
     placed_at: &mut hashbrown::HashMap<u32, usize>,
-) -> Result<(u64, Option<usize>), String> {
+) -> Result<(), String> {
     if bodies.is_empty() {
-        return Ok((bytes.len() as u64, None));
+        return Ok(());
     }
     let code_index = image.sections.iter().position(|s| s.id == 10).ok_or("no CODE")?;
     let code = image.sections[code_index];
@@ -85,48 +81,7 @@ pub fn code(
     room_bytes.push(bald_wasm_room::NAME.len() as u8);
     room_bytes.extend(bald_wasm_room::NAME.as_bytes());
     writes.push((code.end as u64, room_bytes));
-    // Their names, at the end of the function names, and what follows.
-    let names = (image.sections.iter().copied())
-        .find(|&s| s.id == 0 && bald_wasm_room::custom_name(bytes, s).is_some_and(|(n, _)| n == b"name"))
-        .ok_or("no name section")?;
-    let (_, contents) = bald_wasm_room::custom_name(bytes, names).ok_or("no name section")?;
-    let mut rebuilt = Vec::new();
-    let mut at = contents;
-    while at < names.end {
-        let id = bytes[at];
-        at += 1;
-        let len = uleb(bytes, &mut at).ok_or("names are unreadable")? as usize;
-        let end = at + len;
-        if id == 1 {
-            let mut p = at;
-            let n = uleb(bytes, &mut p).ok_or("names are unreadable")?;
-            let mut sub = Vec::new();
-            leb(&mut sub, n + named.len() as u64);
-            sub.extend_from_slice(&bytes[p..end]);
-            for &(index, name) in named {
-                leb(&mut sub, index);
-                leb(&mut sub, name.len() as u64);
-                sub.extend(name.as_bytes());
-            }
-            rebuilt.push(1);
-            leb(&mut rebuilt, sub.len() as u64);
-            rebuilt.extend(sub);
-        } else {
-            rebuilt.extend_from_slice(&bytes[at - 1 - leb_len(len as u64)..end]);
-        }
-        at = end;
-    }
-    let mut section = Vec::new();
-    leb(&mut section, 4);
-    section.extend(b"name");
-    section.extend(rebuilt);
-    let mut tail = vec![0];
-    leb(&mut tail, section.len() as u64);
-    tail.extend(section);
-    tail.extend_from_slice(&bytes[names.end..]);
-    let size = names.start + tail.len();
-    writes.push((names.start as u64, tail));
-    Ok((size as u64, Some(names.end)))
+    Ok(())
 }
 
 /// Append new custom sections `made` (name, contents) at `size`, the

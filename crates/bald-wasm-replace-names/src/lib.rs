@@ -1,0 +1,120 @@
+//! The name section of an image a re-placing WebAssembly patch edits.
+use bald_wasm_replace_image::Image;
+use bald_wasm_replace_image::edit::Writes;
+use bald_wasm_room::uleb;
+use hashbrown::HashMap;
+
+fn leb(out: &mut Vec<u8>, mut value: u64) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+fn leb_len(value: u64) -> usize {
+    (64 - (value | 1).leading_zeros() as usize).div_ceil(7)
+}
+
+/// Name `object`'s placed functions, each code chunk at its output index
+/// (`placed`), by the first symbol defining the chunk.
+pub fn names_of<'a>(
+    object: &bald_wasm_object::object::Object<'a>,
+    placed: impl Iterator<Item = (usize, u64)>,
+    names: &mut Vec<(u64, &'a str)>,
+) {
+    let mut by_chunk: Vec<Option<&'a str>> = vec![None; object.code.len()];
+    for s in object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined()) {
+        if let Some(slot) = (s.index as usize).checked_sub(object.imports.len()).and_then(|ci| by_chunk.get_mut(ci)) {
+            slot.get_or_insert(s.name);
+        }
+    }
+    names.extend(placed.map(|(ci, index)| (index, by_chunk.get(ci).copied().flatten().unwrap_or(""))));
+}
+
+/// Name the functions a patch placed (`named`): the appended ones, at
+/// `appended` and past, at the end of the function names; ones that took
+/// existing slots by their names. Returns the output's new size, and where
+/// the rewritten name section ends in the image as it was, past which every
+/// byte moves by the difference of the sizes; or neither, unchanged.
+pub fn rename(
+    image: &Image<'_>,
+    bytes: &[u8],
+    appended: u64,
+    named: &[(u64, &str)],
+    writes: &mut Writes,
+) -> Result<(u64, Option<usize>), String> {
+    let functions = u64::from(image.import_count) + appended;
+    let existing: HashMap<u64, &str> = named.iter().copied().filter(|&(i, _)| i < functions).collect();
+    let names = (image.sections.iter().copied())
+        .find(|&s| s.id == 0 && bald_wasm_room::custom_name(bytes, s).is_some_and(|(n, _)| n == b"name"));
+    let Some(names) = names.filter(|_| !named.is_empty()) else {
+        return match named.iter().any(|&(i, _)| i >= functions) {
+            false => Ok((bytes.len() as u64, None)),
+            true => Err("no name section".into()),
+        };
+    };
+    let (_, contents) = bald_wasm_room::custom_name(bytes, names).ok_or("no name section")?;
+    let mut added: Vec<(u64, &str)> = named.iter().copied().filter(|&(i, _)| i >= functions).collect();
+    added.sort_unstable_by_key(|&(i, _)| i);
+    let mut changed = !added.is_empty();
+    let mut rebuilt = Vec::new();
+    let mut at = contents;
+    while at < names.end {
+        let id = bytes[at];
+        at += 1;
+        let len = uleb(bytes, &mut at).ok_or("names are unreadable")? as usize;
+        let end = at + len;
+        if id == 1 {
+            let mut p = at;
+            let n = uleb(bytes, &mut p).ok_or("names are unreadable")?;
+            let mut sub = Vec::new();
+            leb(&mut sub, n + added.len() as u64);
+            for _ in 0..n {
+                let index = uleb(bytes, &mut p).ok_or("names are unreadable")?;
+                let name_len = uleb(bytes, &mut p).ok_or("names are unreadable")? as usize;
+                let old = bytes.get(p..p + name_len).ok_or("names are unreadable")?;
+                p += name_len;
+                let name = match existing.get(&index) {
+                    Some(new) if new.as_bytes() != old => {
+                        changed = true;
+                        new.as_bytes()
+                    }
+                    _ => old,
+                };
+                leb(&mut sub, index);
+                leb(&mut sub, name.len() as u64);
+                sub.extend(name);
+            }
+            for &(index, name) in &added {
+                leb(&mut sub, index);
+                leb(&mut sub, name.len() as u64);
+                sub.extend(name.as_bytes());
+            }
+            rebuilt.push(1);
+            leb(&mut rebuilt, sub.len() as u64);
+            rebuilt.extend(sub);
+        } else {
+            rebuilt.extend_from_slice(&bytes[at - 1 - leb_len(len as u64)..end]);
+        }
+        at = end;
+    }
+    if !changed {
+        return Ok((bytes.len() as u64, None));
+    }
+    let mut section = Vec::new();
+    leb(&mut section, 4);
+    section.extend(b"name");
+    section.extend(rebuilt);
+    let mut tail = vec![0];
+    leb(&mut tail, section.len() as u64);
+    tail.extend(section);
+    tail.extend_from_slice(&bytes[names.end..]);
+    let size = names.start + tail.len();
+    writes.push((names.start as u64, tail));
+    Ok((size as u64, Some(names.end)))
+}

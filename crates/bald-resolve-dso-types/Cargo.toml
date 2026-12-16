@@ -1,6 +1,6 @@
 [package]
 name = "bald-resolve-dso-types"
-version = "9.0.0"
+version = "10.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true

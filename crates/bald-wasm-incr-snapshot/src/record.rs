@@ -222,9 +222,9 @@ fn replace_symbols(
         (0..object.code.len()).filter(|&ci| body(ci).is_none()).map(|ci| ci as u32).collect(),
         (0..object.data.len()).filter(|&di| matches!(data(di), Spot::Dead)).map(|di| di as u32).collect(),
     );
-    let (interface, uses) = bald_wasm_replace_check::link_facts(object);
-    let data = placed_data;
-    bald_wasm_replace_state::Object { name: String::new(), functions, data, customs, dead, unplaced, interface, uses }
+    let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(object);
+    let (name, data) = (String::new(), placed_data);
+    bald_wasm_replace_state::Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses }
 }
 
 /// The snapshot of a link whose output is at `output`.

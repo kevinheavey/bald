@@ -190,7 +190,15 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                             };
                             export
                         }
-                        _ => continue,
+                        // A hidden absolute value: the alias exports it.
+                        Some(&Def::Absolute { value }) => Export {
+                            name: alias.as_bytes(),
+                            addr: value,
+                            weak: false,
+                            kind: bald_macho_dyld::ExportKind::Absolute,
+                            reexport: None,
+                        },
+                        None => continue,
                     }
                 };
                 by_name.insert(alias.as_bytes(), exports.len());
@@ -327,8 +335,14 @@ pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -
 /// A `-flat_namespace` dylib's exported strong definitions: dyld looks each
 /// reference up by name in every image, so the dylib's own calls, GOT loads
 /// and pointers to them are bound by flat lookup, as ld64.lld makes them
-/// interposable. Weak definitions are `weak_definitions`' already.
-pub fn interposable_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
+/// interposable. Commons count too, as in ld64 (ld64.lld leaves them out),
+/// when the name still resolves to a common that `public_common` says the
+/// merge left public: a hidden definition or copy makes it local.
+/// Weak definitions are `weak_definitions`' already.
+pub fn interposable_definitions(
+    input: &WeakDefinitionInputs<'_>,
+    public_common: impl Fn(NameId) -> bool,
+) -> FxHashSet<NameId> {
     if !input.mode.has_dyld() || !input.mode.is_dylib_like() {
         return FxHashSet::default();
     }
@@ -338,12 +352,18 @@ pub fn interposable_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<N
             if symbol.is_stab()
                 || !symbol.is_ext()
                 || symbol.is_private_ext()
-                || !symbol.is_defined_sect()
+                || !(symbol.is_defined_sect() || symbol.is_common())
                 || symbol.is_weak_def()
             {
                 continue;
             }
             let name = (input.object_names).get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
+            if symbol.is_common()
+                && (matches!(input.globals.get(&name), Some(Def::Section { .. } | Def::Absolute { .. }))
+                    || !public_common(name))
+            {
+                continue;
+            }
             names.insert(name);
         }
     }

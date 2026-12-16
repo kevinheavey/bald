@@ -3343,3 +3343,30 @@ small blocks), two or more always-running output-population helpers
 (level over 31 rounds), finer archive-expansion chunks by bytes (expansion
 -0.6 ms, but rust-analyzer +5, typst +3, CMake +1.7: later passes prefer
 neighbouring members' data together).
+
+### Ruff against pinned Wild: where the time goes (2026-12-16, later)
+
+Bald 74.7 against pinned Wild 71.9 ms (31 rounds, over an existing
+output). Both spend ~805-810 CPU-ms; Wild keeps ~15 CPUs busy where Bald
+keeps ~12. By phase (Bald `--stats`, Wild `--time`): Bald's startup to GC
+takes ~23.4 ms against Wild's ~15.3 (pool through section resolution),
+layout 19.2 against 16.0, and the write, flush and unmap ~31 against 38.4.
+Both end with the output unmap on few threads: Bald 6.6 ms on two
+(`discard_pages`), Wild 11.2 on one. At 15 explicit workers every Bald
+phase burns more CPU but none is more than 0.35 ms faster: the phases are
+bound by their critical paths, not by throughput.
+
+Measuring a link by hand needs `--no-incremental --cache=0` (as
+`benchall.sh` passes): otherwise the second link over an output is a null
+relink of ~5 ms.
+
+Ruled out this round:
+
+| Candidate | Observation |
+|---|---|
+| Arena blocks stocked ahead by spare SMT threads (`bald-arena-stock` for ruff-sized links: 2 helpers, 128 MiB; 1 helper, 32 MiB) | +4.6 / +1.7 ms: a stocked 32 MiB block is touched whole, most of it unused |
+| `MIMALLOC_PURGE_DELAY=-1` | faults 70-73K either way: the ~26K faults outside the bump region are Bald's own arena blocks (`AlignArena::alloc_slow`, 36 mmaps, 176 MB), not mimalloc's |
+| Reserved extraction queue prefaulted off the drain thread | extract 9.81 against 9.45 ms |
+| Output unmap discarded by 4 or 8 pool workers instead of 2 | level / +0.6 ms (the file's dirty-page lock) |
+| A reused output's merge-only sections (`.debug_str`) written beside the copy instead of after it | +1.2 ms; byte-identical. (Writing every group beside the copy is wrong: a reused output's jobs clear the gaps beside them, where a mixed section such as `.rodata` holds merged fragments.) |
+| Large retained merge groups split into 4096-write tasks after the copy | level |

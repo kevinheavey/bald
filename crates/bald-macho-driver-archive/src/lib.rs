@@ -276,8 +276,15 @@ pub fn load_archive<'link>(
         }
         // As ld64 does, a member built for another architecture defines
         // nothing: it must not hide a later archive's definition.
-        let cputype = member.data.get(4..8).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
-        if supported && !bitcode && target_cputype.is_some_and(|target| cputype != Some(target)) {
+        // libLTO would merge bitcode for another architecture into the
+        // image or abort; a member without a known triple stays.
+        let cputype = if bitcode {
+            target_cputype.and(bald_llvm_irsymtab::target_triple(member.data).and_then(bitcode_cputype))
+        } else {
+            member.data.get(4..8).map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+        };
+        let known = !bitcode || cputype.is_some();
+        if supported && known && target_cputype.is_some_and(|target| cputype != Some(target)) {
             if whole_archive {
                 diagnostics.warn(format_args!("{}: archive member is built for another architecture", member.name));
             }
@@ -411,4 +418,17 @@ fn has_objc_sections(data: &[u8]) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// The Mach-O CPU type of a bitcode target triple, when bald knows it.
+pub fn bitcode_cputype(triple: &[u8]) -> Option<i32> {
+    let arch = triple.split(|&byte| byte == b'-').next()?;
+    Some(match arch {
+        b"arm64" | b"arm64e" | b"aarch64" => bald_macho_types::CPU_TYPE_ARM64,
+        b"x86_64" | b"x86_64h" => bald_macho_types::CPU_TYPE_X86_64,
+        b"i386" | b"i686" => 7,
+        b"arm64_32" => 0x0200_000c,
+        _ if arch.starts_with(b"armv7") || arch.starts_with(b"thumbv7") => bald_macho_types::CPU_TYPE_ARM,
+        _ => return None,
+    })
 }

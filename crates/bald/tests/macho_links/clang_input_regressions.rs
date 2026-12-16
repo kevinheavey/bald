@@ -509,3 +509,94 @@ fn private_extern_weak_copy_stays_hidden_beside_an_auto_hidden_one() {
         assert!(!exports.contains("_s1"), "{exports}");
     }
 }
+
+/// ld64 dead-strips nothing symbol-delimited from an object without
+/// `MH_SUBSECTIONS_VIA_SYMBOLS`: an `__interpose` table or a data section
+/// read by name has no reference to keep it. `-dead_strip` dropped both, so
+/// the interposition silently stopped happening.
+#[test]
+fn dead_strip_keeps_whole_objects_without_subsections() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let source = ".text\n.globl _main\n_main: ret\n.globl _my_puts\n_my_puts: ret\n\
+        .section __DATA,__interpose,interposing\n.quad _my_puts\n.quad _puts\n\
+        .data\n.globl _table\n_table: .quad 5\n.cstring\nL_unused: .asciz \"gone\"\n";
+    for (name, subsections) in [("whole", false), ("split", true)] {
+        let text = if subsections { format!("{source}.subsections_via_symbols\n") } else { source.to_string() };
+        let object = assemble(&t, "arm64", &format!("{name}.s"), &text);
+        let out = t.path(name);
+        assert_success(
+            &link(&bald_executable(), "arm64", &root, &out, &["-dead_strip", object.to_str().unwrap()]),
+            name,
+        );
+        let headers = objdump(&["--macho", "--section-headers"], &out);
+        for section in ["__interpose", "__data"] {
+            assert_eq!(headers.contains(section), !subsections, "{name}: {headers}");
+        }
+        assert!(!headers.contains("__cstring"), "{name}: {headers}");
+    }
+}
+
+/// An `-alias` of a hidden absolute symbol is a global absolute export, as
+/// ld64's `scopeGlobal` alias atom is. The symbol table called it external
+/// while the export trie left it out, so clients could not bind it.
+#[test]
+fn aliases_of_hidden_absolute_symbols_are_exported() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "absolute.s",
+        ".text\n.globl _f\n_f: ret\n.private_extern _habs\n.globl _habs\n_habs = 0x1234\n.subsections_via_symbols\n",
+    );
+    for (name, extra) in [("plain", vec![]), ("listed", vec!["-dead_strip", "-exported_symbol", "_pabs"])] {
+        let out = t.path(&format!("{name}.dylib"));
+        let mut args = vec!["-dylib", object.to_str().unwrap(), "-alias", "_habs", "_pabs"];
+        args.extend(extra);
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), name);
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(exports.lines().any(|line| line.ends_with(" _pabs [absolute]")), "{name}: {exports}");
+        assert!(!exports.contains("_habs"), "{name}: {exports}");
+    }
+}
+
+/// Without dyld nothing applies chained fixups or reads `__init_offsets`, so
+/// ld64 gives a static executable neither: its startup code walks
+/// `__mod_init_func`. bald converted the initializers to offsets, so they
+/// never ran.
+#[test]
+fn static_executables_keep_initializer_pointers() {
+    let Some(t) = Md::with_tools() else { return };
+    let source =
+        ".text\n.globl start\nstart: ret\n_init: ret\n.section __DATA,__mod_init_func,mod_init_funcs\n.quad _init\n";
+    for arch in ["x86_64", "arm64"] {
+        let object = assemble(&t, arch, &format!("static-{arch}.s"), source);
+        let out = t.path(&format!("static-{arch}"));
+        let output = uncached(bald_executable())
+            .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-static", "-e", "start", "-o"])
+            .arg(&out)
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert_success(&output, arch);
+        let headers = objdump(&["--macho", "--section-headers"], &out);
+        assert!(headers.contains("__mod_init_func") && !headers.contains("__init_offsets"), "{arch}: {headers}");
+    }
+}
+
+/// ld64 refuses an x86_64h (Haswell) object in a plain x86_64 image, which
+/// would run its Haswell-only code on any x86_64 CPU; the reverse is fine.
+#[test]
+fn haswell_objects_are_refused_in_plain_x86_64_images() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let haswell = assemble(&t, "x86_64h", "haswell.s", ".text\n.globl _f\n_f: vpbroadcastd %xmm0, %ymm1\nret\n");
+    let plain = assemble(&t, "x86_64", "plain.s", ".text\n.globl _main\n_main: ret\n");
+    let (haswell, plain) = (haswell.to_str().unwrap(), plain.to_str().unwrap());
+    let output = link(&bald_executable(), "x86_64", &root, &t.path("plain-out"), &[plain, haswell]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("different x86_64 sub-type"), "{stderr}");
+    let output = link(&bald_executable(), "x86_64h", &root, &t.path("haswell-out"), &[plain, haswell]);
+    assert_success(&output, "x86_64h");
+}

@@ -584,7 +584,11 @@ fn llvmgold_keeps_the_common_definition_when_a_lazy_module_is_unselected() {
         .arg("--end-lib")
         .checked_as("link eager and unselected LLVMgold bitcode");
     let ir = ir_text(&bitcode);
-    assert!(ir.contains("@shared_value = common global i32 0, align 4"), "{ir}");
+    // As ld.gold Bald follows LLD 23, whose emit-llvm writes the optimized
+    // module: the common may gain `local_unnamed_addr`. Its size and
+    // alignment must still be the eager module's.
+    let common = ir.lines().find(|line| line.starts_with("@shared_value = common ")).unwrap_or_else(|| panic!("{ir}"));
+    assert!(common.ends_with(" global i32 0, align 4"), "{ir}");
     assert!(!ir.contains("@lazy_only"), "{ir}");
 }
 

@@ -1641,9 +1641,10 @@ fn runs_as_scratch(t: &Relink, want: Verdict) {
     }
 }
 
-/// A re-place binds names as the link does: an edited unit's weak
-/// definitions lose to another unit's strong ones, and a definition it adds
-/// for a name an unchanged unit left undefined (here weak) links in full.
+/// An edit binds names as the link does: an edited unit's weak definitions
+/// lose to another unit's strong ones (a choice the link makes, so the edit
+/// links in full), and a definition it adds for a name an unchanged unit
+/// left undefined (here weak) links in full.
 #[test]
 fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
     let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
@@ -1659,9 +1660,9 @@ fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
     let units = |t: &mut Relink, k: i32, extra: &str| t.units(strong, &weak(k, extra));
     units(&mut t, 1, "");
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
-    // A new function: the object's symbols change, so the image is re-placed.
+    // A new function beside weak definitions another unit overrides.
     units(&mut t, 2, "int spare(int x) { return x * 3; }\n");
-    runs_as_scratch(&t, Verdict::Replace);
+    runs_as_scratch(&t, Verdict::Full);
     units(&mut t, 2, "int spare(int x) { return x * 3; }\nint hook(void) { return 40000; }\n");
     runs_as_scratch(&t, Verdict::Full);
 }
@@ -2617,7 +2618,7 @@ fn re_places_keep_data_addresses_from_two_gib_up() {
 /// first in full, each later one re-placed; then the module must behave as
 /// a scratch link of the same step does.
 #[track_caller]
-fn re_places_in_turn(cflags: &[&str], names: &[&str], steps: &[&[&str]]) {
+fn re_places_in_turn(cflags: &[&str], names: &[&str], steps: &[&[&str]], later: Verdict) {
     if skip() {
         return;
     }
@@ -2627,7 +2628,7 @@ fn re_places_in_turn(cflags: &[&str], names: &[&str], steps: &[&[&str]]) {
         t.inputs = inputs.map(|path| path.to_string_lossy().into_owned()).collect();
         let relinked = t.link("out.wasm", &[]);
         let log = String::from_utf8_lossy(&relinked.stderr).into_owned();
-        assert_eq!(verdict(&relinked), if step == 0 { Verdict::Full } else { Verdict::Replace }, "{step}: {log}");
+        assert_eq!(verdict(&relinked), if step == 0 { Verdict::Full } else { later }, "{step}: {log}");
         std::fs::create_dir_all(t.path(&format!("scratch{step}"))).unwrap();
         let scratch = format!("scratch{step}/out.wasm");
         assert_eq!(verdict(&t.link(&scratch, &[])), Verdict::Full);
@@ -2654,9 +2655,9 @@ fn weak_unit(unit: usize, factor: i32, extra: usize) -> String {
         )
 }
 
-/// Re-placing the unit whose weak copies lost, then the one whose copies
-/// won, leaves every reference on the winning copies: the losing ones a
-/// re-place placed are no definitions a later one may bind to.
+/// Editing the unit whose weak copies lost, then the one whose copies won,
+/// leaves every reference on the winning copies. Weak definitions another
+/// input also has are the link's to choose among, so each edit links in full.
 #[test]
 fn successive_re_places_keep_weak_definitions_where_the_link_binds_them() {
     let names = ["f0.rcgu.c", "f1.rcgu.c"];
@@ -2669,7 +2670,7 @@ fn successive_re_places_keep_weak_definitions_where_the_link_binds_them() {
     let steps: Vec<Vec<&str>> = steps.iter().map(|s| s.iter().map(String::as_str).collect()).collect();
     let steps: Vec<&[&str]> = steps.iter().map(Vec::as_slice).collect();
     for cflags in [&["-O1"][..], &["-O0", "-g"]] {
-        re_places_in_turn(cflags, &names, &steps);
+        re_places_in_turn(cflags, &names, &steps, Verdict::Full);
     }
 }
 
@@ -2693,5 +2694,85 @@ fn re_places_refuse_turning_a_function_into_data() {
         if step == 1 {
             assert!(log.contains("kind mismatch for g") && !log.contains("replace-link"), "{log}");
         }
+    }
+}
+
+/// A renamed function that keeps an old slot, which an unchanged caller
+/// names, takes its new name there too.
+#[test]
+fn re_placed_functions_in_old_slots_take_their_new_names() {
+    let unit = |helper: &str, extra: &str| {
+        format!(
+            "__attribute__((noinline)) static int {helper}(int x) {{ return x * 3 + 1; }}\n\
+             int {extra}(int x) {{ return x; }}\n\
+             int get(int x) {{ return {helper}(x) + {extra}(x); }}\n"
+        )
+    };
+    let main = "int get(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return get(5); }\n";
+    let (before, after) = (unit("helperA", "extra1"), unit("helperB", "extra2"));
+    let (t, log) = re_placed(&[], &["-O1"], &[("m.rcgu.c", main, main), ("b.rcgu.c", &before, &after)]);
+    let names: Vec<String> = function_names(&t.path("out.wasm")).into_iter().map(|(_, name)| name).collect();
+    assert!(names.iter().any(|name| name == "helperB"), "{names:?}: {log}");
+    assert!(!names.iter().any(|name| name == "helperA"), "{names:?}: {log}");
+}
+
+/// Data an edit moves to another unit, in a section `__start_`/`__stop_`
+/// bound, takes that unit's place in the section, as the link lays it out.
+#[test]
+fn moved_bounded_data_takes_its_new_units_place() {
+    let order = "extern int __start_myset[], __stop_myset[];\n\
+                 __attribute__((used, section(\"myset\"))) static int secb = 2;\n\
+                 __attribute__((export_name(\"t_b\"))) int t_b(void) {\n\
+                 int t = 0; for (int *p = __start_myset; p < __stop_myset; p++) t = t * 10 + *p; return t; }\n";
+    let held = "__attribute__((used, section(\"myset\"))) static int secv = 1;\n";
+    let a = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 0; }\n";
+    let c = "__attribute__((export_name(\"t_c\"))) int t_c(void) { return 0; }\n";
+    let (a1, a2) = (format!("{held}{a}"), format!("{a}int x2(void) {{ return 1; }}\n"));
+    let c2 = format!("{held}{c}int x3(void) {{ return 1; }}\n");
+    relinks_as_scratch(&[], &[("a", &a1, &a2), ("b", order, order), ("c", c, &c2)], &[]);
+}
+
+/// An edit that stops calling the archive member which alone defined a
+/// name another unit refers to weakly leaves that reference null, as the
+/// link does once it no longer selects the member.
+#[test]
+fn weak_references_to_a_member_no_unit_still_requests_are_null() {
+    let a1 = "int X(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return X(); }\n";
+    let a2 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 0; }\nint x2(void) { return 1; }\n";
+    let b = "__attribute__((weak)) int X(void);\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) { return &X ? X() : -1; }\n";
+    relinks_as_scratch(&[], &[("a", a1, a2), ("b", b, b)], &[&["int X(void) { return 7; }\n"]]);
+}
+
+/// An edit that stops calling the only path to a host import, through a
+/// member that stays for another function, drops the import as the link
+/// does: a host that no longer provides it can run the module.
+#[test]
+fn edits_that_stop_reaching_an_import_drop_it() {
+    let a1 = "int via_host(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return via_host(5); }\n";
+    let a2 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 5; }\nint x2(void) { return 1; }\n";
+    let b = "int local(int);\n__attribute__((export_name(\"t_b\"))) int t_b(void) { return local(7); }\n";
+    let hl = "int raw(int);\n__attribute__((noinline)) int via_host(int x) { return raw(x) + 1; }\n\
+              int local(int x) { return x * 3; }\n";
+    let hl2 = "__attribute__((import_module(\"host\"), import_name(\"old_api\"))) int old_api(int);\n\
+               __attribute__((noinline)) int raw(int x) { return old_api(x); }\n";
+    relinks_as_scratch(&[], &[("a", a1, a2), ("b", b, b)], &[&[hl, hl2]]);
+}
+
+/// A weak function the edited unit's copy wins stays bound there, though
+/// an unchanged unit keeps its losing copy placed under an alias.
+#[test]
+fn edited_weak_winners_stay_bound_beside_aliased_losers() {
+    let weak = |get: &str| {
+        format!(
+            "__attribute__((weak, noinline)) int f(void) {{ return 1; }}\n\
+             __attribute__((export_name(\"t_get\"))) int t_get(void) {{ return {get}; }}\n"
+        )
+    };
+    let (a1, a2) = (weak("f()"), weak("f() + 10") + "int g2(void) { return 3; }\n");
+    let b = "__attribute__((weak, noinline)) int f(void) { return 2; }\nint h(void) __attribute__((alias(\"f\")));\n\
+             __attribute__((export_name(\"t_h\"))) int t_h(void) { return h(); }\n";
+    for flags in [&[][..], &["--no-gc-sections"]] {
+        relinks_as_scratch(flags, &[("a", &a1, &a2), ("b", b, b)], &[]);
     }
 }
