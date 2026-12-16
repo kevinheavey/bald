@@ -398,6 +398,7 @@ fn link_inner(
     let LoadedInputs {
         loader_exports,
         loader_weak_exports,
+        loader_thread_local_exports,
         lto_hidden_definitions,
         lto_facts,
         lto_references,
@@ -739,6 +740,7 @@ fn link_inner(
         max_default_common_align: macho_args.max_default_common_align.unwrap_or(15),
         loader_exports: &loader_exports,
         loader_weak_exports: &loader_weak_exports,
+        loader_thread_local_exports: &loader_thread_local_exports,
         previous_dylibs: &parsed_dylibs.previous_dylibs,
         undefined,
         discard_locals,

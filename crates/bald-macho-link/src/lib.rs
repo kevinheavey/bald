@@ -266,6 +266,7 @@ pub fn link<'link>(
         names: &names,
         globals: &globals,
         dylibs: &dylibs,
+        loader_thread_locals: opts.loader_thread_local_exports,
         ordinals: &import_ordinal,
         tlvp: tlvp.names(),
     })?;

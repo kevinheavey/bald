@@ -49,8 +49,11 @@ pub fn load<'link>(
                 .map_err(bald_error_core::Error::into_anyhow)
         })
         .transpose()?;
-    let (loader_exports, loader_weak_exports) =
-        loader.map_or_else(|| (Vec::new(), Vec::new()), |loader| (loader.exports, loader.weak_exports));
+    let (loader_exports, loader_weak_exports, mut loader_thread_local_exports) = loader.map_or_else(
+        || (Vec::new(), Vec::new(), Vec::new()),
+        |loader| (loader.exports, loader.weak_exports, loader.thread_local_exports),
+    );
+    loader_thread_local_exports.sort_unstable();
     // A weak loader export, like a dylib's, does not keep an archive member
     // out: the search goes on for a strong definition.
     let loader_weak: FxHashSet<_> = loader_weak_exports.iter().map(Vec::as_slice).collect();
@@ -293,6 +296,7 @@ pub fn load<'link>(
     Ok(LoadedInputs {
         loader_exports,
         loader_weak_exports,
+        loader_thread_local_exports,
         lto_hidden_definitions: state.lto_hidden_definitions,
         lto_facts: state.lto_facts,
         lto_references: state.lto_references,

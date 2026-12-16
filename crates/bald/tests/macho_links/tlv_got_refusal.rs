@@ -33,3 +33,36 @@ fn got_load_of_thread_local_definition_is_refused() {
     let (_, out) = t.link_to("tlvp.out", &[&tlvp], &["--no-fork", "-static", "-e", "_main"]);
     assert_success(&out, "TLVP load of a TLV");
 }
+
+/// A bundle's references to its `-bundle_loader`'s exports are checked as
+/// a dylib's are: a GOT load of the loader's thread-local variable, or a TLV
+/// load of its function, is refused as ld64.lld refuses it. Unchecked, the
+/// bundle read the descriptor as the variable, or called a function as a
+/// descriptor's thunk.
+#[test]
+fn bundle_loader_exports_keep_their_thread_local_kind() {
+    let Some(t) = Md::with_tools() else { return };
+    let sdk = bald_test_support_macho::macho::Sdk::or_stand_in();
+    let host =
+        t.cc("host.c", "__thread int val = 1;\nint foo(void) { return val; }\nint main(void) { return foo(); }\n");
+    let host = t.link_to_ok("host", &[&host], &sdk.with(&["-export_dynamic"]));
+    let host = host.to_str().unwrap();
+    let access = |name: &str, symbol: &str, page: &str| {
+        let src = format!(
+            ".globl _entry\n.p2align 2\n_entry: adrp x0, {symbol}@{page}PAGE\n\
+             ldr x0, [x0, {symbol}@{page}PAGEOFF]\nret\n"
+        );
+        t.cc(name, &src)
+    };
+    for (input, refusal) in [
+        (access("got.s", "_val", "GOT"), "symbol _val not be thread-local"),
+        (access("tlvfoo.s", "_foo", "TLVP"), "symbol _foo be thread-local"),
+    ] {
+        let (_, out) = t.link_to("plugin.bundle", &[&input], &sdk.with(&["-bundle", "-bundle_loader", host]));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains(refusal), "{stderr}");
+    }
+    let tlv = access("tlv.s", "_val", "TLVP");
+    let (_, out) = t.link_to("plugin.bundle", &[&tlv], &sdk.with(&["-bundle", "-bundle_loader", host]));
+    assert_success(&out, "a TLV load of the loader's thread-local variable");
+}

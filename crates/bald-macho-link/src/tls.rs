@@ -14,6 +14,8 @@ pub struct Inputs<'a> {
     pub names: &'a NameTable<'a>,
     pub globals: &'a FxHashMap<NameId, Def>,
     pub dylibs: &'a [MachoDylib],
+    /// `-bundle_loader`'s thread-local exports, sorted.
+    pub loader_thread_locals: &'a [Vec<u8>],
     pub ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
     pub tlvp: &'a [NameId],
 }
@@ -24,8 +26,13 @@ pub fn check(input: Inputs<'_>) -> Result<()> {
             return None;
         }
         let ordinal = input.ordinals.get(&name)?.raw();
-        let library = input.dylibs.get(usize::try_from(ordinal.checked_sub(1)?).ok()?)?;
-        Some(library.thread_local_exports.binary_search_by(|n| n.as_slice().cmp(&input.names[name])).is_ok())
+        // The main executable's ordinal, as `-bundle_loader` binds.
+        let exports = if ordinal == -1 {
+            input.loader_thread_locals
+        } else {
+            &input.dylibs.get(usize::try_from(ordinal.checked_sub(1)?).ok()?)?.thread_local_exports
+        };
+        Some(exports.binary_search_by(|n| n.as_slice().cmp(&input.names[name])).is_ok())
     };
     for &name in input.tlvp {
         if tls_import(name) == Some(false) {
@@ -36,7 +43,7 @@ pub fn check(input: Inputs<'_>) -> Result<()> {
         }
     }
     // Ordinary libraries have no TLS metadata and pay for no second walk.
-    if !input.dylibs.iter().any(|d| !d.thread_local_exports.is_empty()) {
+    if input.loader_thread_locals.is_empty() && !input.dylibs.iter().any(|d| !d.thread_local_exports.is_empty()) {
         return Ok(());
     }
     for (oi, object) in input.objects.iter().enumerate() {

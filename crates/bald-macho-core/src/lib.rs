@@ -482,6 +482,8 @@ pub struct MachoOpts<'a> {
     pub loader_exports: &'a [Vec<u8>],
     pub previous_dylibs: &'a [bald_macho_types::PreviousDylib],
     pub loader_weak_exports: &'a [Vec<u8>],
+    /// The loader's thread-local exports, sorted, for checking TLV references.
+    pub loader_thread_local_exports: &'a [Vec<u8>],
     /// `-u`: names that must be defined; dead stripping keeps them.
     pub undefined: &'a [String],
     /// `-oso_prefix`: removed from the front of each debug-map object path.
