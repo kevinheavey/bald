@@ -136,9 +136,8 @@ fn relative_site_partition_after_relaxation() {
     let sparc = arch == Arch::Sparc64;
     let typed = sparc && matches!(kind & 255, 3 | 23)
         || !lld && power64 && matches!(kind, 1 | 3..=6 | 39..=42 | 56 | 57 | 110 | 111 | 128..=131 | 136..=139);
-    let unaligned = !lld
-        && ((sparc || power64) && !expected_address.is_multiple_of(8)
-            || arch == Arch::Ppc32 && !expected_address.is_multiple_of(4));
+    let unaligned = (sparc || power64 && !lld) && !expected_address.is_multiple_of(8)
+        || arch == Arch::Ppc32 && !lld && !expected_address.is_multiple_of(4);
     let expected = active
         && !tagged
         && !typed
@@ -148,8 +147,12 @@ fn relative_site_partition_after_relaxation() {
         && base.is_multiple_of(2)
         && expected_offset.is_multiple_of(2);
     assert!(collected.is_some() == expected);
-    if let Some(address) = collected {
-        assert!(address.0 == expected_address);
+    let mut sites = super::packed::Sites::default();
+    sites.push(collected);
+    let addresses = sites.finish();
+    assert!(addresses.len() == usize::from(expected));
+    if expected {
+        assert!(addresses[0] == expected_address);
     }
     assert!((record == RelativeRecord::Packed) == expected);
     assert!((record == RelativeRecord::Typed) == typed);
@@ -161,6 +164,11 @@ fn relative_site_partition_after_relaxation() {
     kani::cover!(aligned && arch == Arch::Ppc64Be && kind == 4 && typed, "GNU ADDR16_LO retains type");
     kani::cover!(aligned && arch == Arch::Ppc64V1 && kind == 38 && expected, "ELFv1 ADDR64 packed");
     kani::cover!(aligned && sparc && kind == 23 && typed, "SPARC UA32 retains type");
+    kani::cover!(
+        active && !tagged && pack && sparc && lld && kind == 32 && base.is_multiple_of(8) && expected_offset % 8 == 2
+            && record == RelativeRecord::Unaligned,
+        "LLD SPARC UA64 stays out of RELR"
+    );
     kani::cover!(active && unaligned && arch == Arch::Ppc32 && expected_address.is_multiple_of(2), "GNU UA32");
     kani::cover!(expected && lld && power64 && kind == 38 && !expected_address.is_multiple_of(8), "LLD even word");
     kani::cover!(active && tagged && arch == Arch::Aarch64 && !expected, "tagged global");

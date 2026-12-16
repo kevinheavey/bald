@@ -672,6 +672,7 @@ run_cmd do
     ``Dynamic.Backend.tls_exclusion,
     ``Dynamic.Backend.pie_policy,
     ``Dynamic.Backend.fixed_policy,
+    ``Dynamic.Backend.unaligned_word,
     ``Dynamic.Backend.unaligned,
     ``Dynamic.Backend.packed_iff,
     ``Dynamic.Backend.packed,

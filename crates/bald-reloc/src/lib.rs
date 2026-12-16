@@ -19,6 +19,7 @@ use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
 };
 use bald_resolve_types::{Definition, Resolution};
+use packed::{PackableSite, relr_candidate};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -683,22 +684,43 @@ fn relr_coordinates(pack: bool, offset: u64, address: u64, address_mask: u64) ->
     pack && offset & 1 == 0 && address & address_mask == 0
 }
 
-// Only an eligible whole word can leave the dense or sparse collector.
-struct PackableSite(u64);
-#[inline]
-fn relr_candidate(
-    arch: Arch,
-    lld: bool,
-    rtype: u32,
-    tagged: bool,
-    (pack, base, offset, mask): (bool, u64, u64, u64),
-) -> Option<PackableSite> {
-    let address = base + offset;
-    (!tagged
-        && relr_coordinates(pack, offset, address, mask)
-        && relr_word_site(arch, rtype)
-        && (lld || !bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype)))
-    .then_some(PackableSite(address))
+// Only an eligible word can enter a file's RELR list. A typed PowerPC
+// field stays in RELA even when it is word-aligned.
+mod packed {
+    use super::{Arch, relr_coordinates, relr_word_site};
+
+    pub(super) struct PackableSite(u64);
+
+    #[inline]
+    pub(super) fn relr_candidate(
+        arch: Arch,
+        lld: bool,
+        rtype: u32,
+        tagged: bool,
+        (pack, base, offset, mask): (bool, u64, u64, u64),
+    ) -> Option<PackableSite> {
+        let address = base + offset;
+        (!tagged
+            && relr_coordinates(pack, offset, address, mask)
+            && relr_word_site(arch, rtype)
+            && (lld || !bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype)))
+        .then_some(PackableSite(address))
+    }
+
+    #[derive(Default)]
+    pub(super) struct Sites(Vec<u64>);
+    impl Sites {
+        #[inline]
+        pub(super) fn push(&mut self, site: Option<PackableSite>) {
+            if let Some(PackableSite(address)) = site {
+                self.0.push(address);
+            }
+        }
+
+        pub(super) fn finish(self) -> Vec<u64> {
+            self.0
+        }
+    }
 }
 
 // Select the deletion-aware loop once per link. Ordinary RELR tables can
@@ -727,7 +749,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                     address_mask,
                 );
             }
-            let mut addrs = Vec::new();
+            let mut addrs = packed::Sites::default();
             // Sites are in section order. Resolve each section's metadata once,
             // including the rare script alignment and legacy-array permutation.
             for run in layout.abs64_sites[fi].chunk_by(|a, b| a.section() == b.section()) {
@@ -756,20 +778,11 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                     let rela = &relas.at(site.relocation().index());
                     let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
                     let offset = legacy.as_ref().map_or(offset, |array| array.offset(offset));
-                    if let Some(PackableSite(address)) = relr_site::<TAGGED>(
-                        fi,
-                        files,
-                        resolution,
-                        layout,
-                        tags,
-                        rela,
-                        (pack, base, offset, address_mask),
-                    ) {
-                        addrs.push(address);
-                    }
+                    let coordinates = (pack, base, offset, address_mask);
+                    addrs.push(relr_site::<TAGGED>(fi, files, resolution, layout, tags, rela, coordinates));
                 }
             }
-            Ok(addrs)
+            Ok(addrs.finish())
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(per_file.concat())
@@ -788,16 +801,10 @@ fn relr_site<const TAGGED: bool>(
     let (rtype, target) =
         (rela.rtype(), InputSymbolId::new(FileId::from_usize_unchecked(fi), SymbolId::from_u32(rela.sym())));
     let tagged = TAGGED && tags.size(files, resolution, target).is_some();
-    let address = relr_candidate(layout.arch, layout.lld, rtype, tagged, coordinates)?;
-    base_relative_site(
-        files[fi],
-        resolution,
-        (layout.global_flags, Some(layout.iplt)),
-        target,
-        layout.arch,
-        (rtype, rela.r_addend),
-    )
-    .then_some(address)
+    let site = relr_candidate(layout.arch, layout.lld, rtype, tagged, coordinates)?;
+    let flags = (layout.global_flags, Some(layout.iplt));
+    let reference = (rtype, rela.r_addend);
+    base_relative_site(files[fi], resolution, flags, target, layout.arch, reference).then_some(site)
 }
 // A direct scan for objects with few relocation sites per input section.
 fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: bool>(
@@ -809,7 +816,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
     address_mask: u64,
 ) -> Result<Vec<u64>> {
     let obj = &files[fi];
-    let mut addrs = Vec::new();
+    let mut addrs = packed::Sites::default();
     for site in &layout.abs64_sites[fi] {
         let section = site.section();
         let shndx = section.index();
@@ -832,19 +839,10 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
         } else {
             offset
         };
-        if let Some(PackableSite(address)) = relr_site::<TAGGED>(
-            fi,
-            files,
-            resolution,
-            layout,
-            tags,
-            rela,
-            (pack, output.addr + pl.offset, offset, address_mask),
-        ) {
-            addrs.push(address);
-        }
+        let coordinates = (pack, output.addr + pl.offset, offset, address_mask);
+        addrs.push(relr_site::<TAGGED>(fi, files, resolution, layout, tags, rela, coordinates));
     }
-    Ok(addrs)
+    Ok(addrs.finish())
 }
 // Only a slot with no addend can hold an IFUNC resolver.
 #[inline]

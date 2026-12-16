@@ -187,14 +187,25 @@ theorem fixed_policy (v x k z r s b : Bool) :
       if (v || (x && k)) && z && r then .irel else if s && !b then .symbolic else .skip := by
   cases v <;> cases x <;> cases k <;> cases z <;> cases r <;> cases s <;> cases b <;> rfl
 
-theorem unaligned (a : Arch) (p : Nat)
-    (h : Mir.unaligned_dynamic_word a false p) :
-    Mir.unaligned_type a false p (layout a).t.absolute =
+theorem unaligned_word (a : Arch) (lld : Bool) (p : Nat) :
+    Mir.unaligned_dynamic_word a lld p =
+      ((a == .Sparc64 && p % 8 != 0) ||
+        (!lld && [.Ppc64,.Ppc64V1,.Ppc64Be].contains a && p % 8 != 0) ||
+        (!lld && a == .Ppc32 && p % 4 != 0)) := by
+  apply Bool.eq_iff_iff.mpr
+  cases a <;> cases lld <;> simp [Mir.unaligned_dynamic_word,layout]
+
+theorem unaligned (a : Arch) (lld : Bool) (p : Nat)
+    (h : Mir.unaligned_dynamic_word a lld p) :
+    Mir.unaligned_type a lld p (layout a).t.absolute =
       (if a == .Sparc64 then 54 else if a == .Ppc32 then 24 else 43) := by
-  simp [Mir.unaligned_dynamic_word] at h
-  have m := h.2
-  rcases h.1 with rfl | rfl | rfl | rfl | rfl <;>
-    simp [Mir.unaligned_type,Mir.is_ppc64,layout] at m ⊢ <;> simp [m]
+  cases lld
+  · simp [Mir.unaligned_dynamic_word] at h
+    have m := h.2
+    rcases h.1 with rfl | rfl | rfl | rfl | rfl <;>
+      simp [Mir.unaligned_type,Mir.is_ppc64,layout] at m ⊢ <;> simp [m]
+  · cases a <;> simp [Mir.unaligned_dynamic_word,layout] at h
+    simp [Mir.unaligned_type,layout,h]
 
 theorem packed_iff (a : Arch) (o : Options) (s : Site) :
     route a o s = .packed ↔
@@ -248,9 +259,14 @@ theorem ordinary (a : Arch) (o : Options) (s : Site) (r : Request) :
 
 theorem lld_symbolic (a : Arch) (o : Options) (s : Site)
     (plain : s.eh = false) (lld : o.lld) (chosen : action a o s = .symbolic) :
+    let k := if Mir.loader_type_site a s.kind then s.kind else (layout a).t.absolute
     emit a o s = .write ⟨.symbolic,s.address,s.sym.index,
-      if Mir.loader_type_site a s.kind then s.kind else (layout a).t.absolute,s.addend⟩ := by
-  simp only [emit,plain,Bool.and_false,Bool.false_eq_true,if_false,chosen,lld]
+      if a == .Sparc64 && s.address % 8 != 0 && k == 32 then 54 else k,s.addend⟩ := by
+  have adjust (p k : Nat) : Mir.unaligned_type a true p k =
+      (if a == .Sparc64 && p % 8 != 0 && k == 32 then 54 else k) := by
+    cases a <;> simp [Mir.unaligned_type,layout]
+    split <;> simp_all
+  simp only [emit,plain,Bool.and_false,Bool.false_eq_true,if_false,chosen,lld,adjust]
   rfl
 
 theorem signed64 (z : Int) : -(2^63) ≤ signed z ∧ signed z < 2^63 ∧
