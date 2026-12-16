@@ -157,6 +157,10 @@ fn load_plugin<'link>(
     let mut resolution_file = None;
     let mut gcc_wrapper = None;
     if gcc {
+        // ld.lld's LTO options (--lto-O, -mllvm, mcpu=) configure LLVM; GCC's plugin would read them as inputs.
+        if config.lld {
+            options.retain(|option| Control::parse(option).is_some());
+        }
         let wrapper_option = options.iter().position(|option| option.ends_with("lto-wrapper"));
         let explicit_wrapper = wrapper_option.map(|index| PathBuf::from(&options[index]));
         // ld.lld mode drops the driver's options; collect2 exports its lto-wrapper, which honours -B.

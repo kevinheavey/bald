@@ -530,6 +530,8 @@ driver chose (`COLLECT_LTO_WRAPPER`, which honours `-B`), else the one beside
 the plugin. Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
 The driver's plugin comes first because the `gcc` on PATH need not be the
 compiler that wrote the IR.
+ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
+configure LLVM only: GCC IR is compiled without them.
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
