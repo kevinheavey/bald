@@ -452,3 +452,32 @@ fn symbol_resolvers_are_refused() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && stderr.contains("symbol resolvers"), "{stderr}");
 }
+
+/// An exported absolute symbol is a dead-strip root like any exported
+/// definition. With an export list in effect `-dead_strip` dropped it: a
+/// dylib lost the export, and naming it in `-exported_symbols_list` failed.
+#[test]
+fn dead_strip_keeps_exported_absolute_symbols_under_export_lists() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "absolute.s",
+        ".text\n.globl _main\n_main: ret\n.globl _abs_sym\n_abs_sym = 0x1234\n.subsections_via_symbols\n",
+    );
+    let object = object.display().to_string();
+    let empty = write_fixture(t.path("empty.txt"), "");
+    let list = write_fixture(t.path("exports.txt"), "_abs_sym\n_main\n");
+    for (name, flags) in [
+        ("lib.dylib", vec!["-dylib", "-unexported_symbols_list", empty.to_str().unwrap()]),
+        ("exe", vec!["-exported_symbols_list", list.to_str().unwrap()]),
+    ] {
+        let out = t.path(name);
+        let mut args = vec!["-dead_strip", object.as_str()];
+        args.extend(flags);
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), name);
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(exports.lines().any(|line| line.ends_with(" _abs_sym [absolute]")), "{name}: {exports}");
+    }
+}

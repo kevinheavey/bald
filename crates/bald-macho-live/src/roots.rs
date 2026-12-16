@@ -42,7 +42,9 @@ pub(crate) fn collect(
                 }
                 if !symbol.is_defined_sect() {
                     private_common |= symbol.is_common() && symbol.is_private_ext();
-                    if symbol.is_common()
+                    // An exported absolute definition has no atom to keep it;
+                    // like a common's, its name is taken.
+                    if (symbol.is_common() || (symbol.is_absolute() && symbol.is_ext()))
                         && (symbol.n_desc & N_NO_DEAD_STRIP != 0
                             || (!symbol.is_private_ext()
                                 && (globals.all
