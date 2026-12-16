@@ -1,12 +1,44 @@
 //! Distinct-key estimate for reserving large hash tables, after mold's
 //! HyperLogLog sizing; estimates never determine identity.
+use std::sync::atomic::{AtomicU8, Ordering};
+
+const REGISTERS: usize = 512;
+
+/// One shared sketch per set. Flat storage keeps the hot insert path to
+/// one register index and one bounds check, even with many output names.
+pub struct AtomicSketches(Box<[AtomicU8]>);
+
+impl AtomicSketches {
+    pub fn new(sets: usize) -> Self {
+        let count = sets.checked_mul(REGISTERS).expect("too many cardinality sketches");
+        Self((0..count).map(|_| AtomicU8::new(0)).collect())
+    }
+
+    #[inline]
+    pub fn insert(&self, set: usize, hash: u64) {
+        let (index, value) = Cardinality::register_of(hash);
+        let register = &self.0[set * REGISTERS + index];
+        // Most offers to a populated sketch need only a shared read.
+        if register.load(Ordering::Relaxed) < value {
+            register.fetch_max(value, Ordering::Relaxed);
+        }
+    }
+
+    /// Call after the scan's writers have joined.
+    #[inline]
+    pub fn snapshot(&self, set: usize) -> Cardinality {
+        let registers = &self.0[set * REGISTERS..][..REGISTERS];
+        Cardinality::from_registers(std::array::from_fn(|i| registers[i].load(Ordering::Relaxed)))
+    }
+}
+
 #[derive(Clone)]
 pub struct Cardinality {
-    registers: [u8; 512],
+    registers: [u8; REGISTERS],
 }
 impl Default for Cardinality {
     fn default() -> Self {
-        Self { registers: [0; 512] }
+        Self { registers: [0; REGISTERS] }
     }
 }
 impl Cardinality {
@@ -18,7 +50,7 @@ impl Cardinality {
         hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
         hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d049bb133111eb);
         hash ^= hash >> 31;
-        (hash as usize & 511, (hash | 511).leading_zeros() as u8 + 1)
+        ((hash as usize) & (REGISTERS - 1), (hash | (REGISTERS as u64 - 1)).leading_zeros() as u8 + 1)
     }
 
     #[inline]
@@ -28,7 +60,7 @@ impl Cardinality {
         *register = (*register).max(value);
     }
 
-    pub fn from_registers(registers: [u8; 512]) -> Self {
+    pub fn from_registers(registers: [u8; REGISTERS]) -> Self {
         Self { registers }
     }
     pub fn capacity(&self) -> usize {
@@ -69,8 +101,33 @@ fn ln(x: f64) -> f64 {
 }
 #[cfg(test)]
 mod tests {
-    use super::Cardinality;
+    use super::{AtomicSketches, Cardinality};
     use std::hash::Hasher;
+
+    #[test]
+    fn concurrent_maxima_match_serial_registers_and_keep_sets_separate() {
+        let shared = AtomicSketches::new(3);
+        let mut serial = [Cardinality::default(), Cardinality::default(), Cardinality::default()];
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let shared = &shared;
+                scope.spawn(move || {
+                    for i in (worker..65536).step_by(4) {
+                        shared.insert(0, i % 17);
+                        shared.insert(2, i);
+                    }
+                });
+            }
+            for i in 0..65536 {
+                serial[0].insert(i % 17);
+                serial[2].insert(i);
+            }
+        });
+        for (set, expected) in serial.iter().enumerate() {
+            assert_eq!(shared.snapshot(set).registers, expected.registers);
+        }
+    }
+
     #[test]
     fn duplicates_and_distinct_streams() {
         for n in [0, 1, 100, 10_000, 100_000] {

@@ -2,7 +2,7 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
-use bald_cardinality::Cardinality;
+use bald_cardinality::AtomicSketches;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
@@ -39,27 +39,6 @@ type KeyWords<'a> = Vec<(usize, &'a mut [u32], &'a mut [u64])>;
 struct KeyedNames<'link> {
     ranges: &'link [usize],
     seen: Box<[AtomicU8]>,
-}
-const SKETCH_REGISTERS: usize = 512;
-struct NameSketches(Box<[AtomicU8]>);
-impl NameSketches {
-    fn new() -> Self {
-        Self((0..NSHARDS * SKETCH_REGISTERS).map(|_| AtomicU8::new(0)).collect())
-    }
-    #[inline]
-    fn insert(&self, shard: usize, confirm: u64) {
-        let (index, value) = Cardinality::register_of(confirm);
-        let register = &self.0[shard * SKETCH_REGISTERS + index];
-        if register.load(Ordering::Relaxed) < value {
-            register.fetch_max(value, Ordering::Relaxed);
-        }
-    }
-    fn estimates(&self) -> [usize; NSHARDS] {
-        std::array::from_fn(|shard| {
-            let registers = &self.0[shard * SKETCH_REGISTERS..][..SKETCH_REGISTERS];
-            Cardinality::from_registers(std::array::from_fn(|i| registers[i].load(Ordering::Relaxed))).capacity()
-        })
-    }
 }
 // Keep allocation between the counting and scatter walks. Expanding
 // both in the caller preserves the hot loop and lets the proof supply
@@ -162,7 +141,7 @@ pub fn resolve_phase1<'link>(
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
     let sketches = (partition_end == 0 && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
-        .then(NameSketches::new);
+        .then(|| AtomicSketches::new(NSHARDS));
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
         // An empty name is never keyed, so its occurrences agree.
@@ -303,7 +282,7 @@ pub fn resolve_phase1<'link>(
                 .reduce(|| [0u32; NSHARDS], |a, b| std::array::from_fn(|s| a[s] + b[s]));
             std::array::from_fn(|s| totals[s] as usize / 2)
         },
-        NameSketches::estimates,
+        |sketches| std::array::from_fn(|shard| sketches.snapshot(shard).capacity()),
     ));
     Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }

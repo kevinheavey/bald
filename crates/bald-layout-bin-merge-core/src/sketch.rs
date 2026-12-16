@@ -2,13 +2,12 @@
 //! fragment, so the giant-link dedup can size its tables without a second
 //! pass over every fragment record.
 use bald_par::{Mutex, Once};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{LARGE_MERGE_SHARDS, shard_of};
-use bald_cardinality::Cardinality;
+use bald_cardinality::{AtomicSketches, Cardinality};
 
 const NAMES: usize = 8;
-const REGISTERS: usize = 512;
 
 /// Per output name and content shard, the estimate dedup would compute.
 pub type NameEstimates<'link> = Vec<(&'link [u8], Vec<Cardinality>)>;
@@ -16,10 +15,7 @@ pub type NameEstimates<'link> = Vec<(&'link [u8], Vec<Cardinality>)>;
 pub struct ScanSketches<'link> {
     names: [Once<&'link [u8]>; NAMES],
     adding: Mutex<()>,
-    /// `NAMES * LARGE_MERGE_SHARDS` HyperLogLog register sets. Registers
-    /// saturate after a few hundred inserts, so nearly every insert is a
-    /// shared read and the rare raise contends little.
-    registers: Box<[AtomicU8]>,
+    sketches: AtomicSketches,
     complete: AtomicBool,
 }
 
@@ -28,7 +24,7 @@ impl Default for ScanSketches<'_> {
         Self {
             names: Default::default(),
             adding: Mutex::new(()),
-            registers: (0..NAMES * LARGE_MERGE_SHARDS * REGISTERS).map(|_| AtomicU8::new(0)).collect(),
+            sketches: AtomicSketches::new(NAMES * LARGE_MERGE_SHARDS),
             complete: AtomicBool::new(true),
         }
     }
@@ -58,12 +54,8 @@ impl<'link> ScanSketches<'link> {
 
     #[inline]
     pub fn insert(&self, slot: usize, hash: u64) {
-        let (index, value) = Cardinality::register_of(hash);
         let set = slot * LARGE_MERGE_SHARDS + shard_of::<LARGE_MERGE_SHARDS>(hash);
-        let register = &self.registers[set * REGISTERS + index];
-        if register.load(Ordering::Relaxed) < value {
-            register.fetch_max(value, Ordering::Relaxed);
-        }
+        self.sketches.insert(set, hash);
     }
 
     /// Some fragments reached dedup without passing an insert (a cached scan,
@@ -77,23 +69,16 @@ impl<'link> ScanSketches<'link> {
         if !self.complete.load(Ordering::Relaxed) {
             return None;
         }
-        let sets: Vec<Cardinality> = self
-            .registers
-            .chunks(REGISTERS)
-            .map(|set| {
-                let mut registers = [0u8; REGISTERS];
-                for (to, from) in registers.iter_mut().zip(set) {
-                    *to = from.load(Ordering::Relaxed);
-                }
-                Cardinality::from_registers(registers)
-            })
-            .collect();
         Some(
             self.names
                 .iter()
                 .map_while(Once::get)
-                .zip(sets.chunks(LARGE_MERGE_SHARDS))
-                .map(|(&name, shards)| (name, shards.to_vec()))
+                .enumerate()
+                .map(|(slot, &name)| {
+                    let start = slot * LARGE_MERGE_SHARDS;
+                    let shards = (start..start + LARGE_MERGE_SHARDS).map(|set| self.sketches.snapshot(set)).collect();
+                    (name, shards)
+                })
                 .collect(),
         )
     }
