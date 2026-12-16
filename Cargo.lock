@@ -24236,6 +24236,7 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
+ "bald-wasm-replace-names",
  "bald-wasm-replace-old",
  "bald-wasm-replace-retire",
  "bald-wasm-replace-state",
@@ -24247,6 +24248,7 @@ dependencies = [
 name = "bald-wasm-replace-check"
 version = "8.0.0"
 dependencies = [
+ "bald-input-name",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-state",
@@ -24265,6 +24267,16 @@ dependencies = [
  "bald-wasm-types",
  "hashbrown 0.15.5",
  "memchr",
+]
+
+[[package]]
+name = "bald-wasm-replace-names"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-object",
+ "bald-wasm-replace-image",
+ "bald-wasm-room",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -24297,6 +24309,7 @@ dependencies = [
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
  "bald-wasm-replace",
+ "bald-wasm-replace-check",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",
  "memchr",

@@ -4,21 +4,10 @@
 //! and only the chunks the patch comes to use are placed anew.
 use crate::{Old, Placing};
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_check::{adds_exports, indices::ChunkRef};
+use bald_wasm_replace_check::{Inputs, adds_exports, indices::ChunkRef};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 use hashbrown::HashMap;
-
-/// The link's inputs, as a patch may pull from them.
-pub trait Inputs<'a> {
-    /// The direct input the state records under a stable name: (path, bytes).
-    fn open(&self, name: &str) -> Option<(String, &'a [u8])>;
-    /// The archive member that defines `symbol`, from the first archive
-    /// that does: (its stable name, bytes).
-    fn member(&self, symbol: &str) -> Option<(String, &'a [u8])>;
-    /// Every archive member that defines `symbol`, by stable name.
-    fn members(&self, symbol: &str) -> Vec<String>;
-}
 
 /// An input a patch pulls from: its record in the state, if the link
 /// placed anything of it, and its stable name.
@@ -153,6 +142,8 @@ pub(crate) fn pull<'a>(
             let several = || Err(format!("several inputs left out a definition of {name}"));
             let (pull, input) = match dead.get(name) {
                 Some(None) => return several(),
+                // A member defining it too may be the link's choice.
+                Some(&Some(_)) if !inputs.members(name).is_empty() => return several(),
                 Some(&Some(o)) => {
                     let record = &state.objects[o].name;
                     let input = inputs.open(record).ok_or_else(|| format!("{record} is not an input now"))?;
@@ -180,7 +171,17 @@ pub(crate) fn pull<'a>(
                 // the placings use that an earlier member defines comes from it.
                 let used: hashbrown::HashSet<&str> =
                     placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name).collect();
-                let has = |n| old.functions.contains_key(n) || old.data.contains_key(n) || defs.contains_key(n);
+                // A name an unchanged input refers to bound to nothing it defines.
+                let refs: hashbrown::HashSet<&str> = (state.objects.iter().enumerate())
+                    .filter(|(o, _)| !old.replaced.contains(o))
+                    .flat_map(|(_, r)| r.uses.iter().map(String::as_str))
+                    .collect();
+                let has = |n| {
+                    old.functions.contains_key(n)
+                        || old.data.contains_key(n)
+                        || defs.contains_key(n)
+                        || refs.contains(n)
+                };
                 let other = |n| n != name && used.contains(n) && inputs.member(n).is_none_or(|(m, _)| m != member.name);
                 let mut defined = added.object.symbols.iter().filter(|s| !s.local() && !s.undefined());
                 if let Some(s) = defined.find(|s| has(s.name) || other(s.name)) {

@@ -22,6 +22,7 @@ bald-wasm-incr.workspace = true
 bald-wasm-incr-snapshot.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-replace.workspace = true
+bald-wasm-replace-check.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true
 memchr.workspace = true

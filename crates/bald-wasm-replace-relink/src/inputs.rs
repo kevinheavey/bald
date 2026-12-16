@@ -1,6 +1,6 @@
 //! The link's inputs as a re-placing patch pulls from them: each mapped,
 //! and each archive's symbol map searched, only once a patch needs it.
-use bald_wasm_replace::pull::Inputs;
+use bald_wasm_replace_check::Inputs;
 use hashbrown::HashMap;
 use std::cell::OnceCell;
 
