@@ -1,7 +1,9 @@
 use bald_macho_core::Arch;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_types::{ARM64_RELOC_ADDEND, RelocationInfo, S_ATTR_NO_DEAD_STRIP};
+use bald_macho_types::{
+    ARM_NORMALIZED_SCATTERED, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, RelocationInfo, S_ATTR_NO_DEAD_STRIP,
+};
 use bald_ragged_table::RaggedTable;
 use rustc_hash::FxHashMap;
 pub struct Reachability {
@@ -41,6 +43,31 @@ fn is_addend(arch: Arch, relocation: &RelocationInfo) -> bool {
 fn in_removed_record(arch: Arch, removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -> bool {
     let record = arch.compact_unwind_record();
     removed.is_some_and(|removed| removed.get(record.index(relocation.r_address as u64)) == Some(&true))
+}
+/// The atom of its own object that relocation `index` of `section` reaches
+/// by place: by section ordinal, by an ARM scattered entry's input address
+/// (a SECTDIFF, or the PAIR naming its subtrahend), or by naming a symbol
+/// defined in the object, external ones only with `externals`. A reference
+/// to an external name reaches whichever copy wins, perhaps not this one.
+fn local_target(
+    object: &MachoObject,
+    section: &bald_macho_input::MachoSection,
+    index: usize,
+    relocation: &RelocationInfo,
+    externals: bool,
+) -> Option<InputSectionId> {
+    if relocation.is_extern() {
+        let symbol_id = SymbolId::from_raw(relocation.symbolnum());
+        let symbol = object.symbols.get(symbol_id.index())?;
+        if !symbol.is_defined_sect() || (symbol.is_ext() && !externals) {
+            return None;
+        }
+        return object.sym_sect.get(symbol_id.index()).copied();
+    }
+    if object.cputype == CPU_TYPE_ARM && relocation.symbolnum() & ARM_NORMALIZED_SCATTERED != 0 {
+        return object.section_containing(u64::from(section.reloc_value(index) as u32));
+    }
+    InputSectionId::from_macho_ordinal(relocation.symbolnum())
 }
 pub fn plan(
     par: &bald_par::Par,
@@ -155,12 +182,12 @@ fn restore_referenced_atoms(
                 continue; // A frame describes code; it must not resurrect a losing weak definition.
             }
             let removed = carved.get(&atom);
-            for relocation in &section.relocs {
-                if is_addend(arch, relocation) || relocation.is_extern() || in_removed_record(arch, removed, relocation)
-                {
+            for (index, relocation) in section.relocs.iter().enumerate() {
+                if is_addend(arch, relocation) || in_removed_record(arch, removed, relocation) {
                     continue;
                 }
-                let Some(target) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else {
+                // A local label (an `l` one too) names this very body.
+                let Some(target) = local_target(object, section, index, relocation, false) else {
                     continue;
                 };
                 // Debug metadata describes the coalesced definition; it must
@@ -195,20 +222,11 @@ fn drop_unreferenced_lsdas(
                 continue;
             }
             let removed = carved.get(&atom);
-            for relocation in &section.relocs {
+            for (index, relocation) in section.relocs.iter().enumerate() {
                 if is_addend(arch, relocation) || in_removed_record(arch, removed, relocation) {
                     continue;
                 }
-                let target = if relocation.is_extern() {
-                    let symbol_id = SymbolId::from_raw(relocation.symbolnum());
-                    object
-                        .symbols
-                        .get(symbol_id.index())
-                        .filter(|symbol| symbol.is_defined_sect())
-                        .and_then(|_| object.sym_sect.get(symbol_id.index()).copied())
-                } else {
-                    InputSectionId::from_macho_ordinal(relocation.symbolnum())
-                };
+                let target = local_target(object, section, index, relocation, true);
                 if let Some(referenced) = target.and_then(|target| referenced[object_index].get_mut(target.index())) {
                     *referenced = true;
                 }
