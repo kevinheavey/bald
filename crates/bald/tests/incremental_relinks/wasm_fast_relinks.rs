@@ -1800,6 +1800,19 @@ fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
     runs_as_scratch(&t, Verdict::Full);
 }
 
+/// An image of little code and much data, which a link streams to disk
+/// otherwise, keeps room for a re-placing patch all the same.
+#[test]
+fn images_of_much_data_keep_room_for_re_places() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let a = "int b(int);\nunsigned char big[1200000] = {[0 ... 1199999] = 7};\nvolatile int at = 1199999;\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) { return big[at] + b(2); }\n";
+    t.units(a, "int b(int x) { return x * 3; }\n");
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    t.units(a, "static int tb[3] = {4, 5, 6};\nint b(int x) { return tb[x % 3] * x; }\n");
+    runs_as_scratch(&t, Verdict::Replace);
+}
+
 /// With `--export-dynamic` an edit that adds or drops a visible definition
 /// changes the exports, which a re-place leaves alone: it links in full.
 #[test]
@@ -3398,6 +3411,25 @@ fn rebuilt_rlibs_dropping_what_the_link_left_out_relink_in_full() {
     let steps: [&[(&str, &str)]; 2] = [&[(a, user), (b, b1)], &[(a, user), (b, b2)]];
     if let Some(verdicts) = rlib_steps_with(RLIB_MAIN, &steps, &[later]) {
         assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
+    }
+}
+
+/// The same, where the reference came with an earlier re-place, which
+/// placed the definition it uses.
+#[test]
+fn rebuilt_rlibs_dropping_what_a_re_place_came_to_use_relink_in_full() {
+    let a1 = "int other(int);\nint dep(int x) { return other(x) + 1; }\n";
+    let a2 = "int other(int);\nint helper(int);\nstatic int t2[2] = {1, 2};\n\
+              int dep(int x) { return other(x) + t2[x % 2]; }\n\
+              int unused_caller(int x) { return helper(x); }\n";
+    let b1 = "int tb[2] = {4, 5};\nint other(int x) { return tb[x % 2] * x; }\n\
+              int helper(int x) { return x + 100; }\n";
+    let b2 = "int tb[3] = {4, 5, 6};\nint other(int x) { return tb[x % 3] * x; }\n";
+    let later = "int helper(int x) { return x; }\n__attribute__((export_name(\"t_h\"))) int t_h(void) { return 42; }\n";
+    let (a, b) = ("0eop9ftowezjzfyliwsq4dlzm", "1kq0wd8hd5c3dsdg5nb81w3ce");
+    let steps: [&[(&str, &str)]; 3] = [&[(a, a1), (b, b1)], &[(a, a2), (b, b1)], &[(a, a2), (b, b2)]];
+    if let Some(verdicts) = rlib_steps_with(RLIB_MAIN, &steps, &[later]) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Replace, Verdict::Full]);
     }
 }
 

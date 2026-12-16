@@ -6,13 +6,15 @@ use std::path::Path;
 
 pub struct Staged(tempfile::NamedTempFile);
 
-/// Only a final module whose consumers do not need the full buffer can stream.
+/// Only a final module whose consumers do not need the full buffer can
+/// stream: not one that keeps room for a re-placing patch, which is laid
+/// out around the whole image (`bald_wasm_room::reserve`).
 pub struct StageTarget<'a>(&'a Path);
 
 impl<'a> StageTarget<'a> {
     pub fn for_options(opts: &'a bald_wasm_options::Options) -> Option<Self> {
-        (!opts.relocatable() && !opts.emit_relocs && !opts.print_map && opts.map.is_none() && opts.build_id.is_none())
-            .then_some(Self(&opts.module.output))
+        let whole = opts.relocatable() || opts.emit_relocs || opts.print_map || opts.map.is_some();
+        (!whole && opts.build_id.is_none() && !opts.reserves_room()).then_some(Self(&opts.module.output))
     }
 
     pub fn stage<'b>(
