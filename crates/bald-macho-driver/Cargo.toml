@@ -24,6 +24,7 @@ bald-output-retain.workspace = true
 bald-macho-read.workspace = true
 bald-macho-types.workspace = true
 bald-macho-input.workspace = true
+bald-macho-parent-umbrella.workspace = true
 bald-macho-patch.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

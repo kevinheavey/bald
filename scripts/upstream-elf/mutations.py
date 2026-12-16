@@ -3,7 +3,11 @@
 from collections import Counter
 
 FAMILIES = ("call_target", "rodata_reference", "entry_and_symbols", "load_permissions",
-            "import_pair", "relative_pointers", "unwind_index")
+            "import_pair", "relative_pointers", "unwind_index", "startup_target",
+            "frame_range", "versioned_imports", "lazy_binding", "startup_arrays")
+# Require the full set of fields for each coordinated mutation.
+COORDINATED = {"startup_target": 3, "frame_range": 3, "versioned_imports": 4,
+               "lazy_binding": 6, "startup_arrays": 6}
 OUTCOMES = ("detected", "survived", "unsupported", "not_applicable")
 
 
@@ -11,7 +15,7 @@ def counts():
     return Counter(dict.fromkeys(OUTCOMES, 0))
 
 
-def valid_case(case):
+def valid_case(family, case):
     if not isinstance(case, dict) or case.get("status") not in OUTCOMES:
         return False
     if case["status"] == "not_applicable":
@@ -22,6 +26,7 @@ def valid_case(case):
             return False
     edits = case.get("edits")
     return (isinstance(edits, list) and bool(edits)
+            and len(edits) == COORDINATED.get(family, len(edits))
             and all(isinstance(e, dict) and isinstance(e.get("offset"), int) and e["offset"] >= 0
                     and isinstance(e.get("before"), str) and isinstance(e.get("after"), str)
                     and e["before"] != e["after"] and len(e["before"]) == len(e["after"]) for e in edits))
@@ -45,7 +50,7 @@ class Mutations:
                 print(f"{where}: no verified mutation control: {trial.get('reason') or result.get('reason')}")
                 continue
             if (not isinstance(cases, dict) or cases.keys() != self.families.keys()
-                    or not all(map(valid_case, cases.values()))
+                    or not all(valid_case(k, c) for k, c in cases.items())
                     or all(case["status"] == "not_applicable" for case in cases.values())):
                 self.errors += 1
                 print(f"{where}: incomplete mutation evidence")

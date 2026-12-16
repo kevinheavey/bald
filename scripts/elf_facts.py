@@ -160,7 +160,7 @@ class Elf:
         return self.data[s["offset"]:s["offset"] + s["size"]]
 
     def symbols(self, s):  # type: (dict) -> list[Symbol]
-        strtab = self.sections[s["link"]]
+        strings_at: int = self.sections[s["link"]]["offset"]
         size = 24 if self.is64 else 16
         out: list[Symbol] = []
         for i in range(s["size"] // size):
@@ -169,11 +169,13 @@ class Elf:
                 name, info, other, shndx, value, sz = self.u("IBBHQQ", off)
             else:
                 name, value, sz, info, other, shndx = self.u("IIIBBH", off)
-            # `name_at` locates the raw bytes: `name` is decoded lossily.
-            out.append(dict(name=self.cstr(strtab["offset"] + name), name_at=strtab["offset"] + name,
-                            bind=info >> 4, type=info & 15, vis=other & 3,
-                            other=other & ~3, shndx=shndx, value=value,
-                            size=sz))
+            # Keep the original byte offset alongside the lossy display name.
+            name_at: int = strings_at + name
+            out.append({
+                "name": self.cstr(name_at), "name_at": name_at,
+                "bind": info >> 4, "type": info & 15, "vis": other & 3,
+                "other": other & ~3, "shndx": shndx, "value": value, "size": sz,
+            })
         return out
 
     def section_name(self, idx):

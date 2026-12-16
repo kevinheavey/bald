@@ -1,6 +1,8 @@
 //! Deterministic wrong links for the pinned x86-64 corpus. Select changes
 //! from the original ELF alone, before consulting the validator's verdicts.
 //! Never publish a changed executable or pass one to the runtime tests.
+mod coordinated;
+
 use anyhow::{Context, Result, ensure};
 use bald_validate::{Error, validate_invocation};
 use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic};
@@ -186,6 +188,11 @@ pub fn run(linker: &OsStr, args: &[OsString], image: &[u8], hash: &[u8; 32]) -> 
         ("import_pair", imports(&file, seed(2))),
         ("relative_pointers", pointers(&file, seed(3))),
         ("unwind_index", unwind(&file, seed(4))),
+        ("startup_target", coordinated::startup(&file, seed(5))),
+        ("frame_range", coordinated::frame(&file, seed(6))),
+        ("versioned_imports", coordinated::versions(&file, seed(7))),
+        ("lazy_binding", coordinated::lazy(&file, seed(2))),
+        ("startup_arrays", coordinated::hooks(&file)),
     ] {
         let Some(changes) = changes else {
             cases[name] = json!({"status": "not_applicable"});

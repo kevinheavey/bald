@@ -13,6 +13,7 @@ bald-wasm-binary.workspace = true
 bald-wasm-replace-check.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-options.workspace = true
 bald-wasm-replace-image.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true

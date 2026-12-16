@@ -62,9 +62,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             "--traditional-format is ignored: bald writes its usual .eh_frame_hdr and merged tables"
         )),
         "--warn-multiple-gp" | "--warn-alternate-em" => {}
-        "--target-help" => {
-            return Ok(ParseAction::Print(PrintRequest::TargetHelp));
-        }
+        "--target-help" => return Ok(ParseAction::Print(PrintRequest::TargetHelp)),
         "--verbose" => linking.verbose = true,
         // GNU ld's lexsup.c alias of --verbose, in every emulation.
         "--dll-verbose" if !state.common.mode.lld() => linking.verbose = true,
@@ -104,15 +102,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             layout.dynamic_linker = s[2..].to_string();
             layout.dynamic_linker_given = true;
         }
-        "--print-output-format" => {
-            state.common.information.print_output_format = true;
-        }
+        "--print-output-format" => state.common.information.print_output_format = true,
         "--print-sysroot" => {
             return Ok(ParseAction::Print(PrintRequest::Sysroot(linking.sysroot.clone().unwrap_or_default())));
         }
-        "--print-gc-sections" => {
-            linking.gc_report = GcReport::DefaultStream;
-        }
+        "--print-gc-sections" => linking.gc_report = GcReport::DefaultStream,
         s if s.starts_with("--print-gc-sections=") && state.common.mode.lld() => {
             let file = &s["--print-gc-sections=".len()..];
             linking.gc_report = GcReport::from_operand(file);
@@ -446,5 +440,9 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             link.ignored_z.push(value.to_owned());
         }
     })?;
+    // GNU ld's one text-relocation policy: `-z text`/`-z notext` replace an earlier `--warn-textrel`.
+    if !lld && !state.common.gold_or_mold && matches!(value, "text" | "notext" | "textoff") {
+        state.diagnostics.args.warn_textrel = None;
+    }
     Ok(())
 }

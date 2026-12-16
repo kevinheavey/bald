@@ -142,23 +142,6 @@ impl GotWrite {
     }
 }
 
-/// Apply dialect policy before classifying assembler-approved relaxations.
-#[inline]
-pub fn classify_gotpcrel_for(rtype: u32, sec: &[u8], offset: u64, addend: i64, executable: bool, lld: bool) -> GotUse {
-    if !lld && rtype == R_X86_64_GOTPCRELX && addend == -4 {
-        let off = offset as usize;
-        if let Some([opcode, modrm]) = off.checked_sub(2).and_then(|start| sec.get(start..off))
-            && sec.len().saturating_sub(off) >= 4
-            && alu(*opcode)
-            && modrm & 0xc7 == 5
-            && off.checked_sub(3).and_then(|at| sec.get(at)).is_none_or(|b| !(0x40..=0x4f).contains(b))
-        {
-            return GotUse::RelaxAlu32ToImmediate;
-        }
-    }
-    classify_gotpcrel(rtype, sec, offset, addend, executable)
-}
-
 /// Rewrite a relaxable `mov sym@GOTPCREL(%rip), %reg` (legacy REX or APX
 /// REX2, whose field is at `off`) to `mov $imm32, %reg`.
 fn rewrite_mov_to_immediate(dst: &mut [u8], off: usize, apx: bool) {
@@ -173,21 +156,57 @@ fn rewrite_mov_to_immediate(dst: &mut [u8], off: usize, apx: bool) {
     dst[off - 1] = 0xc0 | ((modrm >> 3) & 7);
 }
 
+/// Classify without the GNU-only non-REX arithmetic relaxation.
+#[inline]
 pub fn classify_gotpcrel(rtype: u32, sec: &[u8], r_offset: u64, addend: i64, executable: bool) -> GotUse {
-    // Relaxation requires the standard -4 addend (value points at the end of
-    // the 4-byte field, i.e. the next instruction).
+    classify_gotpcrel_for(rtype, sec, r_offset, addend, executable, true)
+}
+
+/// Apply the dialect rule while decoding the same checked instruction prefix.
+#[inline]
+pub fn classify_gotpcrel_for(
+    rtype: u32,
+    sec: &[u8],
+    r_offset: u64,
+    addend: i64,
+    executable: bool,
+    lld: bool,
+) -> GotUse {
+    // The standard -4 addend refers to the end of a complete four-byte field.
     if addend != -4 {
         return GotUse::Slot;
     }
     let Ok(off) = usize::try_from(r_offset) else {
         return GotUse::Slot;
     };
-    let Some(prefix) = sec.get(..off) else {
+    let Some((prefix, field)) = sec.split_at_checked(off) else {
         return GotUse::Slot;
     };
-    if sec.len() - off < 4 {
+    if field.len() < 4 {
         return GotUse::Slot;
     }
+    if rtype != R_X86_64_GOTPCRELX {
+        return classify_prefixed_or_legacy(rtype, prefix, executable);
+    }
+
+    // Each plain GOTPCRELX form addresses [rip+disp32]. Calls and jumps can
+    // follow any byte. A preceding REX byte rules out unprefixed MOV and ALU.
+    let [before @ .., opcode, modrm] = prefix else {
+        return GotUse::Slot;
+    };
+    if modrm & 0xc7 != 5 {
+        return GotUse::Slot;
+    }
+    match (*opcode, *modrm) {
+        (op, _) if !lld && alu(op) && !matches!(before.last(), Some(0x40..=0x4f)) => GotUse::RelaxAlu32ToImmediate,
+        (0x8b, _) if !matches!(before.last(), Some(0x40..=0x4f | 0x66)) => GotUse::RelaxMov32ToLea,
+        (0xff, 0x15) => GotUse::RelaxCallToDirect,
+        (0xff, 0x25) => GotUse::RelaxJumpToDirect,
+        _ => GotUse::Slot,
+    }
+}
+
+fn classify_prefixed_or_legacy(rtype: u32, prefix: &[u8], executable: bool) -> GotUse {
     // Match suffixes of one checked prefix. This proves every instruction
     // byte is in bounds without repeating bounds checks for individual bytes.
     match (rtype, prefix) {
@@ -221,16 +240,7 @@ pub fn classify_gotpcrel(rtype: u32, sec: &[u8], r_offset: u64, addend: i64, exe
             }
         }
         // A 16-bit `movw` (operand-size prefix) has no 32-bit immediate form.
-        (R_X86_64_GOTPCRELX | R_X86_64_GOTPCREL, [.., 0x66, 0x8b, _] | [.., 0x66, 0x40..=0x4f, 0x8b, _]) => {
-            GotUse::Slot
-        }
-        (R_X86_64_GOTPCRELX, [before @ .., 0x8b, modrm])
-            if modrm & 0xc7 == 0x05 && before.last().is_none_or(|b| !(0x40..=0x4f).contains(b)) =>
-        {
-            GotUse::RelaxMov32ToLea
-        }
-        (R_X86_64_GOTPCRELX, [.., 0xff, 0x15]) => GotUse::RelaxCallToDirect,
-        (R_X86_64_GOTPCRELX, [.., 0xff, 0x25]) => GotUse::RelaxJumpToDirect,
+        (R_X86_64_GOTPCREL, [.., 0x66, 0x8b, _] | [.., 0x66, 0x40..=0x4f, 0x8b, _]) => GotUse::Slot,
         // Legacy GOTPCREL has no assembler relaxation promise. Only accept
         // the same complete instruction forms in executable sections; callers
         // separately prove local binding and a concrete symbol address.
@@ -257,10 +267,14 @@ pub fn rex2_reg_to_rm(payload: u8) -> u8 {
 }
 
 fn alu(opcode: u8) -> bool {
-    matches!(opcode, 0x03 | 0x0b | 0x13 | 0x1b | 0x23 | 0x2b | 0x33 | 0x3b | 0x85)
+    // TEST and the eight register-from-memory ALU opcodes, 03 through
+    // 3b in steps of eight. Bits 3..5 select the arithmetic operation.
+    opcode & 0xc7 == 0x03 || opcode == 0x85
 }
 
 /// Rewrite only a form already validated by `classify_gotpcrel`.
+// Let callers with a known form drop the other encodings.
+#[inline(always)]
 fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relaxation) {
     let apx = relaxation.0 == Prefix::Rex2;
     let rex = relaxation.0 != Prefix::None;
@@ -280,8 +294,9 @@ fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relax
         return;
     }
     let opcode = dst[off - 2];
-    if let Some(prefix) = off.checked_sub(3).map(|at| dst[at])
-        && (apx || rex && (0x40..=0x4f).contains(&prefix))
+    if rex
+        && let Some(prefix) = off.checked_sub(3).map(|at| dst[at])
+        && (apx || (0x40..=0x4f).contains(&prefix))
     {
         dst[off - 3] = if apx { rex2_reg_to_rm(prefix) } else { (prefix & 0x48) | ((prefix >> 2) & 1) };
     }

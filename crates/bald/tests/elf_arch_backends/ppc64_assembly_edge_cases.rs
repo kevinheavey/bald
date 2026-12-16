@@ -210,6 +210,25 @@ fn got_pcrel34_with_an_addend_keeps_an_absolute_symbol_in_its_slot() {
     }
 }
 
+/// A GNU shared library may form a TOC-relative address of its own global
+/// function whatever the function's local entry, as GNU ld allows: the
+/// local-entry bits a definition keeps in the scan's flags are not the
+/// undefined-weak flag they share a bit with.
+#[test]
+fn gnu_shared_toc_address_of_a_function_with_a_local_entry_links() {
+    let Some(t) = ready().then(TestDir::new) else { return };
+    let object = clang_object(
+        &t.path("toc.s"),
+        ".abiversion 2\n.text\n.globl foo8\n.type foo8,@function\nfoo8:\n\
+         0: addis 2,12,.TOC.-0b@ha\naddi 2,2,.TOC.-0b@l\n.localentry foo8,.-foo8\nli 3,8\nblr\n\
+         .globl getaddr\n.type getaddr,@function\ngetaddr:\n\
+         1: addis 2,12,.TOC.-1b@ha\naddi 2,2,.TOC.-1b@l\n.localentry getaddr,.-getaddr\n\
+         addis 3,2,foo8@toc@ha\naddi 3,3,foo8@toc@l\nblr\n",
+        LE,
+    );
+    success(link(&t, false, &[&object], &["-shared"]));
+}
+
 /// TOC-relative references measure from `.got` + 0x8000 even when nothing
 /// needs a GOT slot or names `.TOC.`: the link still has a `.got`, as with
 /// GNU ld and lld, and a kernel-style script that gathers `.toc` into it

@@ -3012,3 +3012,33 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     }
     found
 }
+
+/// An edit that grows a global datum only its own unit refers to moves it
+/// and re-places; one another unit refers to keeps its address, which the
+/// other unit holds, so its growth links in full.
+#[test]
+fn grown_data_no_other_unit_refers_to_moves() {
+    let b1 = "int tab[4] = {1, 2, 3, 4};\nint other = 7;\nint g(int x) { tab[x] += other; return tab[x]; }\n";
+    let b2 = "int tab[64] = {9, 8, 7, 6, 5, 4, 3, 2, 1};\nint other = 7;\nint h(int x) { return x + 1; }\n\
+              int g(int x) { tab[x + 40] += h(other); return tab[x] + tab[x + 40]; }\n";
+    let own = "int g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + g(0); }\n";
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", own, own), ("b.rcgu.c", b1, b2)]);
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    let shared = "extern int tab[];\nint g(int);\n\
+                  __attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + tab[0]; }\n";
+    for (step, b) in [b1, b2].into_iter().enumerate() {
+        t.units(shared, b);
+        let log = t.link("out.wasm", &[]);
+        assert_eq!(verdict(&log), Verdict::Full, "{}", String::from_utf8_lossy(&log.stderr));
+        if step == 1 {
+            assert!(String::from_utf8_lossy(&log.stderr).contains("tab outgrew its data's place"));
+        }
+    }
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+        assert_eq!(ran, fresh);
+    }
+}

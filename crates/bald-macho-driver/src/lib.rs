@@ -85,6 +85,14 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
     if let Some(message) = conflict {
         return Err(bald_error::message(ErrorKind::InvalidInvocation, message));
     }
+    // ld64 slides a static PIE through local relocations, which bald does
+    // not write; refuse rather than drop -pie and write a fixed image.
+    if static_output && args.pie {
+        return Err(bald_error::message(
+            ErrorKind::UnsupportedFeature,
+            "-pie with -static is not supported by bald: a static PIE needs local relocations",
+        ));
+    }
     if relocatable {
         if common.map_file.is_some() {
             return Err(bald_error::message(ErrorKind::UnsupportedFeature, "-map is not supported with Mach-O -r"));
@@ -754,6 +762,17 @@ fn link_inner(
         (dylib_paths.iter()).map(|(path, _, weak, _)| (path.as_path(), *weak)),
         (explicit_dylibs, &implicit_parents),
     )?;
+    // As ld64's markSubDylibsReexported: a dylib re-exports each linked
+    // library whose parent umbrella is its own install name's leaf.
+    let install_name = soname.or(macho_args.final_output.as_deref()).or_else(|| output_name.to_str());
+    if kind == OutputKind::Dylib
+        && let Some(leaf) = install_name.and_then(|name| name.rsplit_once('/')).map(|(_, leaf)| leaf)
+    {
+        for (usage, (path, .., data)) in dylib_uses.iter_mut().zip(&dylib_paths) {
+            let parent = bald_macho_parent_umbrella::parent_umbrella(&path.to_string_lossy(), data, target_cputype);
+            usage.reexport |= parent == Some(leaf);
+        }
+    }
     if let Some(owners) = parsed_dylibs.early_reexports {
         for (index, parent) in *owners {
             dylib_uses[index].reexport_parent = Some(parent);

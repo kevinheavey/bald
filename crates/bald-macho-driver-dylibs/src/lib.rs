@@ -314,7 +314,7 @@ fn parse_inner<const EARLY: bool>(
                 });
         };
         let mut dylib = par.join(|_| parse_bytes(path, data, false), guess).0?;
-        let directive_target = directives::Target { platform, min_os };
+        let directive_target = directives::Target::of(platform, min_os, data);
         // As ld64 does, a library the stub inlines is taken from its own
         // document unless `-dylib_file` or a `-L`/`-F` directory supplies it:
         // a copy in the SDK does not replace it (LLD #193646).

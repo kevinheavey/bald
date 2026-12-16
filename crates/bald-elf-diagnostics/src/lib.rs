@@ -376,7 +376,7 @@ fn human_size(bytes: u64) -> String {
 }
 
 /// This warning depends only on the command, even if the set of input objects changes.
-pub const EXPLICIT_EXECSTACK: &str = "enabling an executable stack because of -z execstack";
+pub const EXPLICIT_EXECSTACK: &str = "enabling an executable stack because of -z execstack command line option";
 fn check_exec_stack(
     files: &[FileRef<'_>],
     executable: bool,

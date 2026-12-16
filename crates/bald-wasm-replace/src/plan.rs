@@ -104,14 +104,14 @@ pub fn plan<'a>(
                     };
                     if let Some(address) = address {
                         // Unchanged inputs may hold this address: its datum
-                        // stays there or the patch is declined.
+                        // stays there, moves if none does, or the patch is declined.
                         let di = s.index as usize;
                         let len = object.data.get(di).ok_or("missing data segment")?.bytes.len() as u64;
-                        let base = address
-                            .checked_sub(s.offset)
-                            .filter(|&base| old.room.fits(base, len))
-                            .ok_or_else(|| format!("{} outgrew its data's place", s.name))?;
-                        claimed.retain(&mut placing.segments[di], base, len)?;
+                        match address.checked_sub(s.offset).filter(|&base| old.room.fits(base, len)) {
+                            Some(base) => claimed.retain(&mut placing.segments[di], base, len)?,
+                            None if old.movable(opts, s) => {}
+                            None => return Err(format!("{} outgrew its data's place", s.name)),
+                        }
                     }
                 }
                 _ => {}

@@ -29,3 +29,33 @@ fn fatal_warnings_and_unknown_z_follow_each_reference() {
     assert_eq!(stderr, "bald: warning: unknown -z value: foo\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// GNU ld 2.44 keeps an earlier SONAME over an empty one at once, but warns
+/// about a final empty SONAME after reading the whole command line, so `-w`
+/// and a later `--fatal-warnings` apply to it and a later name cancels it.
+#[test]
+fn gnu_empty_soname_warning_follows_the_whole_command_line() {
+    let dir = std::env::temp_dir().join(format!("bald-empty-soname-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("w.s"), ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n").unwrap();
+    assert!(Command::new("as").current_dir(&dir).args(["w.s", "-o", "w.o"]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = Command::new(bald_bfd_executable())
+            .env("BALD_CACHE", "0")
+            .current_dir(&dir)
+            .args([&["-flavor", "ld.bfd", "-shared", "w.o", "-o", "out"][..], args].concat())
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+    let ignored = "bald: warning: SONAME must not be empty string; ignored\n";
+    assert_eq!(run(&["-soname=", "--fatal-warnings"]), (false, ignored.to_owned()));
+    assert_eq!(run(&["-soname=", "-soname=", "--fatal-warnings"]), (false, ignored.to_owned()));
+    assert_eq!(run(&["--fatal-warnings", "-soname=", "-soname", "x"]), (true, String::new()));
+    assert_eq!(run(&["-soname=", "-w"]), (true, String::new()));
+    let kept = "bald: warning: SONAME must not be empty string; keeping previous one\n";
+    assert_eq!(run(&["-soname", "x", "-soname=", "--fatal-warnings"]), (true, kept.to_owned()));
+    assert_eq!(run(&["--fatal-warnings", "-h", "x", "-soname="]), (false, kept.to_owned()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -259,17 +259,16 @@ pub fn write(file: &File, source: &File, writes: &[(u64, &[u8])], len: u64) -> i
     Ok(())
 }
 
-/// Read a published patch of at most 512 MiB into the page cache, after
+/// Read a published patch of at most 64 MiB into the page cache, after
 /// the link. A patch publishes a fresh clone, whose pages nothing has read:
 /// the next patch would otherwise read what it leaves alone of the old
-/// image from disk (rust-analyzer's 215 MB image and 120 MB state, read
-/// cold, took a plain patch from 20 to 60 ms). A hint, which may fail
-/// unseen; the system reads on while the next build runs.
+/// image from disk. Larger images are left to their reads, which a byte
+/// patch keeps few. A hint, which may fail unseen.
 pub fn warm(path: &std::path::Path) {
     #[cfg(target_os = "macos")]
     if let Ok(file) = File::open(path)
         && let Ok(metadata) = file.metadata()
-        && metadata.len() <= 512 << 20
+        && metadata.len() <= 64 << 20
     {
         use std::os::fd::AsRawFd as _;
         let len = metadata.len();

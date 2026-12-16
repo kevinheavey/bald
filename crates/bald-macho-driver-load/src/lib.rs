@@ -106,6 +106,12 @@ pub fn load<'link>(
             .filter(|name| !name.bytes().any(|byte| b"*?[".contains(&byte)))
             .map(|name| name.as_bytes()),
     );
+    // ld64 references every import of a flat dylib from a flat executable.
+    if request.options.flat_namespace && !entries.is_empty() && !request.options.static_executable {
+        for (path, _, _, data) in &state.dylibs {
+            roots.extend(bald_macho_flat_imports::undefined_names(&path.to_string_lossy(), data, target_cputype));
+        }
+    }
     let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
     {
         run_lto(

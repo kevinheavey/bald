@@ -12,6 +12,16 @@ use std::ops::Range;
 pub struct Target {
     pub platform: u32,
     pub min_os: u32,
+    /// Directives of a binary dylib, not a text stub: ld64 matches their
+    /// `os` condition as text, against the macOS target's major.minor only.
+    pub binary: bool,
+}
+
+impl Target {
+    /// The target for the directives of the library file `data`.
+    pub fn of(platform: u32, min_os: u32, data: &[u8]) -> Self {
+        Self { platform, min_os, binary: !bald_macho_dylib::is_tbd(data) }
+    }
 }
 
 /// What a `$ld$<action>$...` directive does.
@@ -49,6 +59,11 @@ fn version(text: &str) -> Option<u32> {
 /// `os<version>$<rest>` when the version is the target's.
 fn for_target(text: &str, target: Target) -> Option<&str> {
     let (condition, rest) = text.strip_prefix("os")?.split_once('$')?;
+    if target.binary {
+        // ld64 compares `$os<major>.<minor>$`, with 0.0 off macOS.
+        let os = if target.platform == 1 { target.min_os } else { 0 };
+        return (condition == format!("{}.{}", os >> 16, (os >> 8) & 0xff)).then_some(rest);
+    }
     (version(condition)? == target.min_os).then_some(rest)
 }
 
@@ -346,7 +361,7 @@ mod tests {
                 _ => true,
             }
         }
-        let target = Target { platform: 1, min_os: 13 << 16 };
+        let target = Target { platform: 1, min_os: 13 << 16, binary: false };
         for rest in [
             "/L$1.0$1$10.9$12.0$_s$",
             "/L$1.0$1$10.9$14.0$_s$",
@@ -394,7 +409,7 @@ mod tests {
         }
     }
 
-    const MACOS_13: Target = Target { platform: 1, min_os: 13 << 16 };
+    const MACOS_13: Target = Target { platform: 1, min_os: 13 << 16, binary: false };
 
     fn names(dylib: &MachoDylib) -> Vec<&str> {
         (dylib.exports.iter()).map(|name| std::str::from_utf8(name).unwrap()).collect()
@@ -422,6 +437,23 @@ mod tests {
         apply(&mut other, macos_12);
         assert_eq!(names(&other), ["_crfn2"]);
         assert_eq!(other.install_name, "/usr/lib/libldm.dylib");
+    }
+
+    /// ld64 matches a binary dylib's `os` condition as `<major>.<minor>`
+    /// text against the macOS target, and against `0.0` on other platforms.
+    #[test]
+    fn binary_dylib_conditions_match_major_minor_text() {
+        let directives = ["_a", "_b", "_c", "$ld$hide$os13.4$_a", "$ld$hide$os13.4.0$_b", "$ld$hide$os13$_c"];
+        let macos_13_4_1 = Target { platform: 1, min_os: (13 << 16) | (4 << 8) | 1, binary: true };
+        let mut dylib = stub(&directives);
+        apply(&mut dylib, macos_13_4_1);
+        assert_eq!(names(&dylib), ["_b", "_c"]);
+        let mut text = stub(&directives);
+        apply(&mut text, Target { binary: false, ..macos_13_4_1 });
+        assert_eq!(names(&text), ["_a", "_b", "_c"]);
+        let mut ios = stub(&directives);
+        apply(&mut ios, Target { platform: 2, ..macos_13_4_1 });
+        assert_eq!(names(&ios), ["_a", "_b", "_c"]);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use bald_elf_types::SHF_EXECINSTR;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_util::{check_i32, write32_at_off, write64_at_off};
 use bald_reloc_scan::{absolute_global, gotpcrel_relaxable};
-use bald_x86_got_relax::{GotUse, GotWrite, classify_gotpcrel_for};
+use bald_x86_got_relax::{GotUse, GotWrite, Relaxation, classify_gotpcrel_for};
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     GotPc32,
@@ -114,14 +114,17 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea => {
                         dst[off - 2] = 0x8d;
                         let v = sap(s, a, p);
-                        let absolute = !pic && global.map_or_else(|| symbol.is_abs(), absolute_global);
-                        if check_i32(v).is_err() || absolute || !layout.lld && !pic {
+                        // An in-range legacy MOV always stays a LEA, even when
+                        // GNU policy would prefer an immediate for GOTPCRELX.
+                        let prefer_immediate =
+                            !pic && (!layout.lld || global.map_or_else(|| symbol.is_abs(), absolute_global));
+                        if needs_mov_fallback(v, rtype, prefer_immediate) {
                             break 'relaxed !rewrite_out_of_reach(
                                 dst,
                                 off,
                                 rtype,
                                 use_kind,
-                                (pic, absolute || !layout.lld),
+                                (pic, prefer_immediate),
                                 (s, a, p),
                             );
                         }
@@ -175,6 +178,11 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
     }
     Ok(false)
 }
+#[inline]
+fn needs_mov_fallback(displacement: i64, rtype: u32, prefer_immediate: bool) -> bool {
+    check_i32(displacement).is_err() || prefer_immediate && Relaxation::for_relocation(rtype).is_some()
+}
+
 #[cold]
 #[inline(never)]
 fn rewrite_out_of_reach(

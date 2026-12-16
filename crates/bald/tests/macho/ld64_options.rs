@@ -627,6 +627,21 @@ fn executable_without_dylibs_needs_static() {
     t.link_ok(&[&object], &["-arch", "arm64", "-static", "-e", "_main"]);
 }
 
+/// ld64 slides `-static -pie` through local relocations, which bald does not
+/// write: it refuses the pair rather than dropping `-pie`. The last of `-pie`
+/// and `-no_pie` counts.
+#[test]
+fn static_pie_is_refused_rather_than_ignored() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = t.cc("main.c", "int main(void) { return 0; }");
+    for flags in [["-static", "-pie"], ["-pie", "-static"]] {
+        let (_, output) = t.link(&[&object], &["-arch", "arm64", "-e", "_main", flags[0], flags[1]]);
+        assert!(!output.status.success(), "{flags:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("static PIE"), "{flags:?}");
+    }
+    t.link_ok(&[&object], &["-arch", "arm64", "-e", "_main", "-static", "-pie", "-no_pie"]);
+}
+
 /// Chained fixups from macOS 12 on arm64 and 13 on x86_64, as Apple `ld`
 /// chooses them; an older dyld cannot load them. `-fixup_chains` and
 /// `-no_fixup_chains` override.
