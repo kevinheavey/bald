@@ -177,7 +177,11 @@ pub fn link<'link>(
     let mut weak_defs = weak_definitions(par, &weak_inputs);
     // A flat-namespace dylib reaches its own exports as the weak ones,
     // through stubs and bound slots, but bound by flat lookup.
-    let interposable = if args.flat_namespace { interposable_definitions(&weak_inputs) } else { FxHashSet::default() };
+    let interposable = if args.flat_namespace {
+        interposable_definitions(&weak_inputs, |name| commons.get(&name).is_some_and(|common| !common.private))
+    } else {
+        FxHashSet::default()
+    };
     weak_defs.extend(interposable.iter().copied());
     let Discovery {
         mut stub_names,

@@ -80,7 +80,8 @@ fn flat_namespace_aliases_are_bound_by_alias_name() {
 
 /// ld64 binds a flat-namespace dylib's references to its own exported
 /// commons by flat lookup, as it does a strong definition's, so every image
-/// shares one copy. bald resolved them to the dylib's private copy.
+/// shares one copy. bald resolved them to the dylib's private copy. A common
+/// that a hidden definition or hidden copy makes local stays unbound.
 #[test]
 fn flat_namespace_commons_are_bound_by_flat_lookup() {
     let Some(t) = crate::support::macos11_fixture() else { return };
@@ -95,4 +96,14 @@ fn flat_namespace_commons_are_bound_by_flat_lookup() {
         .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
     assert!(sections.contains(&"__got") && sections.contains(&"__data"), "{binds}");
+    // A hidden definition, or a larger hidden common, leaves `_cm` local to
+    // the dylib: nothing may look it up by name.
+    for hidden in [".data\n.globl _cm\n.private_extern _cm\n_cm: .quad 5\n", ".private_extern _cm\n.comm _cm, 16, 3\n"]
+    {
+        let other = t.asm("arm64", hidden);
+        let (out, _) =
+            t.link("arm64", false, &[&obj, &other], &["-dylib", "-flat_namespace", "-no_fixup_chains"], true);
+        let binds = objdump(&["--macho", "--bind"], &out.unwrap());
+        assert!(!binds.contains("_cm"), "{hidden}: {binds}");
+    }
 }
