@@ -10621,6 +10621,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-archive-tentative"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error-core",
+ "bald-macho-input",
+ "bald-macho-load-types",
+ "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-arm"
 version = "1.1.0"
 
@@ -10752,6 +10764,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-macho-commands",
  "bald-macho-core",
+ "bald-macho-fat",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-types",
@@ -10942,6 +10955,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
+ "bald-macho-archive-tentative",
  "bald-macho-core",
  "bald-macho-driver-archive",
  "bald-macho-driver-dylibs",

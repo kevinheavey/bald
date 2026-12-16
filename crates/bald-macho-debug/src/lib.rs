@@ -23,30 +23,42 @@ impl Default for OsoPathResolver {
 }
 
 impl OsoPathResolver {
-    /// The source object's mtime, or the archive member's ar_date.
-    pub fn timestamp(&self, name: &str) -> std::io::Result<u64> {
+    /// The source object's mtime, or the archive member's ar_date. An
+    /// archive may hold several members of one name, and a universal one a
+    /// slice per architecture: the member is the one holding `object`.
+    pub fn timestamp(&self, name: &str, object: &bald_macho_input::MachoObject<'_>) -> std::io::Result<u64> {
         if self.zero_dates {
             return Ok(0);
         }
         if let Some((archive, member)) = name.rsplit_once('(')
             && let Some(member) = member.strip_suffix(')')
         {
-            let bytes = std::fs::read(bald_input_file_name::path(archive))?;
-            let mut offset = 8;
-            let mut names = &[][..];
-            while let Ok(header) = bald_ar::Header::at(&bytes, offset) {
-                let Some(found) = header.regular_member(&bytes, &mut names) else {
+            let file = std::fs::read(bald_input_file_name::path(archive))?;
+            let bytes = if bald_macho_fat::is_fat(&file) {
+                bald_macho_fat::fat_slice_for(archive, &file, object.cputype, Some(object.cpusubtype))
+                    .map_err(std::io::Error::other)?
+            } else {
+                &file[..]
+            };
+            let wanted = bald_input_file_name::restore(member.as_bytes());
+            let (mut offset, mut names, mut first) = (8, &[][..], None);
+            while let Ok(header) = bald_ar::Header::at(bytes, offset) {
+                let Some(found) = header.regular_member(bytes, &mut names) else {
                     break;
                 };
-                if found.name == Some(bald_input_file_name::restore(member.as_bytes()).as_ref()) {
-                    return Ok(std::str::from_utf8(&bytes[offset + 16..offset + 28])
+                if found.name == Some(wanted.as_ref()) {
+                    let date = std::str::from_utf8(&bytes[offset + 16..offset + 28])
                         .ok()
                         .and_then(|value| value.trim().parse().ok())
-                        .unwrap_or(0));
+                        .unwrap_or(0);
+                    if found.data.starts_with(object.data) && found.data.len() - object.data.len() < 8 {
+                        return Ok(date);
+                    }
+                    first.get_or_insert(date);
                 }
                 offset = found.next;
             }
-            return Err(std::io::Error::other("debug-map archive member is missing"));
+            return first.ok_or_else(|| std::io::Error::other("debug-map archive member is missing"));
         }
         let metadata = match std::fs::metadata(bald_input_file_name::path(name)) {
             Ok(metadata) => metadata,

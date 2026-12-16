@@ -92,3 +92,128 @@ fn partial_debug_maps_keep_owners_that_share_a_basename() {
         }
     }
 }
+
+/// Rewrite every N_GSYM of the object at `path` as ld64 -r writes it:
+/// sectionless, with value 0.
+fn sectionless_gsyms(path: &std::path::Path) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let u32_at = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let (mut at, commands) = (32, u32_at(&bytes, 16));
+    for _ in 0..commands {
+        if u32_at(&bytes, at) == 2 {
+            let (symoff, nsyms) = (u32_at(&bytes, at + 8), u32_at(&bytes, at + 12));
+            for entry in (0..nsyms).map(|index| symoff + index * 16) {
+                if bytes[entry + 4] == N_GSYM {
+                    bytes[entry + 5] = 0;
+                    bytes[entry + 8..entry + 16].fill(0);
+                }
+            }
+        }
+        at += u32_at(&bytes, at + 4);
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// ld64 -r writes N_GSYM rows without a section or address; dsymutil finds
+/// the variable by name. Forwarding one translated address 0, the object's
+/// first atom, into a code address, and dropped the row when -dead_strip
+/// removed that atom.
+#[test]
+fn sectionless_global_stabs_pass_through() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let source = "__attribute__((visibility(\"hidden\"))) int unused_first(void) { return 1; }\nint gvar = 5;\nint api(void) { return gvar; }\n";
+    let object = t.cc("arm64", source, &["-g"], "c");
+    let (relocatable, _) = t.link("arm64", false, &[&object], &["-r"], true);
+    let relocatable = relocatable.unwrap();
+    sectionless_gsyms(&relocatable);
+    for flags in [&[][..], &["-dead_strip"]] {
+        let (image, _) = t.link_ok("arm64", false, &[&relocatable], &[&["-dylib"], flags].concat());
+        let records = image.stabs_of("_gvar", N_GSYM);
+        assert_eq!(records.len(), 1, "{flags:?}: {:?}", image.stabs());
+        assert_eq!((records[0].n_sect, records[0].n_value), (0, 0), "{flags:?}");
+    }
+}
+
+/// A data-only object from `-r` has an empty `__text` at address 0. Data
+/// stabs at addresses past it were translated through that empty section,
+/// to code addresses.
+#[test]
+fn data_stabs_skip_empty_sections() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let data = t.cc("arm64", "int gd = 5;\nstatic int sd[2] = {1, 2};\nint *pd = sd;\n", &["-g"], "c");
+    let main = t.cc("arm64", "extern int gd, *pd;\nint api(void) { return gd + *pd; }\n", &["-g"], "c");
+    let (relocatable, _) = t.link("arm64", false, &[&data], &["-r"], true);
+    let (image, _) = t.link_ok("arm64", false, &[&main, &relocatable.unwrap()], &["-dylib"]);
+    for (name, kind) in [("_gd", N_GSYM), ("_pd", N_GSYM), ("_sd", 0x26)] {
+        let records = image.stabs_of(name, kind);
+        assert!(!records.is_empty(), "{name}: {:?}", image.stabs());
+        for record in records {
+            assert_eq!(record.n_value, image.value(name), "{name}: {:?}", image.stabs());
+        }
+    }
+}
+
+/// An archive may hold several members of one name: each N_OSO carries its
+/// own member's date, or dsymutil skips the second as a duplicate. A
+/// universal archive's dates are its slice's.
+#[test]
+fn archive_debug_map_dates_are_the_members_own() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let set_date = |path: &std::path::Path, seconds: u64| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+    };
+    let one = t.cc("arm64", "int one(int x) { return x + 1; }\n", &["-g"], "c");
+    let two = t.cc("arm64", "int two(int x) { return x + 2; }\n", &["-g"], "c");
+    let main = t.cc("arm64", "int one(int), two(int);\nint api(void) { return one(1) + two(2); }\n", &["-g"], "c");
+    let (first, second) = (t.path("d1/x.o"), t.path("d2/x.o"));
+    for (from, to, date) in [(&one, &first, 1_704_067_200), (&two, &second, 1_735_689_600)] {
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(from, to).unwrap();
+        set_date(to, date);
+    }
+    let archive = t.path("libd.a");
+    let ar = |args: &[&std::ffi::OsStr]| {
+        let output = std::process::Command::new("llvm-ar").args(args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    ar(&["qcU".as_ref(), "--format=darwin".as_ref(), archive.as_os_str(), first.as_os_str(), second.as_os_str()]);
+    let link = |inputs: &[&std::path::Path]| {
+        let out = t.path("dated");
+        let output = std::process::Command::new(bald_test_support_base::bald_executable())
+            .args(["--no-fork", "-dylib", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-o"])
+            .arg(&out)
+            .args(inputs)
+            .env("ZERO_AR_DATE", "0")
+            .env("BALD_CACHE", "0")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        Image::read(&out)
+    };
+    let image = link(&[&main, &archive]);
+    let dates: BTreeSet<u64> = (image.stabs().into_iter())
+        .filter(|stab| stab.n_type == N_OSO && stab.name.ends_with("libd.a(x.o)"))
+        .map(|stab| stab.n_value)
+        .collect();
+    assert_eq!(dates, BTreeSet::from([1_704_067_200, 1_735_689_600]), "{:?}", image.stabs());
+    // A universal archive with an x86_64 slice beside the arm64 one.
+    let x86 = t.cc("x86_64", "int one(int x) { return x + 1; }\n", &["-g"], "c");
+    let (arm_archive, x86_archive, fat) = (t.path("la.a"), t.path("lx.a"), t.path("fat.a"));
+    ar(&["qcU".as_ref(), "--format=darwin".as_ref(), arm_archive.as_os_str(), first.as_os_str()]);
+    ar(&["qcU".as_ref(), "--format=darwin".as_ref(), x86_archive.as_os_str(), x86.as_os_str()]);
+    let Some(lipo) = ["llvm-lipo", "llvm-lipo-18"].into_iter().find_map(|lipo| {
+        let mut command = std::process::Command::new(lipo);
+        command.arg("-create").args([&arm_archive, &x86_archive]).arg("-output").arg(&fat).output().ok()
+    }) else {
+        return;
+    };
+    assert!(lipo.status.success(), "{}", String::from_utf8_lossy(&lipo.stderr));
+    let main = t.cc("arm64", "int one(int);\nint api(void) { return one(1); }\n", &["-g"], "c");
+    let image = link(&[&main, &fat]);
+    assert!(
+        image.stabs().iter().any(|stab| stab.n_type == N_OSO && stab.n_value == 1_704_067_200),
+        "{:?}",
+        image.stabs()
+    );
+}

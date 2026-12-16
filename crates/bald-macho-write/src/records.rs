@@ -116,6 +116,9 @@ fn forward_debug_map<'data>(
                 output.n_sect = common.section;
                 output.n_value = *addr;
             }
+            // ld64 -r writes every N_GSYM sectionless: dsymutil finds the
+            // variable by name, and address 0 is not its address.
+            N_GSYM if symbol.n_sect == 0 => {}
             _ => {
                 let Some((section, address)) = translate()? else {
                     events.push(Event::Intern(interned));
@@ -154,7 +157,7 @@ fn debug_object<'data>(
         n_type: N_OSO,
         n_sect: 0,
         n_desc: 1,
-        n_value: oso_paths.timestamp(&object.name)?,
+        n_value: oso_paths.timestamp(&object.name, object)?,
     });
     let mut symbols = Vec::new();
     for (index, sym) in object.symbols.iter().enumerate().filter(|(_, s)| !s.is_stab()) {

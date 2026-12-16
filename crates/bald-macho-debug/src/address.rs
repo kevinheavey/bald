@@ -13,11 +13,21 @@ pub fn translate_input_address(
     object_id: ObjectId,
     value: u64,
 ) -> Result<Option<(u8, u64)>> {
+    // A section holding the address wins over an empty one starting there;
+    // an empty section holds only its own start.
+    let mut holder = None;
     for (section_index, section) in object.sections.iter().enumerate() {
         let end = section.addr.checked_add(section.size).context("Mach-O input section address range overflows u64")?;
-        if value < section.addr || (value >= end && section.size != 0) {
-            continue;
+        if (section.addr..end).contains(&value) {
+            holder = Some(section_index);
+            break;
         }
+        if section.size == 0 && value == section.addr && holder.is_none() {
+            holder = Some(section_index);
+        }
+    }
+    if let Some(section_index) = holder {
+        let section = &object.sections[section_index];
         let Some(placement) =
             placements.get(AtomId::new(object_id, InputSectionId::from_usize_unchecked(section_index)))
         else {
