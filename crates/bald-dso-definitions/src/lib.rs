@@ -568,22 +568,20 @@ impl<'link> Definitions<'link> {
     /// [`Definitions::contains_key`] with `name`'s [`name_hash`], for a
     /// caller that asks many libraries about one name.
     pub fn contains_key_hashed(&self, name: &[u8], hash: u32) -> bool {
-        if let Some(map) = self.cell().get() {
-            return map.contains_key(name);
-        }
-        match self.source.as_deref() {
-            Some(source) if source.lookup.hashed() => source.lookup.find_hashed(name, hash).is_some(),
-            Some(_) => self.map().contains_key(name),
-            None => false,
-        }
+        self.contains_with(name, |lookup| lookup.find_hashed(name, hash))
     }
 
     pub fn contains_key(&self, name: &[u8]) -> bool {
+        self.contains_with(name, |lookup| lookup.find(name))
+    }
+
+    #[inline]
+    fn contains_with(&self, name: &[u8], find: impl FnOnce(&Lookup<'link>) -> Option<usize>) -> bool {
         if let Some(map) = self.cell().get() {
             return map.contains_key(name);
         }
         match self.source.as_deref() {
-            Some(source) if source.lookup.hashed() => source.lookup.find(name).is_some(),
+            Some(source) if source.lookup.hashed() => find(&source.lookup).is_some(),
             Some(_) => self.map().contains_key(name),
             None => false,
         }
