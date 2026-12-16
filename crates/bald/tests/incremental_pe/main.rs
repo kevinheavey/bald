@@ -21,6 +21,7 @@ mod lld_link_bss_gains_initializer;
 mod mixed_nonsection_import;
 mod moved_globals;
 mod ordered_blocks;
+mod ordered_tables;
 mod pc_capture;
 mod permission_variants_and_pdb_globals;
 mod provider_index;

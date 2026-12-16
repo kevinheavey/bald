@@ -219,12 +219,13 @@ pub fn project(
             }
             let len = u64::from(header.contribution_size());
             // A row the same size keeps the slot it had, so the rest of its
-            // table stays put. A CRT table entry keeps it when it shrinks
-            // too, the null pointers past it skipped as the CRT skips them;
-            // other registries are read as packed arrays.
+            // table stays put. A CRT initializer table entry keeps it when it
+            // shrinks too, the null pointers past it skipped as the CRT skips
+            // them. The loader stops at the first null TLS callback
+            // (`.CRT$XL*`), and other registries are read as packed arrays.
             let len = match old.get(keys[si].as_slice()) {
                 Some(slot) if slot.len == len => len.max(slot.capacity),
-                Some(slot) if bald_coff_types::section_family::is_crt_table(name) => len.max(slot.capacity),
+                Some(slot) if null_skipping(name) => len.max(slot.capacity),
                 _ => len,
             };
             targets[si] = Some((id, rows[id.index()].len()));
@@ -277,9 +278,9 @@ pub fn project(
             // entries, though it is pulled after them.
             if table_rows.len() == old.len()
                 && table_rows.iter().all(|row| {
-                    before.get(&(row.owner, row.ordinal)).is_some_and(|was| {
-                        was.name == row.name && was.len == row.len && was.alignment == row.alignment
-                    })
+                    before
+                        .get(&(row.owner, row.ordinal))
+                        .is_some_and(|was| was.name == row.name && was.len == row.len && was.alignment == row.alignment)
                 })
             {
                 for row in &mut table_rows {
@@ -296,6 +297,18 @@ pub fn project(
             } else {
                 named_extents.remove(&table)
             };
+            // A registry table is laid out again: only its own entries may
+            // lie in its old extent. Another contribution between them (the
+            // linker's own import descriptors amid a GNU import library's
+            // `.idata$N` pieces) would be lost. The CRT table's spare null
+            // entries are the reflow's own.
+            if id == CALLBACKS && table != b".CRT" && interleaved(&old, state) {
+                return Err(format!(
+                    "ordered table {} interleaves a contribution it does not own",
+                    String::from_utf8_lossy(&table)
+                )
+                .into());
+            }
             let output = match old.first() {
                 Some(row) => row.output,
                 None => bald_pe_incr_model::output_named(&state.outputs, &state.merges, &table)
@@ -504,14 +517,28 @@ pub fn clear(
         if !groups.active.contains(id) {
             continue;
         }
+        // A table whose entries all keep their places is not laid out
+        // again; clearing it would also wipe what lies between its entries.
+        let (before, after) = (placements(&groups.previous, id), placements(&groups.projected, id));
+        let kept = |table: &[u8]| before.get(table).is_some_and(|rows| after.get(table) == Some(rows));
         for rows in [&groups.previous, &groups.projected] {
             let mut tables: std::collections::BTreeMap<(u32, &[u8]), (u64, u64)> = Default::default();
+            let mut slots = Vec::new();
             for row in rows.iter().filter(|r| group(&r.name) == Some(id)) {
+                if kept(namespace(&row.name)) {
+                    // The patch writes its own objects' entries again.
+                    if state.in_patch.contains(&(row.owner as usize)) {
+                        slots.push((row.output, row.offset, row.offset + row.len));
+                    }
+                    continue;
+                }
                 let (start, end) = tables.entry((row.output, namespace(&row.name))).or_insert((row.offset, 0));
                 *start = (*start).min(row.offset);
                 *end = (*end).max(row.offset + row.len);
             }
-            for ((output, _), (start, end)) in tables {
+            for (output, start, end) in
+                tables.into_iter().map(|((output, _), (start, end))| (output, start, end)).chain(slots)
+            {
                 let out = &state.outputs[output as usize];
                 let (_, header) = headers.section_at(out.rva).ok_or("ordered output header is missing")?;
                 let end = end.min(u64::from(header.raw_size));
@@ -522,6 +549,37 @@ pub fn clear(
         }
     }
     Ok(())
+}
+
+type Placements<'a> = std::collections::BTreeMap<&'a [u8], Vec<(u32, u32, u32, u64, u64)>>;
+
+/// Each of a group's tables' entries, by owner and section, with their places.
+fn placements(rows: &[Row], id: OrderedGroup) -> Placements<'_> {
+    let mut tables = Placements::new();
+    for row in rows.iter().filter(|r| group(&r.name) == Some(id)) {
+        tables.entry(namespace(&row.name)).or_default().push((row.owner, row.ordinal, row.output, row.offset, row.len));
+    }
+    tables.values_mut().for_each(|rows| rows.sort_unstable());
+    tables
+}
+
+/// CRT tables whose walkers skip null entries: initializers and
+/// terminators, not the loader's TLS callbacks.
+fn null_skipping(name: &[u8]) -> bool {
+    bald_coff_types::section_family::is_crt_table(name) && !name.starts_with(b".CRT$XL")
+}
+
+/// Whether bytes no entry of a table owns lie between its entries: a gap
+/// wider than the next entry's alignment needs.
+fn interleaved(rows: &[&Row], state: &State) -> bool {
+    let mut laid: Vec<&Row> = rows.to_vec();
+    laid.sort_unstable_by_key(|row| (row.offset, row.len));
+    laid.windows(2).any(|pair| {
+        let rva = state.outputs.get(pair[1].output as usize).map_or(0, |out| out.rva);
+        let end = pair[0].offset + pair[0].len;
+        let aligned = (rva + end).next_multiple_of(u64::from(pair[1].alignment.max(1))) - rva;
+        pair[1].output == pair[0].output && pair[1].offset > aligned
+    })
 }
 
 /// Each owner's place in the current selection order, when a patch admitted
