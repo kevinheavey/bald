@@ -122,18 +122,19 @@ pub fn allocate(
                     if symbol.is_defined_sect() && !symbol.is_ext() {
                         continue;
                     }
-                    let relaxes = match mini.arch {
-                        bald_macho_core::Arch::X86_64 => {
-                            r_type == bald_macho_types::X86_64_RELOC_GOT_LOAD
-                                && local::can_relax(mini, object_index, atom_index, *relocation)
-                        }
-                        // As the full link: `ldr` becomes `add`, which ADRP's reach always allows.
-                        // A moved function's slot holds its entry thunk, its address elsewhere.
-                        bald_macho_core::Arch::Arm64 => {
-                            local::arm64_got_load(r_type) && !mini.thunks.iter().any(|thunk| thunk.name == name)
-                        }
-                        bald_macho_core::Arch::Arm => false,
-                    };
+                    // A moved function's slot holds its entry thunk, its
+                    // address elsewhere, so a load of it is never relaxed
+                    // to the body.
+                    let relaxes = !mini.thunks.iter().any(|thunk| thunk.name == name)
+                        && match mini.arch {
+                            bald_macho_core::Arch::X86_64 => {
+                                r_type == bald_macho_types::X86_64_RELOC_GOT_LOAD
+                                    && local::can_relax(mini, object_index, atom_index, *relocation)
+                            }
+                            // As the full link: `ldr` becomes `add`, which ADRP's reach always allows.
+                            bald_macho_core::Arch::Arm64 => local::arm64_got_load(r_type),
+                            bald_macho_core::Arch::Arm => false,
+                        };
                     if relaxes
                         && !mini.weak_defs.contains(&name)
                         && !symbol.is_absolute()

@@ -2775,3 +2775,43 @@ fn a_crash_before_the_commit_marker_forces_a_full_link() {
     check_stdout(&out, "130\n");
     check_stdout(&scratch, "130\n");
 }
+
+/// On x86-64 too, the object defining a function that moves behind a thunk
+/// loads its address from a GOT slot holding the thunk, where the rest of
+/// the image points, rather than relaxing the load to the moved body.
+#[test]
+fn incremental_moved_x86_64_function_keeps_one_address_through_its_got_load() {
+    let Some(p) = Project::new() else { return };
+    let target = "x86_64-apple-macos11";
+    let source = |steps: usize| {
+        let body = "    nop\n".repeat(steps);
+        format!(
+            ".text\n.globl _f\n.p2align 4\n_f:\n{body}    ret\n\
+             .globl _get_f\n_get_f:\n    movq _f@GOTPCREL(%rip), %rax\n    ret\n\
+             .subsections_via_symbols\n"
+        )
+    };
+    let user = p.t.cc_for(
+        target,
+        "user.c",
+        "void f(void);\nvoid *get_f(void);\nvoid *tab[] = {(void *)f};\n\
+         int main(void) { return get_f() == tab[0] ? 0 : 1; }\n",
+    );
+    let out = p.t.path("inc/app");
+    std::fs::create_dir_all(p.t.path("inc")).unwrap();
+    let link = |object: &Path| {
+        let mut command = Command::new(bald_test_support_base::bald_executable());
+        command.args(INCREMENTAL).args(["-arch", "x86_64", "-platform_version", "macos", "14.0", "14.0"]);
+        command.arg("-syslibroot").arg(&p.sdk.path).arg("-lSystem").output_file(&out).arg(&user).arg(object);
+        link_stats(&mut command, Some(p.t.path("inc-cache")), "bald --incremental")
+    };
+    link(&p.t.cc_for(target, "f.s", &source(1)));
+    p.settle();
+    let stats = link(&p.t.cc_for(target, "f.s", &source(300)));
+    assert!(patched(&stats), "{stats}");
+    let f = bald_test_support_macho::macho::sym_addr(&out, "_f");
+    let fixups = objdump(&["--macho", "--dyld-info"], &out);
+    let got: Vec<&str> = fixups.lines().filter(|line| line.contains("__got")).collect();
+    assert_eq!(got.len(), 1, "{fixups}");
+    assert!(got[0].ends_with(&format!("{f:#x}")), "{fixups}");
+}
