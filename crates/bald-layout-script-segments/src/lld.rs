@@ -63,10 +63,9 @@ pub(super) fn offsets(
             congruent(off, 0, outputs[i].align.max(1))
         };
         outputs[i].offset = FileOffset::new(pos);
-        if !outputs[i].is_nobits() {
-            off = pos + outputs[i].size;
-            end = end.max(off);
-        }
+        // As LLD's computeFileOffset, a leading NOBITS section's aligned offset holds (later ones' `pos` is `off`).
+        off = if outputs[i].is_nobits() { off.max(pos) } else { pos + outputs[i].size };
+        end = end.max(off);
     }
     Ok(end)
 }

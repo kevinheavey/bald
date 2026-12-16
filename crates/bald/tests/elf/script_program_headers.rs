@@ -389,3 +389,39 @@ fn unpaged_pies_link_where_gnu_ld_links_them() {
         }
     }
 }
+
+/// Run as ld.lld, a LOAD that starts with NOBITS keeps its page-congruent
+/// file offset as the file cursor, as LLD's `computeFileOffset` does. Without
+/// that, the read-only LOAD after a lone `.bss` reused `.text`'s file page and
+/// mapped code over the `.bss` page, and a `.tbss` that starts PT_TLS at the
+/// end of a declared LOAD stretched p_filesz over the symbol tables written
+/// after it. Each program exits with its `.bss` bytes ORed together: zero.
+#[test]
+fn lld_nobits_first_sections_keep_their_file_offset() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let bss = t.object(
+        "bss.s",
+        ".globl _start\n.text\n_start: lea zb(%rip), %rsi\nxor %edi, %edi\nmov $256, %ecx\n\
+         1: or (%rsi), %dil\ninc %rsi\ndec %ecx\njnz 1b\nmov $60, %eax\nsyscall\n\
+         .section .rodata,\"a\"\n.asciz \"readonly\"\n.data\n.quad 1\n\
+         .section .tbss,\"awT\",@nobits\n.zero 8\n.bss\nzb: .zero 256\n",
+    );
+    let scripts = [
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text ALIGN(0x1000) : { *(.text) }\n\
+         .bss ALIGN(0x10000) : { *(.bss) } .rodata : { *(.rodata) } .data : { *(.data) }\n\
+         .tbss : { *(.tbss) } }\n",
+        "PHDRS { text PT_LOAD FILEHDR PHDRS; bss PT_LOAD; ro PT_LOAD; }\n\
+         SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text ALIGN(0x1000) : { *(.text) } :text\n\
+         .bss ALIGN(0x10000) : { *(.bss) } :bss .rodata : { *(.rodata) *(.data) } :ro .tbss : { *(.tbss) } :ro }\n",
+        "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) *(.rodata) } :text\n\
+         . = ALIGN(0x1000); .data : { *(.data) } :data .bss : { *(.bss) } :data\n\
+         . = ALIGN(0x1000); .tbss : { *(.tbss) } :data :tls }\n",
+    ];
+    for (index, script) in scripts.into_iter().enumerate() {
+        let name = format!("s{index}.ld");
+        let path = t.write(&name, script);
+        let image = link(&t, Linker::BaldLld, &["-T", path.to_str().unwrap()], &bss, &format!("out{index}"));
+        assert_eq!(run(&image).status.code(), Some(0), "script {index}: {:?}", phdrs(&image));
+    }
+}

@@ -599,6 +599,7 @@ fn layout_retained(
             if o.is_nobits() {
                 let held = declared && !is_tbss(o) && last_loaded.is_some_and(|last| at < last);
                 o.offset = FileOffset::new(if held { section_offset } else { offset });
+                offset = if policy.script.lld && at == 0 { offset.max(section_offset) } else { offset }; // As lld.rs.
             } else {
                 o.offset = FileOffset::new(section_offset);
                 let filesz = section_offset + o.size - segment.offset;
