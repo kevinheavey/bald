@@ -255,11 +255,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             } else if unique {
                 let unique_name = if opts.mode.lld() { name } else { in_name };
                 let id = outsecs.add_unique(unique_name, shdr.sh_flags, shdr.sh_type);
-                if unique_name.first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-                    && unique_name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                {
-                    outsecs.by_name.entry(unique_name.into()).or_insert(id);
-                }
+                bald_layout_mbind::name_marker(&mut outsecs, unique_name, id);
                 id
             } else if let Some(target) = linked {
                 *link_order_secs
