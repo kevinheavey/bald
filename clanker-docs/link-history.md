@@ -46,7 +46,7 @@ pairs, including 26 images with forwarding jumps, and both errors.
 [LinkLayoutReplay](../verification/LinkLayoutReplay.lean) reads pairs of actual
 files with field coordinates recovered by Python. The default walk supplies
 1,296 relocation fields per side. This includes the three images using
-forwarding jumps. [LinkReplay](../verification/LinkReplay.lean) separately
+forwarding jumps. [LinkHistoryAudit](../verification/LinkHistoryAudit.lean) separately
 reconstructs ordinary input sections from object bytes and audits both
 executables. Its manifest covers all 107 successful pairs and both rejected
 revisions. If direct placement fails, Lean tries a single forwarding entry.
@@ -93,8 +93,11 @@ cargo build --locked -p bald-elf --no-default-features
 TMPDIR=/dev/shm python3 verification/link_history.py --linker target/debug/bald-elf
 ```
 
-Add `--triples` for the longer walk. With Lean modules built on
-`LEAN_PATH`, the following also replays layouts and runs the negative controls,
+Add `--triples` for the longer walk. The proof script builds
+`LinkHistoryAudit` once, so each negative control can run
+[LinkReplay](../verification/LinkReplay.lean) in a fresh process without
+rechecking the audit definitions. With those modules on `LEAN_PATH`,
+the following also replays layouts and runs the negative controls,
 then checks the command manifest. Keep the snapshot directory outside
 the checkout. Use an absolute temporary path without spaces.
 

@@ -2,7 +2,7 @@
 
 [LinkComdat.discarded_mask](../verification/LinkComdat.lean) relates a
 file's discard bit to the predicate used to remove definitions in the
-[link replay](../verification/LinkReplay.lean). The input consists of
+[link replay](../verification/LinkHistoryAudit.lean). The input consists of
 ordinary COMDAT groups in effective load order after archive extraction.
 A group loses exactly when an earlier group had the same signature. A
 section is discarded if any losing group lists it.

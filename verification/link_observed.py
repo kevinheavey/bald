@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from link_byte_scan import NativeScan
 from link_history import History, Trace, movement, selection, config, stale, winners
 from link_observed_build import build
 from link_discovery import chronology
@@ -109,13 +110,14 @@ def main():
         check_failures(observer)
         linker = args.linker.resolve(strict=True)
         chronology(root / "archive", linker, observer, args.baseline)
-        check_folds(root / "folds", linker, observer)
+        scan = NativeScan(root)
+        check_folds(root / "folds", linker, observer, scan)
         links, allocations = capture(root, linker, observer, args.triples)
         compare(links, args.baseline)
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
         links.extend(moving(root, linker, table, compare))
         check_rooms(allocations + table.trace.allocations)
-        link_stores.check(links)
+        link_stores.check(links, scan)
         for replay in ("LinkObservedReplay.lean", "LinkPinsReplay.lean"):
             subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / replay],
                            input="\n".join(links) + "\n", text=True, check=True)

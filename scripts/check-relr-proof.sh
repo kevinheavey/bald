@@ -289,7 +289,7 @@ fi
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
-        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire
+        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
 # All generated inputs to the kernel must agree with the pinned compiler.

@@ -35,7 +35,7 @@ digit at the same path.
 ## What Lean establishes
 
 The native checker saves the validated paths beside each successful
-snapshot. [Replay](../verification/LinkReplay.lean) parses the command
+snapshot. [Replay](../verification/LinkHistoryAudit.lean) parses the command
 independently and checks the paths cover all regular objects and the
 archive. One negative control drops every note except the entry object.
 

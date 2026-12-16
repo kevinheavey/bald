@@ -103,14 +103,14 @@ def history(root, edited, linker, observer):
         yield str(snap)
 
 
-def check(root, linker, observer):
+def check(root, linker, observer, scan):
     root.mkdir()
     probe = root / "probe"
     build_probe(HERE / "link_fold_probe.rs", probe, {"bald_elf_replace_folds", "bald_par"})
     for edited in ("a", "b"):
         paths = list(history(root / edited, edited, linker, observer))
         link_stores.check([f"{'full' if i == 0 else 'replace'} {path}/out {path}/fresh {path}"
-                           for i, path in enumerate(paths)])
+                           for i, path in enumerate(paths)], scan)
         subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkFoldReplay.lean", *paths],
                        check=True)
 

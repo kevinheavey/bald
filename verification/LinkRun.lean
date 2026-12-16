@@ -1,3 +1,4 @@
+import LinkByteScan
 import LinkDriver
 import LinkSnapshot
 
@@ -17,7 +18,7 @@ private def produce (linker : String) (dir : FilePath) (v : Invocation)
       let data ← IO.ofExcept (v.file name)
       let path := dir / name
       let same ← if ← path.pathExists then do
-        pure ((← IO.FS.readBinFile path).data == data.data)
+        pure (LinkByteScan.sameBytes (← IO.FS.readBinFile path) data)
       else pure false
       unless same do
         IO.FS.writeBinFile path data
@@ -37,7 +38,7 @@ private def publish {v : Invocation} (root : FilePath) (a : Approval v) : IO Uni
   let temp := root / "next"
   IO.FS.writeBinFile temp a.file
   IO.setAccessRights temp {user := {read := true, write := true, execution := true}}
-  unless (← IO.FS.readBinFile temp).data == a.file.data do
+  unless LinkByteScan.sameBytes (← IO.FS.readBinFile temp) a.file do
     throw (IO.userError "staged bytes changed")
   IO.FS.rename temp (root / "out")
 

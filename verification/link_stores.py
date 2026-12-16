@@ -53,7 +53,7 @@ def validate(folder, output, prior):
         raise ValueError(f"mapped reconstruction disagrees with {output}")
 
 
-def check(links):
+def check(links, scan):
     commands = []
     prior = None
     for row in links:
@@ -68,5 +68,5 @@ def check(links):
             raise ValueError(f"missing mapped capture on {output}")
         if route != "rejected":
             prior = Path(output)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkStoresReplay.lean"],
-                   input="\n".join(commands) + "\n", text=True, check=True)
+    subprocess.run([*scan.command, HERE / "LinkStoresReplay.lean"],
+                   input="\n".join(commands) + "\n", env=scan.env, text=True, check=True)
