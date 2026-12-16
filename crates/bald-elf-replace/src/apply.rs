@@ -55,6 +55,7 @@ pub fn apply(
     plan: &Plan,
     areas: &Areas,
     context: &Context,
+    size_relocations: bool,
     writes: &mut Writes,
 ) -> Result<Applied, String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
@@ -147,6 +148,14 @@ pub fn apply(
             };
             let paired = machine.paired(address, &mut relocations.iter().map(resolve), context)?;
             for rela in &relocations {
+                // Only a full link can set the cache flag that makes later
+                // edits revisit unchanged readers of a symbol's size.
+                if !size_relocations
+                    && machine == Machine::X86_64
+                    && matches!(rela.kind, bald_elf_types::R_X86_64_SIZE32 | bald_elf_types::R_X86_64_SIZE64)
+                {
+                    return Err("the first SIZE relocation needs a full link".into());
+                }
                 let (fields, target) = resolve(rela)?;
                 if image.pads.required() && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
                     taken.push(target.address);

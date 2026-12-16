@@ -312,3 +312,74 @@ fn packed_moves(options: &str) {
         last = body;
     }
 }
+
+#[test]
+fn unchanged_caller_tracks_both_sizes_across_moves_and_restart() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (work, driver) = setup(root, linker);
+    assemble(&work, "_start", "mov $entry@SIZE+9,%edx\nmovabs $entry@SIZE-2,%rcx\ncall entry\nret");
+    fs::write(work.join("inputs.rsp"), "entry.o").unwrap();
+    assemble(&work, "entry", "mov $7,%eax\nret");
+    let cold = publish(root, &driver, "cold", "startup:");
+    assemble(&work, "entry", ".rept 128\nnop\n.endr\nmov $7,%eax\nret");
+    let grown = publish(root, &driver, "grown", "replace-link:");
+    let restart = publish(root, &driver, "restart", "null-link:");
+    assemble(&work, "entry", "mov $7,%eax\nret");
+    let restored = publish(root, &driver, "restored", "replace-link:");
+    fs::remove_dir_all(work).unwrap();
+    assert_eq!(restart.1, grown.1);
+    assert_eq!(report(&[&cold, &grown, &restart], &restored, 0)["verified_links"], 4);
+
+    let caller = |capture: &Replay| {
+        let elf = parse(&capture.image).unwrap();
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+        (text.offset + (elf.entry - text.addr)) as usize
+    };
+    let cold = cold.load();
+    let mut history = CaptureHistory::start(&cold).unwrap();
+    let mut previous = cold;
+    for (stage, edited) in [(grown, true), (restart, false), (restored, true)] {
+        let current = stage.load();
+        let from = caller(&previous);
+        let to = caller(&current);
+        if edited {
+            // Only roll back the two immediates. The call, symbol table
+            // and unwind information still describe the new version.
+            for (offset, width) in [(1, 4), (7, 8), (1, 14)] {
+                let mut stale = stage.load();
+                let bytes = &previous.image[from + offset..from + offset + width];
+                let field = &mut stale.image[to + offset..to + offset + width];
+                assert_ne!(field, bytes);
+                field.copy_from_slice(bytes);
+                let result = history.validate(&stale);
+                let expected = if offset == 1 { "relocation type 32 " } else { "relocation type 33 " };
+                assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains(expected)), "{result:?}");
+            }
+        }
+        let checked = history.validate(&current).unwrap();
+        for kind in [32, 33] {
+            assert_eq!(checked.checked[&kind]["field"], 1);
+        }
+        previous = current;
+    }
+}
+
+#[test]
+fn first_size_reference_is_recorded_before_the_next_edit() {
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (work, driver) = setup(root, linker);
+    fs::write(work.join("inputs.rsp"), "entry.o").unwrap();
+    assemble(&work, "entry", "mov $7,%eax\nret");
+    assemble(&work, "_start", "call entry\nret");
+    publish(root, &driver, "initial", "startup:");
+    // Only a full link can add the first SIZE dependency to the cache.
+    assemble(&work, "_start", "mov $entry@SIZE,%edx\ncall entry\nret");
+    let sized = publish(root, &driver, "sized", "startup:");
+    assemble(&work, "entry", ".rept 128\nnop\n.endr\nmov $7,%eax\nret");
+    let grown = publish(root, &driver, "grown", "replace-link:");
+    assert_eq!(report(&[&sized], &grown, 0)["verified_links"], 2);
+}

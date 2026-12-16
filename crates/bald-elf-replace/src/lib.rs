@@ -23,6 +23,8 @@ pub struct Options<'a> {
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Session,
     pub gc: bool,
     pub relax: bool,
+    /// The full link recorded possible x86-64 SIZE observers.
+    pub size_relocations: bool,
     pub lld: bool,
     /// `--discard-all`: `.symtab` lists no input's locals.
     pub discard_locals: bool,
@@ -283,6 +285,23 @@ pub fn patch(
             return Err("the edit moves code the link sent other branches on to, leaving no jump there".into());
         }
     }
+    // A jump at a pinned address forwards calls, but cannot update a
+    // caller's embedded size. Use the current image, since replacement
+    // state records storage capacity and does not retain symbol sizes.
+    if options.size_relocations && machine == Machine::X86_64 {
+        let pending = || plan.defined.iter().flatten().filter(|(name, _)| !movable.contains(*name));
+        let names = pending().map(|(name, _)| name.as_slice()).collect();
+        let previous = image.globals(par, &names);
+        let mut resized = Vec::new();
+        for (name, symbol) in pending() {
+            if previous.get(name).and_then(Option::as_ref).is_none_or(|old| old.size != symbol.size) {
+                resized.push(name.clone());
+            }
+        }
+        if !resized.is_empty() {
+            return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(resized)));
+        }
+    }
     // Data that moves is the caller's to answer for before anything else
     // is asked of this layout: it lays out what names the data and plans
     // again, or finds that too much to patch. Resolving the names and
@@ -317,7 +336,8 @@ pub fn patch(
     check_moves(&plan)?;
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
-    let applied = apply::apply(par, image, &state, &objects, &plan, &areas, &context, &mut writes)?;
+    let applied =
+        apply::apply(par, image, &state, &objects, &plan, &areas, &context, options.size_relocations, &mut writes)?;
     // A definition that is no longer what its folded address holds moves:
     // the caller lays out what names it, and asks again.
     if !applied.unfolded.is_empty() {

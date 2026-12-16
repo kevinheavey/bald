@@ -305,7 +305,9 @@ pub fn apply(
             Err("the size of a symbol the loader binds needs a full link".into())
         }
         R_X86_64_SIZE32 => {
-            write32(section, at, target.size.wrapping_add(addend as u64) as u32)?;
+            let size = target.size.wrapping_add_signed(addend) as i64;
+            let word = if context.lld { bald_arithmetic::signed_word32(size) } else { u32::try_from(size).ok() };
+            write32(section, at, word.ok_or("out of range for R_X86_64_SIZE32")?)?;
             Ok(None)
         }
         R_X86_64_SIZE64 => {

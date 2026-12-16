@@ -653,6 +653,7 @@ fn place(
                 exports,
                 imports: &imports,
                 unimported: &unimported,
+                size_relocations: loaded.size_relocations,
                 movable: closure.names(),
                 promotions: closure.promotions(),
                 order: shelf.order,
