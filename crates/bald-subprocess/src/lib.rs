@@ -143,6 +143,11 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
         // reap the child itself: waitpid would fail and leave `status` zero,
         // reporting a failed link as success.
         libc::signal(libc::SIGCHLD, libc::SIG_DFL);
+        // Read before forking: a parent killed between fork and the child's
+        // own getppid would otherwise read as the reaper, and the child would
+        // outlive it.
+        #[cfg(target_os = "linux")]
+        let parent = libc::getpid();
         let pid = libc::fork();
         if pid < 0 {
             libc::close(fds[0]);
@@ -224,7 +229,6 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
         // `notify_parent` lifts this before releasing the parent.
         #[cfg(target_os = "linux")]
         {
-            let parent = libc::getppid();
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             if libc::getppid() != parent {
                 libc::_exit(1);
