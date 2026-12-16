@@ -415,8 +415,7 @@ def main() -> int:
     setup_test_linker(args)
     rb.install_scripts(args.root / "base")
     rb.STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
-    vdb = args.root / "base/var/db/pkg"
-    rb.BASE_CPVS = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+    rb.BASE_KEYS = dep_layers.vdb_keys(args.root / "base", set())
     rb.log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
 
     def guarded(row: dict) -> dict:

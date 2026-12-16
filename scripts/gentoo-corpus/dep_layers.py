@@ -42,20 +42,22 @@ def key_of(cpv: str, use, build_time: str) -> Key:
     return (cpv, tuple(sorted(use)), build_time)
 
 
-def vdb_keys(root: Path, base_cpvs: set[str]) -> set[Key]:
-    """Non-base packages installed in a merged root."""
+def vdb_keys(root: Path, base_keys: set[Key]) -> set[Key]:
+    """Packages installed in a merged root, less those identical to the base
+    root's (same version, USE and build time): a base package reinstalled
+    with other USE counts."""
     keys = set()
     vdb = root / "var/db/pkg"
     for cat in vdb.iterdir():
         for pkg in cat.iterdir():
             cpv = f"{cat.name}/{pkg.name}"
-            if cpv in base_cpvs:
-                continue
 
             def read(name: str) -> str:
                 p = pkg / name
                 return p.read_text().strip() if p.exists() else ""
-            keys.add(key_of(cpv, read("USE").split(), read("BUILD_TIME")))
+            key = key_of(cpv, read("USE").split(), read("BUILD_TIME"))
+            if key not in base_keys:
+                keys.add(key)
     return keys
 
 

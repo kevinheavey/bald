@@ -39,7 +39,7 @@ IN_ROOT_FILES = {
 }
 # Set in main() with --layers: the dependency layer cache and base packages.
 STORE = None
-BASE_CPVS: set[str] = set()
+BASE_KEYS: set = set()
 LOCK = threading.Lock()
 PRUNE_LOCK = threading.Lock()
 
@@ -234,7 +234,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
     if planned_list.get("status") != 0:
         info["fallback"] = "plan failed"
         return None, [], info
-    planned = {dep_layers.key_of(p["cpv"], p["use"], p["build_time"]) for p in planned_list["packages"]}
+    planned = {dep_layers.key_of(p["cpv"], p["use"], p["build_time"]) for p in planned_list["packages"]} - BASE_KEYS
     from_source = {p["cpv"] for p in planned_list["packages"] if p["type"] != "binary"}
 
     chain = STORE.acquire(planned)
@@ -244,7 +244,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
     try:
         subprocess.run(nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, "deps"]),
                        stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        installed = dep_layers.vdb_keys(job / "merged", BASE_CPVS)
+        installed = dep_layers.vdb_keys(job / "merged", BASE_KEYS)
     finally:
         subprocess.run(["umount", str(job / "merged")], capture_output=True)
     deps_exit = (rec / "deps.exit").read_text().strip() if (rec / "deps.exit").exists() else None
@@ -392,10 +392,9 @@ def main() -> int:
             todo.sort(key=lambda r: (-counts.get(r["cp"], 0), r["cp"]))
     install_scripts(args.root / "base")
     if args.layers:
-        global STORE, BASE_CPVS
+        global STORE, BASE_KEYS
         STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
-        vdb = args.root / "base/var/db/pkg"
-        BASE_CPVS = {f"{c.name}/{p.name}" for c in vdb.iterdir() for p in c.iterdir()}
+        BASE_KEYS = dep_layers.vdb_keys(args.root / "base", set())
     log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
 
     stop = threading.Event()
