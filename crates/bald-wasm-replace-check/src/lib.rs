@@ -48,16 +48,18 @@ pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> b
 }
 
 /// The object's constructors (priority and function), the exports it
-/// names itself, its data in [`bounded`] segments (by size and
-/// alignment), its custom sections and its explicitly named imports,
-/// hashed and sorted: a patch places none of them anew.
+/// names itself and their functions, its data in [`bounded`] segments (by
+/// size and alignment), its custom sections and its explicitly named
+/// imports, hashed and sorted: a patch places none of them anew.
 pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
     let constructors = object.constructors.iter().enumerate().map(|(ordinal, &(priority, symbol))| {
         // Sorting the interface must not erase the input and tie order.
         hash(&[b"ctor", object.name.as_bytes(), &ordinal.to_le_bytes(), &priority.to_le_bytes(), name(symbol)])
     });
-    let exports = object.exports.iter().map(|(export, _)| hash(&[b"export", export.as_bytes()]));
+    let function =
+        |i| object.symbols.iter().find(|s| s.kind == 0 && !s.undefined() && s.index == i).map_or("", |s| s.name);
+    let exports = (object.exports.iter()).map(|(e, i)| hash(&[b"export", e.as_bytes(), function(*i).as_bytes()]));
     // WASM_SYM_EXPORTED.
     let exported = (object.symbols.iter())
         .filter(|s| !s.undefined() && s.flags & 0x20 != 0)

@@ -6,7 +6,7 @@
 //! references from a root that the link followed, and [`hold`] checks the
 //! links of each chain that lie in the units a patch replaces. While one
 //! chain of each holds, a full link of the edited inputs keeps them too.
-use bald_wasm_object::object::{Chunk, Object};
+use bald_wasm_object::object::{Chunk, Object, Symbol};
 use bald_wasm_replace_state::{Node, Root, Target, Witness};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, VecDeque};
@@ -355,10 +355,27 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
             });
             let (Some(&(o, si)), None) = (matches.next(), matches.next()) else { return None };
             let object = inputs[o];
-            let next = w.nodes.get(i + 1).map_or(&w.import, |n| &n.via);
+            let after = w.nodes.get(i + 1);
+            let next = after.map_or(&w.import, |n| &n.via);
+            // The reference must still bind as it did: a strong undefined
+            // reference, or the next node's own definition in this unit.
+            // A weak reference selects no member and binds no import, and
+            // a definition of the name here, or (for the import) anywhere,
+            // now takes the reference.
+            let global =
+                |name: &str| defined.get(name).into_iter().flatten().any(|&(o, si)| !inputs[o].symbols[si].local());
+            let binds = |t: &Symbol<'_>| match after {
+                _ if t.name != next.as_str() => false,
+                _ if t.undefined() => !t.weak() && after.map_or(!global(t.name), |n| !n.local),
+                // The next node's own lookup then finds this definition.
+                Some(n) => {
+                    t.local() == n.local && replaced.contains(n.unit.as_str()) && (!n.local || n.unit == node.unit)
+                }
+                None => false,
+            };
             let refers = |chunk: &Chunk<'_>| {
                 let mut targets = object.relocs(chunk).iter().filter_map(|r| r.symbol_index());
-                targets.any(|t| object.symbols.get(t.0 as usize).is_some_and(|t| t.name == next.as_str()))
+                targets.any(|t| object.symbols.get(t.0 as usize).is_some_and(binds))
             };
             if (i == 0 && !root_holds(w.root, object, si)) || next.is_empty() || !chunk(object, si).is_some_and(refers)
             {

@@ -117,7 +117,15 @@ pub fn apply<'a>(
     // __wrap_foo definition, and only __wrap_foo's own references move on.
     let mut wrapped = Vec::new();
     for name in wraps.names() {
-        let original = defs.get(name.as_str()).copied().or_else(|| find_global(objects, active, name));
+        let defined = defs.get(name.as_str()).copied();
+        let original = defined.or_else(|| find_global(objects, active, name));
+        // As in wasm-ld, __real_ of an undefined name is that symbol, bound
+        // as every reference to it before wrapping merges: weak only if all
+        // are. The __real_ references' own binding plays no part.
+        let weak = (defined.is_none() && !relocatable).then(|| {
+            let mut references = (objects.iter().zip(&*active)).filter(|(_, a)| **a).flat_map(|(o, _)| &o.symbols);
+            references.all(|s| s.local() || !s.undefined() || s.name != name || s.weak())
+        });
         let Some(original) = original else {
             // Only an archive member nothing extracted has the wrapped
             // symbol. wasm-ld then resolves __real_ to that lazy symbol and
@@ -137,12 +145,12 @@ pub fn apply<'a>(
         ensure!(objects[original.0].symbols[original.1].kind == 0, "--wrap requires a function symbol: {name}");
         let wrapper = format!("__wrap_{name}");
         let target = defs.get(wrapper.as_str()).copied().or_else(|| find_global(objects, active, &wrapper));
-        wrapped.push((name, original, wrapper, target));
+        wrapped.push((name, original, wrapper, target, weak));
     }
     let mut renames = hashbrown::HashMap::new();
     let mut actions = hashbrown::HashMap::new();
     let mut targets = Vec::new();
-    for (name, original, wrapper, target) in wrapped {
+    for (name, original, wrapper, target, weak) in wrapped {
         let target = if let Some(target) = target {
             target
         } else {
@@ -179,6 +187,13 @@ pub fn apply<'a>(
         let wrapper = storage.retain(wrapper).as_str();
         let mut alias = objects[original.0].symbols[original.1].clone();
         alias.name = real;
+        if let Some(weak) = weak {
+            alias.flags = alias.flags & !3 | weak as u32;
+            for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
+                let references = object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == real);
+                references.for_each(|s| s.flags = s.flags & !3 | weak as u32);
+            }
+        }
         let alias_ref = (original.0, objects[original.0].symbols.len());
         objects[original.0].initializer_symbols.take();
         objects[original.0].symbols.push(alias);

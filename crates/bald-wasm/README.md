@@ -100,8 +100,10 @@ behaves as a full link but is not its image. It keeps every function import
 the image has, and the constructors of the archive members it linked: the
 full link records, for each import and for each member with constructors,
 retained data or other effects, chains of references from a root to it, and
-the relink runs in full unless one of them still holds in the edited units. Edits that pick among several definitions of a name also link
-in full.
+the relink runs in full unless one of them still holds in the edited units:
+each link a strong reference that still binds as it did, not a weak one or
+one a new definition of the name now takes. Edits that pick among several
+definitions of a name also link in full.
 
 ## LTO
 

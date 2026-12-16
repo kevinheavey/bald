@@ -459,3 +459,37 @@ fn wrap_extracts_wrappers_in_command_line_order() {
         }
     }
 }
+
+/// `__real_f` of an undefined `f` is `f`, bound as the references to `f`
+/// merge before wrapping, in any input order: weak only if every one is;
+/// the `__real_f` references' own binding plays no part.
+#[test]
+fn real_of_an_undefined_wrapped_symbol_binds_as_its_references_merge() {
+    let Some(t) = W::new() else { return };
+    let weak = t.cc(
+        "real_weak",
+        "__attribute__((weak)) int f(void); int __real_f(void); int __wrap_f(void){return __real_f()+5;} \
+         int run(void){return f ? f() : -1;}",
+    );
+    let both = t.cc(
+        "real_both",
+        "__attribute__((weak)) int f(void); __attribute__((weak)) int __real_f(void); \
+         int __wrap_f(void){return __real_f ? __real_f()+5 : -99;} int g(void); int run(void){return g();} \
+         int (*keep)(void) = f;",
+    );
+    let strong = t.cc("real_strong", "int f(void); int g(void){return f();}");
+    let flags = ["--wrap=f", "--export=run"];
+    t.compare(
+        &[&weak],
+        &flags,
+        &format!("[WebAssembly.Module.imports(m).length,{TRAP_OR}(()=>e.run())]"),
+        json!([0, "trap"]),
+    );
+    let undefined = ["--wrap=f", "--export=run", "--allow-undefined"];
+    for inputs in [[&both, &strong], [&strong, &both]] {
+        t.compare_with(&inputs, &undefined, "e.run()", json!(105), "{env:{f:()=>100}}");
+        for linker in LINKERS {
+            assert!(!t.try_link(linker, &inputs, &flags, &t.path("undefined.wasm")).ok(), "{linker:?}");
+        }
+    }
+}

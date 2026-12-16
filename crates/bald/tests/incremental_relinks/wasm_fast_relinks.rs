@@ -2860,3 +2860,51 @@ fn edits_that_drop_a_call_into_a_member_another_unit_calls_re_place() {
         assert_eq!(ran, fresh);
     }
 }
+
+/// An edit that turns a call to an import into a call to a definition of
+/// its own, or a weak reference, drops the import, as the link does: the
+/// reference keeps its name but no longer binds the import.
+#[test]
+fn edits_that_rebind_an_imported_name_drop_the_import() {
+    let a1 = "int api(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return api(2) + 1; }\n";
+    let shadowed = "__attribute__((noinline)) static int api(int x) { return x * 7; }\n\
+                    __attribute__((export_name(\"t_a\"))) int t_a(void) { return api(2) + 1; }\nint x2(void) { return 1; }\n";
+    let defined = "__attribute__((noinline)) int api(int x) { return x * 7; }\n\
+                   __attribute__((export_name(\"t_a\"))) int t_a(void) { return api(2) + 1; }\nint x2(void) { return 1; }\n";
+    let weak = "__attribute__((weak)) int api(int);\n\
+                __attribute__((export_name(\"t_a\"))) int t_a(void) { return api ? api(2) : -1; }\nint x2(void) { return 1; }\n";
+    let b = "__attribute__((export_name(\"t_b\"))) int t_b(void) { return 3; }\n";
+    for a2 in [shadowed, defined, weak] {
+        relinks_as_scratch(&["--allow-undefined"], &[("a", a1, a2), ("b", b, b)], &[]);
+    }
+}
+
+/// An edit that makes the only call into a member with a constructor weak
+/// leaves the member out, as the link does.
+#[test]
+fn edits_that_weaken_the_call_into_a_member_leave_it_out() {
+    let a = |declare: &str, call: &str| {
+        format!(
+            "{declare} int f(void);\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return {call}; }}\n"
+        )
+    };
+    let (a1, a2) = (a("", "f()"), a("int x2(void) { return 1; }\n__attribute__((weak))", "(f ? f() : -1)"));
+    let b = "int counter;\nvoid __wasm_call_ctors(void);\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) { __wasm_call_ctors(); return counter; }\n";
+    let member = "extern int counter;\n__attribute__((constructor)) static void init(void) { counter += 100; }\n\
+                  int f(void) { return 1; }\n";
+    relinks_as_scratch(&[], &[("a", &a1, &a2), ("b", b, b)], &[&[member]]);
+}
+
+/// Swapping the export names of two functions re-exports them as the link
+/// does: an export keeps naming its function in the interface.
+#[test]
+fn swapped_export_names_export_the_functions_they_name() {
+    let a1 = "__attribute__((export_name(\"t_x\"))) int f(void) { return 1; }\n\
+              __attribute__((export_name(\"t_y\"))) int g(void) { return 2; }\n";
+    let a2 = "__attribute__((export_name(\"t_y\"))) int f(void) { return 1; }\n\
+              __attribute__((export_name(\"t_x\"))) int g(void) { return 2; }\nint x2(void) { return 1; }\n";
+    let b = "__attribute__((export_name(\"t_b\"))) int t_b(void) { return 3; }\n";
+    relinks_as_scratch(&[], &[("a", a1, a2), ("b", b, b)], &[]);
+}
