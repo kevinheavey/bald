@@ -224,8 +224,38 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
         dp = d if d.startswith("/") else os.path.join(cwd, d)
         target = root / dp.lstrip("/")
         if not target.exists():
-            target.mkdir(parents=True, exist_ok=True)
+            try:
+                make_dir_in(root, dp)
+            except OSError as e:
+                problems.append(f"cannot create directory {dp}: {e}")
     return problems
+
+
+def make_dir_in(root: Path, path: str) -> None:
+    """mkdir -p of an absolute build-root path inside root, following the
+    restored symlinks on the way (bsd-games' .o -> temp/make/bsdgames, whose
+    target no captured file needed) and creating their missing targets."""
+    pending = [c for c in path.split("/") if c]
+    cur = root
+    hops = 0
+    while pending:
+        comp = pending.pop(0)
+        if comp == "..":
+            cur = cur.parent if cur != root else root
+            continue
+        nxt = cur / comp
+        if nxt.is_symlink():
+            hops += 1
+            if hops > 40:
+                raise OSError(f"too many links under {path}")
+            t = os.readlink(nxt)
+            pending = [c for c in t.split("/") if c] + pending
+            if t.startswith("/"):
+                cur = root
+            continue
+        if not nxt.exists():
+            nxt.mkdir()
+        cur = nxt
 
 
 def restore_ld_so_conf(record: dict, base: Path, root: Path) -> None:
@@ -582,7 +612,8 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
         full_stderr = proc.stderr.decode("utf-8", "replace")
         result["stderr"] = full_stderr[:2000]
         out = record.get("output", "a.out")
-        op = root / (out if out.startswith("/") else os.path.join(record["cwd"], out)).lstrip("/")
+        # Through the restored links, as the linker wrote it (bsd-games' .o).
+        op = root / resolve_in(root, out if out.startswith("/") else os.path.join(record["cwd"], out))[0].lstrip("/")
         if (proc.returncode == 0) != (record["exit"] == 0):
             result["status"] = "exit-mismatch"
         elif proc.returncode != 0:
