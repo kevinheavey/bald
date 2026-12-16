@@ -12,7 +12,7 @@
             let mut writes = keep_writes.then(|| capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
             let (mut current, mut name, mut align, mut first_write) = (u32::MAX, 0usize, 1u64, 0usize);
             for group in &grouped.groups {
-                let recs = &group.shards[sh];
+                let recs = group.shard(sh);
                 for (index, rec) in recs.iter().enumerate() {
                     if let Some(next) = recs.get(index + 8) {
                         tables[inputs.name[next.input as usize] as usize].prefetch(next.h);

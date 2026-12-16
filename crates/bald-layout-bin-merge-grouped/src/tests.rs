@@ -10,17 +10,24 @@ fn publish(par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
         .iter()
         .enumerate()
         .map(|(input, bytes)| {
-            let mut group = Group { shards: vec![vec![]; SHARDS], meta: vec![], counts: vec![bytes.len() as u32] };
-            for (index, &byte) in bytes.iter().enumerate() {
-                group.meta.push((1 << SHARD_BITS) | u32::from(byte));
-                group.shards[usize::from(byte)].push(Rec {
+            let records: Vec<Rec> = bytes
+                .iter()
+                .enumerate()
+                .map(|(index, &byte)| Rec {
                     h: u64::from(byte) << 32,
                     h2: u64::from(byte),
                     len: 1,
                     in_off: index as u32,
                     input: input as u32,
                     fragment: index as u32,
-                });
+                })
+                .collect();
+            let group = Group::sorted(&records, vec![bytes.len() as u32]);
+            for (&word, &byte) in group.meta.iter().zip(bytes.iter()) {
+                assert_eq!(word, (1 << SHARD_BITS) | u32::from(byte));
+            }
+            for (shard, rec) in (0..SHARDS).flat_map(|shard| group.shard(shard).iter().map(move |rec| (shard, rec))) {
+                assert_eq!(rec.h >> 32, shard as u64);
             }
             group
         })
@@ -89,4 +96,31 @@ fn split_tables_keep_input_offsets() {
             }
         });
     }
+}
+
+#[test]
+fn sorted_groups_keep_input_order_within_each_shard() {
+    // Shards from the hash's bits 32 and up, out of order across inputs.
+    let shards = [3u64, 0, 3, 31, 0, 3, 7, 31];
+    let records: Vec<Rec> = shards
+        .iter()
+        .enumerate()
+        .map(|(index, &shard)| Rec {
+            h: shard << 32 | index as u64,
+            h2: index as u64,
+            len: index as u32 + 1,
+            in_off: index as u32,
+            input: (index / 3) as u32,
+            fragment: (index % 3) as u32,
+        })
+        .collect();
+    let group = Group::sorted(&records, vec![3, 3, 2]);
+    assert_eq!(group.records.len(), records.len());
+    for shard in 0..SHARDS {
+        let run: Vec<u64> = group.shard(shard).iter().map(|rec| rec.h2).collect();
+        let expected: Vec<u64> = (0..shards.len() as u64).filter(|&i| shards[i as usize] == shard as u64).collect();
+        assert_eq!(run, expected, "shard {shard}");
+    }
+    let words: Vec<u32> = (0..shards.len()).map(|i| (i as u32 + 1) << SHARD_BITS | shards[i] as u32).collect();
+    assert_eq!(group.meta, words);
 }

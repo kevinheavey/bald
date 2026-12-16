@@ -37,10 +37,49 @@ struct Rec {
     fragment: u32,
 }
 
+/// A group's records, shard by shard and in input order within each shard,
+/// with each fragment's word (`meta`) in input order.
 struct Group {
-    shards: Vec<Vec<Rec>>,
+    records: Vec<Rec>,
+    offsets: [u32; SHARDS + 1],
     meta: Vec<u32>,
     counts: Vec<u32>,
+}
+
+impl Group {
+    /// Place `records`, in input order, shard by shard (a stable counting sort).
+    fn sorted(records: &[Rec], counts: Vec<u32>) -> Self {
+        let mut offsets = [0u32; SHARDS + 1];
+        let meta: Vec<u32> = records
+            .iter()
+            .map(|rec| {
+                let shard = shard_of::<SHARDS>(rec.h);
+                offsets[shard + 1] += 1;
+                rec.len << SHARD_BITS | shard as u32
+            })
+            .collect();
+        for shard in 0..SHARDS {
+            offsets[shard + 1] += offsets[shard];
+        }
+        let mut next = offsets;
+        let mut placed = Vec::with_capacity(records.len());
+        let slots = placed.spare_capacity_mut();
+        for (rec, &word) in records.iter().zip(&meta) {
+            let at = &mut next[(word & ((1 << SHARD_BITS) - 1)) as usize];
+            slots[*at as usize].write(*rec);
+            *at += 1;
+        }
+        // SAFETY: the counts partition `0..records.len()` by shard, and each
+        // record took the next slot of its own shard's range: every slot is
+        // written exactly once.
+        unsafe { placed.set_len(records.len()) };
+        Self { records: placed, offsets, meta, counts }
+    }
+
+    #[inline]
+    fn shard(&self, shard: usize) -> &[Rec] {
+        &self.records[self.offsets[shard] as usize..self.offsets[shard + 1] as usize]
+    }
 }
 
 /// Every merge input's fragments, grouped and hashed.
