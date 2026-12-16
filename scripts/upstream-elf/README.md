@@ -1,18 +1,39 @@
 # Upstream ELF programs
 
 On Linux x86-64 install the packages in the [workflow](../../.github/workflows/upstream-elf.yml)
-plus build-essential, pkg-config, curl, Python 3, Perl, bzip2 and xz-utils. From the repository root run
+plus build-essential, pkg-config, curl, Python 3.11+, Perl, bzip2 and xz-utils.
+Use CMake 3.21+ for CTest JUnit reports. From the repository root run
 
 ```sh
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --no-default-features -p bald-elf
 python3 scripts/upstream-elf/run.py target/debug/bald-elf
 ```
 
-The runner verifies Debian and Toybox source archives against `sources.sha256` on every use,
-including cache hits. It uses separate, fresh trees for Bald and LLD. A Clang
-linker wrapper records successful links so a compiler falling back to the
-system linker cannot silently pass the program count. Tests use upstream
-fixtures and expected outputs. Counts track program links. Test coverage varies by program.
+The runner checks source archives against `sources.sha256` before adding them to
+the cache and on every cache hit. Each linker gets a fresh source tree.
+Build and test commands have a ten-minute timeout. The runner stops the
+command's process group on timeout and shows the end of its log.
+
+## What counts as a linked program
+
+The runner builds a [Rust linker driver](../../crates/bald-test-support-upstream-elf/src/main.rs)
+with Cargo and gives Clang its path. After each successful executable link
+the driver checks the ELF architecture, file type and entry point, then
+records the path and SHA-256 digest under a file lock. After the tests, every
+path in [programs.json](programs.json) must have a matching link record for
+that build and still contain the recorded executable. Each linker is checked
+against its own outputs. Configure probes and helpers cannot fill a missing
+program's place.
+
+Tests use upstream fixtures and expected outputs. Counts track program links.
+Test coverage varies by program. CTest projects require a JUnit report with
+distinct passing test names, no skips and the same names for both linkers.
+
+Run the harness regression tests independently of the source archives with
+
+```sh
+python3 -m unittest discover -s scripts/upstream-elf -v
+```
 
 Netpbm 11.10.02 must link 322 native utilities per linker. CI runs the stdin
 and round-trip tests except the slower ps-*, bmp-quant and gif-quant cases.
@@ -47,7 +68,7 @@ Shared libraries and dedicated test executables are excluded from the count.
 The cc65 count covers host tools only. GIFLIB includes eight tools that upstream
 builds for internal use. The nauty selection keeps the upstream test driver,
 comparator and saved outputs, omitting slow enumerations and tests for special
-dreadtest builds. CTest cases must pass with the same names under both linkers.
+dreadtest builds.
 
 ## Nightly projects
 
@@ -60,7 +81,7 @@ the same name in different packages count separately.
 | Package | Programs | Required checks |
 | --- | ---: | --- |
 | coreutils | 106 | All 67 checks in `coreutils.tests`, including help and version checks |
-| toybox | 37 | 774 checks across the standalone commands in `toybox.tests` |
+| toybox | 37 | 774 checks across the standalone commands in `programs.json` |
 | libsndfile | 10 | 143 CTest cases and a WAV to AIFF round trip with exact PCM comparison |
 | libjpeg-turbo | 6 | 662 CTest cases and writing and reading a JPEG comment |
 

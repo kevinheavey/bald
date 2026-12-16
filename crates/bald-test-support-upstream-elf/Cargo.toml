@@ -1,0 +1,17 @@
+[package]
+name = "bald-test-support-upstream-elf"
+version = "0.1.0"
+publish = false
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-sha256.workspace = true
+object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
+serde_json = "1"

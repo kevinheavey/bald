@@ -22227,6 +22227,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-upstream-elf"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-sha256",
+ "object",
+ "serde_json",
+]
+
+[[package]]
 name = "bald-test-support-verdict"
 version = "1.0.0"
 
