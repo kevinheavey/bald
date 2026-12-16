@@ -49,3 +49,18 @@ The cc65 count covers host tools only. GIFLIB includes eight tools that upstream
 builds for internal use. The nauty selection keeps the upstream test driver,
 comparator and saved outputs, omitting slow enumerations and tests for special
 dreadtest builds. CTest cases must pass with the same names under both linkers.
+
+## Nightly projects
+
+Scheduled CI also passes `--extended`. Select **Include the nightly projects**
+on a manual run or pass one of these names to `--project` to test it separately.
+These projects add 16 installed programs. Examples, test executables and
+static duplicates are excluded from the total.
+
+| Package | Programs | Required checks |
+| --- | ---: | --- |
+| libsndfile | 10 | 143 CTest cases and a WAV to AIFF round trip with exact PCM comparison |
+| libjpeg-turbo | 6 | 662 CTest cases and writing and reading a JPEG comment |
+
+The audio build omits optional external codecs and MPEG support. The JPEG
+build disables SIMD so it needs no NASM. Both CTest suites run with each linker.

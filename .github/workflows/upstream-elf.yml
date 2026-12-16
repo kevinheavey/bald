@@ -16,6 +16,10 @@ on:
     - cron: '7 1 * * *' # 05:07 in Asia/Dubai
   workflow_dispatch:
     inputs:
+      extended:
+        description: Include the nightly projects
+        type: boolean
+        default: false
       full:
         description: Run all Netpbm checks
         type: boolean
@@ -55,4 +59,7 @@ jobs:
           path: target/upstream-sources
           key: upstream-sources-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
       - name: Build and test upstream programs with Bald and LLD
-        run: python3 scripts/upstream-elf/run.py target/debug/bald-elf ${{ inputs.full && '--full' || '' }}
+        run: >-
+          python3 scripts/upstream-elf/run.py target/debug/bald-elf
+          ${{ inputs.full && '--full' || '' }}
+          ${{ (github.event_name == 'schedule' || inputs.extended) && '--extended' || '' }}

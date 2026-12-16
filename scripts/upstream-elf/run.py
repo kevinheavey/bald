@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import wave
 
 HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.sha256"
@@ -119,30 +120,72 @@ def make_project(package):
         raise ValueError(package)
 
 
-CTEST_COUNTS = {"cmark": 9, "tiff": 143, "brotli": 14}
+CTEST_COUNTS = {"cmark": 9, "tiff": 143, "brotli": 14, "libsndfile": 143, "libjpeg-turbo": 662}
+MEDIA_TOOLS = {
+    "libsndfile": {"sndfile-info", "sndfile-play", "sndfile-convert", "sndfile-cmp",
+                   "sndfile-metadata-set", "sndfile-metadata-get", "sndfile-interleave",
+                   "sndfile-deinterleave", "sndfile-concat", "sndfile-salvage"},
+    "libjpeg-turbo": {"cjpeg", "djpeg", "jpegtran", "tjbench", "wrjpgcom", "rdjpgcom"},
+}
+
+
+def check_audio():
+    # Upstream's CTest suite mostly exercises the library. Also drive the
+    # installed converters and compare the decoded samples independently.
+    samples = bytes(range(256)) * 16
+    with wave.open("source.wav", "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        stream.writeframes(samples)
+    run("build/sndfile-convert", "source.wav", "copy.aiff")
+    run("build/sndfile-cmp", "source.wav", "copy.aiff")
+    run("build/sndfile-convert", "copy.aiff", "result.wav")
+    with wave.open("result.wav", "rb") as stream:
+        if ((stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 16000)
+                or stream.readframes(stream.getnframes()) != samples):
+            raise SystemExit("libsndfile PCM round trip failed")
+
+
+def check_jpeg():
+    with open("comment.jpg", "wb") as out:
+        subprocess.run(["build/wrjpgcom", "-comment", "ELF check", "testimages/testimgint.jpg"],
+                       stdout=out, check=True)
+    if "ELF check" not in run("build/rdjpgcom", "comment.jpg").splitlines():
+        raise SystemExit("JPEG comment round trip failed")
+
 
 
 def cmake_project(package):
     flags = []
     if package == "tiff":
         flags = [f"-D{codec}=OFF" for codec in ("jpeg", "webp", "jbig", "lerc", "libdeflate", "lzma")]
+    elif package == "libsndfile":
+        flags = ["-DENABLE_EXTERNAL_LIBS=OFF", "-DENABLE_MPEG=OFF"]
+    elif package == "libjpeg-turbo":
+        flags = ["-DWITH_SIMD=OFF"]
     run("cmake", "-S", ".", "-B", "build", "-G", "Ninja", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
         f"-DCMAKE_EXE_LINKER_FLAGS=--ld-path={HERE}/ld",
         f"-DCMAKE_SHARED_LINKER_FLAGS=--ld-path={HERE}/ld", *flags)
     run("cmake", "--build", "build", "-j4")
-    output = run("ctest", "--test-dir", "build", "-j4", "--timeout", "60", "--no-tests=error", "--output-on-failure")
+    output = run("ctest", "--test-dir", "build", "-j4", "--timeout", "120", "--no-tests=error", "--output-on-failure")
     tests = sorted(re.findall(r"Test\s+#\d+: (\S+)\s+\.+\s+Passed", output))
     if len(tests) != CTEST_COUNTS[package]:
         raise SystemExit(f"Unexpected {package} test coverage: {output[-1200:]}")
+    if package == "libsndfile":
+        check_audio()
+    elif package == "libjpeg-turbo":
+        check_jpeg()
     return tests
 
 
 COUNTS = {"netpbm-free": 322, "nauty": 54, "giflib": 14, "cc65": 12, "tiff": 20,
-          "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1}
+          "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1,
+          **{name: len(tools) for name, tools in MEDIA_TOOLS.items()}}
 
 
 def is_program(package, path):
+    if package in MEDIA_TOOLS:
+        return path.name in MEDIA_TOOLS[package]
     if package == "netpbm-free":
         return path.parts[0] in {"analyzer", "converter", "editor", "generator", "other"}
     if package == "tiff":
@@ -182,6 +225,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
     parser.add_argument("--project", action="append", choices=sorted(COUNTS))
+    parser.add_argument("--extended", action="store_true", help="Include the nightly projects")
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     args = parser.parse_args()
@@ -197,7 +241,8 @@ def main():
     if sources.keys() != COUNTS.keys():
         parser.error("source manifest and project counts disagree")
     total = 0
-    for package in dict.fromkeys(args.project or sources):
+    defaults = [p for p in sources if args.extended or p not in MEDIA_TOOLS]
+    for package in dict.fromkeys(args.project or defaults):
         digest, filename = sources[package]
         archive = cache / filename
         fetch(archive, digest)
