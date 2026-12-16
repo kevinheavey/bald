@@ -1,9 +1,24 @@
 //! GNU export identities inherited from the libraries selection retained.
 use bald_dynamic::{DsoRefKind, SharedObject};
-use bald_input_types::{FileRef, GlobalId};
+use bald_input_types::{FileRef, GlobalId, InputSymbolId};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
+
+/// The selected global for this section definition, if it is another
+/// spelling of the same symbol. A matching basename alone is insufficient.
+#[inline]
+pub fn section_alias(files: &[FileRef], resolution: &Resolution, id: GlobalId, def: InputSymbolId) -> Option<GlobalId> {
+    let slot = def.sym.index().checked_sub(files[def.file.index()].first_global)?;
+    let &other = resolution.file_globals[def.file.index()].get(slot)?;
+    let selected = &resolution.globals[other.index()];
+    (other != id
+        && selected.def.section() == Some(def)
+        && selected.name().split(|&b| b == b'@').next()
+            == resolution.globals[id.index()].name().split(|&b| b == b'@').next())
+    .then_some(other)
+}
+
 /// The global an executable exports for `gidx`: a plain name `foo@@V`
 /// answers is only that definition's lookup alias, and the versioned global
 /// is the one to export.
@@ -14,12 +29,7 @@ pub fn exported_spelling(files: &[FileRef], resolution: &Resolution, gidx: Globa
     }
     if let Definition::Section(r) = resolution.globals[gidx.index()].def
         && (resolution.globals[gidx.index()].version_alias || files[r.file.index()].versioned_globals)
-        && let Some(&canonical) = (r.sym.index())
-            .checked_sub(files[r.file.index()].first_global)
-            .and_then(|index| resolution.file_globals[r.file.index()].get(index))
-        && matches!(resolution.globals[canonical.index()].def, Definition::Section(other) if other == r)
-        && resolution.globals[canonical.index()].name().split(|&b| b == b'@').next()
-            == resolution.globals[gidx.index()].name().split(|&b| b == b'@').next()
+        && let Some(canonical) = section_alias(files, resolution, gidx, r)
     {
         return canonical;
     }
