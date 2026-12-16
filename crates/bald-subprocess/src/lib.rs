@@ -301,6 +301,16 @@ pub fn notify_parent(fd: i32) -> std::io::Result<()> {
         libc::close(fd);
     }
     result?;
+    // What is left (the incremental state, the cache) is for a later link,
+    // and the next command (a test run, another link) starts now: let it
+    // have the cores first. macOS applies a process's nice value to every
+    // thread, the link's pool included. A rust-analyzer link after it went
+    // 26 to 19 ms slower than alone; under a busy build the teardown takes
+    // 1.6 s rather than 0.9.
+    #[cfg(target_vendor = "apple")]
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
     // Point stdout and stderr at /dev/null rather than closing them: a closed
     // descriptor 1 or 2 is reused by the next file opened (the link cache),
     // and any later print or panic message would then land in that file.
