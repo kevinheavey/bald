@@ -188,6 +188,7 @@ fn parse_inner<const EARLY: bool>(
         missing,
         syslibroot,
         dylibs_first: true,
+        archives_only: false,
         no_defaults: no_default_search,
         print: false,
     };

@@ -5,7 +5,14 @@ use std::path::{Path, PathBuf};
 
 fn probe(install: &str, available: &[&str]) -> (ExternalStub, Vec<PathBuf>) {
     let roots = [PathBuf::from("sdk")];
-    let search = Search { missing: None, syslibroot: &roots, dylibs_first: true, no_defaults: false, print: false };
+    let search = Search {
+        missing: None,
+        syslibroot: &roots,
+        dylibs_first: true,
+        archives_only: false,
+        no_defaults: false,
+        print: false,
+    };
     let mut misses = Vec::new();
     let result = find_outside_stub(install, (&["user".into()], &["frameworks".into()]), &search, &roots, |p| {
         let found = available.iter().any(|candidate| p == Path::new(candidate));

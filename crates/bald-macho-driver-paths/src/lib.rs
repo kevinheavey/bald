@@ -71,6 +71,9 @@ pub struct Search<'a> {
     /// `-search_dylibs_first`: every directory is searched for a dylib
     /// before any is searched for an archive.
     pub dylibs_first: bool,
+    /// A static or `-preload` output, which takes no dylib: ld64 then looks
+    /// for a `-l` library's archive alone, past any directory's dylib.
+    pub archives_only: bool,
     /// `-Z`: only the `-L` and `-F` directories, not the system ones.
     pub no_defaults: bool,
     /// `--print-dylib-search`: report each path tried, as lld does.
@@ -125,8 +128,13 @@ pub fn find_lib(
     if name.ends_with(".o") {
         return dirs.iter().map(|dir| dir.join(name)).find(|path| search.probe(input_context, path));
     }
-    let passes: &[&[&str]] =
-        if search.dylibs_first { &[&["tbd", "dylib", "so"], &["a"]] } else { &[&["tbd", "dylib", "so", "a"]] };
+    let passes: &[&[&str]] = if search.archives_only {
+        &[&["a"]]
+    } else if search.dylibs_first {
+        &[&["tbd", "dylib", "so"], &["a"]]
+    } else {
+        &[&["tbd", "dylib", "so", "a"]]
+    };
     for extensions in passes {
         for dir in &dirs {
             for ext in *extensions {

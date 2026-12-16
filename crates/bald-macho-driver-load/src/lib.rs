@@ -456,6 +456,7 @@ fn search<'a>(request: &'a LoadRequest<'_, '_>) -> Search<'a> {
         missing: request.options.dependency_info.as_ref().map(|_| &request.options.dependency_misses),
         syslibroot: &request.options.syslibroot,
         dylibs_first: request.options.search_dylibs_first,
+        archives_only: static_output(request) || request.options.preload,
         no_defaults: request.options.no_default_search,
         print: request.options.print_dylib_search,
     }

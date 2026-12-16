@@ -86,6 +86,38 @@ fn static_executable_ignores_dylib_inputs() {
     );
 }
 
+/// For a static executable ld64's `Options::findLibrary` looks for no
+/// dylib, so `-lfoo` finds `libfoo.a` where a directory holds both it and
+/// a `libfoo.tbd` (with `-search_dylibs_first` too); taking the stub would
+/// only drop it and leave the archive's names undefined.
+#[test]
+fn static_executable_searches_libraries_for_archives_alone() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = assemble(&t, "arm64-apple-macos13", "start.s", "\t.globl start\nstart:\n\tbl _foo\n\tb start\n");
+    let member = assemble(&t, "arm64-apple-macos13", "foo.s", "\t.globl _foo\n_foo:\n\tret\n");
+    let lib = t.path("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    output_ok_ar(&lib.join("libfoo.a"), &member);
+    Tbd::new("/usr/lib/libfoo.dylib", "_foo").targets(TARGETS).version("1").write(lib.join("libfoo.tbd"));
+    for order in [None, Some("-search_dylibs_first")] {
+        let out = t.path("static.out");
+        let mut args = vec!["-arch", "arm64", "-platform_version", "macos", "13", "13", "-static"];
+        args.extend(order);
+        args.extend(["-L", lib.to_str().unwrap(), "-lfoo"]);
+        let result = bald(&args, &[&object], &out);
+        assert_success(&result, "bald -static -lfoo");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!stderr.contains("ignoring unexpected dylib"), "{order:?}: {stderr}");
+        let symbols = bald_test_support_macho::macho::nm_with(&[], &out);
+        assert!(symbols.lines().any(|line| line.ends_with(" T _foo")), "{order:?}: {symbols}");
+    }
+}
+
+fn output_ok_ar(archive: &Path, member: &Path) {
+    let status = Command::new("ar").arg("rcs").arg(archive).arg(member).status().unwrap();
+    assert!(status.success(), "ar");
+}
+
 /// ld64's `OutputFile::chainedPointerFormat` uses DYLD_CHAINED_PTR_64_OFFSET
 /// for a 64-bit userland image only when the deployment target is
 /// `version2021Fall` or later (macOS 12, iOS 15, ...), and DYLD_CHAINED_PTR_64

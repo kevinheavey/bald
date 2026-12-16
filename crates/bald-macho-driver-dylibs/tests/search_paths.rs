@@ -5,7 +5,14 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn basename_search_keeps_directory_order_and_framework_versions() {
-    let search = Search { missing: None, syslibroot: &[], dylibs_first: true, no_defaults: true, print: false };
+    let search = Search {
+        missing: None,
+        syslibroot: &[],
+        dylibs_first: true,
+        archives_only: false,
+        no_defaults: true,
+        print: false,
+    };
     let libraries = [PathBuf::from("one"), PathBuf::from("two")];
     let found = find_reexport_search("/missing/libC.dylib", &libraries, &[], &search, |p| {
         p == Path::new("one/libC.dylib") || p == Path::new("two/libC.tbd")
@@ -37,7 +44,14 @@ fn stub_rpaths_filter_targets_and_expand_loader_path() {
 #[test]
 fn sdk_roots_and_default_frameworks_keep_driver_order() {
     let roots = [PathBuf::from("first"), PathBuf::from("second")];
-    let search = Search { missing: None, syslibroot: &roots, dylibs_first: false, no_defaults: false, print: false };
+    let search = Search {
+        missing: None,
+        syslibroot: &roots,
+        dylibs_first: false,
+        archives_only: false,
+        no_defaults: false,
+        print: false,
+    };
     let dirs = search.dirs(&[PathBuf::from("/opt/libs")], ["Library/Frameworks", "System/Library/Frameworks"]);
     assert_eq!(
         dirs,
@@ -64,7 +78,14 @@ fn an_sdk_directory_hides_the_literal_one() {
     let shadowed = PathBuf::from("/bald-shadowed/lib");
     std::fs::create_dir_all(sdk.join("bald-shadowed/lib")).unwrap();
     let roots = [sdk.clone()];
-    let search = Search { missing: None, syslibroot: &roots, dylibs_first: false, no_defaults: true, print: false };
+    let search = Search {
+        missing: None,
+        syslibroot: &roots,
+        dylibs_first: false,
+        archives_only: false,
+        no_defaults: true,
+        print: false,
+    };
     let dirs = search.dirs(&[shadowed, PathBuf::from("/bald-absent/lib")], ["usr/lib", "usr/local/lib"]);
     std::fs::remove_dir_all(&sdk).unwrap();
     assert_eq!(dirs, [sdk.join("bald-shadowed/lib"), sdk.join("bald-absent/lib"), PathBuf::from("/bald-absent/lib")]);
