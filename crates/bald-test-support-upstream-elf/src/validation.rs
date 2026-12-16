@@ -37,7 +37,13 @@ fn check(validator: &OsStr, linker: &OsStr, args: &[OsString]) -> Result<Value> 
     Ok(json!({"status": report["status"], "reason": report["first_failure"]}))
 }
 
-pub fn selected(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<Option<Value>> {
+pub fn selected(
+    path: &Path,
+    linker: &OsStr,
+    args: &[OsString],
+    image: &[u8],
+    hash: &[u8; 32],
+) -> Result<Option<Value>> {
     let Some(validator) = env::var_os("UPSTREAM_VALIDATOR") else { return Ok(None) };
     let targets: Vec<PathBuf> = serde_json::from_str(&env::var("UPSTREAM_TARGETS")?)?;
     if !targets.iter().any(|target| target == path) {
@@ -45,5 +51,11 @@ pub fn selected(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<Option
     }
     // Keep validation separate from the link exit code. Run upstream tests
     // even on contradictions and let the runner fail after writing the report.
-    Ok(Some(check(&validator, linker, args).unwrap_or_else(|e| json!({"status": "error", "reason": format!("{e:#}")}))))
+    let mut result =
+        check(&validator, linker, args).unwrap_or_else(|e| json!({"status": "error", "reason": format!("{e:#}")}));
+    if result["status"] == "verified" && env::var_os("UPSTREAM_MUTATIONS").as_deref() == Some(OsStr::new("1")) {
+        result["mutations"] = crate::mutations::run(linker, args, image, hash)
+            .unwrap_or_else(|e| json!({"control": "error", "reason": format!("{e:#}")}));
+    }
+    Ok(Some(result))
 }

@@ -65,6 +65,52 @@ At least 77 must pass. With `--full` (or the manual workflow input) at least
 214 must pass. Both builds must report every selected test in order with
 identical outcomes, including unavailable tests for optional features.
 
+## Testing whether the validator detects wrong links
+
+Nightly and extended manual runs enable mutation testing. For a local run
+with the same checks, set `UPSTREAM_MUTATIONS=1` on either runner.
+
+```sh
+UPSTREAM_MUTATIONS=1 python3 scripts/upstream-elf/run.py target/debug/bald-elf --project tiff
+UPSTREAM_MUTATIONS=1 bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
+```
+
+After the regular CLI verifies a target, the [Rust driver](../../crates/bald-test-support-upstream-elf/src/mutations.rs)
+captures its invocation while the inputs still exist. It pins the original
+build ID as a literal when present and requires the clean executable to
+verify again with that policy. This prevents a stale checksum from
+accounting for a detection. Each trial changes a fresh in-memory copy and
+calls `bald_validate::validate_invocation` with the same captured inputs.
+Only original executables reach the upstream tests.
+
+The driver samples at most one case per family per executable. Words of the
+original SHA-256 select starting positions in the function and table scans.
+The same executable gives the same edits. The validator's answers never
+influence site selection.
+
+| Family | Deliberate error |
+| --- | --- |
+| `call_target` | Redirect a decoded direct call to another call's destination. |
+| `rodata_reference` | Redirect a RIP-relative LEA to another referenced address in `.rodata`. |
+| `entry_and_symbols` | Set the entry point to main and exchange the addresses of `main` and `_start` in the symbol table. |
+| `load_permissions` | Make an executable load segment writable. |
+| `import_pair` | Exchange two PLT relocation symbol indices while leaving the slots in place. |
+| `relative_pointers` | Exchange relative relocation addends and their matching initial pointer values. |
+| `unwind_index` | Swap two unwind record references, leaving the lookup keys sorted. |
+
+The job summary and JSON reports separate these trials from clean link
+coverage. Each program records its original digest, fixed build ID, file
+offsets, before and after bytes in hex, and first diagnostic. A coordinated
+edit counts as one trial. Only a contradiction counts as detected. A
+verified mutation survived. Unsupported results are inconclusive. Missing
+sites are marked `not_applicable` and excluded from the number tried.
+
+Mutation runs fail after reporting any survivor, inconclusive trial, failed
+control or incomplete evidence. A program must have at least one trial.
+The score measures these particular edits. Several executables can share
+the same startup code, and the trials do not measure detection of arbitrary
+linker bugs or establish runtime behavior.
+
 ## Selecting projects
 
 Pass a package name with `--project` (repeatable) to run a subset, for example

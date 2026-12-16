@@ -56,6 +56,8 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
         run: cargo build --locked --no-default-features -p bald-elf
       - name: Test upstream runner and linker driver
+        env:
+          UPSTREAM_TEST_BALD: target/debug/bald-elf
         run: python3 -m unittest discover -s scripts/upstream-elf -v
       - uses: actions/cache@v5
         with:
@@ -63,6 +65,8 @@ jobs:
           key: upstream-sources-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
       - name: Build and test upstream programs with Bald and LLD
         id: packages
+        env:
+          UPSTREAM_MUTATIONS: ${{ (github.event_name == 'schedule' || inputs.extended) && '1' || '0' }}
         run: >-
           python3 scripts/upstream-elf/run.py target/debug/bald-elf
           ${{ inputs.full && '--full' || '' }}
@@ -75,6 +79,8 @@ jobs:
           enable-cache: false
       - name: Capture and test LLVM MultiSource applications
         if: ${{ !cancelled() && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
+        env:
+          UPSTREAM_MUTATIONS: '1'
         run: bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
       - name: Save per-program Bald validation results
         if: always()

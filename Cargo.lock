@@ -22251,6 +22251,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bald-sha256",
+ "bald-validate",
+ "bald-validate-invocation",
+ "iced-x86",
  "object",
  "serde_json",
 ]

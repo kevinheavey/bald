@@ -2,6 +2,7 @@
 //! link time, before an upstream build can strip, replace or remove them.
 #![forbid(unsafe_code)]
 
+mod mutations;
 mod validation;
 
 use anyhow::{Context, Result, ensure};
@@ -37,8 +38,9 @@ fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
     }
     let bytes = fs::read(&path)?;
     executable(&bytes)?;
-    let digest: String = bald_sha256::sha256(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    let validation = validation::selected(&path, linker, args)?;
+    let hash = bald_sha256::sha256(&bytes);
+    let digest: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let validation = validation::selected(&path, linker, args, &bytes, &hash)?;
     let mut line = serde_json::to_vec(&(path, digest, validation))?;
     line.push(b'\n');
     let mut log = OpenOptions::new()

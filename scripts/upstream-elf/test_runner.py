@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import mutations
 import run as runner
 import validation
 
@@ -27,7 +28,7 @@ class RunnerTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.log = self.root / "links.jsonl"
         self.log.touch()
-        self.env = {**os.environ, "UPSTREAM_LINKS": str(self.log), "UPSTREAM_LINKER": shutil.which("ld.lld")}
+        self.env = {**os.environ, "UPSTREAM_MUTATIONS": "0", "UPSTREAM_LINKS": str(self.log), "UPSTREAM_LINKER": shutil.which("ld.lld")}
 
     def link(self, name):
         subprocess.run(["clang", f"--ld-path={self.driver}", "-x", "c", "-", "-o", name],
@@ -85,8 +86,82 @@ class RunnerTests(unittest.TestCase):
         results = validation.check_records(records, names)
         self.assertEqual([results[n]["status"] for n in names], [c[2] for c in cases])
 
+    def test_mutations_on_real_bald_output(self):
+        linker = Path(os.environ.get("UPSTREAM_TEST_BALD", "target/debug/bald-elf")).resolve()
+        if "UPSTREAM_TEST_BALD" not in os.environ and not linker.is_file():
+            self.skipTest("build bald-elf or set UPSTREAM_TEST_BALD to run the mutation fixture")
+        self.env.update(validation.environment(self.validator, self.root, ["app"]),
+                        UPSTREAM_LINKER=str(linker), UPSTREAM_MUTATIONS="1")
+        source = b"""
+            #include <stdio.h>
+            int helper(void) { return puts("first"); }
+            int main(void) { helper(); puts("second"); return fflush(stdout); }
+        """
+        command = ["clang", f"--ld-path={self.driver}", "-Wl,--build-id=sha1", "-pie", "-fPIE",
+                   "-x", "c", "-", "-o", "app"]
+        for _ in range(2):
+            subprocess.run(command, input=source, cwd=self.root, env=self.env, check=True)
+        # This also checks determinism on relink, the on-disk SHA and the
+        # unmodified executable after Clang has removed the temporary inputs.
+        records = runner.verify_programs(self.root, self.log, ["app"], linker)
+        result = records["app"][1]
+        self.assertEqual(result["status"], "verified", result)
+        trial = result["mutations"]
+        self.assertEqual(trial["control"], "verified", trial)
+        self.assertEqual(set(trial["cases"]), set(mutations.FAMILIES))
+        original = (self.root / "app").read_bytes()
+        self.assertEqual(subprocess.check_output([self.root / "app"]), b"first\nsecond\n")
+        for family, case in trial["cases"].items():
+            with self.subTest(family=family):
+                self.assertEqual(case["status"], "detected", case)
+                self.assertNotIn("build id", case["reason"].lower())
+                for edit in case["edits"]:
+                    offset = edit["offset"]
+                    before = bytes.fromhex(edit["before"])
+                    self.assertEqual(original[offset:offset + len(before)], before)
+                    self.assertNotEqual(edit["before"], edit["after"])
+        self.assertEqual(len(trial["cases"]["entry_and_symbols"]["edits"]), 3)
+        pointers = trial["cases"]["relative_pointers"]["edits"]
+        self.assertEqual(len(pointers), 4)
+        self.assertEqual([e["before"] for e in pointers], [e["after"] for e in reversed(pointers)])
+        self.assertEqual(pointers[0]["before"], pointers[1]["before"])
+
+    def test_mutation_scoring_fails_closed_and_keeps_program_evidence(self):
+        edit = {"offset": 24, "before": "02", "after": "03"}
+        for outcome in ("detected", "survived", "unsupported", "missing", "empty", "control_error", "checksum", "no_op"):
+            with self.subTest(outcome=outcome), mock.patch.dict(os.environ, {
+                "UPSTREAM_MUTATIONS": "1", "GITHUB_STEP_SUMMARY": str(self.root / "summary")
+            }):
+                report = validation.Report(self.root / "report.json")
+                cases = {f: {"status": "not_applicable"} for f in mutations.FAMILIES}
+                trial = {"control": "verified", "cases": cases}
+                if outcome == "control_error":
+                    trial = {"control": "error", "reason": "invalid baseline"}
+                elif outcome == "missing":
+                    cases.pop("call_target")
+                elif outcome == "checksum":
+                    cases["call_target"] = {"status": "detected", "edits": [edit], "reason": "build ID mismatch"}
+                elif outcome == "no_op":
+                    cases["call_target"] = {"status": "detected", "edits": [dict(edit, after="02")], "reason": "test"}
+                elif outcome != "empty":
+                    cases["call_target"] = {"status": outcome, "edits": [edit], "reason": "test"}
+                report.add("sample", {"app": {"status": "verified", "mutations": trial}})
+                if outcome == "detected":
+                    report.finish()
+                else:
+                    with self.assertRaisesRegex(SystemExit, "Mutation campaign"):
+                        report.finish()
+                saved = json.loads(report.path.read_text())
+                self.assertEqual(saved["projects"]["sample"]["programs"]["app"]["mutations"], trial)
+                totals = saved["mutations"]
+                if outcome in {"missing", "empty", "control_error", "checksum", "no_op"}:
+                    self.assertEqual(totals["errors"], 1)
+                else:
+                    self.assertEqual(totals["cases"][outcome], 1)
+                    self.assertEqual(totals["cases"]["not_applicable"], len(mutations.FAMILIES) - 1)
+
     def test_unsupported_is_separate_from_failures(self):
-        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.root / "summary")}):
+        with mock.patch.dict(os.environ, {"UPSTREAM_MUTATIONS": "0", "GITHUB_STEP_SUMMARY": str(self.root / "summary")}):
             report = validation.Report(self.root / "report.json")
             report.add("sample", {"one": {"status": "unsupported", "reason": "feature"}})
             report.finish()

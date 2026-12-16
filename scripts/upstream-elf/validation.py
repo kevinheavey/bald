@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 
+from mutations import Mutations
+
 
 def environment(validator, directory, targets):
     # Only validate the named corpus executables. Compiler probes and build
@@ -28,6 +30,7 @@ class Report:
         self.path = path
         self.projects = {}
         self.rows = []
+        self.mutations = Mutations() if os.environ.get("UPSTREAM_MUTATIONS") == "1" else None
         self.totals = Counter(verified=0, unsupported=0, contradiction=0, error=0)
 
     def add(self, project, programs):
@@ -36,7 +39,11 @@ class Report:
         self.projects[project] = {"linked": len(programs), "programs": programs, "upstream_checks": "passed"}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         totals = {"linked": sum(self.totals.values()), **self.totals}
-        self.path.write_text(json.dumps({"projects": self.projects, "totals": totals}, indent=2) + "\n")
+        report = {"projects": self.projects, "totals": totals}
+        if self.mutations:
+            self.mutations.add(project, programs)
+            report["mutations"] = self.mutations.totals()
+        self.path.write_text(json.dumps(report, indent=2) + "\n")
         self.rows.append(self.row(project, counts))
         print(f"{project}: {counts['verified']}/{len(programs)} verified by bald-validate, "
               f"{counts['unsupported']} unsupported, {counts['contradiction']} contradictions, "
@@ -58,6 +65,8 @@ class Report:
                  "| --- | ---: | ---: | ---: | ---: | ---: | --- |", *self.rows]
         if len(self.projects) > 1:
             table.append(self.row("Total", self.totals))
+        if self.mutations:
+            table.extend(["", *self.mutations.table()])
         text = "\n".join(table) + "\n\n"
         print(text, f"Per-program results: {self.path}")
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -65,3 +74,5 @@ class Report:
                 stream.write(text)
         if self.totals["contradiction"] or self.totals["error"]:
             raise SystemExit("bald-validate found contradictions or could not complete a check")
+        if self.mutations:
+            self.mutations.finish()
