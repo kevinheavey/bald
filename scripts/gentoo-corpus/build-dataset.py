@@ -191,6 +191,9 @@ def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_
             outcomes["failed with both linkers"] += 1
     roles = Counter(c["role"] for c in case_rows)
     reasons = Counter(e["reason"].split(":")[0] for e in exclusions if e["kind"] == "case")
+    unfinished = sum(e["kind"] == "package" and e["reason"] == "build not finished" for e in exclusions)
+    if unfinished:
+        outcomes["build not finished (dependency rebuild cut short)"] = unfinished
     lines = ["| Package outcome | Packages |", "| --- | --- |"]
     lines += [f"| {k} | {v:,} |" for k, v in outcomes.most_common()]
     lines += ["", "| Role | Cases |", "| --- | --- |"]
@@ -488,6 +491,14 @@ def main() -> int:
             exclusions.append({"kind": "package", "id": done["cpv"], "cp": done["cp"],
                                "reason": "deps failed" if done.get("deps_exit") else
                                ("timeout" if done.get("timed_out") else "build failed"), "record": ""})
+
+    # Selected packages with no finished build (a run stopped before them).
+    finished = {json.loads((p / "done.json").read_text())["cp"] for p in pkg_dirs}
+    for line in args.selection.read_text().splitlines():
+        row = json.loads(line)
+        if row["status"] == "selected" and row["cp"] not in finished:
+            exclusions.append({"kind": "package", "id": row["cp"], "cp": row["cp"],
+                               "reason": "build not finished", "record": ""})
 
     # Duplicate case IDs (identical link repeated) are kept once.
     seen, unique = set(), []
