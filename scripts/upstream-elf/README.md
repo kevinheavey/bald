@@ -74,7 +74,7 @@ must match the recorded link. Upstream skips one sed performance case.
 
 ## LLVM MultiSource applications
 
-The nightly and extended manual jobs also run this step. It needs Git and uv.
+The nightly and extended manual jobs also run this step. It needs Git, uv and Tcl for SQLite input generation.
 
 ```sh
 bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
