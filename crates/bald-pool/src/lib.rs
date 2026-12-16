@@ -237,10 +237,17 @@ impl<'a> StartupPricing<'a> {
 /// slower on half the cores, mold's 1 GB 2% faster.
 const CACHE_DOMAIN_INPUT: u64 = 2 << 30;
 
-/// Run a link of `input_bytes` (unknown: a small one) on one last-level-cache
-/// domain when it is not large. Call before any worker pools exist.
-pub fn prefer_cache_domain(input_bytes: Option<u64>) {
-    if input_bytes.is_none_or(|bytes| bytes < CACHE_DOMAIN_INPUT) {
+/// From this many command inputs a link opens and parses enough files to
+/// use both domains: Chrome release's 19K inputs (1.3 GB priced) linked 7-10%
+/// faster on two domains, x86-64 and arm64; links of 5.5K inputs and fewer
+/// were level or 1-3% slower.
+const CACHE_DOMAIN_MAX_INPUTS: usize = 16_384;
+
+/// Run a link of `input_bytes` (unknown: a small one) from `inputs` command
+/// inputs on one last-level-cache domain when it is neither large nor made of
+/// very many inputs. Call before any worker pools exist.
+pub fn prefer_cache_domain(input_bytes: Option<u64>, inputs: usize) {
+    if input_bytes.is_none_or(|bytes| bytes < CACHE_DOMAIN_INPUT) && inputs < CACHE_DOMAIN_MAX_INPUTS {
         TopologySnapshot::prefer_cache_domain();
     }
 }
@@ -249,7 +256,7 @@ pub fn prefer_cache_domain(input_bytes: Option<u64>) {
 pub fn prefer_output_placement(input_bytes: u64, inputs: usize, output: &std::path::Path) {
     // Tens of thousands of objects keep every core of a hybrid host busy,
     // efficiency cores included.
-    if inputs >= 16_384 && input_bytes >= 1 << 30 {
+    if inputs >= CACHE_DOMAIN_MAX_INPUTS && input_bytes >= 1 << 30 {
         TopologySnapshot::welcome_efficiency_cores();
     }
     if compact_smt_workers(input_bytes).is_some() || reused_medium_single_workers(input_bytes, inputs, output).is_some()
