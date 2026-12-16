@@ -190,3 +190,44 @@ fn whole_without_subsections(section: &MachoSection) -> bool {
                 .iter()
                 .any(|list| name.starts_with(list)))
 }
+
+/// A name, other than a local `l` label, that an atom in `dropped` (by
+/// object and atom) holds beside the `losing` weak copies (by object and
+/// symbol): dropping the atom would take it along, which the full link's
+/// coalescing never does.
+pub fn other_name_in_atoms<'o>(
+    objects: &'o [MachoObject],
+    dropped: &[(usize, usize)],
+    losing: &rustc_hash::FxHashSet<(usize, usize)>,
+) -> Option<&'o [u8]> {
+    let dropped: rustc_hash::FxHashSet<(usize, usize)> = dropped.iter().copied().collect();
+    let mut holders: Vec<usize> = losing.iter().map(|&(object, _)| object).collect();
+    holders.sort_unstable();
+    holders.dedup();
+    holders.into_iter().find_map(|object_index| {
+        let object = &objects[object_index];
+        object.symbols.iter().enumerate().find_map(|(index, symbol)| {
+            let label =
+                !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !object.is_lto_weak_anchor(index);
+            (!symbol.is_stab()
+                && symbol.is_defined_sect()
+                && !label
+                && !losing.contains(&(object_index, index))
+                && dropped.contains(&(object_index, object.sym_sect[index].index())))
+            .then(|| object.sym_name(symbol))
+        })
+    })
+}
+
+/// Whether a weak copy is hidden: private extern, or auto-hidden.
+pub fn hidden_copy(symbol: &bald_macho_types::Nlist64) -> bool {
+    symbol.is_private_ext() || symbol.n_desc & bald_macho_types::N_WEAK_REF != 0
+}
+
+/// The weak copies `object` holds, as the full link resolves them: by
+/// symbol index, and whether the copy is hidden.
+pub fn weak_copies<'a>(object: &'a MachoObject<'_>) -> impl Iterator<Item = (usize, bool)> + 'a {
+    (object.symbols.iter().enumerate())
+        .filter(|(_, symbol)| !symbol.is_stab() && symbol.is_ext() && symbol.is_defined_sect() && symbol.is_weak_def())
+        .map(|(index, symbol)| (index, hidden_copy(symbol)))
+}

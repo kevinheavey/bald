@@ -52,7 +52,7 @@ pub fn check(
                 if symbol.is_undef() && !symbol.is_common() {
                     refs.insert(global);
                 } else if symbol.is_defined_sect() && symbol.is_weak_def() {
-                    copies.insert(global, bald_macho_incr_live::weak::hidden_copy(symbol));
+                    copies.insert(global, bald_macho_live::roots::hidden_copy(symbol));
                 } else {
                     defs.insert(global);
                 }

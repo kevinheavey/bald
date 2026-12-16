@@ -13,6 +13,25 @@ pub fn patch(
     state: &ObjectNames<'_>,
     declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
 ) -> Option<Result<(), String>> {
+    patch_with(par, request, changes, Names::Read(state), declined, &mut None)
+}
+
+/// The state's object names, or its bytes, read once the proof holds: the
+/// whole file is checksummed, which took typst's resting links 16 ms.
+enum Names<'a, 's> {
+    Read(&'a ObjectNames<'s>),
+    Mapped(&'s [u8]),
+}
+
+/// [`patch`], noting in `proved` whether the proof held, or why not.
+fn patch_with(
+    par: &bald_par::Par,
+    request: &PatchRequest<'_, '_, '_>,
+    changes: &ForeignChanges,
+    names: Names<'_, '_>,
+    declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
+    proved: &mut Option<Result<(), String>>,
+) -> Option<Result<(), String>> {
     let cache = request.cache.cache_path()?;
     let plan = match bald_macho_patch_proof::prove_or_return::<true, _>(
         par,
@@ -23,9 +42,19 @@ pub fn patch(
         None,
     ) {
         Ok(plan) => plan,
-        Err((_, snapshot)) => {
+        Err((reason, snapshot)) => {
             *declined = snapshot;
+            *proved = Some(Err(reason));
             return None;
+        }
+    };
+    *proved = Some(Ok(()));
+    let read;
+    let state = match names {
+        Names::Read(state) => state,
+        Names::Mapped(bytes) => {
+            read = ObjectNames::read(bytes)?;
+            &read
         }
     };
     // Atom coordinates in the state stay identical only when the ordinary
@@ -97,12 +126,20 @@ pub fn keeping_state(
     // SAFETY: a read-only view of a state file that is only ever replaced
     // by renaming a new one over it, which leaves this mapping intact.
     let map = file.and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok());
-    if let Some(state) = map.as_deref().and_then(ObjectNames::read)
-        && let Some(result) = patch(par, request, changes, &state, &mut None)
-    {
-        return result;
+    let Some(bytes) = map.as_deref() else {
+        return crate::patch::patch(par, request, changes);
+    };
+    // A proof that declined declines again: only a state that describes
+    // another image, or renames that change a name's length, leave it to
+    // the plain patch. Proving twice took typst's resting links 13 ms.
+    let mut proved = None;
+    match patch_with(par, request, changes, Names::Mapped(bytes), &mut None, &mut proved) {
+        Some(result) => result,
+        None => match proved {
+            Some(Err(reason)) => Err(reason),
+            _ => crate::patch::patch(par, request, changes),
+        },
     }
-    crate::patch::patch(par, request, changes)
 }
 
 /// Each old name's new one: the first pair's, as a search finds it.

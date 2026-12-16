@@ -23,17 +23,28 @@ pub struct Outside<'a> {
     pub rooted: &'a dyn Fn(&[u8]) -> bool,
 }
 
-/// The first name, by byte order, that a fresh link would no longer export
-/// or bind: one only `live`, not `fresh`, keeps, or one the old changed
-/// objects referred to that nothing still does. `symbols_by_atom` is from
-/// [`crate::atom_symbols`].
+/// What a fresh link would no longer export or bind.
+pub enum Stale {
+    /// A name only `live`, not `fresh`, keeps, or one the old changed
+    /// objects referred to that nothing still does.
+    Name(String),
+    /// Unchanged objects that define names only the old changed objects
+    /// referred to. The record leaves out an object's references to its
+    /// own names, so it may still reach them: placed with the changed
+    /// objects, their relocations tell. rust-analyzer's `ide_db` unit kept
+    /// a `Debug::fmt` its own code calls, whose other caller moved units.
+    Definers(Vec<usize>),
+}
+
+/// The first stale name, by byte order, or else the definers to place to
+/// tell. `symbols_by_atom` is from `bald_macho_incr_live::atom_symbols`.
 pub fn stale_name(
     objects: &[MachoObject<'_>],
     symbols_by_atom: &[Vec<Vec<usize>>],
     live: &[Vec<bool>],
     fresh: &[Vec<bool>],
     outside: &Outside<'_>,
-) -> Option<String> {
+) -> Option<Stale> {
     let Outside { state, old, old_set, used, rooted } = *outside;
     let mut referenced: FxHashSet<&[u8]> = FxHashSet::default();
     let mut candidates: Vec<Vec<u8>> = Vec::new();
@@ -49,7 +60,7 @@ pub fn stale_name(
                 for &si in &symbols_by_atom[oi][ai] {
                     let symbol = &object.symbols[si];
                     if symbol.is_ext() && !symbol.is_private_ext() && symbol.is_defined_sect() {
-                        return Some(String::from_utf8_lossy(object.sym_name(symbol)).into_owned());
+                        return Some(Stale::Name(String::from_utf8_lossy(object.sym_name(symbol)).into_owned()));
                     }
                 }
             }
@@ -81,21 +92,32 @@ pub fn stale_name(
     }
     candidates.sort_unstable();
     candidates.dedup();
-    candidates
-        .into_iter()
-        .find(|name| {
-            if referenced.contains(name.as_slice()) || rooted(name) {
-                return false;
-            }
-            if let Some(index) = state.global_index_bytes(name) {
+    let mut definers = Vec::new();
+    for name in candidates {
+        if referenced.contains(name.as_slice()) || rooted(&name) {
+            continue;
+        }
+        let stale = if let Some(index) = state.global_index_bytes(&name) {
+            match state.global_at(index).definer {
+                _ if used(index) => false,
                 // A changed object's own definition is judged by its atom, above.
-                let global = state.global_at(index);
-                !global.definer.is_some_and(|definer| old_set.contains(&definer.get())) && !used(index)
-            } else if let Some(index) = std::str::from_utf8(name).ok().and_then(|name| state.import_index(name)) {
-                state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)
-            } else {
-                false
+                Some(definer) if old_set.contains(&definer.get()) => false,
+                Some(definer) => {
+                    definers.push(definer.index());
+                    false
+                }
+                None => true,
             }
-        })
-        .map(|name| String::from_utf8_lossy(&name).into_owned())
+        } else if let Some(index) = std::str::from_utf8(&name).ok().and_then(|name| state.import_index(name)) {
+            state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)
+        } else {
+            false
+        };
+        if stale {
+            return Some(Stale::Name(String::from_utf8_lossy(&name).into_owned()));
+        }
+    }
+    definers.sort_unstable();
+    definers.dedup();
+    (!definers.is_empty()).then_some(Stale::Definers(definers))
 }

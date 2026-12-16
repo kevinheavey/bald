@@ -1,10 +1,9 @@
-use super::{Group, Grouped, Inputs, LinkStorage, Rec, SHARD_BITS, SHARDS, UninitVec, dedup, tables};
-use rayon::prelude::*;
+use super::{Group, Grouped, Inputs, LinkStorage, Rec, SHARDS, dedup};
 
 // One-byte fragments, one distinct byte in each active shard. Feed the
 // publisher the same group shape as the proof, with the real worker pool,
 // hash tables, result writer and final arena-backed fragment tables.
-fn publish(par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
+fn publish(_par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
     let merge_inputs = data;
     let groups: Vec<Group> = data
         .iter()
@@ -23,9 +22,6 @@ fn publish(par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
                 })
                 .collect();
             let group = Group::sorted(&records, vec![bytes.len() as u32]);
-            for (&word, &byte) in group.meta.iter().zip(bytes.iter()) {
-                assert_eq!(word, (1 << SHARD_BITS) | u32::from(byte));
-            }
             for (shard, rec) in (0..SHARDS).flat_map(|shard| group.shard(shard).iter().map(move |rec| (shard, rec))) {
                 assert_eq!(rec.h >> 32, shard as u64);
             }
@@ -47,8 +43,7 @@ fn empty_group_preserves_result_ownership_across_workers() {
                 let inputs = Inputs { name: &[0; 3], align: &[1; 3], data: &data };
                 let storage = LinkStorage::new();
                 for keep in [false, true] {
-                    let (results, shards) = dedup(par, &grouped, inputs, &[2], keep);
-                    let rows = tables(par, &storage, &grouped, &results);
+                    let (rows, shards) = dedup(par, &storage, &grouped, inputs, &[2], keep);
                     for (shard, output) in shards.iter().enumerate() {
                         let size = usize::from(shard < 2);
                         assert_eq!(output.sizes, [size as u64]);
@@ -69,11 +64,10 @@ fn empty_group_preserves_result_ownership_across_workers() {
 }
 
 #[test]
-fn split_tables_keep_input_offsets() {
-    use super::TABLE_PIECE;
-    // Inputs below, at and past the piece size, with a split input between
-    // whole ones: every row's offset is the sum of the lengths before it.
-    let sizes = [3, TABLE_PIECE * 2 + 5, 0, TABLE_PIECE, TABLE_PIECE + 1, 7];
+fn tables_keep_input_offsets_and_first_occurrences() {
+    // Long inputs whose one-byte fragments repeat across inputs: every row's
+    // offset is its position, and only a byte's first occurrence owns it.
+    let sizes = [3, 40_005, 0, 16_384, 16_385, 7];
     let bytes: Vec<Vec<u8>> =
         sizes.iter().enumerate().map(|(i, &n)| (0..n).map(|j| ((i * 7 + j) % SHARDS) as u8).collect()).collect();
     let data: Vec<&[u8]> = bytes.iter().map(Vec::as_slice).collect();
@@ -83,15 +77,14 @@ fn split_tables_keep_input_offsets() {
             let grouped = publish(par, &data);
             let inputs = Inputs { name: &[0; 6], align: &[1; 6], data: &data };
             let storage = LinkStorage::new();
-            let (results, _) = dedup(par, &grouped, inputs, &[SHARDS], false);
-            let rows = tables(par, &storage, &grouped, &results);
+            let (rows, _) = dedup(par, &storage, &grouped, inputs, &[SHARDS], false);
+            let mut seen = [false; SHARDS];
             for (i, input) in data.iter().enumerate() {
                 assert_eq!(rows[i].len(), input.len());
                 for (j, &byte) in input.iter().enumerate() {
                     let row = rows[i][j];
-                    assert_eq!((row.in_off, row.len, row.shard), (j as u32, 1, byte));
-                    let index = grouped.frag_start[i] + j;
-                    assert_eq!(row.out_off, results[index] & !super::DEDUP_OWNED);
+                    assert_eq!((row.in_off, row.len, row.shard, row.out_off), (j as u32, 1, byte, 0));
+                    assert_eq!(row.owned, !std::mem::replace(&mut seen[usize::from(byte)], true));
                 }
             }
         });
@@ -116,11 +109,10 @@ fn sorted_groups_keep_input_order_within_each_shard() {
         .collect();
     let group = Group::sorted(&records, vec![3, 3, 2]);
     assert_eq!(group.records.len(), records.len());
+    assert_eq!(group.counts, [3, 3, 2]);
     for shard in 0..SHARDS {
         let run: Vec<u64> = group.shard(shard).iter().map(|rec| rec.h2).collect();
         let expected: Vec<u64> = (0..shards.len() as u64).filter(|&i| shards[i as usize] == shard as u64).collect();
         assert_eq!(run, expected, "shard {shard}");
     }
-    let words: Vec<u32> = (0..shards.len()).map(|i| (i as u32 + 1) << SHARD_BITS | shards[i] as u32).collect();
-    assert_eq!(group.meta, words);
 }

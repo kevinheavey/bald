@@ -1,7 +1,6 @@
 use bald_symbol_pattern::bytes::BytePattern;
 pub mod match_atoms;
 pub mod placement;
-pub mod shrink;
 /// Weak definitions in a patch, resolved as the full link resolved them:
 /// the first strong copy, else the first weak one, in link order. A copy
 /// that loses is not placed, and references reach the winner. A weak name

@@ -171,6 +171,9 @@ pub fn relocate(
         },
     )
     .map_err(|error| error.to_string())?;
+    if image.static_image && !binds.is_empty() {
+        return Err("a static image cannot bind a name".into());
+    }
     let address = |segment: OutputSegmentId, offset: u64| -> Result<u64, String> {
         let segment = image.segments.get(segment.index()).ok_or("a fixup names no segment")?;
         Ok(segment.vmaddr + offset)

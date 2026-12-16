@@ -16,6 +16,7 @@ bald-wasm-incr-state.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
 bald-wasm-incr-snapshot.workspace = true
+bald-wasm-import-witness.workspace = true
 bald-wasm-image-sections.workspace = true
 bald-wasm-image-code.workspace = true
 bald-wasm-patch.workspace = true

@@ -205,12 +205,16 @@ pub fn raise_alignment(atom: &MachoSection, out: &mut OutSec) -> Result<bool, &'
 /// section that keeps no room. Some of those (initializer and terminator
 /// pointers, interposing tuples, Objective-C lists) are arrays the runtime
 /// walks, so the freed entry would stay in them: a removed constructor's
-/// pointer would still run.
+/// pointer would still run. Exception tables are not: a personality
+/// routine finds each through the unwind information, which the patch
+/// writes anew, so a freed one is dead bytes (rust-analyzer's functions
+/// that moved units left theirs).
 pub fn frees_fixed_entry(old: &[Vec<AtomState>], taken: &[Vec<bool>], sections: &[OutSec]) -> bool {
     old.iter().zip(taken).any(|(atoms, taken)| {
         atoms.iter().zip(taken).any(|(atom, &taken)| {
             let out = &sections[atom.out_sec as usize];
             !taken
+                && out.sectname != "__gcc_except_tab"
                 && bald_macho_core::section_policy(&out.segname, &out.sectname, out.flags)
                     != bald_macho_types::SectionPolicy::Expandable
         })

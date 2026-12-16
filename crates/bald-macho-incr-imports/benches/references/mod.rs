@@ -99,6 +99,7 @@ pub fn run() {
             signature: LinkeditData::default(),
             file_len: 0,
             dylibs: vec![],
+            static_image: false,
         };
         let root = [];
         let search = DylibSearch::new(&root, &[], false, 1);

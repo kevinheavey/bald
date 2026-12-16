@@ -148,6 +148,7 @@ fn prepared_pages_follow_the_directory_shift_after_growth() {
         signature: Default::default(),
         file_len: 0x20000,
         dylibs: vec![],
+        static_image: false,
     };
     let mut blob = layout(&[Some(&[8]), Some(&[16])]);
     let second = 32 + field(&blob, 40);

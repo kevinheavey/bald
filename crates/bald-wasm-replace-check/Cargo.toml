@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-name.workspace = true
+bald-wasm-import-witness.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-replace-state.workspace = true

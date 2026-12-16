@@ -748,7 +748,9 @@ bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "2.0.0"
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "1.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "1.0.0" }
 bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.0.0" }
+bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "1.0.0" }
 bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "7.0.0" }
+bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "1.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "1.0.0" }
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "1.0.0" }
 bald-macho-incremental-fits = { path = "crates/bald-macho-incremental-fits", version = "4.0.0" }
@@ -933,7 +935,7 @@ bald-output-unmap = { path = "crates/bald-output-unmap", version = "2.0.0" }
 bald-output-windows-map = { path = "crates/bald-output-windows-map", version = "2.0.0" }
 bald-par = { path = "crates/bald-par", version = "1.0.0" }
 bald-thread-reservoir = { path = "crates/bald-thread-reservoir", version = "1.0.0" }
-bald-parallel-write = { path = "crates/bald-parallel-write", version = "4.1.0" }
+bald-parallel-write = { path = "crates/bald-parallel-write", version = "4.2.0" }
 bald-pauth-data = { path = "crates/bald-pauth-data", version = "9.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "8.0.0" }
 bald-pdb-dbi = { path = "crates/bald-pdb-dbi", version = "4.0.0" }
@@ -1454,6 +1456,7 @@ bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "3.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "8.0.0" }
 bald-wasm-replace-image = { path = "crates/bald-wasm-replace-image", version = "2.0.0" }
 bald-wasm-replace-names = { path = "crates/bald-wasm-replace-names", version = "1.0.0" }
+bald-wasm-import-witness = { path = "crates/bald-wasm-import-witness", version = "1.0.0" }
 bald-wasm-replace-old = { path = "crates/bald-wasm-replace-old", version = "2.0.0" }
 bald-wasm-replace-retire = { path = "crates/bald-wasm-replace-retire", version = "1.0.0" }
 bald-wasm-replace-relink = { path = "crates/bald-wasm-replace-relink", version = "1.0.0" }

@@ -578,7 +578,12 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         undefined: &args.elf.dynamic.undefined,
         required_providers: None,
         interp: bald_elf_target_defaults::dynamic_linker(args, arch, e_flags),
-        interp_given: args.elf.layout.dynamic_linker_given,
+        // A library keeps --dynamic-linker (GNU ld PR 16710) except under GNU
+        // -n/-N: GNU ld drops it, and one unpaged segment cannot hold PT_PHDR.
+        interp_given: args.elf.layout.dynamic_linker_given
+            && (args.elf.linking.ld_lld
+                || !args.elf.output_kind.is_shared()
+                || args.elf.layout.magic == bald_args_elf::Magic::Normal),
         android_relr_tags: args.elf.optimization.android_relr_tags,
         dt_flags_1: args.elf.linking.z_flags.dt_flags_1,
         gnu_flags_1: args.elf.linking.z_flags.gnu_flags_1,
@@ -785,12 +790,10 @@ fn validate_target_options(
             Family::Riscv => arch.is_riscv(),
             Family::Ppc64 => arch.is_ppc64(),
         };
-        // lld takes `-z zicfilp=never` on RISC-V; Bald implements no other policy.
-        if supported && name == TargetOption::Zicfilp && !(lld && args.elf.linking.z_flags.cet.zicfilp_never) {
-            if lld {
-                anyhow::bail!("-z zicfilp is not implemented for RISC-V");
-            }
-            diagnostics.warn(format_args!("-z {} ignored on {arch:?}", name.name()));
+        // Only ld.lld records `-z zicfilp=` (GNU ld 2.44 ignores the keyword);
+        // lld takes `never` on RISC-V, and Bald implements no other policy.
+        if supported && name == TargetOption::Zicfilp && !args.elf.linking.z_flags.cet.zicfilp_never {
+            anyhow::bail!("-z zicfilp is not implemented for RISC-V");
         }
         if !supported {
             if lld && name == TargetOption::CetReport {

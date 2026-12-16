@@ -1,4 +1,5 @@
 use bald_binary_read::{read_u32_le, read_u64_le};
+use bald_macho_types::{LC_LOAD_DYLINKER, LC_MAIN, LC_UNIXTHREAD, MH_EXECUTE};
 use std::fs::File;
 
 const LC_SEGMENT_64: u32 = 0x19;
@@ -43,7 +44,7 @@ pub struct Section {
     pub offset: u32,
     pub flags: u32,
     pub reserved1: u32,
-    reserved2: u32,
+    pub reserved2: u32,
     /// Its 1-based number, as symbols' `n_sect` names it.
     pub number: u8,
 }
@@ -66,7 +67,7 @@ pub struct Symtab {
     pub strsize: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Dysymtab {
     pub command: usize,
     pub nlocal: u32,
@@ -137,6 +138,9 @@ pub struct OutputImage {
     pub file_len: u64,
     /// The install name of each dylib the image loads, by ordinal less one.
     pub dylibs: Vec<String>,
+    /// A static executable: no loader, so neither fixups nor a dynamic
+    /// symbol table; its pointers hold their targets' addresses.
+    pub static_image: bool,
 }
 
 fn name16(bytes: &[u8], at: usize) -> Option<String> {
@@ -157,45 +161,6 @@ impl OutputImage {
             .map(|((at, command, _), ordinal)| (ordinal, at, command.cmd))
     }
 
-    /// Recover existing weak-definition call stubs from their indirect symbols.
-    /// These slots are dyld metadata, independent of changed input atom bytes.
-    pub fn weak_stubs(&self, file: &File) -> Option<Vec<(Vec<u8>, u64)>> {
-        let mut stubs = Vec::new();
-        if !self.sections.iter().any(|s| s.flags & 0xff == bald_macho_types::S_SYMBOL_STUBS) {
-            return Some(stubs);
-        }
-        let symbols =
-            Self::read_at(file, u64::from(self.symtab.symoff), (self.symtab.nsyms as usize).checked_mul(16)?)?;
-        let strings = Self::read_at(file, u64::from(self.symtab.stroff), self.symtab.strsize as usize)?;
-        let indirect = Self::read_at(
-            file,
-            u64::from(self.dysymtab.indirect_offset),
-            (self.dysymtab.indirect_count as usize).checked_mul(4)?,
-        )?;
-        for section in self.sections.iter().filter(|s| s.flags & 0xff == bald_macho_types::S_SYMBOL_STUBS) {
-            let width = u64::from(section.reserved2);
-            if width == 0 || !section.size.is_multiple_of(width) {
-                return None;
-            }
-            for index in 0..section.size / width {
-                let entry = u64::from(section.reserved1).checked_add(index)?;
-                let symbol = read_u32_le(&indirect, usize::try_from(entry.checked_mul(4)?).ok()?)?;
-                if symbol & 0xc0000000 != 0 {
-                    continue;
-                }
-                let at = (symbol as usize).checked_mul(16)?;
-                let row = symbols.get(at..at.checked_add(16)?)?;
-                if row[4] & 0xf != 0xf || u16::from_le_bytes(row[6..8].try_into().ok()?) & 0x80 == 0 {
-                    continue;
-                }
-                let name = strings.get(read_u32_le(row, 0)? as usize..)?;
-                let end = name.iter().position(|&byte| byte == 0)?;
-                stubs.push((name[..end].to_vec(), section.addr.checked_add(index.checked_mul(width)?)?));
-            }
-        }
-        Some(stubs)
-    }
-
     /// The image's commands, if it is a 64-bit, chained-fixup image
     /// with a symbol table: what an incremental bald link writes.
     pub fn read(file: &File) -> Option<Self> {
@@ -205,6 +170,7 @@ impl OutputImage {
         head.bytes.resize(32 + header.sizeofcmds as usize, 0);
         read_exact_at(file, &mut head.bytes[32..], 32).ok()?;
         let (mut uuid_field, mut symtab, mut dysymtab, mut dyld_info) = (None, None, None, None);
+        let (mut thread, mut loader) = (false, false);
         let mut segments = Vec::new();
         let mut sections = Vec::new();
         let mut linkedit = [LinkeditData::default(); 5];
@@ -250,6 +216,8 @@ impl OutputImage {
                     dylibs.push(String::from_utf8_lossy(&bytes[..end]).into_owned());
                 }
                 LC_UUID => uuid_field = Some(at + 8),
+                LC_UNIXTHREAD => thread = true,
+                LC_LOAD_DYLINKER | LC_MAIN => loader = true,
                 LC_SYMTAB => {
                     symtab = Some(Symtab {
                         command: at,
@@ -291,7 +259,12 @@ impl OutputImage {
             }
         }
         let [chained, exports, function_starts, data_in_code, mut signature] = linkedit;
-        if (chained.command == 0) == dyld_info.is_none() {
+        let static_image = thread && !loader && dylibs.is_empty() && header.filetype == MH_EXECUTE;
+        if static_image {
+            if chained.command != 0 || dyld_info.is_some() {
+                return None;
+            }
+        } else if (chained.command == 0) == dyld_info.is_none() || dysymtab.is_none() {
             return None;
         }
         let file_len = file.metadata().ok()?.len();
@@ -304,7 +277,7 @@ impl OutputImage {
             segments,
             sections,
             symtab: symtab?,
-            dysymtab: dysymtab?,
+            dysymtab: dysymtab.unwrap_or_default(),
             chained,
             dyld_info,
             exports,
@@ -313,6 +286,7 @@ impl OutputImage {
             signature,
             file_len,
             dylibs,
+            static_image,
         })
     }
 

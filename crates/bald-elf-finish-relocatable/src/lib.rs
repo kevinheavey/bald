@@ -9,7 +9,7 @@ use bald_elf_diagnostics::{ScriptWarningFlush, partial_warnings};
 use bald_elf_post::post_process_debug;
 use bald_elf_types::Arch;
 use bald_input_types::{FileRef, SectionFold};
-use bald_layout_orphan_diagnostics::report_relocatable as report_orphans;
+use bald_layout_orphan_diagnostics::{StackNote, report_relocatable as report_orphans};
 
 /// What the relocatable link's finish reads.
 pub struct RelocatableLink<'a, 'link> {
@@ -94,7 +94,15 @@ pub fn finish<'link>(
     )?;
     let alignment_padding = bald_elf_partial_align::prepare(files, &mut bin, arch)?;
     let script = args.elf.script.script_sections.as_deref();
-    let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
+    // LLD always makes a stack note for a partial link, GNU when an input or
+    // `-z [no]execstack` asks for one; a script pattern can take it.
+    let lld = args.elf.linking.ld_lld;
+    let stack_note = (lld || opts.image.gnu_stack.is_some()).then(|| {
+        script.map_or(StackNote::Own, |sc| {
+            bald_layout_orphan_diagnostics::stack_note(sc, files.first().filter(|_| !lld).map(|file| file.name))
+        })
+    });
+    let policy = (arch, lld, args.elf.linking.orphan_handling, stack_note == Some(StackNote::Orphan));
     script.map(|sc| report_orphans(diagnostics, sc, &bin.outsecs.secs, &bin.placements, policy)).transpose()?;
     let script_symbols = match script {
         Some(sc) => {
@@ -175,7 +183,8 @@ pub fn finish<'link>(
         storage,
         bald_output_rel::RelocatableOutput {
             alignment_padding: &alignment_padding,
-            entry: (args.common.entry.requested()).then_some((args.common.entry.as_bytes(), args.common.thumb_entry.is_some())),
+            entry: (args.common.entry.requested())
+                .then_some((args.common.entry.as_bytes(), args.common.thumb_entry.is_some())),
             diagnostics,
             script_data: &script_data,
             output_machine: opts.target.output_machine,
@@ -186,7 +195,7 @@ pub fn finish<'link>(
             path: &args.common.output,
             compress: compress.then_some(&scheme as &bald_output_rel_compress::Scheme<'_>),
             transaction: output_transaction,
-            stack_note: args.elf.linking.ld_lld || opts.image.gnu_stack.is_some(),
+            stack_note: stack_note.is_some_and(|note| note != StackNote::Taken),
             deletions: &deletions,
             symbols: bald_elf_partial_policy::symbols(args, arch.is_32bit()),
             script_symbols: script_symbols.as_ref().map(bald_layout_script_relocatable::Symbols::view),

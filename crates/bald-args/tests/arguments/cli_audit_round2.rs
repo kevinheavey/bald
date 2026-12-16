@@ -151,13 +151,21 @@ fn ld64_library_and_path_spellings() {
 /// page it as usual.
 #[test]
 fn gnu_refuses_an_unpaged_pie() {
-    for argv in [&["-n", "-pie", "a.o"][..], &["-pie", "-N", "a.o"], &["--omagic", "-pie", "a.o"]] {
+    // GNU's -r also does what -N does.
+    for argv in [
+        &["-n", "-pie", "a.o"][..],
+        &["-pie", "-N", "a.o"],
+        &["--omagic", "-pie", "a.o"],
+        &["-r", "-no-pie", "-pie", "a.o"],
+    ] {
         let error = parsed("ld.bfd", argv).err().map(|error| error.to_string()).unwrap_or_default();
         assert!(error.contains("-pie and -n or -N"), "{argv:?}: {error}");
     }
     for (program, argv) in [
         ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"][..]),
         ("ld.bfd", &["-N", "a.o"]),
+        ("ld.bfd", &["-r", "-no-pie", "--no-omagic", "-pie", "a.o"]),
+        ("ld.lld", &["-r", "-no-pie", "a.o"]),
         ("ld.lld", &["-n", "-pie", "a.o"]),
         ("bald", &["-N", "a.o"]),
         ("bald", &["-n", "-pie", "a.o"]),

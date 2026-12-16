@@ -153,7 +153,7 @@ pub fn bindings(
     has_imports: bool,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
     archives: &dyn Inputs<'_>,
-) -> Result<(), String> {
+) -> Result<Option<Vec<bald_wasm_replace_state::Witness>>, String> {
     exported(all, named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
@@ -163,7 +163,9 @@ pub fn bindings(
     several(&old, inputs, &had, |name| archives.members(name).iter().any(|m| !replaced.contains(m.as_str())))?;
     had.extend(old.iter().copied().flat_map(definitions));
     imported(state, replaced, inputs, &had)?;
-    lost_requests(&old, &unchanged, inputs, has_imports.then_some(&had))?;
+    // With a witness for each import, those that still hold say none goes.
+    let witnesses = state.witnesses.as_deref().map(|w| bald_wasm_import_witness::hold(w, replaced, inputs)).transpose()?;
+    lost_requests(&old, &unchanged, inputs, (has_imports && witnesses.is_none()).then_some(&had))?;
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
     before.sort_unstable();
@@ -208,7 +210,7 @@ pub fn bindings(
     let gone: HashSet<&str> =
         old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).filter(|n| !now.contains(n)).collect();
     if changed.is_empty() && gone.is_empty() {
-        return Ok(());
+        return Ok(witnesses);
     }
     for o in &unchanged {
         // Its copies the link left out (a COMDAT another input's won) too.
@@ -220,7 +222,7 @@ pub fn bindings(
             return Err(format!("the edit removes `{name}`, which another input uses"));
         }
     }
-    Ok(())
+    Ok(witnesses)
 }
 
 /// The link chooses among several definitions of a name by strength, input

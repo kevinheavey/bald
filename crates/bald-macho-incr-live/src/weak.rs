@@ -31,19 +31,6 @@ pub struct Outside {
     visible: u32,
 }
 
-/// Whether a weak copy is hidden: private extern, or auto-hidden.
-pub fn hidden_copy(symbol: &bald_macho_types::Nlist64) -> bool {
-    symbol.is_private_ext() || symbol.n_desc & bald_macho_types::N_WEAK_REF != 0
-}
-
-/// The weak copies `object` holds, as the full link resolves them: by
-/// symbol index, and whether the copy is hidden.
-pub fn weak_copies<'a>(object: &'a MachoObject<'_>) -> impl Iterator<Item = (usize, bool)> + 'a {
-    (object.symbols.iter().enumerate())
-        .filter(|(_, symbol)| !symbol.is_stab() && symbol.is_ext() && symbol.is_defined_sect() && symbol.is_weak_def())
-        .map(|(index, symbol)| (index, hidden_copy(symbol)))
-}
-
 /// The weak copies the objects a patch replaces held, by global: how many,
 /// and how many visible. The rest are the unchanged objects'.
 pub struct Copies(FxHashMap<usize, (u32, u32)>);
@@ -118,6 +105,7 @@ pub fn choose_weak<'state>(
     outside: &dyn Fn(NameId) -> Outside,
 ) -> Result<WeakChoice, String> {
     let mut choice = WeakChoice::default();
+    let mut losing: FxHashSet<(usize, usize)> = FxHashSet::default();
     // Most patches never need this membership proof. When they do, index
     // each replaced object's unsorted weak-copy rows once, rather than
     // scanning all its copies again for each weak name.
@@ -138,8 +126,9 @@ pub fn choose_weak<'state>(
         }
         let atom = |(object, symbol): (usize, usize)| (object, objects[object].sym_sect[symbol].index());
         let rest = outside(name);
-        let visible =
-            rest.visible > 0 || (copies.iter()).any(|&(object, symbol)| !hidden_copy(&objects[object].symbols[symbol]));
+        let visible = rest.visible > 0
+            || (copies.iter())
+                .any(|&(object, symbol)| !bald_macho_live::roots::hidden_copy(&objects[object].symbols[symbol]));
         let winner = if strong.contains_key(&name) {
             None
         } else {
@@ -187,7 +176,12 @@ pub fn choose_weak<'state>(
                 choice.hidden.insert(name);
             }
         }
+        losing.extend(copies.iter().copied().filter(|&copy| Some(copy) != winner));
         choice.dropped.extend(copies.into_iter().filter(|&copy| Some(copy) != winner).map(atom));
+    }
+    // As the full link, drop an atom only when losing copies alone name it.
+    if let Some(name) = bald_macho_live::roots::other_name_in_atoms(objects, &choice.dropped, &losing) {
+        return Err(format!("a losing weak copy shares its atom with {}", String::from_utf8_lossy(name)));
     }
     Ok(choice)
 }

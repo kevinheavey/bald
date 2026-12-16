@@ -11360,6 +11360,7 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
+ "bald-macho-incr-weak-stubs",
  "bald-macho-input",
  "bald-macho-patch",
  "bald-macho-patch-snapshot",
@@ -11480,6 +11481,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-link-synthetics",
  "bald-par",
  "bald-symbol-pattern",
  "bald-test-support-par",
@@ -11613,6 +11615,7 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-slots-state",
  "bald-macho-incr-state",
+ "bald-macho-live",
  "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
  "rustc-hash",
@@ -11649,8 +11652,10 @@ dependencies = [
  "bald-macho-incr-import-strength",
  "bald-macho-incr-live",
  "bald-macho-incr-refs",
+ "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-live",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-section-name",
@@ -11690,6 +11695,7 @@ dependencies = [
  "bald-macho-incr-live",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-live",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
  "bald-macho-types",
@@ -11747,6 +11753,16 @@ dependencies = [
 [[package]]
 name = "bald-macho-incr-slots-state"
 version = "3.0.0"
+
+[[package]]
+name = "bald-macho-incr-stale"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-types",
+ "rustc-hash",
+]
 
 [[package]]
 name = "bald-macho-incr-state"
@@ -11807,6 +11823,15 @@ dependencies = [
  "bald-macho-thunks",
  "bald-macho-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-weak-stubs"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-macho-incr-image",
+ "bald-macho-types",
 ]
 
 [[package]]
@@ -12040,6 +12065,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15037,7 +15063,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -23560,6 +23586,7 @@ dependencies = [
  "bald-wasm-image-prefix",
  "bald-wasm-image-sections",
  "bald-wasm-import-names",
+ "bald-wasm-import-witness",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
  "bald-wasm-memory-types",
@@ -23671,6 +23698,16 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-import-witness"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-wasm-object",
+ "bald-wasm-replace-state",
  "hashbrown 0.15.5",
 ]
 
@@ -24042,6 +24079,7 @@ dependencies = [
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
  "bald-wasm-output-kind",
+ "bald-wasm-replace-state",
  "bald-wasm-segments",
  "tempfile",
 ]
@@ -24249,6 +24287,7 @@ name = "bald-wasm-replace-check"
 version = "8.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-wasm-import-witness",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-state",

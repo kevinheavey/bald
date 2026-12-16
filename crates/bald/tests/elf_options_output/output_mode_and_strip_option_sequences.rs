@@ -66,11 +66,12 @@ fn output_mode_sequences_match_the_reference() {
                             let interp = read.segments.iter().any(|s| s.kind == 3);
                             // Bald gives a shared library the interpreter
                             // --dynamic-linker names (GNU ld PR 16710); GNU
-                            // ld 2.44 and LLD drop it. A PIE has DF_1_PIE.
+                            // ld 2.44 and LLD drop it, as Bald does after
+                            // GNU's -r (which implies -N). A PIE has DF_1_PIE.
                             let library = e_type == 3
                                 && read.has(".dynamic")
                                 && read.dynamic().get(&0x6fff_fffb).is_none_or(|flags| flags & 0x0800_0000 == 0);
-                            (e_type, interp || index == 0 && library)
+                            (e_type, interp || index == 0 && library && !flags.contains(&"-r"))
                         });
                         (output.status.success(), kind)
                     })
@@ -80,6 +81,12 @@ fn output_mode_sequences_match_the_reference() {
             let (mut observed, error) = observe(&[]);
             if error.contains("PHDR segment not covered by LOAD segment") {
                 observed = observe(&["-T", "modes.ld"]).0;
+                // GNU's -r implies -N, and bald refuses an unpaged PIE even
+                // when a script places the headers (compatibility.md).
+                if flags == ["-r", "-no-pie", "-pie"] {
+                    assert!(observed[0].0 && !observed[1].0, "{observed:?}");
+                    continue;
+                }
             }
             // LLD gives a non-PIE executable without shared libraries a
             // PT_INTERP but no PT_DYNAMIC, which ld.so cannot start; bald's
@@ -151,5 +158,39 @@ fn warm_strip_and_mode_changes_match_fresh_links() {
         let args = [&["--incremental", "--stats"], flags, &[&obj]].concat();
         let warm = t.link_to_ok(&bald, "warm", &args, true);
         assert!(warm == t.link_to_ok(&bald, "fresh/warm", &args, false), "{flags:?}");
+    }
+}
+
+/// GNU ld's `-r` also does what `-N` does, so when a later `-no-pie` or
+/// `-shared` replaces the partial output, the image has one writable,
+/// unpaged segment unless `--no-omagic` follows; LLD keeps `-r`.
+#[test]
+fn a_replaced_partial_link_keeps_the_omagic_layout() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let obj = input(&t);
+    for flags in [
+        &["-r", "-no-pie"][..],
+        &["-Ur", "-no-pie"],
+        &["-r", "-no-pie", "-shared"],
+        &["-r", "-no-pie", "--no-omagic"],
+        &["-r", "-no-pie", "-pie"],
+    ] {
+        for pair in t.pairs() {
+            let observed: Vec<_> = pair
+                .iter()
+                .enumerate()
+                .map(|(index, linker)| {
+                    let image = format!("omagic{index}");
+                    let output = t.link_to(linker, &image, &[flags, &[&obj]].concat(), false);
+                    output.status.success().then(|| {
+                        let read = Image::read(&t.path(&image));
+                        let loads: Vec<_> =
+                            read.segments.iter().filter(|s| s.kind == 1).map(|s| (s.flags, s.align)).collect();
+                        (std::fs::read(t.path(&image)).unwrap()[16], loads)
+                    })
+                })
+                .collect();
+            assert_eq!(observed[0], observed[1], "{}: {flags:?}", pair[0].display());
+        }
     }
 }

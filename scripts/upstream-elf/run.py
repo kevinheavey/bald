@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import wave
 
 HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.sha256"
@@ -19,6 +20,8 @@ def fetch(archive, digest):
     package = archive.name.split("_")[0]
     prefix = package[:4] if package.startswith("lib") else package[0]
     url = f"https://deb.debian.org/debian/pool/main/{prefix}/{package}/{archive.name}"
+    if package == "toybox":
+        url = "https://codeload.github.com/landley/toybox/tar.gz/refs/tags/0.8.12"
     if not archive.exists():
         with tempfile.NamedTemporaryFile(dir=archive.parent) as tmp:
             subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", tmp.name, url], check=True)
@@ -82,8 +85,54 @@ def graph_tools():
         raise SystemExit(f"Expected 26 nauty answer comparisons: {output[-1000:]}")
 
 
+def coreutils():
+    # Reuse feature probes between the two clean builds. Both configure runs
+    # have the same flags and host, only the wrapper's linker changes.
+    run("./configure", "CC=clang", "CFLAGS=-O0 -g0", f"LDFLAGS=--ld-path={HERE}/ld",
+        "--disable-nls", "--cache-file=../config.cache",
+        "FORCE_UNSAFE_CONFIGURE=1")
+    run("make", "-j4")
+    tests = ["tests/" + path for path in (HERE / "coreutils.tests").read_text().split()]
+    output = run("make", "-j4", "check", "SUBDIRS=.", "TESTS=" + " ".join(tests))
+    passed = re.findall(r"^PASS: (tests/\S+)$", output, re.M)
+    if len(set(tests)) != 67 or sorted(passed) != sorted(tests):
+        raise SystemExit(f"Missing Coreutils passes: {sorted(set(tests) - set(passed))}")
+    print(f"Coreutils: {len(passed)} checks passed")
+    return sorted(passed)
+
+
+TOYS = (HERE / "toybox.tests").read_text().split()
+
+
+def toybox():
+    # test.sh clears generated/testdir on every build. In a batch the earlier
+    # standalone executables disappear and their tests silently skip.
+    passed = {}
+    for tool in TOYS:
+        output = run("env", "CC=clang", "OPTIMIZE=-O0", "NOSTRIP=1", "UNSTRIPPED=unstripped",
+                     "LC_ALL=C", "TZ=UTC", f"LDFLAGS=--ld-path={HERE}/ld", "scripts/test.sh", tool)
+        binary = Path("generated/testdir") / tool
+        linked = Path("unstripped") / tool
+        if not binary.is_file() or binary.read_bytes() != linked.read_bytes():
+            raise SystemExit(f"Missing standalone Toybox executable: {tool}")
+        passed[tool] = sorted(re.findall(r"^PASS: (.*)$", output, re.M))
+        # Upstream unconditionally skips a performance test in sed.test.
+        allowed = ["sed megabyte s/x/y/g (20 sec timeout)"] if tool == "sed" else []
+        if not passed[tool] or re.findall(r"^SKIP: (.*)$", output, re.M) != allowed:
+            raise SystemExit(f"Unexpected results for {tool}: {output[-1500:]}")
+    count = sum(map(len, passed.values()))
+    if count != 774:
+        raise SystemExit(f"Expected 774 Toybox passes, got {count}")
+    print(f"Toybox: {count} checks passed across {len(passed)} commands")
+    return passed
+
+
 def make_project(package):
     cc = f"CC={HERE}/cc"
+    if package == "coreutils":
+        return coreutils()
+    if package == "toybox":
+        return toybox()
     if package == "nauty":
         graph_tools()
     elif package == "giflib":
@@ -119,30 +168,76 @@ def make_project(package):
         raise ValueError(package)
 
 
-CTEST_COUNTS = {"cmark": 9, "tiff": 143, "brotli": 14}
+CTEST_COUNTS = {"cmark": 9, "tiff": 143, "brotli": 14, "libsndfile": 143, "libjpeg-turbo": 662}
+MEDIA_TOOLS = {
+    "libsndfile": {"sndfile-info", "sndfile-play", "sndfile-convert", "sndfile-cmp",
+                   "sndfile-metadata-set", "sndfile-metadata-get", "sndfile-interleave",
+                   "sndfile-deinterleave", "sndfile-concat", "sndfile-salvage"},
+    "libjpeg-turbo": {"cjpeg", "djpeg", "jpegtran", "tjbench", "wrjpgcom", "rdjpgcom"},
+}
+
+
+def check_audio():
+    # Upstream's CTest suite mostly exercises the library. Also drive the
+    # installed converters and compare the decoded samples independently.
+    samples = bytes(range(256)) * 16
+    with wave.open("source.wav", "wb") as stream:
+        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+        stream.writeframes(samples)
+    run("build/sndfile-convert", "source.wav", "copy.aiff")
+    run("build/sndfile-cmp", "source.wav", "copy.aiff")
+    run("build/sndfile-convert", "copy.aiff", "result.wav")
+    with wave.open("result.wav", "rb") as stream:
+        if ((stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 16000)
+                or stream.readframes(stream.getnframes()) != samples):
+            raise SystemExit("libsndfile PCM round trip failed")
+
+
+def check_jpeg():
+    with open("comment.jpg", "wb") as out:
+        subprocess.run(["build/wrjpgcom", "-comment", "ELF check", "testimages/testimgint.jpg"],
+                       stdout=out, check=True)
+    if "ELF check" not in run("build/rdjpgcom", "comment.jpg").splitlines():
+        raise SystemExit("JPEG comment round trip failed")
 
 
 def cmake_project(package):
     flags = []
     if package == "tiff":
         flags = [f"-D{codec}=OFF" for codec in ("jpeg", "webp", "jbig", "lerc", "libdeflate", "lzma")]
+    elif package == "libsndfile":
+        flags = ["-DENABLE_EXTERNAL_LIBS=OFF", "-DENABLE_MPEG=OFF"]
+    elif package == "libjpeg-turbo":
+        flags = ["-DWITH_SIMD=OFF"]
     run("cmake", "-S", ".", "-B", "build", "-G", "Ninja", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
         f"-DCMAKE_EXE_LINKER_FLAGS=--ld-path={HERE}/ld",
         f"-DCMAKE_SHARED_LINKER_FLAGS=--ld-path={HERE}/ld", *flags)
     run("cmake", "--build", "build", "-j4")
-    output = run("ctest", "--test-dir", "build", "-j4", "--timeout", "60", "--no-tests=error", "--output-on-failure")
+    output = run("ctest", "--test-dir", "build", "-j4", "--timeout", "120", "--no-tests=error", "--output-on-failure")
     tests = sorted(re.findall(r"Test\s+#\d+: (\S+)\s+\.+\s+Passed", output))
     if len(tests) != CTEST_COUNTS[package]:
         raise SystemExit(f"Unexpected {package} test coverage: {output[-1200:]}")
+    if package == "libsndfile":
+        check_audio()
+    elif package == "libjpeg-turbo":
+        check_jpeg()
     return tests
 
 
 COUNTS = {"netpbm-free": 322, "nauty": 54, "giflib": 14, "cc65": 12, "tiff": 20,
-          "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1}
+          "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1,
+          "coreutils": 106, "toybox": 37,
+          **{name: len(tools) for name, tools in MEDIA_TOOLS.items()}}
 
 
 def is_program(package, path):
+    if package == "coreutils":
+        return path.parent == Path("src") and path.name not in {"libstdbuf.so", "getlimits", "make-prime-list"}
+    if package == "toybox":
+        return path.parent == Path("unstripped") and path.name in TOYS
+    if package in MEDIA_TOOLS:
+        return path.name in MEDIA_TOOLS[package]
     if package == "netpbm-free":
         return path.parts[0] in {"analyzer", "converter", "editor", "generator", "other"}
     if package == "tiff":
@@ -168,6 +263,8 @@ def build(package, archive, directory, linker, full):
     programs = set()
     for line in log.read_text().splitlines():
         path = Path(line)
+        if path == Path(os.devnull):  # Toybox checks which libraries can be linked.
+            continue
         if is_program(package, path.relative_to(directory)):
             with path.open("rb") as binary:
                 if binary.read(4) != b"\x7fELF":
@@ -182,6 +279,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
     parser.add_argument("--project", action="append", choices=sorted(COUNTS))
+    parser.add_argument("--extended", action="store_true", help="Include the nightly projects")
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     args = parser.parse_args()
@@ -197,7 +295,9 @@ def main():
     if sources.keys() != COUNTS.keys():
         parser.error("source manifest and project counts disagree")
     total = 0
-    for package in dict.fromkeys(args.project or sources):
+    nightly = {*MEDIA_TOOLS, "coreutils", "toybox"}
+    defaults = [p for p in sources if args.extended or p not in nightly]
+    for package in dict.fromkeys(args.project or defaults):
         digest, filename = sources[package]
         archive = cache / filename
         fetch(archive, digest)

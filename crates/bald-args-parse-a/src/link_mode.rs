@@ -44,17 +44,18 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
         // GNU -Ur also binds start/stop symbols within this partial output.
         "-r" | "--relocatable" | "-i" | "-Ur" => {
             state.common.mode.select(OutputKind::Relocatable, macho)?;
-            if macho {
-                state.macho.bundle = false;
-            }
-            // GNU's -r also switches subsequent library operands to archive search,
-            // even if -no-pie later replaces the partial output with an executable.
+            state.macho.bundle &= !macho;
+            // GNU's -r also does what -Bstatic and -N do, which shows if -no-pie or
+            // -shared later replaces the partial output (gold and mold keep -r).
             if !state.common.mode.lld()
                 && !state.macho.ld64_syntax
                 && state.macho.output_option.is_none()
                 && !state.pe_gnu
             {
                 state.input.link_static = true;
+                if !state.common.gold_or_mold {
+                    bald_args_values::magic_mode::<true, true>(state.elf_layout, false);
+                }
             }
             state.macho.static_executable = false;
             state.elf_link.args.relocatable_constructors |= arg == "-Ur";

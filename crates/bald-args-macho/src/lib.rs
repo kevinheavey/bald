@@ -71,6 +71,8 @@ pub struct MachoArgs {
     pub no_call_graph_profile_sort: bool,
     /// Balanced-partitioning ordering requests, refused if one is left.
     pub balanced_order: option_policy::BalancedOrder,
+    /// Refused options with a negation, refused if the last asks for them.
+    pub negatable_refusals: option_policy::NegatableRefusals,
     pub warn_unused_dylibs: bool,
     pub warn_duplicate_libraries: bool,
     pub bundle: bool,

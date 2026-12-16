@@ -95,6 +95,8 @@ pub struct Linked {
     pub image: Image,
     /// Where each object's chunks went, when a later link may patch them.
     pub placed: Option<Vec<bald_wasm_incr_snapshot::record::Placed>>,
+    /// What keeps each function import live (`bald_wasm_import_witness`).
+    pub witnesses: Option<Vec<bald_wasm_replace_state::Witness>>,
     /// Where the data ends in memory, for a re-placing patch.
     pub data_end: u64,
     /// Where room after the data must stop (`Options::room_limit`).
@@ -103,7 +105,7 @@ pub struct Linked {
 
 impl Linked {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { image: Image::Full(bytes), placed: None, data_end: 0, room_limit: 0 }
+        Self { image: Image::Full(bytes), placed: None, witnesses: None, data_end: 0, room_limit: 0 }
     }
 }
 

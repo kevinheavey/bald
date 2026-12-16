@@ -147,7 +147,9 @@ fn link_inner(
         && !macho_args.no_pie
         && common.trace == 0
         && !macho_args.why_load
-        && macho_args.why_live.is_empty()
+        // Without -dead_strip, -why_live reports nothing: a full link only
+        // warns that it is ignored, which a retained link replays.
+        && (macho_args.why_live.is_empty() || !macho_args.dead_strip)
     {
         // An attempt counts from here (`Record::refused_as`), and its patch reads the
         // old link-edit and unwind tables: have the system fetch them meanwhile.
@@ -259,7 +261,10 @@ fn link_inner(
                 {
                     // Spaced out after refusals, as ELF's re-placing patches are.
                     match bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path()) {
-                        Err(why) => Err(bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
+                        // A link not tried is still patched in place where the plain proof
+                        // takes its edit, as a resting one is: rust-analyzer's waited.
+                        Err(why) => plain(par, input_context, cache_commit, output, output_transaction, &changes)
+                            .map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
                         Ok(attempt) => {
                             let patched = {
                                 bald_macho_incr::patch::patch(
@@ -331,17 +336,8 @@ fn link_inner(
                         }
                     }
                 } else {
-                    bald_macho_patch::incremental::keeping_state(
-                        par,
-                        &bald_macho_patch::patch::PatchRequest {
-                            context: input_context,
-                            cache: cache_commit,
-                            output,
-                            transaction: output_transaction,
-                        },
-                        &changes,
-                    )
-                    .map_err(bald_relink_reason::Decline::proof)
+                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
+                        .map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
                     bald_input_cache_state::veto_replan(input_context.cache_read());
@@ -640,7 +636,7 @@ fn link_inner(
         || macho_args.warn_unused_dylibs
         || macho_args.warn_duplicate_libraries
         || macho_args.oso_prefix.is_some()
-        || !macho_args.why_live.is_empty();
+        || !macho_args.why_live.is_empty() && macho_args.dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
         diagnostics.warn(format_args!("-objc_stubs_small is not supported on x86_64; using fast stubs"));
@@ -864,6 +860,20 @@ fn header_identity_respects_bundle_precedence() {
             assert_eq!(bald_macho_core::OutputMode::resolve(kind, dynamic).header_symbol(), kind.header_symbol());
         }
     }
+}
+
+/// The plain in-place patch, which keeps an incremental image's state in step.
+#[cfg(unix)]
+fn plain(
+    par: &bald_par::Par,
+    context: &bald_input_load::InputContext<'_>,
+    cache: bald_input_cache_state::CacheCommit<'_>,
+    output: &std::path::Path,
+    transaction: &bald_output_io::OutputTransaction,
+    changes: &bald_fast_relink_plan::ForeignChanges,
+) -> Result<(), String> {
+    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction };
+    bald_macho_patch::incremental::keeping_state(par, &request, changes)
 }
 
 /// Why a patch could not report what a full link would: a patch replays the

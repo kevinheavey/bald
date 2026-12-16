@@ -190,26 +190,7 @@ impl<T> UninitVec<T> {
     /// run per task left ruff's array to two workers for 0.75 ms (256 KiB:
     /// 0.2 ms).
     pub fn prefault(&mut self, par: &bald_par::Par) {
-        const RUN: usize = 256 << 10;
-        const PAGE: usize = 4096;
-        let bytes = self.slots.len() * size_of::<T>();
-        if bytes < 2 * PAGE {
-            return;
-        }
-        let base = self.slots.as_mut_ptr() as usize;
-        let (first, end) = (base.next_multiple_of(PAGE), base + bytes);
-        let runs = (first / RUN..end.div_ceil(RUN)).collect::<Vec<_>>();
-        use rayon::prelude::*;
-        par.iter(&runs).with_max_len(1).for_each(|&run| {
-            let mut page = (run * RUN).max(first);
-            while page < (run + 1) * RUN && page < end {
-                // SAFETY: a page start inside this vector's allocation; the
-                // slots are uninitialized, so no value is overwritten, and
-                // no writer exists while `self` is borrowed mutably.
-                unsafe { std::ptr::write_volatile(page as *mut u8, 0) };
-                page += PAGE;
-            }
-        });
+        prefault_uninit(par, &mut self.slots);
     }
 
     /// Convert the allocation after every slot has been initialized.
@@ -224,6 +205,32 @@ impl<T> UninitVec<T> {
         // guarantees initialization and the writer borrow has ended.
         unsafe { Vec::from_raw_parts(slots.as_ptr().cast_mut().cast::<T>(), slots.len(), slots.capacity()) }
     }
+}
+
+/// Fault in the pages of uninitialized `slots` in parallel 256 KiB runs,
+/// before writers that scatter across them each take their page-table lock
+/// (see [`UninitVec::prefault`]).
+pub fn prefault_uninit<T>(par: &bald_par::Par, slots: &mut [MaybeUninit<T>]) {
+    const RUN: usize = 256 << 10;
+    const PAGE: usize = 4096;
+    let bytes = std::mem::size_of_val(slots);
+    if bytes < 2 * PAGE {
+        return;
+    }
+    let base = slots.as_mut_ptr() as usize;
+    let (first, end) = (base.next_multiple_of(PAGE), base + bytes);
+    let runs = (first / RUN..end.div_ceil(RUN)).collect::<Vec<_>>();
+    use rayon::prelude::*;
+    par.iter(&runs).with_max_len(1).for_each(|&run| {
+        let mut page = (run * RUN).max(first);
+        while page < (run + 1) * RUN && page < end {
+            // SAFETY: a page start inside `slots`; the slots are uninitialized,
+            // so no value is overwritten, and no writer exists while they are
+            // borrowed mutably.
+            unsafe { std::ptr::write_volatile(page as *mut u8, 0) };
+            page += PAGE;
+        }
+    });
 }
 
 /// Shared write access to the slots of an [`UninitVec`].

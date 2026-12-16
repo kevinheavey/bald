@@ -183,3 +183,27 @@ fn gnu_ibt_plt_stubs_are_recognised_by_binutils() {
         assert!(text.contains(stub), "objdump -d finds no {stub} stub (GNU ld 2.44 output has it)");
     }
 }
+
+/// As ld.lld, Bald runs GCC's own LTO for `gcc -flto` objects. ld.lld's LTO
+/// options (`--lto-O2`, `-plugin-opt=mcpu=`, which `clang -flto` passes, and
+/// `-mllvm`) configure LLVM's code generation and mean nothing to GCC's
+/// plugin, which would hand them to `lto-wrapper` as input files (`lto1:
+/// fatal error: open O2 failed`). They are left out of GCC's LTO.
+#[test]
+fn lld_llvm_lto_options_stay_out_of_gcc_lto() {
+    skip_unless!(tools("gcc") && bald_test_support_base::elf_core::elf_x86_64_host());
+    let t = TestDir::new();
+    let src = t.write("ltomain.c", "#include <stdio.h>\nint main(void) { puts(\"gcc lto\"); return 0; }\n");
+    let image = t.path("ltomain");
+    let out = uncached("gcc")
+        .arg(format!("-B{}/", driver_dir(&t, &["ld.lld"]).display()))
+        .args(["-fuse-ld=lld", "-flto", "-O2"])
+        .arg(&src)
+        .args(["-Wl,--lto-O2", "-Wl,-plugin-opt=mcpu=x86-64", "-Wl,-mllvm,-x86-asm-syntax=intel"])
+        .output_file(&image)
+        .output()
+        .expect("run gcc");
+    assert!(out.status.success(), "gcc -fuse-ld=lld -flto: {}", String::from_utf8_lossy(&out.stderr));
+    let run = Command::new(&image).output().expect("run the LTO program");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "gcc lto\n");
+}

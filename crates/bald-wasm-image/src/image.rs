@@ -215,6 +215,8 @@ pub fn image(
         synthetic_global_indices: &synthetic_global_indices,
     };
     let resolve = |r| patcher.resolve(r);
+    // The roots of what keeps each import live, for a re-placing patch.
+    let witness_exports = if opts.record_patch { exports.clone() } else { Default::default() };
     let mut compressed_bodies = Vec::new();
     if opts.sections.compressed() {
         let mut position = uint_len(function_layout.function_count) as u32;
@@ -832,14 +834,24 @@ pub fn image(
                 |custom| custom_offsets.get(&(oi, custom.section)).copied(),
             )
         };
+        // What keeps each import live, for a re-placing patch to check.
+        let witnesses = || {
+            let live = |oi: usize, di: usize| data_addrs[oi].get(di).is_some_and(Option::is_some);
+            let mut names = imports.iter().map(|(import, _)| (import.module, import.name));
+            let roots = (&witness_exports, &constructors[..]);
+            bald_wasm_import_witness::find(objects, active, &resolve, roots, &live, &mut names)
+        };
         // Hashing every object's metadata is a pass over its bytes.
         Some(match archive_pool.as_deref() {
-            Some(pool) => par.install_in(pool, |par| par.iter(&linked).map(|&oi| placed(oi)).collect()),
-            None => linked.iter().map(|&oi| placed(oi)).collect::<Vec<_>>(),
+            Some(pool) => par.install_in(pool, |par| {
+                par.join(|par| par.iter(&linked).map(|&oi| placed(oi)).collect(), |_| witnesses())
+            }),
+            None => (linked.iter().map(|&oi| placed(oi)).collect::<Vec<_>>(), witnesses()),
         })
     } else {
         None
     };
+    let (placed, witnesses) = placed.map_or((None, None), |(placed, witnesses)| (Some(placed), witnesses));
     let mut linked = bald_wasm_finish::finish::finish(
         par,
         bald_wasm_finish::finish::Finish {
@@ -869,7 +881,7 @@ pub fn image(
             synthetic_wrapper_ids,
         },
     )?;
-    (linked.placed, linked.data_end) = (placed, data_end);
+    (linked.placed, linked.data_end, linked.witnesses) = (placed, data_end, witnesses);
     linked.room_limit = opts.room_limit(memory_type.memory64());
     Ok(linked)
 }

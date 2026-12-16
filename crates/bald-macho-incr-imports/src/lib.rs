@@ -190,11 +190,15 @@ fn parse(
             bald_macho_dylib_directives::Target { platform: search.platform, min_os: search.min_os? },
         );
         // Changing library ownership still needs the full link's load-command
-        // planning, if it moves a name asked about (`None`: every name).
-        // Hide/add directives only change this provider's exports.
+        // planning, if it moves a name asked about (`None`: weak identities,
+        // which CoreFoundation's moved `NSPort` classes are not). Hide/add
+        // directives only change this provider's exports.
+        let asked = |library: &bald_macho_dylib::MachoDylib| match needed {
+            Some(names) => library.exports.iter().any(|name| names.contains(name.as_slice())),
+            None => !library.weak_exports.is_empty(),
+        };
         if !dylib.warnings.is_empty()
-            || (moved.iter().flat_map(|library| &library.exports))
-                .any(|name| needed.is_none_or(|names| names.contains(name.as_slice())))
+            || moved.iter().any(asked)
             || dylib.install_name != install_name
             || dylib.inlined.iter().zip(&inlined_names).any(|(lib, name)| &lib.install_name != name)
         {

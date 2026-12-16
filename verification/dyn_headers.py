@@ -17,7 +17,7 @@ PINS = {'layout-placement': '54784a2f4aaf4affa3d7d956',
         'layout-unloaded': '156ced1c362db87e60d6cc95',
         'output-patch': '9e40d766811e89e8188168c8',
         'output-tail': '2e35bae38cd6dc3f0c24a2bf',
-        'output': '5383d47e9431c27e50ade0e1'}
+        'output': '9b4a9a31020930938baa4c3b'}
 
 
 def source():

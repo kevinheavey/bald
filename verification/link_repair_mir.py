@@ -59,29 +59,29 @@ SHAPE = """apply (_1: &mut [u8], _2: u64, _3: bool, _4: (u32, u64, i64), _5: &Ta
 3: _13 = discriminant(_10); switchInt(_13) -> [0: 5, 1: 6, otherwise: 4]
 4: unreachable
 5: _15 = ((_10 as Continue).0: usize); _17 = <impl u64>::@place(_2, @off) =>7
-6: _14 = ((_10 as Break).0: Result<!, &str>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, &str>>>::from_residual(_14) =>318
+6: _14 = ((_10 as Break).0: Result<!, &str>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, &str>>>::from_residual(_14) =>324
 7: _16 = _17 as i64 (IntToInt); _19 = ((*_5).0: u64); _18 = _19 as i64 (IntToInt); _21 = <impl i64>::@sum(_18, _9) =>8
 8: _20 = <impl i64>::@difference(_21, _16) =>9
 9: switchInt(_7) -> [@dispatch]
 23: _50 = &((*_5).4: Option<u32>); _49 = Option::<u32>::is_some(_50) =>49
 24: _40 = &((*_5).4: Option<u32>); _39 = Option::<u32>::is_some(_40) =>41
 25: _24 = ((*_5).5: bool); switchInt(_24) -> [0: 32, otherwise: 28]
-26: _23 = ((*_6).0: bool); _0 = absolute64(_1, _15, _9, _5, _23) =>318
+26: _23 = ((*_6).0: bool); _0 = absolute64(_1, _15, _9, _5, _23) =>324
 32: _32 = pc32(@pc32) =>33
 33: _31 = <Result<u32, String> as Try>::branch(_32) =>34
 34: _33 = discriminant(_31); switchInt(_33) -> [0: 35, 1: 36, otherwise: 4]
 35: _35 = ((_31 as Continue).0: u32); _30 = write32(_1, _15, _35) =>37
-36: _34 = ((_31 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_34) =>318
+36: _34 = ((_31 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_34) =>324
 37: _29 = <Result<(), String> as Try>::branch(_30) =>38
 38: _36 = discriminant(_29); switchInt(_36) -> [0: 39, 1: 40, otherwise: 4]
-39: _38 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_38); goto 318
-40: _37 = ((_29 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_37) =>318
+39: _38 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_38); goto 324
+40: _37 = ((_29 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_37) =>324
 41: switchInt(_39) -> [0: 44, otherwise: 42]
 44: _45 = @pc64 as u64 (IntToInt); _44 = write64(_1, _15, _45) =>45
 45: _43 = <Result<(), String> as Try>::branch(_44) =>46
 46: _46 = discriminant(_43); switchInt(_46) -> [0: 47, 1: 48, otherwise: 4]
-47: _48 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_48); goto 318
-48: _47 = ((_43 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_47) =>318
+47: _48 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_48); goto 324
+48: _47 = ((_43 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_47) =>324
 49: switchInt(_49) -> [0: 52, otherwise: 50]
 52: _53 = ((*_6).0: bool); switchInt(_53) -> [0: 56, otherwise: 53]
 56: _57 = <impl i64>::@narrow(_18, _9) =>57
@@ -92,13 +92,13 @@ SHAPE = """apply (_1: &mut [u8], _2: u64, _3: bool, _4: (u32, u64, i64), _5: &Ta
 61: _62 = &_63; _58 = Result::<i32, TryFromIntError>::@signed(_62) =>62
 62: _64 = _58; switchInt(_64) -> [0: 63, otherwise: 65]
 63: _66 = const "a 32-bit absolute relocation is out of range"; _65 = <&str as Into<String>>::into(_66) =>64
-64: _0 = Result::<Option<Dynamic>, String>::Err(_65); goto 318
+64: _0 = Result::<Option<Dynamic>, String>::Err(_65); goto 324
 65: _69 = _57 as u32 (IntToInt); _68 = write32(_1, _15, _69) =>66
 66: _67 = <Result<(), String> as Try>::branch(_68) =>67
 67: _70 = discriminant(_67); switchInt(_70) -> [0: 68, 1: 69, otherwise: 4]
-68: _72 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_72); goto 318
-69: _71 = ((_67 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_71) =>318
-318: return
+68: _72 = Option::<Dynamic>::None; _0 = Result::<Option<Dynamic>, String>::Ok(_72); goto 324
+69: _71 = ((_67 as Break).0: Result<!, String>); _0 = <Result<Option<Dynamic>, String> as FromResidual<Result<!, String>>>::from_residual(_71) =>324
+324: return
 absolute64 (_1: &mut [u8], _2: usize, _3: i64, _4: &Target, _5: bool) -> Result<Option<Dynamic>, String>
 0: _6 = ((*_4).5: bool); switchInt(_6) -> [0: 7, otherwise: 1]
 4: unreachable

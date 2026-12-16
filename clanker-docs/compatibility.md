@@ -175,7 +175,9 @@ reference linkers and known limitations.
   `.interp` and PT_INTERP naming PATH, in both modes, so a library that also
   runs as a program (like glibc's libc.so.6) can say which loader runs it
   (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
-  library's own `.interp` input still wins.
+  library's own `.interp` input still wins. GNU-mode `-n` or `-N` (also
+  `-r` before `-no-pie -shared`) drops it as GNU ld does: one unpaged
+  segment leaves no room for PT_PHDR.
 - Deliberate difference: a position-dependent executable with no
   shared-library inputs gets no `.interp` or PT_INTERP from
   `--dynamic-linker PATH` (also with `-static`, `-Bstatic` or
@@ -403,6 +405,11 @@ reference linkers and known limitations.
 - GNU treats `-shared`, `-pie`, and `-no-pie` as ordered mode selectors.
   The LLVM driver rejects a shared link with PIE enabled and allows
   `-no-pie` with a shared link.
+- As in GNU ld, GNU-mode `-r` also does what `-N` and `-Bstatic` do, which
+  shows when a later `-no-pie` or `-shared` replaces the partial output (one
+  writable, unpaged segment unless `--no-omagic` follows). GNU-mode `-pie`
+  after `-n` or `-N` (so also `-r -no-pie -pie`) is refused; GNU ld fails
+  such a link too, unless a script with PHDRS places the headers.
 - Glob patterns match bytes in the C locale (GNU ld uses `LC_CTYPE`).
 - The automatic ELF driver accepts GNU, gold, mold and LLVM options,
   including gold's `--demangle[=STYLE]` (`none`, `auto`, `gnu-v3`, `java`,
@@ -504,6 +511,14 @@ or more runnable tasks than CPUs, as when Cargo links many test binaries at
 once) leaves it as holes instead, which take no disk space. The output's
 bytes are the same either way.
 
+A Mach-O static executable (`-static`) is patched as a dynamic one is,
+keeping what a static link writes: no fixups, no dynamic symbol table, no
+export trie, and pointers that hold their targets' addresses. So is an
+image linked with `-no_data_in_code_info`. A patch needs the image's
+UUID, so `-no_uuid` outputs still relink in full. `-why_live` without
+`-dead_strip` only warns that it is ignored, and leaves relinks
+incremental; with `-dead_strip` its report needs a full link.
+
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
 incremental linking.
@@ -522,6 +537,8 @@ driver chose (`COLLECT_LTO_WRAPPER`, which honours `-B`), else the one beside
 the plugin. Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
 The driver's plugin comes first because the `gcc` on PATH need not be the
 compiler that wrote the IR.
+ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
+configure LLVM only: GCC IR is compiled without them.
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
@@ -683,6 +700,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--compression-sort*`/`--irpgo-profile-sort` spellings are refused if the
   last of each still asks for it. `--irpgo-profile` alone and
   `--verbose-bp-section-orderer` are accepted, as they change nothing.
+  Likewise `-objc_category_merging`, `-objc_relative_method_lists` and
+  `--tail-merge-strings` are refused only if a later `-no_`/`--no-` form
+  does not undo them.
 - The last `-sectalign` for a section wins, as in ld64.lld, but never lowers
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write
@@ -1100,7 +1120,8 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   module's thread-local (LLD 23 writes a stand-in value).
 - **Options.** GNU ld's tuning options (`--[no-]tls-get-addr-optimize`,
   `--[no-]toc-optimize`, `--[no-]plt-align`, `--no-multi-toc`,
-  `--emit-stub-syms`, ...) are accepted and do nothing; `--plt-static-chain`,
+  `--emit-stub-syms`, ...) are accepted and do nothing (a `--plt-align=N`
+  outside GNU ld's -8..=8 is still refused); `--plt-static-chain`,
   `--plt-thread-safe`, `--tls-get-addr-regsave` and
   `--no-save-restore-funcs` are refused.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,

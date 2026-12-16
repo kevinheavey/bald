@@ -2879,6 +2879,41 @@ full arm read 0.933). Steps 75, 85 and 88 patch. Steps 78, 86 and 87,
 hidden by the rest before, refuse for dead-stripped symbols and a
 dropped entry of a section that keeps no room: those refusals are correct.
 
+**rust-analyzer and typst on the Mac (2026-12-16).** These two series
+measured nothing on macOS until the bench script read Clang's response
+files (typst) and Cargo's unhashed `build/<package>/<hash>/out/<crate>`
+outputs (rust-analyzer). Paired against the binary from before the
+moved-unit work, incremental links regressed: rust-analyzer 1.107, typst
+1.070. The moved-unit work links candidates and places before it refuses,
+where the old code refused at selection: refusals took 100-250 ms more.
+Replaying rust-analyzer's steps 77 and 78 found four refusals a full link
+contradicts or that cost for nothing:
+
+- **Names their own object calls.** The record leaves out an object's
+  references to names it defines, so a `Debug::fmt` its `ide_db` unit
+  still calls read as "no longer reached" once its other caller moved
+  units. The patch now pulls such an unchanged definer into the changed
+  set, whose relocations then tell (`bald-macho-incr-stale`). Test:
+  `dead_strip_patches_keep_names_their_own_object_still_reaches`.
+- **Dropped exception tables.** Like the gap check, the "drops an entry
+  of a section that keeps no room" check now skips `__gcc_except_tab`.
+  Test: `dropped_exception_tables_patch`.
+- **`$ld$previous` moves.** CoreFoundation's `.tbd` moves `NSPort` and
+  `NSMachPort` classes to Foundation for targets before 13.0. Collecting
+  weak identities refused any moved name ("CoreFoundation cannot be
+  read"); it now refuses only a moved weak one.
+- **Links not tried.** A link the back-off skips now still takes the
+  plain in-place patch, as a resting one does; and the plain patch that
+  keeps the state reads the state only after its proof holds (16 ms a
+  resting typst link).
+
+Paired against the morning's binary (a9d7b8a8bd): rust-analyzer 45 patches
+against 16, ratio 0.977; typst 20 against 11, 1.000; ruff 84 against 80,
+1.010. The full arms read 0.978, 0.961 and 0.981 on the same code, so the
+runs leaned 2-4% toward the new binary. Many of rust-analyzer's new
+patches take 400 ms, as long as the refusal and full link they replace:
+its patches' cost, not their count, is what is left.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against

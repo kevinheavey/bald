@@ -13,10 +13,10 @@ use rayon::prelude::*;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
-use bald_layout_bin_merge_core::{DEDUP_OWNED, LARGE_MERGE_SHARDS, dedup_result, shard_of};
+use bald_layout_bin_merge_core::{LARGE_MERGE_SHARDS, shard_of};
 use bald_layout_bin_merge_scan::for_each_fragment;
 use bald_layout_merge_types::{MergeFrag, MergeWrite};
-use bald_parallel_write::{UninitVec, assume_init_mut};
+use bald_parallel_write::{SharedInit, assume_init_mut};
 
 const SHARDS: usize = LARGE_MERGE_SHARDS;
 /// Input bytes per scan group: enough to amortize a group's setup and the
@@ -37,12 +37,10 @@ struct Rec {
     fragment: u32,
 }
 
-/// A group's records, shard by shard and in input order within each shard,
-/// with each fragment's word (`meta`) in input order.
+/// A group's records, shard by shard and in input order within each shard.
 struct Group {
     records: Vec<Rec>,
     offsets: [u32; SHARDS + 1],
-    meta: Vec<u32>,
     counts: Vec<u32>,
 }
 
@@ -50,22 +48,17 @@ impl Group {
     /// Place `records`, in input order, shard by shard (a stable counting sort).
     fn sorted(records: &[Rec], counts: Vec<u32>) -> Self {
         let mut offsets = [0u32; SHARDS + 1];
-        let meta: Vec<u32> = records
-            .iter()
-            .map(|rec| {
-                let shard = shard_of::<SHARDS>(rec.h);
-                offsets[shard + 1] += 1;
-                rec.len << SHARD_BITS | shard as u32
-            })
-            .collect();
+        for rec in records {
+            offsets[shard_of::<SHARDS>(rec.h) + 1] += 1;
+        }
         for shard in 0..SHARDS {
             offsets[shard + 1] += offsets[shard];
         }
         let mut next = offsets;
         let mut placed = Vec::with_capacity(records.len());
         let slots = placed.spare_capacity_mut();
-        for (rec, &word) in records.iter().zip(&meta) {
-            let at = &mut next[(word & ((1 << SHARD_BITS) - 1)) as usize];
+        for rec in records {
+            let at = &mut next[shard_of::<SHARDS>(rec.h)];
             slots[*at as usize].write(*rec);
             *at += 1;
         }
@@ -73,7 +66,7 @@ impl Group {
         // record took the next slot of its own shard's range: every slot is
         // written exactly once.
         unsafe { placed.set_len(records.len()) };
-        Self { records: placed, offsets, meta, counts }
+        Self { records: placed, offsets, counts }
     }
 
     #[inline]
@@ -87,8 +80,6 @@ pub struct Grouped {
     groups: Vec<Group>,
     /// Each merge input's first fragment index, plus the total.
     frag_start: Vec<usize>,
-    /// Per fragment, in input order: its length above its shard.
-    meta: Vec<u32>,
 }
 
 impl Grouped {
@@ -141,97 +132,36 @@ pub struct Inputs<'a, 'link> {
 }
 
 /// Deduplicate every fragment, first occurrence first within each (output
-/// name, shard). Returns each fragment's result word (see `DEDUP_OWNED`) by
-/// fragment index, and each shard's totals.
+/// name, shard), and return each merge input's fragment table in input
+/// order, with shard-local output offsets (binning's finish adds the shard
+/// bases), beside each shard's totals. The shards write the tables' entries
+/// as they place fragments: a later pass over per-fragment result words
+/// took ruff's link 0.9 ms after the dedup.
 pub fn dedup<'link>(
     par: &bald_par::Par,
+    storage: &'link LinkStorage,
     grouped: &Grouped,
     inputs: Inputs<'_, 'link>,
     capacity: &[usize],
     keep_writes: bool,
-) -> (Vec<u32>, Vec<ShardOut<'link>>) {
-    include!("dedup.rs")
-}
-
-/// Each merge input's fragment table in input order, with shard-local
-/// output offsets (binning's finish adds the shard bases).
-#[expect(clippy::mut_from_ref, reason = "each table is a fresh, disjoint allocation from the link arena")]
-pub fn tables<'link>(
-    par: &bald_par::Par,
-    storage: &'link LinkStorage,
-    grouped: &Grouped,
-    results: &[u32],
-) -> Vec<&'link mut [MergeFrag]> {
-    let mut slots: Vec<&'link mut [std::mem::MaybeUninit<MergeFrag>]> = par
-        .into_iter(0..grouped.frag_start.len() - 1)
-        .map(|input| storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(grouped.fragments(input))))
+) -> (Vec<&'link mut [MergeFrag]>, Vec<ShardOut<'link>>) {
+    let total = *grouped.frag_start.last().expect("fragment starts end with the total");
+    let frags = storage.with_arena(|arena| arena.slice_uninit::<MergeFrag>(total));
+    // Shards scatter their entries across every table: fault the pages in
+    // first, as for the per-section route's result words.
+    bald_parallel_write::prefault_uninit(par, frags);
+    let writer = SharedInit::new(frags);
+    let shards = include!("dedup.rs");
+    // SAFETY: every fragment's record was in one shard, which wrote its entry.
+    let mut rest = unsafe { assume_init_mut(frags) };
+    let tables = (0..grouped.frag_start.len() - 1)
+        .map(|input| {
+            let (table, tail) = std::mem::take(&mut rest).split_at_mut(grouped.fragments(input));
+            rest = tail;
+            table
+        })
         .collect();
-    // Fill the tables a piece of at most `TABLE_PIECE` fragments at a time,
-    // each piece its own task. Rayon splits a range by count, and a link's
-    // heavy inputs sit together: grouped in ruff's way, one worker filled
-    // half of its 757K fragments while the other eleven idled for 2 ms.
-    let mut pieces: Vec<TablePiece<'_>> = Vec::new();
-    for (input, table) in slots.iter_mut().enumerate() {
-        let start = grouped.frag_start[input];
-        let split = table.len() > TABLE_PIECE;
-        for (k, slots) in table.chunks_mut(TABLE_PIECE).enumerate() {
-            pieces.push(TablePiece { first: start + k * TABLE_PIECE, in_off: 0, slots, split, head: k == 0 });
-        }
-    }
-    // A later piece of a split input starts past the bytes of those before it.
-    if pieces.iter().any(|piece| piece.split) {
-        let sums: Vec<u32> = par
-            .iter(&pieces)
-            .with_max_len(1)
-            .map(|piece| {
-                let words = &grouped.meta[piece.first..piece.first + if piece.split { piece.slots.len() } else { 0 }];
-                words.iter().fold(0u32, |sum, &word| sum.wrapping_add(word >> SHARD_BITS))
-            })
-            .collect();
-        let mut at = 0u32;
-        for (piece, sum) in pieces.iter_mut().zip(sums) {
-            if piece.head {
-                at = 0;
-            }
-            piece.in_off = at;
-            at = at.wrapping_add(sum);
-        }
-    }
-    par.iter_mut(&mut pieces).with_max_len(1).for_each(|piece| {
-        let mut in_off = piece.in_off;
-        for (slot, index) in piece.slots.iter_mut().zip(piece.first..) {
-            let word = grouped.meta[index];
-            let len = word >> SHARD_BITS;
-            let result = results[index];
-            slot.write(MergeFrag {
-                in_off,
-                out_off: result & !DEDUP_OWNED,
-                len,
-                owned: result & DEDUP_OWNED != 0,
-                shard: (word & (SHARDS as u32 - 1)) as u8,
-            });
-            in_off = in_off.wrapping_add(len);
-        }
-    });
-    drop(pieces);
-    // SAFETY: the pieces cover every slot of every table, and each wrote all of its slots.
-    slots.into_iter().map(|table| unsafe { assume_init_mut(table) }).collect()
-}
-
-/// Fragments per task of a table fill.
-const TABLE_PIECE: usize = 1 << 14;
-
-/// Up to `TABLE_PIECE` consecutive slots of one input's fragment table.
-struct TablePiece<'a> {
-    /// The first slot's fragment index.
-    first: usize,
-    /// The first slot's offset in its input.
-    in_off: u32,
-    slots: &'a mut [std::mem::MaybeUninit<MergeFrag>],
-    /// Whether the input has other pieces.
-    split: bool,
-    /// Whether this is the input's first piece.
-    head: bool,
+    (tables, shards)
 }
 
 #[cfg(kani)]
