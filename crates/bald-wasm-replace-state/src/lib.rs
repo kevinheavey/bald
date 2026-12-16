@@ -4,7 +4,9 @@
 //! the old ones, whose symbols a patch must still find).
 //!
 //! Kept beside the relink cache as `<cache>.wasm-replace`, apart from the
-//! patch snapshot, which a rename rewrites.
+//! patch snapshot, which a rename rewrites. A link that only moves the
+//! output notes so in `<cache>.wasm-replace-moved`, tied to the state by its
+//! checksum, rather than rewrite the state.
 
 use bald_cache_codec::{Cursor, write_blob, write_u64 as word, write_usize};
 
@@ -309,7 +311,12 @@ impl State {
     }
 
     pub fn load(cache: &std::path::Path) -> Option<Self> {
-        Self::decode(&bald_input_cache_io::read_regular(&Self::path(cache)).ok()?)
+        let bytes = bald_input_cache_io::read_regular(&Self::path(cache)).ok()?;
+        let mut state = Self::decode(&bytes)?;
+        if let Some(output) = bytes.last_chunk::<8>().and_then(|&sum| moved(cache, sum)) {
+            state.output = output;
+        }
+        Some(state)
     }
 
     /// Replace the state beside `cache` atomically, or remove it.
@@ -317,28 +324,64 @@ impl State {
         if bald_atomic_write::replace(&Self::path(cache), &self.encode()).is_err() {
             let _ = std::fs::remove_file(Self::path(cache));
         }
+        let _ = std::fs::remove_file(moved_path(cache));
     }
 }
 
-/// After an in-place patch rewrote the output that was `before` (its size
-/// and modification time), the state beside `cache` names the output as the
-/// patch left it, if it described the output before. Such a patch changes
-/// only what a changed object's structure fingerprint leaves out: its code
-/// bytes and code relocations. Every body keeps its ordinal and all data its
-/// address, and the symbols, uses and interface recorded here are the same,
-/// so the next re-placing patch need not link in full first.
+/// Where a link that only moved the output notes the output the state
+/// beside `cache` now describes, rather than rewrite the whole (large)
+/// state: the state's checksum, then the output's size and modification
+/// time. A note whose checksum is not the state's is stale.
+fn moved_path(cache: &std::path::Path) -> std::path::PathBuf {
+    bald_input_cache_io::side_file(cache, ".wasm-replace-moved")
+}
+
+const MOVED: &[u8; 8] = b"BWAMOVE1";
+
+/// The output the note beside `cache` names for the state whose checksum
+/// is `sum`, if the note is that state's.
+fn moved(cache: &std::path::Path, sum: [u8; 8]) -> Option<(u64, u64)> {
+    let note = bald_input_cache_io::read_regular(&moved_path(cache)).ok()?;
+    let mut input = Cursor::new(bald_cache_codec::unseal(&note, 0)?.strip_prefix(MOVED.as_slice())?);
+    (input.word()? == u64::from_le_bytes(sum)).then_some(())?;
+    let output = (input.word()?, input.word()?);
+    input.is_done().then_some(output)
+}
+
+/// The output the state beside `cache` was recorded with, and its
+/// checksum, read from its two ends without decoding the rest.
+fn ends(cache: &std::path::Path) -> Option<((u64, u64), [u8; 8])> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(State::path(cache)).ok()?;
+    let (mut head, mut sum) = ([0; 24], [0; 8]);
+    file.read_exact(&mut head).ok()?;
+    file.seek(SeekFrom::End(-8)).ok()?;
+    file.read_exact(&mut sum).ok()?;
+    let mut input = Cursor::new(head.strip_prefix(MAGIC.as_slice())?);
+    Some(((input.word()?, input.word()?), sum))
+}
+
+/// After a link moved or rewrote in place the output that was `before` (its
+/// size and modification time), the state beside `cache` names the output
+/// as it now is, if it described the output before. Such a link is a null
+/// link, or a patch that changes only what a changed object's structure
+/// fingerprint leaves out: its code bytes and code relocations. Every body
+/// keeps its ordinal and all data its address, and the symbols, uses and
+/// interface recorded here are the same, so the next re-placing patch need
+/// not link in full first. Only a note beside the state is written; a
+/// state whose checksum does not match is checked in full when loaded.
 pub fn follow(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path) {
-    let Some(mut state) = State::load(cache).filter(|state| state.output == before) else {
+    let Some((recorded, sum)) = ends(cache) else { return };
+    if moved(cache, sum).unwrap_or(recorded) != before {
         return;
-    };
-    match bald_input_cache_io::stat_path(output) {
-        Some((_, identity)) => {
-            state.output = (identity.size, identity.mtime_ns);
-            state.save(cache);
-        }
-        None => {
-            let _ = std::fs::remove_file(State::path(cache));
-        }
+    }
+    let noted = bald_input_cache_io::stat_path(output).and_then(|(_, identity)| {
+        let mut note = MOVED.to_vec();
+        [u64::from_le_bytes(sum), identity.size, identity.mtime_ns].into_iter().for_each(|w| word(&mut note, w));
+        bald_atomic_write::replace(&moved_path(cache), &bald_cache_codec::seal(note, 0)).ok()
+    });
+    if noted.is_none() {
+        let _ = std::fs::remove_file(State::path(cache));
     }
 }
 
@@ -444,5 +487,40 @@ mod tests {
         for cut in [1, 9, bytes.len() / 2, bytes.len() - 1] {
             assert!(State::decode(&bytes[..cut]).is_none(), "{cut}");
         }
+    }
+
+    #[test]
+    fn moved_outputs_are_noted_beside_the_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, output) = (dir.path().join("cache"), dir.path().join("out.wasm"));
+        let stamp = || {
+            let (_, identity) = bald_input_cache_io::stat_path(&output).unwrap();
+            (identity.size, identity.mtime_ns)
+        };
+        std::fs::write(&output, b"one").unwrap();
+        let state = State { output: stamp(), ..State::default() };
+        state.save(&cache);
+        std::fs::write(&output, b"second").unwrap();
+        // A link that did not start from the recorded output notes nothing.
+        super::follow(&cache, (1, 2), &output);
+        assert_eq!(State::load(&cache).unwrap().output, state.output);
+        super::follow(&cache, state.output, &output);
+        assert_eq!(State::load(&cache).unwrap().output, stamp());
+        // A note follows the next note, not the recorded output.
+        let second = stamp();
+        std::fs::write(&output, b"third!!").unwrap();
+        super::follow(&cache, state.output, &output);
+        assert_eq!(State::load(&cache).unwrap().output, second);
+        super::follow(&cache, second, &output);
+        assert_eq!(State::load(&cache).unwrap().output, stamp());
+        // A new state makes an old note stale, even if the note survives.
+        let note = std::fs::read(super::moved_path(&cache)).unwrap();
+        State { output: (5, 6), ..State::default() }.save(&cache);
+        std::fs::write(super::moved_path(&cache), note).unwrap();
+        assert_eq!(State::load(&cache).unwrap().output, (5, 6));
+        // An output that is gone takes the state with it.
+        std::fs::remove_file(&output).unwrap();
+        super::follow(&cache, (5, 6), &output);
+        assert!(State::load(&cache).is_none());
     }
 }

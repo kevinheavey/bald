@@ -24480,6 +24480,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
  "bald-wasm-room",
+ "tempfile",
 ]
 
 [[package]]
