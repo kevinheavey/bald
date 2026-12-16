@@ -104,7 +104,7 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(call.kwargs.get("workers", 2), workers)
 
     def test_relocation_workers_keep_loop_contracts_and_object_limits(self):
-        for crate, workers in (("bald-output-dyn-relocs", "4"), ("bald-elf-replace-relr", "2")):
+        for crate in ("bald-output-dyn-relocs", "bald-elf-replace-relr"):
             for flags in ([], ["--parallel"]):
                 with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
                         patch.object(kani, "crates_with_proofs", return_value=[crate]), \
@@ -116,7 +116,7 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(command[-2:], ["--object-bits", "11"])
                 self.assertEqual(expected, REQUIRED[crate])
                 if flags:
-                    self.assertEqual(command[command.index("--jobs") + 1], workers)
+                    self.assertEqual(command[command.index("--jobs") + 1], "4")
                 else:
                     self.assertNotIn("--jobs", command)
 
@@ -241,6 +241,20 @@ class RequiredCovers(unittest.TestCase):
         with patch.object(kani, "SHARED_RUN", set(selected)), patch.dict(REQUIRED, {"pkg2": {"a": 1}}):
             self.assertEqual(kani.verification_groups(selected, True), [["pkg1", "pkg3"], ["pkg2"]])
             self.assertEqual(kani.verification_groups(selected, False), [["pkg1"], ["pkg2"], ["pkg3"]])
+
+    def test_batching_does_not_drop_package_specific_flags(self):
+        # Run eligible packages individually to catch overrides bypassed
+        # when the runner handles a multi-package group.
+        selected = sorted(kani.SHARED_RUN - REQUIRED.keys())
+        with patch.object(sys, "argv", ["kani.py", "--parallel", *selected]), \
+                patch.object(kani, "SHARED_RUN", set()), \
+                patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                patch.object(kani, "verify", return_value=0) as verify_one, redirect_stdout(StringIO()):
+            self.assertEqual(kani.main(), 0)
+        self.assertEqual(verify_one.call_count, len(selected))
+        for crate, call in zip(selected, verify_one.call_args_list, strict=True):
+            self.assertEqual(call.args[0], ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate,
+                                           "--jobs", "--output-format=terse"])
 
     def test_short_suites_share_bounded_batches_in_selection_order(self):
         selected = [f"pkg{i}" for i in range(10)]

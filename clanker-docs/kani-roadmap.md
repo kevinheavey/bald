@@ -239,6 +239,21 @@ reduced the combined time for six affected groups from 150 to 138
 seconds and from 178 to 160 in a repeat. Both trials used TCMalloc
 and preserved all 40 harness reports in those groups.
 
+Adding 29 short suites to the batches reduced combined local runner
+time for the affected suites from 576 to 488 seconds across nine jobs.
+All 112 harness reports matched. Repeating the comparison with all 67
+eligible suites on the revised ten-job schedule took 629 seconds before
+and 547 after, with 119 matching reports. Three pairs of packages with
+identical test filenames also produced the same nine reports together
+and apart.
+
+Use individual timings for those 29 suites and for 21 others that took
+at least twice the 20-second default. Replaying the 333 suite timings
+from run 49751306657 with the new estimates reduced the longest of ten
+proof jobs from 28m33s to 26m39s in simulation. This divides existing
+batch times evenly among their suites, excludes setup and gives no
+credit for additional batching or faster RELR proofs.
+
 The scheduled run checks every suite. To repeat the full review on a
 single revision, dispatch **Kani proofs** with mutation replay enabled.
 For full reviews and large batches that would fill all 18 runners, the
@@ -425,8 +440,13 @@ NX flag failed the splitter and NX assertions respectively.
 For `bald-output-dyn-relocs`, four workers took 203 and 176 seconds
 on two sets of four logical CPUs, down from 375 and 257 with two
 workers. Peak sampled memory rose from 4.5 and 4.6 GiB to 6.8 and
-6.3 GiB. All 17 assertion reports and 72 witnesses matched. Keep
-the replacement suite at two workers.
+6.3 GiB. All 17 assertion reports and 72 witnesses matched.
+
+For `bald-elf-replace-relr`, four workers reduced local verification
+time from 228 to 125 seconds and from 154 to 109 seconds on two sets
+of four logical CPUs. Three workers took 117 seconds on the second
+set. Peak sampled memory rose from 6.5 to 9.6 GiB with four workers.
+All 15 harnesses produced the same 10,278 checks and 40 witnesses.
 
 The ten Mach-O proofs took 362 seconds before the change and 205
 afterward. Allowing two compiler processes and three verifier workers

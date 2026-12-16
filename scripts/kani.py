@@ -79,16 +79,23 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-aarch64-encoding", "bald-args-brackets", "bald-args-output-mode", "bald-arm-a8", "bald-elf-arm-pc",
-    "bald-elf-error-policy", "bald-elf-incr-route", "bald-elf-loongarch", "bald-elf-replace-budget",
-    "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64",
-    "bald-gc-edges", "bald-icf-partition", "bald-incremental-slots", "bald-input-cache-check",
-    "bald-input-cache-format", "bald-input-facts", "bald-layout-bin-chunks", "bald-macho-chain-encoding",
+    "bald-aarch64-auth-relr", "bald-aarch64-encoding", "bald-aarch64-got-relax", "bald-args-brackets",
+    "bald-args-output-mode", "bald-arm-a8", "bald-binary-write", "bald-bumpalloc-classes",
+    "bald-codeview-reindex", "bald-elf-arm-pc", "bald-elf-error-policy", "bald-elf-incr-route",
+    "bald-elf-loongarch", "bald-elf-replace-budget", "bald-elf-replace-first", "bald-elf-replace-reloc-aarch64",
+    "bald-elf-replace-reloc-riscv64", "bald-gc-edges", "bald-icf-partition", "bald-icf-prefilter",
+    "bald-incremental-slots", "bald-input-cache-check", "bald-input-cache-format",
+    "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
+    "bald-input-patch-compare", "bald-input-patch-relocs", "bald-input-rank", "bald-layout-bin-chunks",
+    "bald-layout-relax-drift", "bald-lld-lto-options", "bald-llvm-lto-types", "bald-macho-chain-encoding",
     "bald-macho-incr-imports", "bald-macho-incr-live", "bald-macho-incr-slots", "bald-macho-stubs",
-    "bald-macho-unwind-write", "bald-output-apply-util", "bald-pe-directory-merge",
-    "bald-pe-incr-weak-frontier", "bald-pe-write-types", "bald-performance-policy", "bald-resolve-binding",
-    "bald-riscv-encoding", "bald-validate-bindings", "bald-validate-dispatch", "bald-validate-pool",
-    "bald-validate-provider", "bald-veneer-ranges", "bald-wasm-select",
+    "bald-macho-unwind-write", "bald-memory-advice", "bald-output-apply-util", "bald-pe-directory-merge",
+    "bald-pe-gnu-reach", "bald-pe-incr-reserve", "bald-pe-incr-weak-frontier", "bald-pe-lto-support",
+    "bald-pe-write-types", "bald-performance-policy", "bald-pool-topology", "bald-range-index",
+    "bald-reloc-scan", "bald-resolve-binding", "bald-riscv-encoding", "bald-validate-bindings",
+    "bald-validate-dispatch", "bald-validate-merge", "bald-validate-pool", "bald-validate-provider",
+    "bald-validate-replacement", "bald-validate-slots", "bald-validate-startup", "bald-validate-tls-slots",
+    "bald-veneer-ranges", "bald-wasm-data-order", "bald-wasm-select", "bald-x86-retpoline",
 }
 
 
@@ -380,10 +387,8 @@ def main() -> int:
         elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
-            # Four workers fit the relocation writer suite. Keep the
-            # replacement proofs at their existing two-worker limit.
-            workers = "4" if crate == "bald-output-dyn-relocs" else "2"
-            jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
+            # Bound both suites even on hosts with more than four CPUs.
+            jobs = ["--jobs", "4", "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:

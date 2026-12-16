@@ -160,6 +160,61 @@ bald-macho-dyld = 67
 bald-macho-incr-next = 50
 bald-macho-incr-state = 48
 
+# Replace the 20-second default for short suites sharing an invocation
+# and for suites taking at least twice the default. Median individual
+# times from runs 49653928728, 49661498055 and 49670538548, rounded
+# to five seconds with a five-second minimum.
+bald-aarch64-auth-relr = 5
+bald-aarch64-got-relax = 5
+bald-archive-providers = 65
+bald-args-build-elf = 50
+bald-args-pe-conflicts = 45
+bald-args-pe-mingw = 45
+bald-binary-write = 10
+bald-bumpalloc-classes = 5
+bald-codeview-reindex = 5
+bald-driver-options = 55
+bald-driver-options-trie = 45
+bald-elf-replace-reach = 50
+bald-gc-unwind = 40
+bald-icf-prefilter = 10
+bald-input-cache-merge-scan = 10
+bald-input-dedup = 10
+bald-input-file-name = 10
+bald-input-name = 50
+bald-input-patch-compare = 5
+bald-input-patch-relocs = 15
+bald-input-rank = 10
+bald-layout-relax-drift = 5
+bald-lld-lto-options = 15
+bald-llvm-lto-types = 10
+bald-macho-core = 40
+bald-macho-fat = 60
+bald-macho-incr-thunks = 45
+bald-memory-advice = 15
+bald-output-patch-windows = 50
+bald-pdb-dbi = 50
+bald-pe-extract-scan = 55
+bald-pe-gnu-reach = 15
+bald-pe-incr-ordered-record = 45
+bald-pe-incr-reserve = 10
+bald-pe-lto-support = 10
+bald-pe-pseudo-reloc = 45
+bald-pe-write-validate = 50
+bald-pool-topology = 10
+bald-range-index = 10
+bald-reloc-scan = 10
+bald-reproduce = 45
+bald-section-hints = 50
+bald-symbol-insertion-names = 70
+bald-validate-merge = 5
+bald-validate-replacement = 10
+bald-validate-slots = 10
+bald-validate-startup = 10
+bald-validate-tls-slots = 5
+bald-wasm-data-order = 5
+bald-x86-retpoline = 10
+
 # Avoid assigning half a minute to each of the shortest suites.
 bald-aarch64-encoding = 8
 bald-args-brackets = 8
@@ -204,6 +259,8 @@ bald-timing = 20
 # File writes, mapped reads and reopening (X171–X183).
 bald-elf-replace-elf = 100
 bald-elf-replace-image = 80
+# Still 130 after scaling 211 seconds in run 49751306657 by the
+# local four-worker to two-worker time ratio (234 / 382).
 bald-elf-replace-relr = 130
 bald-macho-thunks = 70
 bald-output-patch = 295
