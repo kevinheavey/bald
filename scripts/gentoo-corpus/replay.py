@@ -14,7 +14,7 @@ corpus base root; `ref-lld` and `ref-bfd` force one. Any other value is a host b
 libraries. A reference replay must reproduce the recorded exit status and, on
 success, the exact output bytes.
 
-GCC LTO: a GNU-mode link (GNU ld, or a linker run as ld.bfd) that loads GCC's
+GCC LTO: a link by any linker but the reference LLD (which ignores -plugin) that loads GCC's
 liblto_plugin.so, carries the driver's COLLECT_* variables and has an input
 holding GCC LTO sections runs GCC again: the plugin starts lto-wrapper, which
 runs the driver named by COLLECT_GCC, lto1, the assembler and make. Those
@@ -545,9 +545,10 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             result["status"] = "incomplete"
             result["problems"] = problems[:10]
             return result
-        # LLD ignores -plugin; GNU ld and Bald in GNU mode load it.
-        gnu = "lld" not in os.path.basename(prefix[0])
-        lto = gcc_lto_sandbox(args.base, record, record_args(record, root), root) if gnu else None
+        # The reference LLD ignores -plugin. GNU ld loads it; so does Bald
+        # in GNU mode, and in ld.lld mode for slim GCC IR.
+        real_lld = args.linker in ("ref", "ref-lld") and "lld" in os.path.basename(prefix[0])
+        lto = None if real_lld else gcc_lto_sandbox(args.base, record, record_args(record, root), root)
         lto_binds = lto["binds"] if lto else []
         env = (lto or {}).get("env") or [
             "--setenv", "LD_LIBRARY_PATH", "/corpus-tool/lib", "--setenv", "PATH", "/corpus-tool/bin"]
@@ -570,6 +571,10 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             # Without the toolchain a linker may give up before the plugin
             # writes the file (Bald checks for lto-wrapper first).
             ran = any(os.path.lexists(root / r.lstrip("/")) for r in lto["resolutions"])
+            # A linker run as ld.lld drops the driver's -fresolution=, so
+            # there "ran" means it linked with the toolchain bound in.
+            if record.get("flavor") == "lld" and lto["binds"] and proc.returncode == 0:
+                ran = True
             result["gcc_lto"] = "ran" if ran else "unavailable" if lto["problem"] else "unused"
             if lto["problem"]:
                 result["gcc_lto_problem"] = lto["problem"]
