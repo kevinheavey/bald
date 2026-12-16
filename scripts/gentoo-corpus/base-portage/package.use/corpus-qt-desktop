@@ -1,0 +1,17 @@
+# Backfill pass 2: the USE the Qt/KDE desktop packages' dependencies need
+# (the default profile's flags left 159 of them unresolvable).
+dev-qt/qtbase opengl wayland libproxy X
+kde-frameworks/kwindowsystem wayland X
+kde-frameworks/kconfig dbus qml
+kde-frameworks/prison qml
+kde-frameworks/sonnet qml
+dev-qt/qtmultimedia qml
+dev-qt/qt5compat qml
+media-libs/libglvnd X
+x11-libs/cairo X
+x11-libs/libxkbcommon X
+media-libs/freetype harfbuzz
+app-text/poppler cairo
+x11-libs/wxGTK opengl webkit gstreamer libnotify sdl tiff
+dev-libs/libportal gtk
+gui-libs/gtk wayland X

@@ -19,12 +19,13 @@ that list (never extras) and checks the installed result against it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 
-MAX_ROUNDS = 8
+MAX_ROUNDS = 40
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
 BLOCKS = {
     "keyword": ("The following keyword changes are necessary to proceed:",
@@ -33,6 +34,23 @@ BLOCKS = {
             "/etc/portage/package.use/corpus-autounmask"),
 }
 SUGGESTED_USE = "/etc/portage/package.use/corpus-deps"
+# Binary packages whose recorded dependencies demand USE the configuration
+# does not have (a Qt module built against qtbase -opengl): build those from
+# source instead. In env/ so the job's configuration layer carries it.
+EXCLUDE = "/etc/portage/env/corpus-usepkg-exclude"
+REQUIRED_BY_BINARY = re.compile(r'^\(dependency required by "([^"]+?)::\S+" \[binary\]\)', re.M)
+
+
+def excluded() -> list[str]:
+    try:
+        return open(EXCLUDE).read().split()
+    except OSError:
+        return []
+
+
+def exclude_args() -> list[str]:
+    ex = excluded()
+    return [f"--usepkg-exclude={' '.join(ex)}"] if ex else []
 EMERGE = ["emerge", "--pretend", "--oneshot", "--onlydeps", "--usepkg", "--getbinpkg",
           "--autounmask=y", "--autounmask-use=y", "--autounmask-license=n",
           "--autounmask-keep-masks=y", "--autounmask-write=n"]
@@ -64,7 +82,7 @@ def configure(cpv: str, log) -> int:
     suggested: dict[str, str] = {}
     status = 1
     for round_no in range(1, MAX_ROUNDS + 1):
-        proc = subprocess.run([*EMERGE, f"={cpv}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        proc = subprocess.run([*EMERGE, *exclude_args(), f"={cpv}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         out = proc.stdout.decode("utf-8", "replace")
         log.write(f"### round {round_no}\n{out}")
         status = proc.returncode
@@ -80,6 +98,14 @@ def configure(cpv: str, log) -> int:
             flags = " ".join(f.lstrip("+") for f in change.split(",")[0].split())
             if suggested.get(f"={pkg}") != flags:
                 suggested[f"={pkg}"] = flags
+                changed = True
+        from portage.versions import cpv_getkey
+        for parent in REQUIRED_BY_BINARY.findall(out):
+            cp = cpv_getkey(parent)
+            if cp and cp not in excluded():
+                os.makedirs(os.path.dirname(EXCLUDE), exist_ok=True)
+                with open(EXCLUDE, "a") as f:
+                    f.write(cp + "\n")
                 changed = True
         for path, lines in written.items():
             if lines:
@@ -108,7 +134,7 @@ def merge_list(cpv: str) -> list[dict]:
     # The options the emerge command line would use, EMERGE_DEFAULT_OPTS
     # (--with-bdeps, --binpkg-respect-use) included.
     args = shlex.split(settings.get("EMERGE_DEFAULT_OPTS", "")) + [
-        a for a in EMERGE if a.startswith("--") and not a.startswith("--autounmask")] + ["--autounmask=n"]
+        a for a in EMERGE if a.startswith("--") and not a.startswith("--autounmask")] + exclude_args() + ["--autounmask=n"]
     _, opts, _ = parse_opts(args, silent=True)
     for root in trees:
         trees[root]["bintree"].populate(getbinpkgs=True)

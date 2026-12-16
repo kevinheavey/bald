@@ -54,7 +54,10 @@ uv and about 300 GB of free disk for a pilot.
 6. Copy `base-portage/` over `WORK/base/etc/portage/` (`cp -r`). It holds the
    few per-package fixes the stage3's GCC needs: GHC 9.0.2 (needed by the
    stable Haskell packages) gets two source patches, `-Wno-error=` flags and a
-   serial `make`.
+   serial `make`. Leave out `package.use/corpus-qt-desktop` until the main run
+   has finished: it is for a last pass over the Qt/KDE packages whose
+   dependencies did not resolve with the profile's USE (`run-builds.py
+   --packages`, after moving their first results aside).
 
 ## Build, replay, assemble
 

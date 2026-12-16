@@ -154,7 +154,12 @@ copied every input before the build could delete it. Gentoo's own
 configuration was used unchanged except for `scripts/gentoo-corpus/base-portage/`:
 `dev-lang/ghc-9.0.2`, which the stable Haskell packages need, does not build
 with GCC 16 as shipped, so it got two small source patches, three
-`-Wno-error=` flags and a serial `make`. The build scripts are in
+`-Wno-error=` flags and a serial `make`. Some Qt and KDE desktop packages
+could not be resolved with the profile's default USE (their binary
+dependencies were built against a `dev-qt/qtbase` with OpenGL, Wayland and X);
+they were built last with `package.use/corpus-qt-desktop`, and binary
+packages whose dependencies still disagreed were built from source. Every
+package's resolved USE is in its plan. The build scripts are in
 the Bald repository under
 [`scripts/gentoo-corpus/`](https://github.com/kevinheavey/bald/tree/main/scripts/gentoo-corpus).
 
