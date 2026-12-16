@@ -80,3 +80,30 @@ fn assert_messages_follow_frontend_token_grammar() {
         }
     }
 }
+
+#[test]
+fn letter_first_words_are_numbers_only_with_a_hex_suffix() {
+    use bald_script_expr::Expr;
+    let parse = |source: &str| {
+        let mut st = State::default();
+        let mut p = Parser {
+            src: source.as_bytes(),
+            pos: 0,
+            st: &mut st,
+            load: None,
+            include_eof: false,
+            output_address: false,
+        };
+        p.expr().unwrap()
+    };
+    // GNU ld 2.44 reads these as numbers.
+    for (source, value) in
+        [("abh", 0xab), ("ABH", 0xab), ("ffx", 0xff), ("ffX", 0xff), ("10b", 2), ("17o", 0o17), ("99d", 99)]
+    {
+        assert_eq!(parse(source), Expr::Num(value), "{source}");
+    }
+    // ...and these as symbols, not radix-suffixed hex digits.
+    for name in ["add", "fd", "cb", "db", "bad", "dead", "feed", "abo", "fb"] {
+        assert_eq!(parse(name), Expr::Sym(name.into()), "{name}");
+    }
+}

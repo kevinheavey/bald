@@ -774,13 +774,13 @@ impl<'a> ExprParser for Parser<'a> {
             {
                 return Err(format!("expected `(` after {name}").into());
             }
+            // A word that starts with a letter is a number only with a hex
+            // suffix: GNU ld 2.44 reads `abh` and `ffx` as numbers but `add`,
+            // `fd` and `dead` as symbols (the b, o and d radix suffixes follow
+            // a leading digit, which `number` scans).
             if name.len() > 1
                 && (matches!(name.as_bytes().last(), Some(b'h' | b'H'))
-                    || !self.st.lld
-                        && matches!(
-                            name.as_bytes().last(),
-                            Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O' | b'd' | b'D')
-                        ))
+                    || !self.st.lld && matches!(name.as_bytes().last(), Some(b'x' | b'X')))
                 && name.as_bytes()[..name.len() - 1].iter().all(u8::is_ascii_hexdigit)
                 && let Some((value, _)) = bald_script_number::scan_for(name.as_bytes(), number_dialect(self))?
             {
