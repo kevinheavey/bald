@@ -6533,3 +6533,29 @@ fn gc_roots_keep_in_discard_and_guarded_reads() {
     }
 }
 
+/// An empty output section that keeps a later file offset at the TLS
+/// template's address adds no bytes to ld.lld's PT_TLS file image.
+#[test]
+fn lld_tls_file_size_ignores_empty_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "tls.s",
+        ".text\n.globl get\nget: movq tv@gottpoff(%rip), %rax\nmovl %fs:(%rax), %eax\nret\n\
+         .section .tdata,\"awT\"\n.globl tv\ntv: .long 7\n",
+    );
+    let script = t.write(
+        "tls.ld",
+        "SECTIONS { . = SIZEOF_HEADERS; .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) }\n\
+         .hash : { *(.hash) } .rela.dyn : { *(.rela.*) } . = ALIGN(0x1000); .text : { *(.text .text.*) }\n\
+         . = ALIGN(0x1000); .data.rel.ro : { *(.data.rel.ro*) } .tdata : { *(.tdata .tdata.*) }\n\
+         .data : { *(.data .data.*) } }",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let lib = t.path("tls.so");
+    Command::new(&lld).arg("-shared").arg("-T").arg(&script).arg(&obj).arg("-o").arg(&lib).checked_output();
+    let phdrs = readelf_ok(&["-lW"], &lib);
+    let tls = phdrs.lines().find(|line| line.trim_start().starts_with("TLS")).unwrap();
+    let fields: Vec<_> = tls.split_whitespace().collect();
+    assert_eq!((fields[4], fields[5]), ("0x000004", "0x000004"), "{tls}");
+}

@@ -866,8 +866,14 @@ pub fn tls_file_size(
     order[..=last]
         .iter()
         .map(|&section| &outsecs[section])
+        // An empty section at a TLS address can keep a later file offset
+        // (a dropped `.data.rel.ro`): it holds no template bytes.
         .filter(|section| {
-            !section.is_nobits() && section.flags & SHF_ALLOC != 0 && section.addr >= start && section.addr < end
+            !section.is_nobits()
+                && section.size != 0
+                && section.flags & SHF_ALLOC != 0
+                && section.addr >= start
+                && section.addr < end
         })
         .map(|section| section.offset.get() + section.size.min(end - section.addr))
         .max()
