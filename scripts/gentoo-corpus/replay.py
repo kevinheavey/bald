@@ -155,6 +155,9 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
     links: list[dict] = list(record.get("root_symlinks") or root_links)
     for inp in inputs:
         if "sha256" not in inp:
+            # /dev/null (a probe linking an empty input) is the sandbox's own.
+            if inp.get("path") == "/dev/null" or inp.get("real") == "/dev/null":
+                continue
             problems.append(f"missing input {inp.get('path')}: {inp.get('error')}")
             continue
         path = inp["path"]

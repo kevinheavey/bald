@@ -429,7 +429,9 @@ def main() -> int:
                 add_base_ld_so_conf(rec, args.work / "base", args.store)
                 cid = case_id(rec)
                 reason = None
-                inputs = rec.get("inputs", []) + rec.get("response_files", [])
+                # /dev/null stays in the arguments; every replay sandbox has one.
+                inputs = [i for i in rec.get("inputs", []) + rec.get("response_files", [])
+                          if "/dev/null" not in (i.get("path"), i.get("real"))]
                 if any("sha256" not in i for i in inputs):
                     reason = "incomplete inputs"
                 elif not rec.get("depfile") and not rec.get("inputs_from"):
