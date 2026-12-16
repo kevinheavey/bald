@@ -191,7 +191,7 @@ fn whole_without_subsections(section: &MachoSection) -> bool {
                 .any(|list| name.starts_with(list)))
 }
 
-/// A name, other than a local `l` label, that an atom in `dropped` (by
+/// A name, other than a local `l` label at its start, that an atom in `dropped` (by
 /// object and atom) holds beside the `losing` weak copies (by object and
 /// symbol): dropping the atom would take it along, which the full link's
 /// coalescing never does.
@@ -207,8 +207,12 @@ pub fn other_name_in_atoms<'o>(
     holders.into_iter().find_map(|object_index| {
         let object = &objects[object_index];
         object.symbols.iter().enumerate().find_map(|(index, symbol)| {
-            let label =
-                !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !object.is_lto_weak_anchor(index);
+            // An `l` label at the atom's start is an alias of the copy; one
+            // inside names more, which the full link keeps if reached.
+            let label = !symbol.is_ext()
+                && object.sym_name(symbol).starts_with(b"l")
+                && !object.is_lto_weak_anchor(index)
+                && object.sections.get(object.sym_sect[index].index()).is_some_and(|s| s.addr == symbol.n_value);
             (!symbol.is_stab()
                 && symbol.is_defined_sect()
                 && !label

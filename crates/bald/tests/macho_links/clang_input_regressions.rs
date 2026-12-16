@@ -600,3 +600,46 @@ fn haswell_objects_are_refused_in_plain_x86_64_images() {
     let output = link(&bald_executable(), "x86_64h", &root, &t.path("haswell-out"), &[plain, haswell]);
     assert_success(&output, "x86_64h");
 }
+
+/// A losing weak copy's atom may hold more than the copy: the rest of a
+/// section without subsections, or code after an `l` label. Folding that
+/// atom onto the winning copy sent a reference to the extra code to the
+/// winner plus its offset, into unrelated code.
+#[test]
+fn losing_weak_atoms_keep_the_code_beyond_the_copy() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let weak = ".text\n.globl _w\n.weak_definition _w\n.p2align 2\n_w: mov w0, #";
+    let winner = assemble(
+        &t,
+        "arm64",
+        "winner.s",
+        &format!("{weak}1\n ret\n.globl _main\n_main: ret\n.subsections_via_symbols\n"),
+    );
+    for (name, helper, subsections) in
+        [("plain", "l_helper", ""), ("named", "_helper", ""), ("split", "l_helper", ".subsections_via_symbols\n")]
+    {
+        let loser = assemble(
+            &t,
+            "arm64",
+            &format!("{name}.s"),
+            &format!(
+                "{weak}2\n ret\n{helper}: mov w0, #42\n ret\n.data\n.globl _ptr\n.p2align 3\n_ptr: .quad {helper}\n{subsections}"
+            ),
+        );
+        let out = t.path(name);
+        let inputs = [winner.to_str().unwrap(), loser.to_str().unwrap(), "-fixup_chains"];
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &inputs), name);
+        let fixups = objdump(&["--macho", "--dyld-info"], &out);
+        let target = fixups
+            .lines()
+            .find(|line| line.contains(" __data ") && line.contains(" rebase "))
+            .and_then(|line| line.split_whitespace().last())
+            .and_then(|target| target.strip_prefix("0x"))
+            .unwrap_or_else(|| panic!("{name}: {fixups}"))
+            .to_ascii_lowercase();
+        let code = objdump(&["-d", "--no-show-raw-insn"], &out);
+        let instruction = code.lines().find(|line| line.trim_start().starts_with(&format!("{target}:")));
+        assert!(instruction.is_some_and(|line| line.contains("#0x2a")), "{name}: {target}\n{code}");
+    }
+}
