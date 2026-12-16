@@ -851,7 +851,6 @@ pub fn patch(
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }
-            bald_output_clone::warm(&state_path);
             if snapshot.save(&snapshot_path).is_none() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
