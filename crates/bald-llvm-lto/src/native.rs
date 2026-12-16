@@ -79,7 +79,11 @@ impl<'input> NativeInput<'input> {
         if self.linker_options.get().is_none() {
             // LLVM already serialized COFF directives beside its symbols.
             // Avoid materializing all function bodies merely to read that string.
-            let options = match bald_llvm_irsymtab::coff_linker_options(self.bytes) {
+            // It fills that string for COFF only: Mach-O autolink options
+            // (`!llvm.linker.options`) are read from the module.
+            let apple = bald_llvm_irsymtab::target_triple(self.bytes)
+                .is_some_and(|triple| triple.windows(5).any(|w| w == b"apple" || w == b"darwi"));
+            let options = match bald_llvm_irsymtab::coff_linker_options(self.bytes).filter(|_| !apple) {
                 Some(options) => options.to_vec(),
                 None => Module::parse_metadata_eager(&session.lib, self.bytes)?.linker_options(),
             };

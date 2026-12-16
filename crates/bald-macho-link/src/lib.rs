@@ -183,6 +183,17 @@ pub fn link<'link>(
         FxHashSet::default()
     };
     weak_defs.extend(interposable.iter().copied());
+    // Under flat lookup a selector stub's dispatcher is imported even when
+    // no input names it, as ld64 makes it an undefined proxy.
+    if flat_ok
+        && names.find(b"_objc_msgSend").is_none()
+        && objects.iter().any(|object| {
+            (object.symbols.iter())
+                .any(|symbol| symbol.is_undef() && object.sym_name(symbol).starts_with(b"_objc_msgSend$"))
+        })
+    {
+        names.intern_unchecked(b"_objc_msgSend");
+    }
     let Discovery {
         mut stub_names,
         objc_stub_names,

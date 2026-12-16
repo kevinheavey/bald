@@ -147,3 +147,76 @@ fn every_option_of_a_linker_option_command_is_auto_linked() {
     let (_, out) = link_with_puts(&t, "multi", "arm64", &[&main], &[&dir], "1");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// Clang writes autolink options into bitcode as `!llvm.linker.options`.
+/// Their irsymtab string is filled for COFF only, so bald took it as
+/// "none" for Mach-O bitcode and never linked the library.
+#[test]
+fn bitcode_linker_options_are_auto_linked() {
+    let Some(t) = Md::with_tools() else { return };
+    let libs = t.path("libs");
+    write_stub(&libs, "libbar.tbd", "/usr/lib/libbar.dylib", "_barfn");
+    let tgt = target("arm64");
+    let ir = t.path("auto.ll");
+    let output = std::process::Command::new("clang")
+        .args(["-target", &tgt, "-O1", "-S", "-emit-llvm", "-x", "c", "-", "-o"])
+        .arg(&ir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write as _;
+            child.stdin.take().unwrap().write_all(b"extern int barfn(void);\nint main(void) { return barfn(); }\n")?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let mut text = std::fs::read_to_string(&ir).unwrap();
+    text.push_str("!llvm.linker.options = !{!100}\n!100 = !{!\"-lbar\"}\n");
+    std::fs::write(&ir, text).unwrap();
+    for lto in ["-flto=full", "-flto=thin"] {
+        let object = t.path(&format!("auto{}.o", &lto[6..]));
+        let output = std::process::Command::new("clang")
+            .args(["-target", &tgt, lto, "-c"])
+            .arg(&ir)
+            .arg("-o")
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let dir = format!("-L{}", libs.display());
+        let (path, out) = link_with_puts(&t, &format!("auto{}", &lto[6..]), "arm64", &[&object], &[&dir], "1");
+        assert!(out.status.success(), "{lto}: {}", String::from_utf8_lossy(&out.stderr));
+        let image = std::fs::read(path).unwrap();
+        assert!(image.windows(21).any(|w| w == b"/usr/lib/libbar.dylib"), "{lto}");
+    }
+}
+
+/// Under flat lookup ld64 imports the selector stubs' dispatcher even when
+/// no input names `_objc_msgSend`. Bald bound `_objc_msgSend$foo` itself,
+/// which no image exports.
+#[test]
+fn selector_stubs_import_the_dispatcher_by_flat_lookup() {
+    let Some(t) = Md::with_tools() else { return };
+    for arch in ["arm64", "x86_64"] {
+        let call = if arch == "arm64" { "bl" } else { "callq" };
+        let object = t.compile(
+            &["clang", "-target", &target(arch)],
+            &format!("stubs_{arch}.s"),
+            &format!(".text\n.globl _call_foo\n_call_foo:\n  {call} _objc_msgSend$foo\n  ret\n"),
+            &[],
+        );
+        let (path, out) = link_with_puts(
+            &t,
+            &format!("stubs_{arch}"),
+            arch,
+            &[&object],
+            &["-dylib", "-undefined", "dynamic_lookup"],
+            "1",
+        );
+        assert!(out.status.success(), "{arch}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!crate::support::binds_of(&path, "_objc_msgSend").is_empty(), "{arch}");
+        assert!(crate::support::binds_of(&path, "_objc_msgSend$foo").is_empty(), "{arch}");
+        let image = std::fs::read(&path).unwrap();
+        assert!(bald_test_support_macho::image::section(&image, "__objc_stubs").is_some(), "{arch}");
+    }
+}
