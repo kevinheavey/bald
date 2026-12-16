@@ -234,6 +234,11 @@ fn parse_impl<'link, const LLD: bool>(
                 let count =
                     wire.count(bytes.len()).ok_or_else(|| msg(format!("{name}: truncated relocation table")))?;
                 tables.install(slots, vacant, Relocations::Full(&[]));
+                // A GC source (a link-order or note section) still has its
+                // edges scanned from the decoded rows: size the edge column.
+                if graph_source {
+                    alloc_rela_count += count;
+                }
                 if count > 0 {
                     lazy.push(LazyRelocations::wire(target as u32, bytes, count, (wire, machine, target_bytes)));
                 }
