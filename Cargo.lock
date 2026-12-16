@@ -10964,6 +10964,7 @@ dependencies = [
  "bald-macho-dylib",
  "bald-macho-eh-prune",
  "bald-macho-fat",
+ "bald-macho-flat-imports",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-read",
@@ -11284,6 +11285,14 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-flat-imports"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-fat",
+ "bald-macho-types",
 ]
 
 [[package]]

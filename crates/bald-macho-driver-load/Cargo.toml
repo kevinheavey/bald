@@ -26,6 +26,7 @@ bald-llvm-irsymtab.workspace = true
 bald-macho-types.workspace = true
 bald-macho-driver-archive.workspace = true
 bald-macho-archive-tentative.workspace = true
+bald-macho-flat-imports.workspace = true
 bald-macho-driver-dylibs.workspace = true
 bald-macho-driver-lto.workspace = true
 bald-macho-driver-paths.workspace = true
