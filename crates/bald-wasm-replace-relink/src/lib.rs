@@ -116,6 +116,10 @@ fn relink<'a>(
     if !opts.reserves_room() {
         return Err("the image keeps no room".into());
     }
+    // A re-place binds by the inputs' names, which --wrap renames.
+    if !opts.wrap.is_empty() {
+        return Err("--wrap renames the symbols a re-place binds by name".into());
+    }
     let cache_path = cache.cache_path().ok_or("no relink cache")?;
     let mut state = State::load(cache_path).ok_or("no re-place state")?;
     if after_replace && !state.replaced {

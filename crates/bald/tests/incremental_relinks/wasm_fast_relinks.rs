@@ -1714,6 +1714,66 @@ fn re_places_that_need_a_function_table_the_image_lacks_link_in_full() {
     }
 }
 
+/// A re-place binds by name what the edit's units name: an edit it cannot
+/// see through links in full, and the output is a full link's. Here a wasm
+/// global's type changes in the units that define and use it, `--wrap`
+/// renames what an unchanged unit calls, and an archive member the edit no
+/// longer requests stops being exported.
+#[test]
+fn re_places_decline_global_types_wraps_and_exported_members() {
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--export=run"]) else { return };
+    let run_c = "int f(int), h(int);\nint run(void) { return f(3) * 1000 + h(3); }\n";
+    let wide = |ty: &str, op: &str| if ty == "i64" { op.to_owned() } else { String::new() };
+    for ty in ["i32", "i64"] {
+        let define = format!(
+            ".globaltype gv, {ty}\n.globl gv\ngv:\n.section .text.f,\"\",@\n.globl f\n.type f,@function\nf:\n\
+             .functype f (i32) -> (i32)\nlocal.get 0\nglobal.get gv\n{}\ni32.add\nend_function\n",
+            wide(ty, "i32.wrap_i64")
+        );
+        let set = format!(
+            ".globaltype gv, {ty}\n.section .text.h,\"\",@\n.globl h\n.type h,@function\nh:\n\
+             .functype h (i32) -> (i32)\nlocal.get 0\n{}\nglobal.set gv\nglobal.get gv\n{}\nend_function\n",
+            wide(ty, "i64.extend_i32_s"),
+            wide(ty, "i32.wrap_i64")
+        );
+        t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1"]).to_string_lossy().into_owned()];
+        for (name, source) in [("u0.rcgu.s", define), ("u1.rcgu.s", set)] {
+            t.inputs.push(t.compile(name, &source, &[]).to_string_lossy().into_owned());
+        }
+        relink(&t, &[], Verdict::Full);
+    }
+
+    let mut t = Relink::new(&["--incremental", "--export=run", "--wrap=f"]);
+    let call = "int f(int);\nint g(int x) { return f(x) * 100 + x; }\n";
+    let main = "int g(int);\nint run(void) { return g(1); }\n";
+    for body in ["return __real_f(x) + 5;", "return 9;"] {
+        let lib = format!("int f(int x) {{ return x * 10; }}\nint __real_f(int);\nint __wrap_f(int x) {{ {body} }}\n");
+        t.inputs.clear();
+        t.add("main.rcgu.c", main, &["-O1"]);
+        t.add("u.rcgu.c", call, &["-O1"]);
+        t.add("lib.rcgu.c", &lib, &["-O1"]);
+        relink(&t, &[], Verdict::Full);
+    }
+
+    for exports in [&["--export-dynamic"][..], &["--export-all"]] {
+        let mut t = Relink::new(&[&["--incremental", "--export=run"][..], exports].concat());
+        let member = t.compile(
+            "m2.c",
+            "__attribute__((visibility(\"default\"))) int m2f(int x) { return x + 200; }\n",
+            &["-O1"],
+        );
+        let archive = t.path("libm.a");
+        bald_test_support_host_tools::skip_unless!(pack_archive(&archive, [&member]), "skipping: llvm-ar unavailable");
+        for body in ["int m2f(int);\nint g(int x) { return m2f(x); }\n", "int g(int x) { return x + 1; }\n"] {
+            t.inputs.clear();
+            t.add("main.rcgu.c", main, &["-O1"]);
+            t.add("u.rcgu.c", body, &["-O1"]);
+            t.inputs.push(archive.to_string_lossy().into_owned());
+            relink(&t, &[], Verdict::Full);
+        }
+    }
+}
+
 /// An edit binds names as the link does: an edited unit's weak definitions
 /// lose to another unit's strong ones (a choice the link makes, so the edit
 /// links in full), and a definition it adds for a name an unchanged unit
@@ -3166,7 +3226,8 @@ fn a_re_placed_reference_binds_to_the_strong_definition_after_a_weak_copy() {
 /// a fresh link of the edit behaves.
 #[test]
 fn new_data_fills_what_dropped_data_left() {
-    let b1 = "int tab[16] = {1, 2, 3, 4, 5, 6, 7, 8};\nint keep = 3;\nint g(int x) { tab[x] += keep; return tab[x]; }\n";
+    let b1 =
+        "int tab[16] = {1, 2, 3, 4, 5, 6, 7, 8};\nint keep = 3;\nint g(int x) { tab[x] += keep; return tab[x]; }\n";
     let b2 = "short fresh[6] = {9, 8, 7};\nint keep = 3;\nchar more[5] = {4};\n\
               int g(int x) { fresh[x] += keep; more[x] += 1; return fresh[x] * 10 + more[x]; }\n";
     let own = "int g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + g(0); }\n";
@@ -3240,8 +3301,14 @@ fn rebuilt_rlibs_re_place_the_units_that_changed() {
     let other = "int other(int x) { return x * 7; }\n";
     let dep = |body: &str| format!("int other(int);\nint dep(int x) {{ {body} }}\n");
     let d1 = dep("return other(x) + 1;");
-    let d2 = format!("int table[3] = {{4, 5, 6}};\nint step(int x) {{ return table[x % 3] + x; }}\n{}", dep("return step(other(x));"));
-    let d3 = format!("int table[3] = {{7, 8, 9}};\nint step(int x) {{ return table[x % 3] * x; }}\n{}", dep("return step(other(x)) + 2;"));
+    let d2 = format!(
+        "int table[3] = {{4, 5, 6}};\nint step(int x) {{ return table[x % 3] + x; }}\n{}",
+        dep("return step(other(x));")
+    );
+    let d3 = format!(
+        "int table[3] = {{7, 8, 9}};\nint step(int x) {{ return table[x % 3] * x; }}\n{}",
+        dep("return step(other(x)) + 2;")
+    );
     let (a, b) = ("0eop9ftowezjzfyliwsq4dlzm", "1kq0wd8hd5c3dsdg5nb81w3ce");
     let steps: [&[(&str, &str)]; 3] = [&[(a, &d1), (b, other)], &[(a, &d2), (b, other)], &[(a, &d3), (b, other)]];
     if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
@@ -3257,15 +3324,19 @@ fn rebuilt_rlibs_select_their_units_as_a_link_would() {
     let spare = "int spare(int x) { return x * 11; }\n";
     let dep = |body: &str| format!("int spare(int);\nint dep(int x) {{ {body} }}\n");
     let (d1, d2) = (dep("return x + 1;"), dep("int s = 3; for (int i = 0; i < x; i++) s += spare(i); return s;"));
-    let steps: [&[(&str, &str)]; 2] =
-        [&[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)], &[("0eop9ftowezjzfyliwsq4dlzm", &d2), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)]];
+    let steps: [&[(&str, &str)]; 2] = [
+        &[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)],
+        &[("0eop9ftowezjzfyliwsq4dlzm", &d2), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)],
+    ];
     if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
         assert_eq!(verdicts, [Verdict::Full, Verdict::Replace]);
     }
     // `dep` moves to a unit the link did not have.
     let moved = "int dep(int x) { return x * 9 + 2; }\n";
-    let steps: [&[(&str, &str)]; 2] =
-        [&[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)], &[("0eop9ftowezjzfyliwsq4dlzm", spare), ("2xx0wd8hd5c3dsdg5nb81w3ce", moved)]];
+    let steps: [&[(&str, &str)]; 2] = [
+        &[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)],
+        &[("0eop9ftowezjzfyliwsq4dlzm", spare), ("2xx0wd8hd5c3dsdg5nb81w3ce", moved)],
+    ];
     if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
         assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
     }

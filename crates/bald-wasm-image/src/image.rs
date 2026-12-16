@@ -216,7 +216,14 @@ pub fn image(
     };
     let resolve = |r| patcher.resolve(r);
     // The roots of what keeps each import live, for a re-placing patch.
-    let witness_exports = if opts.record_patch { exports.clone() } else { Default::default() };
+    // A member's own exports do not select it; only --export does, as -u.
+    let witness_exports: std::collections::BTreeMap<_, _> = match opts.record_patch {
+        true => (exports.iter())
+            .filter(|(name, r)| !objects[r.0].lazy || opts.exports.contains(*name))
+            .map(|(name, &r)| (name.clone(), r))
+            .collect(),
+        false => Default::default(),
+    };
     let mut compressed_bodies = Vec::new();
     if opts.sections.compressed() {
         let mut position = uint_len(function_layout.function_count) as u32;

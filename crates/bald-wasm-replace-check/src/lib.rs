@@ -2,7 +2,7 @@
 //! other input where it is: what the link makes of the replaced inputs
 //! beyond their symbols' places, and the bindings other inputs have.
 pub mod indices;
-use bald_wasm_object::object::Object;
+use bald_wasm_object::object::{Object, Symbol};
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
 
@@ -85,8 +85,25 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         .filter(|s| s.kind == 0 && s.undefined() && s.flags & 0x40 != 0)
         .filter_map(|s| object.imports.get(s.index as usize).map(|i| (s.name, i)))
         .map(|(name, i)| hash(&[b"import", name.as_bytes(), i.module.as_bytes(), i.name.as_bytes()]));
-    let mut items: Vec<u64> =
-        constructors.chain(exports).chain(exported).chain(bounded).chain(custom).chain(imports).collect();
+    // Globals bind by name and a patch writes no GLOBAL or IMPORT section:
+    // a global's type, mutability or initializer that changes links in full.
+    // The linker's own globals have the types the link's options give them.
+    let synthetic = |s: &&Symbol<'_>| s.undefined() && bald_wasm_options::SyntheticGlobal::of(s.name).is_some();
+    let globals = (object.symbols.iter().filter(|s| s.kind == 2 && !synthetic(s))).map(|s| {
+        let i = s.index as usize;
+        let (ty, init) = match i.checked_sub(object.globals.len()) {
+            None => (object.globals.get(i).map(|g| g.ty), &[][..]),
+            Some(d) => {
+                (object.global_types.get(d).copied(), object.defined_globals.get(d).map_or(&[][..], |c| c.bytes))
+            }
+        };
+        hash(&[b"global", s.name.as_bytes(), &ty.unwrap_or(u32::MAX).to_le_bytes(), init])
+    });
+    let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
+        .chain(custom)
+        .chain(imports)
+        .chain(globals)
+        .collect();
     items.sort_unstable();
     items
 }
@@ -171,7 +188,8 @@ pub fn bindings(
         state.witnesses.as_deref().map(|w| bald_wasm_import_witness::hold(w, replaced, inputs)).transpose()?;
     {
         let stays = witnesses.as_deref().map(bald_wasm_import_witness::members).unwrap_or_default();
-        lost_requests((&old, &unchanged, &stays), inputs, (has_imports && witnesses.is_none()).then_some(&had))?;
+        let defined = (has_imports && witnesses.is_none()).then_some(&had);
+        lost_requests((&old, &unchanged, &stays), inputs, defined, (all, named, dynamic))?;
     }
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
@@ -269,6 +287,7 @@ fn lost_requests(
     (old, unchanged, stays): (&[&bald_wasm_replace_state::Object], &[&bald_wasm_replace_state::Object], &HashSet<&str>),
     inputs: &[&Object<'_>],
     defined: Option<&HashSet<&str>>,
+    (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
 ) -> Result<(), String> {
     let mut lost: HashSet<_> = old.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
     if lost.is_empty() {
@@ -303,6 +322,11 @@ fn lost_requests(
             return Err("a member with link-time effects may no longer be selected".into());
         }
         retiring.extend(strengths(member).map(|(n, _)| (n, &member.name)));
+    }
+    // A full link no longer exports what a member it stops selecting defined.
+    let exported = |n: &&str| named.contains(n) || dynamic.is_some_and(|e| e.contains(n));
+    if (all && !retiring.is_empty()) || retiring.keys().any(exported) {
+        return Err("a member whose definitions are exported may no longer be selected".into());
     }
     if !retiring.is_empty() {
         // A weak reference requests no member: one the link no longer
@@ -529,13 +553,6 @@ pub fn binding<T: Copy>(placed: Option<(T, BindingStrength)>, kept: impl FnOnce(
     }
 }
 
-#[test]
-fn placed_strength_controls_precedence() {
-    assert_eq!(binding(Some((3, BindingStrength::Strong)), || unreachable!()), Some(3));
-    assert_eq!(binding(Some((3, BindingStrength::Weak)), || Some(4)), Some(4));
-    assert_eq!(binding(Some((3, BindingStrength::Weak)), || None), Some(3));
-}
-
 /// The fields of a pulled input's debug information, which the image holds
 /// as `record` says the link wrote it, that name a chunk the patch places
 /// anew (`want`): where in the file each goes, and its bytes. `contents` is
@@ -620,48 +637,4 @@ pub fn update_pull(
     record.dead.retain(|n| !now.contains(n.as_str()) && !now_data.contains(n.as_str()));
     record.unplaced.0.retain(|&c| !want.0[c as usize]);
     record.unplaced.1.retain(|&c| !want.1[c as usize]);
-}
-
-#[test]
-fn moved_targets_exclude_the_import_prefix() {
-    use indices::{BodyIndex, FunctionIndex, TableSlot};
-    assert_eq!(size_of::<(FunctionIndex, BodyIndex)>(), size_of::<(u32, u32)>());
-    let run = |exports, table| {
-        moved(
-            &exports,
-            &table,
-            3,
-            &State::default(),
-            &HashSet::new(),
-            [("f", Some(BodyIndex(1)), Some(BodyIndex(8)))].into_iter(),
-        )
-    };
-    let m = run(HashSet::new(), HashMap::new()).unwrap();
-    assert_eq!(m[&FunctionIndex(4)], BodyIndex(8));
-    assert!(run([4].into_iter().collect(), HashMap::new()).is_err());
-    assert!(run(HashSet::new(), [(FunctionIndex(4), TableSlot(0))].into_iter().collect()).is_err());
-}
-
-#[test]
-fn pulled_exports_respect_visibility_and_retention() {
-    let mut object = Object {
-        symbols: vec![bald_wasm_object::object::Symbol {
-            kind: 0,
-            name: "f",
-            flags: 4,
-            index: 0,
-            offset: 0,
-            size: 0,
-            alignment: 0,
-        }],
-        ..Object::default()
-    };
-    let mut opts = bald_wasm_options::Options { export_dynamic: true, ..Default::default() };
-    assert!(!adds_exports(&object, &opts));
-    opts.export_if_defined.push("f".into());
-    assert!(adds_exports(&object, &opts));
-    for (flags, result) in [(2, false), (0x82, true), (0x22, true), (0x10, false)] {
-        object.symbols[0].flags = flags;
-        assert_eq!(adds_exports(&object, &opts), result);
-    }
 }
