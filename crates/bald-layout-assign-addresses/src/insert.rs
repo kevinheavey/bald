@@ -410,20 +410,11 @@ fn cursor_owners(
             continue;
         }
         if output.script_index().is_none() {
-            let trailing = previous.is_some_and(|(command, aligned)| {
-                aligned
-                    || script.insert_groups().any(|(_, range)| {
-                        range.contains(&command)
-                            && script.commands()[command + 1..range.end]
-                                .iter()
-                                .any(|c| matches!(c, bald_script_sections::Command::Assign(a) if a.is_dot()))
-                    })
-            });
+            let trailing =
+                previous.is_some_and(|prev| bald_layout_insert_contract::carries_insert_cursor(script, prev));
             owned[id.index()] = trailing || text_prefix && output.name.as_ref() == b".text";
         }
-        previous = output
-            .script_index()
-            .map(|command| (command, bald_layout_insert_contract::aligned_empty_cursor(script, output)));
+        previous = Some(output);
     }
     owned
 }

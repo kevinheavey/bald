@@ -574,16 +574,7 @@ fn trailing_insert_dot(
     else {
         return false;
     };
-    let Some(command) = previous.script_index() else {
-        return false;
-    };
-    bald_layout_insert_contract::aligned_empty_cursor(script, previous)
-        || script.insert_groups().any(|(_, range)| {
-            range.contains(&command)
-                && script.commands()[command + 1..range.end]
-                    .iter()
-                    .any(|c| matches!(c, bald_script_sections::Command::Assign(a) if a.is_dot()))
-        })
+    bald_layout_insert_contract::carries_insert_cursor(script, previous)
 }
 
 fn text_prefix(

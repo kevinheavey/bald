@@ -5,47 +5,43 @@ use bald_graph_components::Visit;
 use bald_script_sections::{Command, Sections};
 use std::ops::Range;
 
+/// An empty GNU description whose placement imposes no address of its own.
+#[inline]
+fn empty_description<'a>(
+    script: Option<&'a Sections>,
+    section: &bald_layout_merge_types::OutputSection,
+) -> Option<&'a bald_script_sections::OutputSection> {
+    let script = script?;
+    if section.size != 0 || script.lld {
+        return None;
+    }
+    let output = script.commands()[section.script_index()?].output()?;
+    (output.addr.is_none() && output.region.is_none() && output.at.is_none() && output.lma_region.is_none())
+        .then_some(output)
+}
+
 /// GNU discards empty input/label descriptions and no-op dot advances.
 #[inline]
 pub fn empty_label(sc: Option<&Sections>, section: &bald_layout_merge_types::OutputSection) -> bool {
-    section.size == 0
-        && sc
-            .filter(|sc| !sc.lld)
-            .and_then(|sc| section.script_index().and_then(|command| sc.commands()[command].output()))
-            .is_some_and(|output| {
-                output.addr.is_none()
-                    && (output.align.is_none() || output.body.iter().all(|item| item.input().is_some()))
-                    && output.region.is_none()
-                    && output.at.is_none()
-                    && output.lma_region.is_none()
-                    && output.body.iter().all(|item| match item {
-                        bald_script_sections::SecCommand::Input(spec) => !spec.keep || !section.inputs.any(),
-                        bald_script_sections::SecCommand::Assign(a) => !a.is_dot_marker(),
-                        bald_script_sections::SecCommand::Data(_) | bald_script_sections::SecCommand::Fill(_) => false,
-                    })
+    empty_description(sc, section).is_some_and(|output| {
+        (output.align.is_none() || output.body.iter().all(|item| item.input().is_some()))
+            && output.body.iter().all(|item| match item {
+                bald_script_sections::SecCommand::Input(spec) => !spec.keep || !section.inputs.any(),
+                bald_script_sections::SecCommand::Assign(a) => !a.is_dot_marker(),
+                bald_script_sections::SecCommand::Data(_) | bald_script_sections::SecCommand::Fill(_) => false,
             })
+    })
 }
 
 /// A removed zero-sized INSERT remains at the preceding section's cursor.
 /// KEEP preserves its input alignment, but does not create file contents.
 #[inline]
 pub fn empty_marker(sc: Option<&Sections>, section: &bald_layout_merge_types::OutputSection) -> bool {
-    section.size == 0
-        && sc
-            .filter(|sc| !sc.lld)
-            .and_then(|sc| section.script_index().and_then(|command| sc.commands()[command].output()))
-            .is_some_and(|output| {
-                output.addr.is_none()
-                    && output.region.is_none()
-                    && output.at.is_none()
-                    && output.lma_region.is_none()
-                    && output.body.iter().all(|item| {
-                        matches!(
-                            item,
-                            bald_script_sections::SecCommand::Input(_) | bald_script_sections::SecCommand::Assign(_)
-                        )
-                    })
-            })
+    empty_description(sc, section).is_some_and(|output| {
+        output.body.iter().all(|item| {
+            matches!(item, bald_script_sections::SecCommand::Input(_) | bald_script_sections::SecCommand::Assign(_))
+        })
+    })
 }
 
 #[inline]
@@ -70,6 +66,20 @@ pub fn aligned_empty_cursor(script: &Sections, section: &bald_layout_merge_types
             .script_index()
             .and_then(|index| script.commands()[index].output())
             .is_some_and(aligned_empty_description)
+}
+
+/// A following builtin output inherits this description's cursor when
+/// its alignment survives or a later statement in the same group writes dot.
+#[inline]
+pub fn carries_insert_cursor(script: &Sections, section: &bald_layout_merge_types::OutputSection) -> bool {
+    let Some(command) = section.script_index() else { return false };
+    aligned_empty_cursor(script, section)
+        || script.insert_groups().any(|(_, range)| {
+            range.contains(&command)
+                && script.commands()[command + 1..range.end]
+                    .iter()
+                    .any(|c| matches!(c, Command::Assign(a) if a.is_dot()))
+        })
 }
 
 /// The same cursor survives when binning creates no output record at all.

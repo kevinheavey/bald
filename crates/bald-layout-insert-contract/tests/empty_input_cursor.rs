@@ -1,5 +1,6 @@
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_insert_contract::bounds::{evaluate, replay_assignments};
+use bald_layout_insert_contract::carries_insert_cursor;
 use bald_layout_script_types::OutSecs;
 
 #[test]
@@ -146,4 +147,32 @@ fn removed_aligned_marker_still_advances_the_default_image_bound() {
         let bounds = evaluate(Some(&script), &outputs.secs, &order, Arch::X86_64, (0x4000, 1, false, 1)).unwrap();
         assert_eq!(bounds.image, 0x5000);
     }
+}
+
+#[test]
+fn insert_cursor_depends_on_later_dot_writes_in_the_same_group() {
+    let script = bald_script_parse::parse(
+        "SECTIONS { .a : { *(.a) } end_a = .; } INSERT AFTER .text;
+         SECTIONS { .b : { *(.b) } . += 0x100; .c : { *(.c) } } INSERT AFTER .data;
+         SECTIONS { .marker ALIGN(256) : { marker = .; } } INSERT AFTER .bss;",
+    )
+    .unwrap()
+    .sections
+    .unwrap();
+    let mut outputs = OutSecs::default();
+    let builtin = outputs.add_unique(b".text", SHF_ALLOC, SHT_PROGBITS);
+    assert!(!carries_insert_cursor(&script, &outputs.secs[builtin]));
+    let mut cases = Vec::new();
+    for (command, statement) in script.commands().iter().enumerate() {
+        let Some(output) = statement.output() else { continue };
+        let id = outputs.get_script_sec(output.name.as_bytes(), SHF_ALLOC, SHT_PROGBITS, command);
+        let section = &mut outputs.secs[id];
+        let empty = carries_insert_cursor(&script, section);
+        section.size = 1;
+        cases.push((output.name.as_bytes(), empty, carries_insert_cursor(&script, section)));
+    }
+    assert_eq!(
+        cases,
+        [(b".a".as_slice(), false, false), (b".b", true, true), (b".c", false, false), (b".marker", true, false),]
+    );
 }
