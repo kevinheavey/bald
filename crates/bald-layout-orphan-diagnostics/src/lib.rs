@@ -12,7 +12,7 @@ pub struct Options {
     pub lld: bool,
     pub pic: bool,
     pub handling: OrphanHandling,
-    /// `-r`: no backend inputs or `.comment`; lld adds `.note.GNU-stack`.
+    /// `-r`: no backend inputs or `.comment`.
     pub relocatable: bool,
 }
 fn named(sc: &Sections, name: &[u8]) -> bool {
@@ -45,6 +45,16 @@ pub fn report(
     fed: &[bool],
     opts: Options,
 ) -> anyhow::Result<()> {
+    report_with(diagnostics, sc, outsecs, fed, opts, None)
+}
+fn report_with(
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    sc: &Sections,
+    outsecs: &[OutputSection],
+    fed: &[bool],
+    opts: Options,
+    made: Option<&'static [u8]>,
+) -> anyhow::Result<()> {
     if matches!(opts.handling, OrphanHandling::Place | OrphanHandling::Discard) {
         return Ok(());
     }
@@ -62,9 +72,12 @@ pub fn report(
         })
         .map(|(_, o)| o.name.as_ref())
         .collect();
+    names.extend(made);
     if opts.lld {
         // The symbol and section-name tables are never orphans (gold PR 21682).
-        names.push(if opts.relocatable { b".note.GNU-stack".as_slice() } else { b".comment" });
+        if !opts.relocatable {
+            names.push(b".comment");
+        }
     } else if !opts.relocatable {
         // Empty backend inputs depend on the target and output kind.
         let x86 = matches!(opts.arch, Arch::X86 | Arch::X86_64);
@@ -125,14 +138,44 @@ pub fn report(
     Ok(())
 }
 
+/// What a script does with the `.note.GNU-stack` a partial link makes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StackNote {
+    /// No pattern or description names it.
+    Orphan,
+    /// It stays in an output of its own name.
+    Own,
+    /// A pattern takes it for `/DISCARD/` or for another output, so the
+    /// output has no stack note of its own.
+    Taken,
+}
+/// Match the stack note a `-r` link makes against the script's patterns as
+/// an input of `file`: LLD makes it in `<internal>` (`None` here), GNU in the
+/// first input file.
+#[cold]
+pub fn stack_note(sc: &Sections, file: Option<&str>) -> StackNote {
+    const NOTE: &[u8] = b".note.GNU-stack";
+    let place = match file {
+        Some(file) => sc.place(file, NOTE, 0),
+        None => sc.place(sc.linker_file(), NOTE, 0),
+    };
+    match place {
+        Some(bald_script_sections::Place::Into { name, .. }) if name == NOTE => StackNote::Own,
+        Some(_) => StackNote::Taken,
+        None if named(sc, NOTE) => StackNote::Own,
+        None => StackNote::Orphan,
+    }
+}
+
 /// `report` for a `-r` link's script: the sections inputs fed are those
-/// some placement names.
+/// some placement names. `stack_note` says whether the linker's own
+/// `.note.GNU-stack` is an orphan.
 pub fn report_relocatable(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     sc: &Sections,
     outsecs: &[OutputSection],
     placements: &[&mut [bald_layout_placement::Placement]],
-    (arch, lld, handling): (Arch, bool, OrphanHandling),
+    (arch, lld, handling, stack_note): (Arch, bool, OrphanHandling, bool),
 ) -> anyhow::Result<()> {
     if matches!(handling, OrphanHandling::Place | OrphanHandling::Discard) {
         return Ok(());
@@ -144,7 +187,7 @@ pub fn report_relocatable(
             *slot = true;
         }
     }
-    report(diagnostics, sc, outsecs, &fed, opts)
+    report_with(diagnostics, sc, outsecs, &fed, opts, stack_note.then_some(b".note.GNU-stack".as_slice()))
 }
 
 /// GNU's implicit script also owns a fixed vocabulary of input sections.
