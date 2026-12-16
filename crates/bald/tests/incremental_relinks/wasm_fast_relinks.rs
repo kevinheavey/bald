@@ -3260,9 +3260,26 @@ fn re_placed_strings_take_their_merged_places() {
 /// source), each build with its own unit suffix, and the verdicts; each
 /// relink must behave as a scratch link.
 fn rlib_steps(main: &str, steps: &[&[(&str, &str)]]) -> Option<Vec<Verdict>> {
+    rlib_steps_with(main, steps, &[])
+}
+
+/// As `rlib_steps`, with an archive of `after`'s members linked after the
+/// rlib.
+fn rlib_steps_with(main: &str, steps: &[&[(&str, &str)]], after: &[&str]) -> Option<Vec<Verdict>> {
     let mut t = Relink::with_clang(&["--incremental"])?;
     t.add("main.c", main, &["-O1"]);
     let main = t.inputs.clone();
+    let mut tail = Vec::new();
+    if !after.is_empty() {
+        let objects: Vec<_> =
+            after.iter().enumerate().map(|(i, source)| t.compile(&format!("after{i}.c"), source, &["-O1"])).collect();
+        let lib = t.path("libafter.a");
+        if !pack_archive(&lib, &objects) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return None;
+        }
+        tail.push(lib.to_string_lossy().into_owned());
+    }
     let mut verdicts = Vec::new();
     for (step, members) in steps.iter().enumerate() {
         let session = format!("{step:07}");
@@ -3277,7 +3294,7 @@ fn rlib_steps(main: &str, steps: &[&[(&str, &str)]]) -> Option<Vec<Verdict>> {
             return None;
         }
         objects.iter().for_each(|o| std::fs::remove_file(o).unwrap());
-        t.inputs = [main.clone(), vec![rlib.to_string_lossy().into_owned()]].concat();
+        t.inputs = [main.clone(), vec![rlib.to_string_lossy().into_owned()], tail.clone()].concat();
         let log = t.link("out.wasm", &[]);
         assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
         verdicts.push(verdict(&log));
@@ -3362,6 +3379,25 @@ fn rebuilt_rlibs_define_again_what_the_link_left_out() {
     let steps: [&[(&str, &str)]; 3] = [&[(a, user), (b, &b1)], &[(a, user), (b, &b2)], &[(a, user), (b, &b3)]];
     if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
         assert_eq!(verdicts, [Verdict::Full, Verdict::Replace, Verdict::Replace]);
+    }
+}
+
+/// A unit's unused definition that another unit refers to keeps a later
+/// archive's member out of the link: a rebuild that drops it links in full,
+/// as the member then comes in, exports and all.
+#[test]
+fn rebuilt_rlibs_dropping_what_the_link_left_out_relink_in_full() {
+    let user = "int other(int);\nint helper(int);\n\
+                int dep(int x) { return other(x) + 1; }\n\
+                int unused_caller(int x) { return helper(x); }\n";
+    let b1 = "int tb[2] = {4, 5};\nint other(int x) { return tb[x % 2] * x; }\n\
+              int helper(int x) { return x + 100; }\n";
+    let b2 = "int tb[3] = {4, 5, 6};\nint other(int x) { return tb[x % 3] * x; }\n";
+    let later = "int helper(int x) { return x; }\n__attribute__((export_name(\"t_h\"))) int t_h(void) { return 42; }\n";
+    let (a, b) = ("0eop9ftowezjzfyliwsq4dlzm", "1kq0wd8hd5c3dsdg5nb81w3ce");
+    let steps: [&[(&str, &str)]; 2] = [&[(a, user), (b, b1)], &[(a, user), (b, b2)]];
+    if let Some(verdicts) = rlib_steps_with(RLIB_MAIN, &steps, &[later]) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
     }
 }
 

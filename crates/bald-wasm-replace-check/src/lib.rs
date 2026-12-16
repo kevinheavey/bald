@@ -293,8 +293,10 @@ fn several(
     }
 }
 
+/// The global names an object's record says it defines, placed or left
+/// out (for an archive member, those left out that another input uses).
 fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str> {
-    strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str))
+    strengths(o).map(|(name, _)| name).chain(o.dead.iter().chain(&o.bound).map(String::as_str))
 }
 
 /// Removing a request can retire an import or a member. Unused private
@@ -425,14 +427,8 @@ fn imported(
     inputs: &[&Object<'_>],
     had: &HashSet<&str>,
 ) -> Result<(), String> {
-    // The left-out definitions of the members replaced bound uses too.
-    let bound: HashSet<&str> = (state.objects.iter())
-        .filter(|o| replaced.contains(o.name.as_str()))
-        .flat_map(|o| o.bound.iter().map(String::as_str))
-        .collect();
-    let new: HashSet<&str> = (inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name))
-        .filter(|n| !had.contains(n) && !bound.contains(n))
-        .collect();
+    let new: HashSet<&str> =
+        inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains(n)).collect();
     if new.is_empty() {
         return Ok(());
     }
