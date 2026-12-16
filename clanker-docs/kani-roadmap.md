@@ -269,7 +269,7 @@ CI uses `--parallel` to replay independent mutations in up to three copies of
 the same archive, each with a separate Cargo target directory. Workers
 take the next harness from a shared queue, longest estimate first. Each
 worker runs all edits sharing that baseline. Response expansion, PDB MSF,
-GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
+GNU lookup and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
 
 The scheduler underestimated X25 and overestimated several short groups
@@ -281,6 +281,23 @@ slowest mutation shard from 1,610, 1,460 and 1,706 seconds to 1,457,
 to 1,460 seconds. Both plans used eight mutation jobs and ten
 proof jobs. This comparison holds case durations fixed, including X159,
 and excludes runner setup.
+
+The next update uses medians from five runs (49653928728, 49661498055,
+49670538548, 49746684828 and 49751306657) for six proof suites and
+68 mutation groups. Each estimate differed from the median by at least
+45 seconds and 20%. For example, the three queue mutations share a
+baseline and took a median of 514 seconds together. Budget 130 seconds
+for each of the four invocations. Keep separate estimates for suites
+and cases whose verification settings changed after the sample.
+
+On run 49762713591, mean absolute error for the updated estimates fell
+from 52 to 14 seconds per proof suite and from 58 to 11 seconds per
+mutation group. With those recorded durations, the longest simulated
+proof job fell from 1,613 to 1,329 seconds and the longest simulated
+mutation job from 1,667 to 1,408. This simulation divides the time of
+each existing proof batch evenly among its packages, replays the
+three-worker queue and excludes setup. Build reuse and runner speed
+can change when the jobs move.
 
 X159 compares the last byte of a predecessor with the start of RELRO.
 Two addresses share a power-of-two page exactly when their XOR is less
