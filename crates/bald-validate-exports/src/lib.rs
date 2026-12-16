@@ -50,7 +50,7 @@ impl<'a> Exports<'a> {
             .filter_map(|s| s.strip_prefix("--export-dynamic-symbol=").map(str::as_bytes))
             .collect();
         let mut providers = BTreeMap::<_, Vec<_>>::new();
-        let mut weak_objects = BTreeMap::new();
+        let mut shared_objects = BTreeMap::new();
         for (i, library) in libraries.enumerate() {
             // A retained DSO's import also causes a matching executable
             // definition to be exported, even for an indirect supplier.
@@ -60,10 +60,8 @@ impl<'a> Exports<'a> {
             for e in library.exports() {
                 if e.default {
                     providers.entry(e.symbol.name).or_default().push(i);
-                    if (e.symbol.kind, e.symbol.bind, e.symbol.vis)
-                        == (elf::STT_OBJECT, elf::STB_WEAK, elf::STV_DEFAULT)
-                    {
-                        weak_objects.insert(e.symbol.name, e.symbol.size);
+                    if (e.symbol.kind, e.symbol.vis) == (elf::STT_OBJECT, elf::STV_DEFAULT) {
+                        shared_objects.insert(e.symbol.name, (e.symbol.bind, e.symbol.size));
                     }
                 }
             }
@@ -87,13 +85,17 @@ impl<'a> Exports<'a> {
             if symbol.vis == elf::STV_HIDDEN || !explicit && !providers.contains_key(name) {
                 continue;
             }
-            // A regular object can shadow a default-version weak DSO
-            // object. Require one compatible provider. The regular object
-            // is published at its own mapped address, always unversioned.
-            let shadows_weak = !explicit
+            // A selected regular definition can preempt a DSO's default
+            // definition. Require one compatible provider, and only a strong
+            // regular definition for a strong provider. The executable owns
+            // the storage and publishes an unversioned symbol.
+            let shadows_object = !explicit
                 && symbol.kind == elf::STT_OBJECT
                 && providers[name].len() == 1
-                && weak_objects.get(name) == Some(&symbol.size);
+                && shared_objects.get(name).is_some_and(|&(bind, size)| {
+                    size == symbol.size
+                        && (bind == elf::STB_WEAK || bind == elf::STB_GLOBAL && symbol.bind == elf::STB_GLOBAL)
+                });
             // CRT data labels such as __data_start are zero-sized STT_NOTYPE.
             // Require a real section contribution, never a guessed COMMON or ABS address.
             if export_all
@@ -107,7 +109,7 @@ impl<'a> Exports<'a> {
                 export_all && !exports.shared() && (symbol.bind, symbol.kind) == (elf::STB_GNU_UNIQUE, elf::STT_OBJECT);
             if !(symbol.kind == elf::STT_FUNC
                 || export_all && matches!(symbol.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_TLS)
-                || shadows_weak
+                || shadows_object
                 || exports.shared() && matches!(symbol.kind, elf::STT_OBJECT | elf::STT_GNU_IFUNC | elf::STT_TLS))
                 || !unique_object && !matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_WEAK)
                 || symbol.vis != elf::STV_DEFAULT
@@ -235,11 +237,12 @@ impl<'a> Exports<'a> {
         self.definitions.len() + self.markers.len() + self.limits.len()
     }
 
-    /// A zero-sized label at a section boundary can fit either neighbor.
+    /// Check the exact storage of implicitly exported objects and of all
+    /// -E exports, including labels that can fit either adjacent section.
     /// Use the independently placed contribution to select the section.
     pub fn locate<E>(&mut self, place: impl Fn(Symbol<'a>, usize) -> Result<(usize, u64), E>) -> Result<(), E> {
-        if self.export_all {
-            for f in self.definitions.values_mut() {
+        for f in self.definitions.values_mut() {
+            if self.export_all || !f.explicit && f.symbol.kind == elf::STT_OBJECT {
                 f.location = Some(place(f.symbol, f.file)?);
             }
         }

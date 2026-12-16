@@ -251,6 +251,15 @@ impl<'a> Strings<'a> {
             self.copies.check(out, plain)?;
             return Ok(BTreeMap::new());
         };
+        // A NUL before a constant may be an empty string or padding.
+        // Try a complete ordered proof before checking suffix sharing.
+        if align == 1 && !self.aligned_empty.is_empty() && !ranges.is_empty() {
+            collect(constants, &mut self.copies)?;
+            if self.copies.check_ordered(out, plain).is_ok() {
+                self.mixed = true;
+                return Ok(BTreeMap::new());
+            }
+        }
         // A block can begin with strings or smaller constants. A stronger
         // alignment needs a constant of that width still ahead in the pool.
         let last: BTreeMap<_, _> = ranges.iter().map(|(&at, &width)| (width, at)).collect();

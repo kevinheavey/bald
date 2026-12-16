@@ -318,6 +318,8 @@ by first input occurrence. Each class starts on its strongest alignment.
 A constant and a string may share a slot only if the complete bytes
 including the terminator match and the slot meets both alignments.
 This check accounts for the complete extent and every zero-filled gap.
+If constant alignment makes an empty byte string ambiguous, the checker
+also tries the ordered layouts below before reporting it as unsupported.
 
 For other mixed layouts the checker requires disjoint values.
 The checker matches exact bytes and alignment before reading dependent
@@ -657,8 +659,11 @@ labels. Hidden names stay private. GNU mode also checks the generated
 `_edata`, `__bss_start` and `_end` against ordinary data and BSS sections.
 The checker requires default visibility for published names and excludes
 arbitrary export patterns, absolute exports and COMMON exports. A regular
-object can shadow a single weak shared object of matching size. The
-checker verifies the executable's binding, size and mapped address.
+object can shadow an object of matching size in a single retained shared
+library. The library definition must have default visibility and be
+unversioned or the default version. A strong library definition requires
+a strong executable definition. The checker verifies the unversioned
+executable export's binding, size, section and mapped address.
 
 A hosted LLD executable without copy storage can have hidden COMMON
 objects at the start of `.bss`. The checker derives the live slots,
@@ -1015,7 +1020,10 @@ requires rejection of the recovered image paired with stale inputs.
 For [hosted IFUNCs](tests/hosted_ifunc.rs), the checker follows local
 resolver identities through the resolver slot and the corresponding
 call stub. A preemptible definition in a library still needs the loader
-lookup. Execution of a resolver remains the runtime's responsibility.
+lookup. For an imported IFUNC the checker verifies the provider and
+version for calls, GOT entries and writable pointers. Each pointer needs
+a matching loader relocation at the expected address with the correct
+symbol and addend. Execution of a resolver remains the runtime's responsibility.
 The [split debug checks](../bald-validate-debug) make a separate claim
 about a matching companion, map and source ranges.
 

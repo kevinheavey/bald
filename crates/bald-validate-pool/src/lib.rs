@@ -586,6 +586,7 @@ fn locate<'a>(
     copies: &mut Copies<'a>,
     out: &Section<'_>,
     plain: u64,
+    ordered_only: bool,
 ) -> Result<Locations<'a>, Error> {
     let index = &Index::new(out, plain);
     let mut occupied = locate_nonzero(requirements, copies, index)?;
@@ -649,6 +650,9 @@ fn locate<'a>(
     {
         locations.extend(slots.into_iter().map(|(atom, at)| (atom, out.addr + at)));
         return Ok(locations);
+    }
+    if ordered_only {
+        return Err(Error::Unsupported("no complete class order".into()));
     }
     // A lower-alignment copy can be forced by an extra gap. Admit
     // only a unique exact fill where no primary slot could fit.
@@ -836,8 +840,17 @@ impl<'a> Copies<'a> {
         Some(())
     }
 
+    /// Require a complete class order to disambiguate an empty byte string in padding.
+    pub fn check_ordered(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        self.check_layout(out, plain, true)
+    }
+
     /// Prove disjoint aligned witnesses for the tail after ordinary bytes.
     pub fn check(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        self.check_layout(out, plain, false)
+    }
+
+    fn check_layout(&mut self, out: &Section<'_>, plain: u64, ordered_only: bool) -> Result<(), Error> {
         self.lower.clear();
         self.locations.clear();
         if out.size != out.data.len() as u64 || out.addr.checked_add(out.size).is_none() || plain >= out.size {
@@ -858,7 +871,7 @@ impl<'a> Copies<'a> {
             required.insert(atom, high);
         }
         if self.ordered_classes(out, plain, &required).is_none() {
-            self.locations = locate(&required, self, out, plain)?;
+            self.locations = locate(&required, self, out, plain, ordered_only)?;
         }
         Ok(())
     }

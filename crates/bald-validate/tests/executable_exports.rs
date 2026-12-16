@@ -114,19 +114,22 @@ fn pulled_weak_function_precedes_a_strong_shared_definition() {
 
 #[test]
 #[ignore = "requires Clang, GNU ar, glibc, Bald and the link_snapshot example"]
-fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provider() {
-    // The call to from_archive pulls a weak definition of token. Neither
-    // the stronger but undemanded member nor token@@EX_1 from the later
-    // DSO should replace its storage or version the executable export.
-    for (driver, export_all) in [("bfd", false), ("lld", false), ("lld", true)] {
+fn pulled_object_has_the_same_address_in_the_executable_and_versioned_provider() {
+    // The call to from_archive pulls token. Neither the undemanded member
+    // nor token@@EX_1 from the later DSO should replace its storage or
+    // version the executable export.
+    for (driver, export_all, strong_provider) in
+        [("bfd", false, false), ("lld", false, false), ("lld", true, false), ("bfd", false, true), ("lld", false, true)]
+    {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let source = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
         // With -E, also check a regular strong object against the weak DSO export.
-        let attr = if export_all { "" } else { "__attribute__((weak))" };
+        let attr = if export_all || strong_provider { "" } else { "__attribute__((weak))" };
         source("member.c", &format!("{attr} const int token=37; const int *from_archive(void){{return &token;}}"));
         source("other.c", "const int token=99;");
-        source("provider.c", "__attribute__((weak)) const int token=68; const int *provider(void){return &token;}");
+        let attr = if strong_provider { "" } else { "__attribute__((weak))" };
+        source("provider.c", &format!("{attr} const int token=68; const int *provider(void){{return &token;}}"));
         source("exports", "EX_1 { global: token; provider; local: *; };");
         let run = |program: &str, args: &[&str]| {
             assert!(std::process::Command::new(program).args(args).current_dir(dir).status().unwrap().success());
@@ -140,13 +143,13 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
                 "-shared",
                 "provider.c",
                 "-o",
-                "libweak.so",
-                "-Wl,-soname,libweak.so,--version-script=exports",
+                "libprovider.so",
+                "-Wl,-soname,libprovider.so,--version-script=exports",
             ],
         );
         run("clang", &["-fPIC", "-O2", "-c", "member.c", "other.c"]);
         run("ar", &["crs", "libmember.a", "member.o", "other.o"]);
-        let mut flags = vec!["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a", "./libweak.so"];
+        let mut flags = vec!["-pie", "-Wl,--build-id=0x1234abcd", "libmember.a", "./libprovider.so"];
         if export_all {
             flags.push("-Wl,-export-dynamic");
         }
@@ -181,7 +184,7 @@ fn pulled_weak_object_has_the_same_address_in_the_executable_and_versioned_provi
         let token = row(b"token\0");
         let at = dynsym.offset as usize + 24 * token;
         let ver = section(b".gnu.version").offset as usize;
-        assert_eq!(saved.image[at + 4], if export_all { 0x11 } else { 0x21 });
+        assert_eq!(saved.image[at + 4], if export_all || strong_provider { 0x11 } else { 0x21 });
         assert_eq!(&saved.image[ver + 2 * token..][..2], &[1, 0]);
         let version = saved.image[ver + 2 * row(b"provider\0")];
         assert!(version > 1);

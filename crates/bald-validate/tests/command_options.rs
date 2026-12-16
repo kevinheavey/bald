@@ -756,31 +756,43 @@ buffer: .zero 12
 }
 
 #[test]
-fn regular_object_overrides_a_compatible_weak_provider_without_export_dynamic() {
-    both(|f| {
-        f.assemble(
-            "provider.o",
-            ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo\n.data\n.weak token\n.type token,@object\ntoken: .quad 5\n.size token,.-token",
-        );
-        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
-        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
-        let body = ".globl _start\n_start: call foo\nret\n.data\n.globl token\n.type token,@object\ntoken: .quad 42\n.size token,.-token";
-        f.assemble("main.o", body);
-        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
-        let command = if f.driver == "ld.lld" { args.to_string() } else { args.replace("--gc-sections", "") };
-        let args = command.as_str();
-        let image = f.verified(args);
-        let out = bald_validate_elf::parse_pie(&image).unwrap();
-        let dynsym = out.sections.iter().find(|s| s.name == b".dynsym").unwrap();
-        let row = dynsym.data.as_chunks::<24>().0.iter().position(|s| s[4] == 0x11).unwrap();
-        let mut changed = image.clone();
-        changed[dynsym.offset as usize + 24 * row + 4] = 0x21;
-        f.contradiction(args, &changed);
-        f.assemble("main.o", &body.replace(".quad 42", ".long 42"));
-        assert!(
-            matches!(validate_invocation(&f.capture(args),&image),Err(Error::Unsupported(s)) if s.contains("executable export"))
-        );
-    })
+fn regular_object_overrides_a_compatible_provider_without_export_dynamic() {
+    for (binding, storage, value) in [(".weak", ".data", ".quad 42"), (".globl", ".bss", ".zero 8")] {
+        both(|f| {
+            let provider = format!(
+                ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo\n.data\n{binding} token\n.type token,@object\ntoken: .quad 5\n.size token,.-token"
+            );
+            f.assemble("provider.o", &provider);
+            f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+            fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+            let body = format!(
+                ".globl _start\n_start: call foo\nret\n{storage}\n.globl token\n.type token,@object\ntoken: {value}\n.size token,.-token"
+            );
+            f.assemble("main.o", &body);
+            let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
+            let command = if f.driver == "ld.lld" { args.to_string() } else { args.replace("--gc-sections", "") };
+            let args = command.as_str();
+            let image = f.verified(args);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let dynsym = out.sections.iter().find(|s| s.name == b".dynsym").unwrap();
+            let row = dynsym.data.as_chunks::<24>().0.iter().position(|s| s[4] == 0x11).unwrap();
+            for offset in [4, 5, 6, 8, 16] {
+                let mut changed = image.clone();
+                changed[dynsym.offset as usize + 24 * row + offset] ^= if offset == 4 { 0x30 } else { 1 };
+                f.contradiction(args, &changed);
+            }
+            let unsupported = |source: &str| {
+                f.assemble("main.o", source);
+                assert!(
+                    matches!(validate_invocation(&f.capture(args), &image), Err(Error::Unsupported(s)) if s.contains("executable export"))
+                );
+            };
+            unsupported(&body.replace(value, ".zero 4"));
+            if binding == ".globl" {
+                unsupported(&body.replace(".globl token", ".weak token"));
+            }
+        })
+    }
 }
 
 #[test]

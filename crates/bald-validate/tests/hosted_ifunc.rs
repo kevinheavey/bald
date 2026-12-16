@@ -38,6 +38,37 @@ int main(void){
 "#;
 
 #[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn imported_ifunc_pointer_and_call_use_the_same_versioned_symbol() {
+    let source = r#"
+#include <string.h>
+void *(*volatile fill)(void *, int, size_t) = memset;
+int main(void) {
+    char buf[2];
+    memset(buf, 1, sizeof buf);
+    fill(buf, 2, 1);
+    return buf[0] != 2 || buf[1] != 1;
+}
+"#;
+    for driver in ["bfd", "lld"] {
+        let saved = hosted::link("clang", driver, source, &["-fPIE", "-pie", "-fno-builtin-memset"], b"");
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| image.sections.iter().find(|s| s.name == name).unwrap();
+        let rela = section(b".rela.dyn");
+        let (index, pointer) = rela.data.as_chunks::<24>().0.iter().enumerate().find(|(_, r)| r[8] == 1).unwrap();
+        assert!(section(b".rela.plt").data.as_chunks::<24>().0.iter().any(|r| r[12..16] == pointer[12..16]));
+        // Corrupt the target, relocation type, symbol index and addend independently.
+        for offset in [0, 8, 12, 16] {
+            let mut bad = saved.image.clone();
+            bad[rela.offset as usize + index * 24 + offset] ^= 1;
+            let result = validate_invocation(&saved.invocation, &bad);
+            assert!(matches!(result, Err(Error::Contradiction(_))), "{result:?}");
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
 fn hosted_calls_and_pointers_choose_the_right_resolvers() {
     for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {

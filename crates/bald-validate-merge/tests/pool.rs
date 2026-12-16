@@ -288,6 +288,30 @@ fn interleaved_constants_keep_distinct_widths_and_string_suffixes() {
 }
 
 #[test]
+fn class_order_distinguishes_an_empty_byte_string_from_alignment_fill() {
+    // The strings lie in classes 0, 1, 1 and 16. The constant in class 1
+    // forces both gaps. Only the second gap contains the empty string.
+    let mut objects = [input(&[27, 0, 12, 0, 0, 21, 0]), fixed(b"00000014", 8)];
+    let r = reference(4);
+    objects[0].relas.push(r);
+    let mut data = [0; 26];
+    data[0] = 27;
+    data[8] = 12;
+    data[16..24].copy_from_slice(b"00000014");
+    data[24] = 21;
+    let checked = mixed(&objects, &data).unwrap();
+    assert_eq!(checked.resolve(0, &r).unwrap() + 4, BASE + 10);
+    for i in 0..data.len() {
+        let mut bad = data;
+        bad[i] ^= 0x80;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+    // Without the last class the 16-class order is also possible.
+    objects[0] = input(&[27, 0, 12, 0, 0]);
+    assert!(matches!(mixed(&objects, &data[..24]), Err(Error::Unsupported(_))));
+}
+
+#[test]
 fn aligned_blocks_must_leave_unambiguous_slots() {
     let obj = [input(b"ab\0zzz\0"), fixed(b"ABCD", 4)];
     mixed(&obj, b"ab\0\0zzz\0ABCD").unwrap();
