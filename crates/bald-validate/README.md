@@ -105,6 +105,12 @@ use `-static --incremental --eh-frame-hdr` and keep the output unstripped.
 A valid digest alone cannot establish that the current inputs produced
 the executable.
 
+Static `-T` scripts can place `.text`, `.rodata`, `.data` and `.bss` at explicit
+page addresses. Each output accepts one matching selector such as
+`*(.text)` or `*(.text*)`. The latter also covers ordinary subsections
+such as `.text.main`. The checker requires every nonempty allocated input
+to match and checks output order, addresses and individual contributions.
+
 ## Contract
 
 On Linux x86-64 the checker accepts System V and GNU ELF identification
@@ -231,9 +237,11 @@ target/debug/bald-validate --icf=all --keep-unique=process app entry.o a.o b.o
 ```
 
 These modes check unstripped static links of ordinary code and data with
-one movable function per nonempty code section. Require a selected global
-or weak function symbol spanning each such section. Its output address
-proposes a placement. Functions at a shared address must agree on size,
+one movable body per nonempty code section. A selected global or weak
+function spanning the section can propose a placement. For standalone
+links a zero-size function or untyped label at offset zero can also
+supply the address. The input section always supplies the extent.
+Functions at a shared address must agree on size,
 bytes outside relocation fields, and the type, position and target of
 each field. Code targets may identify the same position in another shared
 group, including a cycle. Data targets must identify the same input

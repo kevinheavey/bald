@@ -30,7 +30,7 @@ pub enum Constraint {
 pub struct Placement {
     base: Option<u64>,
     pub separate_code: bool,
-    layout: Vec<String>,
+    layout: Vec<(String, bool)>,
     pub discard_all: bool,
     starts: BTreeMap<String, u64>,
     assertions: Vec<(Expression, Expression)>,
@@ -163,8 +163,7 @@ impl Placement {
         !self.layout.is_empty()
     }
 
-    // Each rule names its input family exactly. Never predict location
-    // counters across sections: demand explicit starts for load boundaries.
+    // Demand explicit starts for load boundaries and one selector per output.
     pub fn script(&mut self, bytes: &[u8]) -> Result<(), String> {
         if !self.is_empty() || bytes.len() > 8 * 1024 * 1024 {
             return Err("combined or oversized layout script".into());
@@ -183,7 +182,7 @@ impl Placement {
                 None
             };
             let name = words.next().ok_or("missing output section")?;
-            if !matches!(name, ".text" | ".data" | ".rodata" | ".bss") || self.layout.iter().any(|n| n == name) {
+            if !matches!(name, ".text" | ".data" | ".rodata" | ".bss") || self.layout.iter().any(|(n, _)| n == name) {
                 return Err(format!("unsupported or repeated script section {name}"));
             }
             if let Some(addr) = base {
@@ -191,13 +190,19 @@ impl Placement {
                     return Err(format!("expected page boundary for {name}"));
                 }
                 self.starts.insert(name.into(), addr);
-            } else if name != ".bss" || !self.layout.last().is_some_and(|n| n == ".data") {
+            } else if name != ".bss" || !self.layout.last().is_some_and(|(n, _)| n == ".data") {
                 return Err(format!("expected explicit page address for {name}"));
             }
-            for token in [":", "{", "*", "(", name, ")", "}"] {
+            for token in [":", "{", "*", "("] {
                 expect(&mut words, token)?;
             }
-            self.layout.push(name.into());
+            let wildcard = words.next_if(|s| s.strip_suffix('*') == Some(name)).is_some();
+            if !wildcard {
+                expect(&mut words, name)?;
+            }
+            expect(&mut words, ")")?;
+            expect(&mut words, "}")?;
+            self.layout.push((name.into(), wildcard));
         }
         if words.next().is_some() || !self.starts.contains_key(".text") {
             return Err("unsupported layout outside explicit .text rules".into());
@@ -208,12 +213,13 @@ impl Placement {
     fn check_script(&self, elf: &Elf<'_>, inputs: &[&[u8]]) -> Result<(), ReadError> {
         for bytes in inputs {
             let obj = parse(bytes).map_err(|e| Unsupported(e.to_string()))?;
-            if obj
-                .sections
-                .iter()
-                .any(|s| s.size != 0 && s.flags & 2 != 0 && !self.layout.iter().any(|name| name.as_bytes() == s.name))
-            {
-                return Err(Unsupported("orphan input outside explicit SECTIONS layout".into()));
+            for s in obj.sections.iter().filter(|s| s.size != 0 && s.flags & 2 != 0) {
+                // Ordinary placement independently checks each contribution's family and bytes.
+                if !self.layout.iter().any(|(name, wildcard)| {
+                    s.name == name.as_bytes() || *wildcard && s.name.starts_with(name.as_bytes())
+                }) {
+                    return Err(Unsupported("orphan input outside explicit SECTIONS layout".into()));
+                }
             }
         }
         if !elf
@@ -221,7 +227,7 @@ impl Placement {
             .iter()
             .filter(|s| s.size != 0 && s.flags & 2 != 0)
             .map(|s| s.name)
-            .eq(self.layout.iter().map(String::as_bytes))
+            .eq(self.layout.iter().map(|(name, _)| name.as_bytes()))
         {
             return Err("script section order or inventory".into());
         }

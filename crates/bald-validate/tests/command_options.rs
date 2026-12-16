@@ -178,7 +178,54 @@ fn explicit_script_checks_the_selected_input_and_page_addresses() {
         fs::write(&path, script.replace("0x501000", "0x502000")).unwrap();
         f.contradiction(words, &image);
         fs::write(&path, script.replace("*(.text)", "*(.text*)")).unwrap();
-        assert!(capture(f.temp.path(), &f.args(words)).is_err());
+        f.verified(words);
+        for unsupported in ["*(.rodata*)", "*(.text *)", "*(.text**)", "*(.te*t)"] {
+            fs::write(&path, script.replace("*(.text)", unsupported)).unwrap();
+            assert!(capture(f.temp.path(), &f.args(words)).is_err());
+        }
+    })
+}
+
+#[test]
+fn wildcard_scripts_cover_suffixed_contributions_only_when_requested() {
+    both(|f| {
+        f.assemble("main.o", ".globl _start\n_start: call target\n.section .text.more,\"ax\"\ntarget: ret");
+        let path = f.temp.path().join("wild.ld");
+        let script = "SECTIONS { . = 0x400000; .text : { *(.text*) } }";
+        fs::write(&path, script).unwrap();
+        let words = "-static -T wild.ld main.o";
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        let mut bad = image.clone();
+        bad[(text.offset + text.size - 1) as usize] ^= 1;
+        f.contradiction(words, &bad);
+        fs::write(&path, script.replace("0x400000", "0x500000")).unwrap();
+        f.contradiction(words, &image);
+        fs::write(&path, script.replace(".text*", ".text")).unwrap();
+        assert!(matches!(validate_invocation(&f.capture(words), &image), Err(Error::Unsupported(_))));
+    })
+}
+
+#[test]
+fn static_icf_uses_section_extents_for_sizeless_assembly_labels() {
+    both(|f| {
+        f.assemble("main.o", ".globl _start\n_start: call a\ncall b\nret");
+        for name in ["a", "b"] {
+            f.assemble(&format!("{name}.o"), &format!(".section .text.{name},\"ax\"\n.globl {name}\n{name}: ret"));
+        }
+        let words = "-static --gc-sections --icf=all main.o a.o b.o";
+        let image = f.verified(words);
+        let checked = validate_invocation(&f.capture(words), &image).unwrap();
+        assert_eq!(checked.folded, 1);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        for offset in [0, 1, text.size - 1] {
+            let mut bad = image.clone();
+            bad[(text.offset + offset) as usize] ^= 1;
+            f.contradiction(words, &bad);
+        }
+        f.contradiction(&format!("--keep-unique=b {words}"), &image);
     })
 }
 

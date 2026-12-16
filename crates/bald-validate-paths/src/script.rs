@@ -10,7 +10,7 @@ pub enum Directive<'a> {
 }
 
 pub(super) fn tokens(mut text: &str, layout: bool) -> Result<Vec<&str>, String> {
-    let separators = if layout { "();,{}:*=" } else { "();," };
+    let separators = if layout { "();,{}:=" } else { "();," };
     let mut words = Vec::new();
     loop {
         text = text.trim_ascii_start();
@@ -34,7 +34,7 @@ pub(super) fn tokens(mut text: &str, layout: bool) -> Result<Vec<&str>, String> 
         } else {
             let end = text.find(|c: char| c.is_ascii_whitespace() || separators.contains(c)).unwrap_or(text.len());
             let word = &text[..end];
-            if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b)) {
+            if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=".contains(&b) || layout && b == b'*') {
                 return Err(format!("script token {word:?}"));
             }
             words.push(word);

@@ -229,12 +229,15 @@ pub fn locate(
     for (file, obj) in objects.iter().enumerate() {
         let mut anchors = BTreeMap::new();
         for (row, &s) in obj.symbols.iter().enumerate() {
+            // For standalone folding, a winning label at the section start also
+            // proposes a PC. The section supplies the extent, even for sizeless labels.
+            let label = !ordinary && matches!(s.kind, 0 | 2) && s.size == 0;
             if s.bind != 0
-                && s.kind == 2
+                && (s.kind == 2 || label)
                 && s.value == 0
                 && s.section != 0
                 && !dead.contains(&(file, s.section))
-                && obj.sections.get(s.section).is_some_and(|t| t.size == s.size && code(t))
+                && obj.sections.get(s.section).is_some_and(|t| (label || t.size == s.size) && code(t))
                 && resolved(objects, bindings, file, row)? == Some(((file, s.section), 0))
             {
                 anchors.entry(s.section).or_insert(s);
@@ -295,9 +298,8 @@ pub fn locate(
             if ordinary && !anchors.contains_key(&idx) {
                 continue;
             }
-            let anchor = anchors
-                .get(&idx)
-                .ok_or_else(|| Unsupported(format!("input {id:?}: expected whole-function anchor")))?;
+            let anchor =
+                anchors.get(&idx).ok_or_else(|| Unsupported(format!("input {id:?}: expected section-start anchor")))?;
             let name = anchor.name;
             let (output, address) = if let Some(proposals) = &inferred {
                 let pc = *proposals
