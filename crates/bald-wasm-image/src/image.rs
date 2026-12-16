@@ -849,7 +849,7 @@ pub fn image(
     } else {
         None
     };
-    let (placed, witnesses) = placed.map_or((None, None), |(placed, witnesses)| (Some(placed), witnesses));
+    let (placed, witnesses) = placed.map_or((None, None), |(placed, witnesses)| (Some(placed), Some(witnesses)));
     let mut linked = bald_wasm_finish::finish::finish(
         par,
         bald_wasm_finish::finish::Finish {
@@ -879,7 +879,11 @@ pub fn image(
             synthetic_wrapper_ids,
         },
     )?;
-    (linked.placed, linked.data_end, linked.witnesses) = (placed, data_end, witnesses);
+    if let Some(witnesses) = witnesses {
+        let strings = strings.pools().iter().filter_map(|p| Some((p.base?, p.bytes.len() as u64))).collect();
+        (linked.facts.witnesses, linked.facts.strings) = (witnesses, strings);
+    }
+    (linked.placed, linked.data_end) = (placed, data_end);
     linked.room_limit = opts.room_limit(memory_type.memory64());
     Ok(linked)
 }

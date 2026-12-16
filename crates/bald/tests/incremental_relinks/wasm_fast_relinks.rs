@@ -3042,3 +3042,25 @@ fn grown_data_no_other_unit_refers_to_moves() {
         assert_eq!(ran, fresh);
     }
 }
+
+/// A re-placed unit's string literals take the places the link merged
+/// them into, as a fresh link merges them, rather than copies: equal
+/// literals of two units stay one string, and an edit that adds one
+/// another unit has shares it.
+#[test]
+fn re_placed_strings_take_their_merged_places() {
+    let a1 = "const char *sa(void) { return \"hello\"; }\nconst char *sa2(void) { return \"only in a\"; }\n";
+    let edits = [
+        "const char *sa(void) { return \"hello\"; }\nconst char *sa2(void) { return \"only in a, edited\"; }\n\
+         int extra(void) { return 1; }\n",
+        "const char *sa(void) { return \"hello\"; }\nconst char *sa2(void) { return \"world\"; }\n\
+         int extra(void) { return 2; }\n",
+    ];
+    let b = "const char *sa(void);\nconst char *sa2(void);\n\
+             const char *sb(void) { return \"hello\"; }\nconst char *sb2(void) { return \"world\"; }\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) {\n\
+               return (sa() == sb()) * 100 + (sa2() == sb2()) * 10 + sa2()[0];\n}\n";
+    for a2 in edits {
+        re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", a1, a2), ("b.rcgu.c", b, b)]);
+    }
+}

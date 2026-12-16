@@ -57,9 +57,8 @@ fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool
 }
 
 /// Where a full link put each input, where its data ends and where room
-/// after it must stop, and what keeps each import live.
-pub type Recorded =
-    (Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64), Option<Vec<bald_wasm_replace_state::Witness>>);
+/// after it must stop, what keeps each import live and where the strings are.
+pub type Recorded = (Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64), bald_wasm_replace_state::Facts);
 
 /// After a full link's cache is stored: the snapshot an in-place patch
 /// starts from and the state a re-placing one does, from where the link put
@@ -72,9 +71,9 @@ pub fn record(
     files: &[bald_wasm_incr_snapshot::record::InputFile<'_>],
     placed: Option<Recorded>,
 ) {
-    let (mut placed, room, witnesses) = match placed {
-        Some((placed, room, witnesses)) => (Some(placed), room, witnesses),
-        None => (None, (0, 0), None),
+    let (mut placed, room, facts) = match placed {
+        Some((placed, room, facts)) => (Some(placed), room, facts),
+        None => (None, (0, 0), Default::default()),
     };
     let path = bald_wasm_incr_snapshot::path_beside(cache_path);
     let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| (p.name.clone(), std::mem::take(&mut p.replace));
@@ -89,7 +88,7 @@ pub fn record(
     let room = if opts.reserves_memory_room() { Some(room) } else { None };
     let layout = (opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size), room);
     let replace = replace.filter(|_| saved.is_some());
-    bald_wasm_replace_state::record(&opts.module.output, cache_path, replace, witnesses, layout);
+    bald_wasm_replace_state::record(&opts.module.output, cache_path, replace, facts, layout);
 }
 
 /// Re-place `changes` into the output, or say why the link runs in full;
