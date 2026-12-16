@@ -162,6 +162,7 @@ pub fn rewrite(
         personality_indices: &personality_indices,
         fde_offsets: &fde_offsets,
         base,
+        folds: None,
     };
     // The old table's end was implied by its sentinel. Code past it that the
     // patch leaves has no unwind info: say so once entries follow it.

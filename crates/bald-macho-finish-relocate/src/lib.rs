@@ -343,6 +343,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             personality_indices,
             fde_offsets: &fde_offsets,
             base,
+            folds: Some(input.folds),
         },
     )
 }

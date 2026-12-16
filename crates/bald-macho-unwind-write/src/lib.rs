@@ -28,6 +28,17 @@ struct CuResolver<'a> {
 }
 
 impl CuResolver<'_> {
+    /// The atom a field's relocation reaches.
+    fn atom(&self, field_off: usize) -> Option<InputSectionId> {
+        let obj = &self.objects[self.object_index.index()];
+        let r = *self.relocations.get(&i64::try_from(field_off).ok()?)?;
+        if r.is_extern() {
+            obj.sym_sect.get(r.symbolnum() as usize).copied()
+        } else {
+            InputSectionId::from_macho_ordinal(r.symbolnum())
+        }
+    }
+
     fn resolve(&self, field_off: usize) -> Option<u64> {
         let obj = &self.objects[self.object_index.index()];
         let field_off_i64 = i64::try_from(field_off).ok()?;
@@ -77,6 +88,9 @@ pub struct UnwindInfoInputs<'a> {
     /// Each FDE, sorted by function address, with one entry per address.
     pub fde_offsets: &'a [Fde],
     pub base: u64,
+    /// Atoms placed at another's address: a losing weak copy, or an
+    /// identical function. The atom they fold into brings its own record.
+    pub folds: Option<&'a FxHashMap<bald_macho_ids::AtomId, bald_macho_ids::AtomId>>,
 }
 
 /// Build and write the `__unwind_info` section from every object's
@@ -305,6 +319,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
         personality_indices: pers_idx,
         fde_offsets: fde_at,
         base,
+        folds,
         ..
     } = inputs;
     let obj = &objects[oi];
@@ -331,6 +346,16 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             .map_err(|error| int_context(error, "Mach-O compact-unwind record count exceeds usize"))?;
         for e in 0..n {
             let bebase = e.checked_mul(32).context("Mach-O compact-unwind record offset overflows usize")?;
+            // A folded function takes the record of the atom it folds into:
+            // its own would describe other code (a losing weak copy's) at
+            // that address.
+            if let Some(folds) = folds.filter(|folds| !folds.is_empty())
+                && resolver.atom(bebase).is_some_and(|atom| {
+                    folds.contains_key(&bald_macho_ids::AtomId::new(ObjectId::from_usize_unchecked(oi), atom))
+                })
+            {
+                continue;
+            }
             let Some(func_off) = resolver.resolve(bebase) else {
                 continue;
             };

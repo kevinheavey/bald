@@ -72,3 +72,47 @@ fn dead_records_named_by_symbol_leave_no_unwind_entry_in_a_dylib() {
         }
     }
 }
+
+/// The unwind entries `--unwind-info` lists, as (image offset, encoding).
+fn unwind_entries(image: &std::path::Path) -> Vec<(u64, u32)> {
+    let info = objdump(&["--macho", "--unwind-info"], image);
+    info.lines()
+        .filter_map(|line| {
+            let rest = line.split("function offset=").nth(1).filter(|_| line.contains("encoding"))?;
+            let offset = u64::from_str_radix(rest.get(2..10)?, 16).ok()?;
+            let encoding = rest.split("=0x").nth(1)?.get(..8)?;
+            Some((offset, u32::from_str_radix(encoding, 16).ok()?))
+        })
+        .collect()
+}
+
+/// A losing weak copy a local label keeps is placed at the winner's
+/// address, but only the winner's record describes the code there: ld64
+/// drops the loser with its unwind info. Taking the loser's frameless,
+/// shorter record left the winner's frame unwound wrongly and its tail
+/// without unwind info.
+#[test]
+fn a_losing_weak_copy_leaves_the_winner_its_unwind_record() {
+    let Some(t) = Md::with_tools() else { return };
+    let weak = ".text\n.globl _hook\n.weak_definition _hook\n.p2align 2\n_hook:\nhook_local:\n\
+                .cfi_startproc\nret\n.cfi_endproc\n\
+                .globl _use_a\n.p2align 2\n_use_a:\n.cfi_startproc\nb hook_local\n.cfi_endproc\n\
+                .subsections_via_symbols\n";
+    let strong = ".text\n.globl _hook\n.p2align 2\n_hook:\n.cfi_startproc\n\
+                  stp x29, x30, [sp, #-16]!\nmov x29, sp\n.cfi_def_cfa w29, 16\n\
+                  .cfi_offset w30, -8\n.cfi_offset w29, -16\nnop\nnop\nnop\n\
+                  ldp x29, x30, [sp], #16\nret\n.cfi_endproc\n\
+                  .globl _main\n.p2align 2\n_main:\n.cfi_startproc\nret\n.cfi_endproc\n\
+                  .subsections_via_symbols\n";
+    let compile = |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let (weak, strong) = (compile("weak.s", weak), compile("strong.s", strong));
+    for (name, order) in [("weak-first", [weak.as_path(), &strong]), ("strong-first", [strong.as_path(), &weak])] {
+        // A dylib, based at 0: its addresses are the entries' offsets.
+        let image = t.link_to_ok(name, &order, &["-dylib", "-arch", "arm64"]);
+        let (hook, main) = (sym_addr(&image, "_hook"), sym_addr(&image, "_main"));
+        let entries = unwind_entries(&image);
+        // _hook's frame-based record covers it up to _main.
+        let covering: Vec<_> = entries.iter().filter(|&&(offset, _)| (hook..main).contains(&offset)).collect();
+        assert_eq!(covering, [&(hook, 0x0400_0000)], "{name}: {entries:x?}");
+    }
+}
