@@ -68,21 +68,25 @@ pub fn native_path(bytes: &[u8]) -> Result<std::path::PathBuf, String> {
     }
 }
 
-/// The filename after a linker script's explicit sysroot prefix. Splitting
-/// native encoded bytes at ASCII syntax preserves the host's path encoding.
-pub fn sysroot_tail(input: &std::path::Path) -> Option<&std::path::Path> {
+/// The filename after a linker script's explicit sysroot prefix, as written.
+/// Splitting native encoded bytes at ASCII syntax preserves the host's path
+/// encoding.
+pub fn sysroot_rest(input: &std::path::Path) -> Option<&std::path::Path> {
     let bytes = input.as_os_str().as_encoded_bytes();
-    let mut tail = bytes
+    let rest = bytes
         .strip_prefix(b"=")
         .or_else(|| bytes.strip_prefix(b"${SYSROOT}"))
         .or_else(|| bytes.strip_prefix(b"$SYSROOT"))?;
-    while tail.starts_with(b"/") {
-        tail = &tail[1..];
-    }
     // SAFETY: the slice comes from as_encoded_bytes and is split only at
     // ASCII boundaries, which cannot split a native multibyte encoding.
-    let name = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(tail) };
-    Some(std::path::Path::new(name))
+    Some(std::path::Path::new(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(rest) }))
+}
+
+/// The filename after a linker script's explicit sysroot prefix, relative to
+/// the sysroot.
+pub fn sysroot_tail(input: &std::path::Path) -> Option<&std::path::Path> {
+    let rest = sysroot_rest(input)?;
+    Some(rest.strip_prefix("/").unwrap_or(rest))
 }
 
 /// A script's directory spelling without normalizing interior `.` components.
@@ -108,9 +112,11 @@ pub fn sysroot_input_path(
     input: &std::path::Path,
     (lld, inside): (bool, &std::cell::OnceCell<bool>),
 ) -> std::path::PathBuf {
-    use std::path::Path;
-    if let Some(tail) = sysroot_tail(input) {
-        return root.unwrap_or(Path::new("/")).join(tail);
+    if let Some(rest) = sysroot_rest(input) {
+        // Without a sysroot (or with `/`, which GNU ld trims to none) the
+        // marker is dropped: `=a.o` is `a.o`, `=/usr/lib/a.o` is `/usr/lib/a.o`.
+        let Some(root) = root.filter(|root| *root != std::path::Path::new("/")) else { return rest.to_path_buf() };
+        return root.join(rest.strip_prefix("/").unwrap_or(rest));
     }
     if input.is_absolute()
         && let Some(root) = root

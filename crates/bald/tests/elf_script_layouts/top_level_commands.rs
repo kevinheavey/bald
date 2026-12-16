@@ -341,6 +341,36 @@ fn lld_target_binary_applies_to_later_inputs() {
     }
 }
 
+/// Rule (GNU ld 2.44): a `-T` script is read where it stands, so its
+/// `TARGET(binary)` makes later command-line inputs raw data, as `-b binary`
+/// does. A replacing script without `OUTPUT_FORMAT` also takes its output
+/// format from the input format selected last: `-b binary blob` after (or
+/// before) `-T sections.ld` writes a raw image, a later `-b default` or an
+/// `OUTPUT_FORMAT` an ELF file. Bald read `blob` after `-T target.ld` as a
+/// script, wrote ELF for the raw cases and raw data after `-b default`.
+#[test]
+fn gnu_t_script_target_and_last_input_format_select_the_output() {
+    let case = BinCase::assembled("m.o", ".globl _start\n.text\n_start: ret\n");
+    case.write("blob", "hello\n");
+    case.write("target.ld", "OUTPUT_FORMAT(elf64-x86-64) TARGET(binary)\n");
+    case.write("only.ld", "TARGET(binary)\n");
+    case.write("sections.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } }\n");
+    case.link("ld", &["m.o", "-T", "target.ld", "blob", "-o", "out"]);
+    let nm = case.tool("nm", &["out"]);
+    assert!(nm.contains(" _binary_blob_start"), "{nm}");
+    let elf = |args: &[&str]| {
+        case.link("ld", &[args, &["-o", "out"]].concat());
+        std::fs::read(case.dir.join("out")).unwrap().starts_with(b"\x7fELF")
+    };
+    assert!(!elf(&["m.o", "-T", "sections.ld", "-b", "binary", "blob"]));
+    assert!(!elf(&["-b", "binary", "blob", "-T", "sections.ld", "-b", "default", "m.o", "-b", "binary"]));
+    assert!(!elf(&["m.o", "-T", "only.ld"]));
+    assert!(elf(&["m.o", "-T", "only.ld", "-b", "default"]));
+    assert!(elf(&["m.o", "-T", "sections.ld", "-b", "binary", "blob", "-b", "default"]));
+    assert!(elf(&["m.o", "-b", "binary", "blob", "-T", "target.ld"]));
+    assert!(elf(&["m.o", "sections.ld", "-b", "binary", "blob"]));
+}
+
 /// Rule (ld.lld 23 and GNU ld 2.42): the `-b binary` in force where `-T`
 /// appears also governs the files that script's `INPUT` and `GROUP` name,
 /// until the script's own `TARGET` changes it. `INPUT(blob)` and

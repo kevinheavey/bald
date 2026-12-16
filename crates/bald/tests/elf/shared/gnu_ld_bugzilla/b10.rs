@@ -378,7 +378,9 @@ fn pr_11937_build_id_with_non_elf_first_input() {
 /// PR ld/11939: a powerpc link of an ELF object plus a `-b binary` image
 /// under a custom script crashed in the symbol hash table.
 /// Checks the image lands in its output section with its `_binary_*`
-/// symbols.
+/// symbols. The script must name its OUTPUT_FORMAT for an ELF result:
+/// without one GNU ld 2.44 writes the output in the last `-b` format, here
+/// a raw image.
 #[test]
 fn pr_11939_ppc32_binary_input_with_script() {
     let Some(t) = fixture(&["powerpc-linux-gnu-as"]) else { return };
@@ -397,6 +399,10 @@ fn pr_11939_ppc32_binary_input_with_script() {
     );
     let exe = t.path("minimum");
     let args = [object.to_str().unwrap(), "-b", "binary", "rtems.gz", "-T", script.to_str().unwrap()];
+    assert_success(&link_with(b10_gnu_in(&t), &args, &[], &exe));
+    assert!(!std::fs::read(&exe).unwrap().starts_with(b"\x7fELF"), "the last -b format names a raw image");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, format!("OUTPUT_FORMAT(\"elf32-powerpc\")\n{text}")).unwrap();
     assert_success(&link_with(b10_gnu_in(&t), &args, &[], &exe));
     let header = readelf_stdout(&["-hW"], &exe);
     assert!(header.contains("PowerPC") && header.contains("ELF32"), "{header}");

@@ -372,7 +372,11 @@ impl<'a> LibrarySearch<'a> {
         if dir.as_os_str().is_empty() && !input_context.lld() {
             return Err(dir.clone());
         }
-        let path = bald_input_selection::elf_candidate_path(dir, file);
+        let path = if input_context.lld() {
+            bald_input_selection::elf_candidate_path(dir, file)
+        } else {
+            gnu_candidate_path(dir, file)
+        };
         let listed = self.listings[index].get().is_some()
             || self.probes[index].fetch_add(1, Ordering::Relaxed) >= LIST_AFTER_PROBES;
         if listed && !file.as_encoded_bytes().contains(&b'/') {
@@ -564,6 +568,16 @@ fn infer_format(context: &bald_input_load::InputContext<'_>, inputs: &[bald_args
         })
         .unwrap_or(bald_elf_types::Arch::X86_64);
     bald_script_targets::canonical_format(arch).to_owned()
+}
+
+/// GNU ld concatenates the search directory, `/` and the name, so `-L dir/`
+/// finds `dir//libfoo.a`: that spelling shows in `-t`, diagnostics and a
+/// `-b binary` input's symbol names. LLD appends a path component.
+pub fn gnu_candidate_path(dir: &Path, file: &OsStr) -> PathBuf {
+    let mut path = dir.as_os_str().to_owned();
+    path.push("/");
+    path.push(file);
+    PathBuf::from(path)
 }
 
 #[cfg(test)]

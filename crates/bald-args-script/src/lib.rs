@@ -877,6 +877,11 @@ pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>) {
         {
             let value = bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot);
             *path = value.to_string_lossy().into_owned().into();
+        } else if let InputKind::Lib(name) = &mut input.kind
+            && (name.starts_with('=') || name.starts_with("$SYSROOT"))
+        {
+            // GNU ld prefixes the sysroot to `-l=NAME` as to any input name.
+            *name = bald_args_values::expand_sysroot_path(Path::new(name.as_str()), sysroot).to_string_lossy().into();
         }
     }
 }

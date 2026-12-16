@@ -332,9 +332,13 @@ reference linkers and known limitations.
   it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or
   `.so.N` (GNU ld PR 29284).
 - `OUTPUT_FORMAT` class conversions (including x32) and `OUTPUT_FORMAT` for
-  another machine are not supported. `TARGET(binary)` applies only to the
-  script's later `INPUT`/`GROUP` entries (GNU ld also applies it to the
-  command line).
+  another machine are not supported. `TARGET(binary)` makes the script's
+  later `INPUT`/`GROUP` entries and the later command-line inputs raw data.
+- As in GNU ld, a GNU-mode link whose `-T` or `-dT` script names no
+  `OUTPUT_FORMAT`, without `--oformat`, writes a raw image when the input
+  format selected last (`-b`, or a `-T` script's `TARGET`) is binary; add
+  `-b default` or `OUTPUT_FORMAT` for ELF. With `-r` this is refused, as
+  `-r --oformat binary` is (GNU ld writes the raw bytes).
 
 ### Layout control
 

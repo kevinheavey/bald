@@ -97,7 +97,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
         .and_then(|script| script.symbol_assignments().map(|assign| assign.id.get()).max())
         .map_or(0, |id| id + 1);
 
-    let previous_target = if state.common.mode.lld() { state.script.target_output.take() } else { None };
+    let previous_target = state.script.target_output.take();
     apply_linker_script(
         path,
         LinkerScriptState {
@@ -142,16 +142,16 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
             binary: state.input.binary_format,
         },
     )?;
-    if state.common.mode.lld() {
-        if state.script.script_entry.is_some() {
-            state.elf_dynamic.cli_script_order.get_or_insert_default().entry_position.get_or_insert(position.into());
-        }
-        if let Some((_, binary)) = state.script.target_output {
-            state.input.binary_format = binary;
-            state.script.input_format_events.push((state.input.inputs.len(), binary));
-        } else {
-            state.script.target_output = previous_target;
-        }
+    if state.common.mode.lld() && state.script.script_entry.is_some() {
+        state.elf_dynamic.cli_script_order.get_or_insert_default().entry_position.get_or_insert(position.into());
+    }
+    // GNU ld also reads a -T script where it stands: its TARGET sets the
+    // format of the command-line inputs after it, as `-b` does.
+    if let Some((_, binary)) = state.script.target_output {
+        state.input.binary_format = binary;
+        state.script.input_format_events.push((state.input.inputs.len(), binary));
+    } else {
+        state.script.target_output = previous_target;
     }
     if !state.common.mode.lld() && state.script.search_dirs.1 {
         let sections = state.script.script_sections.get_or_insert_with(|| {
