@@ -211,7 +211,9 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             {
                 flags.unchecked.push(arg.to_owned())
             }
-            "--no-undefined-version" | "--strip-debug" | "-O1" => flags.unchecked.push(arg.to_owned()),
+            "--no-undefined-version" | "--strip-debug" | "-O1" | "--relax" | "--no-relax" => {
+                flags.unchecked.push(arg.to_owned())
+            }
             "-m" if next()? == "elf_x86_64" => {}
             "-nostdlib" => flags.nostdlib = true,
             "--no-fork" | "--threads=1" | "--stats" | "--fatal-warnings" | "--color-diagnostics" => {}

@@ -52,3 +52,20 @@ impl StaticProfile {
         })
     }
 }
+
+/// A SIZE field names a particular input definition, independent of its placement.
+pub fn size(
+    objects: &[bald_validate_elf::Elf<'_>],
+    bindings: &bald_validate_bindings::Bindings<'_>,
+    target: Option<(usize, usize)>,
+    dynamic: bool,
+) -> Result<u64, String> {
+    let Some((owner, row)) = target else {
+        return Err("SIZE without an input definition".into());
+    };
+    let winner = objects[owner].symbols[row];
+    if dynamic || !matches!(winner.kind, 0..=2) {
+        return Err("expected a static non-TLS SIZE target".into());
+    }
+    Ok(bindings.definition_size(winner))
+}

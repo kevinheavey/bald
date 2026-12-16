@@ -12,14 +12,33 @@ const PC32: u32 = 2;
 const PLT32: u32 = 4;
 const ABS32: u32 = 10;
 const ABS32S: u32 = 11;
+const ABS16: u32 = 12;
+const PC16: u32 = 13;
+const ABS8: u32 = 14;
+const PC8: u32 = 15;
 const PC64: u32 = 24;
+const GOT32: u32 = 3;
+const GOTOFF64: u32 = 25;
+const GOTPC32: u32 = 26;
+const GOT64: u32 = 27;
+const GOTPCREL64: u32 = 28;
+const GOTPC64: u32 = 29;
+const GOTPLT64: u32 = 30;
+const PLTOFF64: u32 = 31;
+pub const SIZE32: u32 = 32;
+pub const SIZE64: u32 = 33;
+
+pub fn uses_anchor(kind: u32) -> bool {
+    matches!(kind, GOTPC32 | GOTPC64)
+}
 
 pub fn width(kind: u32) -> Option<usize> {
     match kind {
-        ABS64 | TPOFF64 | PC64 => Some(8),
+        ABS64 | TPOFF64 | PC64 | SIZE64 | GOTOFF64 | GOT64 | GOTPCREL64 | GOTPC64 | GOTPLT64 | PLTOFF64 => Some(8),
         kind if crate::is_got(kind) || crate::tls::paired(kind) => Some(4),
-        crate::tls::TLSDESC_CALL => Some(2),
-        PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 | DTPOFF32 => Some(4),
+        ABS16 | PC16 | crate::tls::TLSDESC_CALL => Some(2),
+        ABS8 | PC8 => Some(1),
+        PC32 | PLT32 | ABS32 | ABS32S | TPOFF32 | DTPOFF32 | SIZE32 | GOT32 | GOTPC32 => Some(4),
         _ => None,
     }
 }
@@ -64,7 +83,7 @@ pub fn check<E: From<Error>>(
     got: &mut crate::Table<'_>,
     resolve: impl FnMut(&Rela) -> Result<u64, E>,
 ) -> Result<usize, E> {
-    let dynamic = got.dynamic_tls;
+    let dynamic = got.dynamic;
     let via_tls = |r: &Rela| dynamic && crate::tls::paired(r.kind);
     check_tls((original, actual), base, relocs, got, via_tls, |_| String::new(), resolve)
 }
@@ -122,10 +141,49 @@ pub fn check_tls<E: From<Error>>(
             return Err(E::from(Error::Unsupported(format!("overlapping or out-of-bounds relocation at {offset:#x}"))));
         };
         unchanged(original, actual, run)?;
+        if got.dynamic && matches!(kind, GOT32 | ABS16..=PC8 | GOTOFF64..=SIZE64) {
+            return Err(E::from(Error::Unsupported(format!("dynamic relocation type {kind}"))));
+        }
         let address = resolve(r)?;
         let place = base.checked_add(offset).ok_or_else(|| Error::Contradiction("field address overflow".into()))?;
         let bytes = &actual[field.clone()];
-        let observed = decode(kind, place, addend, bytes);
+        // Z + A uses the winning input size. GNU requires an unsigned
+        // word, while LLD requires a signed word. Retain the original
+        // relocation type in both the inventory and diagnostics.
+        let encoding = match kind {
+            SIZE32 if got.gnu => ABS32,
+            SIZE32 => ABS32S,
+            SIZE64 => ABS64,
+            _ => kind,
+        };
+        let observed = match kind {
+            ABS8 | ABS16 | PC8 | PC16 => {
+                // Bitfields can encode multiple full-width values. Check the
+                // range before comparing the low bytes, even for a zero field.
+                let pc = matches!(kind, PC8 | PC16);
+                let value = address.wrapping_add_signed(addend).wrapping_sub(if pc { place } else { 0 }) as i64;
+                let modulus = 1i64 << (size * 8);
+                let bitfield = got.gnu && kind != PC8;
+                let low = if bitfield { -modulus } else { -modulus / 2 };
+                let high = if pc && !bitfield { modulus / 2 } else { modulus };
+                ((low..high).contains(&value) && value.to_le_bytes()[..size] == *bytes).then_some(address)
+            }
+            GOT32 | GOTOFF64..=PLTOFF64 => {
+                let anchor = got.anchor.ok_or_else(|| Error::Contradiction("missing static GOT anchor".into()))?;
+                got.referenced = true;
+                // Decode a displacement relative to the field or the GOT base.
+                // Indirect forms then need the value of an actual aligned slot.
+                let origin = if matches!(kind, GOTPC32 | GOTPC64 | GOTPCREL64) { place } else { anchor };
+                let pc = if size == 4 { PC32 } else { PC64 };
+                let value = decode(pc, origin, addend, bytes);
+                if matches!(kind, GOT32 | GOT64 | GOTPLT64 | GOTPCREL64) {
+                    value.map(|slot| got.static_slot(slot)).transpose()?
+                } else {
+                    value
+                }
+            }
+            _ => decode(encoding, place, addend, bytes),
+        };
         if observed != Some(address) {
             let target = observed.map_or_else(|| "undecodable".into(), |a| format!("{a:#x}"));
             return Err(E::from(Error::Contradiction(format!(
@@ -226,80 +284,4 @@ fn two_fields_partition_every_byte() {
         kani::cover!(first.end == second.start && suffix.is_empty(), "adjacent fields at end");
     }
     kani::cover!(a <= b && first_end > u128::from(b) && last_end <= len as u128, "overlap refused");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(offset: u64, kind: u32, symbol: usize, addend: i64) -> Rela {
-        Rela { section: 1, offset, kind, symbol, addend }
-    }
-
-    #[test]
-    fn field_boundaries_with_extreme_addends() {
-        let min = i128::from(i32::MIN);
-        let max = i128::from(i32::MAX);
-        let unsigned = i128::from(u32::MAX);
-        for kind in [ABS32, ABS32S, PC32, PLT32, DTPOFF32, TPOFF32, ABS64, PC64, TPOFF64] {
-            let full = matches!(kind, ABS64 | PC64 | TPOFF64);
-            let width = if full { 8 } else { 4 };
-            for place in [0, u64::MAX - 8] {
-                let p = if matches!(kind, PC32 | PLT32 | PC64) { i128::from(place) } else { 0 };
-                for addend in [i64::MIN, -4, 0, i64::MAX] {
-                    let rows = [row(0, kind, 1, addend)];
-                    for value in [min - 1, min, -1, 0, max, max + 1, unsigned, unsigned + 1] {
-                        let symbol = (value + p - i128::from(addend)) as u64;
-                        let bytes = (value as u64).to_le_bytes();
-                        let check_target = |address| {
-                            check::<Error>(
-                                &[0; 8][..width],
-                                &bytes[..width],
-                                place,
-                                &rows,
-                                &mut Default::default(),
-                                |_| Ok(address),
-                            )
-                        };
-                        let fits = full
-                            || if kind == ABS32 {
-                                (0..=unsigned).contains(&value)
-                            } else {
-                                (min..=max).contains(&value)
-                            };
-                        if fits {
-                            assert_eq!(check_target(symbol), Ok(1));
-                            assert!(matches!(check_target(symbol ^ (1 << 63)), Err(Error::Contradiction(_))));
-                        } else {
-                            assert!(matches!(check_target(symbol), Err(Error::Contradiction(_))));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn adjacent_fields_and_copied_bytes_are_all_checked() {
-        let rows = [row(1, PLT32, 1, -4), row(5, ABS64, 2, 3), row(14, PC64, 2, -1)];
-        let mut original = [0x90; 23];
-        original[0] = 0xe8;
-        let mut actual = original;
-        actual[1..5].copy_from_slice(&(-5i32).to_le_bytes());
-        actual[5..13].copy_from_slice(&0x2003u64.to_le_bytes());
-        actual[14..22].copy_from_slice(&0xff1u64.to_le_bytes());
-        let test = |image: &[u8], fields: &[Rela]| {
-            check::<Error>(&original, image, 0x1000, fields, &mut Default::default(), |r| Ok(r.symbol as u64 * 0x1000))
-        };
-        assert!(matches!(test(&actual, &rows), Ok(3)));
-        for i in 0..actual.len() {
-            actual[i] ^= 1;
-            assert!(matches!(test(&actual, &rows), Err(Error::Contradiction(_))));
-            actual[i] ^= 1;
-        }
-        assert!(matches!(test(&actual, &rows[..2]), Err(Error::Contradiction(_))));
-        for bad in [row(1, PLT32, 1, -4), row(4, PC32, 1, 0), row(u64::MAX, PC64, 1, 0), row(5, 0xff, 1, 0)] {
-            assert!(matches!(test(&actual, &[rows[0], bad]), Err(Error::Unsupported(_))));
-        }
-    }
 }

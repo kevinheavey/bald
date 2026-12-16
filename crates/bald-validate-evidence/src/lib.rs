@@ -142,6 +142,24 @@ pub struct Coverage {
 }
 
 impl Coverage {
+    /// The last switch controls GOTPCREL(X) rewrites. TLS model transitions
+    /// have their own rules and do not participate in this option.
+    pub fn check_relaxation(&self, cmd: Option<&bald_validate_invocation::Invocation>) -> Result<(), String> {
+        let Some(cmd) = cmd else { return Ok(()) };
+        let last = cmd.unchecked.iter().map(String::as_str).rfind(|s| matches!(*s, "--relax" | "--no-relax"));
+        if last == Some("--no-relax") {
+            for (&kind, uses) in &self.checked {
+                if bald_validate_got::is_got(kind)
+                    && kind != bald_validate_got::GOTTPOFF
+                    && (uses.contains_key("direct") || uses.contains_key("immediate"))
+                {
+                    return Err(format!("relaxed GOT relocation type {kind} under --no-relax"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn summary(&self) -> String {
         if let Some(symbols) = self.partial_symbols {
             return format!(
@@ -180,4 +198,27 @@ impl From<bald_validate_relocatable::Coverage> for Coverage {
             ..Self::default()
         }
     }
+}
+
+/// Report the input-side owner of a failed executable relocation.
+pub fn explain(
+    objects: &[bald_validate_elf::Elf<'_>],
+    bindings: &bald_validate_bindings::Bindings<'_>,
+    file: usize,
+    r: &bald_validate_elf::Rela,
+) -> String {
+    let obj = &objects[file];
+    let s = &obj.sections[r.section];
+    let sym = obj.symbols[r.symbol];
+    let name = String::from_utf8_lossy(sym.name);
+    let section = String::from_utf8_lossy(s.name);
+    let mut context = format!(", {section} symbol {name:?}");
+    if let Ok(Some((owner, row))) = bindings.target(file, r.symbol, sym) {
+        let definition = objects[owner].symbols[row];
+        context.push_str(&format!(
+            ", definition input {owner}, symbol {row}, section {} + {:#x}",
+            definition.section, definition.value
+        ));
+    }
+    context
 }

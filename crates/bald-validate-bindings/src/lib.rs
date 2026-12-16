@@ -161,9 +161,8 @@ impl<'a> Bindings<'a> {
             }
             if s.name == b"_GLOBAL_OFFSET_TABLE_" {
                 if (s.section, s.bind, s.kind, s.size, s.value, s.vis) != (0, 1, 0, 0, 0, 0)
-                    // Some assembler outputs keep this undefined marker
-                    // even when no instruction references the table.
-                    || obj.relas.iter().any(|r| r.symbol == row)
+                    // Only GOTPC32 and GOTPC64 can refer to the synthetic anchor.
+                    || obj.relas.iter().any(|r| r.symbol == row && !bald_validate_got::fields::uses_anchor(r.kind))
                 {
                     return Err(Error::Unsupported("unexpected GOT symbol".into()));
                 }

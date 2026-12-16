@@ -89,7 +89,9 @@ pub fn discarded(
                 .as_mut()
                 .filter(|_| src.kind != 8 && r.offset <= src.size && src.size - r.offset >= width as u64)
                 .ok_or_else(|| Error::Unsupported(format!("input {file}: invalid GC edge in section {}", r.section)))?;
-            targets.push(r.symbol);
+            if !bald_validate_got::fields::uses_anchor(r.kind) {
+                targets.push(r.symbol);
+            }
         }
         graph.push(edges);
     }

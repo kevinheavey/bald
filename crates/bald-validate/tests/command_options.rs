@@ -1398,3 +1398,94 @@ entries: .quad .Ldata
         f.contradiction(args, &image);
     })
 }
+
+#[test]
+fn size32_uses_the_requested_drivers_range() {
+    both(|f| {
+        f.assemble("object.o", ".data\n.globl x\n.type x,@object\nx: .zero 8\n.size x,8");
+        let addend = if f.driver == "ld.bfd" { "0xfffffff7" } else { "-9" };
+        f.assemble("size.o", &format!(".data\n.long x@SIZE + {addend}"));
+        let words = "-static start.o object.o size.o";
+        let image = f.verified(words);
+        // The same bits represent UINT32_MAX in GNU mode and -1 in LLD mode.
+        // Reversing the addend makes the result out of range, even though
+        // truncation would leave every output byte unchanged.
+        let other = if f.driver == "ld.bfd" { "-9" } else { "0xfffffff7" };
+        f.assemble("size.o", &format!(".data\n.long x@SIZE + {other}"));
+        f.contradiction(words, &image);
+    });
+}
+
+#[test]
+fn large_model_static_fields_check_every_slot_and_offset() {
+    both(|f| {
+        f.assemble(
+            "large.o",
+            r#"
+.globl _start
+_start: ret
+.long _GLOBAL_OFFSET_TABLE_ - .
+.quad _GLOBAL_OFFSET_TABLE_ - . + 5
+.quad target@GOTOFF-1
+.quad target@PLTOFF+2
+.long target@GOT
+.quad target@GOT+1
+.quad decoy@GOTPLT-1
+.quad target@GOTPCREL+3"#,
+        );
+        f.assemble("body.o", ".globl target,decoy\ntarget: ret\ndecoy: ret");
+        for flags in ["-static", "-static --gc-sections", "-static --strip-all"] {
+            let words = format!("{flags} large.o body.o");
+            let image = f.verified(&words);
+            let elf = bald_validate_elf::parse(&image).unwrap();
+            let offset = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+            let text = offset(b".text");
+            let got = offset(b".got");
+            for at in [1, 5, 13, 21, 29, 33, 41, 49].map(|n| text + n).into_iter().chain([got, got + 8]) {
+                let mut wrong = image.clone();
+                wrong[at] ^= 1;
+                f.contradiction(&words, &wrong);
+            }
+        }
+    });
+}
+
+#[test]
+fn final_relaxation_switch_controls_static_got_loads() {
+    both(|f| {
+        f.assemble("load.o", ".globl _start\n_start: mov target@GOTPCREL(%rip),%r13\nret");
+        f.assemble("definition.o", ".globl target\ntarget: ret");
+        let keep = "-static --relax --no-relax load.o definition.o";
+        let relax = "-static --no-relax --relax load.o definition.o";
+        let unrelaxed = f.verified(keep);
+        let relaxed = f.verified(relax);
+        assert_ne!(unrelaxed, relaxed);
+        let result = validate_invocation(&f.capture(keep), &relaxed);
+        assert!(matches!(&result, Err(Error::Contradiction(s)) if s.contains("--no-relax")), "{result:?}");
+    });
+}
+
+#[test]
+fn narrow_static_fields_check_ranges_and_every_adjacent_byte() {
+    both(|f| {
+        f.assemble("targets.o", ".globl small,near\n.set small, 7\nnear: ret");
+        let addend = if f.driver == "ld.bfd" { -263 } else { -135 };
+        let source = |addend| {
+            format!(
+                ".globl _start\n_start: ret\n.byte small{addend:+}\n.word small+65528\n.byte near-.\n.word near-.-3"
+            )
+        };
+        f.assemble("fields.o", &source(addend));
+        let words = "-static --gc-sections fields.o targets.o";
+        let image = f.verified(words);
+        let elf = bald_validate_elf::parse(&image).unwrap();
+        let text = elf.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize;
+        for i in 1..=6 {
+            let mut wrong = image.clone();
+            wrong[text + i] ^= 1;
+            f.contradiction(words, &wrong);
+        }
+        f.assemble("fields.o", &source(addend - 256));
+        f.contradiction(words, &image);
+    });
+}

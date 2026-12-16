@@ -149,3 +149,51 @@ fn gc_reaches_individual_common_names_without_retaining_ordinary_bss() {
     let elf = parse(&image).unwrap();
     assert!(elf.symbols.iter().all(|s| !matches!(s.name, b"y" | b"discard")));
 }
+
+#[test]
+fn size_fields_follow_the_winner_even_when_stripped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let caller = assemble(dir, "entry.o", ".globl _start\n_start: ret\n.long x@SIZE+4\n.quad x@SIZE-2\n");
+    let weak = assemble(dir, "weak.o", ".data\n.weak x\n.type x,@object\nx: .zero 3\n.size x,3\n");
+    let strong = assemble(dir, "strong.o", ".data\n.globl x\n.type x,@object\nx: .zero 8\n.size x,8\n");
+    let inputs = [&caller[..], &weak, &strong];
+    for gc in [false, true] {
+        for stripped in [false, true] {
+            let opts = Options { gc_sections: gc, stripped, ..Options::default() };
+            let image = link(dir, &["entry.o", "weak.o", "strong.o"], gc, stripped);
+            let coverage = validate(&opts, &inputs, &image).unwrap();
+            assert_eq!(coverage.fields, 2);
+            for kind in [32, 33] {
+                assert_eq!(coverage.checked[&kind]["field"], 1);
+            }
+            let elf = parse(&image).unwrap();
+            let text = elf.sections.iter().find(|s| s.name == b".text").unwrap();
+            let start = text.offset as usize + 1;
+            assert_eq!(&image[start..start + 4], &12u32.to_le_bytes());
+            assert_eq!(&image[start + 4..start + 12], &6u64.to_le_bytes());
+            for (offset, size) in [(0, 7), (4, 1), (11, 1)] {
+                let mut stale = image.clone();
+                stale[start + offset] = size;
+                let result = validate(&opts, &inputs, &stale);
+                assert!(matches!(&result, Err(Error::Contradiction(e)) if e.contains("relocation type")), "{result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn size_uses_the_largest_common_declaration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let entry = assemble(dir, "entry.o", ".globl _start\n_start: ret\n.quad x@SIZE\n");
+    let small = assemble(dir, "a.o", ".comm x,8,32\n");
+    let large = assemble(dir, "b.o", ".comm x,24,8\n");
+    let inputs = [&entry[..], &small, &large];
+    let mut image = link(dir, &["entry.o", "a.o", "b.o"], false, false);
+    validate(&Options::default(), &inputs, &image).unwrap();
+    let elf = parse(&image).unwrap();
+    let at = elf.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize + 1;
+    image[at] = 8;
+    reject(&inputs, &image, "relocation type 33");
+}

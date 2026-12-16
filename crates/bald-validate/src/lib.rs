@@ -4,7 +4,7 @@
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_capture::Replay;
-use bald_validate_elf::{ReadError, parse, properties};
+use bald_validate_elf::{ReadError, Rela, parse, properties};
 use bald_validate_evidence::static_link::StaticProfile;
 use bald_validate_got::fields;
 use bald_validate_input::{hosted, inventory, plugin, registry};
@@ -629,6 +629,7 @@ fn check<'a>(
     } else {
         bald_validate_got::Table::with_driver(&out, options.replaced || options.reserved, gnu)?
     };
+    let anchor = got.anchor();
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
     for (file, obj) in objects.iter().enumerate() {
         let mut tables = vec![Vec::new(); obj.sections.len()];
@@ -672,22 +673,8 @@ fn check<'a>(
                     coverage.fields += client.tls.fields(file, &mut relas, |a, b| got.normalized(a, b, "dynamic_tls"));
                 }
                 let base = loc.address;
-                let via_got =
-                    |r: &bald_validate_elf::Rela| client.as_ref().is_some_and(|c| c.got(file, r.symbol).is_some());
-                let explain = |r: &bald_validate_elf::Rela| {
-                    let sym = obj.symbols[r.symbol];
-                    let name = String::from_utf8_lossy(sym.name);
-                    let section = String::from_utf8_lossy(s.name);
-                    let mut context = format!(", {section} symbol {name:?}");
-                    if let Ok(Some((owner, row))) = bindings.target(file, r.symbol, sym) {
-                        let definition = objects[owner].symbols[row];
-                        context.push_str(&format!(
-                            ", definition input {owner}, symbol {row}, section {} + {:#x}",
-                            definition.section, definition.value
-                        ));
-                    }
-                    context
-                };
+                let via_got = |r: &Rela| client.as_ref().is_some_and(|c| c.got(file, r.symbol).is_some());
+                let explain = |r: &Rela| bald_validate_evidence::explain(&objects, &bindings, file, r);
                 let pair = (s.data, actual);
                 coverage.fields += fields::check_tls::<Error>(pair, base, &relas, &mut got, via_got, explain, |r| {
                     let paired = bald_validate_got::tls::paired(r.kind);
@@ -697,10 +684,21 @@ fn check<'a>(
                         return Ok(address);
                     }
                     let sym = obj.symbols[r.symbol];
+                    if fields::uses_anchor(r.kind) {
+                        if sym.name != b"_GLOBAL_OFFSET_TABLE_" {
+                            return Err(Error::Unsupported("GOTPC without the GOT marker".into()));
+                        }
+                        return anchor.ok_or_else(|| Error::Contradiction("missing GOT anchor".into()));
+                    }
                     let target = bindings.target(file, r.symbol, sym)?;
                     let address = || bindings.resolved_address(&objects, &locations, target);
                     if request.is_some() && !fixed && r.kind == 1 && target.is_none() {
                         return Err(Error::Unsupported("unresolved absolute client pointer".into()));
+                    }
+                    if matches!(r.kind, fields::SIZE32 | fields::SIZE64) {
+                        address()?;
+                        return bald_validate_evidence::static_link::size(&objects, &bindings, target, dynamic)
+                            .map_err(Error::Unsupported);
                     }
                     let is_tls = target.is_some_and(|(owner, row)| {
                         let chosen = objects[owner].symbols[row];
@@ -783,6 +781,7 @@ fn check<'a>(
     }
     checks.contributions = true;
     coverage.checked = checked;
+    coverage.check_relaxation(invocation).map_err(Error::Contradiction)?;
     checks.folding = options.icf.is_some();
     coverage.folded = code.folded.len();
     coverage.dynamic_fields = iplt.finish()?;

@@ -211,7 +211,8 @@ impl Invocation {
         if self.rpath.is_some() && !self.uses_dsos() {
             return Err("runtime search path without shared library inputs".into());
         }
-        let hosted = !self.shared && !self.relocatable && self.interpreter.is_some() && self.uses_dsos();
+        let executable = !self.shared && !self.relocatable;
+        let hosted = executable && self.interpreter.is_some() && self.uses_dsos();
         if !self.shared
             && self.version_script.is_some()
             && !(hosted && self.no_incremental && self.export_dynamic() && self.driver == Driver::Lld)
@@ -227,6 +228,7 @@ impl Invocation {
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-z lazy" | "-O1")
+                        || executable && self.no_incremental && matches!(flag.as_str(), "--relax" | "--no-relax")
                         || self.uses_dsos() && matches!(flag.as_str(), "-z text" | "-z nocopyreloc")
                         || self.plugin() && flag == "--no-undefined-version"
                         || hosted && self.version_script.is_some() && flag == "--undefined-version"

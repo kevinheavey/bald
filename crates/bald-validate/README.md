@@ -134,6 +134,16 @@ or prove it received the correct files.
   with their ABI widths and signedness. PLT32 binds directly. Compare the
   reconstructed target with the input-derived definition. A matching output
   symbol cannot excuse a misdirected call.
+* Static 8, 16, PC8 and PC16 fields must fit before truncation. PC8 is
+  signed. GNU accepts the full bitfield range from −2ⁿ through 2ⁿ−1 for
+  the other three. LLD accepts signed PC16 and either signed or unsigned
+  absolute values. Without a captured driver, the LLD limits apply.
+* Static `R_X86_64_SIZE32` and `R_X86_64_SIZE64` fields use the winning
+  input definition's size plus the signed addend. For COMMON, use the
+  largest surviving declaration. GNU mode checks unsigned 32-bit range
+  and LLD mode checks signed range. The path-only command uses the LLD
+  range. Dynamic size relocations, unresolved weak sizes, TLS and IFUNC
+  size targets remain outside this check.
 
 * Check x86 GNU property reduction across the selected input objects before
   section GC. Combine masks by union across notes within one object.
@@ -159,6 +169,15 @@ or prove it received the correct files.
   instruction, its direct rewrite or indirect slot, exact effective target
   and every unaffected byte. Account for all generated slots including
   incremental spare capacity. Other rewrites are unsupported.
+  Captured nonincremental executable links honor the final `--relax` or
+  `--no-relax` setting. When disabled, GOTPCREL(X) loads and indirect
+  branches must keep their slots. TLS model transitions are checked separately.
+
+* Static links also check GOTPC32 and GOTPC64 against the GOT anchor,
+  GOTOFF64 and PLTOFF64 against direct targets, and GOT32, GOT64, GOTPLT64
+  and GOTPCREL64 through their aligned slots. An offset to another valid
+  slot must still lead to the right input definition. Dynamic uses of
+  these eight relocations remain unsupported.
 
 This profile excludes general code folding, TLS,
 LTO, custom scripts, unlisted generated sections, dynamic imports and sectionless

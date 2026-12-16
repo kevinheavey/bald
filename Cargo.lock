@@ -22682,6 +22682,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-bindings",
  "bald-validate-build-id",
+ "bald-validate-elf",
  "bald-validate-got",
  "bald-validate-invocation",
  "bald-validate-pie",

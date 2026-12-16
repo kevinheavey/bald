@@ -47,6 +47,9 @@ impl<'a> Bindings<'a> {
         self.commons.keys().all(|name| self.visibility.get(name) == Some(&2))
     }
 
+    pub fn definition_size(&self, winner: Symbol<'_>) -> u64 {
+        if winner.bind == 0 { winner.size } else { self.commons.get(winner.name).map_or(winner.size, |c| c.size) }
+    }
     pub fn common_align(&self) -> u64 {
         self.commons.values().map(|c| c.align).max().unwrap_or(1)
     }

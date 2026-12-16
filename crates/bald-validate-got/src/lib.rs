@@ -34,11 +34,12 @@ pub struct Table<'a> {
     checked: Inventory,
     normalized: BTreeMap<u32, usize>,
     got: Option<Section<'a>>,
-    plt: bool,
+    anchor: Option<u64>,
     incremental: bool,
     extra_words: usize,
     referenced: bool,
-    dynamic_tls: bool,
+    dynamic: bool,
+    gnu: bool,
     pie: bool,
     local: BTreeMap<u64, (u64, bool)>,
     helper_reservation: bool,
@@ -79,7 +80,7 @@ impl<'a> Table<'a> {
 
     /// Require verified dynamic TLS slots for paired GD and TLSDESC inputs.
     pub fn client() -> Self {
-        Self { dynamic_tls: true, ..Self::default() }
+        Self { dynamic: true, ..Self::default() }
     }
 
     /// Local GOT candidates. Client checks each PIE word's loader adjustment.
@@ -151,7 +152,15 @@ impl<'a> Table<'a> {
             .iter()
             .find(|s| s.name == b".data.rel.ro" && s.flags & 2 != 0)
             .map_or(0, |s| (s.data.len() / 4).div_ceil(16) * 2);
-        Ok(Self { got, plt: plt.is_some(), incremental, extra_words, helper_reservation, ..Self::default() })
+        Ok(Self {
+            gnu,
+            got,
+            anchor: plt.map(|(_, address)| address),
+            incremental,
+            extra_words,
+            helper_reservation,
+            ..Self::default()
+        })
     }
 
     /// A live local-exec TLS relocation can request the static GOT PLT
@@ -203,7 +212,7 @@ impl<'a> Table<'a> {
                 return Err(Error::Contradiction("absolute GOT relaxation in PIE".into()));
             }
             instruction::Reference::Direct(value) | instruction::Reference::Immediate(value) => value,
-            instruction::Reference::Slot(address) if self.dynamic_tls => {
+            instruction::Reference::Slot(address) if self.dynamic => {
                 let (word, used) = self
                     .local
                     .get_mut(&address)
@@ -211,17 +220,7 @@ impl<'a> Table<'a> {
                 *used = true;
                 *word
             }
-            instruction::Reference::Slot(address) => {
-                let Some(got) = self.got else {
-                    return Err(Error::Contradiction("missing .got for indirect reference".into()));
-                };
-                if !address.is_multiple_of(8) || !(got.addr..got.addr + got.size).contains(&address) {
-                    return Err(Error::Contradiction(format!("invalid GOT slot at {address:#x}")));
-                }
-                let index = (address - got.addr) as usize;
-                self.slots.insert(index / 8);
-                u64::from_le_bytes(got.data[index..index + 8].try_into().unwrap())
-            }
+            instruction::Reference::Slot(address) => self.static_slot(address)?,
         };
         if observed != target {
             return Err(Error::Contradiction(format!(
@@ -233,13 +232,29 @@ impl<'a> Table<'a> {
         Ok(range)
     }
 
+    pub fn anchor(&self) -> Option<u64> {
+        self.anchor
+    }
+
+    fn static_slot(&mut self, address: u64) -> Result<u64, Error> {
+        let Some(got) = self.got else {
+            return Err(Error::Contradiction("missing .got for indirect reference".into()));
+        };
+        if !address.is_multiple_of(8) || !(got.addr..got.addr + got.size).contains(&address) {
+            return Err(Error::Contradiction(format!("invalid GOT slot at {address:#x}")));
+        }
+        let index = (address - got.addr) as usize;
+        self.slots.insert(index / 8);
+        Ok(u64::from_le_bytes(got.data[index..index + 8].try_into().unwrap()))
+    }
+
     /// The incremental linker reserves 16 KiB after rounding the used prefix
     /// up to 16 bytes, plus any .data.rel.ro spare. All spare entries must be zero.
     pub fn finish(self) -> Result<(), Error> {
         if self.local.values().any(|&(_, used)| !used) {
             return Err(Error::Contradiction("unreferenced local client GOT slot".into()));
         }
-        if self.plt && !self.referenced {
+        if self.anchor.is_some() && !self.referenced {
             return Err(Error::Contradiction("unrequested static GOT".into()));
         }
         if self.helper_reservation {
