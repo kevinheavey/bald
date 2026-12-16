@@ -184,8 +184,13 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
         lp = root / link["link"].lstrip("/")
         target = link["target"]
         dest = (root / target.lstrip("/")) if target.startswith("/") else lp.parent / target
-        if lp.is_symlink() and not lp.exists() and not dest.exists():
-            dest.mkdir(parents=True, exist_ok=True)
+        # A target that is itself a link (a chain such as clisp's
+        # full/x.o -> base/x.o -> x/x.o) is not a missing directory.
+        if lp.is_symlink() and not lp.exists() and not dest.exists() and not dest.is_symlink():
+            try:
+                dest.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                problems.append(f"cannot create link target {target}: {e}")
     # Files the linker writes besides the output, and directories a path
     # argument walks through before "..", must exist (CMake passes
     # --dependency-file=DIR/link.d; version scripts arrive as a/b/../../x.map).
