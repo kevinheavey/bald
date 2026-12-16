@@ -44,7 +44,7 @@ def extract(spans, plan, arithmetic):
     graph = body(plan, "lay_out")
     blocks = dict(re.findall(r"^    bb(\d+): \{\n(.*?)^    \}", graph, re.M | re.S))
     # Begin after the area and kind selection, stop at the reused-range recording.
-    result["handoff"] = "".join(f"bb{i}: {blocks[str(i)]}" for i in [*range(213, 227), 373, 374])
+    result["handoff"] = "".join(f"bb{i}: {blocks[str(i)]}" for i in [*range(213, 227), 374, 375])
     return result
 
 
@@ -69,7 +69,7 @@ TEMPLATES = {
     "pow2_align_down": "48816ca5a9b26753eafe7619563a787a20aa011dad1cd166fb4a096fa33d12bb",
     "pow2_checked_align_up": "3a4e2b9acf334a0cbdfa9fe59710317d288d40bed53a56e65ce7fd26673ff090",
     "pow2": "d6bfdfc26ac913d5c8b3ef72728a4823ffdd9b7c54151211bf6635652a271ddf",
-    "handoff": "fccd66f6f531d60a7aa774148c64baf616080ca890617ca4b7d7bc5a479fd580",
+    "handoff": "5928785bed5db9cf516039a22f4e419bbe0b13b57ccc27ab82ee0e9ce879d716",
 }
 
 

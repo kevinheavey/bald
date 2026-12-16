@@ -15,7 +15,10 @@ definitions trigger a query about which file loaded earlier. The Rust
 transition can change the winner on a positive answer. In the ordered
 fold the answer is always false. Both outcomes are tested. The
 `effects` theorem also checks when a load-order query or displacement
-callback occurs and the optional diagnostic payload.
+callback occurs and the optional diagnostic payload. A successful
+replacement reports a displaced weak section or a file-backed demand
+on an undefined symbol. An undefined symbol with no file-backed demand
+has no displacement event.
 
 ## Connection to repair
 
@@ -47,7 +50,8 @@ MIR for the production [select](../crates/bald-resolve-binding/src/lib.rs)
 from the pinned Rust compiler. It walks normal control flow specialized
 to the previous rank (undefined, weak or strong), the incoming binding
 (GLOBAL or WEAK) and absent UNIQUE history. It keeps both policy bits,
-the extraction flag and the load-order answer symbolic. Equal branches
+the extraction flag, the load-order answer and the presence of a
+file-backed demand symbolic. Equal branches
 collapse. The definition's identity is opaque. The only supported write
 to that field is the incoming section symbol. The generator follows
 the rank and UNIQUE stores, checks the callback arguments and rejects
@@ -76,12 +80,12 @@ with the pinned Rust compiler and Lean 4.12, run
 python3 verification/link_binding_mir.py --check
 ```
 
-The [Rust probe](../verification/link_binding_probe.rs) runs 96 combinations
-of previous rank, binding, both policy flags, extraction and load-order
-answer with distinct old and incoming symbol IDs. It checks the resulting
+The [Rust probe](../verification/link_binding_probe.rs) runs 192 combinations
+of previous rank, binding, both policy flags, extraction, file demand and
+load-order answer with distinct old and incoming symbol IDs. It checks the resulting
 winner, rank, UNIQUE byte, callbacks and collision payload against Lean.
 The same comparison runs on seven changed Rust implementations and
-their individual translations, for 768 transitions total. Each mutation
-must change an observation. Four unsupported MIR edits must stop
+their individual translations, for 1,536 transitions total. Each mutation
+must change an observation. Five unsupported MIR edits must stop
 translation. After a deliberate change, `--write` regenerates the module
 for review and proof.

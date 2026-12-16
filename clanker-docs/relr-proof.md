@@ -12,6 +12,24 @@ for actual linked files with mixed relative relocations.
 [The combined theorem](relr-pipeline.md) carries those checks through
 repeated edits using programs derived from Rust MIR.
 
+[Eager binding across shared objects](relr-dynamic.md) checks a separate
+x86-64 subset with imported data and functions. It proves exactly which
+relocated words can change when the provider order changes.
+
+[Versioned binding](dyn-group.md) derives the search order from
+a captured namespace and dependencies, checks GNU and SysV lookup and
+verifies required versions and relocation effects for each reachable
+shared object. Separate proofs cover [assignment](dyn-layout.md),
+[emission](dyn-writer.md) and [incremental updates](dyn-incremental.md).
+
+[Dynamic runtime coverage](dyn-runtime.md) describes the lazy, TLS,
+indirect function, copy, initialization and cross-target proofs and tests.
+[Mixed graph loading](dyn-runtime-graph.md) connects emitted records to
+shared memory, callbacks and concurrent publication.
+[Mixed relocation across 21 ELF targets](dyn-parity.md) and
+[unified process histories](dyn-unified.md) describe cross-target
+execution and the x86-64 interleaving theorem respectively.
+
 ## Predicting decisions from requests alone
 
 [Relr.Decisions.history_loader](../verification/RelrDecisions.lean)

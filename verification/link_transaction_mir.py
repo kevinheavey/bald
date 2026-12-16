@@ -61,27 +61,27 @@ def iteration(g, header):
 
 
 def runtime(g):
-    # bb277 constructs Err on a completion error. Otherwise bb282 sees
+    # bb283 constructs Err on a completion error. Otherwise bb288 sees
     # the commit Result with its payloads mapped on each arm.
     return sorted({word for completion, committed in (("0", "0"), ("0", "1"), ("1", "1"))
                    for word in paths(g, {
-                       144: ("::from_residual(", "earlyError"),
-                       265: ("::record_cached_dependencies(", "dependencies"),
-                       274: (" = complete_link(", "complete"),
-                       278: ("OutputTransaction::commit(", "commit"),
-                       283: (" = rollback_output_reporting(", "rollback"),
-                       286: (" = disown_failed_commit(", "abandon"),
-                       288: ("::Err(move _477)", "failure"),
-                       329: ("::finish::", "finish"),
-                       353: ("::Ok(move _645)", "success"),
-                       354: (" = rollback_output_reporting(", "rollback"),
-                       356: (" = disown_failed_commit(", "abandon"),
-                       368: ("::Err(move _611)", "failure"),
-                       388: ("::Err(move _643)", "failure"),
-                   }, {258: {"0": "linked", "1": "backendError"},
-                       276: {"0": "ok", "1": "err"},
-                       282: {"0": "accepted", "1": "refused"}},
-                       {276: completion, 282: committed})})
+                       149: ("::from_residual(", "earlyError"),
+                       271: ("::record_cached_dependencies(", "dependencies"),
+                       280: (" = complete_link(", "complete"),
+                       284: ("OutputTransaction::commit(", "commit"),
+                       289: (" = rollback_output_reporting(", "rollback"),
+                       292: (" = disown_failed_commit(", "abandon"),
+                       294: ("::Err(move _484)", "failure"),
+                       335: ("::finish::", "finish"),
+                       359: ("::Ok(move _652)", "success"),
+                       360: (" = rollback_output_reporting(", "rollback"),
+                       362: (" = disown_failed_commit(", "abandon"),
+                       374: ("::Err(move _618)", "failure"),
+                       394: ("::Err(move _650)", "failure"),
+                   }, {264: {"0": "linked", "1": "backendError"},
+                       282: {"0": "ok", "1": "err"},
+                       288: {"0": "accepted", "1": "refused"}},
+                       {282: completion, 288: committed})})
 
 
 def prepare(g):
@@ -212,7 +212,7 @@ TEMPLATES = {
     "prepareNull": "ac6865fd7924b25f5e116b1320409ad9928d711010781eb586e5f5dc9ba123f7",
     "openNull": "c215f1163b1530ebff229dfe1c65879e43fbd264c0a95d62bdbc64ea0e798eff",
     "nullCommit": "6daa7e7296921c2e3a0570c5dbde57f5e2edfda5eb498dc1e9644c92a7ee74ab",
-    "runtime": "46f80c11b956a19c952d66506e6c519683994e5c3f1304d64c29ce49d7a7198d",
+    "runtime": "4cc4a44cdc28f07e48a6ebc220dc0bdcdef3d4c74502134d0e1879fbc00c483f",
     "complete": "b2954f55d84c1aab4854d2df6521b253f66131a81d8518b8f4e29d137ed040ca",
     "rollback": "c8231ac08ee5962a20dde60b85f1cb46be2e619ca9fe2c011e183669fcf994ba",
     "abandon": "a1eab6b78d160fc41662867e535caf045317f63131e41aac53ce71c13f5649f3",
@@ -280,7 +280,7 @@ def spans(g):
 
 def controls(g, tables):
     changes = [
-        ("runtime", "[0: bb284, 1: bb283,", "[0: bb283, 1: bb284,"),
+        ("runtime", "[0: bb290, 1: bb289,", "[0: bb289, 1: bb290,"),
         ("complete", "[0: bb19, 1: bb18,", "[0: bb18, 1: bb19,"),
         ("commit", "[1: bb2, 0: bb4,", "[1: bb4, 0: bb2,"),
         ("rename", "[0: bb44, 1: bb29,", "[0: bb29, 1: bb44,"),

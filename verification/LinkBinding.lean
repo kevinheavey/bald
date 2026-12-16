@@ -40,17 +40,18 @@ def step (p : Policy) (s : State) (d : Defn) : Option State := do
     | 1 => some Mir.Rank.weak
     | 3 => some Mir.Rank.strong
     | _ => none
-  let u := Mir.select old d.weak p.lld p.allow (p.extracted d) false
+  let u := Mir.select old d.weak p.lld p.allow (p.extracted d) false false
   return ⟨if u.incoming then some d else s.winner, u.rank, u.unique,
     s.collision || u.collision.isSome⟩
 
 /-- The callback and diagnostic payloads are part of the projection. -/
-theorem effects (prior : Mir.Rank) (weak lld allow extracted earlier : Bool) :
-    let u := Mir.select prior weak lld allow extracted earlier
-    u.displaced = u.incoming ∧
+theorem effects (prior : Mir.Rank) (weak lld allow extracted earlier fileDemand : Bool) :
+    let u := Mir.select prior weak lld allow extracted earlier fileDemand
+    u.displaced = (u.incoming && (decide (prior = .weak) ||
+      (decide (prior = .undef) && fileDemand))) ∧
     u.queried = (decide (prior = .weak) && weak) ∧
     u.collision = (if prior = .strong ∧ !weak ∧ !allow then some false else none) := by
-  cases prior <;> cases weak <;> cases earlier <;> cases allow <;> simp [Mir.select]
+  cases prior <;> cases weak <;> cases earlier <;> cases allow <;> cases fileDemand <;> simp [Mir.select]
 
 theorem step_exact (p : Policy) (b : Binding) (d : Defn) :
     step p (encode p.allow b) d = some (encode p.allow (LinkResolve.bind b d)) := by

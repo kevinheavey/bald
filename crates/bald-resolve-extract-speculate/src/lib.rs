@@ -5,7 +5,7 @@ use anyhow::Result;
 use bald_input_types::LazySym;
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols, provides};
 use bald_resolve_extract_queue::{Cause, QueueEntry};
-use bald_resolve_extract_symbols::{append_references, raise_definitions};
+use bald_resolve_extract_symbols::{append_references, raise_shared_definitions};
 use bald_resolve_lazy_table::{Definition, LazyTable};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -103,7 +103,7 @@ where
             .map(|&(_, member)| {
                 members(member).map_or(Ok(()), |symbols| {
                     chosen.note_lld_definitions(member, symbols);
-                    raise_definitions(lazy, symbols)
+                    raise_shared_definitions(lazy, symbols)
                 })
             })
             .collect();

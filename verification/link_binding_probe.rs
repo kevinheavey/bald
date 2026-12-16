@@ -4,8 +4,10 @@ use std::cell::Cell;
 
 use bald_elf_types::{STB_GLOBAL, STB_GNU_UNIQUE, STB_WEAK};
 use bald_input_types::{FileId, InputSymbolId, SymbolId};
-use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, UniqueState};
-use binder::{DefinitionPolicy, select};
+use bald_resolve_types::{
+    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, UniqueState,
+};
+use binder::{DefinitionPolicy, Displaced, select};
 
 fn main() {
     assert_eq!([STB_GLOBAL, STB_WEAK, STB_GNU_UNIQUE], [1, 2, 10]);
@@ -17,7 +19,7 @@ fn main() {
     let old = InputSymbolId::new(FileId::from_u32(13), SymbolId::from_u32(17));
     let source = InputSymbolId::new(FileId::from_u32(19), SymbolId::from_u32(23));
     for rank in [RANK_UNDEF, RANK_WEAK, RANK_STRONG] {
-        for flags in 0..32u8 {
+        for flags in 0..64u8 {
             let mut global = Global::undefined(b"ordinary");
             assert_eq!(global.rank, RANK_UNDEF);
             assert!(matches!(global.def, Definition::WeakUndef));
@@ -25,6 +27,9 @@ fn main() {
             if rank != RANK_UNDEF {
                 global.rank = rank;
                 global.def = Definition::Section(old);
+            }
+            if rank == RANK_UNDEF && flags & 32 != 0 {
+                global.set_strong_ref(Some(StrongReference::File(old.file)));
             }
             let prior = global.def.section();
             let policy = DefinitionPolicy { lld_duplicates: flags & 2 != 0, allow_multiple_def: flags & 4 != 0 };
@@ -41,10 +46,14 @@ fn main() {
                     assert!(!queried.replace(true));
                     flags & 16 != 0
                 },
-                |g| {
-                    assert_eq!(g.def.section(), prior);
-                    assert_eq!(g.rank, rank);
-                    assert!(g.unique == UniqueState::NONE);
+                |event| {
+                    let expected = match rank {
+                        RANK_UNDEF if flags & 32 != 0 => Displaced::Demand(old.file),
+                        RANK_WEAK => Displaced::WeakDefinition(old.file),
+                        _ => panic!("unexpected displacement"),
+                    };
+                    assert_eq!(event, expected);
+                    assert!(!displaced);
                     displaced = true;
                 },
             );

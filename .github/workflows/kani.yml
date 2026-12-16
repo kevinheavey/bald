@@ -82,12 +82,24 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
+          packages: clang llvm-dev python3-pycparser
+      # Freestanding fixtures call the loader's finalizer without linking
+      # libc. Ubuntu 24.04's glibc 2.39 asserts in _dl_fini on those images.
+      - name: Extract the pinned Debian glibc 2.41 loader for freestanding ELF tests
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 -o libc.deb https://snapshot.debian.org/file/27904cc1b58dd79f0768ba6aa6dd993edc411b97
+          echo '967aa62605721081c3eb2a17650611a792aa802d76a6511d1840242623d204c9  libc.deb' | sha256sum --check
+          dpkg-deb -x libc.deb glibc
+          loader=glibc/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+          echo "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307  $loader" | sha256sum --check
+          echo "BALD_FREESTANDING_LOADER=$RUNNER_TEMP/$loader" >> "$GITHUB_ENV"
       - name: Install Lean 4.12.0
         run: |
           cd "$RUNNER_TEMP"
@@ -97,6 +109,7 @@ jobs:
           echo "$RUNNER_TEMP/lean-4.12.0-linux/bin" >> "$GITHUB_PATH"
       - name: Prove ELF publication, resolution and incremental repair against linked files
         env:
+          CLANG: /usr/bin/clang
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'

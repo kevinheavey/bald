@@ -606,3 +606,71 @@ fn copy_aliases_keep_provider_identity_through_version_assignment() {
         }
     }
 }
+
+#[test]
+fn version_probe_explicit_and_script_ordinals() {
+    let id = GlobalId::from_usize_unchecked;
+    for lld in [false, true] {
+        let script = VersionScript::parse_with("V1 {}; V2 {} V1;", lld).unwrap();
+        let mut nodes = ExportNodes::default();
+        for i in 0..6 {
+            nodes.insert(7, i, 1);
+        }
+        let explicit = FxHashMap::from_iter([
+            (id(0), (b"V1".to_vec(), false)),
+            (id(1), (b"V1".to_vec(), true)),
+            (id(2), (Vec::new(), false)),
+            (id(3), (Vec::new(), true)),
+            (id(4), (b"missing".to_vec(), false)),
+        ]);
+        let mut names = vec![0];
+        let defs = build_definitions(&mut names, Some(&script), "lib.so", vec![], &explicit, false).unwrap();
+        assert_eq!(names, b"\0lib.so\0V1\0V2\0");
+        assert_eq!(defs.records.iter().map(|v| v.ndx).collect::<Vec<_>>(), [1, 2, 3]);
+        let result: Vec<_> = (0..7).map(|i| defs.version(&nodes, id(i))).collect();
+        assert_eq!(result, [0x8002, 2, 0x8001, 3, 3, 3, 1]);
+    }
+}
+
+#[test]
+fn version_probe_intern_and_promote() {
+    for n in [0, 1, 2, 32767, 32768, 32769, usize::MAX] {
+        assert_eq!(validate_version_count(n).is_ok(), n <= 32768);
+    }
+    // All length-four histories over two providers, two names and both strengths.
+    for mut history in 0..4096 {
+        let mut dynstr = vec![0];
+        let mut per_dso = FxHashMap::default();
+        let mut seen = FxHashMap::default();
+        let mut next = 32764;
+        let mut keys = Vec::new();
+        let mut strong = [false; 4];
+        for _ in 0..4 {
+            let key = history % 4;
+            let weak = history & 4 != 0;
+            history /= 8;
+            let provider = DsoId::from_usize_unchecked(key / 2);
+            let name = [b"A", b"B"][key % 2];
+            strong[key] |= !weak;
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+            let index = intern_requirement(&mut dynstr, &mut per_dso, &mut seen, &mut next, provider, name, weak);
+            let rank = keys.iter().position(|&k| k == key).unwrap();
+            assert_eq!(index as usize, 32764 + rank);
+            assert_eq!(next as usize, 32764 + keys.len());
+            assert_eq!(dynstr.len(), 1 + 2 * keys.len());
+            for (i, &k) in keys.iter().enumerate() {
+                let dso = DsoId::from_usize_unchecked(k / 2);
+                let offset = keys[..i].iter().filter(|&&v| v / 2 == k / 2).count();
+                let aux = &per_dso[&dso][offset];
+                assert_eq!(aux.index as usize, 32764 + i);
+                assert_eq!(aux.flags, if strong[k] { 0 } else { 2 });
+                assert_eq!(aux.name.index(), 1 + i * 2);
+                let expected = b'A' + (k % 2) as u8;
+                assert_eq!(&dynstr[1 + i * 2..3 + i * 2], [expected, 0]);
+                assert_eq!(aux.hash, u32::from(expected));
+            }
+        }
+    }
+}

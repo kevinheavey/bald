@@ -14,12 +14,18 @@ structure Update where
   collision : Option Bool
   deriving DecidableEq, Repr
 
-def select (prior : Rank) (weak _lld allow _extracted earlier : Bool) : Update :=
+def select (prior : Rank) (weak _lld allow _extracted earlier fileDemand : Bool) : Update :=
   match prior, weak with
   | .undef, false =>
-    ⟨true, 3, 0, true, false, none⟩
+    if fileDemand then
+      ⟨true, 3, 0, true, false, none⟩
+    else
+      ⟨true, 3, 0, false, false, none⟩
   | .undef, true =>
-    ⟨true, 1, 0, true, false, none⟩
+    if fileDemand then
+      ⟨true, 1, 0, true, false, none⟩
+    else
+      ⟨true, 1, 0, false, false, none⟩
   | .weak, false =>
     ⟨true, 3, 0, true, false, none⟩
   | .weak, true =>

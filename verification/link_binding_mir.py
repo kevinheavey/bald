@@ -6,6 +6,7 @@ the only representable write to the definition is Section(source).
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -18,7 +19,7 @@ DEST = Path(__file__).with_name("LinkBindingMir.lean")
 SRC = ROOT / "crates/bald-resolve-binding/src/lib.rs"
 HEADER = (
     "fn select(_1: &mut bald_resolve_types::Global<'_>, _2: InputSymbolId, _3: u8, _4: DefinitionPolicy, "
-    "_5: bool, _6: impl Fn(InputSymbolId) -> bool, _7: impl FnOnce(&Global<'_>)) -> Option<Collision>"
+    "_5: bool, _6: impl Fn(InputSymbolId) -> bool, _7: impl FnOnce(Displaced)) -> Option<Collision>"
 )
 DEF = "((*_1).3: bald_resolve_types::Definition)"
 RANK = "((*_1).4: u8)"
@@ -55,7 +56,7 @@ def operand(raw, env):
 
 def expression(rhs, env, promoted):
     if m := re.fullmatch(
-        r"const select::<impl Fn\(InputSymbolId\) -> bool, impl FnOnce\(&Global<'_>\)>::promoted\[(\d+)\]", rhs
+        r"const select::<impl Fn\(InputSymbolId\) -> bool, impl FnOnce\(Displaced\)>::promoted\[(\d+)\]", rhs
     ):
         return promoted[int(m[1])]
     if m := re.fullmatch(r"(Eq|Ne|Gt|Lt)\((.+), (.+)\)", rhs):
@@ -86,6 +87,18 @@ def expression(rhs, env, promoted):
     # original global, and a load-order query must concern the old section.
     if rhs == "&(*_1)":
         return "global"
+    if m := re.fullmatch(r"Displaced::previous\((.*)\)", rhs):
+        check(operand(m[1], env) == "global" and not env["changed"], "late displacement lookup")
+        # Ordinary weak definitions are sections. Undefined symbols may
+        # have file-backed demand. Strong definitions displace no history.
+        return ("event", {0: env["fileDemand"], 1: True, 3: False}[env[RANK]])
+    if m := re.fullmatch(r"discriminant\((_\d+)\)", rhs):
+        tag, present = env[m[1]]
+        check(tag == "event", rhs)
+        return int(present)
+    if m := re.fullmatch(r"copy \(\((_\d+) as Some\)\.0: Displaced\)", rhs):
+        check(env[m[1]] == ("event", True), rhs)
+        return "history"
     if rhs == "&_6":
         return "order"
     if rhs in ("copy " + SECTION, "&" + SECTION):
@@ -94,13 +107,13 @@ def expression(rhs, env, promoted):
     if m := re.fullmatch(r"copy \(\*(_\d+)\)", rhs):
         check(env[m[1]] == "previous", rhs)
         return "previous"
-    if m := re.fullmatch(r"\((move _\d+),\)", rhs):
+    if m := re.fullmatch(r"\(((?:move|copy) _\d+),\)", rhs):
         return operand(m[1], env)
     if m := re.fullmatch(
-        r"<impl FnOnce\(&Global<'_>\) as FnOnce<\(&bald_resolve_types::Global<'_>,\)>>::call_once\((.*), (.*)\)",
+        r"<impl FnOnce\(Displaced\) as FnOnce<\(Displaced,\)>>::call_once\((.*), (.*)\)",
         rhs,
     ):
-        check([operand(x, env) for x in m.groups()] == ["displace", "global"], rhs)
+        check([operand(x, env) for x in m.groups()] == ["displace", "history"], rhs)
         check(not env["changed"] and not env["displaced"], "late or repeated displacement")
         env["displaced"] = True
         return "()"
@@ -192,12 +205,16 @@ structure Update where
   collision : Option Bool
   deriving DecidableEq, Repr
 
-def select (prior : Rank) (weak _lld allow _extracted earlier : Bool) : Update :=
+def select (prior : Rank) (weak _lld allow _extracted earlier fileDemand : Bool) : Update :=
   match prior, weak with"""
 
 
 def emit(mir):
     funcs = functions(mir.read_text())
+    # Bind the event classification and weak section's file projection.
+    previous = [v for k, v in funcs.items() if "::previous(" in k or "::previous::" in k]
+    check(hashlib.sha256(repr(previous).encode()).hexdigest() ==
+          "7bacc8894a7488e96a9cc0477da0408f773d107d53cb1fe23844ccbb70dc9f80", "unsupported Displaced::previous MIR")
     blocks = funcs[HEADER]
     promoted = {}
     for name, const in funcs.items():
@@ -221,7 +238,9 @@ def emit(mir):
                 "queried": False,
                 "changed": False,
             }
-            body = walk(blocks, promoted, 0, env, set())
+            no, yes = (walk(blocks, promoted, 0, dict(env, fileDemand=demand), set())
+                       for demand in (False, True))
+            body = no if no == yes else block("if fileDemand then", yes) + "\n" + block("else", no)
             out.append("  | ." + label + ", " + boolean(weak) + " =>\n    " + body.replace("\n", "\n    "))
     return "\n".join(out) + "\n\nend LinkBinding.Mir\n"
 
@@ -274,9 +293,9 @@ def compile_mir(mir):
 LEAN_PROBE = """
 def probe : IO Unit := do
   for prior in [Rank.undef, Rank.weak, Rank.strong] do
-    for bits in [:32] do
+    for bits in [:64] do
       let bit := fun (k : Nat) => bits &&& k != 0
-      let u := select prior (bit 1) (bit 2) (bit 4) (bit 8) (bit 16)
+      let u := select prior (bit 1) (bit 2) (bit 4) (bit 8) (bit 16) (bit 32)
       let diag := u.collision.map (fun b => b.toNat + 1) |>.getD 0
       let values := [u.incoming.toNat, u.rank, u.unique, u.displaced.toNat, u.queried.toNat, diag]
       IO.println (String.intercalate " " (values.map toString))
@@ -299,17 +318,18 @@ def controls(directory, flags, binder, original, mir):
         probe = Path(__file__).with_name("link_binding_probe.rs")
         subprocess.run([*flags, "--extern", f"binder={lib}", probe, "-o", exe], check=True)
         rows = subprocess.check_output([exe], text=True, timeout=10).splitlines()
-        check(len(rows) == 96, "wrong number of native binding transitions")
+        check(len(rows) == 192, "wrong number of native binding transitions")
         return rows
 
     # Changes outside the supported MIR fragment on an ordinary path
     # must stop extraction, even if the old projected result still fits.
     bad = directory / "unsupported.mir"
     for before, after in [
-        ("((*_1).4: u8) = move _21", "((*_1).5: u8) = move _21"),
-        ("_99 = Gt(", "_99 = Unknown("),
-        ("_18 = Section(copy _2)", "_18 = Section(copy _36)"),
-        ("_125 = const false;\n        _125 = const true;", "goto -> bb0;"),
+        ("((*_1).4: u8) = move _24", "((*_1).5: u8) = move _24"),
+        ("_102 = Gt(", "_102 = Unknown("),
+        ("_21 = Section(copy _2)", "_21 = Section(copy _36)"),
+        ("_131 = const false;\n        _131 = const true;", "goto -> bb0;"),
+        ("Displaced::Demand(copy _5)", "Displaced::WeakDefinition(copy _5)"),
     ]:
         check(mir.read_text().count(before) == 1, before)
         bad.write_text(mir.read_text().replace(before, after))
@@ -350,9 +370,9 @@ def controls(directory, flags, binder, original, mir):
     rows = actual.splitlines()
     check(len(rows) == len(expected), "wrong number of Lean binding transitions")
     for i, (row, rust_row) in enumerate(zip(rows, expected, strict=True)):
-        check(row == rust_row, f"program {i // 96}, transition {i % 96}: Lean {row}, Rust {rust_row}")
+        check(row == rust_row, f"program {i // 192}, transition {i % 192}: Lean {row}, Rust {rust_row}")
     print(f"Matched {len(expected)} Rust binding transitions across production and {len(MUTATIONS)} mutants")
-    print("Rejected unsupported global write, unknown instruction, changed source and control flow")
+    print("Rejected unsupported global write, unknown instruction, changed source, displacement and control flow")
 
 
 def main():

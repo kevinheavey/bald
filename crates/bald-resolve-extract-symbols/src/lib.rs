@@ -10,7 +10,13 @@ use bald_resolve_lazy_table::{EntryRef, LazyTable};
 
 /// Raise every definition state a member contributes.
 pub fn raise_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
-    raise_with(lazy, symbols, |_, _| {})
+    raise_with::<false>(lazy, symbols, |_, _| {})
+}
+
+/// Distinct members in a speculative segment can define the same name.
+/// Publish the maximum definition for both resolved and plain aliases.
+pub fn raise_shared_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
+    raise_with::<true>(lazy, symbols, |_, _| {})
 }
 
 /// Record multiply provided definitions during the mandatory state walk.
@@ -21,7 +27,7 @@ pub fn raise_and_record_definitions<'table>(
     symbols: MemberSymbols<'_, '_, 'table>,
     mut record: impl FnMut(EntryRef<'table>, Definition),
 ) -> Result<()> {
-    raise_with(lazy, symbols, |entry, state| {
+    raise_with::<false>(lazy, symbols, |entry, state| {
         if entry.multi() || entry.dup() {
             record(entry, state);
         }
@@ -29,7 +35,7 @@ pub fn raise_and_record_definitions<'table>(
 }
 
 #[inline]
-fn raise_with<'table>(
+fn raise_with<'table, const SHARED: bool>(
     lazy: &'table LazyTable,
     (symbols, metadata, resolved): MemberSymbols<'_, '_, 'table>,
     mut observe: impl FnMut(EntryRef<'table>, Definition),
@@ -50,7 +56,14 @@ fn raise_with<'table>(
             }
             return Err(missing_lazy_definition());
         };
-        entry.raise_definition(lazy, state);
+        // Real is the maximum. Once observed it cannot be displaced, and
+        // storing it cannot lower either alias even if another worker races.
+        // Weaker definitions must atomically compare against every writer.
+        if SHARED && !matches!(state, Definition::Real) {
+            entry.raise_definition_shared(lazy, state);
+        } else {
+            entry.raise_definition(lazy, state);
+        }
         observe(entry, state);
         if let Some(plain) = entry.default_plain(lazy) {
             observe(plain, state);

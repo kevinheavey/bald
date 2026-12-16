@@ -31,22 +31,25 @@ def normalized(mir):
     return text.replace("(u64, u32, u32)", "Row")
 
 
-SHAPE = """matching(_1: &[Row], _2: u64) -> std::iter::Map<TakeWhile<std::slice::Iter<'_, Row>, c1>, c2> {
+SHAPE = """matching(_1: &SortedIndex<impl AsRef<[Row]>>, _2: u64) -> std::iter::Map<TakeWhile<std::slice::Iter<'_, Row>, c1>, c2> {
 bb0: {
-_5 = &_2;
-_4 = c0 { hash: _5 };
-_3 = core::slice::<impl [Row]>::partition_point::<c0>(_1, _4) =>1;
+_4 = &((*_1).0: impl AsRef<[Row]>);
+_3 = <impl AsRef<[Row]> as AsRef<[Row]>>::as_ref(_4) =>1;
 bb1: {
-_9 = std::ops::RangeFrom::<usize> { start: _3 };
-_8 = <[Row] as Index<std::ops::RangeFrom<usize>>>::index(_1, _9) =>2;
+_7 = &_2;
+_6 = c0 { hash: _7 };
+_5 = core::slice::<impl [Row]>::partition_point::<c0>(_3, _6) =>2;
 bb2: {
-_7 = core::slice::<impl [Row]>::iter(_8) =>3;
+_11 = std::ops::RangeFrom::<usize> { start: _5 };
+_10 = <[Row] as Index<std::ops::RangeFrom<usize>>>::index(_3, _11) =>3;
 bb3: {
-_10 = c1 { hash: _2 };
-_6 = <std::slice::Iter<'_, Row> as Iterator>::take_while::<c1>(_7, _10) =>4;
+_9 = core::slice::<impl [Row]>::iter(_10) =>4;
 bb4: {
-_0 = <TakeWhile<std::slice::Iter<'_, Row>, c1> as Iterator>::map::<(usize, usize), c2>(_6, const ZeroSized: c2) =>5;
+_12 = c1 { hash: _2 };
+_8 = <std::slice::Iter<'_, Row> as Iterator>::take_while::<c1>(_9, _12) =>5;
 bb5: {
+_0 = <TakeWhile<std::slice::Iter<'_, Row>, c1> as Iterator>::map::<(usize, usize), c2>(_8, const ZeroSized: c2) =>6;
+bb6: {
 return;
 matching::{closure#0}(_1: &mut c0, _2: &Row) -> bool {
 bb0: {
@@ -115,7 +118,7 @@ def check():
         if emit(mir.replace(before, after)) == result:
             raise ValueError(f"ignored search change {after}")
     for before, after in [
-        ("start: copy _3", "start: const 0_usize"),
+        ("start: copy _5", "start: const 0_usize"),
         ("::take_while::", "::skip_while::"),
         ("hash: copy _2", "hash: const 0_u64"),
     ]:
