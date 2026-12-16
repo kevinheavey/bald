@@ -28,8 +28,31 @@ impl Tombstones {
 
     /// Absolute symbols retain their value and addend. Imports have no output
     /// section; folded code loses its debug ownership except in line tables.
-    #[cold]
+    ///
+    /// Asked of almost every relocation of a debug section, it is almost
+    /// always none: decide that from the symbol's flags here, without a
+    /// call (ruff: ~1M relocations, 13 ms of CPU as a call each).
+    #[inline(always)]
     pub fn value(
+        &self,
+        obj: &ObjectFile<'_>,
+        layout: &RelocationLayout<'_, '_>,
+        resolution: &Resolution<'_>,
+        job: &Job,
+        symbol: usize,
+    ) -> Option<u64> {
+        let flags = *layout.symbol_flags[job.section.file().index()].get(symbol)?;
+        if !self.folded
+            && flags & (bald_input_types::symbol_flags::DISCARDED | bald_input_types::symbol_flags::UNBOUND_IMPORT) == 0
+            && (symbol >= obj.first_global || !obj.symbols.get(symbol)?.is_undef())
+        {
+            return None;
+        }
+        self.value_slow(obj, layout, resolution, job, symbol)
+    }
+
+    #[cold]
+    fn value_slow(
         &self,
         obj: &ObjectFile<'_>,
         layout: &RelocationLayout<'_, '_>,
