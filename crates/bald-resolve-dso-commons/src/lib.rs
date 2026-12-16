@@ -23,7 +23,7 @@ pub fn bind(
     lld: bool,
 ) -> anyhow::Result<()> {
     if lld {
-        lld::grow(resolution, dsos, files, (input.ranks, None));
+        lld::grow(resolution, dsos, files, input.ranks);
         return Ok(());
     }
     if input.common_bindings.is_empty() && simple::bind(resolution, dsos, files) {

@@ -7692,6 +7692,7 @@ name = "bald-layout-bin-script"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-elf-types",
  "bald-error",
  "bald-gnu-section-policy",
@@ -20087,6 +20088,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
+ "bald-arithmetic",
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-types",
@@ -20120,6 +20122,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
+ "bald-arithmetic",
  "bald-dso-definitions",
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -20887,6 +20890,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-arithmetic",
  "bald-cardinality",
  "bald-elf-error-policy",
  "bald-elf-types",

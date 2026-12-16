@@ -1,6 +1,7 @@
 #![cfg_attr(kani, feature(allocator_api, vec_push_within_capacity))]
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
+use bald_arithmetic::Pow2Alignment;
 use bald_cardinality::Cardinality;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::integer_context_message as int_context_message;
@@ -380,12 +381,6 @@ impl ResolveMid<'_> {
     }
 }
 
-/// A tentative definition's alignment, from its `st_value`. GNU ld rounds
-/// one that is not a power of two up to the next (`bfd_log2`); lld rejects it.
-fn common_align(value: u64) -> u64 {
-    value.max(1).checked_next_power_of_two().unwrap_or(1 << 63)
-}
-
 /// Phases 1–2 of resolution: every object-file definition decided, the
 /// per-file tables written shard-encoded. `resolve_finish` holds the rest
 /// so a gc mark can run concurrently with it.
@@ -744,14 +739,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             // Merge tentative definitions: largest size, strictest alignment.
                             if let Definition::Common { size, align } = &mut g.def {
                                 *size = (*size).max(sym.st_size);
-                                *align = (*align).max(common_align(sym.st_value));
+                                *align = (*align).max(Pow2Alignment::round_up_saturating(sym.st_value).get());
                             }
                         }
                         _ => {
                             if let Some(event) = Displaced::previous(g) {
                                 record_displaced(&mut positional_history, event, gidx);
                             }
-                            g.def = Definition::Common { size: sym.st_size, align: common_align(sym.st_value) };
+                            g.def = Definition::Common {
+                                size: sym.st_size,
+                                align: Pow2Alignment::round_up_saturating(sym.st_value).get(),
+                            };
                             if let Some(slot) = sections.get_mut(gidx.index()) {
                                 *slot = 0;
                             }

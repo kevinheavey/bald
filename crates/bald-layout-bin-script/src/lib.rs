@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_ALLOC, SHF_MERGE, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_gnu_section_policy::name_flags;
 use bald_input_types::{FileRef, InputSectionId};
@@ -753,11 +754,6 @@ pub fn apply_script_order(
     );
     Ok(plans)
 }
-/// An alignment a script asked for, as ld takes it: rounded up to a power
-/// of two, with 0 meaning none.
-fn power_of_two(n: u64) -> u64 {
-    n.max(1).checked_next_power_of_two().unwrap_or(1 << 63)
-}
 fn fill_item(bytes: &[u8]) -> ScriptItem {
     ScriptItem::Fill { pattern: bytes.to_vec() }
 }
@@ -984,7 +980,7 @@ pub fn output_alignment(value: u64, lld: bool) -> Result<u64> {
     if lld && value != 0 && !value.is_power_of_two() {
         anyhow::bail!("linker script: alignment must be power of 2");
     }
-    Ok(power_of_two(value))
+    Ok(Pow2Alignment::round_up_saturating(value).get())
 }
 #[cfg(test)]
 mod tests {

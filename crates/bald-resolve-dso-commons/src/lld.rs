@@ -20,7 +20,7 @@ pub fn grow(
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
-    (ranks, arrivals): (bald_layout_dyn_demand::ranks::InputRanks<'_>, Option<&[u32]>),
+    ranks: bald_layout_dyn_demand::ranks::InputRanks<'_>,
 ) {
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
@@ -47,11 +47,7 @@ pub fn grow(
         if let Some(events) = events {
             for (index, dso) in dsos.iter().enumerate() {
                 if let Some(symbol) = dso.definition(name) {
-                    events.push((
-                        super::replay::position(ranks.dsos.0.get(index).copied().unwrap_or(index), arrivals),
-                        0,
-                        Event::Shared(symbol.size),
-                    ));
+                    events.push((ranks.dsos.0.get(index).copied().unwrap_or(index), 0, Event::Shared(symbol.size)));
                 }
             }
         } else {
@@ -88,7 +84,7 @@ pub fn grow(
         return;
     }
     for (file_index, file) in files.iter().enumerate() {
-        let at = super::replay::position(ranks.files.0.get(file_index).copied().unwrap_or(file_index), arrivals);
+        let at = ranks.files.0.get(file_index).copied().unwrap_or(file_index);
         for (symbol, id) in file.symbols[file.first_global..].iter().zip(resolution.file_globals[file_index].iter()) {
             let Some(events) = interrupted.get_mut(id) else {
                 continue;
