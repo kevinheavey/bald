@@ -232,7 +232,7 @@ pub fn load<'link>(
             )
         };
         let remaining = extract(objects, state.archive_members)?;
-        bald_macho_archive_tentative::load_overrides(objects, remaining, &mut extract)?;
+        bald_macho_archive_tentative::load_overrides(par, objects, remaining, &mut extract)?;
     }
     phase("extract");
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);

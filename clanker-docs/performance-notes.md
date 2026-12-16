@@ -2944,6 +2944,33 @@ every member and prepares no dense write during the proof); and an
 attempt that declines after patch-load (closure size, an archive's new
 member defining an import) still costs 80 ms.
 
+**The extract regression (night, 2026-12-16).** Two later builds lost
+again (incremental 1.013, full 1.080). Full links that followed an
+incremental arm were ~40 ms slower than bald-head's, and that looked
+like the incremental link's forked child competing with the next link.
+Per-phase medians showed instead that every Bald link, full or
+incremental, spent 60-80 ms in `extract` against 19 ms. The cause was
+upstream's archive common-override pass (aee31ade19). On every link it
+hashed every defined global of every object and walked every remaining
+archive member, commons or not. It now looks for commons first
+(119fd39cc1). After that change: rust-analyzer incremental 0.913, full
+0.912, median steps 0.964 and 0.988. Compare per-phase medians of both
+arms before you blame scheduling.
+ruff, whose jemalloc has real commons, still paid 4 ms in the pass's
+full path. Its three scans now run in parallel: 9.4 to 6.8 ms against
+bald-head's 5.2. With the first fix alone, typst came in at incremental
+0.975 and full 1.019, and ruff at incremental 0.858 and full 1.061. The
+remaining full-arm gap is `macho-icf`: typst +7.6 ms, ruff +2.4 ms.
+
+Two other changes from that evening:
+- The state and tables are now read ahead only for the general patch,
+  and asynchronously (`F_RDADVISE`). A plain patch after a patch went
+  from 60 to 21 ms. A cold patch-load went from ~100 to ~82 ms.
+- An experiment warmed the patched image and state after the link
+  (3e9d4a216e, reverted). Its message claims the general patch's load
+  fell from 70-150 ms to about 20 ms. The series did not show that, and
+  the extra reads slowed the following arm.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against

@@ -1,5 +1,6 @@
 //! ld64's pass for names only tentatively defined (rdar://5894163).
 use anyhow::Result;
+use rayon::prelude::*;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::ArchiveMember;
 use rustc_hash::FxHashSet;
@@ -12,6 +13,7 @@ type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, V
 /// it is loaded when that definition is data, not code or another common,
 /// and overrides the common. What the member needs is then resolved again.
 pub fn load_overrides<'link>(
+    par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     mut remaining: Vec<ArchiveMember<'link>>,
     extract: &mut Extract<'_, 'link>,
@@ -19,33 +21,52 @@ pub fn load_overrides<'link>(
     loop {
         // Commons are rare (C's -fcommon), so look for them first: without
         // any, no defined name needs hashing and no member is searched.
-        let mut commons: FxHashSet<&[u8]> = (objects.iter())
-            .flat_map(|object| {
-                (object.symbols.iter()).filter(|symbol| symbol.is_common()).map(|symbol| object.sym_name(symbol))
+        let commons: Vec<Vec<&[u8]>> = par
+            .iter(objects.as_slice())
+            .map(|object| {
+                (object.symbols.iter()).filter(|symbol| symbol.is_common()).map(|symbol| object.sym_name(symbol)).collect()
             })
             .collect();
+        let mut commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();
         if commons.is_empty() {
             return Ok(());
         }
-        for object in objects.iter() {
-            for symbol in object.symbols.iter() {
-                if !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute()) {
-                    commons.remove(object.sym_name(symbol));
-                }
-            }
+        let defined: Vec<Vec<&[u8]>> = par
+            .iter(objects.as_slice())
+            .map(|object| {
+                (object.symbols.iter())
+                    .filter(|symbol| {
+                        !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
+                    })
+                    .map(|symbol| object.sym_name(symbol))
+                    .filter(|name| commons.contains(name))
+                    .collect()
+            })
+            .collect();
+        for name in defined.into_iter().flatten() {
+            commons.remove(name);
         }
         if commons.is_empty() {
             return Ok(());
         }
         let mut wanted: FxHashSet<Vec<u8>> = commons.into_iter().map(<[u8]>::to_vec).collect();
+        // Which wanted names each member defines, found in parallel; the
+        // ordered pass below narrows them as members are chosen.
+        let offered: Vec<Vec<&[u8]>> = par
+            .iter(remaining.as_slice())
+            .map(|member| member.defined_names().filter(|name| wanted.contains(*name)).collect())
+            .collect();
         // Only an archive's first definer of a name is asked, as ld64's
         // table-of-contents lookup does.
         let mut asked: FxHashSet<(&str, &[u8])> = FxHashSet::default();
         let mut chosen = Vec::new();
-        for (index, member) in remaining.iter().enumerate() {
+        for ((index, member), offered) in remaining.iter().enumerate().zip(offered) {
+            if offered.is_empty() {
+                continue;
+            }
             let archive = member.name().split_once('(').map_or(member.name(), |(archive, _)| archive);
             let names: Vec<&[u8]> =
-                member.defined_names().filter(|name| wanted.contains(*name) && asked.insert((archive, name))).collect();
+                offered.into_iter().filter(|name| wanted.contains(*name) && asked.insert((archive, name))).collect();
             if names.is_empty() {
                 continue;
             }
