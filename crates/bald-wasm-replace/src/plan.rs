@@ -145,7 +145,7 @@ pub fn plan<'a>(
             }
             let mut same = true;
             for r in &relocs {
-                let Some(value) = bald_wasm_replace_check::decode(&old_body[r.offset..][..r.width()], r.kind) else {
+                let Some(value) = bald_wasm_reloc_decode::decode(&old_body[r.offset..][..r.width()], r.kind) else {
                     same = false;
                     break;
                 };

@@ -24361,6 +24361,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-reloc-decode"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-object",
+]
+
+[[package]]
 name = "bald-wasm-replace"
 version = "3.0.0"
 dependencies = [
@@ -24369,6 +24376,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-patch",
+ "bald-wasm-reloc-decode",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-names",

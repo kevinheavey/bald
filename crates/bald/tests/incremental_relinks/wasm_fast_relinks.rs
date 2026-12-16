@@ -1978,6 +1978,18 @@ fn a_member_an_edit_loads_overrides_weak_definitions() {
     relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], &[&[STRONG_MEMBER]]);
 }
 
+/// A loaded member's weak definition that lost to a unit's strong one wins
+/// once an edit drops the strong one, for the member's own calls too.
+#[test]
+fn a_members_losing_weak_definition_wins_once_an_edit_drops_the_strong_one() {
+    let a = "int mentry(int);\nint bf(void);\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) { return mentry(3) * 100 + bf(); }\n";
+    let b1 = "int f(int x) { return x * 7 + 1; }\nint bf(void) { return 4; }\n";
+    let b2 = "int bf(void) { return 4; }\n";
+    let member = "__attribute__((weak)) int f(int x) { return x * 5 + 2; }\nint mentry(int x) { return f(x); }\n";
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[&[member]]);
+}
+
 /// A member whose last use an edit removes is no longer loaded: its
 /// overrides go.
 #[test]
