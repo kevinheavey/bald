@@ -105,6 +105,7 @@ fn patch_with(
                     if !written {
                         let _ = std::fs::remove_file(&state_path);
                     }
+                    bald_output_clone::warm(&state_path);
                 },
             );
         });
