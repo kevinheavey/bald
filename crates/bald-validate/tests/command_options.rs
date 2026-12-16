@@ -1417,7 +1417,7 @@ fn size32_uses_the_requested_drivers_range() {
 }
 
 #[test]
-fn large_model_static_fields_check_every_slot_and_offset() {
+fn large_model_fields_check_every_slot_and_offset() {
     both(|f| {
         f.assemble(
             "large.o",
@@ -1434,16 +1434,41 @@ _start: ret
 .quad target@GOTPCREL+3"#,
         );
         f.assemble("body.o", ".globl target,decoy\ntarget: ret\ndecoy: ret");
-        for flags in ["-static", "-static --gc-sections", "-static --strip-all"] {
+        for flags in [
+            "-static",
+            "-static --gc-sections",
+            "-static --strip-all",
+            "-pie",
+            "-pie --gc-sections",
+            "-pie --strip-all",
+            "-pie -z pack-relative-relocs",
+        ] {
             let words = format!("{flags} large.o body.o");
             let image = f.verified(&words);
-            let elf = bald_validate_elf::parse(&image).unwrap();
+            let elf = bald_validate_elf::parse(&image).or_else(|_| bald_validate_elf::parse_pie(&image)).unwrap();
             let offset = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
             let text = offset(b".text");
             let got = offset(b".got");
             for at in [1, 5, 13, 21, 29, 33, 41, 49].map(|n| text + n).into_iter().chain([got, got + 8]) {
                 let mut wrong = image.clone();
                 wrong[at] ^= 1;
+                f.contradiction(&words, &wrong);
+            }
+            if flags.starts_with("-pie") {
+                let mut wrong = image.clone();
+                wrong[offset(b".got.plt")] ^= 1;
+                f.contradiction(&words, &wrong);
+                let mut wrong = image.clone();
+                wrong[text + 33] ^= 8; // select the other aligned slot
+                f.contradiction(&words, &wrong);
+                let mut wrong = image.clone();
+                if flags.contains("pack-relative") {
+                    wrong[offset(b".relr.dyn")] ^= 8;
+                } else {
+                    wrong[offset(b".rela.dyn") + 16] ^= 1;
+                    f.contradiction(&words, &wrong);
+                    wrong[got] ^= 1; // even matching loader and file words must resolve to the input
+                }
                 f.contradiction(&words, &wrong);
             }
         }
@@ -1487,5 +1512,40 @@ fn narrow_static_fields_check_ranges_and_every_adjacent_byte() {
         }
         f.assemble("fields.o", &source(addend - 256));
         f.contradiction(words, &image);
+    });
+}
+
+#[test]
+fn definition_sizes_and_module_offsets_follow_the_winner() {
+    both(|f| {
+        f.assemble(
+            "tls.o",
+            ".section .tdata,\"awT\",@progbits\n.quad 0\n.globl x\n.type x,@tls_object\nx: .quad 5\n.size x,8",
+        );
+        f.assemble("use.o", ".globl _start\n.type x,@tls_object\n_start: ret\n.long x@SIZE+1\n.quad x@SIZE-2\n.quad x@DTPOFF+3\n.data\n.quad x@DTPOFF-5");
+        for words in ["-static use.o tls.o", "-pie use.o tls.o"] {
+            let image = f.verified(words);
+            let elf = bald_validate_elf::parse(&image).or_else(|_| bald_validate_elf::parse_pie(&image)).unwrap();
+            let offset = |name: &[u8]| elf.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+            for at in [1, 5, 13, 20].map(|i| offset(b".text") + i).into_iter().chain([offset(b".data")]) {
+                let mut wrong = image.clone();
+                wrong[at] ^= 1;
+                f.contradiction(words, &wrong);
+            }
+        }
+        f.assemble("size.o", ".globl _start\n.weak absent\n_start: ret\n.long absent@SIZE+3\n.quad absent@SIZE+7\n.long resolve@SIZE\n.quad resolve@SIZE+2");
+        f.assemble(
+            "resolver.o",
+            ".globl resolve\n.type resolve,@gnu_indirect_function\nresolve: nop\nret\n.size resolve,.-resolve",
+        );
+        let words = "-static size.o resolver.o";
+        let image = f.verified(words);
+        let elf = bald_validate_elf::parse(&image).or_else(|_| bald_validate_elf::parse_pie(&image)).unwrap();
+        let start = elf.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize;
+        for at in [1, 5, 13, 17] {
+            let mut wrong = image.clone();
+            wrong[start + at] ^= 1;
+            f.contradiction(words, &wrong);
+        }
     });
 }

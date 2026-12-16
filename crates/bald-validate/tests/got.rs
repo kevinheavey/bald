@@ -107,7 +107,7 @@ fn unrelaxed_load_needs_an_exact_protected_slot() {
         (offset(b".text"), "invalid GOT instruction"),
         (offset(b".text") + 3, "invalid GOT slot"),
         (offset(b".got"), "expected target"),
-        (offset(b".got.plt"), "invalid or duplicate static .got.plt"),
+        (offset(b".got.plt"), "invalid or duplicate .got.plt"),
         (elf.phoff as usize + 56 * relro + 4, "invalid PT_GNU_RELRO"),
     ] {
         let mut changed = image.clone();

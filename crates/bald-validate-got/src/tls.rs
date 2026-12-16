@@ -6,6 +6,7 @@ use std::ops::Range;
 
 const TLSGD: u32 = 19;
 const TLSLD: u32 = 20;
+const DTPOFF64: u32 = 17;
 const DTPOFF32: u32 = 21;
 const GOTPC32_TLSDESC: u32 = 34;
 pub const TLSDESC_CALL: u32 = 35;
@@ -50,6 +51,15 @@ pub fn resolver(obj: &Elf<'_>) -> Result<Option<usize>, &'static str> {
     let mut calls = 0;
     let mut rows = obj.relas.iter();
     while let Some(first) = rows.next() {
+        // A full-width module offset is also legal as a standalone data field.
+        if first.kind == DTPOFF64
+            && let Some((end, seen)) = local.get_mut(&first.section)
+        {
+            if first.offset < *end {
+                return Err("DTPOFF64 before its TLSLD base");
+            }
+            *seen = true;
+        }
         if matches!(first.kind, TLSLD | DTPOFF32) {
             // A hidden strong reference may bind in another object of the same TLS module.
             let s = obj.symbols.get(first.symbol).ok_or("missing local dynamic TLS symbol")?;

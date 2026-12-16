@@ -6,6 +6,7 @@ use std::ops::Range;
 // AMD64 psABI, relocation types. PLT32 here binds directly to its definition.
 const TPOFF64: u32 = 18;
 const TPOFF32: u32 = 23;
+const DTPOFF64: u32 = 17;
 const DTPOFF32: u32 = 21;
 const ABS64: u32 = 1;
 const PC32: u32 = 2;
@@ -28,13 +29,19 @@ const PLTOFF64: u32 = 31;
 pub const SIZE32: u32 = 32;
 pub const SIZE64: u32 = 33;
 
+pub fn got_offset(kind: u32) -> bool {
+    matches!(kind, GOT32 | GOTOFF64..=PLTOFF64)
+}
+
 pub fn uses_anchor(kind: u32) -> bool {
     matches!(kind, GOTPC32 | GOTPC64)
 }
 
 pub fn width(kind: u32) -> Option<usize> {
     match kind {
-        ABS64 | TPOFF64 | PC64 | SIZE64 | GOTOFF64 | GOT64 | GOTPCREL64 | GOTPC64 | GOTPLT64 | PLTOFF64 => Some(8),
+        ABS64 | DTPOFF64 | TPOFF64 | PC64 | SIZE64 | GOTOFF64 | GOT64 | GOTPCREL64 | GOTPC64 | GOTPLT64 | PLTOFF64 => {
+            Some(8)
+        }
         kind if crate::is_got(kind) || crate::tls::paired(kind) => Some(4),
         ABS16 | PC16 | crate::tls::TLSDESC_CALL => Some(2),
         ABS8 | PC8 => Some(1),
@@ -47,7 +54,7 @@ pub fn width(kind: u32) -> Option<usize> {
 fn decode(kind: u32, place: u64, addend: i64, field: &[u8]) -> Option<u64> {
     let origin = place.wrapping_sub(addend as u64);
     let absolute = match kind {
-        ABS64 | TPOFF64 => u64::from_le_bytes(field.try_into().ok()?),
+        ABS64 | DTPOFF64 | TPOFF64 => u64::from_le_bytes(field.try_into().ok()?),
         ABS32 => u64::from(u32::from_le_bytes(field.try_into().ok()?)),
         ABS32S | TPOFF32 | DTPOFF32 => i64::from(i32::from_le_bytes(field.try_into().ok()?)) as u64,
         PC64 => return Some(origin.wrapping_add(u64::from_le_bytes(field.try_into().ok()?))),
@@ -141,7 +148,7 @@ pub fn check_tls<E: From<Error>>(
             return Err(E::from(Error::Unsupported(format!("overlapping or out-of-bounds relocation at {offset:#x}"))));
         };
         unchanged(original, actual, run)?;
-        if got.dynamic && matches!(kind, GOT32 | ABS16..=PC8 | GOTOFF64..=SIZE64) {
+        if got.dynamic && got_offset(kind) {
             return Err(E::from(Error::Unsupported(format!("dynamic relocation type {kind}"))));
         }
         let address = resolve(r)?;
@@ -169,7 +176,7 @@ pub fn check_tls<E: From<Error>>(
                 ((low..high).contains(&value) && value.to_le_bytes()[..size] == *bytes).then_some(address)
             }
             GOT32 | GOTOFF64..=PLTOFF64 => {
-                let anchor = got.anchor.ok_or_else(|| Error::Contradiction("missing static GOT anchor".into()))?;
+                let anchor = got.anchor.ok_or_else(|| Error::Contradiction("missing GOT anchor".into()))?;
                 got.referenced = true;
                 // Decode a displacement relative to the field or the GOT base.
                 // Indirect forms then need the value of an actual aligned slot.

@@ -58,14 +58,18 @@ pub fn size(
     objects: &[bald_validate_elf::Elf<'_>],
     bindings: &bald_validate_bindings::Bindings<'_>,
     target: Option<(usize, usize)>,
+    reference: bald_validate_elf::Symbol<'_>,
     dynamic: bool,
 ) -> Result<u64, String> {
     let Some((owner, row)) = target else {
+        if !dynamic && (reference.section, reference.bind, reference.value, reference.size) == (0, 2, 0, 0) {
+            return Ok(0);
+        }
         return Err("SIZE without an input definition".into());
     };
     let winner = objects[owner].symbols[row];
-    if dynamic || !matches!(winner.kind, 0..=2) {
-        return Err("expected a static non-TLS SIZE target".into());
+    if !matches!(winner.kind, 0..=2 | 6) && (dynamic || winner.kind != 10) {
+        return Err("unsupported SIZE definition".into());
     }
     Ok(bindings.definition_size(winner))
 }

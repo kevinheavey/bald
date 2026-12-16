@@ -2,23 +2,17 @@
 #![forbid(unsafe_code)]
 
 pub mod fields;
-mod instruction;
+use bald_validate_x86 as instruction;
 pub mod tls;
 
 use bald_validate_elf::{Elf, Rela, Section};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Error {
-    Unsupported(String),
-    Contradiction(String),
-}
-
-pub const GOTTPOFF: u32 = 22;
-
+pub type Error = instruction::Error;
+pub const GOTTPOFF: u32 = instruction::GOTTPOFF;
 pub fn is_got(kind: u32) -> bool {
-    matches!(kind, 9 | GOTTPOFF | 41 | 42 | instruction::CODE_4_GOTPCRELX)
+    instruction::is_got(kind)
 }
 
 pub fn generated(name: &[u8]) -> bool {
@@ -78,6 +72,11 @@ impl<'a> Table<'a> {
         Ok(std::mem::take(&mut self.checked))
     }
 
+    pub fn driver(mut self, gnu: bool) -> Self {
+        self.gnu = gnu;
+        self
+    }
+
     /// Require verified dynamic TLS slots for paired GD and TLSDESC inputs.
     pub fn client() -> Self {
         Self { dynamic: true, ..Self::default() }
@@ -96,16 +95,29 @@ impl<'a> Table<'a> {
     }
 
     pub fn with_driver(out: &Elf<'a>, incremental: bool, gnu: bool) -> Result<Self, Error> {
+        Self::executable(out, incremental, gnu, false)
+    }
+
+    pub fn executable(out: &Elf<'a>, incremental: bool, gnu: bool, pie: bool) -> Result<Self, Error> {
+        let mut header = [0; 24];
+        if pie {
+            let dynamic = out
+                .sections
+                .iter()
+                .find(|s| s.name == b".dynamic")
+                .ok_or_else(|| Error::Contradiction("missing PIE dynamic table".into()))?;
+            header[..8].copy_from_slice(&dynamic.addr.to_le_bytes());
+        }
         let mut got = None;
         let mut plt = None;
         let mut helper_reservation = false;
         for (index, &s) in out.sections.iter().enumerate().filter(|(_, s)| generated(s.name)) {
-            if out.kind != 2 {
+            if out.kind != if pie { 3 } else { 2 } {
                 return Err(Error::Unsupported("dynamic GOT".into()));
             }
             // GNU ld can reserve just one unused word for a GD
             // -fno-plt helper. No actual slot may use this reservation.
-            let reserved = gnu && !incremental && s.name == b".got" && s.data == [0; 8] && s.entsize == 0;
+            let reserved = !pie && gnu && !incremental && s.name == b".got" && s.data == [0; 8] && s.entsize == 0;
             helper_reservation |= reserved;
             if s.kind != 1
                 || s.flags != 3
@@ -119,14 +131,14 @@ impl<'a> Table<'a> {
                 || s.link != 0
                 || s.info != 0
             {
-                return Err(Error::Contradiction("invalid static GOT section".into()));
+                return Err(Error::Contradiction("invalid GOT section".into()));
             }
             if s.name == b".got" {
                 if got.replace(s).is_some() {
                     return Err(Error::Contradiction("duplicate .got".into()));
                 }
-            } else if s.data != [0; 24] || plt.replace((index, s.addr)).is_some() {
-                return Err(Error::Contradiction("invalid or duplicate static .got.plt".into()));
+            } else if s.data != header || plt.replace((index, s.addr)).is_some() {
+                return Err(Error::Contradiction("invalid or duplicate .got.plt".into()));
             }
         }
         let mut names = out.symbols.iter().filter(|s| s.name == b"_GLOBAL_OFFSET_TABLE_");
@@ -142,7 +154,7 @@ impl<'a> Table<'a> {
             return Err(Error::Contradiction("missing _GLOBAL_OFFSET_TABLE_ anchor".into()));
         }
         if got.is_some() && plt.is_none() {
-            return Err(Error::Contradiction("missing static .got.plt".into()));
+            return Err(Error::Contradiction("missing .got.plt".into()));
         }
         // The layout independently accounts for the complete .data.rel.ro.
         // Its incremental spare is included in .got. Truncate to a quarter
@@ -154,6 +166,7 @@ impl<'a> Table<'a> {
             .map_or(0, |s| (s.data.len() / 4).div_ceil(16) * 2);
         Ok(Self {
             gnu,
+            pie,
             got,
             anchor: plt.map(|(_, address)| address),
             incremental,
@@ -246,6 +259,18 @@ impl<'a> Table<'a> {
         let index = (address - got.addr) as usize;
         self.slots.insert(index / 8);
         Ok(u64::from_le_bytes(got.data[index..index + 8].try_into().unwrap()))
+    }
+
+    /// Only consumed slots are loader sites. Spare capacity is checked separately.
+    pub fn rebases(&self) -> Vec<(u64, u64)> {
+        let Some(got) = self.got.filter(|_| self.pie) else { return Vec::new() };
+        self.slots
+            .iter()
+            .map(|i| {
+                let offset = i * 8;
+                (got.addr + offset as u64, u64::from_le_bytes(got.data[offset..offset + 8].try_into().unwrap()))
+            })
+            .collect()
     }
 
     /// The incremental linker reserves 16 KiB after rounding the used prefix

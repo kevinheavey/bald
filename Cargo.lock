@@ -22694,6 +22694,7 @@ dependencies = [
  "bald-validate-got",
  "bald-validate-invocation",
  "bald-validate-pie",
+ "bald-validate-placement",
  "bald-validate-relocatable",
 ]
 
@@ -22720,7 +22721,7 @@ name = "bald-validate-got"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
- "iced-x86",
+ "bald-validate-x86",
 ]
 
 [[package]]
@@ -22979,6 +22980,14 @@ version = "0.1.0"
 dependencies = [
  "tempfile",
  "wasmparser",
+]
+
+[[package]]
+name = "bald-validate-x86"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+ "iced-x86",
 ]
 
 [[package]]

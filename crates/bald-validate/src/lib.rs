@@ -481,7 +481,8 @@ fn check<'a>(
     retired::check(initial, &out, moved, plain)?;
     let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
-    let pie_tls = options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
+    let pie_got = options.pie.is_some() && request.is_none() && bald_validate_evidence::pie::uses_got(&objects, &dead);
+    let pie_tls = !pie_got && options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
     let mut forwarding = Forwarders::default();
     let mut shared_common = None;
     let mut locations = if options.replaced {
@@ -536,7 +537,7 @@ fn check<'a>(
                 || pool.owns_separate(name)
                 || packing.icf.is_some() && !packing.packed_crt() && name == b".text"
                 || bald_validate_tls::generated(name)
-                || (!dynamic || pie_tls) && bald_validate_got::generated(name)
+                || (!dynamic || pie_tls || pie_got) && bald_validate_got::generated(name)
                 || request.is_some() && bald_validate_client::generated(name)
                 || bald_validate_startup::generated(name)
                 || !dynamic && ifunc::generated(name)
@@ -624,10 +625,13 @@ fn check<'a>(
     });
     bindings.check_symbols(&objects, &locations, (&out, forwarded), symbols, (&dead, &code.folded), hosted)?;
     let mut iplt = if dynamic { ifunc::Table::default() } else { ifunc::Table::new(&out)? };
-    let mut got = if dynamic {
-        client.as_ref().map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
+    let mut got = if dynamic && (request.is_some() || pie_tls) {
+        client
+            .as_ref()
+            .map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
+            .driver(gnu)
     } else {
-        bald_validate_got::Table::with_driver(&out, options.replaced || options.reserved, gnu)?
+        bald_validate_got::Table::executable(&out, options.replaced || options.reserved, gnu, dynamic)?
     };
     let anchor = got.anchor();
     let mut coverage = Coverage { sections: pool.sections, bytes: pool.bytes, ..Coverage::default() };
@@ -636,7 +640,7 @@ fn check<'a>(
         let mut local_exec = false;
         for rela in &obj.relas {
             if obj.sections[rela.section].name != b".eh_frame" && !dead.contains(&(file, rela.section)) {
-                local_exec |= bald_validate_tls::is_tpoff(rela.kind);
+                local_exec |= rela.kind == 17 || bald_validate_tls::is_tpoff(rela.kind);
                 tables[rela.section].push(*rela);
             }
         }
@@ -696,22 +700,28 @@ fn check<'a>(
                         return Err(Error::Unsupported("unresolved absolute client pointer".into()));
                     }
                     if matches!(r.kind, fields::SIZE32 | fields::SIZE64) {
-                        address()?;
-                        return bald_validate_evidence::static_link::size(&objects, &bindings, target, dynamic)
+                        let value = address()?;
+                        if let Some((owner, row)) = target
+                            && objects[owner].symbols[row].kind == 10
+                            && !dynamic
+                        {
+                            iplt.claim((owner, row), value)?;
+                        }
+                        return bald_validate_evidence::static_link::size(&objects, &bindings, target, sym, dynamic)
                             .map_err(Error::Unsupported);
                     }
                     let is_tls = target.is_some_and(|(owner, row)| {
                         let chosen = objects[owner].symbols[row];
                         objects[owner].sections.get(chosen.section).is_some_and(bald_validate_tls::is_tls)
                     });
-                    if matches!(r.kind, 20 | 21) {
-                        if !is_tls || sym.kind != 6 || s.flags & 4 == 0 {
+                    if matches!(r.kind, 17 | 20 | 21) {
+                        if !is_tls || sym.kind != 6 || r.kind != 17 && s.flags & 4 == 0 {
                             return Err(Error::Unsupported("expected static TLSLD code".into()));
                         }
                         return tls
                             .as_ref()
                             .ok_or_else(|| Error::Unsupported("missing TLSLD module".into()))?
-                            .local_dynamic(address()?, lld, r)
+                            .local_dynamic(address()?, lld || shared || s.flags & 4 == 0, r)
                             .map_err(Error::from);
                     }
                     let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
@@ -743,9 +753,7 @@ fn check<'a>(
                         return Err(Error::Unsupported("unexpected TLS relocation".into()));
                     }
                     if bald_validate_got::is_got(r.kind)
-                        && (dynamic && request.is_none()
-                            || s.flags & 4 == 0
-                            || target.is_none() && sym.bind != 2 && !bounds.contains_key(sym.name))
+                        && (s.flags & 4 == 0 || target.is_none() && sym.bind != 2 && !bounds.contains_key(sym.name))
                     {
                         return Err(Error::Unsupported("GOT relocation outside static code references".into()));
                     }
@@ -775,6 +783,7 @@ fn check<'a>(
         }
     }
     let checked = got.inventory(coverage.fields)?;
+    let slots = got.rebases();
     got.finish()?;
     if expected != coverage {
         return Err(Error::Contradiction(format!("incomplete scan, expected {:?}, checked {coverage:?}", expected)));
@@ -814,7 +823,7 @@ fn check<'a>(
         coverage.checks.dynamic = true;
     } else if let Some(mode) = options.pie {
         use bald_validate_pie::Target;
-        coverage.dynamic_fields = bald_validate_pie::check_resolved(
+        coverage.dynamic_fields = bald_validate_pie::check_with_got(
             &objects,
             &out,
             |file, section| locations.get(&(file, section)).map(|loc| loc.address),
@@ -822,20 +831,11 @@ fn check<'a>(
                 if let Some(target) = pool.resolve(file, r) {
                     return Some(Target::Relative(target));
                 }
-                let row = r.symbol;
-                let sym = objects[file].symbols[row];
-                let Some((owner, winner)) = bindings.target(file, row, sym).ok()? else {
-                    return invocation.map(|cmd| Target::Weak(lld && cmd.symbols.dynamic_weak == Some(true)));
-                };
-                if objects[owner].symbols[winner].section == 0xfff1 && objects[owner].sections.len() <= 0xfff1 {
-                    return Some(Target::Absolute);
-                }
-                if objects[owner].symbols[winner].kind == 6 {
-                    return Some(Target::ThreadOffset);
-                }
-                bindings.address(&objects, &locations, file, row).ok().map(Target::Relative)
+                let weak = invocation.map(|cmd| lld && cmd.symbols.dynamic_weak == Some(true));
+                bald_validate_evidence::pie::target(&objects, &bindings, &locations, weak, anchor, file, r)
             },
             mode,
+            &slots,
         )?;
         coverage.checks.dynamic = true;
     }

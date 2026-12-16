@@ -18,3 +18,4 @@ bald-validate-got = { path = "../bald-validate-got" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
 bald-validate-pie = { path = "../bald-validate-pie" }
 bald-validate-relocatable = { path = "../bald-validate-relocatable" }
+bald-validate-placement = { path = "../bald-validate-placement" }

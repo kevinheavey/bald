@@ -64,8 +64,23 @@ pub fn check_resolved(
     target: impl Fn(usize, &Rela) -> Option<Target>,
     mode: Mode,
 ) -> Result<usize, ReadError> {
+    check_with_got(objects, image, address, target, mode, &[])
+}
+
+/// Each additional slot has already been matched to its input winner.
+pub fn check_with_got(
+    objects: &[Elf<'_>],
+    image: &Elf<'_>,
+    address: impl Fn(usize, usize) -> Option<u64>,
+    target: impl Fn(usize, &Rela) -> Option<Target>,
+    mode: Mode,
+    slots: &[(u64, u64)],
+) -> Result<usize, ReadError> {
     let mut weak = dynamic::Weak::default();
     let mut sites = Rebases::new(mode);
+    for &(place, word) in slots {
+        sites.insert_got(place, word)?;
+    }
     for (file, object) in objects.iter().enumerate() {
         for r in &object.relas {
             let Some(base) = address(file, r.section) else { continue };
@@ -76,15 +91,21 @@ pub fn check_resolved(
                 weak.insert(object, base, r, import)?;
                 continue;
             }
+            if matches!(r.kind, elf::R_X86_64_SIZE32 | elf::R_X86_64_SIZE64) {
+                continue; // Definition sizes are invariant under load bias.
+            }
             if matches!(symbol, Target::ThreadOffset) {
                 // The enclosing field check established S - TP. Both shift by the load bias.
-                if matches!(r.kind, elf::R_X86_64_TPOFF32 | elf::R_X86_64_TPOFF64) {
+                if matches!(r.kind, elf::R_X86_64_DTPOFF64 | elf::R_X86_64_TPOFF32 | elf::R_X86_64_TPOFF64) {
                     continue;
                 }
                 return Err(Unsupported("PIE TLS requires local-exec fields".into()));
             }
             let Target::Relative(symbol) = symbol else {
-                if matches!(r.kind, elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64) {
+                if matches!(
+                    r.kind,
+                    elf::R_X86_64_8 | elf::R_X86_64_16 | elf::R_X86_64_32 | elf::R_X86_64_32S | elf::R_X86_64_64
+                ) {
                     continue;
                 }
                 return Err(Unsupported("bias-dependent PIE reference to an absolute symbol".into()));
@@ -93,6 +114,9 @@ pub fn check_resolved(
                 // Both S and P move by the same bias. The static check
                 // of S + A - P therefore holds at every legal load base.
                 elf::R_X86_64_PC32 | elf::R_X86_64_PLT32 | elf::R_X86_64_PC64 => continue,
+                // The field pass checked each displacement and any relaxation.
+                // A surviving slot also needs a separate loader write above.
+                3 | 9 | 13 | 15 | 25..=31 | 41..=43 => continue,
                 elf::R_X86_64_64 => {}
                 _ => return Err(Unsupported(format!("PIE relocation type {}", r.kind))),
             }

@@ -396,14 +396,14 @@ impl<'a> Bindings<'a> {
             if is_boundary(s.name) || anchors && local(s) && matches!(s.name, b"_GLOBAL_OFFSET_TABLE_" | b"_DYNAMIC") {
                 continue;
             }
-            if local(s) && s.name == b"_GLOBAL_OFFSET_TABLE_" && out.kind == 2 {
+            if local(s) && s.name == b"_GLOBAL_OFFSET_TABLE_" && (!client || out.kind == 2) {
                 continue; // Required and checked against .got.plt by the GOT table checker.
             }
             if out.kind == 3
                 && local(s)
                 && s.name == b"_DYNAMIC"
                 && s.size == 0
-                && ((s.kind, s.vis) == (0, 2) || !lld && !client && retained && (s.kind, s.vis) == (1, 0))
+                && ((s.kind, s.vis) == (0, 2) || !lld && !client && (s.kind, s.vis) == (1, 0))
                 && out.sections.get(s.section).is_some_and(|t| t.name == b".dynamic" && s.value == t.addr)
             {
                 continue;

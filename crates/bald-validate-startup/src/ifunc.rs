@@ -191,7 +191,11 @@ impl Table {
         } else {
             return Err(ReadError::Unsupported("unexpected IFUNC reference".into()));
         }
+        self.claim(winner, resolver)
+    }
 
+    /// A SIZE-only use can reserve an entry without consuming its address.
+    pub fn claim(&mut self, winner: Id, resolver: u64) -> Result<u64, ReadError> {
         if let Some(&address) = self.claimed.get(&winner) {
             return Ok(address);
         }

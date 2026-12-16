@@ -1,29 +1,41 @@
 //! Small whitelist of AMD64 psABI GOTPCREL(X) instruction pairs.
 //! Decode the observed output in place, including the shifted JMP field.
-use crate::{Error, is_got};
+#![forbid(unsafe_code)]
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Unsupported(String),
+    Contradiction(String),
+}
+
+pub const GOTTPOFF: u32 = 22;
+
+pub fn is_got(kind: u32) -> bool {
+    matches!(kind, 9 | GOTTPOFF | 41 | 42 | CODE_4_GOTPCRELX)
+}
+
 use bald_validate_elf::Rela;
 use std::ops::Range;
 
-pub(super) const CODE_4_GOTPCRELX: u32 = 43;
+pub const CODE_4_GOTPCRELX: u32 = 43;
 
-pub(super) enum Reference {
+pub enum Reference {
     Direct(u64),
     Immediate(u64),
     Slot(u64),
 }
 
 // Only a successful prefix decode can advance the verified boundary.
-pub(super) struct Code<'a> {
-    pub(super) bytes: &'a [u8],
+pub struct Code<'a> {
+    pub bytes: &'a [u8],
     verified: usize,
 }
 
 impl<'a> Code<'a> {
-    pub(super) fn new(bytes: &'a [u8]) -> Self {
+    pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, verified: 0 }
     }
 
-    pub(super) fn boundary(&mut self, end: usize) -> bool {
+    pub fn boundary(&mut self, end: usize) -> bool {
         // Out-of-order inputs require a fresh full-prefix check.
         let start = if self.verified <= end { self.verified } else { 0 };
         let Some(bytes) = self.bytes.get(start..end) else { return false };
@@ -82,12 +94,7 @@ fn immediate(header: &[u8], rex: u8, op: u8, mode: u8, apx: bool) -> bool {
     header == &([prefix, opcode, 0xc0 | extension | register])[usize::from(rex == 0)..]
 }
 
-pub(super) fn check(
-    code: &mut Code<'_>,
-    actual: &[u8],
-    base: u64,
-    r: &Rela,
-) -> Result<(Range<usize>, Reference), Error> {
+pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<(Range<usize>, Reference), Error> {
     let original = code.bytes;
     if !is_got(r.kind) || !(r.addend == -4 || r.kind == 9 && r.addend == -5) {
         return Err(Error::Unsupported("unexpected GOTPCREL(X) kind or addend".into()));

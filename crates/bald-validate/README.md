@@ -134,16 +134,18 @@ or prove it received the correct files.
   with their ABI widths and signedness. PLT32 binds directly. Compare the
   reconstructed target with the input-derived definition. A matching output
   symbol cannot excuse a misdirected call.
-* Static 8, 16, PC8 and PC16 fields must fit before truncation. PC8 is
+* Absolute 8 and 16 fields and signed or bitfield PC8 and PC16 fields must fit before truncation. PC8 is
   signed. GNU accepts the full bitfield range from −2ⁿ through 2ⁿ−1 for
   the other three. LLD accepts signed PC16 and either signed or unsigned
   absolute values. Without a captured driver, the LLD limits apply.
-* Static `R_X86_64_SIZE32` and `R_X86_64_SIZE64` fields use the winning
+* Static and standalone PIE `R_X86_64_SIZE32` and `R_X86_64_SIZE64` fields use the winning
   input definition's size plus the signed addend. For COMMON, use the
   largest surviving declaration. GNU mode checks unsigned 32-bit range
   and LLD mode checks signed range. The path-only command uses the LLD
-  range. Dynamic size relocations, unresolved weak sizes, TLS and IFUNC
-  size targets remain outside this check.
+  range. Defined TLS sizes are independent of the template address.
+  Static unresolved weak declarations with zero size contribute zero.
+  Static IFUNC references require the input resolver's IPLT entry even
+  when the only use is a size field.
 
 * Check x86 GNU property reduction across the selected input objects before
   section GC. Combine masks by union across notes within one object.
@@ -173,11 +175,14 @@ or prove it received the correct files.
   `--no-relax` setting. When disabled, GOTPCREL(X) loads and indirect
   branches must keep their slots. TLS model transitions are checked separately.
 
-* Static links also check GOTPC32 and GOTPC64 against the GOT anchor,
+* Static links and standalone PIEs check GOTPC32 and GOTPC64 against the GOT anchor,
   GOTOFF64 and PLTOFF64 against direct targets, and GOT32, GOT64, GOTPLT64
   and GOTPCREL64 through their aligned slots. An offset to another valid
-  slot must still lead to the right input definition. Dynamic uses of
-  these eight relocations remain unsupported.
+  slot must still lead to the right input definition. Standalone PIEs require exactly
+  one RELATIVE or packed RELR adjustment per live local slot. The first
+  GOT PLT word names the dynamic section. PC8 and PC16 displacements
+  between local definitions survive load bias, as do absolute narrow
+  fields referring to absolute definitions.
 
 This profile excludes general code folding, TLS,
 LTO, custom scripts, unlisted generated sections, dynamic imports and sectionless
@@ -972,7 +977,9 @@ in another input. Resolve it against the sole live matching TLS definition
 and check its module offset including any in-object addend. Multiple
 instruction paths can compute the same module base and branch to a
 common offset use, including by a backward jump. Each section needs
-a DTPOFF32 field after its first TLSLD pair. Check every live pair
+a DTPOFF32 or DTPOFF64 field after its first TLSLD pair. Direct DTPOFF64
+also works without a pair. GNU executable code uses the thread pointer.
+LLD code and non-code fields use the TLS template base. Check every live pair
 against the verified resolver or its exact executable relaxation.
 A GOT may interleave TLS pairs with ordinary dispatch words. Each
 imported global-dynamic pair needs adjacent module and offset writes
