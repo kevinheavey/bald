@@ -5851,6 +5851,7 @@ dependencies = [
  "bald-wasm-incr-state",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-patch",
  "bald-wasm-replace-check",
  "bald-wasm-replace-state",
  "bald-wasm-room",
@@ -6171,6 +6172,7 @@ dependencies = [
  "bald-wasm-const-expr",
  "bald-wasm-object",
  "bald-wasm-partial-types",
+ "bald-wasm-patch",
  "bald-wasm-values",
  "hashbrown 0.15.5",
 ]
@@ -6271,6 +6273,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-reloc-decode"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-object",
+]
+
+[[package]]
 name = "bald-wasm-replace"
 version = "3.0.0"
 dependencies = [
@@ -6279,6 +6288,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-patch",
+ "bald-wasm-reloc-decode",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-names",

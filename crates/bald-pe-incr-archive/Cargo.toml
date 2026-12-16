@@ -23,7 +23,7 @@ twox-hash.workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 bald-pe-implib = { path = "../bald-pe-implib" }
-bald-pe-incremental.workspace = true
+bald-pe-incremental = { path = "../bald-pe-incremental" }
 bald-pe-write-types = { path = "../bald-pe-write-types" }
 
 [lints]
