@@ -167,7 +167,7 @@ fn changed_directives_link_in_full() {
     let a = cc(&t, "a.c", "int f(int x){return x+1;}int h(int x){return x+2;}");
     link(&t, &[&main, &a]);
     cc(&t, "a.c", "int f(int x){return x+1;}__declspec(dllexport) int h(int x){return x+2;}");
-    assert_full(&link(&t, &[&main, &a]), "export", "directives changed");
+    assert_full(&link(&t, &[&main, &a]), "export", "exports changed");
     let exports = readobj(&["--coff-exports"], &t.path("app.exe"));
     assert!(exports.contains("Name: h"), "{exports}");
 }
