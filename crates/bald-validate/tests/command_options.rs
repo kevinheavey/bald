@@ -712,46 +712,64 @@ hook: .quad foo
 }
 
 #[test]
-fn lld_hosted_hidden_common_is_local_and_precedes_ordinary_bss() {
+fn lld_hosted_common_precedes_ordinary_bss() {
     both(|f| {
         if f.driver != "ld.lld" {
             return;
         }
-        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
-        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
-        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
-        // A second object's reference must bind to the COMMON slot,
-        // even though no regular input section provides that symbol.
-        f.assemble("read.o", ".globl read_cap\nread_cap: lea cap(%rip), %rax\nret");
-        f.assemble(
-            "main.o",
-            r#"
+        let provider = ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo";
+        let library = |source: &str| {
+            f.assemble("foo.o", source);
+            f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+            fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        };
+        library(provider);
+        let main = r#"
 .globl _start
 _start: call foo
 call read_cap
 lea cap(%rip), %rax
 lea buffer(%rip), %rax
 ret
-.hidden cap
 .comm cap,40,4
 .bss
 .p2align 4
 buffer: .zero 12
-"#,
+"#;
+        let read = ".globl read_cap\nread_cap: lea cap(%rip), %rax\nret";
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o read.o libfoo.so";
+        let gc = format!("--gc-sections {args}");
+        let check = |args: &str, bind, vis, align| {
+            let image = f.verified(args);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let bss = out.sections.iter().find(|s| s.name == b".bss").unwrap();
+            let symtab = out.sections.iter().find(|s| s.name == b".symtab").unwrap();
+            let (row, cap) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"cap").unwrap();
+            assert_eq!((cap.bind, cap.vis, cap.value, cap.size), (bind, vis, bss.addr, 40));
+            assert_eq!((bss.align, bss.size), (align, 60));
+            for (offset, mask) in [(4, 0x30), (5, 2), (6, 1), (8, 1), (16, 1)] {
+                let mut bad = image.clone();
+                bad[symtab.offset as usize + 24 * row + offset] ^= mask;
+                f.contradiction(args, &bad);
+            }
+            image
+        };
+        f.assemble("main.o", &format!(".hidden cap\n{main}"));
+        f.assemble("read.o", read);
+        check(&gc, 0, 2, 16);
+        // The larger declaration supplies the size, the smaller one the
+        // alignment. References in both objects must use the same slot.
+        f.assemble("main.o", main);
+        f.assemble("read.o", &format!(".comm cap,16,32\n{read}"));
+        let image = check(args, 1, 0, 32);
+        assert!(
+            matches!(validate_invocation(&f.capture(&gc), &image), Err(Error::Unsupported(s)) if s.contains("COMMON"))
         );
-        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o read.o libfoo.so";
-        let image = f.verified(args);
-        let out = bald_validate_elf::parse_pie(&image).unwrap();
-        let bss = out.sections.iter().find(|s| s.name == b".bss").unwrap();
-        let symtab = out.sections.iter().find(|s| s.name == b".symtab").unwrap();
-        let (row, cap) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"cap").unwrap();
-        assert_eq!((cap.bind, cap.vis, cap.value, cap.size), (0, 2, bss.addr, 40));
-        assert_eq!(bss.size, 60);
-        for delta in [5, 8, 16] {
-            let mut changed = image.clone();
-            changed[symtab.offset as usize + 24 * row + delta] ^= 1;
-            f.contradiction(args, &changed);
-        }
+        // COMMON has no regular input section to justify an automatic export.
+        library(&format!("{provider}\n.bss\n.globl cap\n.type cap,@object\ncap: .zero 40\n.size cap,.-cap"));
+        assert!(
+            matches!(validate_invocation(&f.capture(args), &image), Err(Error::Unsupported(s)) if s.contains("export storage"))
+        );
     })
 }
 

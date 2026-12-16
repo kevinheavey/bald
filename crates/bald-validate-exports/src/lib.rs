@@ -98,7 +98,7 @@ impl<'a> Exports<'a> {
                 });
             // CRT data labels such as __data_start are zero-sized STT_NOTYPE.
             // Require a real section contribution, never a guessed COMMON or ABS address.
-            if export_all
+            if (export_all || shadows_object)
                 && !objects[file].sections.get(symbol.section).is_some_and(|s| s.flags & u64::from(elf::SHF_ALLOC) != 0)
             {
                 return Err(ReadError::Unsupported(format!("export storage {:?}", String::from_utf8_lossy(name))));

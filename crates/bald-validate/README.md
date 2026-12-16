@@ -311,10 +311,12 @@ one-, two- and four-byte string terminators and constants of 2, 4, 8, 16 or
 section has its own extent and alignment checks.
 
 For byte strings with a common alignment, an omitted string may use one
-unambiguous aligned suffix. Mixed pools require whole values. For a
-pool with all 32 FxHash classes represented by nonzero values, the
-checker first tries to reconstruct every placement in class order, then
-by first input occurrence. Each class starts on its strongest alignment.
+unambiguous aligned suffix. Mixed pools require whole values. The checker
+can reconstruct the whole pool in FxHash class order, then by first input
+occurrence. The 32-class layout requires a nonzero value in every class.
+The 16-class layout groups classes 0 and 16 together, 1 and 17 together,
+and so on. It requires nonzero values whose order distinguishes the two
+layouts. Each class starts on its strongest alignment.
 A constant and a string may share a slot only if the complete bytes
 including the terminator match and the slot meets both alignments.
 This check accounts for the complete extent and every zero-filled gap.
@@ -665,10 +667,11 @@ unversioned or the default version. A strong library definition requires
 a strong executable definition. The checker verifies the unversioned
 executable export's binding, size, section and mapped address.
 
-A hosted LLD executable without copy storage can have hidden COMMON
-objects at the start of `.bss`. The checker derives the live slots,
-checks local binding and hidden visibility, and verifies their sizes
-and alignment before placing ordinary BSS contributions. If minimal
+A hosted LLD executable without copy storage can have COMMON objects
+at the start of `.bss`. The checker derives the live slots and verifies
+each coalesced size, alignment, binding and visibility before placing
+ordinary BSS contributions. Hidden objects become local. Default-visible
+objects stay global and require section GC to be off. If minimal
 alignment misses the BSS extent, the ordinary block starts at the
 strongest live BSS alignment after COMMON. Each file then starts at
 its own strongest live BSS alignment.

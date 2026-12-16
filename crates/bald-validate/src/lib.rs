@@ -401,7 +401,7 @@ fn check<'a>(
     let lld = options.driver == Some(bald_validate_invocation::Driver::Lld);
     let client = request.is_some() && !shared && !options.reserved;
     let tail = gnu && client && !options.gc_sections && bindings.has_common();
-    let front = lld && client && storage.is_empty() && bindings.hidden_common();
+    let front = lld && client && storage.is_empty() && (!options.gc_sections || bindings.hidden_common());
     if bindings.has_special_definitions(request.is_some(), tail || front, options.pie.is_some() && !options.reserved)
         && (dynamic || options.reserved || options.replaced || options.emit_relocs)
     {

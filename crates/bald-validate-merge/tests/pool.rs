@@ -312,6 +312,53 @@ fn class_order_distinguishes_an_empty_byte_string_from_alignment_fill() {
 }
 
 #[test]
+fn sparse_small_classes_distinguish_duplicate_empty_strings_from_fill() {
+    // Classes 16, 1, 1, 1 and 2 become 0, 1, 1, 1 and 2 in the smaller
+    // layout. The 8-aligned constant in class 1 forces both gaps.
+    let mut objects = [input(&[21, 0, 12, 0, 0, 0, 5, 0]), fixed(b"00000014", 8)];
+    let mut data = [0; 26];
+    data[0] = 21;
+    data[8] = 12;
+    data[16..24].copy_from_slice(b"00000014");
+    data[24] = 5;
+    for offset in [4, 5] {
+        let r = reference(offset);
+        objects[0].relas = vec![r];
+        let checked = mixed(&objects, &data).unwrap();
+        assert_eq!(checked.resolve(0, &r).unwrap().wrapping_add_signed(offset), BASE + 10);
+    }
+    for i in 0..data.len() {
+        let mut bad = data;
+        bad[i] ^= 0x80;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+    // Both layouts now order the nonzero atoms identically.
+    data[0] = 27;
+    objects[0] = input(&[27, 0, 12, 0, 0, 0, 5, 0]);
+    assert!(matches!(mixed(&objects, &data), Err(Error::Unsupported(_))));
+}
+
+#[test]
+fn small_classes_place_a_zero_constant_in_an_alignment_gap() {
+    // Class 16 comes first. The following class 15 starts at 16 and
+    // contains a five-byte string, an eight-byte zero and a 16-byte atom.
+    let mut objects = [input(&[21, 0]), input(b"0098\0"), fixed(&[0; 8], 8), fixed(b"0000000000000025", 16)];
+    objects[2].sections[1].align = 4;
+    objects[2].relas.push(reference(0));
+    let mut data = [0; 48];
+    data[0] = 21;
+    data[16..20].copy_from_slice(b"0098");
+    data[32..].copy_from_slice(b"0000000000000025");
+    let checked = mixed(&objects, &data).unwrap();
+    assert_eq!(checked.resolve(2, &reference(0)), Some(BASE + 24));
+    for i in 21..32 {
+        let mut bad = data;
+        bad[i] = 1;
+        assert!(mixed(&objects, &bad).is_err(), "{i}");
+    }
+}
+
+#[test]
 fn aligned_blocks_must_leave_unambiguous_slots() {
     let obj = [input(b"ab\0zzz\0"), fixed(b"ABCD", 4)];
     mixed(&obj, b"ab\0\0zzz\0ABCD").unwrap();
