@@ -2069,6 +2069,7 @@ dependencies = [
  "bald-script-parse",
  "bald-script-rejected",
  "bald-script-sections",
+ "bald-script-type-choices",
  "bald-test-support-resolution",
  "rustc-hash",
 ]

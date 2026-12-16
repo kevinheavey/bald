@@ -7,6 +7,24 @@ use rustc_hash::FxHashMap;
 
 pub type Choices = FxHashMap<AssignId, Option<Name>>;
 
+/// Assignment identity distinguishes successive PROVIDEs of the same name.
+/// Only a symbol supplied by the linker can take its value from a PROVIDE.
+pub fn active_provides(
+    script: &bald_script_sections::Sections,
+    resolution: &bald_resolve_types::Resolution<'_>,
+) -> rustc_hash::FxHashSet<AssignId> {
+    script
+        .effective_assignments()
+        .filter(|a| a.provide)
+        .filter(|a| {
+            resolution
+                .lookup(a.name.as_bytes())
+                .is_some_and(|g| matches!(g.def, bald_resolve_types::Definition::LinkerDefined))
+        })
+        .map(|a| a.id)
+        .collect()
+}
+
 #[expect(clippy::wildcard_enum_match_arm)]
 fn needed(expr: &Expr) -> bool {
     match expr {

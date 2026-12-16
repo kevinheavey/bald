@@ -61,12 +61,7 @@ fn script_symbols_observed(
 ) -> Vec<ScriptSymbol> {
     // The last assignment to a name is the one that counts, in order: a
     // type copied from an earlier one carries on.
-    let effective: rustc_hash::FxHashSet<_> = script
-        .effective_assignments()
-        .filter(|a| a.provide)
-        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
-        .map(|a| a.id)
-        .collect();
+    let effective = bald_script_type_choices::active_provides(script, resolution);
     let mut assigned: Vec<(&[u8], &Expr)> = Vec::new();
     let mut ids = choices.map(|_| Vec::new());
     let mut last: FxHashMap<&[u8], usize> = FxHashMap::default();
