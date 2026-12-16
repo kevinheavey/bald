@@ -28,8 +28,7 @@ pub fn record(
             .zip(positions)
             .flat_map(|(command, &position)| {
                 let position = input_positions.get(position).map_or(usize::MAX, |&p| p as usize);
-                super::positional::assignments(command)
-                    .map(move |assign| (assign.name.as_bytes().to_vec(), position, assign.provide))
+                command.assignments().map(move |assign| (assign.name.as_bytes().to_vec(), position, assign.provide))
             })
             .collect()
     });

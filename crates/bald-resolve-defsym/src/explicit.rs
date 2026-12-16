@@ -7,7 +7,7 @@ use bald_resolve_types::{
     Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
 };
 use bald_script_gc_roots::ScriptReads;
-use bald_script_sections::{Command, SecCommand, Sections};
+use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Conditional-definition activation is separate from a name's final value.
@@ -518,18 +518,6 @@ pub fn inject<'link>(
 #[inline(always)]
 fn hidden_provides(script: Option<&Sections>) -> impl Iterator<Item = (&[u8], bool, bool)> {
     script.into_iter().flat_map(|script| {
-        script
-            .commands()
-            .iter()
-            .flat_map(|command| {
-                let (top, body): (Option<_>, &[SecCommand]) = match command {
-                    Command::Assign(a) => (Some(a), &[]),
-                    Command::Output(output) => (None, &output.body),
-                    Command::Discard(_) | Command::Assert(..) => (None, &[]),
-                };
-                top.into_iter().chain(body.iter().filter_map(SecCommand::assign))
-            })
-            .filter(|a| a.provide && a.hidden && !a.is_dot())
-            .map(|a| (a.name.as_bytes(), true, true))
+        script.symbol_assignments().filter(|a| a.provide && a.hidden).map(|a| (a.name.as_bytes(), true, true))
     })
 }

@@ -1,7 +1,7 @@
 //! Compact query plan for the eight GNU default-bound names.
 use crate::{FactKind, SortedFacts, default_provided};
-use bald_script_expr::{Assign, AssignId, Expr};
-use bald_script_sections::{Command, SecCommand, Sections};
+use bald_script_expr::{AssignId, Expr};
+use bald_script_sections::Sections;
 pub const NAMES: [&[u8]; 8] = [b"_end", b"_edata", b"__bss_start", b"end", b"edata", b"_etext", b"etext", b"__etext"];
 fn bit(name: &[u8]) -> u8 {
     match name {
@@ -15,19 +15,6 @@ fn bit(name: &[u8]) -> u8 {
         b"__etext" => 128,
         _ => 0,
     }
-}
-fn assignments(script: &Sections) -> impl Iterator<Item = &Assign> {
-    script.commands().iter().flat_map(|command| {
-        let (top, body): (Option<&Assign>, &[SecCommand]) = match command {
-            Command::Assign(a) if !a.is_dot() => (Some(a), &[]),
-            Command::Output(output) => (None, &output.body),
-            Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => (None, &[]),
-        };
-        top.into_iter().chain(body.iter().filter_map(|command| match command {
-            SecCommand::Assign(a) if !a.is_dot() => Some(a),
-            SecCommand::Assign(_) | SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        }))
-    })
 }
 #[expect(clippy::wildcard_enum_match_arm)]
 fn references<const VALUES: bool>(script: &Sections) -> u8 {
@@ -51,7 +38,7 @@ impl Queries {
     pub fn new(script: &Sections, facts: Option<&SortedFacts>, used: impl Fn(AssignId) -> bool) -> Self {
         let mut queries = Self::default();
         let mut providers = 0;
-        for assignment in assignments(script) {
+        for assignment in script.symbol_assignments() {
             let bit = bit(&assignment.name);
             if bit == 0 {
                 continue;
@@ -79,7 +66,7 @@ impl Queries {
         }
         if providers != 0 {
             let (mut referenced, mut seen) = (0, 0);
-            for assignment in assignments(script) {
+            for assignment in script.symbol_assignments() {
                 let bit = bit(&assignment.name);
                 if assignment.provide
                     && bit & !seen != 0

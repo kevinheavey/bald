@@ -5,7 +5,7 @@ use bald_elf_types::{SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_classify::dropped_final_metadata;
+use bald_layout_bin_classify::{dropped_final_metadata, uses_default_init_priority};
 use bald_layout_bin_names::{
     SectionDisposition, decompressed_debug_suffix, incremental_pad_eligible, incremental_slot, is_eh_frame_section,
     is_gnu_property_section, is_riscv_attributes_section, merge_class_name, named_by_default_script,
@@ -220,15 +220,10 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 name = into;
                 rank = ContribRank::named(r)?;
             }
-            if (!relocatable || opts.relocatable_merge_sections)
-                && script.is_none_or(|script| !script.owns_init_priority())
-                && script_place.is_none()
-            {
+            if (!relocatable || opts.relocatable_merge_sections) && uses_default_init_priority(script, script_place) {
                 let init_name =
                     if !relocatable { name } else { orphan_output_name(obj.name, in_name, false, opts.mode.lld()) };
-                if matches!(init_name, b".init_array" | b".fini_array")
-                    || opts.mode.lld() && matches!(init_name, b".ctors" | b".dtors")
-                {
+                if bald_layout_bin_names::is_init_priority_output(init_name, opts.mode.lld()) {
                     priority_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
                 }
             }

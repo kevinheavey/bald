@@ -1,4 +1,19 @@
-use bald_layout_bin_names::init_priority;
+use bald_layout_bin_names::{init_priority, is_init_priority_output};
+
+#[test]
+fn implicit_priority_uses_output_names_and_the_linker_personality() {
+    for lld in [false, true] {
+        for name in [b".init_array", b".fini_array"] {
+            assert!(is_init_priority_output(name, lld));
+        }
+        for name in [b".ctors", b".dtors"] {
+            assert_eq!(is_init_priority_output(name, lld), lld);
+        }
+        for name in [b".preinit_array".as_slice(), b".init_array.42", b".ctors.100", b".text"] {
+            assert!(!is_init_priority_output(name, lld));
+        }
+    }
+}
 
 #[test]
 fn lld_default_priority_ties_65536_and_gnu_keeps_its_distinct_default() {

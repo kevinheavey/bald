@@ -185,16 +185,7 @@ pub fn append_to(sections: &mut Sections, assigns: Vec<Assign>) {
     if assigns.is_empty() {
         return;
     }
-    let ids = sections.commands().iter().flat_map(|command| match command {
-        Command::Assign(assign) => vec![assign.id.get()],
-        Command::Output(output) => (output.body.iter())
-            .filter_map(|command| match command {
-                SecCommand::Assign(assign) => Some(assign.id.get()),
-                SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-            })
-            .collect(),
-        Command::Discard(_) | Command::Assert(..) => vec![],
-    });
+    let ids = sections.commands().iter().flat_map(Command::assignments).map(|assign| assign.id.get());
     let first = ids.max().map_or(0, |id| id + 1);
     let len = sections.commands().len();
     sections.edit_commands(|commands| {
@@ -245,6 +236,23 @@ mod tests {
                 Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn appended_defsym_follows_nested_assignments_including_the_location_counter() {
+        let text = "SECTIONS { a = 1; .text : { *(.text) PROVIDE_HIDDEN(b = .); BYTE(1) . = . + 8; }
+                    /DISCARD/ : { *(.extra) } }";
+        let mut script = bald_script::parse(text).unwrap().sections.unwrap();
+        let extra = bald_script::parse("c = 2;").unwrap().sections.unwrap();
+        super::append_to(&mut script, extra.symbol_assignments().cloned().collect());
+
+        let all: Vec<_> = script.commands().iter().flat_map(Command::assignments).collect();
+        let names: Vec<_> = all.iter().map(|a| a.name.as_bytes()).collect();
+        assert_eq!(names, [b"a", b"b", b".", b"c"]);
+        assert!(all[1].provide && all[1].hidden);
+        assert_eq!(all[3].id.get(), all[2].id.get() + 1);
+        let named: Vec<_> = script.symbol_assignments().map(|a| a.id).collect();
+        assert_eq!(named, [all[0].id, all[1].id, all[3].id]);
     }
 
     #[test]

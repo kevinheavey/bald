@@ -328,6 +328,16 @@ impl SecCommand {
     }
 }
 impl Command {
+    /// All assignments in source order, including writes to the location counter.
+    #[inline]
+    pub fn assignments(&self) -> impl Iterator<Item = &Assign> + Clone {
+        let (top, body): (Option<&Assign>, &[SecCommand]) = match self {
+            Self::Assign(a) => (Some(a), &[]),
+            Self::Output(o) => (None, &o.body),
+            Self::Discard(_) | Self::Assert(..) => (None, &[]),
+        };
+        top.into_iter().chain(body.iter().filter_map(SecCommand::assign))
+    }
     #[inline]
     pub fn output(&self) -> Option<&OutputSection> {
         let Self::Output(output) = self else { return None };
@@ -773,23 +783,13 @@ impl Sections {
     pub fn names(&self) -> impl Iterator<Item = &[u8]> {
         (self.commands.iter()).filter_map(|c| Some(c.output()?.name.as_bytes()))
     }
-
     pub fn has_dropped(&self) -> bool {
         self.dropped.get().is_some_and(|commands| commands.dropped.iter().any(|&dropped| dropped))
     }
     /// All named assignments in statement order, before PROVIDE selection.
+    #[inline]
     pub fn symbol_assignments(&self) -> impl Iterator<Item = &Assign> + Clone {
-        self.commands
-            .iter()
-            .flat_map(|cmd| {
-                let (top, body): (Option<&Assign>, &[SecCommand]) = match cmd {
-                    Command::Assign(a) => (Some(a), &[]),
-                    Command::Output(os) => (None, &os.body),
-                    Command::Discard(_) | Command::Assert(..) => (None, &[]),
-                };
-                top.into_iter().chain(body.iter().filter_map(SecCommand::assign))
-            })
-            .filter(|a| !a.is_dot())
+        self.commands.iter().flat_map(Command::assignments).filter(|a| !a.is_dot())
     }
     /// Script assignments in order, excluding PROVIDEs after a definition of
     /// the same name. Input-definition and reference checks still belong to
