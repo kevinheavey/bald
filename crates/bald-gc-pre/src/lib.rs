@@ -131,7 +131,10 @@ pub struct GcPre<'link> {
 /// Failed speculative analyses record `None`; the ordinary final pass repeats
 /// them and preserves the original error timing.
 pub struct GcPipeline<'link> {
-    slots: Vec<bald_par::RaceOnce<Option<FilePre<'link>>>>,
+    /// Each a link-arena record: a ~170-byte slot per input made a 0.7 MB
+    /// table on ruff (4,037 inputs) that faulted in on one thread for
+    /// 0.2-0.35 ms while the pool waited.
+    slots: Vec<bald_par::RaceOnce<Option<&'link FilePre<'link>>>>,
 }
 
 impl<'link> GcPipeline<'link> {
@@ -151,7 +154,8 @@ impl<'link> GcPipeline<'link> {
         // scan runs in parallel, and must not while others block on the cell.
         let slot = &self.slots[idx];
         if slot.get().is_none() {
-            let _ = slot.set(file_pre(par, storage, cache_session, obj).ok());
+            let pre = file_pre(par, storage, cache_session, obj).ok();
+            let _ = slot.set(pre.map(|pre| &storage.with_arena(|arena| arena.slice(1, pre))[0]));
         }
     }
 }
@@ -690,7 +694,7 @@ pub fn precompute_pipelined<'link>(
     let mut missing = Vec::new();
     for (&file, &input) in files.iter().zip(indices) {
         let slot = pipeline.slots.get(input).context("GC input index outside pipeline")?;
-        if slot.get().and_then(Option::as_ref).is_none() {
+        if slot.get().copied().flatten().is_none() {
             missing.push(file);
         }
     }
@@ -703,7 +707,7 @@ pub fn precompute_pipelined<'link>(
             .into_iter();
     let mut per_file = Vec::with_capacity(files.len());
     for &input in indices {
-        per_file.push(match pipeline.slots[input].get().and_then(Option::as_ref) {
+        per_file.push(match pipeline.slots[input].get().copied().flatten() {
             Some(fp) => *fp,
             None => computed.next().context("missing GC analysis")?,
         });
