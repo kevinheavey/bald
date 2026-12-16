@@ -89,13 +89,14 @@ struct Search<'s, 'a> {
     objects: &'s [Object<'a>],
     reached: Reached,
     queue: VecDeque<(u32, Ref)>,
+    banned: &'s HashSet<Ref>,
 }
 
 impl Search<'_, '_> {
     /// Reach `r` at `cost`, by way of `from`, if that is cheaper than so
     /// far: a link of no cost goes first (a 0-1 breadth-first search).
     fn reach(&mut self, r: Ref, cost: u32, free: bool, from: From) {
-        if self.reached.cost(&r) <= cost {
+        if self.reached.cost(&r) <= cost || self.banned.contains(&r) {
             return;
         }
         self.reached.insert(r, (cost, from));
@@ -138,20 +139,29 @@ fn chunk<'o, 'a>(object: &'o Object<'a>, si: usize) -> Option<&'o Chunk<'a>> {
     }
 }
 
-/// A witness for each of `imports` (module and name), from the roots of a
-/// link of `objects`: its `exports`, `constructors` and retained data
-/// (`live_data`, by object and segment). None if one has none. Links
-/// through codegen units, which patches replace, cost more than links
-/// through archive members, so chains go through few of them.
-pub fn find<'a>(
-    objects: &[Object<'a>],
-    active: &[bool],
-    resolve: &dyn Fn(Ref) -> Ref,
-    (exports, constructors): (&BTreeMap<String, Ref>, &[(u32, Ref)]),
+/// What one search from the link's roots found.
+struct Explored<'s, 'a> {
+    search: Search<'s, 'a>,
+    /// Each member reached, by the symbol it was first reached at.
+    promoted: HashMap<usize, Ref>,
+    found: HashMap<(&'a str, &'a str), Ref>,
+    /// For each symbol, the first few codegen units' symbols that refer to
+    /// it: other ways into it should an edit drop one.
+    entries: HashMap<Ref, Vec<(Ref, usize)>>,
+}
+
+/// The link's roots.
+type Roots<'r> = (&'r BTreeMap<String, Ref>, &'r [(u32, Ref)]);
+
+/// Search from the roots of a link of `objects`, reaching none of `banned`.
+fn explore<'s, 'a>(
+    objects: &'s [Object<'a>],
+    (active, resolve): (&[bool], &dyn Fn(Ref) -> Ref),
+    (exports, constructors): Roots<'_>,
     live_data: &dyn Fn(usize, usize) -> bool,
-    imports: &mut dyn Iterator<Item = (&str, &str)>,
-) -> Option<Vec<Witness>> {
-    let mut search = Search { objects, reached: Reached::new(objects), queue: VecDeque::new() };
+    banned: &'s HashSet<Ref>,
+) -> Explored<'s, 'a> {
+    let mut search = Search { objects, reached: Reached::new(objects), queue: VecDeque::new(), banned };
     for (name, &r) in exports {
         let (object, s) = (&objects[r.0], &objects[r.0].symbols[r.1]);
         if s.undefined() {
@@ -169,11 +179,8 @@ pub fn find<'a>(
             search.reach((oi, si), 0, false, From::Root(Root::Retained));
         }
     }
-    // Each member reached, by the symbol it was first reached at.
     let mut promoted = HashMap::new();
-    let mut found: HashMap<(&str, &str), Ref> = HashMap::new();
-    // For each symbol, the first few codegen units' symbols that refer to
-    // it: other ways into it should an edit drop one.
+    let mut found: HashMap<(&'a str, &'a str), Ref> = HashMap::new();
     let mut entries: HashMap<Ref, Vec<(Ref, usize)>> = HashMap::new();
     while let Some((cost, r)) = search.queue.pop_front() {
         if search.reached.cost(&r) < cost {
@@ -209,15 +216,32 @@ pub fn find<'a>(
             search.reach(to, cost + u32::from(!free), free, From::Ref(r, target));
         }
     }
-    let mut witnesses = Vec::new();
-    for (module, field) in imports {
-        let target = Target::Import { module: module.to_owned(), name: field.to_owned() };
-        for (root, mut nodes) in ways(objects, &search.reached, &entries, *found.get(&(module, field))?)? {
-            let import = nodes.pop()?.1.via;
-            let nodes = nodes.into_iter().map(|(_, node)| node).collect();
-            witnesses.push(Witness { target: target.clone(), root, nodes, import });
-        }
-    }
+    Explored { search, promoted, found, entries }
+}
+
+/// Rounds of searches for other ways to each target, each reaching none of
+/// the symbols the ways found so far enter from a codegen unit's
+/// reference out of it: an edit that drops one such reference may keep
+/// another.
+const ROUNDS: usize = 4;
+
+/// A witness for each of `imports` (module and name), from the roots of a
+/// link of `objects`: its `exports`, `constructors` and retained data
+/// (`live_data`, by object and segment). None if one has none. Links
+/// through codegen units, which patches replace, cost more than links
+/// through archive members, so chains go through few of them.
+pub fn find<'a>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    resolve: &dyn Fn(Ref) -> Ref,
+    roots: Roots<'_>,
+    live_data: &dyn Fn(usize, usize) -> bool,
+    imports: &mut dyn Iterator<Item = (&str, &str)>,
+) -> Option<Vec<Witness>> {
+    let none = HashSet::new();
+    let Explored { search, promoted, found, entries } = explore(objects, (active, resolve), roots, live_data, &none);
+    let constructors = roots.1;
+    let imports: Vec<(&str, &str)> = imports.collect();
     // A member whose constructors or retained data the link keeps must
     // keep a live definition; one with other effects on the link need
     // only stay selected, which a live definition also proves.
@@ -231,14 +255,62 @@ pub fn find<'a>(
     if kept.iter().any(|oi| !promoted.contains_key(oi)) {
         return None;
     }
-    let mut members: Vec<(usize, Ref)> =
-        promoted.into_iter().filter(|(oi, _)| kept.contains(oi) || effects(&objects[*oi])).collect();
+    let mut members: Vec<usize> =
+        promoted.keys().copied().filter(|oi| kept.contains(oi) || effects(&objects[*oi])).collect();
     members.sort_unstable();
-    for (oi, at) in members {
-        let target = Target::Member(bald_input_name::stable_input_name(&objects[oi].name).into_owned());
-        for (root, nodes) in ways(objects, &search.reached, &entries, at)? {
-            let nodes = nodes.into_iter().map(|(_, node)| node).collect();
-            witnesses.push(Witness { target: target.clone(), root, nodes, import: String::new() });
+    // Each target, and where a search reached it.
+    let targets = |found: &HashMap<(&str, &str), Ref>, promoted: &HashMap<usize, Ref>| {
+        let imports = imports.iter().map(|&(module, field)| {
+            let target = Target::Import { module: module.to_owned(), name: field.to_owned() };
+            (target, found.get(&(module, field)).copied())
+        });
+        let members = members.iter().map(|&oi| {
+            (
+                Target::Member(bald_input_name::stable_input_name(&objects[oi].name).into_owned()),
+                promoted.get(&oi).copied(),
+            )
+        });
+        imports.chain(members).collect::<Vec<_>>()
+    };
+    let mut witnesses: Vec<Witness> = Vec::new();
+    let mut fresh = Vec::new();
+    // Keep each way: an import's last node is the reference to it.
+    let keep = |witnesses: &mut Vec<Witness>, target: &Target, (root, mut nodes): Way, fresh: &mut Vec<Vec<Ref>>| {
+        let refs = nodes.iter().map(|&(r, _)| r).collect();
+        let import = match target {
+            Target::Import { .. } => nodes.pop()?.1.via,
+            Target::Member(_) => String::new(),
+        };
+        let nodes = nodes.into_iter().map(|(_, node)| node).collect();
+        let witness = Witness { target: target.clone(), root, nodes, import, broken: Vec::new() };
+        if !witnesses.contains(&witness) {
+            witnesses.push(witness);
+            fresh.push(refs);
+        }
+        Some(())
+    };
+    for (target, end) in targets(&found, &promoted) {
+        for way in ways(objects, &search.reached, &entries, end?)? {
+            keep(&mut witnesses, &target, way, &mut fresh)?;
+        }
+    }
+    let unit = |r: &Ref| !objects[r.0].name.ends_with(')');
+    let mut banned = HashSet::new();
+    for _ in 0..ROUNDS {
+        let before = banned.len();
+        for path in std::mem::take(&mut fresh) {
+            // A reference out of a unit: one inside it leads on to the next.
+            let out = |pair: &&[Ref]| unit(&pair[0]) && pair[0].0 != pair[1].0;
+            banned.extend(path.windows(2).filter(out).map(|pair| pair[1]));
+        }
+        if banned.len() == before {
+            break;
+        }
+        let other = explore(objects, (active, resolve), roots, live_data, &banned);
+        for (target, end) in targets(&other.found, &other.promoted) {
+            if let Some(way) = end.and_then(|end| chain(objects, &other.search.reached, end)) {
+                keep(&mut witnesses, &target, way, &mut fresh)?;
+            }
         }
     }
     Some(witnesses)
@@ -326,10 +398,11 @@ fn root_holds(root: Root, object: &Object<'_>, si: usize) -> bool {
     }
 }
 
-/// Those of `witnesses` that still hold, with each node in a `replaced`
-/// unit found in `inputs`, which replace those units; or why an import has
-/// none left: in each, a node is gone, no longer refers to the next, or
-/// the root is no longer one.
+/// `witnesses` with each node in a `replaced` unit found in `inputs`,
+/// which replace those units, and the units in which each is broken: a
+/// node is gone, no longer refers to the next, or the root is no longer
+/// one. A broken witness is kept, as an edit undone may mend it; or why a
+/// target has none that holds.
 pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> Result<Vec<Witness>, String> {
     if !witnesses.iter().any(|w| w.nodes.iter().any(|n| replaced.contains(n.unit.as_str()))) {
         return Ok(witnesses.to_vec());
@@ -343,8 +416,9 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
         }
     }
     let units: Vec<_> = inputs.iter().map(|o| bald_input_name::stable_input_name(&o.name)).collect();
-    let still = |w: &Witness| -> Option<Witness> {
+    let still = |w: &Witness| -> Witness {
         let mut w = w.clone();
+        w.broken.retain(|unit| !replaced.contains(unit.as_str()));
         for i in 0..w.nodes.len() {
             let node = &w.nodes[i];
             if !replaced.contains(node.unit.as_str()) {
@@ -353,7 +427,10 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
             let mut matches = defined.get(node.name.as_str()).into_iter().flatten().filter(|&&(o, si)| {
                 inputs[o].symbols[si].local() == node.local && (!node.local || units[o] == node.unit)
             });
-            let (Some(&(o, si)), None) = (matches.next(), matches.next()) else { return None };
+            let (Some(&(o, si)), None) = (matches.next(), matches.next()) else {
+                breaks(&mut w, i);
+                continue;
+            };
             let object = inputs[o];
             let after = w.nodes.get(i + 1);
             let next = after.map_or(&w.import, |n| &n.via);
@@ -377,20 +454,20 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
                 let mut targets = object.relocs(chunk).iter().filter_map(|r| r.symbol_index());
                 targets.any(|t| object.symbols.get(t.0 as usize).is_some_and(binds))
             };
-            if i == 0 && !root_holds(w.root, object, si) {
-                return None;
-            }
             // A replaced member's own definition ends its chain.
             let own = matches!(&w.target, Target::Member(unit) if after.is_none() && *unit == units[o]);
-            if !own && (next.is_empty() || !chunk(object, si).is_some_and(refers)) {
-                return None;
+            if (i == 0 && !root_holds(w.root, object, si))
+                || (!own && (next.is_empty() || !chunk(object, si).is_some_and(refers)))
+            {
+                breaks(&mut w, i);
+                continue;
             }
             w.nodes[i].unit = units[o].clone().into_owned();
         }
-        Some(w)
+        w
     };
-    let held: Vec<Witness> = witnesses.iter().filter_map(still).collect();
-    let kept: HashSet<&Target> = held.iter().map(|w| &w.target).collect();
+    let held: Vec<Witness> = witnesses.iter().map(still).collect();
+    let kept: HashSet<&Target> = held.iter().filter(|w| w.broken.is_empty()).map(|w| &w.target).collect();
     if let Some(w) = witnesses.iter().find(|w| !kept.contains(&w.target)) {
         return Err(match &w.target {
             Target::Import { module, name } => format!("the edit may drop the import {module}.{name}"),
@@ -401,9 +478,16 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
     Ok(held)
 }
 
-/// The members `witnesses` keep.
+/// Note that `w` is broken in the unit of its node `i`.
+fn breaks(w: &mut Witness, i: usize) {
+    if !w.broken.contains(&w.nodes[i].unit) {
+        w.broken.push(w.nodes[i].unit.clone());
+    }
+}
+
+/// The members `witnesses` that hold keep.
 pub fn members(witnesses: &[Witness]) -> HashSet<&str> {
-    (witnesses.iter())
+    (witnesses.iter().filter(|w| w.broken.is_empty()))
         .filter_map(|w| match &w.target {
             Target::Member(unit) => Some(unit.as_str()),
             Target::Import { .. } => None,

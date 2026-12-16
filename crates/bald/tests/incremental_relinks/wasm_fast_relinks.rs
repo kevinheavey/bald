@@ -2952,6 +2952,50 @@ fn edits_that_rebind_an_imported_name_drop_the_import() {
     }
 }
 
+/// An import a unit reaches by several calls stays while one of them does,
+/// as the link keeps it; a way an edit broke holds again once a later edit
+/// mends it.
+#[test]
+fn imports_stay_while_any_way_to_them_does() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental", "--allow-undefined"]);
+    let members = [
+        ("m0.c", "int common(int);\nint m0(int x) { return common(x) + 1; }\n"),
+        ("m1.c", "int common(int);\nint m1(int x) { return common(x) * 2; }\n"),
+        ("common.c", "int imp(int);\nint common(int x) { return imp(x) + 3; }\n"),
+    ];
+    let objects: Vec<_> = members.iter().map(|(name, source)| t.compile(name, source, &["-O1"])).collect();
+    let lib = t.path("libh.a");
+    if !pack_archive(&lib, &objects) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    let main = |calls: &str, extra: &str| {
+        format!("int m0(int);\nint m1(int);\n{extra}__attribute__((export_name(\"t_a\"))) int t_a(void) {{ return {calls}; }}\n")
+    };
+    let steps = [
+        main("m0(1) + m1(2)", ""),
+        main("m1(2)", "int x1(void) { return 1; }\n"),
+        main("m0(5)", "int x1(void) { return 1; }\nint x2(void) { return 2; }\n"),
+        main("m1(4) + m0(1)", ""),
+    ];
+    for (step, source) in steps.iter().enumerate() {
+        let unit = t.compile("a.rcgu.c", source, &["-O1"]).to_string_lossy().into_owned();
+        t.inputs = vec![unit, lib.to_string_lossy().into_owned()];
+        let log = t.link("out.wasm", &[]);
+        let want = if step == 0 { Verdict::Full } else { Verdict::Replace };
+        assert_eq!(verdict(&log), want, "step {step}: {}", String::from_utf8_lossy(&log.stderr));
+        // The state is saved once the build is released.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+            assert_eq!(ran, fresh, "step {step}");
+        }
+    }
+}
+
 /// An edit that makes the only call into a member with a constructor weak
 /// leaves the member out, as the link does.
 #[test]

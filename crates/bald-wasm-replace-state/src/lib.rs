@@ -104,6 +104,9 @@ pub struct Witness {
     pub root: Root,
     pub nodes: Vec<Node>,
     pub import: String,
+    /// The units in which a patch found it no longer holds: it holds
+    /// again only once each of them, replaced again, has it hold.
+    pub broken: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -134,7 +137,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL8";
+const MAGIC: &[u8; 8] = b"BWAREPL9";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
@@ -225,6 +228,8 @@ impl State {
                 [&n.unit, &n.name, &n.via].iter().for_each(|t| text(&mut body, t));
                 word(&mut body, u64::from(n.local));
             }
+            write_usize(&mut body, w.broken.len());
+            w.broken.iter().for_each(|unit| text(&mut body, unit));
         }
         write_usize(&mut out, table.len());
         table.iter().for_each(|t| write_blob(&mut out, t.as_bytes()));
@@ -291,7 +296,8 @@ impl State {
                 };
                 Some(Node { unit, name, local, via })
             })?;
-            Some(Witness { target, root, nodes, import })
+            let broken = input.list::<8, _>(text)?;
+            Some(Witness { target, root, nodes, import, broken })
         })?;
         let witnesses = complete.then_some(witnesses);
         input.is_done().then_some(Self { output, memory, replaced, objects, witnesses, strings })
@@ -403,6 +409,7 @@ mod tests {
                         via: String::new(),
                     }],
                     import: "__imported_fd_write".into(),
+                    broken: Vec::new(),
                 },
                 Witness {
                     target: Target::Member("libstd.rlib(std.o)".into()),
@@ -414,6 +421,7 @@ mod tests {
                         via: "f".into(),
                     }],
                     import: String::new(),
+                    broken: vec!["rg.abc.rcgu.o".into()],
                 },
             ]),
             strings: vec![(2048, 300)],
