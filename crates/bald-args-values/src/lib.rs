@@ -892,14 +892,11 @@ pub fn print_text(request: PrintRequest) -> String {
         PrintRequest::DetailedHelp => format!("{DETAILED_HELP}\nbald: supported targets: {SUPPORTED_TARGETS}"),
         PrintRequest::Version => return bald_args_gnu_defaults::version(false),
         PrintRequest::TargetHelp => "See --help-all for target-specific options.".to_string(),
-        PrintRequest::OutputFormat => if cfg!(target_arch = "aarch64") {
-            "elf64-littleaarch64"
-        } else if cfg!(target_arch = "riscv64") {
-            "elf64-littleriscv"
-        } else {
-            "elf64-x86-64"
-        }
-        .to_string(),
+        PrintRequest::OutputFormat if cfg!(target_arch = "aarch64") => "elf64-littleaarch64".to_string(),
+        PrintRequest::OutputFormat if cfg!(target_arch = "riscv64") => "elf64-littleriscv".to_string(),
+        PrintRequest::OutputFormat => "elf64-x86-64".to_string(),
+        // GNU ld prints nothing, not an empty line, without a sysroot.
+        PrintRequest::Sysroot(path) if path.as_os_str().is_empty() => return String::new(),
         PrintRequest::Sysroot(path) => path.display().to_string(),
     };
     format!("{text}\n")
