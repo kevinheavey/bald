@@ -12425,6 +12425,7 @@ dependencies = [
  "bald-macho-rel-support",
  "bald-macho-rel-symbols",
  "bald-macho-types",
+ "bald-macho-unwind",
  "bald-par",
  "bald-relink-reuse",
  "bald-symbol-pattern",

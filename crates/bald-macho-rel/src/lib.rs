@@ -36,7 +36,7 @@ use anyhow::{Context, Result};
 use bald_macho_core::validate_architecture;
 use bald_macho_input::MachoObject;
 use bald_macho_rel_rewrite::reachability;
-use bald_macho_rel_support::{OutputSpec, build_output};
+use bald_macho_rel_support::{OutSect, OutputSpec, build_output};
 use bald_macho_rel_symbols::{SymbolInputs, SymbolPlan, build as build_symbols, merge as merge_globals};
 
 /// `-exported_symbol(s_list)` and `-unexported_symbol(s_list)` with `-r`:
@@ -141,6 +141,7 @@ pub fn build_reusing(
         reuse,
     )?;
     bald_macho_rel_debug::rebase(objects, &layout.place, &mut layout.out)?;
+    pad_eh_frame_gaps(objects, &layout.place, &mut layout.out);
     bald_macho_rel_support::eh_frame::extern_eh_frame_pairs(
         arch,
         &mut layout.out,
@@ -161,6 +162,27 @@ pub fn build_reusing(
         syms: &syms,
         strtab: &strtab,
     })
+}
+
+/// Fill what an input's terminator or alignment leaves between `__eh_frame`
+/// contributions, as a final link does: zeros there read as the end of the
+/// section, hiding every later object's frames from a reader that walks it.
+fn pad_eh_frame_gaps(objects: &[MachoObject], place: &bald_macho_core::MachoPlacements, out: &mut [OutSect]) {
+    let Some(eh) = out.iter().position(OutSect::is_eh_frame) else {
+        return;
+    };
+    let mut starts: Vec<usize> = (objects.iter().enumerate())
+        .flat_map(|(oi, object)| {
+            (object.sections.iter().enumerate())
+                .filter(|(_, section)| section.is_section(bald_macho_types::SectionKind::EhFrame))
+                .filter_map(move |(si, _)| place.get(bald_macho_ids::AtomId::from_indices_unchecked(oi, si)))
+        })
+        .filter(|placement| placement.out_sec.index() == eh)
+        .map(|placement| placement.offset as usize)
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    bald_macho_unwind::pad_contribution_gaps(&mut out[eh].bytes, &starts);
 }
 
 fn validate_id_capacities(objects: &[MachoObject<'_>]) -> Result<()> {

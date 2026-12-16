@@ -442,21 +442,31 @@ pub fn padding_cie(gap: &mut [u8]) -> bool {
 
 /// Pad the gap each contribution starting at `starts` (sorted offsets into
 /// `section`) leaves before the next: an incremental image gives each its
-/// slack. The gap starts where the contribution's records, walked by their
-/// lengths, end or a zero terminator stands. The last contribution's gap
-/// runs to the end of the section, where a terminator is right.
+/// slack, and an input's own terminator or alignment leaves a few bytes.
+/// The gap starts where the contribution's records, walked by their
+/// lengths, end or a zero terminator stands. One too small for a CIE grows
+/// the contribution's last record over it instead: trailing zeros there
+/// are DW_CFA_nop. The last contribution's gap runs to the end of the
+/// section, where a terminator is right.
 pub fn pad_contribution_gaps(section: &mut [u8], starts: &[usize]) {
     for pair in starts.windows(2) {
         let (mut at, end) = (pair[0], pair[1].min(section.len()));
+        let mut last = None;
         while let Some(length) = section.get(at..at + 4).map(|word| u32::from_le_bytes(word.try_into().unwrap())) {
             let next = at.saturating_add(4).saturating_add(length as usize);
             if length == 0 || length == u32::MAX || next > end {
                 break;
             }
+            last = Some((at, length));
             at = next;
         }
-        if at < end && section[at..end].iter().all(|&byte| byte == 0) {
-            padding_cie(&mut section[at..end]);
+        if at < end && section[at..end].iter().all(|&byte| byte == 0) && !padding_cie(&mut section[at..end]) {
+            let grown = last.and_then(|(record, length)| {
+                Some((record, length.checked_add(u32::try_from(end - at).ok()?).filter(|&n| n != u32::MAX)?))
+            });
+            if let Some((record, length)) = grown {
+                section[record..record + 4].copy_from_slice(&length.to_le_bytes());
+            }
         }
     }
 }

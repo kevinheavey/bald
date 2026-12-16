@@ -116,3 +116,49 @@ fn a_losing_weak_copy_leaves_the_winner_its_unwind_record() {
         assert_eq!(covering, [&(hook, 0x0400_0000)], "{name}: {entries:x?}");
     }
 }
+
+/// A hand-written `__eh_frame` that ends in its own zero terminator, or
+/// whose size the next input's alignment rounds up, leaves no zero word
+/// between inputs, in a final link or `-r`: a reader walking the section
+/// stops at the first zero length, losing every later object's frames
+/// (libunwind does, for a DWARF-mode function whose FDE offset overflows
+/// the compact unwind hint).
+#[test]
+fn eh_frame_inputs_leave_no_terminator_between_them() {
+    let Some(t) = Md::with_tools() else { return };
+    let frames = |name: &str, function: &str, align: u32, terminator: bool| {
+        let source = format!(
+            ".text\n.globl {function}\n.p2align 2\n{function}: ret\n\
+             .section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align {align}\n\
+             Lcie: .long Lcie_end-Lcie_start\nLcie_start: .long 0\n.byte 1\n.asciz \"zR\"\n\
+             .byte 1, 0x78, 30, 1, 0x10, 0x0c, 0x1f, 0x00\nLcie_end:\n\
+             Lfde: .long Lfde_end-Lfde_start\nLfde_start: .long Lfde_start-Lcie\n.quad {function}-.\n.quad 4\n\
+             .byte 0, 0, 0, 0, 0, 0, 0, 0\nLfde_end:\n{}.subsections_via_symbols\n",
+            if terminator { ".long 0\n" } else { "" }
+        );
+        t.cc(name, &source)
+    };
+    let inputs = [
+        frames("ended.s", "_ended", 2, true),
+        frames("short.s", "_short", 2, false),
+        frames("aligned.s", "_aligned", 3, false),
+    ];
+    let inputs: Vec<&std::path::Path> = inputs.iter().map(|path| path.as_path()).collect();
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"];
+    let image = t.link_to_ok("frames.dylib", &inputs, &[&base[..], &["-dylib"]].concat());
+    let partial = t.link_to_ok("frames.o", &inputs, &[&base[..], &["-r"]].concat());
+    for output in [image, partial] {
+        let bytes = std::fs::read(&output).unwrap();
+        let eh = macho_sections(&bytes).1.into_iter().find(|s| s.name == "__eh_frame").unwrap();
+        let section = &bytes[eh.file_offset as usize..][..eh.size as usize];
+        let (mut at, mut records) = (0, 0);
+        while at + 4 <= section.len() {
+            let length = Le::get_at::<u32>(section, at) as usize;
+            assert_ne!(length, 0, "{}: a zero word at {at:#x} of {:#x}", output.display(), section.len());
+            at += 4 + length;
+            records += 1;
+        }
+        // A CIE and an FDE per input.
+        assert!(records >= 6, "{}: {records} records", output.display());
+    }
+}
