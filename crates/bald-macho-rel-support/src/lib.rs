@@ -320,44 +320,53 @@ pub struct OutputSpec<'a> {
     pub strtab: &'a Strtab,
 }
 
-/// A stub or pointer section's flags as a regular section's: without an
-/// indirect symbol table its type would make readers index a missing one.
-struct TableFreeFlags(u32);
-impl TableFreeFlags {
-    fn from_section(section: &OutSect) -> Self {
-        let flags = section.flags;
-        use bald_macho_types::{
-            S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_SYMBOL_STUBS, S_THREAD_LOCAL_VARIABLE_POINTERS,
-            SECTION_TYPE,
-        };
-        Self(match flags & SECTION_TYPE {
-            S_NON_LAZY_SYMBOL_POINTERS | S_LAZY_SYMBOL_POINTERS | S_SYMBOL_STUBS | S_THREAD_LOCAL_VARIABLE_POINTERS => {
-                flags & !SECTION_TYPE
-            }
-            _ => flags,
-        })
-    }
-}
+mod partial {
+    use super::OutSect;
 
-#[inline(always)]
-fn partial_header(s: &OutSect, flags: TableFreeFlags, reloff: u32, nreloc: u32) -> Section64 {
-    Section64 {
-        sectname: to_name16(&s.sectname),
-        segname: to_name16(&s.segname),
-        addr: s.addr,
-        size: s.size,
-        offset: s.offset,
-        align: s.align_pow2,
-        reloff,
-        nreloc,
-        flags: flags.0,
-        // reserved1/2 index the indirect symbol table for stub and
-        // pointer sections. bald writes no such table: an input's slots
-        // already carry relocations (synthesized from its table when
-        // read), so those sections become regular ones.
-        reserved1: 0,
-        reserved2: 0,
-        reserved3: 0,
+    /// A partial link has no indirect symbol table. Keep the original
+    /// section private so the header writer can only read adjusted flags.
+    #[repr(transparent)]
+    pub(super) struct TableFreeSection<'a>(&'a OutSect);
+
+    impl OutSect {
+        pub(super) fn table_free(&self) -> TableFreeSection<'_> {
+            TableFreeSection(self)
+        }
+    }
+
+    impl TableFreeSection<'_> {
+        pub(super) fn sectname(&self) -> &str {
+            &self.0.sectname
+        }
+        pub(super) fn segname(&self) -> &str {
+            &self.0.segname
+        }
+        pub(super) fn addr(&self) -> u64 {
+            self.0.addr
+        }
+        pub(super) fn size(&self) -> u64 {
+            self.0.size
+        }
+        pub(super) fn offset(&self) -> u32 {
+            self.0.offset
+        }
+        pub(super) fn align_pow2(&self) -> u32 {
+            self.0.align_pow2
+        }
+        pub(super) fn flags(&self) -> u32 {
+            let flags = self.0.flags;
+            use bald_macho_types::{
+                S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_SYMBOL_STUBS, S_THREAD_LOCAL_VARIABLE_POINTERS,
+                SECTION_TYPE,
+            };
+            match flags & SECTION_TYPE {
+                S_NON_LAZY_SYMBOL_POINTERS
+                | S_LAZY_SYMBOL_POINTERS
+                | S_SYMBOL_STUBS
+                | S_THREAD_LOCAL_VARIABLE_POINTERS => flags & !SECTION_TYPE,
+                _ => flags,
+            }
+        }
     }
 }
 
@@ -547,8 +556,23 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
         bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&seg));
     }
     for &i in order {
-        let s = &out[i.index()];
-        let sect = partial_header(s, TableFreeFlags::from_section(s), reloff[i.index()], reloc_counts[i.index()]);
+        let s = out[i.index()].table_free();
+        let sect = Section64 {
+            sectname: to_name16(s.sectname()),
+            segname: to_name16(s.segname()),
+            addr: s.addr(),
+            size: s.size(),
+            offset: s.offset(),
+            align: s.align_pow2(),
+            reloff: reloff[i.index()],
+            nreloc: reloc_counts[i.index()],
+            flags: s.flags(),
+            // Stubs and pointers already carry relocations. A partial
+            // link omits the indirect symbol table and its slot indexes.
+            reserved1: 0,
+            reserved2: 0,
+            reserved3: 0,
+        };
         if arch.is_64() {
             bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&sect));
         } else {
@@ -736,6 +760,8 @@ fn data_in_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    include!("../tests/partial/headers.rs");
 
     #[test]
     fn symbol_ranges_include_commons_in_undefined() {
