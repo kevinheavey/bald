@@ -43,11 +43,14 @@ pub fn write(
         };
         record(0x10, absolute.as_os_str().as_encoded_bytes());
     }
-    options.dependency_misses.with(|misses| {
-        for path in misses.iter() {
-            record(0x11, path.as_os_str().as_encoded_bytes());
-        }
-    });
+    // Dylibs' searches record misses in parallel, so in no fixed order:
+    // like ld64.lld's set of them, write each once, sorted.
+    let mut misses = options.dependency_misses.with(|misses| misses.clone());
+    misses.sort_unstable_by(|a, b| a.as_os_str().as_encoded_bytes().cmp(b.as_os_str().as_encoded_bytes()));
+    misses.dedup();
+    for path in &misses {
+        record(0x11, path.as_os_str().as_encoded_bytes());
+    }
     record(0x40, output.as_os_str().as_encoded_bytes());
     if let Err(error) = write_artifact(par, path, &bytes, output_transaction) {
         diagnostics.warn(format_args!("cannot write -dependency_info {}: {error:#}", path.display()));

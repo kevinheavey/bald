@@ -31,6 +31,11 @@ fn dependency_info_records_library_and_framework_search_misses() {
         for miss in ["missing/libf.tbd", "missing/Good.framework/Good.tbd"] {
             assert!(misses.iter().any(|m| m == miss), "reference={reference}: {misses:?}");
         }
+        // Dylibs search in parallel: bald lists each miss once, sorted, as
+        // ld64.lld's set does, so the ledger is the same every run.
+        if !reference {
+            assert!(misses.is_sorted() && misses.windows(2).all(|pair| pair[0] != pair[1]), "{misses:?}");
+        }
         for kind in [0x10, 0x40] {
             assert!(records.iter().any(|(k, _)| *k == kind), "reference={reference}: {records:?}");
         }
