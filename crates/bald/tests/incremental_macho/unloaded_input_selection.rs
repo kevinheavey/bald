@@ -353,3 +353,121 @@ fn listed_exports_survive_becoming_auto_hidden() {
         t.agrees(&["data.o", "-exported_symbols_list", "exports.txt"], true);
     }
 }
+
+/// No atom lands in a `-sectcreate` section, so a patch that re-placed
+/// atoms took its cursor, 0, as its size and emptied it.
+#[test]
+fn created_sections_keep_their_contents_across_patches() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    std::fs::write(t.path().join("blob.bin"), "hello-blob").unwrap();
+    for data in [".quad 1", ".quad 1, 2"] {
+        t.compile(
+            "keep",
+            "arm64",
+            &format!(
+                ".text\n.globl _f\n_f:\n  ret\n.section __DATA,__keep,regular,no_dead_strip\n\
+                 .p2align 3\nlkeep:\n  {data}\n.subsections_via_symbols\n"
+            ),
+        );
+        success(t.link(&["-sectcreate", "__DATA", "__blob", "blob.bin", "keep.o"], true, false));
+        let bytes = std::fs::read(t.path().join("out")).unwrap();
+        let blob = section(&bytes, "__blob").unwrap();
+        let at = blob.file_offset as usize;
+        assert_eq!(&bytes[at..at + blob.size as usize], b"hello-blob", "{data}");
+    }
+}
+
+/// A patch to an image without `__unwind_info` dropped the frames a changed
+/// object brought, so nothing could unwind through them.
+#[test]
+fn first_unwind_entries_are_not_dropped_by_patches() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    let frame = ".cfi_startproc\n  stp x29, x30, [sp, #-16]!\n  mov x29, sp\n  .cfi_def_cfa w29, 16\n\
+                 .cfi_offset w30, -8\n  .cfi_offset w29, -16\n  mov w0, #1\n  ldp x29, x30, [sp], #16\n\
+                 ret\n  .cfi_endproc\n";
+    for body in ["  mov w0, #1\n  ret\n", frame] {
+        t.compile(
+            "frames",
+            "arm64",
+            &format!(".text\n.globl _f\n.p2align 2\n_f:\n{body}.globl _g\n.p2align 2\n_g:\n  bl _f\n  ret\n.subsections_via_symbols\n"),
+        );
+        t.agrees(&["frames.o"], true);
+    }
+}
+
+/// The old unwind table's end was implied by its sentinel. Entries a patch
+/// appended past it left the functions between without an encoding-0
+/// entry, so they took the previous function's frame encoding.
+#[test]
+fn unwind_entries_appended_past_the_old_end_leave_gaps_empty() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    let frame = |body: &str| {
+        format!(
+            ".cfi_startproc\n  stp x29, x30, [sp, #-16]!\n  mov x29, sp\n  .cfi_def_cfa w29, 16\n\
+             .cfi_offset w30, -8\n  .cfi_offset w29, -16\n{body}  ldp x29, x30, [sp], #16\n  ret\n  .cfi_endproc\n"
+        )
+    };
+    t.compile(
+        "leaf",
+        "arm64",
+        &format!(".text\n.globl _f\n.p2align 2\n_f:\n{}.globl _g\n.p2align 2\n_g:\n  mov w0, #3\n  ret\n.subsections_via_symbols\n", frame("  bl _g\n")),
+    );
+    for body in ["  bl _f\n  ret\n".to_owned(), frame("  bl _f\n  .rept 64\n  nop\n  .endr\n")] {
+        t.compile("grow", "arm64", &format!(".text\n.globl _h\n.p2align 2\n_h:\n{body}.subsections_via_symbols\n"));
+        success(t.link(&["grow.o", "leaf.o"], true, false));
+        // `_g`, a leaf, has no frame: no entry before it may cover it.
+        let out = t.path().join("out");
+        let symbols = success(command_in("llvm-nm", t.path()).arg(&out).output().unwrap()).stdout;
+        let symbols = String::from_utf8(symbols).unwrap();
+        let g = symbols.lines().find(|line| line.ends_with(" _g")).unwrap();
+        let g = u64::from_str_radix(g.split_whitespace().next().unwrap(), 16).unwrap();
+        let unwind = success(
+            command_in("llvm-objdump", t.path()).args(["--macho", "--unwind-info"]).arg(&out).output().unwrap(),
+        );
+        let unwind = String::from_utf8(unwind.stdout).unwrap();
+        let offsets = |marker: &str| -> Vec<(u64, Option<u32>)> {
+            (unwind.lines())
+                .filter_map(|line| {
+                    let rest = line.trim().split_once(marker)?.1;
+                    let offset = u64::from_str_radix(&rest[..8], 16).ok()?;
+                    let encoding =
+                        rest.split_once("encoding=0x").and_then(|(_, e)| u32::from_str_radix(e.trim(), 16).ok());
+                    Some((offset, encoding))
+                })
+                .collect()
+        };
+        // The last top-level index is the end sentinel: nothing past it unwinds.
+        let end = offsets("]: function offset=0x")
+            .into_iter()
+            .filter(|(_, encoding)| encoding.is_none())
+            .map(|(offset, _)| offset)
+            .max()
+            .unwrap();
+        let covering = (offsets("]: function offset=0x").into_iter())
+            .filter_map(|(offset, encoding)| Some((offset, encoding?)))
+            .filter(|&(offset, _)| offset <= g)
+            .max_by_key(|&(offset, _)| offset);
+        assert!(g >= end || covering.is_none_or(|(_, encoding)| encoding == 0), "_g at {g:#x}:\n{unwind}");
+    }
+}
+
+/// A weak name dead in the image has no recorded winner. A patch that made
+/// it live elected the changed object's copy over an earlier unchanged one.
+#[test]
+fn weak_copies_dead_in_the_image_follow_link_order() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    let weak = |value: u32| format!(".globl _w\n.weak_def_can_be_hidden _w\n_w:\n  mov w0, #{value}\n  ret\n");
+    t.compile("first", "arm64", &format!(".text\n.globl _main\n_main:\n  ret\n{}.subsections_via_symbols\n", weak(1)));
+    for keep in ["", ".no_dead_strip _g\n"] {
+        t.compile(
+            "second",
+            "arm64",
+            &format!(".text\n{}.globl _g\n_g:\n  bl _w\n  ret\n{keep}.subsections_via_symbols\n", weak(2)),
+        );
+        t.agrees(&["first.o", "second.o", "-dead_strip", "-exported_symbol", "_main"], true);
+    }
+}

@@ -67,7 +67,13 @@ pub fn rewrite(
         section.in_segment(bald_macho_types::Segment::Text)
             && section.is_section(bald_macho_types::SectionKind::UnwindInfo)
     }) else {
-        return Ok(());
+        // An image without the table cannot take a changed object's frames.
+        let frames = (mini.objects.iter().flat_map(|object| &object.sections)).any(|section| {
+            section.size != 0
+                && (section.is_section(bald_macho_types::SectionKind::CompactUnwind)
+                    || section.is_section(bald_macho_types::SectionKind::EhFrame))
+        });
+        return if frames { Err("changed objects bring unwind information the image lacks".into()) } else { Ok(()) };
     };
     let section = &mini.out_secs[out];
     // Unchanged pages of the section stay out of the overlay: read from the
@@ -157,7 +163,9 @@ pub fn rewrite(
         fde_offsets: &fde_offsets,
         base,
     };
-    let (mut added, mut end) = (Vec::new(), end_off);
+    // The old table's end was implied by its sentinel. Code past it that the
+    // patch leaves has no unwind info: say so once entries follow it.
+    let (mut added, mut end) = (vec![UnwindEntry { func_off: end_off, encoding: 0, lsda_off: None }], end_off);
     for object in 0..mini.objects.len() {
         let (entries, object_end) =
             bald_macho_unwind_write::object_entries(&inputs, object).map_err(|error| error.to_string())?;
