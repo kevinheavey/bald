@@ -306,6 +306,15 @@ sampled memory rose from 3.4 to 4.7 GiB in that comparison. All 20
 witnesses remained reachable. Making `-z now` clear the binding flag
 failed the loader keyword assertion.
 
+Keep the COFF error-limit handler and the independent split at the
+colon inside each concrete fixture branch. Selecting a string first
+made the proof run out of memory in Actions run 49670538548 and
+exhaust a local 15,000,000 KiB virtual memory limit after 191 seconds.
+On the same four logical CPUs the revised suite took 69 seconds with
+2.4 GiB peak sampled resident memory. Both witnesses remained reachable.
+Retaining an earlier error and changing the fallback limit to 21 failed
+the saved-operand and numeric-limit assertions respectively.
+
 Keep the report-value scan after the fixed `-z` keywords. An earlier
 scan made CBMC run out of memory on `lld_z_pair_transition` in Actions
 run 49594129141. Moving the match arm left the proof and unwind bounds

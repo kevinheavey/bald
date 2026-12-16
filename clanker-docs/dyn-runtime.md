@@ -227,6 +227,18 @@ scripts/check-relr-proof.sh --images
 The full command also runs the static linker image suite. Use
 `--dynamic` for just the dynamic proof chain and comparisons.
 
+The [module builder](../scripts/compile-lean.py) runs up to three Lean
+processes and prioritizes long chains of local imports. Keep one local
+import per line so it can schedule prerequisites. Within each axiom
+audit, Lean's collector shares its visited set across theorems in the
+same environment. Each audit starts fresh and checks the same allowlist.
+
+On four local CPUs with Lean 4.12.0, compiling all 347 modules took 159
+seconds, down from 350. Scheduling alone took 220 seconds in a separate
+run. All 347 compiled files matched byte for byte. The full scan still
+covered 7,888 theorem declarations in 197 modules. Both audits rejected
+a test theorem that depended indirectly on an unapproved axiom.
+
 ## Reading the result
 
 The [audit](../verification/DynCheck.lean) checks transitive axiom
