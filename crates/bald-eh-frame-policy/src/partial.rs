@@ -176,11 +176,7 @@ fn additions<const GC: bool>(
 
 pub(super) fn deletions(files: &[FileRef<'_>], deletions: &mut Deletions) -> Result<()> {
     for (file, object) in files.iter().enumerate() {
-        for (section, header) in object.sections.iter().enumerate() {
-            let name = object.section_name(header);
-            if name != b".eh_frame" && !name.starts_with(b".eh_frame.") {
-                continue;
-            }
+        for section in object.eh_frame_sections() {
             let id = InputSectionId::from_usize_unchecked(file, section);
             let mut ranges = match deletions.section(id) {
                 Some(old) => additions::<true>(object, section, Some(old))?,

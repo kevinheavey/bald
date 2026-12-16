@@ -9,7 +9,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_dynamic::{DsoRefKind, SharedObject};
-use bald_elf_types::{SHF_TLS, SHN_ABS, STT_NOTYPE, STT_TLS};
+use bald_elf_types::{SHN_ABS, STT_NOTYPE, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Global, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
 
@@ -39,21 +39,11 @@ pub fn diagnose_tls_mismatches(
     let mut pending: FxHashMap<u32, Mismatch> = FxHashMap::default();
     for &id in candidates {
         let global = &globals[id.index()];
-        let unprovided = match global.def {
-            Definition::WeakUndef | Definition::DeferredUndef => true,
-            // LLD's `-r` imports an unresolved name with no library behind it.
-            Definition::Dynamic { source, .. } => source.dso().is_none(),
-            Definition::Section(_)
-            | Definition::Common { .. }
-            | Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::DiscardedCommon { .. } => false,
-        };
         // Nothing defines the name (`-r`, or a library importing it): a TLS
         // and a non-TLS reference still disagree, as GNU ld reports. LLD
         // accepts one order and reads garbage through the non-TLS reference
         // (Mold #1788).
-        if unprovided {
+        if global.def.unprovided() {
             if global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
                 pending.insert(
                     id.get(),
@@ -77,12 +67,7 @@ pub fn diagnose_tls_mismatches(
                 if lld && symbol.sym_type() == STT_NOTYPE {
                     continue;
                 }
-                // An untyped label in a TLS section is a TLS definition.
-                symbol.sym_type() == STT_TLS
-                    || (symbol.sym_type() == STT_NOTYPE
-                        && file
-                            .sym_real_section(index)
-                            .is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0))
+                file.symbol_is_tls(index)
             }
             Definition::Dynamic { sym_type, source, .. } => {
                 if lld && sym_type == STT_NOTYPE {
@@ -178,12 +163,7 @@ pub fn diagnose_tls_mismatches(
                 mismatch.ignored_lto_reference = true;
                 continue;
             }
-            let is_tls = symbol.sym_type() == STT_TLS
-                || (!symbol.is_undef()
-                    && symbol.sym_type() == STT_NOTYPE
-                    && file
-                        .sym_real_section(first + offset)
-                        .is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0));
+            let is_tls = file.symbol_is_tls(first + offset);
             if mismatch.reference.is_none() && is_tls != mismatch.definition_is_tls {
                 mismatch.reference = Some((file_index, !symbol.is_undef()));
             }

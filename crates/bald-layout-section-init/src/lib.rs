@@ -7,9 +7,15 @@ use bald_layout_merge_types::OutputSection;
 
 #[inline]
 pub fn empty_section(name: &[u8], flags: u64, sh_type: u32) -> OutputSection {
+    empty_section_owned(name.into(), flags, sh_type)
+}
+
+/// Use an already allocated name when a synthetic section builds its own spelling.
+#[inline]
+pub fn empty_section_owned(name: Box<[u8]>, flags: u64, sh_type: u32) -> OutputSection {
     OutputSection {
         mbind_node: 0,
-        name: name.into(),
+        name,
         flags,
         sh_type,
         align: 1,

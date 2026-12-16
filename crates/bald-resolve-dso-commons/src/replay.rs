@@ -1,4 +1,5 @@
 //! Contextual COMMON/DSO precedence, after archive membership is final.
+use bald_arithmetic::Pow2Alignment;
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_EXCLUDE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
@@ -31,12 +32,6 @@ struct Candidate {
     positioned_local: bool,
     ir_common: bool,
 }
-pub(crate) fn position(index: usize, arrivals: Option<&[u32]>) -> usize {
-    arrivals.map_or(index, |order| order.get(index).copied().filter(|&p| p != 0).map_or(usize::MAX, |p| p as usize))
-}
-fn alignment(value: u64) -> u64 {
-    value.max(1).checked_next_power_of_two().unwrap_or(1 << 63)
-}
 
 pub fn bind(
     par: &bald_par::Par,
@@ -45,7 +40,7 @@ pub fn bind(
     files: &[FileRef<'_>],
     input: &super::CommonInputs<'_>,
 ) -> anyhow::Result<()> {
-    let (ranks, arrivals) = (input.ranks, None);
+    let ranks = input.ranks;
     let original: FxHashMap<&[u8], &CommonProvider> =
         input.common_bindings.iter().map(|fact| (fact.name.as_slice(), &fact.provider)).collect();
     let mut candidates = Vec::new();
@@ -61,9 +56,7 @@ pub fn bind(
             .iter()
             .enumerate()
             .filter(|(_, dso)| dso.defs.contains_key(global.name()))
-            .map(|(provider, _)| {
-                (position(ranks.dsos.0.get(provider).copied().unwrap_or(0), arrivals), 0, Event::Provider(provider))
-            })
+            .map(|(provider, _)| (ranks.dsos.0.get(provider).copied().unwrap_or(0), 0, Event::Provider(provider)))
             .collect();
         if !events.is_empty() {
             let id = GlobalId::from_usize_unchecked(index);
@@ -77,7 +70,7 @@ pub fn bind(
     // Only COMMON/weak declarations of collision candidates need replay.
     // Walk each file once, rather than rescanning all symbols per COMMON.
     for (file_index, file) in files.iter().enumerate() {
-        let at = position(ranks.files.0.get(file_index).copied().unwrap_or(file_index), arrivals);
+        let at = ranks.files.0.get(file_index).copied().unwrap_or(file_index);
         for (local, &global) in resolution.file_globals[file_index].iter().enumerate() {
             let symbol_index = file.first_global + local;
             let symbol = &file.symbols[symbol_index];
@@ -90,7 +83,7 @@ pub fn bind(
             let event = if symbol.is_common() {
                 Event::Common {
                     size: symbol.st_size,
-                    align: alignment(symbol.st_value),
+                    align: Pow2Alignment::round_up_saturating(symbol.st_value).get(),
                     local: symbol.st_other & 3 != 0,
                 }
             } else if !symbol.is_undef() && symbol.binding() == STB_WEAK {

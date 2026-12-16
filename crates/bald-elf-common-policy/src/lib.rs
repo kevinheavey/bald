@@ -141,26 +141,11 @@ pub fn hide_excluded(
             }
             // A claimed GNU name can be the lookup alias of its emitted @@ definition.
             // Follow the exact selected symbol record, never another matching basename.
-            let canonical = match resolution.globals[id.index()].def {
-                Definition::Section(def) if !resolution.is_defsym_alias(id) => def
-                    .sym
-                    .index()
-                    .checked_sub(files[def.file.index()].first_global)
-                    .and_then(|local| resolution.file_globals[def.file.index()].get(local))
-                    .copied()
-                    .filter(|&other| other != id
-                            && matches!(resolution.globals[other.index()].def, Definition::Section(selected) if selected == def)
-                            && resolution.globals[other.index()].name().split(|&b| b == b'@').next()
-                                == resolution.globals[id.index()].name().split(|&b| b == b'@').next()),
-                Definition::Section(_)
-                | Definition::Common { .. }
-                | Definition::LinkerDefined
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. }
-                | Definition::DiscardedCommon { .. } => None,
-            };
+            let canonical = resolution.globals[id.index()]
+                .def
+                .section()
+                .filter(|_| !resolution.is_defsym_alias(id))
+                .and_then(|def| bald_layout_dyn_common::export_versions::section_alias(files, resolution, id, def));
             for id in std::iter::once(id).chain(canonical) {
                 if original.contains_key(&id) {
                     continue;

@@ -8,7 +8,7 @@ use bald_resolve_types::{Definition, Resolution};
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_expr::Expr;
 use bald_script_expr::eval::SymbolSection;
-use bald_script_sections::{Command, SecCommand, Sections};
+use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::{Cell, RefCell};
 
@@ -62,25 +62,17 @@ pub fn absolute_assignments(
     lld: bool,
 ) -> AssignmentKinds {
     // The last assignment to a name is the one that counts.
-    let effective: FxHashSet<_> = script
-        .effective_assignments()
-        .filter(|a| a.provide)
-        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
-        .map(|a| a.id)
-        .collect();
+    let effective = bald_script_type_choices::active_provides(script, resolution);
     let mut assigned: FxHashMap<&[u8], &Expr> = FxHashMap::default();
     let mut nodes = Vec::new();
     let mut history: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
     for (command_index, command) in script.commands().iter().enumerate() {
-        let (top, body, section) = match command {
-            Command::Assign(a) => (Some(a), &[][..], None),
-            Command::Output(o) if !script.dropped(command_index) => (None, o.body.as_slice(), Some(o.name.as_bytes())),
-            Command::Output(_) | Command::Discard(_) | Command::Assert(..) => continue,
-        };
-        for assign in top.into_iter().chain(body.iter().filter_map(|item| match item {
-            SecCommand::Assign(a) => Some(a),
-            SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        })) {
+        let section = command.output();
+        if section.is_some() && script.dropped(command_index) {
+            continue;
+        }
+        let section = section.map(|output| output.name.as_bytes());
+        for assign in command.assignments() {
             if assign.is_dot() || (assign.provide && !effective.contains(&assign.id)) {
                 continue;
             }

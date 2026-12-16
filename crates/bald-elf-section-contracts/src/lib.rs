@@ -1,6 +1,8 @@
 #![forbid(clippy::pub_use)]
 use anyhow::{Result, bail};
-use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, SHT_X86_64_UNWIND};
+use bald_elf_types::{
+    SHF_ALLOC, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, SHT_X86_64_UNWIND,
+};
 use bald_input_types::{FileRef, ObjectFile};
 use bald_script_sections::{Place, Sections};
 use rustc_hash::FxHashMap;
@@ -42,63 +44,36 @@ pub fn validate_lld(
     use rayon::prelude::*;
     if !par.iter(files).any(|file| {
         file.sections.iter().any(|section| {
-            section.sh_flags & (SHF_TLS | bald_elf_types::SHF_MERGE | bald_elf_types::SHF_LINK_ORDER) != 0
+            section.sh_flags & (SHF_TLS | SHF_MERGE | SHF_LINK_ORDER) != 0
                 || section.sh_type >= 0x6000_0000 && !bald_layout_bin_names::name_irrelevant_type(section.sh_type)
         })
     }) {
         return Ok(());
     }
-    if compatible(par, files, discarded, script, relocatable, keep_text_prefix, merge_sections) {
+    let options = ContractOptions { script, relocatable, keep_text_prefix, merge_sections };
+    if compatible(par, files, discarded, options) {
         return Ok(());
     }
     let mut seen = FxHashMap::default();
     for (fi, file) in files.iter().enumerate() {
         for (si, section) in file.sections.iter().enumerate() {
-            if discarded[fi].as_ref().is_some_and(|mask| mask[si])
-                || bald_layout_bin_names::name_irrelevant_type(section.sh_type)
-            {
+            if discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
                 continue;
             }
-            let name = file.section_name(section);
-            // A partial link passes a writable SHF_MERGE section on, as GNU
-            // ld does (LLD #211500).
-            if merge_sections
-                && !relocatable
-                && section.sh_size != 0
-                && section.sh_entsize != 0
-                && section.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE)
-                    == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE
-            {
-                bail!(
+            let name = match contribution(file, si, options) {
+                Contribution::Skip => continue,
+                Contribution::Output(name) => name,
+                Contribution::WritableMerge => bail!(
                     "{}: ({}): writable SHF_MERGE section is not supported",
                     file.name,
-                    String::from_utf8_lossy(name)
-                );
-            }
-            if !relocatable
-                && section.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0
-                && let Some(target) = file.sections.get(section.sh_link as usize)
-                && (merge_sections
-                    && target.sh_size != 0
-                    && target.sh_entsize != 0
-                    && target.sh_flags & bald_elf_types::SHF_MERGE != 0
-                    || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
-            {
-                bail!(
+                    String::from_utf8_lossy(file.section_name(section))
+                ),
+                Contribution::InvalidLinkOrder => bail!(
                     "a section {} with SHF_LINK_ORDER should not refer a non-regular section: {}:({})",
-                    String::from_utf8_lossy(name),
+                    String::from_utf8_lossy(file.section_name(section)),
                     file.name,
-                    String::from_utf8_lossy(file.section_name(target))
-                );
-            }
-            let place = script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags));
-            let name = match place {
-                Some(Place::Discard) => continue,
-                Some(Place::Into { name, .. }) => name,
-                None if !relocatable => {
-                    bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true)
-                }
-                None => name,
+                    String::from_utf8_lossy(file.section_name(&file.sections[section.sh_link as usize]))
+                ),
             };
             if let Some(&(flags, kind)) = seen.get(name) {
                 if (flags ^ section.sh_flags) & SHF_TLS != 0 {
@@ -138,13 +113,7 @@ fn class(kind: u32) -> u64 {
 
 /// Record `name`'s kind, or `false` when it disagrees with the recorded one.
 fn add<'a>(names: &mut OutputKinds<'a>, name: &'a [u8], kind: (u64, u64)) -> bool {
-    match names.entry(name) {
-        std::collections::hash_map::Entry::Occupied(entry) => *entry.get() == kind,
-        std::collections::hash_map::Entry::Vacant(entry) => {
-            entry.insert(kind);
-            true
-        }
-    }
+    *names.entry(name).or_insert(kind) == kind
 }
 
 /// An output name and the (TLS flag, type class) its contributors share.
@@ -173,54 +142,62 @@ pub struct ContractOptions<'s> {
 /// creates a disagreement.
 #[inline(always)]
 pub fn contract<'a>(file: &ObjectFile<'a>, si: usize, discarded: bool, options: ContractOptions<'a>) -> Contract<'a> {
-    let ContractOptions { script, relocatable, keep_text_prefix, merge_sections } = options;
-    // A discarded section can only fail by an unknown allocated type, which
-    // parse recorded per file: COMDAT losers' headers stay unread.
-    if discarded && !file.unknown_alloc_type {
+    // COMDAT losers and metadata sections need no header or name lookup.
+    if discarded || file.sec_class.len() == file.sections.len() && !file.sec_class[si].named() {
         return Contract::Skip;
     }
-    // Parse-time classes skip most headers unread: metadata sections are
-    // exactly the unnamed class, and a section that is neither allocated
-    // nor kept cannot fail any check below.
-    if file.sec_class.len() == file.sections.len() {
-        let class = file.sec_class[si];
-        if !class.named() || !class.alloc() && discarded {
-            return Contract::Skip;
+    match contribution(file, si, options) {
+        Contribution::Skip => Contract::Skip,
+        Contribution::WritableMerge | Contribution::InvalidLinkOrder => Contract::Reject,
+        Contribution::Output(name) => {
+            let section = &file.sections[si];
+            Contract::Kind(name, (section.sh_flags & SHF_TLS, class(section.sh_type)))
         }
     }
+}
+
+enum Contribution<'a> {
+    Skip,
+    Output(&'a [u8]),
+    WritableMerge,
+    InvalidLinkOrder,
+}
+
+/// The parallel check needs only a verdict. The serial retry needs the
+/// original rejection reason, in input order, before script placement.
+#[inline(always)]
+fn contribution<'a>(file: &ObjectFile<'a>, si: usize, options: ContractOptions<'a>) -> Contribution<'a> {
+    let ContractOptions { script, relocatable, keep_text_prefix, merge_sections } = options;
     let section = &file.sections[si];
-    if discarded || bald_layout_bin_names::name_irrelevant_type(section.sh_type) {
-        return Contract::Skip;
+    if bald_layout_bin_names::name_irrelevant_type(section.sh_type) {
+        return Contribution::Skip;
     }
     let name = file.section_name(section);
-    let writable_merge = bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE;
-    if merge_sections
-        && !relocatable
-        && section.sh_size != 0
-        && section.sh_entsize != 0
-        && section.sh_flags & writable_merge == writable_merge
-    {
-        return Contract::Reject;
+    if !relocatable && section.sh_flags & (SHF_WRITE | SHF_LINK_ORDER) != 0 {
+        // A partial link passes a writable SHF_MERGE section on (LLD #211500).
+        if merge_sections
+            && section.sh_size != 0
+            && section.sh_entsize != 0
+            && section.sh_flags & (SHF_MERGE | SHF_WRITE) == SHF_MERGE | SHF_WRITE
+        {
+            return Contribution::WritableMerge;
+        }
+        if section.sh_flags & SHF_LINK_ORDER != 0
+            && let Some(target) = file.sections.get(section.sh_link as usize)
+            && (merge_sections && target.sh_size != 0 && target.sh_entsize != 0 && target.sh_flags & SHF_MERGE != 0
+                || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
+        {
+            return Contribution::InvalidLinkOrder;
+        }
     }
-    if !relocatable
-        && section.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0
-        && let Some(target) = file.sections.get(section.sh_link as usize)
-        && (merge_sections
-            && target.sh_size != 0
-            && target.sh_entsize != 0
-            && target.sh_flags & bald_elf_types::SHF_MERGE != 0
-            || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
-    {
-        return Contract::Reject;
+    match script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags)) {
+        Some(Place::Discard) => Contribution::Skip,
+        Some(Place::Into { name, .. }) => Contribution::Output(name),
+        None if !relocatable => {
+            Contribution::Output(bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true))
+        }
+        None => Contribution::Output(name),
     }
-    let place = script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags));
-    let name = match place {
-        Some(Place::Discard) => return Contract::Skip,
-        Some(Place::Into { name, .. }) => name,
-        None if !relocatable => bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true),
-        None => name,
-    };
-    Contract::Kind(name, (section.sh_flags & SHF_TLS, class(section.sh_type)))
 }
 
 /// One file's distinct (output name, kind) pairs, or `None` once a section
@@ -262,6 +239,10 @@ impl<'a> FileContracts<'a> {
     }
 }
 
+fn merge_kinds<'a>(mut left: OutputKinds<'a>, right: OutputKinds<'a>) -> Option<OutputKinds<'a>> {
+    right.into_iter().all(|(name, kind)| add(&mut left, name, kind)).then_some(left)
+}
+
 /// Whether every file's pairs agree across files: then `validate_lld` over
 /// the same sections, or any subset of them, rejects nothing.
 pub fn agree(par: &bald_par::Par, files: &[&[NameKind<'_>]]) -> bool {
@@ -270,9 +251,7 @@ pub fn agree(par: &bald_par::Par, files: &[&[NameKind<'_>]]) -> bool {
         .try_fold(OutputKinds::default, |mut names, file| {
             file.iter().all(|&(name, kind)| add(&mut names, name, kind)).then_some(names)
         })
-        .try_reduce(OutputKinds::default, |mut left, right| {
-            right.into_iter().all(|(name, kind)| add(&mut left, name, kind)).then_some(left)
-        })
+        .try_reduce(OutputKinds::default, merge_kinds)
         .is_some()
 }
 
@@ -285,16 +264,12 @@ fn compatible(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
-    script: Option<&Sections>,
-    relocatable: bool,
-    keep_text_prefix: bool,
-    merge_sections: bool,
+    options: ContractOptions<'_>,
 ) -> bool {
     use rayon::prelude::*;
     (par.iter(files).enumerate())
-        .try_fold(OutputKinds::default, |mut names, (fi, file)| {
+        .try_fold(OutputKinds::default, move |mut names, (fi, file)| {
             let mask = discarded[fi].as_deref();
-            let options = ContractOptions { script, relocatable, keep_text_prefix, merge_sections };
             for si in 0..file.sections.len() {
                 match contract(file, si, mask.is_some_and(|mask| mask[si]), options) {
                     Contract::Skip => {}
@@ -308,14 +283,7 @@ fn compatible(
             }
             Some(names)
         })
-        .try_reduce(OutputKinds::default, |mut left, right| {
-            for (name, kind) in right {
-                if !add(&mut left, name, kind) {
-                    return None;
-                }
-            }
-            Some(left)
-        })
+        .try_reduce(OutputKinds::default, merge_kinds)
         .is_some()
 }
 

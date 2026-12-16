@@ -82,20 +82,7 @@ pub fn evaluate(
         {
             continue;
         }
-        let key = output
-            .script_index()
-            .and_then(|command| {
-                inserted_position(script, arch, command, |name| {
-                    outputs
-                        .iter()
-                        .find(|s| s.name.as_ref() == name && s.script_index().is_none())
-                        .map(|s| statement_order(s, arch, (!script.lld).then_some(script.z.now && !script.z.norelro)))
-                })
-            })
-            .map_or_else(
-                || output_key(output, arch, (!script.lld).then_some(script.z.now && !script.z.norelro)),
-                |(rank, after)| u32::from(rank) * 4 + if after { 3 } else { 0 },
-            );
+        let key = output_key(output, arch, script, |name| ordinary_order(outputs, name, arch, script));
         for i in 0..cutoffs.len() {
             if key < cutoffs[i]
                 && previous[i].is_none_or(|(last, owner)| {
@@ -159,17 +146,13 @@ pub fn replay_assignments(
         if name != b".sbss" {
             return None;
         }
-        outputs
-            .iter()
-            .find(|s| s.name.as_ref() == name && s.script_index().is_none())
-            .map(|s| statement_order(s, arch, (!script.lld).then_some(script.z.now && !script.z.norelro)))
+        ordinary_order(outputs, name, arch, script)
     };
-    let Some((rank, after)) = inserted_position(script, arch, command, existing) else {
+    let Some(start) = inserted_position(script, arch, command, existing).map(insert_key) else {
         return;
     };
     // Replay each default assignment only when it follows the splice. A
     // surviving output resets the cursor to its end, including its alignment.
-    let start = u32::from(rank) * 4 + if after { 3 } else { 0 };
     let r = |name: &[u8]| u32::from(default_order(name, 0, 0)) * 4;
     let file = if arch == Arch::S390x { r(b".bss") + 1 } else { r(file_statement(arch)) + 3 };
     let bss = r(bss_statement(arch)) + 1;
@@ -194,10 +177,7 @@ pub fn replay_assignments(
         {
             continue;
         }
-        let key = output.script_index().and_then(|index| inserted_position(script, arch, index, existing)).map_or_else(
-            || output_key(output, arch, (!script.lld).then_some(script.z.now && !script.z.norelro)),
-            |(rank, after)| u32::from(rank) * 4 + if after { 3 } else { 0 },
-        );
+        let key = output_key(output, arch, script, existing);
         for (cursor, (_, cutoff, _)) in cursors.iter_mut().zip(queries) {
             if key > start && key < cutoff && key >= cursor.0 {
                 *cursor = (key, output.addr + output.size);
@@ -255,6 +235,13 @@ pub fn orphan_host(output: &OutputSection, arch: Arch) -> Option<&'static [u8]> 
     }
 }
 
+fn ordinary_order(outputs: &[OutputSection], name: &[u8], arch: Arch, script: &Sections) -> Option<u16> {
+    outputs
+        .iter()
+        .find(|s| s.name.as_ref() == name && s.script_index().is_none())
+        .map(|s| statement_order(s, arch, (!script.lld).then_some(script.z.now && !script.z.norelro)))
+}
+
 /// An orphan follows its host but precedes the next default statement.
 fn statement_order(output: &OutputSection, arch: Arch, now: Option<bool>) -> u16 {
     orphan_host(output, arch).map_or_else(
@@ -282,7 +269,15 @@ pub fn belongs_to_statement(output: &OutputSection, arch: Arch, now: Option<bool
         || orphan_host(output, arch) == Some(anchor)
 }
 
-fn output_key(output: &OutputSection, arch: Arch, now: Option<bool>) -> u32 {
+fn insert_key((rank, after): (u16, bool)) -> u32 {
+    u32::from(rank) * 4 + if after { 3 } else { 0 }
+}
+
+fn output_key(output: &OutputSection, arch: Arch, script: &Sections, existing: impl Fn(&[u8]) -> Option<u16>) -> u32 {
+    if let Some(position) = output.script_index().and_then(|index| inserted_position(script, arch, index, existing)) {
+        return insert_key(position);
+    }
+    let now = (!script.lld).then_some(script.z.now && !script.z.norelro);
     let rank = orphan_host(output, arch).map_or_else(
         || target_order(arch, now, &output.name, output.flags, output.sh_type),
         |host| default_order(host, output.flags, output.sh_type),

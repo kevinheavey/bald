@@ -16,15 +16,8 @@ pub fn sort_toc(
         return Ok(());
     };
     let section = OutputSectionId::from_usize_unchecked(section);
-    let mut inputs: Vec<_> = placements
-        .iter()
-        .enumerate()
-        .flat_map(|(fi, rows)| {
-            rows.iter().enumerate().filter_map(move |(si, row)| {
-                (row.out_sec.output_section() == Some(section))
-                    .then_some((row.offset, InputSectionId::from_usize_unchecked(fi, si)))
-            })
-        })
+    let mut inputs: Vec<_> = crate::placed_inputs(placements)
+        .filter_map(|(output, offset, input)| (output == section).then_some((offset, input)))
         .collect();
     if inputs.len() < 2 {
         return Ok(());
@@ -55,13 +48,7 @@ pub fn sort_toc(
         is_small(input)?;
     }
     inputs.sort_by_key(|&(offset, input)| (small[input.file().index()] != Some(true), offset, input));
-    outsecs[section].size = super::lay_out(
-        files,
-        deletions,
-        placements,
-        inputs.into_iter().map(|(_, input)| input),
-        incremental.then_some(outsecs[section].name.as_ref()),
-    );
+    super::lay_out_reordered(files, deletions, placements, &mut outsecs[section], &inputs, incremental);
     Ok(())
 }
 

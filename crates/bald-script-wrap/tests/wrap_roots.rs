@@ -31,3 +31,39 @@ fn original_script_reads_are_preserved_before_lld_wrap_redirection() {
         name.as_bytes() == b"foo" && condition.as_ref().is_some_and(|name| name.as_bytes() == b"unused")
     }));
 }
+
+#[test]
+fn data_and_aliases_precede_conditional_assignment_reads() {
+    let script = bald_script::parse(
+        "SECTIONS { PROVIDE(top = foo + other); ASSERT(bar, \"missing\") .out : { LONG(baz) PROVIDE(inner = foo + foo); z = bar; } }",
+    ).unwrap();
+    let wrap = ["foo".into(), "bar".into(), "baz".into()];
+    let mut roots = vec![("existing".into(), None)];
+    bald_script_wrap::roots::original_reads(
+        script.sections.as_ref(),
+        &[("alias".into(), "foo".into())],
+        &wrap,
+        &mut roots,
+    );
+    assert_eq!(
+        roots,
+        [
+            ("existing".into(), None),
+            ("bar".into(), None),
+            ("baz".into(), None),
+            ("foo".into(), None),
+            ("foo".into(), Some("top".into())),
+            ("foo".into(), Some("inner".into())),
+            ("foo".into(), Some("inner".into())),
+            ("bar".into(), None),
+        ]
+    );
+    let implicit = bald_input_script::ImplicitScript {
+        assignments: script.sections.as_ref().unwrap().symbol_assignments().cloned().collect(),
+        sections: script.sections,
+        ..Default::default()
+    };
+    let mut from_implicit = Vec::new();
+    bald_script_wrap::roots::original_implicit(&implicit, &wrap, &mut from_implicit);
+    assert_eq!(from_implicit, [&roots[1..3], &roots[4..], &roots[4..]].concat());
+}

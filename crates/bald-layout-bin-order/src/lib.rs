@@ -2,12 +2,12 @@ pub mod ppc64;
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::FixedRecord;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA};
-use bald_input_types::{FileRef, InputSectionId, InputSymbolId};
+use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_resolve_types::Resolution;
@@ -36,6 +36,37 @@ pub fn place_first(
     incremental: bool,
 ) {
     place(wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
+}
+
+/// Ordinary placements in file and section order. The caller chooses
+/// which output sections to collect and whether offsets affect their order.
+#[inline]
+pub fn placed_inputs(placements: &[&mut [Placement]]) -> impl Iterator<Item = (OutputSectionId, u64, InputSectionId)> {
+    placements.iter().enumerate().flat_map(|(file, rows)| {
+        rows.iter().enumerate().filter_map(move |(section, row)| {
+            Some((row.out_sec.output_section()?, row.offset, InputSectionId::from_usize_unchecked(file, section)))
+        })
+    })
+}
+
+/// Script replay places planned outputs. Preserve the requested rank only
+/// for inputs that still need ordinary placement.
+pub fn ranked_orphans(
+    wanted: &[InputSectionId],
+    placements: &[&mut [Placement]],
+    planned: impl Iterator<Item = OutputSectionId>,
+) -> Vec<InputSectionId> {
+    let planned: FxHashSet<_> = planned.collect();
+    wanted
+        .iter()
+        .copied()
+        .filter(|id| {
+            placements[id.file().index()][id.section().index()]
+                .out_sec
+                .output_section()
+                .is_some_and(|output| !planned.contains(&output))
+        })
+        .collect()
 }
 
 /// Move the sections in `wanted` behind the rest of their output sections,
@@ -97,13 +128,9 @@ fn place(
     // pass over the placements, taken only for a link that asked for this.
     let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> =
         touched.iter().map(|&s| (s, Vec::new())).collect();
-    for (fi, file) in placements.iter().enumerate() {
-        for (shndx, p) in file.iter().enumerate() {
-            if let Some(output_section) = p.out_sec.output_section()
-                && let Some(list) = members.get_mut(&output_section)
-            {
-                list.push((p.offset, InputSectionId::from_usize_unchecked(fi, shndx)));
-            }
+    for (output, offset, input) in placed_inputs(placements) {
+        if let Some(list) = members.get_mut(&output) {
+            list.push((offset, input));
         }
     }
     for out_idx in touched {
@@ -124,16 +151,27 @@ fn place(
                 )
             });
         }
-        let output = &outsecs[out_idx];
-        let size = lay_out(
-            files,
-            deletions,
-            placements,
-            list.iter().map(|&(_, section)| section),
-            incremental.then_some(&output.name[..]),
-        );
-        outsecs[out_idx].size = size;
+        lay_out_reordered(files, deletions, placements, &mut outsecs[out_idx], &list, incremental);
     }
+}
+
+/// Apply a sorted list of (old offset, input) pairs. Preserve the original
+/// slot policy when recomputing both the input offsets and the output size.
+pub fn lay_out_reordered(
+    files: &[FileRef],
+    deletions: &Deletions,
+    placements: &mut [&mut [Placement]],
+    output: &mut OutputSection,
+    inputs: &[(u64, InputSectionId)],
+    incremental: bool,
+) {
+    output.size = lay_out(
+        files,
+        deletions,
+        placements,
+        inputs.iter().map(|&(_, section)| section),
+        incremental.then_some(&output.name),
+    );
 }
 
 /// Lay `sections` out back to back in this order, returning the total size.
@@ -202,21 +240,6 @@ pub fn collect_call_graph(
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     placements: &[&mut [Placement]],
 ) -> Result<Vec<CallGraphEdge>> {
-    // A symbol's defining section, following the resolution for globals: a
-    // profile records the call as the compiler saw it, and the definition
-    // that won may be in another object entirely.
-    let section_of_sym = |file: usize, sym: usize| -> Option<InputSectionId> {
-        let obj = &files[file];
-        let sym_ref = if sym >= obj.first_global {
-            let slot = sym - obj.first_global;
-            let gidx = *resolution.file_globals.get(file)?.get(slot)?;
-            resolution.globals.get(gidx.index())?.def.section()?
-        } else {
-            InputSymbolId::from_usize_unchecked(file, sym)
-        };
-        let shndx = files[sym_ref.file.index()].sym_real_section(sym_ref.sym.index())?;
-        Some(InputSectionId::new(sym_ref.file, shndx))
-    };
     let output = |sec: InputSectionId| {
         placements
             .get(sec.file().index())
@@ -312,7 +335,9 @@ pub fn collect_call_graph(
                         obj.name
                     );
                     let weight = u64::from_le_bytes(*count);
-                    let (Some(from), Some(to)) = (section_of_sym(fi, from_sym), section_of_sym(fi, to_sym)) else {
+                    let (Some(from), Some(to)) =
+                        (resolution.input_section(files, fi, from_sym), resolution.input_section(files, fi, to_sym))
+                    else {
                         continue;
                     };
                     add(from, to, weight);

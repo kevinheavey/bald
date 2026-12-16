@@ -304,3 +304,49 @@ fn ppc64_inventory_reserves_constant_fde_sizes_for_every_lr_program() {
         }
     }
 }
+
+#[test]
+fn ppc64_cie_encoding_preserves_padding_and_sharing() {
+    use bald_plt_unwind::ppc64_stubs::{Stub, append};
+    for arch in [Arch::Ppc64, Arch::Ppc64Be] {
+        for wide in [true, false] {
+            let big = arch.big_endian();
+            let hints = Hints { wide, bias: false };
+            let stub = Stub { section: OutputSectionId::from_u32(0), offset: 64, size: 8, saved: None, restored: None };
+            for glink in [true, false] {
+                let mut eh = EhFrames { input: bald_eh_frame_policy::Input::Gnu, size: 4, ..Default::default() };
+                if glink {
+                    let sections = [section(b".glink", 0x1000, 128)];
+                    bald_plt_unwind::attach(&mut eh, plt(), &sections, (arch, &[], hints)).unwrap();
+                } else {
+                    append(&mut eh, stub, big, hints).unwrap();
+                }
+                let plan = eh.generated.as_deref().unwrap();
+                let len: u32 = if glink { 16 } else { 20 };
+                assert_eq!(plan.fde, (len + 4) as u8);
+                assert_eq!(plan.bytes[..4], if big { len.to_be_bytes() } else { len.to_le_bytes() });
+                let encoding = if wide { 0x1c } else { 0x1b };
+                assert_eq!(&plan.bytes[4..20], &[0, 0, 0, 0, 1, b'z', b'R', 0, 4, 0x78, 65, 1, encoding, 0x0c, 1, 0]);
+                assert!(plan.bytes[20..plan.fde as usize].iter().all(|&b| b == 0));
+                append(&mut eh, stub, big, hints).unwrap();
+                let shared = eh.generated.as_deref().unwrap();
+                assert_eq!((shared.cie, shared.fde), (0, 0));
+                assert!(shared.bytes[8..shared.len as usize].iter().all(|&b| b == 0));
+            }
+        }
+    }
+}
+
+#[test]
+fn powerpc_glink_needs_gnu_frames_and_code() {
+    use bald_eh_frame_policy::Input;
+    for arch in [Arch::Ppc32, Arch::Ppc64, Arch::Ppc64Be, Arch::Ppc64V1] {
+        for (input, size) in [(Input::None, 64), (Input::Lld, 64), (Input::Gnu, 0)] {
+            let mut eh = EhFrames { input, size: 4, ..Default::default() };
+            let sections = [section(b".glink", 0x1000, size)];
+            bald_plt_unwind::attach(&mut eh, plt(), &sections, (arch, &[], Hints::NONE)).unwrap();
+            assert!(eh.generated.is_none());
+            assert_eq!((eh.size, eh.fde_count), (4, 0));
+        }
+    }
+}

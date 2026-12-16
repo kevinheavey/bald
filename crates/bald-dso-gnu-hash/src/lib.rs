@@ -133,6 +133,15 @@ impl<'a> Lookup<'a> {
         self.hash.is_some()
     }
 
+    #[inline]
+    fn eligible(&self, index: usize, sym: &Sym) -> bool {
+        index >= self.first_global
+            && !(self.sparc && sym.sym_type() == 13)
+            && sym.binding() != STB_LOCAL
+            && !matches!(sym.st_other & 3, 1 | 2)
+            && !sym.is_undef()
+    }
+
     /// Whether symbol `index` is named `name` and is a definition the eager
     /// map indexes; its versym entry if so. Compares in place, without
     /// measuring the name.
@@ -144,32 +153,18 @@ impl<'a> Lookup<'a> {
         if name.is_empty() || self.strtab.get(start..end)? != name || self.strtab.get(end) != Some(&0) {
             return None;
         }
-        if index < self.first_global
-            || (self.sparc && sym.sym_type() == 13)
-            || sym.binding() == STB_LOCAL
-            || matches!(sym.st_other & 3, 1 | 2)
-            || sym.is_undef()
-        {
-            return None;
-        }
-        Some(self.versym.and_then(|v| v.get(index).copied()).unwrap_or(0))
+        self.eligible(index, sym).then(|| self.versym(index))
     }
 
     /// The name of a definition the eager map indexes, with its versym entry.
     pub fn visible(&self, index: usize) -> Option<(&'a [u8], u16)> {
         let sym = self.syms.get(index)?;
-        if index == 0
-            || index < self.first_global
-            || (self.sparc && sym.sym_type() == 13)
-            || sym.binding() == STB_LOCAL
-            || matches!(sym.st_other & 3, 1 | 2)
-            || sym.is_undef()
-        {
+        if index == 0 || !self.eligible(index, sym) {
             return None;
         }
         let rest = self.strtab.get(sym.st_name as usize..)?;
         let name = &rest[..memchr::memchr(0, rest).unwrap_or(rest.len())];
-        (!name.is_empty()).then(|| (name, self.versym.and_then(|v| v.get(index).copied()).unwrap_or(0)))
+        (!name.is_empty()).then(|| (name, self.versym(index)))
     }
 
     /// Symbol `index`'s `.gnu.version` entry, hidden bit included; 0 without one.

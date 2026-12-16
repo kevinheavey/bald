@@ -427,6 +427,25 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
     }
 }
 
+/// Split at the first `@@`. Earlier single `@` bytes are part of the base name.
+#[inline]
+pub fn split_default_version(name: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut from = 0;
+    while let Some(at) = bald_byte_search::find(b'@', &name[from..]) {
+        let at = from + at;
+        if name.get(at + 1) == Some(&b'@') {
+            return Some((&name[..at], &name[at + 2..]));
+        }
+        from = at + 1;
+    }
+    None
+}
+
+#[inline]
+pub fn is_eh_frame_section(name: &[u8]) -> bool {
+    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+}
+
 impl<'link> ObjectFile<'link> {
     /// Keep the archive prefix length paired with this object's own name.
     #[inline]
@@ -482,9 +501,45 @@ impl<'link> ObjectFile<'link> {
         c_str(self.shstrtab, shdr.sh_name)
     }
 
+    /// An untyped label in a TLS section denotes TLS, too. Undefined
+    /// references have no section, so only an explicit STT_TLS counts.
+    #[inline]
+    pub fn symbol_is_tls(&self, index: usize) -> bool {
+        use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
+        match self.symbols[index].sym_type() {
+            STT_TLS => true,
+            STT_NOTYPE => self
+                .sym_real_section(index)
+                .is_some_and(|section| self.sections[section.index()].sh_flags & SHF_TLS != 0),
+            _ => false,
+        }
+    }
+
+    /// The two partial-link deletion passes handle different records in these sections.
+    #[inline]
+    pub fn eh_frame_sections(&self) -> impl Iterator<Item = usize> {
+        self.sections
+            .iter()
+            .enumerate()
+            .filter_map(|(index, header)| is_eh_frame_section(self.section_name(header)).then_some(index))
+    }
+
     #[inline]
     pub fn sym_name(&self, sym: &Sym) -> &'link [u8] {
         c_str(self.strtab, sym.st_name)
+    }
+
+    /// A definition of `foo@@V` also supplies plain `foo` during archive
+    /// extraction. Undefined and COMMON symbols cannot supply such an alias.
+    #[inline]
+    pub fn default_version_definitions(&self) -> impl Iterator<Item = (&'link [u8], &'link Sym)> {
+        self.symbols[self.first_global.min(self.symbols.len())..].iter().filter_map(|symbol| {
+            if symbol.is_undef() || symbol.is_common() {
+                return None;
+            }
+            let (base, _) = split_default_version(self.sym_name(symbol))?;
+            Some((base, symbol))
+        })
     }
 
     /// Global symbol `sym_idx`'s name, measured by parse when it could be.

@@ -42,8 +42,7 @@ pub fn references<'link: 'names, 'names>(
             if !undefined.contains(name) {
                 return None;
             }
-            let split = name.windows(2).position(|part| part == b"@@")?;
-            Some(((&name[..split], &name[split + 2..]), at))
+            Some((bald_input_types::split_default_version(name)?, at))
         })
         .collect();
     let (mut callbacks, mut needed) = (FxHashSet::default(), Vec::new());

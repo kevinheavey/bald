@@ -13,9 +13,9 @@ use bald_layout_bin_chunks::names::{NameKey, NameLookup};
 use bald_layout_bin_chunks::{Chunk, Chunks, PackedClass, SecClass};
 use bald_layout_bin_chunks::{ChunkId, FileMergeId};
 use bald_layout_bin_names::{
-    DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_suffix,
-    incremental_pad_eligible, incremental_slot, is_eh_frame_section, is_gnu_property_section,
-    is_riscv_attributes_section, scripted_orphan_name, section_disposition_in,
+    DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
+    incremental_slot, is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
+    section_disposition_in,
 };
 use bald_layout_bin_script::ContribRank;
 use bald_layout_placement::{Deletions, Placement};
@@ -564,10 +564,7 @@ pub fn pack_file<'link>(
             PreSec::Place(ni) => {
                 let (name, rank) = if ni == PLACE_OVERFLOW {
                     let raw = obj.section_name(&obj.sections[shndx]);
-                    let in_name = match decompressed_debug_suffix(obj, shndx, raw) {
-                        Some(suffix) => storage.retain([b".debug_", suffix].concat()).as_slice(),
-                        None => raw,
-                    };
+                    let in_name = decompressed_debug_name(storage, obj, shndx, raw).unwrap_or(raw);
                     match script.and_then(|sc| {
                         bald_layout_bin_names::script_place::<true>(sc, obj, in_name, obj.sections[shndx].sh_flags)
                     }) {

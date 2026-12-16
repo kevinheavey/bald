@@ -1,4 +1,5 @@
 //! GNU read-time type compatibility, shared by export nomination and diagnostics.
+use bald_arithmetic::Pow2Alignment;
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
@@ -162,7 +163,7 @@ fn allocate_shared_commons(par: &bald_par::Par, resolution: &mut Resolution<'_>,
             {
                 global.def = Definition::Common {
                     size: symbol.size,
-                    align: symbol.value.max(1).checked_next_power_of_two().unwrap_or(1 << 63),
+                    align: Pow2Alignment::round_up_saturating(symbol.value).get(),
                 };
                 global.rank = RANK_COMMON;
                 if symbol.sym_type == STT_TLS {

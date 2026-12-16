@@ -852,3 +852,45 @@ fn pc_relative_address_of_an_import_is_its_canonical_address() {
         );
     }
 }
+
+#[test]
+fn equal_init_priorities_use_names_then_input_order_while_text_keeps_its_groups() {
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    t.write(
+        "a.s",
+        r#"
+        .global _start
+        .text
+        _start: ret
+        .section .text.hot.b,"ax"
+        probe_hot_b: ret
+        .section .text.unlikely.z,"ax"
+        probe_unlikely: ret
+        .section .text.hot.a,"ax"
+        probe_hot_a: ret
+        .section .init_array.1,"aw",@init_array
+        probe_first: .quad 1
+        .section .init_array.001,"aw",@init_array
+        probe_padded: .quad 2
+        .section .init_array,"aw",@init_array
+        probe_plain: .quad 3
+        .section .ctors,"aw",@progbits
+        probe_legacy: .quad 4
+        .section .ctors.65534,"aw",@progbits
+        probe_inverted: .quad 5
+        "#,
+    );
+    t.write("b.s", ".section .init_array.1,\"aw\",@init_array\nprobe_second: .quad 6\n");
+    command_in("cc", t.dir.path()).args(["-c", "a.s", "b.s"]).checked_output();
+    // GNU ld orders numbered ties by name even without --sort-section.
+    for (args, expected) in [
+        (&[][..], "unlikely hot_b hot_a inverted padded first second plain legacy"),
+        (&["--sort-section=name"], "unlikely hot_a hot_b inverted padded first second legacy plain"),
+    ] {
+        command_in(bald_bfd_executable(), t.dir.path()).args(args).args(["a.o", "b.o", "-o", "out"]).checked_output();
+        let symbols = Command::new("nm").arg("-n").arg(t.path("out")).checked_stdout();
+        let order: Vec<_> =
+            symbols.lines().filter_map(|line| line.split_whitespace().nth(2)?.strip_prefix("probe_")).collect();
+        assert_eq!(order.join(" "), expected, "{args:?}");
+    }
+}

@@ -117,8 +117,9 @@ const HASH2_BLOCK: u64 = 0xc0ac_29b7_c97c_50dd;
 const HASH2_WORD: u64 = 0x3f84_d5b5_b547_0917;
 const HASH2_FINAL: u64 = 0x9216_d5d9_8979_fb1b;
 
+/// XOR the two halves of the full product. The callers supply their own seeds and mixing.
 #[inline(always)]
-fn fold_mul(x: u64, y: u64) -> u64 {
+pub fn fold_mul(x: u64, y: u64) -> u64 {
     let full = (x as u128).wrapping_mul(y as u128);
     (full as u64) ^ (full >> 64) as u64
 }

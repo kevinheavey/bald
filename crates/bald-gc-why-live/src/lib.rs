@@ -43,16 +43,6 @@ pub fn why_live(
     // Reverse edges over the live graph only: who still references each
     // section. One pass over the relocations that survived.
     let mut referrers: FxHashMap<InputSectionId, Vec<InputSectionId>> = FxHashMap::default();
-    let target_of = |fi: usize, obj: &FileRef, sym: usize| -> Option<InputSectionId> {
-        let r = if sym >= obj.first_global {
-            let gidx = *resolution.file_globals.get(fi)?.get(sym - obj.first_global)?;
-            resolution.globals.get(gidx.index())?.def.section()?
-        } else {
-            InputSymbolId::from_usize_unchecked(fi, sym)
-        };
-        let shndx = files[r.file.index()].sym_real_section(r.sym.index())?;
-        Some(InputSectionId::new(r.file, shndx))
-    };
     let mut add_reference = |source, target| {
         if target != source && live(source) && live(target) {
             let list = referrers.entry(target).or_default();
@@ -99,11 +89,13 @@ pub fn why_live(
                     } else {
                         // A live function keeps its FDE's LSDA, never the reverse.
                         let Some(first) = edges.next() else { continue };
-                        let Some(function) = target_of(fi, obj, first.sym() as usize) else { continue };
+                        let Some(function) = resolution.input_section(files, fi, first.sym() as usize) else {
+                            continue;
+                        };
                         function
                     };
                     for rela in edges {
-                        if let Some(target) = target_of(fi, obj, rela.sym() as usize) {
+                        if let Some(target) = resolution.input_section(files, fi, rela.sym() as usize) {
                             add_reference(from, target);
                         }
                     }
@@ -111,7 +103,7 @@ pub fn why_live(
                 continue;
             }
             for rela in obj.relas_for(si)? {
-                let Some(target) = target_of(fi, obj, SymbolId::from_u32(rela.sym()).index()) else {
+                let Some(target) = resolution.input_section(files, fi, SymbolId::from_u32(rela.sym()).index()) else {
                     continue;
                 };
                 add_reference(source, target);

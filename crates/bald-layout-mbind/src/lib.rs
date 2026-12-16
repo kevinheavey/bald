@@ -52,12 +52,12 @@ impl<'a> Groups<'a> {
     }
 }
 
-/// `__start_data` bounds the `.mbind.data` its input `data` went to (GNU ld
-/// PR 34803), as for a unique section.
+/// Bind a valid start/stop name to its first output. In particular,
+/// `__start_data` bounds the `.mbind.data` its input `data` went to
+/// (GNU ld PR 34803), as for a unique section.
+#[inline]
 pub fn name_marker(outputs: &mut OutSecs, input: &[u8], id: OutputSectionId) {
-    if input.first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-        && input.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-    {
+    if bald_elf_types::is_c_identifier(input) {
         outputs.by_name.entry(input.into()).or_insert(id);
     }
 }

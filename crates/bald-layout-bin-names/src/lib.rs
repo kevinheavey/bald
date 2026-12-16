@@ -20,6 +20,19 @@ pub fn decompressed_debug_suffix<'link>(
     (name.starts_with(PREFIX) && obj.decompressed.is_some_and(|map| map.contains_key(&(shndx as u32))))
         .then(|| &name[PREFIX.len()..])
 }
+
+/// Only renamed inputs need space in link storage. The GDB index can use
+/// the suffix alone and avoids building a section name.
+#[inline(always)]
+pub fn decompressed_debug_name<'link>(
+    storage: &'link LinkStorage,
+    obj: &ObjectFile<'link>,
+    shndx: usize,
+    name: &'link [u8],
+) -> Option<&'link [u8]> {
+    let suffix = decompressed_debug_suffix(obj, shndx, name)?;
+    Some(storage.retain([b".debug_", suffix].concat()))
+}
 #[inline(always)]
 pub fn is_gnu_property_section(name: &[u8]) -> bool {
     name == b".note.gnu.property"
@@ -40,7 +53,7 @@ pub fn is_riscv_attributes_section(name: &[u8], machine: u16) -> bool {
 }
 #[inline(always)]
 pub fn is_eh_frame_section(name: &[u8]) -> bool {
-    name == b".eh_frame" || (name.starts_with(b".eh_frame") && name.get(9) == Some(&b'.'))
+    bald_input_types::is_eh_frame_section(name)
 }
 /// --incremental: the padded slot a section of `size` bytes occupies (see `incremental_slot_of`).
 pub fn incremental_slot(size: u64) -> u64 {
@@ -312,9 +325,11 @@ pub fn is_init_priority_output(name: &[u8], lld: bool) -> bool {
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub struct InitPriority(u32);
 impl InitPriority {
+    pub const GNU_DEFAULT: Self = Self(u32::MAX);
+
     #[inline]
     pub fn gnu_compare(self, other: Self) -> Option<std::cmp::Ordering> {
-        if self.0 == u32::MAX || other.0 == u32::MAX {
+        if self == Self::GNU_DEFAULT || other == Self::GNU_DEFAULT {
             return Some(self.cmp(&other));
         }
         if self.0 == u32::MAX - 1 || other.0 == u32::MAX - 1 { None } else { Some(self.cmp(&other)) }
@@ -362,12 +377,11 @@ pub fn init_priority(in_name: &[u8], out_name: &[u8], lld: bool) -> InitPriority
         // LLD's legacy lists sort getPriority in descending order.
         return InitPriority(if matches!(out_name, b".ctors" | b".dtors") { !key } else { key });
     }
-    let default = InitPriority(u32::MAX);
     let suffixed = InitPriority(u32::MAX - 1);
     if in_name.len() > out_name.len() || in_name.starts_with(b".ctors.") || in_name.starts_with(b".dtors.") {
         bald_layout_script_input_order::init_priority_of(in_name).map_or(suffixed, InitPriority::numbered)
     } else {
-        default
+        InitPriority::GNU_DEFAULT
     }
 }
 /// Which non-allocated debug inputs reach the output.
@@ -904,13 +918,7 @@ pub fn classified_name<'link>(
 ) -> Result<Option<&'link [u8]>> {
     let shdr = &obj.sections[shndx];
     let raw_name = obj.section_name(shdr);
-    let in_name = match decompressed_debug_suffix(obj, shndx, raw_name) {
-        Some(suffix) => {
-            let renamed = [b".debug_", suffix].concat();
-            storage.retain(renamed)
-        }
-        None => raw_name,
-    };
+    let in_name = decompressed_debug_name(storage, obj, shndx, raw_name).unwrap_or(raw_name);
     match section_disposition_in(
         shdr,
         in_name,

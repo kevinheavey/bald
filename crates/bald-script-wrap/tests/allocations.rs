@@ -89,6 +89,13 @@ fn main() {
             })
             .collect();
         let mut implicit = ImplicitScript { assignments, sections: Some(base), ..Default::default() };
+        // Looking for an absent wrapped name reuses one scratch buffer
+        // for each walk, regardless of the number of assignments.
+        let mut roots = Vec::new();
+        let reads = count(|| bald_script_wrap::roots::original_implicit(&implicit, &wrap, &mut roots));
+        assert!(roots.is_empty());
+        assert!(reads.0 <= 2, "reads {shape}: {reads:?}");
+        assert_eq!(reads.1, 0);
         let unchanged = format!("{:?}", (&implicit.assignments, &implicit.sections));
         let after = count(|| bald_script_wrap::rename_implicit(&mut implicit, &wrap));
         assert!(after.0 <= 2, "implicit {shape}: {after:?}");

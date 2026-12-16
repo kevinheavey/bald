@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-arithmetic.workspace = true
 bald-script-relocation-inputs.workspace = true
 bald-script-empty-policy.workspace = true
 bald-layout-section-init.workspace = true

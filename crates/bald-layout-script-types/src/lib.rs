@@ -213,17 +213,14 @@ pub fn interpreter_section(
 impl ScriptSecPlan {
     /// No input flags or emitted data give this description an allocation class.
     pub fn flagless(&self) -> bool {
-        self.items.iter().all(|item| {
-            matches!(
-                item,
-                ScriptItem::ClassSlot { .. }
-                    | ScriptItem::Align(_)
-                    | ScriptItem::SetDot { .. }
-                    | ScriptItem::Advance(_)
-                    | ScriptItem::Symbol { .. }
-                    | ScriptItem::Fill { .. }
-                    | ScriptItem::RelocationSlot { .. }
-            )
+        self.items.iter().all(ScriptItem::assignment_only)
+    }
+
+    /// Real inputs and their positions within this plan, including intervening commands.
+    pub fn input_positions(&self) -> impl Iterator<Item = (InputSectionId, u64)> {
+        self.items.iter().enumerate().filter_map(|(at, item)| {
+            let ScriptItem::Input { section, .. } = item else { return None };
+            Some((*section, at as u64))
         })
     }
 

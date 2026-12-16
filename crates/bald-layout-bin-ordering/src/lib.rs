@@ -4,7 +4,9 @@ use bald_call_graph_sort as cgsort;
 use bald_call_graph_types::{CallGraphProfileSort, NamedCallGraphEdge};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_names::{InitPriority, init_priority};
-use bald_layout_bin_order::{collect_call_graph, lay_out, place_first, slot_advance, write_symbol_order};
+use bald_layout_bin_order::{
+    collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, write_symbol_order,
+};
 use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
@@ -70,25 +72,17 @@ pub fn sort_init_priority(
                     let file = files[section.file().index()];
                     file.section_name(&file.sections[section.section().index()])
                 };
-                let compare =
-                    |&(a, pa): &(InputSectionId, bald_layout_bin_names::InitPriority),
-                     &(b, pb): &(InputSectionId, bald_layout_bin_names::InitPriority)| {
-                        pa.gnu_compare(pb)
-                            .unwrap_or_else(|| name(a).cmp(name(b)))
-                            .then_with(|| {
-                                if !sort_names && pa == init_priority(b".init_array", b".init_array", false) {
-                                    std::cmp::Ordering::Equal
-                                } else {
-                                    let (a, b) = (name(a), name(b));
-                                    if outsecs.secs[output_section].name.as_ref() == b".text" {
-                                        gnu_text::group(a).cmp(&gnu_text::group(b)).then_with(|| a.cmp(b))
-                                    } else {
-                                        a.cmp(b)
-                                    }
-                                }
-                            })
-                            .then_with(|| a.cmp(&b))
-                    };
+                // GNU targets here are only .init_array and .fini_array.
+                // Keep unsorted default priorities in input order.
+                let compare = |&(a, pa): &(InputSectionId, InitPriority), &(b, pb): &(InputSectionId, InitPriority)| {
+                    use std::cmp::Ordering::Equal;
+                    match pa.gnu_compare(pb) {
+                        Some(Equal) if !sort_names && pa == InitPriority::GNU_DEFAULT => Equal,
+                        Some(Equal) | None => name(a).cmp(name(b)),
+                        Some(order) => order,
+                    }
+                    .then_with(|| a.cmp(&b))
+                };
                 if contribs.iter().any(|&(_, p)| p.gnu_compare(p).is_none()) {
                     bald_layout_script_input_order::tree_order(&mut contribs, compare);
                 } else {
@@ -364,17 +358,9 @@ pub fn apply_section_order(
                 )
             };
             let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> = FxHashMap::default();
-            for (fi, file) in placements.iter().enumerate() {
-                for (shndx, p) in file.iter().enumerate() {
-                    if let Some(output_section) = p.out_sec.output_section()
-                        && !fixed(&outsecs.secs[output_section].name)
-                        && (!sort || outsecs.secs[output_section].script_index().is_none())
-                    {
-                        members
-                            .entry(output_section)
-                            .or_default()
-                            .push((p.offset, InputSectionId::from_usize_unchecked(fi, shndx)));
-                    }
+            for (output, offset, input) in bald_layout_bin_order::placed_inputs(placements) {
+                if !fixed(&outsecs.secs[output].name) && (!sort || outsecs.secs[output].script_index().is_none()) {
+                    members.entry(output).or_default().push((offset, input));
                 }
             }
             let mut secs: Vec<OutputSectionId> = members.keys().copied().collect();
@@ -433,15 +419,7 @@ pub fn apply_section_order(
                     }),
                     bald_args_elf::SectionOrder::Input => {}
                 }
-                let output = &outsecs.secs[output_section];
-                let size = lay_out(
-                    files,
-                    deletions,
-                    placements,
-                    list.iter().map(|&(_, section)| section),
-                    incremental.then_some(&output.name[..]),
-                );
-                outsecs.secs[output_section].size = size;
+                lay_out_reordered(files, deletions, placements, &mut outsecs.secs[output_section], &list, incremental);
             }
         }
     }
@@ -528,25 +506,12 @@ pub fn apply_link_order(
                 },
             );
         let total: FxHashMap<OutputSectionId, usize> = outs.iter().copied().zip(counts).collect();
-        let planned: FxHashMap<InputSectionId, u64> = (plans.iter())
-            .flat_map(|plan| plan.items.iter().enumerate())
-            .filter_map(|(at, item)| match item {
-                ScriptItem::Input { section, .. } => Some((*section, at as u64)),
-                _ => None,
-            })
-            .collect();
+        let planned: FxHashMap<InputSectionId, u64> = (plans.iter()).flat_map(ScriptSecPlan::input_positions).collect();
         for out_idx in outs {
             let mut contribs = by_out.remove(&out_idx).unwrap();
             if total[&out_idx] != contribs.len() {
-                contribs = placements
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(fi, rows)| {
-                        rows.iter().enumerate().filter_map(move |(si, row)| {
-                            (row.out_sec.output_section() == Some(out_idx))
-                                .then_some(InputSectionId::from_usize_unchecked(fi, si))
-                        })
-                    })
+                contribs = bald_layout_bin_order::placed_inputs(placements)
+                    .filter_map(|(output, _, input)| (output == out_idx).then_some(input))
                     .collect();
             }
             let target_of = |section: InputSectionId| -> Option<(OutputSectionId, u64)> {
@@ -627,17 +592,12 @@ pub fn apply_link_order(
             if let Some(plan) = plans.iter_mut().find(|p| p.out_sec == out_idx) {
                 let ranks: FxHashMap<_, _> = keyed.iter().enumerate().map(|(rank, key)| (key.2, rank)).collect();
                 for group in &mut plan.order_groups {
-                    let range = group.range_mut().clone();
-                    let positions: Vec<_> =
-                        range.filter(|&i| matches!(plan.items[i], ScriptItem::Input { .. })).collect();
-                    let mut items: Vec<_> = positions.iter().map(|&i| plan.items[i].clone()).collect();
-                    items.sort_by_key(|item| match item {
-                        ScriptItem::Input { section, .. } => ranks.get(section).copied().unwrap_or(usize::MAX),
-                        _ => usize::MAX,
+                    reorder_inputs(&mut plan.items[group.range_mut().clone()], |items| {
+                        items.sort_by_key(|item| match item {
+                            ScriptItem::Input { section, .. } => ranks.get(section).copied().unwrap_or(usize::MAX),
+                            _ => usize::MAX,
+                        });
                     });
-                    for (at, item) in positions.into_iter().zip(items) {
-                        plan.items[at] = item;
-                    }
                 }
             }
             let output_name = &outsecs[out_idx].name;
@@ -722,20 +682,43 @@ fn place_ranked(
         let file = files[id.file().index()];
         !matches!(file.section_name(&file.sections[id.section().index()]), b".init" | b".fini")
     })?;
-    let planned: FxHashSet<_> = plans.iter().map(|plan| plan.out_sec).collect();
-    let orphans: Vec<_> = wanted
-        .iter()
-        .copied()
-        .filter(|id| {
-            placements[id.file().index()][id.section().index()]
-                .out_sec
-                .output_section()
-                .is_some_and(|output| !planned.contains(&output))
-        })
-        .collect();
+    let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
     place_first(&orphans, files, deletions, placements, outsecs, incremental);
     Ok(())
 }
+/// An all-input group can be ordered in place. In a mixed group, keep
+/// assignments, alignment and synthetic items at their original positions.
+fn reorder_inputs(items: &mut [ScriptItem], order: impl FnOnce(&mut [ScriptItem])) {
+    if items.iter().all(|item| matches!(item, ScriptItem::Input { .. })) {
+        order(items);
+    } else {
+        reorder_matching(items, |_| true, order);
+    }
+}
+
+fn reorder_matching(
+    items: &mut [ScriptItem],
+    include: impl Fn(InputSectionId) -> bool,
+    order: impl FnOnce(&mut [ScriptItem]),
+) {
+    let positions: Vec<_> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let ScriptItem::Input { section, .. } = item else { return None };
+            include(*section).then_some(index)
+        })
+        .collect();
+    if positions.len() < 2 {
+        return;
+    }
+    let mut selected: Vec<_> = positions.iter().map(|&index| items[index].clone()).collect();
+    order(&mut selected);
+    for (index, item) in positions.into_iter().zip(selected) {
+        items[index] = item;
+    }
+}
+
 fn shuffle_plans(
     files: &[FileRef],
     plans: &mut [ScriptSecPlan],
@@ -745,45 +728,34 @@ fn shuffle_plans(
     for plan in plans {
         for group in &plan.order_groups {
             let bald_layout_script_types::ScriptOrderGroup::Unsorted(range) = group else { continue };
-            let positions: Vec<_> =
-                range.clone().filter(|&at| matches!(plan.items[at], ScriptItem::Input { .. })).collect();
-            let mut items: Vec<_> = positions.iter().map(|&at| plan.items[at].clone()).collect();
+            let items = &mut plan.items[range.clone()];
             match order {
-                bald_args_elf::SectionOrder::Reverse => items.reverse(),
+                bald_args_elf::SectionOrder::Reverse => reorder_inputs(items, <[_]>::reverse),
                 bald_args_elf::SectionOrder::Shuffle(seed) => {
-                    shuffle(&mut items, *seed, &outsecs.secs[plan.out_sec].name)
+                    reorder_inputs(items, |selected| shuffle(selected, *seed, &outsecs.secs[plan.out_sec].name));
                 }
                 bald_args_elf::SectionOrder::ShuffleMatching(rules) => {
                     for (pattern, seed) in rules.iter() {
                         let pattern = bald_symbol_pattern::Pattern::parse(pattern);
-                        let positions: Vec<_> = items
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(index, item)| {
-                                let ScriptItem::Input { section, .. } = item else { return None };
+                        reorder_matching(
+                            items,
+                            |section| {
                                 let file = files[section.file().index()];
-                                pattern
-                                    .matches(file.section_name(&file.sections[section.section().index()]))
-                                    .then_some(index)
-                            })
-                            .collect();
-                        let mut selected: Vec<_> = positions.iter().map(|&index| items[index].clone()).collect();
-                        if *seed == u64::MAX {
-                            selected.reverse();
-                        } else {
-                            shuffle(&mut selected, *seed, &outsecs.secs[plan.out_sec].name);
-                        }
-                        for (index, item) in positions.into_iter().zip(selected) {
-                            items[index] = item;
-                        }
+                                pattern.matches(file.section_name(&file.sections[section.section().index()]))
+                            },
+                            |selected| {
+                                if *seed == u64::MAX {
+                                    selected.reverse();
+                                } else {
+                                    shuffle(selected, *seed, &outsecs.secs[plan.out_sec].name);
+                                }
+                            },
+                        );
                     }
                 }
                 bald_args_elf::SectionOrder::Input
                 | bald_args_elf::SectionOrder::SortByName
                 | bald_args_elf::SectionOrder::SortByAlignment => {}
-            }
-            for (index, item) in positions.into_iter().zip(items) {
-                plan.items[index] = item;
             }
         }
     }
@@ -811,4 +783,49 @@ pub fn shuffle_before_ordering(
         }
     }
     early
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InputSectionId, ScriptItem, reorder_inputs, reorder_matching};
+
+    #[test]
+    fn ordering_changes_only_selected_inputs_in_a_script_group() {
+        for mask in 0u32..256 {
+            let mut items: Vec<_> = (0..8)
+                .map(|i| {
+                    if mask & (1 << i) == 0 {
+                        ScriptItem::Align(1 << i)
+                    } else {
+                        ScriptItem::Input {
+                            section: InputSectionId::from_u32(0, i),
+                            align: 1,
+                            advance: u64::from(i),
+                            zero: false,
+                            scripted: true,
+                        }
+                    }
+                })
+                .collect();
+            let mut ids: Vec<_> = (0..8).filter(|i| mask & (1 << i) != 0).rev().collect();
+            reorder_inputs(&mut items, <[_]>::reverse);
+            let mut even = ids.iter().rev().copied().filter(|id| id % 2 == 0).collect::<Vec<_>>().into_iter();
+            for id in &mut ids {
+                if *id % 2 == 0 {
+                    *id = even.next().unwrap();
+                }
+            }
+            reorder_matching(&mut items, |id| id.section().index().is_multiple_of(2), <[_]>::reverse);
+            let mut ids = ids.into_iter();
+            for (at, item) in items.iter().enumerate() {
+                if mask & (1 << at) == 0 {
+                    assert!(matches!(item, ScriptItem::Align(align) if *align == 1 << at));
+                } else {
+                    let Some(index) = ids.next() else { panic!("missing input") };
+                    assert!(matches!(item, ScriptItem::Input { section, advance, .. }
+                        if section.section().index() == index && *advance == index as u64));
+                }
+            }
+        }
+    }
 }

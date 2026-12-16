@@ -508,14 +508,8 @@ fn apply_relocations_loop<
             && obj.symbols[sym_idx].sym_type() == bald_elf_types::STT_SECTION
             && let Some(section) = obj.sym_real_section(sym_idx)
         {
-            let branch = rtype == bald_elf_types::R_X86_64_PLT32
-                || (rtype == bald_elf_types::R_X86_64_PC32
-                    && obj.sections[shndx].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
-                    && off > 0
-                    && (matches!(src.get(off - 1), Some(0xe8 | 0xe9))
-                        || (off > 1
-                            && src.get(off - 2) == Some(&0x0f)
-                            && src.get(off - 1).is_some_and(|b| b & 0xf0 == 0x80))));
+            let branch =
+                bald_output_apply_util::x86_branch_for_deletions(rtype, obj.sections[shndx].sh_flags, src, off);
             // A non-branch PC-relative addend (a jump table's `.LBB - .LJTI`)
             // is no offset into the target: trailing-jump deletion moves no
             // byte inside a kept section, so it stays.

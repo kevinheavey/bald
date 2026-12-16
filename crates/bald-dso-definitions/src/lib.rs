@@ -24,6 +24,19 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+/// DSO parsing indexes a versioned definition twice: once by its base name
+/// (when it is the default version) and once by a synthetic `base@version`
+/// lookup key for explicit requests. The latter is not an ELF symbol alias
+/// and must never become an extra copy-relocation export.
+#[inline]
+pub fn is_version_lookup_key(name: &[u8], version: Option<&[u8]>) -> bool {
+    version.is_some_and(|version| {
+        name.len() > version.len()
+            && name[name.len() - version.len() - 1] == b'@'
+            && name[name.len() - version.len()..] == *version
+    })
+}
+
 #[derive(Clone, Copy)]
 pub struct DsoSym<'link> {
     pub other: u8,
@@ -555,22 +568,20 @@ impl<'link> Definitions<'link> {
     /// [`Definitions::contains_key`] with `name`'s [`name_hash`], for a
     /// caller that asks many libraries about one name.
     pub fn contains_key_hashed(&self, name: &[u8], hash: u32) -> bool {
-        if let Some(map) = self.cell().get() {
-            return map.contains_key(name);
-        }
-        match self.source.as_deref() {
-            Some(source) if source.lookup.hashed() => source.lookup.find_hashed(name, hash).is_some(),
-            Some(_) => self.map().contains_key(name),
-            None => false,
-        }
+        self.contains_with(name, |lookup| lookup.find_hashed(name, hash))
     }
 
     pub fn contains_key(&self, name: &[u8]) -> bool {
+        self.contains_with(name, |lookup| lookup.find(name))
+    }
+
+    #[inline]
+    fn contains_with(&self, name: &[u8], find: impl FnOnce(&Lookup<'link>) -> Option<usize>) -> bool {
         if let Some(map) = self.cell().get() {
             return map.contains_key(name);
         }
         match self.source.as_deref() {
-            Some(source) if source.lookup.hashed() => source.lookup.find(name).is_some(),
+            Some(source) if source.lookup.hashed() => find(&source.lookup).is_some(),
             Some(_) => self.map().contains_key(name),
             None => false,
         }

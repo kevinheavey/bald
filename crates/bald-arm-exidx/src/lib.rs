@@ -161,29 +161,40 @@ fn uncovered(
 /// after its last unwind input: what the body assigns after those inputs,
 /// `__exidx_end = .` included, then covers the added entries, as in GNU ld
 /// and ld.lld.
-#[expect(clippy::wildcard_enum_match_arm)]
 fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSection], table: usize, bytes: u64) {
     outsecs[table].size += bytes;
-    let plan = plans.iter_mut().find(|plan| plan.out_sec.index() == table);
-    let last = (plan.into_iter().flat_map(|plan| plan.items.iter_mut()))
-        .filter_map(|item| match item {
-            ScriptItem::Input { section, advance, .. }
-                if files[section.file().index()].sections[section.section().index()].sh_type == SHT_ARM_EXIDX =>
-            {
-                Some(advance)
-            }
-            _ => None,
-        })
-        .last();
-    if let Some(advance) = last {
+    if let Some(advance) = last_advance(files, plans, table) {
         *advance += bytes;
     }
+}
+
+/// The final exidx input carries changes to the table's reserved space.
+fn last_advance<'a>(files: &[FileRef], plans: &'a mut [ScriptSecPlan], table: usize) -> Option<&'a mut u64> {
+    let plan = plans.iter_mut().find(|plan| plan.out_sec.index() == table)?;
+    plan.items.iter_mut().rev().find_map(|item| {
+        let ScriptItem::Input { section, advance, .. } = item else { return None };
+        (files[section.file().index()].sections[section.section().index()].sh_type == SHT_ARM_EXIDX).then_some(advance)
+    })
+}
+
+/// Input and output indices of allocated exception tables, in file order.
+fn table_inputs<'a>(
+    obj: FileRef<'a>,
+    placements: &'a [Placement],
+    outsecs: &'a [OutputSection],
+) -> impl Iterator<Item = (usize, usize)> {
+    obj.sections.iter().enumerate().filter_map(move |(index, section)| {
+        if section.sh_type != SHT_ARM_EXIDX {
+            return None;
+        }
+        let table = placements[index].out_sec.output_section()?.index();
+        (outsecs[table].flags & SHF_ALLOC != 0).then_some((index, table))
+    })
 }
 
 /// Each table's entries, with how many its inputs bring less those
 /// `deleted`, and which table takes the entries the link adds; none when
 /// the link has no table.
-#[expect(clippy::wildcard_enum_match_arm)]
 fn table_entries(
     par: &Par,
     files: &[FileRef],
@@ -193,14 +204,7 @@ fn table_entries(
     (embedded, deleted): (Option<usize>, &Deletions),
 ) -> Option<(usize, Vec<(Entries, u64)>)> {
     let exidx = embedded.or_else(|| script_table(files, placements, outsecs, plans)).filter(|_| arm(files))?;
-    let order: FxHashMap<_, _> = plans
-        .iter()
-        .flat_map(|plan| plan.items.iter().enumerate())
-        .filter_map(|(at, item)| match item {
-            ScriptItem::Input { section, .. } => Some((*section, at as u64)),
-            _ => None,
-        })
-        .collect();
+    let order: FxHashMap<_, _> = plans.iter().flat_map(ScriptSecPlan::input_positions).collect();
     let mut tables: Vec<(Entries, u64)> = vec![(Vec::new(), 0); outsecs.len()];
     tables[exidx].0 = uncovered(par, files, placements, outsecs, &order, None)
         .into_iter()
@@ -211,13 +215,8 @@ fn table_entries(
     let per_file: Vec<FileEntries> = (par.iter(files).zip(placements).enumerate())
         .map(|(file, (obj, placements))| {
             let (mut counts, mut entries) = (Vec::new(), Vec::new());
-            for (index, section) in obj.sections.iter().enumerate() {
-                let Some(table) = placements[index].out_sec.output_section().map(|output| output.index()) else {
-                    continue;
-                };
-                if section.sh_type != SHT_ARM_EXIDX || outsecs[table].flags & SHF_ALLOC == 0 {
-                    continue;
-                }
+            for (index, table) in table_inputs(obj, placements, outsecs) {
+                let section = &obj.sections[index];
                 let count = (section.sh_size / 8) as usize;
                 let id = InputSectionId::from_usize_unchecked(file, index);
                 counts.push((table, count as u64 - deleted.total(id) / 8));
@@ -348,7 +347,6 @@ fn text_end(outsecs: &[OutputSection], table: Option<u64>) -> Option<u64> {
 
 /// LLD excludes distant undescribed code from its unwind table. Addresses
 /// are now known; shrink its synthetic reservation and replay the script.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn refine(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -388,16 +386,7 @@ pub fn refine(
         return false;
     }
     outsecs[exidx].size -= bytes;
-    if let Some(advance) = plans.iter_mut().find(|p| p.out_sec.index() == exidx).and_then(|plan| {
-        plan.items.iter_mut().rev().find_map(|item| match item {
-            ScriptItem::Input { section, advance, .. }
-                if files[section.file().index()].sections[section.section().index()].sh_type == SHT_ARM_EXIDX =>
-            {
-                Some(advance)
-            }
-            _ => None,
-        })
-    }) {
+    if let Some(advance) = last_advance(files, plans, exidx) {
         *advance -= bytes;
     }
     true
@@ -452,11 +441,8 @@ pub fn finish(
     let per_file = (par.iter(files).zip(placements).enumerate())
         .map(|(file, (obj, placed))| -> Result<FileEntries> {
             let (mut found, mut originals) = (Vec::new(), Vec::new());
-            for (index, input) in obj.sections.iter().enumerate() {
-                let Some(table) = placed[index].out_sec.output_section().map(|o| o.index()) else { continue };
-                if input.sh_type != SHT_ARM_EXIDX || outsecs[table].flags & SHF_ALLOC == 0 {
-                    continue;
-                }
+            for (index, table) in table_inputs(obj, placed, outsecs) {
+                let input = &obj.sections[index];
                 let section = &outsecs[table];
                 let offset = placed[index].offset;
                 let removed = deleted.ranges(InputSectionId::from_usize_unchecked(file, index));

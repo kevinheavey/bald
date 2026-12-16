@@ -363,3 +363,51 @@ fn first_typed_declaration_uses_separate_regular_and_shared_positions() {
     assert_eq!(selected(&[1], &[]), STT_OBJECT);
     assert_eq!(selected(&[], &[]), STT_OBJECT);
 }
+
+#[test]
+fn version_spelling_requires_the_same_symbol_and_base_name() {
+    use bald_layout_dyn_common::export_versions::exported_spelling;
+    let storage = LinkStorage::new();
+    let bytes = object(EM_AARCH64, STB_GLOBAL, STT_FUNC);
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "def.o", &bytes)).unwrap();
+    let id = GlobalId::from_u32(0);
+    let other = GlobalId::from_u32(1);
+    let def = Definition::Section(InputSymbolId::from_usize_unchecked(0, 1));
+    for (name, same, expected) in [
+        (b"kept@@V".as_slice(), true, other),
+        (b"kept@V", true, other),
+        (b"other@@V", true, id),
+        (b"kept@@V", false, id),
+    ] {
+        let mut alias = Global::undefined(b"kept");
+        alias.def = def;
+        alias.version_alias = true;
+        let mut selected = Global::undefined(name);
+        selected.def = if same { def } else { Definition::Section(InputSymbolId::from_usize_unchecked(0, 0)) };
+        let mut globals = [other];
+        let mut symbols = empty_resolution(storage.name_hash().keys(), vec![alias, selected]);
+        symbols.file_globals.push(&mut globals);
+        assert_eq!(exported_spelling(&[file], &symbols, id), expected);
+        symbols.defsym_aliases.push(id);
+        assert_eq!(exported_spelling(&[file], &symbols, id), id);
+    }
+}
+
+#[test]
+fn selected_input_section_tracks_the_winner_and_rejects_missing_definitions() {
+    use bald_input_types::InputSectionId;
+    let storage = LinkStorage::new();
+    let bytes = object(EM_AARCH64, STB_GLOBAL, STT_FUNC);
+    let file = bald_test_support_par::par(|par| parse_object(par, &storage, "chosen.o", &bytes)).unwrap();
+    let files = [&*file, &*file];
+    let mut globals = [GlobalId::from_u32(0)];
+    let mut symbols =
+        resolution(storage.name_hash().keys(), Definition::Section(InputSymbolId::from_usize_unchecked(1, 1)), 0);
+    assert_eq!(symbols.input_section(&files, 0, 1), None);
+    symbols.file_globals.push(&mut globals);
+    assert_eq!(symbols.input_section(&files, 0, 0), None);
+    assert_eq!(symbols.input_section(&files, 0, 1), Some(InputSectionId::from_usize_unchecked(1, 1)));
+    assert_eq!(symbols.input_section(&files, 0, 2), None);
+    symbols.globals[0].def = Definition::WeakUndef;
+    assert_eq!(symbols.input_section(&files, 0, 1), None);
+}

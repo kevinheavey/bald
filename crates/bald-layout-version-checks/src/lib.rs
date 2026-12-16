@@ -43,15 +43,7 @@ fn versioned_local(script: &VersionScript, node: &VersionNode, name: &[u8], has:
 
 /// `name` before its first `@@`, if it has one.
 fn default_version_base(name: &[u8]) -> Option<&[u8]> {
-    let mut from = 0;
-    while let Some(at) = bald_byte_search::find(b'@', &name[from..]) {
-        let at = from + at;
-        if name.get(at + 1) == Some(&b'@') {
-            return Some(&name[..at]);
-        }
-        from = at + 1;
-    }
-    None
+    bald_input_types::split_default_version(name).map(|(base, _)| base)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

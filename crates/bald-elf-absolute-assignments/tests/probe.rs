@@ -75,3 +75,43 @@ fn location_symbols_are_addresses_inside_sections() {
     let lld = absolute_assignments(&script, &[], &resolution, true);
     assert!(!lld.absolute.contains(&ids[2]), "{:?}", lld.absolute);
 }
+
+#[test]
+fn provide_identity_and_section_rejection_are_separate_decisions() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let mut resolution = empty_resolution(keys, Vec::new());
+    resolution.shards = bald_resolve_types::NameIndex::new(
+        (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
+        None,
+    );
+    let mut define = |name| {
+        let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
+        resolution.globals[id.index()].def = Definition::LinkerDefined;
+        id
+    };
+    let kept = define(b"kept".as_slice());
+    let dropped = define(b"dropped");
+    let script = bald_script_parse::parse(
+        "SECTIONS {
+             PROVIDE(kept = 1);
+             .drop : ONLY_IF_RW { *(.rodata) PROVIDE(kept = .); PROVIDE(dropped = 3); }
+             PROVIDE(dropped = 4);
+             PROVIDE(unreferenced = 5);
+         }",
+    )
+    .unwrap()
+    .sections
+    .unwrap()
+    .freeze();
+    script.decide_constraints(&[(false, vec![1])]);
+    assert!(script.dropped(1));
+    let ids: Vec<_> = script.symbol_assignments().map(|a| a.id).collect();
+    let active = bald_script_type_choices::active_provides(&script, &resolution);
+    assert_eq!(active, [ids[0], ids[2]].into_iter().collect());
+    for lld in [false, true] {
+        let kinds = absolute_assignments(&script, &[], &resolution, lld);
+        assert_eq!(kinds.fixed, [kept]);
+        assert!(!kinds.absolute.contains(&dropped));
+    }
+}

@@ -2075,6 +2075,7 @@ dependencies = [
  "bald-script-parse",
  "bald-script-rejected",
  "bald-script-sections",
+ "bald-script-type-choices",
  "bald-test-support-resolution",
  "rustc-hash",
 ]
@@ -2236,6 +2237,7 @@ dependencies = [
  "bald-input-origin",
  "bald-input-types",
  "bald-layout-common-storage",
+ "bald-layout-dyn-common",
  "bald-layout-dyn-demand",
  "bald-layout-dyn-select",
  "bald-layout-options",
@@ -6205,6 +6207,7 @@ dependencies = [
  "bald-binary-read",
  "bald-cache-path-policy",
  "bald-chroot",
+ "bald-dynamic",
  "bald-elf-types",
  "bald-env",
  "bald-error",
@@ -6679,6 +6682,7 @@ version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-byte-search",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
@@ -7107,6 +7111,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-output-apply-util",
  "bald-output-eh-reloc",
  "bald-par",
  "bald-ppc64-toc-setup",
@@ -7695,6 +7700,7 @@ name = "bald-layout-bin-script"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-elf-types",
  "bald-error",
  "bald-gnu-section-policy",
@@ -8045,6 +8051,7 @@ dependencies = [
  "bald-args-elf",
  "bald-binary-read",
  "bald-byte-search",
+ "bald-dso-definitions",
  "bald-dynamic",
  "bald-elf-hash",
  "bald-elf-types",
@@ -8542,15 +8549,14 @@ name = "bald-layout-emit-relocs"
 version = "14.0.0"
 dependencies = [
  "anyhow",
- "bald-address-domains",
  "bald-elf-types",
  "bald-folded-sections",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-layout-section-init",
  "bald-layout-types",
- "bald-output-section-bits",
  "rustc-hash",
 ]
 
@@ -20139,6 +20145,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
+ "bald-arithmetic",
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-types",
@@ -20172,6 +20179,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
+ "bald-arithmetic",
  "bald-dso-definitions",
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -20628,7 +20636,6 @@ dependencies = [
 name = "bald-resolve-extract-wrap"
 version = "12.0.0"
 dependencies = [
- "bald-byte-search",
  "bald-dynamic",
  "bald-input-types",
  "bald-name-routes",
@@ -20940,6 +20947,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-arithmetic",
  "bald-cardinality",
  "bald-elf-error-policy",
  "bald-elf-types",

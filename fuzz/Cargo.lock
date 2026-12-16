@@ -2420,6 +2420,7 @@ dependencies = [
  "bald-args-values",
  "bald-cache-path-policy",
  "bald-chroot",
+ "bald-dynamic",
  "bald-elf-types",
  "bald-error",
  "bald-input-cache-notes",
@@ -2773,6 +2774,7 @@ version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-byte-search",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",

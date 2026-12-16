@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 rayon.workspace = true
 rustc-hash.workspace = true
-bald-byte-search.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
 bald-name-routes.workspace = true

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-dyn-common.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-lld-common-owners.workspace = true
 bald-gc-mark.workspace = true

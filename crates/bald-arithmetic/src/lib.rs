@@ -14,8 +14,7 @@ pub const fn align_up_pow2(value: u64, alignment: u64) -> u64 {
 /// Align with the wrapping arithmetic required by linker-script expressions.
 #[inline(always)]
 pub const fn wrapping_align_up_pow2(value: u64, alignment: u64) -> u64 {
-    debug_assert!(alignment.is_power_of_two());
-    value.wrapping_add(alignment - 1) & !(alignment - 1)
+    align_up_pow2(value, alignment)
 }
 
 /// A nonzero power of two, validated once before repeated alignment operations.
@@ -35,6 +34,13 @@ impl Pow2Alignment {
     #[inline(always)]
     pub const fn new(alignment: u64) -> Option<Self> {
         if alignment.is_power_of_two() { Some(Self(alignment)) } else { None }
+    }
+
+    /// Round a requested alignment up to a power of two, from one for
+    /// no alignment through the largest representable power, 2^63.
+    #[inline]
+    pub fn round_up_saturating(value: u64) -> Self {
+        Self(value.checked_next_power_of_two().unwrap_or(1 << 63))
     }
 
     /// Bytes from the preceding aligned address, including zero.
@@ -110,6 +116,20 @@ mod tests {
         assert_eq!(checked_align_up_pow2(16, 16), Some(16));
         assert_eq!(checked_align_up_pow2(17, 3), None);
         assert_eq!(checked_align_up_pow2(u64::MAX, 2), None);
+    }
+
+    #[test]
+    fn rounding_requested_alignment_never_wraps_to_zero() {
+        let round = |n| Pow2Alignment::round_up_saturating(n).get();
+        assert_eq!(round(0), 1);
+        assert_eq!(round(1), 1);
+        for bit in 1..=63 {
+            let power = 1u64 << bit;
+            assert_eq!(round(power / 2 + 1), power);
+            assert_eq!(round(power), power);
+        }
+        assert_eq!(round((1 << 63) + 1), 1 << 63);
+        assert_eq!(round(u64::MAX), 1 << 63);
     }
 
     #[test]

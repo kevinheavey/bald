@@ -223,19 +223,8 @@ mod proofs {
 /// it) also defines plain `foo`, as in lld: it keeps an archive's `foo` from
 /// loading.
 #[cold]
-fn define_default_versions(
-    map: &Map,
-    keys: &bald_input_name::NameHashKeys,
-    object: &ObjectFile<'_>,
-    index: usize,
-) {
-    for symbol in &object.symbols[object.first_global.min(object.symbols.len())..] {
-        if symbol.is_undef() || symbol.is_common() {
-            continue;
-        }
-        let name = object.sym_name(symbol);
-        let Some(at) = name.windows(2).position(|pair| pair == b"@@") else { continue };
-        let plain = &name[..at];
+fn define_default_versions(map: &Map, keys: &bald_input_name::NameHashKeys, object: &ObjectFile<'_>, index: usize) {
+    for (plain, _) in object.default_version_definitions() {
         let hash = bald_input_name::name_bytes_hash(plain);
         if let Some(found) = map.find(hash, bald_input_name::name_confirm(keys, plain), plain.len()) {
             found.entry.object.fetch_min(index as u32, Relaxed);

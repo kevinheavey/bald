@@ -211,7 +211,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
 {
     let first_global = object.first_global.min(object.symbols.len());
     if object.versioned_globals {
-        define_default_versions(name_hash_keys, file_index, object, first_global, lazy, seed);
+        define_default_versions(name_hash_keys, file_index, object, lazy, seed);
     }
     let metadata = object.gsym_meta_all();
     if !has_wrap {
@@ -287,19 +287,11 @@ fn define_default_versions<'table>(
     name_hash_keys: &NameHashKeys,
     file_index: usize,
     object: &ObjectFile<'_>,
-    first_global: usize,
     lazy: &'table LazyTable,
     seed: &mut FileSeed<'_, 'table>,
 ) {
-    for symbol in &object.symbols[first_global..] {
-        if symbol.is_undef() || symbol.is_common() {
-            continue;
-        }
-        let name = object.sym_name(symbol);
-        let Some(at) = name.windows(2).position(|pair| pair == b"@@") else {
-            continue;
-        };
-        let Some(target) = lazy.entry_by_name(name_hash_keys, &name[..at]) else {
+    for (plain, symbol) in object.default_version_definitions() {
+        let Some(target) = lazy.entry_by_name(name_hash_keys, plain) else {
             continue;
         };
         let state = if symbol.binding() == STB_WEAK { Definition::Weak } else { Definition::Real };
@@ -461,8 +453,8 @@ pub fn collect_summary_seed<'link, 'table, R>(
             continue;
         }
         if meta.flags & GsymMeta::DEFAULT_VERSION != 0
-            && let Some(at) = symbol.name().windows(2).position(|pair| pair == b"@@")
-            && let Some(target) = lazy.entry_by_name(name_hash_keys, &symbol.name()[..at])
+            && let Some((base, _)) = bald_input_types::split_default_version(symbol.name())
+            && let Some(target) = lazy.entry_by_name(name_hash_keys, base)
         {
             let state = if matches!(symbol, LazySym::Def(_)) { Definition::Weak } else { Definition::Real };
             define(lazy, file_index, target, state, hits.seed);
