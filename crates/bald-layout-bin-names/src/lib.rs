@@ -40,7 +40,7 @@ pub fn is_riscv_attributes_section(name: &[u8], machine: u16) -> bool {
 }
 #[inline(always)]
 pub fn is_eh_frame_section(name: &[u8]) -> bool {
-    name == b".eh_frame" || (name.starts_with(b".eh_frame") && name.get(9) == Some(&b'.'))
+    bald_input_types::is_eh_frame_section(name)
 }
 /// --incremental: the padded slot a section of `size` bytes occupies (see `incremental_slot_of`).
 pub fn incremental_slot(size: u64) -> u64 {

@@ -20,11 +20,7 @@ pub fn deletions(
         return Ok(result);
     }
     for (file, object) in files.iter().enumerate() {
-        for (section, header) in object.sections.iter().enumerate() {
-            let name = object.section_name(header);
-            if name != b".eh_frame" && !name.starts_with(b".eh_frame.") {
-                continue;
-            }
+        for section in object.eh_frame_sections() {
             if discarded[file].as_ref().is_some_and(|mask| mask[section]) {
                 continue;
             }

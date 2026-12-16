@@ -441,6 +441,11 @@ pub fn split_default_version(name: &[u8]) -> Option<(&[u8], &[u8])> {
     None
 }
 
+#[inline]
+pub fn is_eh_frame_section(name: &[u8]) -> bool {
+    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+}
+
 impl<'link> ObjectFile<'link> {
     /// Keep the archive prefix length paired with this object's own name.
     #[inline]
@@ -494,6 +499,15 @@ impl<'link> ObjectFile<'link> {
             }
         }
         c_str(self.shstrtab, shdr.sh_name)
+    }
+
+    /// The two partial-link deletion passes handle different records in these sections.
+    #[inline]
+    pub fn eh_frame_sections(&self) -> impl Iterator<Item = usize> {
+        self.sections
+            .iter()
+            .enumerate()
+            .filter_map(|(index, header)| is_eh_frame_section(self.section_name(header)).then_some(index))
     }
 
     #[inline]
