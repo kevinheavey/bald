@@ -1185,6 +1185,40 @@ fn i386_incremental_relinks_keep_fpo_frame_data_current() {
     assert_eq!(patched, dump("fresh", &grown));
 }
 
+/// libgcc's unwinder reads i386 MinGW's `.eh_frame` up to its first zero
+/// length word: a relink whose edit shrinks an object's frame descriptions
+/// must not leave zeros in its old slot, which hide every later FDE and
+/// make the next `throw` terminate. Both patch paths must keep them all.
+#[test]
+fn i386_gnu_incremental_relinks_keep_every_eh_frame_record() {
+    // As GCC's i386 MinGW objects all carry, C or C++.
+    const UNWIND: &[&str] = &["-O2", "-funwind-tables"];
+    let Some(t) = P::with_llvm("llvm-dwarfdump") else {
+        return;
+    };
+    let caller = t.cc_flags("i686-w64-mingw32", "a.c", "int c1(int);\nint start(void) { return c1(2); }\n", UNWIND);
+    let callee = |clobbers: &str| {
+        let body = format!("int c1(int x) {{ __asm__ volatile(\"\" ::: {clobbers}); return x + 3; }}\n");
+        t.cc_flags("i686-w64-mingw32", "c.c", &body, UNWIND)
+    };
+    let fdes = |image: &Path| run(Command::new("llvm-dwarfdump").arg("--eh-frame").arg(image)).matches(" FDE ").count();
+    for replace in ["0", "1"] {
+        let image = t.path(&format!("eh{replace}.exe"));
+        let link = |callee: &Path| {
+            run(bald("_start", &image)
+                .args(["-m", "i386pe", "--incremental"])
+                .args([callee, &caller])
+                .env("BALD_CACHE", t.path(&format!("eh{replace}.cache")))
+                .env("BALD_INTERNAL_TEST_PE_REPLACE", replace));
+        };
+        // Saved registers give the first version's FDE more CFA rows.
+        link(&callee("\"ebx\", \"esi\", \"edi\", \"ebp\""));
+        assert_eq!(fdes(&image), 2);
+        link(&callee(""));
+        assert_eq!(fdes(&image), 2, "replace {replace}");
+    }
+}
+
 /// MSVC's x86 objects carry FPO_DATA records in `.debug$F`: the PDB's old
 /// FPO stream takes them, relocated and in input order, as lld-link's does.
 #[test]

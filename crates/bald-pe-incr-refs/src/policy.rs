@@ -87,11 +87,17 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
             }
         }
     }
-    // NULL ends a GNU list. Its contribution geometry cannot change in a
-    // patch: clearing a removed entry would hide every following callback.
+    // NULL ends a GNU list, and libgcc's unwinder stops reading `.eh_frame`
+    // at its first zero length word. Their contribution geometry cannot
+    // change in a patch: clearing a removed entry, or the tail of a shrunk
+    // one, would hide every following callback or frame description.
     for (si, header) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
-        if matches!(name, b".ctors" | b".dtors") || name.starts_with(b".ctors.") || name.starts_with(b".dtors.") {
+        if matches!(name, b".ctors" | b".dtors")
+            || name.starts_with(b".ctors.")
+            || name.starts_with(b".dtors.")
+            || eh_frame(name)
+        {
             write_blob(&mut bytes, name);
             bytes.extend_from_slice(&header.size_of_raw_data.to_le_bytes());
         }
@@ -447,13 +453,15 @@ pub fn tail_capacity(previous: usize) -> usize {
 }
 
 /// Sections that may never move: their order between bracketing symbols
-/// is their meaning (initializer tables, RTC tables, TLS templates, and
+/// is their meaning (initializer tables, RTC tables, TLS templates,
 /// GNU-style constructor and destructor lists, with or without a
-/// priority suffix).
+/// priority suffix, and `.eh_frame`, which the unwinder reads from
+/// crtbegin's start to the first zero length word).
 #[inline]
 pub fn fixed_position(name: &[u8]) -> bool {
     let list = match name.get(1) {
         Some(b'C') => return name.starts_with(b".CRT$"),
+        Some(b'e') => return eh_frame(name),
         Some(b'r') => return name.starts_with(b".rtc$"),
         Some(b't') => return name.starts_with(b".tls$"),
         Some(b'c') => b".ctors".as_slice(),
@@ -463,6 +471,12 @@ pub fn fixed_position(name: &[u8]) -> bool {
         _ => return false,
     };
     name.strip_prefix(list).is_some_and(|rest| rest.is_empty() || rest[0] == b'.')
+}
+
+/// `.eh_frame`, or a COMDAT piece of it (`.eh_frame$name`, `.eh_frame.name`).
+#[inline]
+fn eh_frame(name: &[u8]) -> bool {
+    name.strip_prefix(b".eh_frame").is_some_and(|rest| rest.is_empty() || matches!(rest[0], b'$' | b'.'))
 }
 
 /// A grouped section's group: its name before its first `$`, if it has one.
