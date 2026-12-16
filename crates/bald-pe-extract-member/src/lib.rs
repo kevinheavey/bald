@@ -101,10 +101,6 @@ pub fn load<'a>(
         format!("{}: archive index names missing member at {:#x}", bald_input_file_name::of_path(&paths[loc.0]), loc.1)
     })?;
     let member = archives[&loc.0].member(loc.1);
-    if let Some(loads) = caches.loads.as_deref_mut() {
-        let import = matches!(member, Some(coff_archive::Member::Import(_)));
-        loads.load(key, reason, frontier, import);
-    }
     if rayon::current_num_threads() > 1
         && !caches.objects.contains_key(&key.object_key())
         && member.is_some_and(|member| {
@@ -179,29 +175,7 @@ pub fn load<'a>(
         }
     }
     let (bytes, thin_path) = match member {
-        Some(coff_archive::Member::Coff(bytes)) => (bytes, None),
-        Some(coff_archive::Member::Import(bytes)) => {
-            // Import libraries take part in the same lazy, ordered archive
-            // resolution as object members, so the first archive's index
-            // picks the DLL when two import libraries export the same name.
-            let mut import = coff_archive::parse_short_import(bytes)?;
-            import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
-            import.member = (loc.0, loc.1);
-            let public = caches.names.intern(import.name.as_slice());
-            let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
-            let (public, defined) = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
-                // A GNU data import supplies the IAT spelling. A bare data
-                // reference is bound by the later auto-import pass if still
-                // unresolved after reading ordinary definitions.
-                (indirect, vec![indirect])
-            } else {
-                (public, vec![reason, public, indirect])
-            };
-            walk.imports.push(import);
-            walk.import_ids.push((public, indirect));
-            let symbols = ArchiveSymbols { defined, ..Default::default() };
-            return Ok(Load::Claim(Arc::new(symbols)));
-        }
+        Some(coff_archive::Member::Coff(bytes) | coff_archive::Member::Import(bytes)) => (bytes, None),
         // Each default-library round selects the same members again: a
         // parsed one read before needs neither its path nor bytes.
         Some(coff_archive::Member::Thin(_))
@@ -223,6 +197,35 @@ pub fn load<'a>(
             loc.1
         ),
     };
+    // A thin archive's member file may itself be a short import object,
+    // which loads as the same member stored inline would.
+    let import = matches!(member, Some(coff_archive::Member::Import(_)))
+        || thin_path.is_some() && coff_archive::is_short_import(bytes);
+    if let Some(loads) = caches.loads.as_deref_mut() {
+        loads.load(key, reason, frontier, import);
+    }
+    if import {
+        // Import libraries take part in the same lazy, ordered archive
+        // resolution as object members, so the first archive's index
+        // picks the DLL when two import libraries export the same name.
+        let mut import = coff_archive::parse_short_import(bytes)?;
+        import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
+        import.member = (loc.0, loc.1);
+        let public = caches.names.intern(import.name.as_slice());
+        let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
+        let (public, defined) = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
+            // A GNU data import supplies the IAT spelling. A bare data
+            // reference is bound by the later auto-import pass if still
+            // unresolved after reading ordinary definitions.
+            (indirect, vec![indirect])
+        } else {
+            (public, vec![reason, public, indirect])
+        };
+        walk.imports.push(import);
+        walk.import_ids.push((public, indirect));
+        let symbols = ArchiveSymbols { defined, ..Default::default() };
+        return Ok(Load::Claim(Arc::new(symbols)));
+    }
     let length = if archives[&loc.0].lazy_object {
         0
     } else {

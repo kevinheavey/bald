@@ -512,6 +512,18 @@ fn walk<'a, const LEADING: bool>(
     Ok(Some(Walked { members, names, next: off, at_eof }))
 }
 
+/// Whether a thin archive's member file is a short import object, read as
+/// the same bytes stored inline would be.
+pub fn is_short_import(body: &[u8]) -> bool {
+    !is_bigobj(body)
+        && FixedRecord::<8>::at(body, 0).is_some_and(|header| {
+            header.u16_le::<0>() == 0
+                && header.u16_le::<2>() == 0xffff
+                && header.u16_le::<4>() == 0
+                && !matches!(header.u16_le::<6>(), IMAGE_FILE_MACHINE_ARM64EC | IMAGE_FILE_MACHINE_ARM64X)
+        })
+}
+
 /// Borrow native member paths without an allocation or Unicode normalization.
 #[inline]
 fn thin_path(bytes: &[u8]) -> Result<&std::path::Path> {

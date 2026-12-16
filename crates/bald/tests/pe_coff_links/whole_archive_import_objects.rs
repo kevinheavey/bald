@@ -138,3 +138,24 @@ fn whole_import_libraries_keep_byte_identities_under_ref_and_noref() {
         }
     }
 }
+
+/// A thin archive's short import file is an import member, lazily and under
+/// `/wholearchive`, as the same member stored inline is.
+#[test]
+fn thin_archive_short_import_files_are_imports() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    for arch in ARCHES {
+        let prefix = arch.prefix();
+        let entry = f.entry(arch, &format!(".data\n{} __imp_{prefix}api\n", arch.word()));
+        let short = f.imp(&format!("{prefix}api"), "thin.dll", arch, 0).with_extension("obj");
+        let thin = f.path(&format!("thin-{}.lib", arch.name()));
+        f.tool("llvm-ar", &[OsStr::new("rcsT"), thin.as_os_str(), short.as_os_str()]);
+        let whole = format!("/wholearchive:{}", thin.display());
+        for linker in LINKERS {
+            for flags in [&[][..], &[whole.as_str()]] {
+                let (image, _) = f.link(linker, "thin-import", &[&entry, &thin], flags);
+                assert_eq!(image.imports(), 1, "{arch:?} {linker:?} {flags:?}");
+            }
+        }
+    }
+}

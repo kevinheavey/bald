@@ -88,7 +88,18 @@ pub fn expand_whole_archives<'a>(
                     }
                     coff_archive::Member::Coff(bytes) => *bytes,
                     coff_archive::Member::Thin(name) => {
-                        load_thin(&path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(name))?
+                        let bytes = load_thin(&path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(name))?;
+                        if !coff_archive::is_short_import(bytes) {
+                            bytes
+                        } else {
+                            // A short import file, which loads as the same
+                            // member stored inline would.
+                            let mut import = coff_archive::parse_short_import(bytes)?;
+                            import.library = bald_input_file_name::of_path(&path).into_owned();
+                            import.member = (out_paths.len(), *offset);
+                            whole_imports.push(import);
+                            continue;
+                        }
                     }
                     coff_archive::Member::Import(import) => {
                         let mut import = coff_archive::parse_short_import(import)?;
