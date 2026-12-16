@@ -458,3 +458,24 @@ fn gnu_missing_sdata_assignment_keeps_its_statement_cursor() {
     assert!(table.lines().any(|line| line.ends_with(" D __SDATA_BEGIN__")));
     assert!(table.lines().any(|line| line.ends_with(" B __bss_start")));
 }
+
+/// An LLD final link runs the commands after the last INSERT once the image
+/// is laid out, so `.` there is the end of the layout, not GNU ld's zero.
+#[test]
+fn lld_trailing_insert_assignments_see_the_end_of_the_layout() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let object = t.object("end.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 100\n");
+    let linker = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
+    let script = t.path("script.ld");
+    std::fs::write(
+        &script,
+        "SECTIONS { .ins : { QUAD(0) } } INSERT AFTER .bss;\nhere = .;\nend = ADDR(.ins) + SIZEOF(.ins);\n",
+    )
+    .unwrap();
+    let image = t.path("image");
+    Command::new(&linker).arg("-T").arg(&script).input_output(&object, &image).checked_as("trailing INSERT dot");
+    let end = sym_addr_opt(&image, "end").unwrap();
+    assert!(end > 0x1000);
+    assert_eq!(sym_addr_opt(&image, "here"), Some(end));
+}
