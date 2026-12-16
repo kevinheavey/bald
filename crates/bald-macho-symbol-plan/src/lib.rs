@@ -208,8 +208,12 @@ fn defined_symbols(
             let is_absolute = matches!(definition, Def::Absolute { .. });
             match globals.entry(name) {
                 Entry::Occupied(_) if weak.is_some() => {
+                    // Hidden only if every copy is (a plain global copy makes
+                    // the definition public); but once a copy is private
+                    // extern, ld64 picks it over an auto-hidden one, so no
+                    // export list can make it public.
                     if let (Some(hidden), Some(merged)) = (weak, weak_defs.get_mut(&name)) {
-                        *merged &= hidden;
+                        *merged = (*merged & hidden & 1) | ((*merged | hidden) & 2);
                     }
                 }
                 Entry::Occupied(mut entry) if weak_defs.remove(&name).is_some() => {

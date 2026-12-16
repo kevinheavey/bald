@@ -481,3 +481,31 @@ fn dead_strip_keeps_exported_absolute_symbols_under_export_lists() {
         assert!(exports.lines().any(|line| line.ends_with(" _abs_sym [absolute]")), "{name}: {exports}");
     }
 }
+
+/// ld64 prefers a private-extern weak copy over an auto-hidden
+/// (`.weak_def_can_be_hidden`) one, so the definition stays hidden and an
+/// export list cannot export it. The merge forgot the private-extern copy and
+/// the export list exported it.
+#[test]
+fn private_extern_weak_copy_stays_hidden_beside_an_auto_hidden_one() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let main =
+        assemble(&t, "arm64", "main.s", ".text\n.globl _main\n_main: ret\n.data\n.globl _tab\n_tab: .quad _s1\n");
+    let private = assemble(
+        &t,
+        "arm64",
+        "private.s",
+        ".data\n.globl _s1\n.private_extern _s1\n.weak_definition _s1\n_s1: .quad 1\n",
+    );
+    let auto = assemble(&t, "arm64", "auto.s", ".data\n.globl _s1\n.weak_def_can_be_hidden _s1\n_s1: .quad 2\n");
+    let list = write_fixture(t.path("exports.txt"), "_s*\n_main\n");
+    for (index, order) in [[&private, &auto], [&auto, &private]].into_iter().enumerate() {
+        let out = t.path(&format!("out{index}"));
+        let mut args = vec![main.to_str().unwrap(), "-exported_symbols_list", list.to_str().unwrap()];
+        args.extend(order.iter().map(|path| path.to_str().unwrap()));
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), "bald");
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(!exports.contains("_s1"), "{exports}");
+    }
+}
