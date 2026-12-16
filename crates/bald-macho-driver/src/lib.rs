@@ -147,7 +147,9 @@ fn link_inner(
         && !macho_args.no_pie
         && common.trace == 0
         && !macho_args.why_load
-        && macho_args.why_live.is_empty()
+        // Without -dead_strip, -why_live reports nothing: a full link only
+        // warns that it is ignored, which a retained link replays.
+        && (macho_args.why_live.is_empty() || !macho_args.dead_strip)
     {
         // An attempt counts from here (`Record::refused_as`), and its patch reads the
         // old link-edit and unwind tables: have the system fetch them meanwhile.
@@ -640,7 +642,7 @@ fn link_inner(
         || macho_args.warn_unused_dylibs
         || macho_args.warn_duplicate_libraries
         || macho_args.oso_prefix.is_some()
-        || !macho_args.why_live.is_empty();
+        || !macho_args.why_live.is_empty() && macho_args.dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
         diagnostics.warn(format_args!("-objc_stubs_small is not supported on x86_64; using fast stubs"));

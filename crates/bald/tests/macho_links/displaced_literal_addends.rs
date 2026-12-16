@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn link(t: &Md, object: &Path, cache: bool) -> (PathBuf, String) {
+    link_with(t, object, cache, &[])
+}
+
+fn link_with(t: &Md, object: &Path, cache: bool, extra: &[&str]) -> (PathBuf, String) {
     let dir = t.path(if cache { "cached" } else { "fresh" });
     std::fs::create_dir_all(&dir).unwrap();
     let image = dir.join("app");
@@ -28,6 +32,7 @@ fn link(t: &Md, object: &Path, cache: bool) -> (PathBuf, String) {
             "-o",
         ])
         .arg(&image)
+        .args(extra)
         .arg(object)
         .env("BALD_CACHE", if cache { t.path("cache") } else { "0".into() })
         .checked_output();
@@ -57,19 +62,29 @@ fn implicit_pointer_addends_keep_the_literal_they_address() {
     assert_eq!(pointer_target(&image), b"XYZ\0");
 }
 
+/// Relinked in full (`-no_uuid` keeps a static image from being patched),
+/// the image is a scratch link's; patched, it keeps the literals it had,
+/// and the pointer reaches the one its new addend names.
 #[test]
 fn edited_implicit_addends_invalidate_retained_liveness() {
-    let Some(t) = Md::with_tools_quiet() else { return };
-    let object = t.cc("pointer.s", &pointer_source(4));
-    let (image, _) = link(&t, &object, true);
-    assert_eq!(pointer_target(&image), b"XYZ\0");
-    t.cc("pointer.s", &pointer_source(8));
-    let (image, stats) = link(&t, &object, true);
-    assert_eq!(pointer_target(&image), b"def\0", "{stats}");
-    let (fresh, _) = link(&t, &object, false);
-    assert!(std::fs::read(image).unwrap() == std::fs::read(fresh).unwrap(), "cached image differs from a scratch link");
-    let (image, _) = link(&t, &object, true);
-    assert_eq!(pointer_target(&image), b"def\0");
+    for patched in [false, true] {
+        let Some(t) = Md::with_tools_quiet() else { return };
+        let extra: &[&str] = if patched { &[] } else { &["-no_uuid"] };
+        let object = t.cc("pointer.s", &pointer_source(4));
+        let (image, _) = link_with(&t, &object, true, extra);
+        assert_eq!(pointer_target(&image), b"XYZ\0");
+        t.cc("pointer.s", &pointer_source(8));
+        let (image, stats) = link_with(&t, &object, true, extra);
+        assert_eq!(pointer_target(&image), b"def\0", "{stats}");
+        assert_eq!(stats.contains("patch-link"), patched, "{stats}");
+        let (fresh, _) = link_with(&t, &object, false, extra);
+        if !patched {
+            let same = std::fs::read(&image).unwrap() == std::fs::read(fresh).unwrap();
+            assert!(same, "cached image differs from a scratch link");
+        }
+        let (image, _) = link_with(&t, &object, true, extra);
+        assert_eq!(pointer_target(&image), b"def\0");
+    }
 }
 
 #[test]

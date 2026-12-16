@@ -11360,6 +11360,7 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
+ "bald-macho-incr-weak-stubs",
  "bald-macho-input",
  "bald-macho-patch",
  "bald-macho-patch-snapshot",
@@ -11807,6 +11808,15 @@ dependencies = [
  "bald-macho-thunks",
  "bald-macho-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-weak-stubs"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-macho-incr-image",
+ "bald-macho-types",
 ]
 
 [[package]]

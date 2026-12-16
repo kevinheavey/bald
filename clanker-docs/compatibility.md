@@ -504,6 +504,14 @@ or more runnable tasks than CPUs, as when Cargo links many test binaries at
 once) leaves it as holes instead, which take no disk space. The output's
 bytes are the same either way.
 
+A Mach-O static executable (`-static`) is patched as a dynamic one is,
+keeping what a static link writes: no fixups, no dynamic symbol table, no
+export trie, and pointers that hold their targets' addresses. So is an
+image linked with `-no_data_in_code_info`. A patch needs the image's
+UUID, so `-no_uuid` outputs still relink in full. `-why_live` without
+`-dead_strip` only warns that it is ignored, and leaves relinks
+incremental; with `-dead_strip` its report needs a full link.
+
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
 incremental linking.

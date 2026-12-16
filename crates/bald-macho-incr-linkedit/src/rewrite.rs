@@ -124,6 +124,9 @@ pub(crate) fn rebuild(
         head(sym + field, value)?;
     }
     let [locals, defined, undefined] = counts;
+    if image.dysymtab.command == 0 {
+        return Ok(Tail { code_limit, strings_used: strings as u64 });
+    }
     for (field, value) in
         [(12, locals), (16, locals), (20, defined), (24, locals + defined), (28, undefined), (56, layout.indirect)]
     {

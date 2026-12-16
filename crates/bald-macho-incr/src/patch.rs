@@ -475,7 +475,7 @@ pub fn patch(
         }
     }
     if header_flags & 0x10000 != 0 {
-        for (name, address) in image.weak_stubs(&file).ok_or("weak call stubs cannot be proved")? {
+        for (name, address) in bald_macho_incr_weak_stubs::read(&image, &file).ok_or("weak stubs cannot be proved")? {
             let Some(id) = mini.names.find(&name) else {
                 continue;
             };
@@ -625,6 +625,7 @@ pub fn patch(
         }
     }
     let mut dyld = match image.dyld_info {
+        _ if image.static_image => bald_macho_incr_linkedit::linkedit::Dyld::Static,
         Some(info) => {
             let read = |(offset, size): (u32, u32)| {
                 OutputImage::read_at(&file, u64::from(offset), size as usize).ok_or("the dyld info cannot be read")
@@ -704,7 +705,8 @@ pub fn patch(
             base: image.base(),
             weak_defines: header_flags & 0x8000 != 0,
         },
-    )?;
+    )?
+    .filter(|_| !image.static_image); // A static image exports nothing.
     crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {
         let weak = bald_macho_incr_exports::has_weak(exports)?;
@@ -732,7 +734,7 @@ pub fn patch(
     // even when no relocation happens to reference that definition.
     let flags = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
     let flags = u32::from_le_bytes(flags.try_into().unwrap());
-    if has_weak_exports {
+    if has_weak_exports && !image.static_image {
         overlay.write(24, &(flags | 0x1_0000).to_le_bytes()).ok_or("weak export header flags cannot be updated")?;
     }
     let added_optional = bald_macho_incr_imports::policy::rewrite(

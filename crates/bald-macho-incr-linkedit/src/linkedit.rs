@@ -17,11 +17,12 @@ const N_SECT: u8 = 0xe;
 const N_ABS: u8 = 0x2;
 const INDIRECT_FLAGS: u32 = 0xC000_0000;
 
-/// The new fixups: a chained-fixups blob, or the classic rebase and bind
-/// streams.
+/// The new fixups: a chained-fixups blob, the classic rebase and bind
+/// streams, or none for a static executable, whose pointers hold targets.
 pub enum Dyld {
     Chained(Vec<u8>),
     Classic { rebase: Vec<u8>, bind: Vec<u8>, weak_bind: Vec<u8> },
+    Static,
 }
 
 /// The link's symbol-table options, as the full link applied them.
@@ -191,7 +192,14 @@ pub fn rebuild(
         }
     };
     let dysymtab = image.dysymtab;
-    let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
+    // A static image has no LC_DYSYMTAB, but its table has the same parts:
+    // locals and stabs, then external definitions, then undefined names.
+    let (nlocal, ndef) = if dysymtab.command != 0 {
+        (dysymtab.nlocal as usize, dysymtab.ndef as usize)
+    } else {
+        let nlocal = symbols.iter().position(|symbol| symbol.n_type & 0xe1 == 1).unwrap_or(symbols.len());
+        (nlocal, symbols[nlocal..].iter().take_while(|symbol| symbol.n_type & 0xe != 0).count())
+    };
     let string = |overlay: &mut LinkeditOverlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
         let old = (u64::from(symtab.stroff), old_strings.as_slice());
         string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
@@ -692,7 +700,8 @@ pub fn rebuild(
         .copied()
         .collect();
     let added = bald_macho_finish_emit::data_in_code(&mini.objects, &mini.placements, &mini.out_secs);
-    if !added.is_empty() {
+    // An image without the table (`-no_data_in_code_info`, static) has none.
+    if !added.is_empty() && image.data_in_code.command != 0 {
         data_in_code.extend(added);
         data_in_code.as_chunks_mut::<8>().0.sort_unstable_by_key(|entry| {
             (
@@ -710,6 +719,7 @@ pub fn rebuild(
     let (rebase, bind, chained, weak_bind): (&[u8], &[u8], &[u8], &[u8]) = match dyld {
         Dyld::Chained(chained) => (&[], &[], chained, &[]),
         Dyld::Classic { rebase, bind, weak_bind } => (rebase, bind, &[], weak_bind),
+        Dyld::Static => (&[], &[], &[], &[]),
     };
 
     // An unchanged trie is borrowed from the old image, to stay in place.

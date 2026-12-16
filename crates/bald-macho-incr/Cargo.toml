@@ -33,6 +33,7 @@ bald-macho-incr-sign.workspace = true
 bald-macho-incr-slots.workspace = true
 bald-macho-incr-state.workspace = true
 bald-macho-incr-tables.workspace = true
+bald-macho-incr-weak-stubs.workspace = true
 bald-macho-input.workspace = true
 bald-macho-patch-snapshot.workspace = true
 bald-macho-types.workspace = true
