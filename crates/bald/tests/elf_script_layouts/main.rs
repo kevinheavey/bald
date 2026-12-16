@@ -47,6 +47,7 @@ mod lld_magic_script_headers;
 mod lld_many_script_sections_scale;
 mod lld_next_section;
 mod lld_overlay_phdrs_file_overlap;
+mod lld_phdrs_member_after_another_load;
 mod lld_script_data_nonalloc;
 mod lld_script_entry_warning;
 mod lld_script_headers_not_writable;

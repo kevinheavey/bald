@@ -5,7 +5,7 @@ use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bald_test_support_base::cross::Cross;
+use bald_test_support_base::cross::{Cross, Ld};
 
 fn setup() -> Option<Cross> {
     Cross::glibc::<false>(
@@ -545,4 +545,52 @@ fn local_dynamic_offset_of_another_modules_thread_local_is_refused() {
         return;
     };
     bald_test_support_dynamic::elf_cross_dynamic::local_dynamic_external_refused(&t, "R_SPARC_TLS_LDO_HIX22");
+}
+
+/// A pointer in a packed struct is a misaligned word. glibc applies
+/// `R_SPARC_64` and `R_SPARC_RELATIVE` with one aligned store, which traps
+/// there, so both modes write `R_SPARC_UA64` as GNU ld does, in a PIE and in
+/// a shared library.
+#[test]
+fn misaligned_pointer_words_use_unaligned_dynamic_relocations_in_both_modes() {
+    let Some(t) = setup() else {
+        return;
+    };
+    let lld_dir = t.path("lld-dir");
+    std::fs::create_dir_all(&lld_dir).unwrap();
+    // Named `ld`, Bald runs in its default (LLD) mode and takes the
+    // driver's `-relax`, which `ld.lld` refuses.
+    bald_test_support_base::fs::make_file_link(bald_test_support_base::bald_executable(), lld_dir.join("ld")).unwrap();
+    let lld_flags = [format!("-B{}", lld_dir.display())];
+    t.write(
+        "lib.c",
+        "int arr[4] = {10, 11, 12, 13};\n\
+         struct S { char c; int *p; } __attribute__((packed));\n\
+         struct S s[2] = {{1, &arr[1]}, {2, &arr[2]}};\n\
+         int get(int i) { return *s[i].p; }\n",
+    );
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nint get(int);\n\
+         int arr2[2] = {5, 6};\n\
+         struct T { char c; int *p; } __attribute__((packed));\n\
+         struct T u = {1, &arr2[1]};\n\
+         int main(void) { printf(\"%d %d %d\\n\", get(0), get(1), *u.p); return 0; }\n",
+    );
+    t.cc(&["-O2", "-fPIC", "-c", "lib.c", "-o", "lib.o"]);
+    t.cc(&["-O2", "-fPIE", "-c", "main.c", "-o", "main.o"]);
+    for (mode, flags) in [("gnu", &[][..]), ("lld", &lld_flags[..])] {
+        let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
+        let ld = if mode == "gnu" { Ld::Bald } else { Ld::Gnu };
+        let lib = format!("{mode}/libt.so");
+        std::fs::create_dir_all(t.path(mode)).unwrap();
+        t.ok("gcc", ld, &[&flags[..], &["-shared", "lib.o", "-o", &lib]].concat());
+        let exe = format!("{mode}/main");
+        t.ok("gcc", ld, &[&flags[..], &["-pie", "main.o", "-L", mode, "-lt", "-o", &exe]].concat());
+        t.expect_in(&exe, mode, "11 12 6\n");
+        for file in [&lib, &exe] {
+            let relocations = t.readelf(&["-r"], file);
+            assert!(relocations.contains("R_SPARC_UA64"), "{mode} {file}: {relocations}");
+        }
+    }
 }

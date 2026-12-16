@@ -33,6 +33,9 @@ pub struct Old<'s> {
     /// The names unchanged inputs refer to or define data by, found once a
     /// datum outgrows its place.
     held: std::cell::OnceCell<HashSet<&'s str>>,
+    /// The full link's merged strings by their bytes, once a replaced input
+    /// has one to place.
+    pooled: std::cell::OnceCell<HashMap<&'s [u8], u64>>,
 }
 
 /// Bytes can identify a replacement only for relocation-free read-only data.
@@ -92,6 +95,28 @@ impl<'s> Old<'s> {
         !s.local() && !exported && !held.contains(s.name)
     }
 
+    /// Where the full link's merged strings already hold a relocation-free
+    /// string segment's bytes, suitably aligned: a place no input owns, whose
+    /// bytes stay until a full link, as a fresh link would merge it there.
+    pub fn pooled(&self, image: &Image<'s>, object: &bald_wasm_object::object::Object<'_>, di: usize) -> Option<u64> {
+        let chunk =
+            object.data.get(di).filter(|c| c.relocs.is_empty() && object.data_strings.get(di) == Some(&true))?;
+        let pooled = self.pooled.get_or_init(|| {
+            let mut pooled = HashMap::new();
+            for &(base, len) in &self.state.strings {
+                let Some(bytes) = usize::try_from(len).ok().and_then(|len| image.data(base, len)) else { continue };
+                let mut at = base;
+                for string in bytes.split_inclusive(|&b| b == 0) {
+                    pooled.entry(string).or_insert(at);
+                    at += string.len() as u64;
+                }
+            }
+            pooled
+        });
+        let at = *pooled.get(chunk.bytes)?;
+        at.is_multiple_of(1 << chunk.alignment().min(32)).then_some(at)
+    }
+
     pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {
         self.constants.get(constant.0).copied()
     }
@@ -109,6 +134,7 @@ impl<'s> Old<'s> {
             replaced: HashSet::new(),
             state,
             held: Default::default(),
+            pooled: Default::default(),
         };
         let mut room = Vec::new();
         for (o, object) in state.objects.iter().enumerate() {
@@ -154,6 +180,15 @@ impl<'s> Old<'s> {
         old.room = bald_wasm_replace_image::DataRoom::new(room);
         old
     }
+}
+
+/// A replaced input's placed segments but the merged strings it reuses,
+/// which stay the link's: no input's place a later patch may reuse.
+pub fn owned(
+    segments: &[Option<bald_wasm_replace_check::indices::SegmentPlacement>],
+) -> Vec<Option<bald_wasm_replace_check::indices::SegmentPlacement>> {
+    use bald_wasm_replace_check::indices::SegmentPlacement;
+    segments.iter().map(|s| s.filter(|s| !matches!(s, SegmentPlacement::Existing(_)))).collect()
 }
 
 #[test]

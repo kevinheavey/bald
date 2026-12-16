@@ -541,3 +541,36 @@ fn addr30_is_pc_relative_and_keeps_the_low_bits() {
         assert!(!readelf_stdout(&["-rW"], &image).contains("R_PPC_"));
     }
 }
+
+/// `-fPIC -mlongcall` inline PLT calls (`R_PPC_PLT16_*` with addend 0x8000)
+/// are relative to r30, which points into the object's own `.got2`. After
+/// `-r` merges two objects' `.got2`, the second object's addends move with
+/// its `.got2`, as its `R_PPC_PLTREL24` addends do, so its calls still load
+/// their own slots in a final PIE.
+#[test]
+fn relocatable_links_move_inline_plt_addends_with_got2() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write(
+        "a.c",
+        "int fb(int);\nstatic int pad_a[3] = {1, 2, 3};\nint *ga(void) { return pad_a; }\n\
+         int fa(int x) { return fb(x) + 1; }\n",
+    );
+    t.write(
+        "b.c",
+        "int fc(int);\nstatic int pad_b[2] = {4, 5};\nint *gb(void) { return pad_b; }\n\
+         int fb(int x) { return fc(x) * 2; }\nint fc(int x) { return x + 100; }\n",
+    );
+    t.write(
+        "m.c",
+        "#include <stdio.h>\nint fa(int); int *ga(void); int *gb(void);\n\
+         int main(void) { printf(\"r=%d %d %d\\n\", fa(5), ga()[2], gb()[1]); return 0; }\n",
+    );
+    for name in ["a", "b", "m"] {
+        t.cc(&["-O2", "-fPIC", "-mlongcall", "-c", &format!("{name}.c"), "-o", &format!("{name}.o")]);
+    }
+    t.bald_ok(&["-r", "a.o", "b.o", "-o", "ab.o"]);
+    t.cc(&["-pie", "m.o", "ab.o", "-o", "relocatable"]);
+    t.expect("relocatable", "r=211 3 5\n");
+}

@@ -326,7 +326,7 @@ fn unaligned_type(arch: Arch, lld: bool, address: u64, kind: u32) -> u32 {
             return 25;
         }
     }
-    if lld || address.is_multiple_of(arch.word_size()) || kind != r_abs64(arch) {
+    if lld && arch != Arch::Sparc64 || address.is_multiple_of(arch.word_size()) || kind != r_abs64(arch) {
         return kind;
     }
     match arch {

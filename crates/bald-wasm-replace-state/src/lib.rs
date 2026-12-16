@@ -118,9 +118,20 @@ pub struct State {
     /// constructors or retained data wait for a live definition, or None
     /// if one has none.
     pub witnesses: Option<Vec<Witness>>,
+    /// The full link's merged string pools (address, length): no input's
+    /// place, so their bytes stay until a full link.
+    pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL6";
+/// What a full link records for re-placing patches beyond where it put
+/// each input.
+#[derive(Clone, Debug, Default)]
+pub struct Facts {
+    pub witnesses: Option<Vec<Witness>>,
+    pub strings: Vec<(u64, u64)>,
+}
+
+const MAGIC: &[u8; 8] = b"BWAREPL7";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
@@ -146,6 +157,8 @@ impl State {
         word(&mut out, self.memory.occupied());
         word(&mut out, self.memory.reserved());
         word(&mut out, u64::from(self.replaced));
+        write_usize(&mut out, self.strings.len());
+        self.strings.iter().for_each(|&(at, len)| [at, len].into_iter().for_each(|w| word(&mut out, w)));
         write_usize(&mut out, self.objects.len());
         for object in &self.objects {
             write_blob(&mut out, object.name.as_bytes());
@@ -221,6 +234,7 @@ impl State {
         let output = (input.word()?, input.word()?);
         let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
         let replaced = input.word()? != 0;
+        let strings = input.list::<16, _>(|input| Some((input.word()?, input.word()?)))?;
         let objects = input.list::<32, _>(|input| {
             let name = input.string()?;
             let functions = input.list::<16, _>(|input| {
@@ -275,7 +289,7 @@ impl State {
             Some(Witness { target, root, nodes, import })
         })?;
         let witnesses = complete.then_some(witnesses);
-        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses })
+        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses, strings })
     }
 
     /// Where the state of the link whose cache is at `cache` is kept.
@@ -321,7 +335,7 @@ pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,
     objects: Option<Vec<(String, Object)>>,
-    witnesses: Option<Vec<Witness>>,
+    Facts { witnesses, strings }: Facts,
     (global_base, stack_first, room): (Option<u64>, Option<u64>, Option<(u64, u64)>),
 ) {
     let memory = match room {
@@ -336,7 +350,7 @@ pub fn record(
             let objects = (objects.into_iter())
                 .map(|(name, object)| Object { name: bald_input_name::stable_input_name(&name).into_owned(), ..object })
                 .collect();
-            State { output, memory, replaced: false, objects, witnesses }.save(cache);
+            State { output, memory, replaced: false, objects, witnesses, strings }.save(cache);
         }
         None => {
             let _ = std::fs::remove_file(State::path(cache));
@@ -396,6 +410,7 @@ mod tests {
                     import: String::new(),
                 },
             ]),
+            strings: vec![(2048, 300)],
         };
         let bytes = state.encode();
         assert_eq!(&bytes[24..32], &(1u64 << 20).to_le_bytes());

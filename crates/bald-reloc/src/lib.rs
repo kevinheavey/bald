@@ -572,10 +572,12 @@ pub fn relative_record(
     }
 }
 
-/// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words.
+/// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words;
+/// LLD mode keeps them on sparc64, whose glibc traps on the aligned forms.
 #[inline]
 pub fn unaligned_dynamic_word(arch: Arch, lld: bool, address: u64) -> bool {
-    !lld && matches!(arch, Arch::Sparc64 | Arch::Ppc32 | Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1)
+    (!lld || arch == Arch::Sparc64)
+        && matches!(arch, Arch::Sparc64 | Arch::Ppc32 | Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1)
         && !address.is_multiple_of(arch.word_size())
 }
 

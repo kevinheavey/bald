@@ -595,8 +595,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             } else {
                                 addend.wrapping_add(extra).wrapping_add(
                                     if obj.e_machine == bald_elf_types::EM_PPC
-                                        && rtype == bald_elf_ppc32::R_PPC_PLTREL24
-                                        && addend != 0
+                                        && bald_elf_ppc32::got2_relative(rtype, addend)
                                     {
                                         got2
                                     } else {

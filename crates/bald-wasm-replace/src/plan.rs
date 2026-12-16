@@ -163,6 +163,7 @@ pub fn plan<'a>(
                         } else {
                             let len = placing.object.data[di].bytes.len() as u64;
                             if old.room.fits(base, len)
+                                && old.pooled(&image, &placing.object, di).is_none()
                                 && let Some(range) = claimed.claim(base, len)
                             {
                                 *segment = Some(SegmentPlacement::Retained(range));
@@ -196,10 +197,8 @@ pub fn plan<'a>(
                     _ => {}
                 }
             }
-            if same {
-                // Any target still unknown is checked when the bytes are.
-                placing.same[ci] = true;
-            }
+            // Any target still unknown is checked when the bytes are.
+            placing.same[ci] = same;
         }
     }
     // Read-only constants no function told of, by their bytes.
@@ -209,9 +208,9 @@ pub fn plan<'a>(
             if placing.segments[di].is_none()
                 && let Some(constant) = bald_wasm_replace_old::ReusableConstant::of(&placing.object, di)
             {
-                let at = old.constant(constant);
-                placing.segments[di] =
-                    at.and_then(|at| claimed.claim(at, chunk.bytes.len() as u64)).map(SegmentPlacement::Constant);
+                let claim = |at| claimed.claim(at, chunk.bytes.len() as u64).map(SegmentPlacement::Constant);
+                let pooled = || old.pooled(&image, &placing.object, di).map(SegmentPlacement::Existing);
+                placing.segments[di] = old.constant(constant).and_then(claim).or_else(pooled);
             }
         }
     }
@@ -442,7 +441,8 @@ fn updated(
         (state.objects.iter()).filter(|o| !replaced.contains(o.name.as_str())).cloned().collect();
     let mut customs = customs.into_iter();
     for ((placing, (path, _)), customs) in placings.iter().zip(inputs).zip(customs.by_ref()) {
-        let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &placing.segments);
+        let segments = bald_wasm_replace_old::owned(&placing.segments);
+        let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &segments);
         let name = bald_input_name::stable_input_name(path).into_owned();
         let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(&placing.object);
         let record = Record { name, functions, data, customs, interface, uses, weak_uses, ..Default::default() };
@@ -454,5 +454,5 @@ fn updated(
         let parts = (&p.object, &p.bodies[..], &p.segments[..], &p.want);
         bald_wasm_replace_check::update_pull(&mut objects, &pull.name, parts, customs);
     }
-    State { output: state.output, memory: state.memory, replaced: true, objects, witnesses: None }
+    State { output: state.output, replaced: true, objects, strings: state.strings.clone(), ..Default::default() }
 }

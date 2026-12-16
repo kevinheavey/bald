@@ -112,6 +112,20 @@ pub const NOP: u32 = 0x6000_0000;
 /// How far `bl` reaches: a signed 26-bit byte offset.
 pub const BRANCH_RANGE: i64 = 1 << 25;
 
+/// Whether a relocation's addend is r30's offset into its object's `.got2`
+/// (`-fPIC` code), which moves with that `.got2` when `-r` merges it: a
+/// nonzero `R_PPC_PLTREL24` addend, and an inline PLT call's (`-mlongcall`,
+/// `-fno-plt`) `R_PPC_PLT16_*`, `PLTSEQ` and `PLTCALL` addend of 0x8000 or
+/// more. GNU ld moves only `R_PPC_PLTREL24`; its final link hides that by
+/// turning inline calls to local functions into `bl`.
+pub const fn got2_relative(rtype: u32, addend: i64) -> bool {
+    match rtype {
+        R_PPC_PLTREL24 => addend != 0,
+        R_PPC_PLT16_LO | R_PPC_PLT16_HI | R_PPC_PLT16_HA | R_PPC_PLTSEQ | R_PPC_PLTCALL => addend >= 0x8000,
+        _ => false,
+    }
+}
+
 /// The split immediate of POWER9 `addpcis`, excluding opcode/register bits;
 /// `R_PPC_REL16DX_HA` and `R_PPC64_REL16DX_HA` both write it.
 #[inline]
