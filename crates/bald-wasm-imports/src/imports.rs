@@ -380,7 +380,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 values.insert(*r, 0);
             }
             (1, _) if dynamic => {
-                check_dynamic(s, *r, shared.is_some() || opts.allowed_undefined.contains(external));
+                let stub = || stubs.contains_key(external);
+                check_dynamic(s, *r, shared.is_some() || opts.allowed_undefined.contains(external) || stub());
                 let key = (GotModule::Mem.name(), s.name);
                 let index = *global_import_ids.entry(key).or_insert_with(|| {
                     let index = global_imports.len() as u32;
@@ -787,12 +788,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             synthetic_globals.push((base, false));
         }
     }
-    let tls_base = SyntheticGlobal::TlsBase;
     // Without garbage collection wasm-ld keeps a __tls_base an input leaves undefined (if only in debug info).
-    let (tls, gc) = (tls_base.name(), opts.module.gc.enabled());
-    let wants = |o: &Object<'_>| o.symbols.iter().any(|s| s.kind == 2 && s.undefined() && s.name == tls);
+    let (tls_base, gc) = (SyntheticGlobal::TlsBase, opts.module.gc.enabled());
+    let wants = |o: &Object<'_>| o.symbols.iter().any(|s| s.kind == 2 && s.undefined() && s.name == tls_base.name());
     let unswept = || objects.iter().zip(active).any(|(o, &a)| a && wants(o));
-    if (opts.export_all || named(tls) || !gc && unswept())
+    if (opts.export_all || named(tls_base.name()) || !gc && unswept())
         && !opts.relocatable()
         && !opts.multithreaded()
         && !defs.contains_key(tls_base.name())
