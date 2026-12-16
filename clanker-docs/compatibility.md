@@ -98,6 +98,11 @@ reference linkers and known limitations.
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
   both.
+- With `-N`/`-n`, LLD mode starts the TLS block at its strictest alignment
+  even when a later TLS section sets it (`.tdata` then an over-aligned
+  `.tbss`). ld.lld 23 leaves the block where the first section falls, so the
+  thread-pointer offsets it writes miss the variables and the program
+  crashes.
 - `-r` in LLD mode extends the last record of an input `.eh_frame` over the
   alignment padding before the next input, as GNU mode (and GNU ld) do.
   ld.lld (18 to 23) leaves the zero fill, which reads as a terminator when

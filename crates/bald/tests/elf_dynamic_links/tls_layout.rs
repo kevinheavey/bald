@@ -95,8 +95,11 @@ fn a34_tlslayout_02_gnu_shared_tlsdesc_records_are_lazy_plt_relocations() {
     );
 }
 
+/// LLD 23 keeps .tdata's own alignment under -N, so the block starts unaligned
+/// and the thread-pointer offsets it computes miss the variables at run time.
+/// bald places the first TLS section at the block's strictest alignment.
 #[test]
-fn a34_tlslayout_03_lld_first_tls_section_keeps_its_own_alignment() {
+fn a34_tlslayout_03_lld_first_tls_section_starts_at_the_block_alignment() {
     let t = &scratch_dir();
     gas(
         t,
@@ -107,13 +110,12 @@ fn a34_tlslayout_03_lld_first_tls_section_keeps_its_own_alignment() {
     );
     linked(t, "ld.lld", &["-N", "a.o", "-o", "a.out"]);
     let image = t.join("a.out");
-    let (text, _) = section(&image, ".text");
     let (tdata, align) = section(&image, ".tdata");
     assert_eq!(align, 1, "LLD keeps .tdata's own sh_addralign");
-    assert_eq!(tdata, text + 14, ".tdata follows .text unpadded (LLD 23: 0x2000f6 after a 14-byte .text)");
+    assert_eq!(tdata % 64, 0, "the block starts at its strictest alignment");
     let tls = pt_tls(&image).expect("PT_TLS");
     assert_eq!(tls[1], tdata, "PT_TLS starts at .tdata");
-    assert_eq!(symbol_value(&image, "b"), (tdata + 1).next_multiple_of(64) - tdata, "b's TLS offset");
+    assert_eq!(symbol_value(&image, "b"), 64, "b's TLS offset");
 }
 
 #[test]
