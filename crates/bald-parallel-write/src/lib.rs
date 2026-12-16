@@ -182,12 +182,15 @@ impl<T> UninitVec<T> {
         SharedInit { slots: SharedMut::new(&mut self.slots) }
     }
 
-    /// Fault the slots' pages in before writers scatter across them: a 2 MiB
-    /// run of pages per task. Small pages fault under their page table's
-    /// lock, and workers each faulting pages of the same 2 MiB spun on it
-    /// (ruff's merge dedup, whose 32 shards write a shared 3 MB array).
+    /// Fault the slots' pages in before writers scatter across them: a
+    /// 256 KiB run of pages per task. Small pages fault under their page
+    /// table's lock, and workers each faulting pages of the same 2 MiB in
+    /// scattered order spun on it (ruff's merge dedup, whose 32 shards write
+    /// a shared 3 MB array). Consecutive runs contend little, and a 2 MiB
+    /// run per task left ruff's array to two workers for 0.75 ms (256 KiB:
+    /// 0.2 ms).
     pub fn prefault(&mut self, par: &bald_par::Par) {
-        const RUN: usize = 2 << 20;
+        const RUN: usize = 256 << 10;
         const PAGE: usize = 4096;
         let bytes = self.slots.len() * size_of::<T>();
         if bytes < 2 * PAGE {
