@@ -101,7 +101,7 @@ def has_tests(meta: dict[str, str]) -> bool:
 
 def candidates(args: argparse.Namespace) -> list[dict]:
     """Packages the full run built, that ship linked ELF files and have tests."""
-    base = args.root / "base"
+    base = args.root / rb.BASE_DIR
     out = []
     for done in sorted((args.full / "pkgs").glob("*/done.json")):
         d = json.loads(done.read_text())
@@ -238,10 +238,10 @@ def bald_only(ref: dict, bald: dict) -> list[str]:
 def nspawn_arm(args: argparse.Namespace, merged: Path, rec: Path, store: Path, argv: list[str]) -> list[str]:
     # Links are captured into a scratch store deleted with the job, not the
     # corpus store: only the records (hashes) are kept.
-    cmd = [f"--bind={store}:/corpus/store" if c.endswith(":/corpus/store") else c
+    cmd = [f"--bind={store}:/corpus/store:idmap" if c.endswith(":/corpus/store:idmap") else c
            for c in rb.nspawn(args, merged, rec, argv)]
     i = cmd.index("--console=pipe")
-    return cmd[:i] + [f"--bind-ro={args.test_linker}:{TEST_LINKER_DIR}"] + cmd[i:]
+    return cmd[:i] + [f"--bind-ro={args.test_linker}:{TEST_LINKER_DIR}:idmap"] + cmd[i:]
 
 
 def run_package(args: argparse.Namespace, row: dict) -> dict:
@@ -413,9 +413,9 @@ def main() -> int:
         sample_path.write_text("".join(json.dumps({**r, "seed": args.seed, "pool": len(pool)}) + "\n"
                                        for r in todo))
     setup_test_linker(args)
-    rb.install_scripts(args.root / "base")
+    rb.install_scripts(args.root / rb.BASE_DIR)
     rb.STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
-    rb.BASE_KEYS = dep_layers.vdb_keys(args.root / "base", set())
+    rb.BASE_KEYS = dep_layers.vdb_keys(args.root / rb.BASE_DIR, set())
     rb.log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
 
     def guarded(row: dict) -> dict:

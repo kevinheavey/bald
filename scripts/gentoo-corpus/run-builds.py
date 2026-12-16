@@ -52,6 +52,21 @@ def log(results: Path, msg: str) -> None:
             f.write(line + "\n")
 
 
+# Jobs run in a user namespace: container root is host uid USERNS_BASE, an
+# unprivileged user, so a build that escapes systemd-nspawn is not host root.
+# Their root trees (BASE_DIR, dependency layers, job upper dirs) are owned by
+# the shifted IDs (shift-owner.py); the shared bind mounts are ID-mapped, so
+# files there keep host IDs.
+USERNS_BASE = 0x60000000
+BASE_DIR = "base-userns"
+
+
+def shift_owner(*trees: Path) -> None:
+    """Shift host-owned entries under `trees` into the job's ID range."""
+    subprocess.run([sys.executable, str(HERE / "shift-owner.py"), str(USERNS_BASE), *map(str, trees)],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
 def install_scripts(base: Path) -> None:
     dest = base / "usr/lib/corpus"
     dest.mkdir(parents=True, exist_ok=True)
@@ -64,6 +79,7 @@ def install_scripts(base: Path) -> None:
             temp = target.with_name(f".{name}.new")
             temp.write_bytes(data)
             temp.chmod(0o755)
+            os.lchown(temp, USERNS_BASE, USERNS_BASE)
             temp.replace(target)
         target.chmod(0o755)
 
@@ -165,6 +181,8 @@ def keep_sources(root: Path, rec: Path, license_text: str) -> int:
 
 
 def mount_overlay(lowers: list[Path], upper: Path, work: Path, merged: Path) -> None:
+    # The upper dir's owner is the merged root's owner.
+    os.chown(upper, USERNS_BASE, USERNS_BASE)
     subprocess.run(
         ["mount", "-t", "overlay", "overlay", "-o",
          f"lowerdir={':'.join(map(str, lowers))},upperdir={upper},workdir={work}", str(merged)],
@@ -176,11 +194,12 @@ def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -
     return [
         "timeout", "--kill-after=120", str(args.timeout),
         "systemd-nspawn", "-q", "--register=no", "--keep-unit",
+        f"--private-users={USERNS_BASE}:65536", "--private-users-ownership=off",
         "--resolv-conf=copy-host", "--console=pipe", "-D", str(merged),
-        f"--bind={args.root / 'store'}:/corpus/store",
-        f"--bind={rec}:/corpus/records",
-        f"--bind={args.root / 'distfiles'}:/var/cache/distfiles",
-        f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs",
+        f"--bind={args.root / 'store'}:/corpus/store:idmap",
+        f"--bind={rec}:/corpus/records:idmap",
+        f"--bind={args.root / 'distfiles'}:/var/cache/distfiles:idmap",
+        f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs:idmap",
         f"--setenv=MAKEOPTS=-j{args.jobs} -l{args.load}",
         *argv,
     ]
@@ -196,7 +215,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
     """
     cpv, keyword = row["cpv"], row["keyword"]
     info: dict = {}
-    base = args.root / "base"
+    base = args.root / BASE_DIR
     plan = job / "plan"
     for d in ("upper", "work", "merged"):
         (plan / d).mkdir(parents=True)
@@ -212,6 +231,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
             path = plan / "merged/etc/portage" / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+        shift_owner(plan / "upper")
         t0 = time.time()
         subprocess.run(nspawn(args, plan / "merged", rec, [
             "python3", "/usr/lib/corpus/resolve-deps.py", cpv, "/corpus/records/plan.json",
@@ -226,6 +246,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
         if src.is_dir():
             shutil.copytree(src, config / "etc/portage" / sub)
     config.mkdir(exist_ok=True)
+    shift_owner(config)
     shutil.rmtree(plan)
     try:
         planned_list = json.loads((rec / "plan.json").read_text())
@@ -312,7 +333,7 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
             layer_info = {"fallback": f"error: {e!r}"[:300]}
             lowers, chain = None, []
     stage = "build" if lowers else "all"
-    mount_overlay(lowers or [args.root / "base"], job / "upper", job / "work", job / "merged")
+    mount_overlay(lowers or [args.root / BASE_DIR], job / "upper", job / "work", job / "merged")
     cmd = nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, stage])
     peak = [0]
     done = threading.Event()
@@ -398,11 +419,11 @@ def main() -> int:
         if args.order == "revdeps":
             counts = reverse_dependency_counts(args.root / "base", set(selected))
             todo.sort(key=lambda r: (-counts.get(r["cp"], 0), r["cp"]))
-    install_scripts(args.root / "base")
+    install_scripts(args.root / BASE_DIR)
     if args.layers:
         global STORE, BASE_KEYS
         STORE = dep_layers.Store(args.layers, args.layers_budget_gb << 30)
-        BASE_KEYS = dep_layers.vdb_keys(args.root / "base", set())
+        BASE_KEYS = dep_layers.vdb_keys(args.root / BASE_DIR, set())
     log(args.results, f"run: {len(todo)} packages, {args.workers} workers, -j{args.jobs}")
 
     stop = threading.Event()

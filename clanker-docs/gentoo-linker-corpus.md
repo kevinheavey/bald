@@ -47,6 +47,20 @@ Revise concurrency and capacity after the first large builds.
 1. Freeze the tree, stage image, profile, build flags and compiler/linker
    versions. Build in disposable workers. Checkpoint per package so a broken
    dependency or exhausted worker does not discard earlier work.
+   Treat every package as untrusted: it runs build scripts, tests and
+   `pkg_*` phases from about 16,000 upstreams. Since 2026-12-17 jobs run in
+   `systemd-nspawn --private-users` (container root is host uid
+   0x60000000, `run-builds.py USERNS_BASE`) on a base copy and layers owned
+   by that range (`shift-owner.py`), with ID-mapped bind mounts. The full
+   run, the backfills before it and the part 2 test runs used nspawn as
+   host root, with the host's network and writable shared caches: a
+   container escape would have been host root. Portage's own `userpriv`,
+   `network-sandbox` and `pid-sandbox` covered compile and test phases.
+   Replays and startup checks always ran in read-only, network-less
+   bubblewrap. Still open: jobs keep the host network (fetches) and write
+   the shared store and binary-package cache, so a hostile build could
+   tamper with other packages' inputs; check stored objects against their
+   hashes before a release.
 2. Observe the final linker after compiler-driver expansion. Start from
    [the argv recorder](../scripts/capture-linker-invocation.py) and the
    [application benchmark's input tracing](../scripts/bench-captured-apps.py).
