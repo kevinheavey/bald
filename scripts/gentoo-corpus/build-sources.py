@@ -160,7 +160,7 @@ def main() -> int:
     (args.out / "distfiles").mkdir(parents=True, exist_ok=True)
     rows, problems = [], []
     for cpv in sorted(needed):
-        cp = re.match(r"(.+?)-\d", cpv).group(1)
+        cp = re.match(r"(.+)-\d[^-]*(?:-r\d+)?$", cpv).group(1)
         r = resolved.get(cpv, {})
         installed_ebuild = None
         if "error" in r:
