@@ -190,7 +190,13 @@ fn apply_section(
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
-    if stage_debug && object.is_kept_dwarf(si) {
+    // DWARF that /MERGE put in a loaded section is ordinary data there, with
+    // base relocations: lld-link leaves only discardable sections unrelocated.
+    let out = &prepared.outsecs[prepared.placements[oi][si].out.index()];
+    let dwarf = object.is_kept_dwarf(si)
+        && (out.chars & bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE != 0
+            || bald_coff_types::section_family::is_dwarf(&out.name));
+    if stage_debug && dwarf {
         applied.deferred.push(job.input);
         return Ok(());
     }
@@ -220,7 +226,6 @@ fn apply_section(
     }
     // Debug information is not loaded: its addresses need no base relocation.
     let mut unloaded = Vec::new();
-    let dwarf = object.is_kept_dwarf(si);
     let discarded_local = if opts.mingw || dwarf { DiscardedLocal::Ignore } else { DiscardedLocal::Forbid };
     let base_relocations = if dwarf { &mut unloaded } else { &mut applied.base_relocations };
     let placements = &prepared.placements[oi];
@@ -341,17 +346,9 @@ fn apply_section(
             && matches!((opts.machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
         // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
         // lld-link's debug RVAs cancel image_base because debug sections are not loaded.
+        // (ADDR64 and ADDR32 on x64 and ARM64; DIR32 on i386.)
         let debug_target = dwarf
-            && matches!(
-                (opts.machine, reloc.rtype),
-                (
-                    bald_coff_types::IMAGE_FILE_MACHINE_AMD64,
-                    bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR64
-                ) | (
-                    bald_coff_types::IMAGE_FILE_MACHINE_ARM64,
-                    bald_coff_types::IMAGE_REL_ARM64_ADDR32 | bald_coff_types::IMAGE_REL_ARM64_ADDR64
-                ) | (bald_coff_types::IMAGE_FILE_MACHINE_I386, bald_coff_types::IMAGE_REL_I386_DIR32)
-            )
+            && matches!((opts.machine, reloc.rtype), (0x8664, 1 | 2) | (0xaa64, 1 | 14) | (0x14c, 6))
             && targets_dwarf();
         let routed_absolute = target.absolute() && !gnu_section_relative;
         let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
