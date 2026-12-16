@@ -361,6 +361,11 @@ pub fn positions(
                     Command::Output(output) if matches!(output.name.as_bytes(), b".rela.plt" | b".rel.plt")))
             })
         {
+            // As GNU ld, the run starts before the script's first relocation
+            // output, so DT_RELA's one range covers the split records.
+            let rel = |entry: &Entry| statement_of(*entry).is_some_and(|s| s.inputs && is_rel(s.sh_type));
+            let plt =
+                list[..plt].iter().position(|entry| matches!(entry, Entry::Command(_)) && rel(entry)).unwrap_or(plt);
             let previous = list[..plt].iter().rev().copied().find(|entry| match entry {
                 Entry::Orphan(_) => true,
                 Entry::Command(index) => matches!(&commands[*index], Command::Output(_) | Command::Discard(_)),
@@ -539,6 +544,10 @@ pub fn empty_overwrite_positions(
     }
     if !sc.commands().iter().enumerate().any(|(ci, command)| matches!(command, Command::Output(output) if output.overwrite_orphan && by_command[ci].is_none())) { return Vec::new(); }
     overwrite::empty_positions(arch, sc, outsecs, fed, &by_command)
+}
+
+fn is_rel(sh_type: Option<u32>) -> bool {
+    matches!(sh_type, Some(SHT_RELA | SHT_REL))
 }
 
 #[cfg(test)]

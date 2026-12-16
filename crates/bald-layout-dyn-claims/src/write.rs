@@ -136,6 +136,16 @@ pub fn range(groups: &Groups, outsecs: &[OutputSection], pooled: bool, stride: u
 /// One contiguous output host sorts all of its GNU combreloc inputs together.
 #[cold]
 pub fn joined(groups: &Groups, outsecs: &[OutputSection], stride: u64) -> Option<(u64, u64, u64)> {
+    joined_in(groups, outsecs, stride, true)
+}
+
+/// The file range of every record when they form one run, in any hosts.
+#[cold]
+pub fn span(groups: &Groups, outsecs: &[OutputSection], stride: u64) -> Option<(u64, u64)> {
+    joined_in(groups, outsecs, stride, false).map(|(start, size, _)| (start, size))
+}
+
+fn joined_in(groups: &Groups, outsecs: &[OutputSection], stride: u64, named: bool) -> Option<(u64, u64, u64)> {
     if stride == 0 {
         return None;
     }
@@ -157,7 +167,7 @@ pub fn joined(groups: &Groups, outsecs: &[OutputSection], stride: u64) -> Option
         if n == 0 || section.is_nobits() {
             continue;
         }
-        if section.name != pool.name {
+        if named && section.name != pool.name {
             return None;
         }
         first = first.min(section.offset.get());

@@ -100,3 +100,68 @@ fn info_packed_relocation_tables() {
         }
     }
 }
+
+/// The relocation records at `addr`, `size` bytes, as (offset, type, symbol).
+fn records(bytes: &[u8], addr: u64, size: u64) -> Vec<(u64, u32, u32)> {
+    let secs = sections(bytes);
+    let host = secs.iter().find(|s| word(s, 16) <= addr && addr < word(s, 16) + word(s, 32) && kind(s) != 8).unwrap();
+    let start = (word(host, 24) + addr - word(host, 16)) as usize;
+    let table = &bytes[start..start + size as usize];
+    let records = table.as_chunks::<24>().0.iter();
+    records.map(|r| (word(r, 0), word(r, 8) as u32, (word(r, 8) >> 32) as u32)).collect()
+}
+
+/// A GNU `-shared` script that splits or merges the relocation outputs keeps
+/// each loader table sound: DT_RELA covers only records, records against an
+/// IFUNC follow the GOT's (GNU's `.rela.ifunc` comes last), and DT_JMPREL
+/// keeps the PLT's push order.
+#[test]
+fn gnu_split_relocation_outputs_keep_loader_order() {
+    skip_unless!(elf_x86_64_host());
+    let mut t = TestDir::new();
+    let obj = t.object(
+        "ifunc.s",
+        ".text\n.globl _start\n_start: here: call strlen@PLT\ncall ifn@PLT\ncall atoi@PLT\n\
+         mov pick@GOTPCREL(%rip), %rax\nret\n.globl ifn\n.type ifn, %gnu_indirect_function\nifn: ret\n\
+         .data\n.balign 8\n.globl pick\npick: .quad 1\nfp: .quad ifn\n\
+         .section .init_array,\"aw\"\n.balign 8\n.quad here\n.section .rodata,\"a\"\n.quad 3\n",
+    );
+    let head = "SECTIONS { . = SIZEOF_HEADERS; .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) }\n\
+                .gnu.hash : { *(.gnu.hash) } .hash : { *(.hash) }";
+    let tail = ". = ALIGN(4096); .text : { *(.text*) } .plt : { *(.plt) *(.iplt) } . = ALIGN(4096);\n\
+                .init_array : { KEEP(*(.init_array*)) } .dynamic : { *(.dynamic) } .got : { *(.got) }\n\
+                .got.plt : { *(.got.plt) *(.igot.plt) } .data : { *(.data*) } }";
+    for (name, relocations, extra) in [
+        ("split", ".rela.all : { *(.rela.data .rela.data.*) *(.rela.got) *(.rela.ifunc) }", &[][..]),
+        (
+            "leftover",
+            ".rela.all : { *(.rela.data*) *(.rela.got) } .rodata : { *(.rodata*) } .rela.plt : { *(.rela.plt) }",
+            &[],
+        ),
+        ("merged", ".rela.dyn : { *(.rela.*) }", &["-z", "nocombreloc"]),
+    ] {
+        t.write("s.ld", format!("{head} {relocations} {tail}"));
+        uncached(bald_bfd_executable())
+            .args(["--no-fork", "-shared", "-T"])
+            .arg(t.path("s.ld"))
+            .args(extra)
+            .input_output(&obj, t.path(name))
+            .checked_output();
+        let bytes = std::fs::read(t.path(name)).unwrap();
+        let secs = sections(&bytes);
+        let dynamic = body(&bytes, secs.iter().find(|s| kind(s) == 6).unwrap());
+        let tag = |tag| dynamic.as_chunks::<16>().0.iter().find(|e| word(*e, 0) == tag).map(|e| word(e, 8)).unwrap();
+        let (jmprel, plt_size) = (tag(23), tag(2));
+        let (rela, mut rela_size) = (tag(7), tag(8));
+        if (rela..rela + rela_size).contains(&jmprel) {
+            rela_size = jmprel - rela; // Records from DT_JMPREL on belong to the PLT.
+        }
+        let dynamic = records(&bytes, rela, rela_size);
+        assert!(dynamic.iter().all(|r| matches!(r.1, 1 | 6 | 8)), "{name}: {dynamic:x?}");
+        let ifunc = dynamic.iter().position(|r| r.1 == 1).unwrap();
+        assert!(dynamic[ifunc..].iter().all(|r| r.1 != 6), "{name}: {dynamic:x?}");
+        let slots = records(&bytes, jmprel, plt_size);
+        assert_eq!(slots.len(), 3, "{name}");
+        assert!(slots.iter().all(|r| r.1 == 7) && slots.is_sorted_by_key(|r| r.0), "{name}: {slots:x?}");
+    }
+}

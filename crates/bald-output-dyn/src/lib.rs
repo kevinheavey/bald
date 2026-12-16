@@ -133,6 +133,10 @@ pub fn write_dynamic<'link>(
     } else {
         relocs::write_dynamic(par, out, files, resolution, relocation_layout, relocation_info)?;
     }
+    // A script can put `.rela.plt` inside the section sorted below; the
+    // JUMP_SLOT records from DT_JMPREL on keep the order the PLT pushes.
+    let plt_start = sections.rela_plt_sec.map(|id| outsecs[id].offset.get() as usize);
+    let jmprel = |start: usize, end: usize| plt_start.filter(|&at| (start..end).contains(&at)).unwrap_or(end);
     if !metadata.no_combreloc
         && let Some((start, size, _)) = sections
             .input_relocations
@@ -140,8 +144,8 @@ pub fn write_dynamic<'link>(
             .and_then(|groups| bald_layout_dyn_claims::write::joined(groups, outsecs, arch.reloc_entry_size()))
     {
         let start = usize::try_from(start)?;
-        let size = usize::try_from(size)?;
-        bald_output_reloc_order::sort(par, &mut out[start..start + size], arch, &dynamic_symbols, false, true);
+        let end = jmprel(start, usize::try_from(size)? + start);
+        bald_output_reloc_order::sort(par, &mut out[start..end], arch, &dynamic_symbols, false, true);
     }
     let relocation_section = sections.rela_dyn_sec.map(|id| &outsecs[id]).filter(|section| !section.is_nobits());
     let packed = relocation_section.zip(std::num::NonZeroU64::new(sections.android_reloc_count));
@@ -159,7 +163,7 @@ pub fn write_dynamic<'link>(
         };
         bald_output_reloc_order::sort(
             par,
-            &mut out[start..start + size],
+            &mut out[start..jmprel(start, start + size)],
             arch,
             &dynamic_symbols,
             metadata.lld,
@@ -169,13 +173,21 @@ pub fn write_dynamic<'link>(
     if let Some(groups) = &sections.input_relocations
         && files.iter().any(|file| file.symbol_features.has_ifunc())
     {
+        // GNU puts records against IFUNC symbols in `.rela.ifunc`, after
+        // `.rela.got`: one run of split hosts orders them across the hosts,
+        // so a resolver reads relocated GOT slots.
+        if let Some((start, size)) = bald_layout_dyn_claims::write::span(groups, outsecs, arch.reloc_entry_size()) {
+            let (start, size) = (usize::try_from(start)?, usize::try_from(size)?);
+            let end = jmprel(start, start + size);
+            bald_output_reloc_order::sort(par, &mut out[start..end], arch, &dynamic_symbols, false, true);
+        }
         for group in &groups.groups {
             if let Some(id) = group.section.filter(|&id| !outsecs[id].is_nobits()) {
                 let section = &outsecs[id];
                 let start = section.offset.get() as usize;
                 bald_output_reloc_order::sort(
                     par,
-                    &mut out[start..start + section.size as usize],
+                    &mut out[start..jmprel(start, start + section.size as usize)],
                     arch,
                     &dynamic_symbols,
                     false,
