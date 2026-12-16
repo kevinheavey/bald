@@ -24,9 +24,20 @@ pub fn prefix(
     image: &Image<'_>,
     bytes: &[u8],
     (types, functions, table): (&[Vec<u8>], &[u32], &[bald_wasm_replace_check::indices::FunctionIndex]),
+    (references, uses_table): (bool, bool),
     wrappers: &hashbrown::HashMap<usize, u32>,
     writes: &mut Writes,
 ) -> Result<(), String> {
+    // Placed code's `ref.func`s would need declarations the image lacks.
+    if references {
+        return Err("placed code takes function references".into());
+    }
+    // Code that imports the function table names it as table 0, by
+    // relocation or (MVP code) by the import alone: the module needs that
+    // table, the image's own or one made below for new entries.
+    if uses_table && image.limits.is_none() && table.is_empty() {
+        return Err("placed code uses a function table the output lacks".into());
+    }
     if types.is_empty() && functions.is_empty() && table.is_empty() {
         return Ok(());
     }
@@ -46,6 +57,15 @@ pub fn prefix(
     // element segment, for the first function taken by address.
     let fresh_table = !table.is_empty() && image.limits.is_none();
     let fresh_elements = !table.is_empty() && image.elements.is_none();
+    // A module whose tables are not one function table, or whose elements
+    // are not one segment, has those sections already: a fresh one would
+    // repeat them.
+    if fresh_table && image.sections.iter().any(|s| s.id == 4) {
+        return Err("the output's tables are not one function table".into());
+    }
+    if fresh_elements && image.sections.iter().any(|s| s.id == 9) {
+        return Err("the output's table has no one element segment to grow".into());
+    }
     let order = |id: u8| [1u8, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12].iter().position(|&o| o == id).unwrap_or(usize::MAX);
     let mut made: Vec<(u8, Vec<u8>)> = Vec::new();
     if fresh_table {

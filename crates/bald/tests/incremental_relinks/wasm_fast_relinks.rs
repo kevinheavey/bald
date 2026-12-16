@@ -1674,6 +1674,46 @@ fn runs_as_scratch(t: &Relink, want: Verdict) {
     }
 }
 
+/// A re-place keeps the image's tables: an edit that needs the function
+/// table where the image has none, or where its tables are not that one
+/// table, links in full rather than write a second table section or an
+/// indirect call through a table the module lacks.
+#[test]
+fn re_places_that_need_a_function_table_the_image_lacks_link_in_full() {
+    let flags = ["--incremental", "--export=run", "--export=call", "--export-if-defined=tsize"];
+    let Some(mut t) = Relink::with_clang(&flags) else { return };
+    // No export_name: with it, clang 18 imports the function table.
+    let run_c = "int value(int);\nint run(void) { return value(1); }\n";
+    let tables = "\
+        .tabletype ext_table, externref\n.globl ext_table\next_table:\n\
+        .globl tsize\n.type tsize,@function\ntsize:\n.functype tsize () -> (i32)\n\
+        table.size ext_table\nend_function\n";
+    let base = "int call(int x) { return x; }\nint value(int x) { return x + 41; }\n";
+    // An indirect call names table 0, whatever table that is.
+    let indirect = "int call(int (*fp)(int)) { return fp(1); }\nint value(int x) { return x + 41; }\n";
+    // A function's address needs the function table.
+    let address = "static int h(int x) { return x * 2; }\nint (*volatile p)(int) = h;\n\
+        int call(int x) { return x; }\nint value(int x) { return p(x) + 40; }\n";
+    // Without other tables, a re-place may make the function table for an
+    // address it takes.
+    for (externref, edit) in [(false, indirect), (true, indirect), (true, address)] {
+        let units = |t: &mut Relink, unit: &str| {
+            t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1"]).to_string_lossy().into_owned()];
+            if externref {
+                let tab = t.compile("tab.rcgu.s", tables, &["-mreference-types"]);
+                t.inputs.push(tab.to_string_lossy().into_owned());
+            }
+            t.inputs.push(t.compile("u1.rcgu.c", unit, &["-O1"]).to_string_lossy().into_owned());
+        };
+        let cache = t.path("out.wasm.cache");
+        let _ = std::fs::remove_dir_all(&cache).or_else(|_| std::fs::remove_file(&cache));
+        units(&mut t, base);
+        assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+        units(&mut t, edit);
+        runs_as_scratch(&t, Verdict::Full);
+    }
+}
+
 /// An edit binds names as the link does: an edited unit's weak definitions
 /// lose to another unit's strong ones (a choice the link makes, so the edit
 /// links in full), and a definition it adds for a name an unchanged unit

@@ -1,10 +1,8 @@
 //! Plan a re-placing patch: where every function and datum of the inputs
 //! it replaces goes, and the bytes to write.
 use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
-use bald_wasm_object::object::Chunk;
-use bald_wasm_replace_image::append::{padded, thunk};
-use bald_wasm_replace_image::{Image, find_local};
-
+use bald_wasm_object::object::{Chunk, Object};
+use bald_wasm_replace_image::{Image, append::padded, append::thunk, find_local};
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
 
@@ -421,7 +419,9 @@ pub fn plan<'a>(
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
-    bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, &wrappers, &mut writes)?;
+    let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
+    let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
+    bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
     (state.memory, state.witnesses) = (memory, witnesses);
     Ok(Plan { writes, size, state })
