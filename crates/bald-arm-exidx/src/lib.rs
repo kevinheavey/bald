@@ -183,7 +183,6 @@ fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSec
 /// Each table's entries, with how many its inputs bring less those
 /// `deleted`, and which table takes the entries the link adds; none when
 /// the link has no table.
-#[expect(clippy::wildcard_enum_match_arm)]
 fn table_entries(
     par: &Par,
     files: &[FileRef],
@@ -193,14 +192,7 @@ fn table_entries(
     (embedded, deleted): (Option<usize>, &Deletions),
 ) -> Option<(usize, Vec<(Entries, u64)>)> {
     let exidx = embedded.or_else(|| script_table(files, placements, outsecs, plans)).filter(|_| arm(files))?;
-    let order: FxHashMap<_, _> = plans
-        .iter()
-        .flat_map(|plan| plan.items.iter().enumerate())
-        .filter_map(|(at, item)| match item {
-            ScriptItem::Input { section, .. } => Some((*section, at as u64)),
-            _ => None,
-        })
-        .collect();
+    let order: FxHashMap<_, _> = plans.iter().flat_map(ScriptSecPlan::input_positions).collect();
     let mut tables: Vec<(Entries, u64)> = vec![(Vec::new(), 0); outsecs.len()];
     tables[exidx].0 = uncovered(par, files, placements, outsecs, &order, None)
         .into_iter()
