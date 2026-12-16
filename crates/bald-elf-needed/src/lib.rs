@@ -199,8 +199,17 @@ fn search<'link>(
                         let native = input_context.native_sources().get(dso.source_identity(), &dso.name);
                         native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf)
                     });
+                // It answers under the entry's name, as GNU ld's input does
+                // under its soname: the file may be a dev symlink (`libA.so`)
+                // that names neither the library nor what runs.
                 let hit = match set_aside {
-                    Some(path) => search.try_in(par, Path::new(""), &path, true)?,
+                    Some(path) => search.try_in(par, Path::new(""), &path, true)?.map(|hit| match hit {
+                        Hit::New(mut library, compatible, path) => {
+                            library.soname = name.to_vec();
+                            Hit::New(library, compatible, path)
+                        }
+                        hit @ Hit::Loaded(_) => hit,
+                    }),
                     None => None,
                 };
                 let hit = match hit {
