@@ -504,7 +504,9 @@ impl ParseState<'_> {
         use bald_args_elf_formats::RawFormat;
         let targets = &mut self.script.script_targets;
         let mut raw = targets.iter().find_map(|name| RawFormat::from_name(name));
-        if !self.common.mode.lld() && self.script.target_output == Some((self.input.inputs.len(), true)) {
+        // GNU ld writes a replacing script's output in the input format last
+        // selected (`-b`, a -T script's TARGET) unless OUTPUT_FORMAT names one.
+        if !self.common.mode.lld() && self.script.search_dirs.1 && self.input.binary_format {
             raw = Some(RawFormat::Binary);
         }
         targets.retain(|name| RawFormat::from_name(name).is_none());

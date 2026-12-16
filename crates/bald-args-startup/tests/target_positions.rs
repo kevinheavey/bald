@@ -9,6 +9,10 @@ fn startup_rebases_target_and_format_positions_without_changing_their_modes() {
         state.script.startup_file = Some("missing-startup-for-position-test.o".into());
         state.script.target_output = Some((1, binary));
         state.script.input_format_events = vec![(0, false), (1, binary)];
+        // The -T script that set TARGET replaced the default and left the
+        // input format at its TARGET.
+        state.script.search_dirs.1 = true;
+        state.input.binary_format = binary;
         prepend(&mut state);
         assert_eq!(state.input.inputs.len(), 2);
         assert_eq!(state.script.target_output, Some((2, binary)));
