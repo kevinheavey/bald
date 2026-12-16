@@ -652,7 +652,21 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
-  gives the alias its target's visibility.
+  gives the alias its target's visibility. An alias of a hidden absolute
+  symbol is exported as an absolute.
+- These follow ld64 where ld64.lld differs:
+  - `-dead_strip` keeps every regular, zerofill, coalesced, TLV and
+    `__interpose` section of an object without `MH_SUBSECTIONS_VIA_SYMBOLS`
+    (`SymboledSection::dontDeadStrip`). It still strips that object's
+    literals, C strings, pointer sections, `__eh_frame`, `__cfstring` and
+    ObjC lists.
+  - `__objc_imageinfo` keeps arm64e class_ro signing (0x10) when every
+    input has it; a mismatch warns, as `-warn_on_class_ro_signing_mismatches`
+    makes ld64 do. Bits 16-31 keep the oldest Swift language version.
+  - A `-flat_namespace` dylib binds its own references to its exported
+    commons by flat lookup, as it does its strong definitions'.
+  - Bitcode archive members for another architecture are skipped like
+    native ones.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated
