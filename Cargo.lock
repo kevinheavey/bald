@@ -24390,7 +24390,6 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-name",
- "bald-output-retain",
  "bald-par",
  "bald-wasm-incr",
  "bald-wasm-incr-snapshot",

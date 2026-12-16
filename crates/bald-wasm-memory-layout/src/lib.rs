@@ -197,7 +197,15 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         .heap_base(
             reserved,
             heap_referenced,
-            || synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base"),
+            // Without section GC every synthetic symbol is kept, but, as in
+            // wasm-ld, only a reference or an export defines __heap_base.
+            || {
+                if opts.module.gc.enabled() {
+                    synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base")
+                } else {
+                    opts.export_all || opts.exports.iter().chain(&opts.export_if_defined).any(|n| n == "__heap_base")
+                }
+            },
             resolved.address_limit,
         )
         .map_err(anyhow::Error::msg)?;

@@ -117,9 +117,9 @@ fn relink<'a>(
         .map_err(|_| String::from("the output cannot be opened"))?;
     let (_, identity) = bald_input_cache_io::stat_path(&opts.module.output).ok_or("the output cannot be read")?;
     // rustc deletes its output before each link; the proof put the kept
-    // copy back, the cached output's bytes as a new file.
-    let restored = bald_output_retain::restored(cache.read(), &opts.module.output) && identity.size == state.output.0;
-    if (identity.size, identity.mtime_ns) != state.output && !restored {
+    // copy back, the cached output's bytes, as a new file with the times
+    // the state recorded.
+    if (identity.size, identity.mtime_ns) != state.output {
         return Err("the re-place state describes another output".into());
     }
     let added: HashSet<&str> = changes.churn.iter().flat_map(|c| &c.added).map(String::as_str).collect();
@@ -141,6 +141,10 @@ fn relink<'a>(
     if let Some(id) = &opts.build_id {
         bald_wasm_incr::build_id::refresh(id, &mut file, &mut writes, planned.size)?;
     }
+    // The state is saved only after the output and cache are committed: a
+    // link stopped in between must leave none, or the next would trust
+    // this state to describe the image it is about to write.
+    let _ = std::fs::remove_file(State::path(cache_path));
     // Staged and stamped as an in-place patch is.
     bald_wasm_incr::write_staged(par, &opts.module.output, file, &writes, planned.size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();

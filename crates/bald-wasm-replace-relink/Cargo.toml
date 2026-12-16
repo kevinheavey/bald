@@ -16,7 +16,6 @@ bald-fast-relink-plan.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-name.workspace = true
-bald-output-retain.workspace = true
 bald-par.workspace = true
 bald-wasm-incr.workspace = true
 bald-wasm-incr-snapshot.workspace = true
