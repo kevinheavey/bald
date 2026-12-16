@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::labels::assembler_local;
 use bald_elf_abi::{Rela, Sym};
-use bald_elf_ppc32::R_PPC_PLTREL24;
 use bald_elf_types::{
     EM_LOONGARCH, EM_PPC, EM_RISCV, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_ABS, SHN_LORESERVE, SHN_UNDEF,
     SHN_XINDEX, SHT_GROUP, STB_GLOBAL, STB_WEAK, STT_FILE, STT_OBJECT, STT_SECTION,
@@ -753,9 +752,9 @@ fn plan_for<'link, const LLD: bool>(
     let noload: FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
     let (mut tombstones, mut runs) = (Vec::new(), Vec::new());
     for (fi, obj) in files.iter().enumerate() {
-        // A nonzero `R_PPC_PLTREL24` addend is r30's offset into the object's
-        // `.got2`, which moves to where that `.got2` lands in the output's,
-        // as GNU ld moves it.
+        // A `.got2`-relative addend (`bald_elf_ppc32::got2_relative`) is r30's
+        // offset into the object's `.got2`, which moves to where that `.got2`
+        // lands in the output's.
         let got2 = (obj.e_machine == EM_PPC)
             .then(|| {
                 obj.sections
@@ -919,7 +918,7 @@ fn plan_for<'link, const LLD: bool>(
                 };
                 let relaxed = deletions.remap(input_id, rela.r_offset.into());
                 let r_offset = add_u64(p.offset, relaxed.get(), "relocation output offset")?;
-                let got2 = if rela.rtype() == R_PPC_PLTREL24 && rela.r_addend != 0 {
+                let got2 = if bald_elf_ppc32::got2_relative(rela.rtype(), rela.r_addend) {
                     i64::try_from(got2).map_err(|e| integer(e, ".got2 offset exceeds i64"))?
                 } else {
                     0
