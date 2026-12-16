@@ -896,6 +896,37 @@ fn replaced_local_symbols_stay_under_their_own_source_file() {
     assert_eq!(patched, fresh, "{patched_table}");
 }
 
+/// `--discard-all` lists no input's local symbols, and a re-placed object's
+/// locals are no exception.
+#[test]
+fn a_link_that_discards_locals_lists_none_of_a_replaced_object() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let b = |nops: usize| {
+        format!(
+            "static int __attribute__((noinline)) helper(int x) {{\n\
+             __asm__ volatile(\".rept {nops}; nop; .endr\"); return x * 7 + 2; }}\n\
+             int value(int x) {{ return helper(x); }} const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    t.pie("b.c", &b(0));
+    let inputs = [main, t.path("b.o")];
+    let relink = |t: &TestDir, image: &str| {
+        let log = checked_log(
+            pie_command(t, image, &["-Wl,--discard-all"], &inputs).env("BALD_INTERNAL_REPLACE_SPACING", "0"),
+        );
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image));
+        (log, symbols)
+    };
+    expect_route(relink(&t, "out").0, "full");
+    t.pie("b.c", &b(1024));
+    let (log, symbols) = relink(&t, "out");
+    expect_route(log, "replace");
+    let (_, fresh) = relink(&t, "fresh");
+    assert!(!fresh.contains(" helper"), "{fresh}");
+    assert!(!symbols.contains(" helper"), "{symbols}");
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
+}
+
 #[test]
 fn repeated_hidden_global_replacements_keep_one_current_definition() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
