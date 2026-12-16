@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
 /// Each object's defined symbol addresses, with whether each is Thumb code.
-type SymbolModes = Arc<Vec<Once<Vec<(u64, bool)>>>>;
+type SymbolModes = Arc<Vec<Once<Vec<(u64, bool, u8)>>>>;
 
 pub fn final_addr(out_secs: &[OutSec], placements: &MachoPlacements, objects: &[MachoObject], def: Def) -> u64 {
     match def {
@@ -65,23 +65,38 @@ impl<'a> SectionIndex<'a> {
         self.mode(object, value) == Some(true)
     }
 
-    /// Whether a defined symbol at `value` is Thumb code, or `None` when no
-    /// symbol is defined there. A symbol marks Thumb with `N_ARM_THUMB_DEF`.
+    /// Whether `value` is Thumb code, or `None` when no symbol defines the
+    /// code there. As ld64 takes it from the atom holding a target, the mode
+    /// is that of the nearest symbol at or before `value` in its section: a
+    /// pointer into a Thumb function past its symbol (a `.thumb_func` local
+    /// label leaves none) is Thumb too. A symbol marks Thumb with
+    /// `N_ARM_THUMB_DEF`.
     pub fn mode(&self, object: ObjectId, value: u64) -> Option<bool> {
         let cell = self.thumb.get(object.index())?;
+        let sections = &self.objects[object.index()].sections;
         let symbols = cell.get_or_init(|| {
             let mut symbols: Vec<_> = self.objects[object.index()]
                 .symbols
                 .iter()
-                .filter(|s| s.is_defined_sect())
-                .map(|s| (s.n_value, s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0))
+                .filter(|s| s.is_defined_sect() && !s.is_stab())
+                .map(|s| (s.n_value, s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0, s.n_sect))
                 .collect();
             // Aliases at one address sort Thumb last, which the lookup takes.
             symbols.sort_unstable();
             symbols
         });
-        let at = symbols.partition_point(|&(address, _)| address <= value).checked_sub(1)?;
-        (symbols[at].0 == value).then_some(symbols[at].1)
+        let holds = |n_sect: u8| {
+            let section = sections.get(usize::from(n_sect).checked_sub(1)?)?;
+            Some((section.addr..section.addr.saturating_add(section.size)).contains(&value))
+        };
+        let end = symbols.partition_point(|&(address, _, _)| address <= value);
+        let address = symbols[..end].last()?.0;
+        // Among the symbols at that address (an end label of the section
+        // before may share it), the last one in `value`'s section.
+        (symbols[..end].iter().rev())
+            .take_while(|&&(at, _, _)| at == address)
+            .find(|&&(_, _, n_sect)| holds(n_sect) == Some(true))
+            .map(|&(_, thumb, _)| thumb)
     }
 
     pub fn addr_in_input_section(

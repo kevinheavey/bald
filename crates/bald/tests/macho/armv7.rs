@@ -493,3 +493,27 @@ fn absolute_pointers_in_text_are_refused_in_slidable_images() {
     let rebases = objdump(&["--macho", "--rebase"], &fixed);
     assert!(!rebases.contains("__text"), "{rebases}");
 }
+
+/// A pointer to Thumb code that no symbol names, as `.thumb_func` on a
+/// local label leaves it, carries the Thumb bit of the code holding it, as
+/// ld64 takes it from the target's atom. Without it, a `blx` through the
+/// pointer entered the Thumb code in ARM state.
+#[test]
+fn pointers_into_unnamed_thumb_code_carry_the_thumb_bit() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "helper.s",
+        ".syntax unified\n.text\n.thumb\n.globl _main\n.thumb_func _main\n_main:\n  bx lr\n\
+         .thumb_func Lhelper\nLhelper:\n  movs r0, #33\n  bx lr\n\
+         .data\n.p2align 2\n.globl _ptr\n_ptr: .long Lhelper\n",
+        &[],
+    );
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let image = t.link_to_ok("helper", &[&input, &stub], &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"]);
+    let bytes = std::fs::read(&image).unwrap();
+    let (_, data) = section(&bytes, "__data");
+    let main = bald_test_support_macho::macho::sym_addr(&image, "_main") as u32;
+    // `_main` is 2 bytes (`bx lr`), so the helper follows it.
+    assert_eq!(word(data, 0), (main + 2) | 1, "{:#x}", word(data, 0));
+}
