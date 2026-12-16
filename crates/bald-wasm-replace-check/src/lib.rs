@@ -179,7 +179,15 @@ pub fn bindings(
     }
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
     let mut had: HashSet<&str> = unchanged.iter().copied().flat_map(definitions).collect();
-    several(&old, inputs, &had, |name| archives.members(name).iter().any(|m| !replaced.contains(m.as_str())))?;
+    // Archive members defining a name besides the replaced: any, and any
+    // the link loaded, whose definitions all stand, used or not.
+    let loaded: HashSet<&str> = unchanged.iter().map(|o| o.name.as_str()).collect();
+    let members = |name: &str| {
+        let others = archives.members(name);
+        let others = others.iter().filter(|m| !replaced.contains(m.as_str()));
+        others.fold((false, false), |(_, held), m| (true, held || loaded.contains(m.as_str())))
+    };
+    several(&old, inputs, &had, members)?;
     had.extend(old.iter().copied().flat_map(definitions));
     imported(state, replaced, inputs, &had)?;
     // With witnesses for each import and member whose constructors run,
@@ -254,19 +262,27 @@ pub fn bindings(
 /// order, COMDAT and archive member selection, which the state does not
 /// keep: a name the edit defines, or the replaced inputs defined, that
 /// another input defines too (live or left out, `elsewhere`) links in full.
-/// So does a weak one an archive member defines (`in_member`), as members
-/// record no definitions they left out, and a member's copy of one the
+/// So does a weak one an archive member defines, or a strong one a member
+/// the link loaded defines (`members`: whether any other member does, and
+/// a loaded one), as members record no definitions they left out and a
+/// loaded member's clash all the same; and a member's copy of one the
 /// replaced inputs defined: it may win unless the edit defines it strongly.
 fn several(
     old: &[&bald_wasm_replace_state::Object],
     inputs: &[&Object<'_>],
     elsewhere: &HashSet<&str>,
-    in_member: impl Fn(&str) -> bool,
+    members: impl Fn(&str) -> (bool, bool),
 ) -> Result<(), String> {
+    let in_member = |name: &str| members(name).0;
     let mut placed = HashMap::new();
     for (name, strength) in inputs.iter().flat_map(|o| defined(o)) {
         let twice = placed.insert(name, strength).is_some();
-        if twice || elsewhere.contains(name) || (strength == BindingStrength::Weak && in_member(name)) {
+        // A loaded member's definition the link left out clashes still.
+        let member = match strength {
+            BindingStrength::Weak => in_member(name),
+            BindingStrength::Strong => members(name).1,
+        };
+        if twice || elsewhere.contains(name) || member {
             return Err(format!("`{name}` has several definitions for the link to choose among"));
         }
     }

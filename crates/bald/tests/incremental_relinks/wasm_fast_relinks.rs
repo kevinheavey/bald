@@ -3365,6 +3365,34 @@ fn rebuilt_rlibs_define_again_what_the_link_left_out() {
     }
 }
 
+/// A loaded archive member's definition the link left out as unused still
+/// clashes with one an edit adds: the relink fails as a scratch link does,
+/// rather than re-place the edit.
+#[test]
+fn loaded_members_unused_definitions_still_clash() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let member = t.compile("m.c", "int foo(int x) { return x * 3; }\nint bar(int x) { return x + 1000; }\n", &["-O1"]);
+    let lib = t.path("libm.a");
+    if !pack_archive(&lib, [&member]) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    let first = "int foo(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return foo(2); }\n";
+    let second = "int foo(int);\nstatic int tb[3] = {1, 2, 3};\nint bar(int x) { return x + tb[x % 3]; }\n\
+                  __attribute__((export_name(\"t_a\"))) int t_a(void) { return foo(2) + bar(1); }\n";
+    for (step, source) in [first, second].into_iter().enumerate() {
+        let unit = t.compile("app.0eop9ftowezjzfyliwsq4dlzm.0aaaaaa.rcgu.c", source, &["-O1"]);
+        t.inputs = vec![unit.to_string_lossy().into_owned(), lib.to_string_lossy().into_owned()];
+        let log = t.link("out.wasm", &[]);
+        let stderr = String::from_utf8_lossy(&log.stderr);
+        match step {
+            0 => assert!(log.status.success(), "{stderr}"),
+            _ => assert!(!log.status.success() && stderr.contains("duplicate symbol"), "{stderr}"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
 /// rustc names an rlib's codegen units with a per-build suffix, so every
 /// rebuild of a dependency renames its members: they are still the same
 /// units, and a body edit to one patches in place.
