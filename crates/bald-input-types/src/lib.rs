@@ -501,6 +501,20 @@ impl<'link> ObjectFile<'link> {
         c_str(self.shstrtab, shdr.sh_name)
     }
 
+    /// An untyped label in a TLS section denotes TLS, too. Undefined
+    /// references have no section, so only an explicit STT_TLS counts.
+    #[inline]
+    pub fn symbol_is_tls(&self, index: usize) -> bool {
+        use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
+        match self.symbols[index].sym_type() {
+            STT_TLS => true,
+            STT_NOTYPE => self
+                .sym_real_section(index)
+                .is_some_and(|section| self.sections[section.index()].sh_flags & SHF_TLS != 0),
+            _ => false,
+        }
+    }
+
     /// The two partial-link deletion passes handle different records in these sections.
     #[inline]
     pub fn eh_frame_sections(&self) -> impl Iterator<Item = usize> {

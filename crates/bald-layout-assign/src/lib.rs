@@ -265,15 +265,7 @@ pub fn assign_addresses<'link>(
         resolution.undefined_assigned.sort_unstable();
     }
     let gc_undefined = options.sections.gc_sections
-        && resolution.undefined.iter().any(|id| match resolution.globals[id.index()].def {
-            Definition::WeakUndef | Definition::DeferredUndef => true,
-            Definition::Dynamic { source, .. } => source.dso().is_none(),
-            Definition::Section(_)
-            | Definition::Common { .. }
-            | Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::DiscardedCommon { .. } => false,
-        });
+        && resolution.undefined.iter().any(|id| resolution.globals[id.index()].def.unprovided());
     let header_index = resolution.lookup_idx(b"__ehdr_start");
     let header_value = header_index.or_else(|| {
         options

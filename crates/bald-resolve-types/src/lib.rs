@@ -73,6 +73,20 @@ pub enum Definition {
 }
 
 impl Definition {
+    /// An unresolved import in a partial LLD link has no DSO provider.
+    #[inline]
+    pub const fn unprovided(&self) -> bool {
+        match *self {
+            Self::WeakUndef | Self::DeferredUndef => true,
+            Self::Dynamic { source, .. } => source.dso().is_none(),
+            Self::Section(_)
+            | Self::Common { .. }
+            | Self::LinkerDefined
+            | Self::Absolute { .. }
+            | Self::DiscardedCommon { .. } => false,
+        }
+    }
+
     #[inline]
     pub const fn section(&self) -> Option<InputSymbolId> {
         match *self {

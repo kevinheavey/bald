@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_cardinality::Cardinality;
-use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
@@ -909,19 +909,11 @@ fn record_tls_definition(
         touched.push(index);
         return;
     }
-    let is_tls = |file: FileRef<'_>, index: usize| {
-        let symbol = &file.symbols[index];
-        symbol.sym_type() == STT_TLS
-            || (symbol.sym_type() == STT_NOTYPE
-                && file
-                    .sym_real_section(index)
-                    .is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0))
-    };
-    if is_tls(file, symbol) {
+    if file.symbol_is_tls(symbol) {
         global.tls |= TLS_REFERENCE;
         touched.push(index);
         let plain = match global.def {
-            Definition::Section(previous) => !is_tls(files[previous.file.index()], previous.sym.index()),
+            Definition::Section(previous) => !files[previous.file.index()].symbol_is_tls(previous.sym.index()),
             Definition::Common { .. } => plain_common,
             Definition::LinkerDefined
             | Definition::Absolute { .. }

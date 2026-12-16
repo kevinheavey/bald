@@ -34,3 +34,13 @@ fn packed_references_reserve_three_values_before_the_first_file() {
         assert_eq!(symbol.strong_ref(), reference);
     }
 }
+
+#[test]
+fn an_unresolved_dynamic_import_has_no_provider() {
+    let dynamic = |source| Definition::Dynamic { source, sym_type: 2, size: 0, weak: true };
+    assert!(dynamic(DynamicSource::UNRESOLVED).unprovided());
+    assert!(!dynamic(DynamicSource::provider(bald_input_types::DsoId::from_u32(0))).unprovided());
+    assert!(Definition::WeakUndef.unprovided());
+    assert!(Definition::DeferredUndef.unprovided());
+    assert!(!Definition::LinkerDefined.unprovided());
+}

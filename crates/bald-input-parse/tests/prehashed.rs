@@ -176,3 +176,31 @@ fn archive_aliases_keep_weak_definitions_and_skip_common_and_undefined_symbols()
         object.default_version_definitions().map(|(name, sym)| (name, sym.st_info >> 4 == STB_WEAK)).collect();
     assert_eq!(definitions, [(b"strong".as_slice(), false), (b"weak", true), (b"base@part", false)]);
 }
+
+#[test]
+fn tls_comes_from_an_explicit_type_or_an_untyped_label_in_tls() {
+    use bald_elf_types::{SHF_TLS, STB_GLOBAL, STT_OBJECT, STT_TLS};
+
+    let bytes = bald_test_support_elf_images::object_bytes(&[
+        (b"label", false),
+        (b"object", false),
+        (b"ref", true),
+        (b"tls_ref", true),
+    ]);
+    let mut symbols;
+    let mut sections;
+    let storage = LinkStorage::new();
+    let object = bald_test_support_par::par(|par| parse_object(par, &storage, "tls.o", &bytes)).unwrap();
+    assert!(!object.symbol_is_tls(1));
+    symbols = object.symbols.to_vec();
+    symbols[2].st_info = STB_GLOBAL << 4 | STT_OBJECT;
+    symbols[4].st_info = STB_GLOBAL << 4 | STT_TLS;
+    sections = object.sections.to_vec();
+    sections[1].sh_flags |= SHF_TLS;
+    object.symbols = &symbols;
+    object.sections = &sections;
+    assert!(object.symbol_is_tls(1));
+    assert!(!object.symbol_is_tls(2));
+    assert!(!object.symbol_is_tls(3));
+    assert!(object.symbol_is_tls(4));
+}
