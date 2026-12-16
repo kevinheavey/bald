@@ -3321,3 +3321,24 @@ Later the same day, measured and not kept:
 | One Teddy pass instead of two `memmem` passes over member section names | 8.6 against 7.1 CPU-ms |
 | Deferring a 157 MB reused output's population past input loading | level. During expansion the populate thread blocks on `mmap_lock` 223 times (and blocks 17 input `mmap`s and 28 faults), but expansion is no faster without it |
 | Tree-shaped thread creation for the reservoir | level: thread creation serializes in the kernel |
+
+Where the remaining ruff gap sits (2026-12-16, night; Bald 73.7 against
+pinned Wild 71.2 ms over an existing output; every other captured link
+and mode is a win: rust-analyzer 177.8 against 189.2, typst 302.6 against
+420.7, CMake 72.7 against 80.3, all fresh links). Before the write, on the
+same 16 CPUs, Bald spends ~417 non-idle CPU-ms against Wild's ~350: user
+code +28, page faults and memory management +35 (86 against 51) and page
+zeroing +17 (32 against 15). Bald takes 47.6K faults before the write
+against Wild's 31.2K. The largest sources: copies into fresh pages
+(`memmove`, 8.8K; 44 MB of reallocation copies through layout, ~27 MB of
+them the grouped merge's per-shard record vectors doubling to ~4 KB),
+the merge's fragment tables (3K), symbol tables for `.symtab` (2.8K), GC
+edges (2.2K) and dedup tables (1.9K). Fewer fresh pages, not fewer
+instructions, is what is left to win here.
+
+Also not kept: sizing the merge record vectors from the thread's previous
+group at an exact power-of-two block (+1,100 faults: doubling recycles the
+small blocks), two or more always-running output-population helpers
+(level over 31 rounds), finer archive-expansion chunks by bytes (expansion
+-0.6 ms, but rust-analyzer +5, typst +3, CMake +1.7: later passes prefer
+neighbouring members' data together).
