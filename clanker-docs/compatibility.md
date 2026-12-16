@@ -669,6 +669,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
     makes ld64 do. Bits 16-31 keep the oldest Swift language version.
   - A `-flat_namespace` dylib binds its own references to its exported
     commons by flat lookup, as it does its strong definitions'.
+  - A `-static` executable gets no chained fixups, so its initializers stay
+    in `__mod_init_func` rather than becoming `__init_offsets`.
   - Bitcode archive members for another architecture are skipped like
     native ones.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`

@@ -560,3 +560,27 @@ fn aliases_of_hidden_absolute_symbols_are_exported() {
         assert!(!exports.contains("_habs"), "{name}: {exports}");
     }
 }
+
+/// Without dyld nothing applies chained fixups or reads `__init_offsets`, so
+/// ld64 gives a static executable neither: its startup code walks
+/// `__mod_init_func`. bald converted the initializers to offsets, so they
+/// never ran.
+#[test]
+fn static_executables_keep_initializer_pointers() {
+    let Some(t) = Md::with_tools() else { return };
+    let source =
+        ".text\n.globl start\nstart: ret\n_init: ret\n.section __DATA,__mod_init_func,mod_init_funcs\n.quad _init\n";
+    for arch in ["x86_64", "arm64"] {
+        let object = assemble(&t, arch, &format!("static-{arch}.s"), source);
+        let out = t.path(&format!("static-{arch}"));
+        let output = uncached(bald_executable())
+            .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-static", "-e", "start", "-o"])
+            .arg(&out)
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert_success(&output, arch);
+        let headers = objdump(&["--macho", "--section-headers"], &out);
+        assert!(headers.contains("__mod_init_func") && !headers.contains("__init_offsets"), "{arch}: {headers}");
+    }
+}

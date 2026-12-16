@@ -661,9 +661,12 @@ fn link_inner(
         kind,
         entry,
         install_name: soname.or(macho_args.final_output.as_deref()).or_else(|| output_name.to_str()),
-        // A non-PIE image is not slid, and so has no chained rebases.
+        // A non-PIE image is not slid, and so has no chained rebases. As in
+        // ld64, a static executable has none either: without dyld nothing
+        // would apply them or run `__init_offsets`.
         chained_fixups: !ld64.no_pie
             && !macho_args.preload
+            && !static_output
             && macho_args.fixup_chains.unwrap_or_else(|| {
                 Arch::from_cputype(target_cputype)
                     .is_none_or(|arch| bald_macho_core::chained_fixups_by_default(arch, macho_args.platform.version))
