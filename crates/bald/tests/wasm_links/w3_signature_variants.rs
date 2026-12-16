@@ -547,3 +547,27 @@ fn calls_that_extract_a_mismatched_definition_trap() {
         assert_eq!(execute(&out, &format!("[e.run].{TRAPS}")), json!([true]), "{inputs:?}");
     }
 }
+
+/// When the signature variant met first loses, wasm-ld's symbol table holds
+/// its stub under the name: no link exports the winning body by that name,
+/// and a shared library neither imports nor exports it.
+#[test]
+fn a_losing_first_variant_keeps_its_name_unexported() {
+    let Some(t) = W::new() else { return };
+    let flags = ["-O0", "-fvisibility=default", "-fPIC"];
+    let first = t.obj("lose_first", "__attribute__((weak)) int f(int x){return x+1;} int a(void){return f(1);} int (*pa)(int)=f;", &flags);
+    let second = t.obj("lose_second", "__attribute__((weak)) long long f(long long a,long long b){return a*b;} long long b(void){return f(1,2);}", &flags);
+    for mode in [&["--no-entry", "--export-all"][..], &["--no-entry", "--export-dynamic"], &["-shared", "--experimental-pic"]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.path(&format!("lose_{linker:?}.wasm"));
+            t.run_ok(linker, &[mode, &[p(&first), p(&second), "-o", p(&out)]].concat());
+            let (imports, mut exports) = bald_test_support_wasm_reader::imports_exports(&out);
+            exports.sort();
+            assert!(!exports.contains(&"f".to_owned()), "{linker:?} {mode:?} exports f: {exports:?}");
+            let mut imports: Vec<_> = imports.into_iter().filter(|i| i.starts_with("env.")).collect();
+            imports.sort();
+            (imports, exports)
+        });
+        assert_eq!(bald, lld, "{mode:?}");
+    }
+}

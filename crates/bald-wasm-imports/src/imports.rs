@@ -669,7 +669,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         let mut got_order = Vec::new();
         for r in imported_addresses {
             let s = &objects[r.0].symbols[r.1];
-            if !s.undefined() && !(s.kind == 0 && renamed.contains(&(r.0, s.index))) {
+            // A name whose first-seen signature variant lost is wasm-ld's
+            // stub, which it does not export.
+            if !s.undefined()
+                && !(s.kind == 0
+                    && (renamed.contains(&(r.0, s.index)) || selection.suppressed_exports.contains(s.name)))
+            {
                 // Explicit export names also govern definitions reached by GOT lookup.
                 add_export(exports, output_name(opts, s.name).into(), r)?;
             }
@@ -902,7 +907,15 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     };
     let imports_before_weak = imports.len();
     if opts.shared() {
-        bald_wasm_import_names::weak_calls(opts, objects, &symbols, called_directly(), type_maps, &mut imports)?;
+        bald_wasm_import_names::weak_calls(
+            opts,
+            objects,
+            &symbols,
+            called_directly(),
+            type_maps,
+            &selection.suppressed_exports,
+            &mut imports,
+        )?;
     }
     if imports.len() > 1
         && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))

@@ -36,6 +36,9 @@ pub struct SelectionState<'a, O = Vec<bald_wasm_object::object::Object<'a>>, A =
     pub runtime_exports: BTreeSet<bald_wasm_options::RuntimeExport>,
     pub section_bounds: hashbrown::HashMap<String, &'a str>,
     pub signature_stubs: hashbrown::HashSet<(usize, usize)>,
+    /// Names whose first-seen signature variant lost: as in wasm-ld, whose
+    /// symbol table then holds the stub, nothing exports or imports them.
+    pub suppressed_exports: hashbrown::HashSet<String>,
     pub heap_referenced: bool,
     pub synthetic_object: usize,
     pub table64: bool,
@@ -63,6 +66,7 @@ impl<'a> SelectionState<'a> {
             runtime_exports: self.runtime_exports,
             section_bounds: self.section_bounds,
             signature_stubs: self.signature_stubs,
+            suppressed_exports: self.suppressed_exports,
             heap_referenced: self.heap_referenced,
             synthetic_object: self.synthetic_object,
             table64: self.table64,

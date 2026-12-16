@@ -496,6 +496,7 @@ pub fn prepare<'ctx, 'a>(
             runtime_exports,
             section_bounds,
             signature_stubs,
+            suppressed_exports,
             heap_referenced,
             synthetic_object,
             table64,

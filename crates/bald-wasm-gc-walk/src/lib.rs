@@ -192,6 +192,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     || (matches!(s.name, "__data_end" | "__rodata_start" | "__rodata_end") && !opts.shared())))
                 && !s.undefined()
                 && !s.local()
+                && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name))
                 && ((s.flags & 0x20 != 0 && (original_export((i, si)).is_some() || resolve((i, si)) == (i, si)))
                     || opts.export_all
                     || (opts.export_dynamic && {
@@ -507,6 +508,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     || object.discarded(symbol)
                     || resolve(r) != r
                     || (symbol.kind == 0 && object.export_name(symbol.index).is_some())
+                    || (symbol.kind == 0 && selection.suppressed_exports.contains(symbol.name))
                 {
                     continue;
                 }

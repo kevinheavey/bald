@@ -217,11 +217,14 @@ pub fn weak_calls<'a>(
     symbols: &[(usize, usize)],
     _called: &HashSet<(usize, usize)>,
     type_maps: &[Vec<u32>],
+    suppressed: &HashSet<String>,
     imports: &mut Vec<(Import<'a>, u32)>,
 ) -> Result<()> {
     for &r in symbols {
         let s = &objects[r.0].symbols[r.1];
-        if preemptible(s) {
+        // A name whose first-seen signature variant lost is wasm-ld's stub,
+        // which the loader never binds.
+        if preemptible(s) && (suppressed.is_empty() || !suppressed.contains(s.name)) {
             let ty = type_maps[r.0][bald_wasm_resolution::link::function_type_index(objects, r)? as usize];
             imports.push((Import { module: "env", name: bald_wasm_wrap::wrap::output_name(opts, s.name), ty: 0 }, ty));
         }

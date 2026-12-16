@@ -399,6 +399,7 @@ fn link_impl<'a>(
         runtime_exports,
         section_bounds,
         signature_stubs,
+        suppressed_exports: _,
         heap_referenced,
         synthetic_object,
         table64,
