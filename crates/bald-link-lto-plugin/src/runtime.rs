@@ -65,10 +65,8 @@ fn triple(raw: &[RawInput<'_>], live: impl IntoIterator<Item = bool>) -> Option<
         RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
     })
 }
-// LLVMgold exports each __wrap_ function named by get_wrap_symbols,
-// even when no input needs it. Native and __real_ references already
-// reach the plugin through GNU resolution. Preserve barriers for IR
-// originals and for libcalls the backend can introduce after resolution.
+// LLVMgold exports each __wrap_ function get_wrap_symbols names, needed or not; native and __real_
+// references reach it through GNU resolution. Keep barriers for IR originals and late backend libcalls.
 pub(super) fn gnu_barriers(raw: &[RawInput<'_>], wrap: &[String]) -> Option<Vec<String>> {
     let mut absent: FxHashSet<_> = wrap.iter().map(|s| s.as_bytes()).collect();
     // With just one name left, compare it directly instead of hashing
