@@ -428,10 +428,16 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         bss_start = bounds.bss;
         image_end = bounds.image;
     }
-    // GNU ends the first code run; LLD ends the last read-only LOAD.
+    // GNU ends the first code run; LLD ends the last read-only LOAD, which
+    // in its R, RX, RW layout is the code's. Bald's LLD layout puts read-only
+    // data after the code (R, RX, R, RW), so without a script, which lays
+    // out its own LOADs, it ends the last read-only code.
     let is_exec = |s: &&OutputSection| s.flags & SHF_EXECINSTR != 0;
     let exec = if lld {
-        image.iter().rfind(|s| s.flags & SHF_WRITE == 0)
+        image
+            .iter()
+            .rfind(|s| s.flags & SHF_WRITE == 0 && is_exec(s) && script.is_none())
+            .or_else(|| image.iter().rfind(|s| s.flags & SHF_WRITE == 0))
     } else {
         image.iter().skip_while(|s| !is_exec(s)).take_while(|s| is_exec(s)).last()
     };

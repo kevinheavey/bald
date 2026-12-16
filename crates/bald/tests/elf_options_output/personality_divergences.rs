@@ -47,6 +47,31 @@ fn lld_does_not_define_etext_with_two_underscores() {
     assert!(stderr.contains("__etext") && !stderr.contains(" _etext"), "{stderr}");
 }
 
+/// LLD's `etext` ends its last read-only LOAD, which in its R, RX, RW
+/// layout holds the code. Bald's LLD layout puts read-only data after the
+/// code, so without a script `etext` ends the code, not that data:
+/// `gcrt1.o` profiles from `__executable_start` to `etext`.
+#[test]
+fn lld_etext_ends_the_code_before_later_read_only_data() {
+    let t = TestDir::new();
+    let object = x86_64(
+        &t,
+        "e.s",
+        ".globl _start\n_start: ret\n.section .rodata\n.zero 4096\n.data\n.quad etext\n.quad _etext\n",
+    );
+    success(&link(&t, true, &[&object], &[]));
+    let sections = readelf_stdout(&["-SW"], &t.path("image"));
+    let text = sections.lines().find(|line| line.contains(" .text ")).expect(".text");
+    let fields: Vec<&str> = text.split(']').nth(1).unwrap().split_whitespace().collect();
+    let end = u64::from_str_radix(fields[2], 16).unwrap() + u64::from_str_radix(fields[4], 16).unwrap();
+    let symbols = readelf_stdout(&["-sW"], &t.path("image"));
+    for name in ["etext", "_etext"] {
+        let row = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).expect(name);
+        let value = u64::from_str_radix(row.split_whitespace().nth(1).unwrap(), 16).unwrap();
+        assert_eq!(value, end, "{name}:\n{sections}");
+    }
+}
+
 #[test]
 fn map_lists_an_ifunc_at_its_resolver() {
     let t = TestDir::new();
