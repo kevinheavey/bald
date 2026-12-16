@@ -365,6 +365,16 @@ GNU keeps the diagnostic level and forced output independent. LLD makes a
 recoverable error a warning under `--noinhibit-exec`; its `--fatal-warnings`
 and `-w` then apply to that warning. An ignored ordinary reference produces no
 diagnostic in either driver.
+
+GNU `-w` silences only ld's own `einfo` messages, which is why the unresolved
+error above disappears and the output survives. BFD prints some warnings
+through its own handler, and `-w` leaves those on: the executable-stack
+warnings, the RWX LOAD segment warning and "allocated section not in segment".
+Bald sends them through `Diagnostics::bfd_warning`. `-w` also clears an earlier
+`--fatal-warnings`, but a later one still fails the link on a BFD warning. Only
+an explicit `--noinhibit-exec` keeps that output (GNU ld 2.44:
+`-w --fatal-warnings -z execstack` exits 1, `--fatal-warnings -w` and
+`-w --fatal-warnings --noinhibit-exec` exit 0).
 [GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1135-L1180) · [LLD recoverable errors](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L83-L90) · [LLD warning controls](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L656-L661)
 
 At `aa9b687a7b` Kani chose the first row from nine ordered pairs. The original

@@ -116,6 +116,9 @@ pub struct Diagnostics {
     /// lld's `--fatal-warnings` (`/WX`): warnings are reported as errors.
     fatal: AtomicBool,
     recoverable_errors: AtomicBool,
+    /// GNU `--noinhibit-exec` itself: `-w` keeps output past errors it
+    /// silences, but not past `--fatal-warnings`.
+    forced_output: AtomicBool,
     retained: Mutex<Option<Vec<RetainedDiagnostic>>>,
     color: AtomicU8,
     quiet: AtomicBool,
@@ -139,6 +142,7 @@ impl Default for Diagnostics {
             fatal_warning_baseline: AtomicU64::new(0),
             fatal: AtomicBool::new(false),
             recoverable_errors: AtomicBool::new(false),
+            forced_output: AtomicBool::new(false),
             retained: Mutex::new(None),
             color: AtomicU8::new(ColorMode::Never as u8),
             quiet: AtomicBool::new(false),
@@ -159,26 +163,37 @@ impl Diagnostics {
     }
 
     pub fn warn_with_dependency(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
-        self.emit::<true>(what, dependency);
+        self.emit::<true, false>(what, dependency);
+    }
+
+    /// A warning GNU ld's BFD library prints through its own error handler
+    /// (an executable stack, an RWX LOAD segment, an allocated section in no
+    /// segment). GNU `-w` sets only ld's `config.no_warnings`, which silences
+    /// ld's `einfo` messages: these still print, and `--fatal-warnings` still
+    /// counts them (GNU ld 2.44). LLD's `--no-warnings` silences them as any.
+    pub fn bfd_warning(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
+        self.emit::<true, true>(what, dependency);
     }
 
     /// GNU's retained error is suppressible, but is not a fatal-warning input.
     pub fn recovered_error(&self, what: std::fmt::Arguments<'_>) {
-        self.emit::<false>(what, WarningDependency::Unknown);
+        self.emit::<false, false>(what, WarningDependency::Unknown);
     }
 
     pub fn replay_warning(&self, text: &str) {
         if let Some(text) = text.strip_prefix(RECOVERED_ERROR) {
             self.recovered_error(format_args!("{text}"));
+        } else if let Some(text) = text.strip_prefix(BFD_WARNING) {
+            self.bfd_warning(format_args!("{text}"), WarningDependency::Unknown);
         } else {
             self.warn(format_args!("{text}"));
         }
     }
 
     #[cold]
-    fn emit<const WARNING: bool>(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
+    fn emit<const WARNING: bool, const BFD: bool>(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {
         let warning = WARNING;
-        if self.quiet.load(Ordering::Relaxed) {
+        if self.quiet.load(Ordering::Relaxed) && (!BFD || self.name_style.load(Ordering::Relaxed) & 2 != 0) {
             return;
         }
         if warning {
@@ -187,7 +202,11 @@ impl Diagnostics {
         // `Arguments` is not `Send`: format outside the lock, and only when
         // retaining.
         if self.retained.with(|retained| retained.is_some()) {
-            let message = if warning { what.to_string() } else { format!("{RECOVERED_ERROR}{what}") };
+            let message = match (warning, BFD) {
+                (true, false) => what.to_string(),
+                (true, true) => format!("{BFD_WARNING}{what}"),
+                (false, _) => format!("{RECOVERED_ERROR}{what}"),
+            };
             self.retained.with(|retained| {
                 if let Some(messages) = retained.as_mut() {
                     messages.push(RetainedDiagnostic { text: message, dependency });
@@ -309,6 +328,15 @@ impl Diagnostics {
         self.recoverable_errors.store(true, Ordering::Relaxed);
     }
 
+    /// GNU `--noinhibit-exec`: publish the output even after fatal warnings.
+    pub fn force_output(&self) {
+        self.forced_output.store(true, Ordering::Relaxed);
+    }
+
+    pub fn forces_output(&self) -> bool {
+        self.forced_output.load(Ordering::Relaxed)
+    }
+
     pub fn recovering_errors(&self) -> bool {
         self.recoverable_errors.load(Ordering::Relaxed)
     }
@@ -413,3 +441,4 @@ pub fn report_duplicate(warnings: Option<&Diagnostics>, errors: &mut Vec<Resolve
 
 // Stored only inside the existing private warning envelope, never a disk path.
 const RECOVERED_ERROR: &str = "\0bald-recovered-error\0";
+const BFD_WARNING: &str = "\0bald-bfd-warning\0";

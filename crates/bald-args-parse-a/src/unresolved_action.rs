@@ -1,12 +1,10 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::{CommonState, ElfLinkState};
 use bald_args_unresolved::Severity;
-
 fn keep_output(link: &mut ElfLinkState, diagnostics: &Diagnostics) {
     link.unresolved_diagnostics.retain_output();
     diagnostics.allow_recovered_errors();
 }
-
 /// Apply canonical diagnostic options. GNU tracks severity separately from forced output.
 pub fn apply(
     common: &mut CommonState<'_>,
@@ -20,6 +18,7 @@ pub fn apply(
         "--error-unresolved-symbols" => link.unresolved_diagnostics.severity = Severity::Error,
         "--noinhibit-exec" | "--noinhibit_exec" if !common.mode.lld() || flag == "--noinhibit-exec" => {
             keep_output(link, diagnostics);
+            diagnostics.force_output();
         }
         "-w" | "--no-warnings" => {
             if !ld64 || !diagnostics.warnings_are_errors() {
@@ -28,6 +27,7 @@ pub fn apply(
             common.args.no_warnings = diagnostics.silenced();
             if !common.mode.lld() && !ld64 {
                 keep_output(link, diagnostics);
+                common.args.fatal_warnings = false; // lexsup.c: -w clears config.fatal_warnings too.
             }
         }
         "--fatal-warnings" => {

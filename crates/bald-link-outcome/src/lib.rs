@@ -52,15 +52,19 @@ pub fn complete_link(
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
         diagnostics.fatal_warnings(),
-        elf && !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec,
+        elf && !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec && diagnostics.forces_output(),
     ) {
         return Err(bald_error::fatal_warnings());
     }
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
     output_transaction.publish(par).with_kind(ErrorKind::Environment)?;
+    let redirected = redirect.is_some();
     let cleanup =
         redirect.map(|output| output.finish(!args.common.relocatable)).transpose().with_kind(ErrorKind::Environment)?;
+    if args.pe.force_exe_suffix && !args.common.relocatable && !args.elf.linking.ld_lld && !redirected {
+        copy_with_exe_suffix(named_output).with_kind(ErrorKind::Environment)?;
+    }
     bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some());
     let snapshot = if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
@@ -119,4 +123,27 @@ pub fn report_boundary_error(color: bool, default_kind: ErrorKind, error: impl I
 /// caller-visible path, and there is deliberately no channel left to report it.
 pub fn remove_file_after_success(path: &std::path::Path) {
     let _cleanup_result = std::fs::remove_file(path);
+}
+
+/// GNU ld's `--force-exe-suffix`: once the output is closed, an output whose
+/// name does not end in `.exe` or `.dll` (any case) is also copied to the
+/// name with `.exe` appended; the output itself stays. The copy is written as
+/// a plain new file (ldmain.c opens it with `fopen (dst, "wb")`), so a new
+/// copy is not made executable.
+fn copy_with_exe_suffix(output: &std::path::Path) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let name = output.as_os_str();
+    let bytes = name.as_encoded_bytes();
+    let suffix = bytes.len().checked_sub(4).map(|start| &bytes[start..]);
+    if suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".exe") || suffix.eq_ignore_ascii_case(b".dll")) {
+        return Ok(());
+    }
+    let mut copy = name.to_owned();
+    copy.push(".exe");
+    let mut source = std::fs::File::open(output)
+        .with_context(|| format!("unable to open for source of copy `{}'", output.display()))?;
+    let mut destination = std::fs::File::create(&copy)
+        .with_context(|| format!("unable to open for destination of copy `{}'", copy.display()))?;
+    std::io::copy(&mut source, &mut destination).with_context(|| format!("error writing file `{}'", copy.display()))?;
+    Ok(())
 }

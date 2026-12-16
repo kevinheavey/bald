@@ -49,12 +49,9 @@ pub fn finish(state: &mut ParseState<'_>) {
         state.common.args.output =
             if state.common.mode.lld() && state.common.mode.shared() { "a.dll" } else { "a.exe" }.into();
     }
-    if !state.common.mode.lld() && !state.common.mode.relocatable() && state.pe.force_exe_suffix {
-        let extension = state.common.args.output.extension().and_then(|value| value.to_str());
-        if !extension.is_some_and(|value| value.eq_ignore_ascii_case("exe") || value.eq_ignore_ascii_case("dll")) {
-            state.common.args.output.as_mut_os_string().push(".exe");
-        }
-    }
+    // GNU ld writes the output under its own name and then copies it to a
+    // `.exe` name (bald_link_outcome); the output name is left as given.
+    state.pe.force_exe_suffix &= !state.common.mode.lld();
     if state.common.mode.lld() && state.common.args.strip_debug {
         state.common.args.strip_all = false;
     }

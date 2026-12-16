@@ -73,7 +73,7 @@ fn unresolved_severity_transition() {
     let warn = flag == Flag::Warn || (warn && flag != Flag::Error);
     let keep = keep || flag == Flag::KeepOutput || (flag == Flag::KeepAlias && accepted) || (!lld && suppress);
     let quiet = quiet || suppress;
-    let fatal = flag == Flag::Fatal || (fatal && flag != Flag::Nonfatal);
+    let fatal = flag == Flag::Fatal || (fatal && flag != Flag::Nonfatal && (lld || !suppress));
     let policy = link.unresolved_diagnostics;
     assert_eq!(policy.severity == Severity::Warning, warn);
     assert_eq!((common.args.no_warnings, common.args.fatal_warnings, policy.retains_output()), (quiet, fatal, keep));

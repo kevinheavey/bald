@@ -88,13 +88,20 @@ fn a34_args_06_riscv_only_option_does_not_make_x86_abbreviation_ambiguous() {
     }
 }
 
-/// `--force-exe-suffix` is a generic lexsup.c option, accepted
-/// (and without effect) by GNU ld's ELF emulations: `aarch64-linux-gnu-ld
-/// --force-exe-suffix s.o` links (GNU ld 2.42, an ELF-only build).
+/// `--force-exe-suffix` is a generic lexsup.c option, accepted by GNU ld's
+/// ELF emulations too: `aarch64-linux-gnu-ld --force-exe-suffix s.o` links
+/// (GNU ld 2.42, an ELF-only build), and GNU ld 2.44 then copies `a.out` to
+/// `a.out.exe` (ldmain.c). The output name itself stays as given, in the
+/// MinGW ld as well (`-o x` leaves `x` and `x.exe`).
 #[test]
 fn a34_args_07_force_exe_suffix_is_not_pe_only() {
     let args = parsed("ld.bfd", &["--force-exe-suffix", "a.o"]).unwrap();
     assert_eq!(args.pe.gnu_pe_option, None);
+    assert!(args.pe.force_exe_suffix);
+    assert_eq!(args.common.output, std::path::Path::new("a.out"));
+    let args = parsed("x86_64-w64-mingw32-ld", &["--force-exe-suffix", "a.o", "-o", "x"]).unwrap();
+    assert!(args.pe.force_exe_suffix);
+    assert_eq!(args.common.output, std::path::Path::new("x"));
 }
 
 /// lld-link enters librarian mode only for a *first* `/lib`;

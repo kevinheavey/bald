@@ -411,7 +411,8 @@ fn check_exec_stack(
     if options.error {
         anyhow::bail!("{what}");
     }
-    diagnostics.warn_with_dependency(format_args!("{what}"), dependency);
+    // BFD prints these, and the RWX and not-in-segment warnings, itself: GNU -w leaves them on.
+    diagnostics.bfd_warning(format_args!("{what}"), dependency);
     Ok(())
 }
 
@@ -427,7 +428,7 @@ fn check_rwx_segments(loads: &[(u32, u64)], options: RwxSegmentOptions<'_>, diag
         if options.error {
             anyhow::bail!("{what}");
         }
-        diagnostics.warn(format_args!("{what}"));
+        diagnostics.bfd_warning(format_args!("{what}"), WarningDependency::Unknown);
     }
     Ok(())
 }
@@ -453,11 +454,10 @@ fn warn_unloaded_sections(
                 && o.offset + o.size <= FileOffset::new(phdr.p_offset + phdr.p_filesz)
         });
         if !loaded {
-            diagnostics.warn(format_args!(
-                "{}: allocated section `{}' not in segment",
-                output.display(),
-                o.name.escape_ascii()
-            ));
+            diagnostics.bfd_warning(
+                format_args!("{}: allocated section `{}' not in segment", output.display(), o.name.escape_ascii()),
+                WarningDependency::Unknown,
+            );
         }
     }
 }
@@ -500,7 +500,7 @@ pub fn partial_warnings(
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
         diagnostics.fatal_warnings(),
-        !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec,
+        !args.elf.linking.ld_lld && args.elf.linking.noinhibit_exec && diagnostics.forces_output(),
     ) {
         return Err(bald_error::fatal_warnings().into());
     }

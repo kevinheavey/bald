@@ -21,6 +21,7 @@ mod gc_ordering_code_fill;
 mod gcc_driven_gnu_options;
 mod gnu_and_lld_driver_option_references;
 mod gnu_help_option_sweep;
+mod gnu_no_warnings_and_exe_suffix;
 mod gnu_option_effects;
 mod gnu_property_selection_and_reports;
 mod gnu_response_file_grammar;
