@@ -140,6 +140,14 @@ pub fn load<'link>(
                 if !input.binary
                     && let Some(origin) = definition_origin(&pe_args.definitions, &path)
                 {
+                    // lld-link reads a module definition only through /DEF:.
+                    if origin == DefinitionOrigin::Positional
+                        && pe_args.lld_link
+                        && !pe_args.native_msvc
+                        && !pe_args.lld_mingw
+                    {
+                        bail!("{}: unknown file type", path.display());
+                    }
                     let data = mmap_input(par, input_context, &path)
                         .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;

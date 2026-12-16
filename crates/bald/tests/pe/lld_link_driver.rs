@@ -330,3 +330,24 @@ fn named_and_disabled_entry_requests_reach_the_pe_header() {
         }
     }
 }
+
+/// lld-link reads a module definition only through `/DEF:`; a `.def` among
+/// the inputs is an unknown file type there. Bald's own driver still takes
+/// one as a module definition, as GNU ld does.
+#[test]
+fn positional_module_definition_is_refused_by_lld_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object = t.assemble("posdef", TRIPLE, ".text\n.globl f\nf: ret\n");
+    let definition = t.path("posdef.def");
+    std::fs::write(&definition, "LIBRARY named\nEXPORTS\n  f\n").unwrap();
+    let dll = t.path("posdef.dll");
+    let error =
+        run_err(t.as_lld_link().args(["/dll", "/noentry"]).path_arg("/out", &dll).arg(&object).arg(&definition));
+    assert!(error.contains("posdef.def: unknown file type"), "{error}");
+    assert!(!dll.exists());
+    let reference = t.path("posdef-reference.dll");
+    let output = lld_link("f", &reference).args(["/dll", "/noentry"]).arg(&object).arg(&definition).output().unwrap();
+    assert!(!output.status.success() && stderr(&output).contains("unknown file type"), "{}", stderr(&output));
+    run(t.as_lld_link().args(["/dll", "/noentry"]).path_arg("/out", &dll).arg(&object).path_arg("/def", &definition));
+    assert!(readobj(&["--coff-exports"], &dll).contains("Name: f"));
+}
