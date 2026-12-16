@@ -72,3 +72,45 @@ fn inputs_for_other_architectures_are_skipped() {
         assert!(!link(input, &["-arch_errors_fatal"]).status.success());
     }
 }
+
+/// Bitcode for another CPU in an archive defines nothing, as ld64 treats it:
+/// it must not be selected ahead of a later archive's definition. libLTO
+/// compiled the x86_64 module into the arm64 image (or aborted).
+#[test]
+fn archive_bitcode_for_other_architectures_is_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let compile = |source: &str, target: &str, name: &str, flags: &[&str]| {
+        std::fs::write(d.join("m.c"), source).unwrap();
+        clang_with(d, target, name, flags)
+    };
+    let (Some(main), Some(x86), Some(native)) = (
+        compile("int f(void);\nint g(void) { return f(); }\n", "arm64-apple-macos13", "main.o", &["-flto"]),
+        compile("int f(void) { return 1; }\n", "x86_64-apple-macos13", "fx.o", &["-flto"]),
+        compile("int f(void) { return 7; }\n", "arm64-apple-macos13", "fa.o", &[]),
+    ) else {
+        return;
+    };
+    let archive = |name: &str, member: &Path| {
+        let path = d.join(name);
+        let status = Command::new("llvm-ar").arg("rc").arg(&path).arg(member).status();
+        status.is_ok_and(|status| status.success()).then_some(path)
+    };
+    let (Some(x86_archive), Some(native_archive)) = (archive("libx.a", &x86), archive("libf.a", &native)) else {
+        return;
+    };
+    let out = d.join("out");
+    let output = Command::new(bald_test_support_base::bald_executable())
+        .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib"])
+        .args(["-undefined", "dynamic_lookup", "-o"])
+        .arg(&out)
+        .args([&main, &x86_archive, &native_archive])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let text = Command::new("llvm-objdump").args(["-d", "--macho"]).arg(&out).output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout);
+    let body = text.split("_f:\n").nth(1).unwrap_or_default();
+    assert!(body.lines().next().unwrap_or_default().contains("#0x7"), "{text}");
+}
