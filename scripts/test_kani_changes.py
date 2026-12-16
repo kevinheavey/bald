@@ -343,29 +343,31 @@ class LoopBounds(unittest.TestCase):
         return status, [call.args[0] for call in invoke.call_args_list[1:]]
 
     def test_parallel_groups_share_only_compatible_bounds(self):
-        loop = "Loop cmp.1:\n  file lib.rs line 1 function memcmp\n"
-        reports = [("coff_address_requests_base", loop), ("entry", ""),
-                   ("coff_address_requests_nx", loop.replace(".1", ".2"))]
+        loop = "Loop expand.1:\n  file lib.rs line 1 function expand_pre\n"
+        reports = [("closure::ordinary_drain_consumes_every_reachable_seed", loop),
+                   ("entry", ""),
+                   ("closure::two_group_activation_matches_the_new_frontier", loop.replace(".1", ".2"))]
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
         pair = "Complete - 2 successfully verified harnesses, 0 failures, 2 total."
         status, (shared, plain) = self.verify(reports, [pair, complete])
         self.assertEqual(status, 0)
         self.assertEqual(shared, ["cargo", "kani", "--exact", "--jobs", "2", "--output-format=terse",
                                   "--harness", reports[0][0], "--harness", reports[2][0], "-Z", "unstable-options",
-                                  "--cbmc-args", "--arrays-uf-never", "--unwindset", "cmp.1:24,cmp.2:24"])
+                                  "--cbmc-args", "--arrays-uf-never", "--unwindset", "expand.1:2,expand.2:2"])
         self.assertEqual(plain[-2:], ["--harness", "entry"])
         self.assertNotIn("--cbmc-args", plain)
         for incomplete in (complete, "out of memory\n" + pair):
             self.assertNotEqual(self.verify(reports, [incomplete])[0], 0)
 
     def test_bound_would_override_another_binarys_default(self):
-        loop = "Loop cmp.1:\n  file lib.rs line 1 function memcmp\n"
-        other = loop.replace(".1", ".2") + loop.replace("memcmp", "different")
-        reports = [("coff_address_requests_base", loop), ("coff_address_requests_nx", other)]
+        loop = "Loop expand.1:\n  file lib.rs line 1 function expand_pre\n"
+        other = loop.replace(".1", ".2") + loop.replace("expand_pre", "different")
+        reports = [("closure::ordinary_drain_consumes_every_reachable_seed", loop),
+                   ("closure::two_group_activation_matches_the_new_frontier", other)]
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
         status, commands = self.verify(reports, [complete, complete])
         self.assertEqual(status, 0)
-        self.assertEqual([cmd[-1] for cmd in commands], ["cmp.1:24", "cmp.2:24"])
+        self.assertEqual([cmd[-1] for cmd in commands], ["expand.1:2", "expand.2:2"])
 
     def test_serial_runs_stay_separate_and_parallel_lookups_keep_required_covers(self):
         complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."

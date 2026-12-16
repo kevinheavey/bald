@@ -67,7 +67,9 @@ bald-pdb-msf = 80
 bald-gc-mark = 255
 bald-dynamic = 65
 # Includes RELR stream, publication, rank and writer checks (X76–X80, X82, X94, X128–X132).
-bald-output-dyn-relocs = 260
+# Mean of 49653928728, 49661498055 and 49670538548, scaled by the combined
+# local time ratio for four workers instead of two (379 / 632).
+bald-output-dyn-relocs = 155
 bald-layout-settle = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
@@ -112,9 +114,9 @@ bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
 # by the local time ratio after excluding backtrace formatting (143 / 362).
 bald-args-parse-macho = 120
-# Same three runs as args-parse-macho. Use a conservative ratio of
-# 438 / 710 since the original run took over 710 s before its last group.
-bald-args-pe-options = 645
+# Mean of 49661498055 and 49670538548, scaled by the local ratio with
+# splitter-only loop discovery and four workers (215 / 459).
+bald-args-pe-options = 200
 # Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).

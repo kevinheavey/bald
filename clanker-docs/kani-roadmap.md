@@ -358,15 +358,32 @@ assertions.
 The PE and Mach-O option proofs check parser state and diagnostics
 without displaying a backtrace. In 18 harnesses, replace the backtrace
 formatter with a panic so any attempt to use it fails verification.
-This excludes symbol resolution from the generated checks. Keep the
-original loop bounds. A blanket bound of 24 pushed the PE splitter
-experiment past 12 GiB before it was stopped.
+This excludes symbol resolution from the generated checks. A blanket
+bound of 24 pushed the PE splitter experiment past 12 GiB before it
+was stopped.
 
 With four local CPUs and TCMalloc, all ten PE proofs finished in 438
 seconds. The original loop discovery and first six proofs alone took
 over 710 seconds. The last four picked up the change on recompilation,
-so the planner uses the first group as a conservative baseline. The
-original hosted suite took 850 seconds in run 49653928728.
+so only the first group provided a baseline for that experiment.
+The original hosted suite took 850 seconds in run 49653928728.
+
+Keep the PE splitter at two outer iterations and discover its byte
+search loop separately. The other five address proofs can unwind 24
+times throughout. Bound the shared `memcmp` at 32 to accommodate the
+MinGW version proof. Verify all ten together and require the five
+explicit witnesses. On four local CPUs, four workers reduced the
+suite from 459 to 380 seconds. Limiting loop discovery to the splitter
+reduced it to 215 seconds with identical assertion and witness counts.
+A repeat with mandatory witness checks took 183 seconds. Peak sampled
+memory rose from 2.9 to 4.6 GiB. An off-by-one delimiter and an inverted
+NX flag failed the splitter and NX assertions respectively.
+
+For `bald-output-dyn-relocs`, four workers took 203 and 176 seconds
+on two sets of four logical CPUs, down from 375 and 257 with two
+workers. Peak sampled memory rose from 4.5 and 4.6 GiB to 6.8 and
+6.3 GiB. All 17 assertion reports and 72 witnesses matched. Keep
+the replacement suite at two workers.
 
 The ten Mach-O proofs took 362 seconds before the change and 205
 afterward. Allowing two compiler processes and three verifier workers

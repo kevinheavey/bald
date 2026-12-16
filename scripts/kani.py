@@ -146,6 +146,9 @@ def installed_version() -> str | None:
     return None
 
 
+LOOPS = re.compile(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", re.MULTILINE)
+
+
 def harness_options(harness, report, cbmc_args):
     """Use the same compiler-specific loop bounds on clean and mutated code."""
     backend = ["-Z", "unstable-options"]
@@ -170,7 +173,7 @@ def harness_options(harness, report, cbmc_args):
         # explicit witness after the end-to-end checks.
         args.append("--no-assertion-reach-checks")
     bounds = []
-    for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
+    for loop, function in LOOPS.findall(report):
         if harness == "input_admission_controls_the_stack_header_and_warning_origin":
             # Three files, with one section each.
             if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
@@ -204,13 +207,6 @@ def harness_options(harness, report, cbmc_args):
                 bounds.append(f"{loop}:5")
             elif "GnuHash::<'_>::candidates::" in function or "GnuHash<'_>::candidates::" in function:
                 bounds.append(f"{loop}:6")
-        elif harness.startswith("coff_address_requests_") or harness == "address_key_split_matches_the_standard_library":
-            # Only bytewise operations on the option literals need a larger bound.
-            byte_loops = ("memcmp", "core::slice::memchr::memchr_naive",
-                          "core::slice::ascii::<impl [u8]>::eq_ignore_ascii_case_simple",
-                          "core::num::<impl u64>::from_ascii_bytes_radix_impl", "bald_args_spelling::auto_radix_digits")
-            if function in byte_loops or "::to_ascii_lowercase::" in function:
-                bounds.append(f"{loop}:24")
     if bounds:
         args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
     return args, covers
@@ -246,14 +242,14 @@ def same_bounds(report, bounds, combined):
     return {bound for bound in combined if bound.rsplit(":", 1)[0] in loops} == set(bounds)
 
 
-def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False) -> int:
+def discover_loops(command, env, expected):
     # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
     backend = ["-Z", "unstable-options"]
     listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
                              cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if listing.returncode:
         print(listing.stdout, file=sys.stderr)
-        return listing.returncode
+        return None
     parts = re.split(r"^Checking harness (.+?)\.\.\.$", listing.stdout, flags=re.MULTILINE)
     try:
         expected = check_names(parts[1::2], expected, COMPLETE.findall(listing.stdout))
@@ -262,10 +258,38 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected
     except ValueError as error:
         print(listing.stdout, file=sys.stderr)
         print(f"kani: cannot determine loop bounds: {error}", file=sys.stderr)
-        return 1
+        return None
+    return dict(zip(parts[1::2], parts[2::2], strict=True)), expected
 
-    reports = zip(parts[1::2], parts[2::2], strict=True)
-    for harnesses, options in harness_groups(reports, cbmc_args, parallel, expected):
+
+def verify_pe_options(command, env, expected, parallel):
+    # Only the standard-library splitter needs a short outer loop and a
+    # longer byte search. Discover its compiler-specific loop ID alone.
+    splitter = "address_key_split_matches_the_standard_library"
+    found = discover_loops([*command, "--exact", "--harness", splitter], env, {})
+    if not found:
+        return 1
+    reports, _ = found
+    if reports.keys() != {splitter}:
+        print(f"kani: expected only {splitter} in loop discovery, saw {list(reports)}", file=sys.stderr)
+        return 1
+    # memcmp is shared across binaries. Use the largest harness bound
+    # (MinGW versions) so no comparison loses iterations in the shared run.
+    bounds = ["memcmp.0:32"]
+    for loop, function in LOOPS.findall(reports[splitter]):
+        if function == "core::slice::memchr::memchr_naive":
+            bounds.append(f"{loop}:24")
+    jobs = ["--jobs", "4", "--output-format=terse"] if parallel else []
+    return verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args", "--object-bits", "12",
+                   "--arrays-uf-never", "--unwindset", ",".join(bounds)], ROOT, env, expected)
+
+
+def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False) -> int:
+    found = discover_loops(command, env, expected)
+    if not found:
+        return 1
+    reports, expected = found
+    for harnesses, options in harness_groups(reports.items(), cbmc_args, parallel, expected):
         required = {name: expected[name] for name in harnesses if name in expected}
         args = [*command, "--exact"]
         if parallel and (not required or len(harnesses) > 1):
@@ -355,7 +379,10 @@ def main() -> int:
         elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
             # The loop contract's shadow memory scales with the number
             # of object identifiers. CBMC checks exhaustion separately.
-            jobs = ["--jobs", "2", "--output-format=terse"] if args.parallel else []
+            # Four workers fit the relocation writer suite. Keep the
+            # replacement proofs at their existing two-worker limit.
+            workers = "4" if crate == "bald-output-dyn-relocs" else "2"
+            jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, "-Z", "unstable-options", "--cbmc-args",
                          "--object-bits", "11"], ROOT, env, expected)
         elif crate in MINISAT_CRATES:
@@ -374,10 +401,8 @@ def main() -> int:
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel,
                                          cbmc_args=("--no-array-field-sensitivity",))
         elif crate == "bald-args-pe-options":
-            # Compile these large binaries serially, then verify in pairs.
-            rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
-                                         dict(env, CARGO_BUILD_JOBS="1"), expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
+            rc = verify_pe_options([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
+                                   dict(env, CARGO_BUILD_JOBS="4" if args.parallel else "1"), expected, args.parallel)
         elif crate == "bald-layout-dyn-gnu-order":
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
                                          cbmc_args=("--arrays-uf-never",))
