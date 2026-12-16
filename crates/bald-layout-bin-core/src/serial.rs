@@ -7,7 +7,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_classify::{dropped_final_metadata, uses_default_init_priority};
 use bald_layout_bin_names::{
-    SectionDisposition, decompressed_debug_suffix, incremental_pad_eligible, incremental_slot, is_eh_frame_section,
+    SectionDisposition, decompressed_debug_name, incremental_pad_eligible, incremental_slot, is_eh_frame_section,
     is_gnu_property_section, is_riscv_attributes_section, merge_class_name, named_by_default_script,
     orphan_output_name, scripted_orphan_name, section_disposition_in,
 };
@@ -115,13 +115,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 continue;
             }
             let raw_name = obj.section_name(shdr);
-            let in_name = match decompressed_debug_suffix(obj, shndx, raw_name) {
-                Some(suffix) => {
-                    let renamed = [b".debug_", suffix].concat();
-                    storage.retain(renamed).as_slice()
-                }
-                None => raw_name,
-            };
+            let in_name = decompressed_debug_name(storage, obj, shndx, raw_name).unwrap_or(raw_name);
             if naming.discarded(obj, in_name) {
                 continue;
             }

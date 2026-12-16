@@ -20,6 +20,19 @@ pub fn decompressed_debug_suffix<'link>(
     (name.starts_with(PREFIX) && obj.decompressed.is_some_and(|map| map.contains_key(&(shndx as u32))))
         .then(|| &name[PREFIX.len()..])
 }
+
+/// Only renamed inputs need space in link storage. The GDB index can use
+/// the suffix alone and avoids building a section name.
+#[inline(always)]
+pub fn decompressed_debug_name<'link>(
+    storage: &'link LinkStorage,
+    obj: &ObjectFile<'link>,
+    shndx: usize,
+    name: &'link [u8],
+) -> Option<&'link [u8]> {
+    let suffix = decompressed_debug_suffix(obj, shndx, name)?;
+    Some(storage.retain([b".debug_", suffix].concat()))
+}
 #[inline(always)]
 pub fn is_gnu_property_section(name: &[u8]) -> bool {
     name == b".note.gnu.property"
@@ -890,13 +903,7 @@ pub fn classified_name<'link>(
 ) -> Result<Option<&'link [u8]>> {
     let shdr = &obj.sections[shndx];
     let raw_name = obj.section_name(shdr);
-    let in_name = match decompressed_debug_suffix(obj, shndx, raw_name) {
-        Some(suffix) => {
-            let renamed = [b".debug_", suffix].concat();
-            storage.retain(renamed)
-        }
-        None => raw_name,
-    };
+    let in_name = decompressed_debug_name(storage, obj, shndx, raw_name).unwrap_or(raw_name);
     match section_disposition_in(
         shdr,
         in_name,

@@ -6,7 +6,7 @@ use bald_elf_types::SHF_ALLOC;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::MergeInputId;
-use bald_layout_bin_names::{OrphanNaming, decompressed_debug_suffix, output_name};
+use bald_layout_bin_names::{OrphanNaming, decompressed_debug_name, output_name};
 
 /// Index of one canonical output name within an SHF_MERGE dedup pass.
 #[repr(transparent)]
@@ -125,15 +125,12 @@ pub fn merge_names<'link>(
                     0
                 };
                 let oname = if naming.relocatable {
-                    match decompressed_debug_suffix(obj, index, raw_name) {
-                        Some(suffix) => storage.retain([b".debug_", suffix].concat()),
-                        None => raw_name,
-                    }
+                    decompressed_debug_name(storage, obj, index, raw_name).unwrap_or(raw_name)
                 } else if mbind {
                     bald_layout_mbind::output_name(shdr.sh_flags, shdr.sh_type)
                 } else {
-                    match decompressed_debug_suffix(obj, index, raw_name) {
-                        Some(suffix) => output_name(storage.retain([b".debug_", suffix].concat())),
+                    match decompressed_debug_name(storage, obj, index, raw_name) {
+                        Some(name) => output_name(name),
                         None if matches!(raw_name.get(1), Some(b's' | b'g')) => {
                             bald_layout_bin_names::scripted_orphan_name(obj, raw_name, shdr, naming)
                         }
