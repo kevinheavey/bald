@@ -93,7 +93,39 @@ pub struct Strings {
     index: PieceIndex,
     pieces: Vec<Pieces>,
 }
+/// Only debug string relocations start from arbitrary offsets in the input.
+/// Data relocations must select the containing string using the symbol alone.
+pub struct CustomStrings(Strings);
+
+impl CustomStrings {
+    #[inline]
+    pub fn address(&self, key: (usize, usize), offset: u64) -> Option<u64> {
+        self.0.address(key, offset)
+    }
+
+    #[inline]
+    pub fn pool(&self, key: (usize, usize)) -> Option<usize> {
+        self.0.pool(key)
+    }
+
+    #[inline]
+    pub fn pools(&self) -> &[Pool] {
+        self.0.pools()
+    }
+}
+
 impl Strings {
+    /// Addends, including one-past-the-end references, apply to the result.
+    /// ```compile_fail,E0624
+    /// fn bad(strings: &bald_wasm_strings::strings::Strings, offset: u64) {
+    ///     strings.address((0, 0), offset + 1);
+    /// }
+    /// ```
+    #[inline]
+    pub fn symbol_address(&self, object: usize, symbol: &crate::object::Symbol<'_>) -> Option<u64> {
+        self.address((object, symbol.index as usize), symbol.offset)
+    }
+
     pub fn new(opts: &Options, objects: &[Object], data: &[(usize, usize)]) -> Result<Self> {
         let mut groups = Groups::new();
         if opts.module.optimize == 0 {
@@ -114,7 +146,7 @@ impl Strings {
         }
         Self::merge(groups)
     }
-    pub fn custom(opts: &Options, objects: &[Object], active: &[bool]) -> Result<Self> {
+    pub fn custom(opts: &Options, objects: &[Object], active: &[bool]) -> Result<CustomStrings> {
         let mut groups = Groups::new();
         if opts.module.optimize != 0 {
             for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -146,7 +178,7 @@ impl Strings {
         for pool in &mut result.pools {
             pool.base = Some(0);
         }
-        Ok(result)
+        Ok(CustomStrings(result))
     }
     fn merge(groups: Groups<'_>) -> Result<Self> {
         let mut result = Self { pools: vec![], index: PieceIndex::new(&groups), pieces: Vec::new() };
@@ -255,7 +287,7 @@ impl Strings {
     pub fn pool(&self, key: (usize, usize)) -> Option<usize> {
         self.index.get(key).map(|index| self.pieces[index].pool)
     }
-    pub fn address(&self, key: (usize, usize), offset: u64) -> Option<u64> {
+    fn address(&self, key: (usize, usize), offset: u64) -> Option<u64> {
         let Pieces { pool, offsets: pieces, size } = &self.pieces[self.index.get(key)?];
         if offset > *size {
             return None;

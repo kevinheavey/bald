@@ -9,7 +9,7 @@ use bald_wasm_import_names::{check_tls_signature, import_names, signature_confli
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::GotModule;
 use bald_wasm_options::SyntheticGlobal;
-use bald_wasm_resolution::link::function_type_index;
+use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use bald_wasm_select::select::{add_export, function_signature_is};
 use bald_wasm_wrap::wrap::{import_spelling, output_name};
 use hashbrown::{HashMap, HashSet};
@@ -214,7 +214,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
                 .filter(|&(oi, chunk)| {
                     (objects[oi].relocs(chunk).iter())
-                        .any(|rel| rel.symbol_index().is_some_and(|i| resolve((oi, i.0 as usize)) == r))
+                        .any(|rel| rel.symbol_index().is_some_and(|i| resolve(symbol_ref(oi, i)) == r))
                 })
                 .map(|(oi, _)| oi)
                 .collect();
@@ -585,7 +585,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     _ => continue,
                 };
                 let Some(index) = rel.symbol_index() else { continue };
-                if opts.pic() || imported(resolve((oi, index.0 as usize))) {
+                if opts.pic() || imported(resolve(symbol_ref(oi, index))) {
                     errors.push(format!(
                         "{}: relocation R_WASM_{kind} cannot be used against symbol `{}`; \
                          recompile with -fPIC",
@@ -626,7 +626,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     continue;
                 }
                 let Some(index) = rel.symbol_index() else { continue };
-                let r = resolve((oi, index.0 as usize));
+                let r = resolve(symbol_ref(oi, index));
                 let s = &objects[r.0].symbols[r.1];
                 // bald defines these functions itself, so like any local
                 // definition they need a GOT.func import only when a shared

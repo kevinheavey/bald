@@ -19,6 +19,7 @@ bald-llvm-lto-adapter.workspace = true
 bald-llvm-wasm-metadata.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-output-kind.workspace = true
 bald-archive-extract.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true

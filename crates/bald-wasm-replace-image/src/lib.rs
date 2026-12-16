@@ -20,27 +20,54 @@ fn name<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a str> {
     Some(name)
 }
 
-/// An `i32.const` offset expression's value.
-fn constant(bytes: &[u8], at: &mut usize) -> Option<u64> {
-    if *bytes.get(*at)? != 0x41 {
-        return None;
+/// The wire immediate is signed even when its bits are a wasm32 address.
+struct I32Const(i32);
+
+impl I32Const {
+    fn address(bits: u64) -> Self {
+        Self(bits as i32)
     }
-    *at += 1;
-    // A signed LEB, whose sign bit addresses from 2 GiB up set: they are
-    // its low 32 bits.
-    let (mut value, mut shift) = (0i64, 0);
-    loop {
-        let byte = *bytes.get(*at)?;
-        *at += 1;
-        value |= i64::from(byte & 0x7f) << shift.min(63);
-        shift += 7;
-        if byte & 0x80 == 0 {
-            value |= if byte & 0x40 != 0 && shift < 64 { -1 << shift } else { 0 };
-            break;
+
+    fn bits(self) -> u32 {
+        self.0 as u32
+    }
+
+    fn read(bytes: &[u8], at: &mut usize) -> Option<Self> {
+        if *bytes.get(*at)? != 0x41 {
+            return None;
         }
+        *at += 1;
+        // A signed LEB, whose sign bit addresses from 2 GiB up set: they are
+        // its low 32 bits.
+        let (mut value, mut shift) = (0i64, 0);
+        loop {
+            let byte = *bytes.get(*at)?;
+            *at += 1;
+            value |= i64::from(byte & 0x7f) << shift.min(63);
+            shift += 7;
+            if byte & 0x80 == 0 {
+                value |= if byte & 0x40 != 0 && shift < 64 { -1 << shift } else { 0 };
+                break;
+            }
+        }
+        (bytes.get(*at) == Some(&0x0b) && shift <= 35).then(|| *at += 1)?;
+        Some(Self(value as i32))
     }
-    (bytes.get(*at) == Some(&0x0b) && shift <= 35).then(|| *at += 1)?;
-    Some(u64::from(value as u32))
+
+    fn signed_leb(self) -> SignedLeb {
+        SignedLeb(i64::from(self.0))
+    }
+}
+
+/// Widen *after* interpreting the address bits as a signed i32.
+struct SignedLeb(i64);
+impl SignedLeb {
+    fn next_byte(&mut self) -> (u8, bool) {
+        let byte = (self.0 & 0x7f) as u8;
+        self.0 >>= 7;
+        let done = (self.0 == 0 && byte & 0x40 == 0) || (self.0 == -1 && byte & 0x40 != 0);
+        (if done { byte } else { byte | 0x80 }, done)
+    }
 }
 
 /// Data a patch replaces, by (address, size): the room a successor that
@@ -232,14 +259,14 @@ impl<'a> Image<'a> {
                         if u32_at(payload, &mut at) != Some(0) {
                             return Err("the output's table has elements a patch cannot follow".into());
                         }
-                        let base = constant(payload, &mut at).ok_or_else(|| unreadable("elements"))?;
+                        let base = I32Const::read(payload, &mut at).ok_or_else(|| unreadable("elements"))?.bits();
                         let count = u32_at(payload, &mut at).ok_or_else(|| unreadable("elements"))?;
                         if segments == 1 {
-                            image.elements = Some((base as u32, count));
+                            image.elements = Some((base, count));
                         }
                         for i in 0..count {
                             let function = u32_at(payload, &mut at).ok_or_else(|| unreadable("elements"))?;
-                            image.table.entry(FunctionIndex(function)).or_insert(TableSlot(base as u32 + i));
+                            image.table.entry(FunctionIndex(function)).or_insert(TableSlot(base + i));
                         }
                     }
                 }
@@ -255,7 +282,9 @@ impl<'a> Image<'a> {
                     for _ in 0..u32_at(payload, &mut at).ok_or_else(|| unreadable("data"))? {
                         let flags = u32_at(payload, &mut at).ok_or_else(|| unreadable("data"))?;
                         let address = match flags {
-                            0 => Some(constant(payload, &mut at).ok_or_else(|| unreadable("data"))?),
+                            0 => Some(u64::from(
+                                I32Const::read(payload, &mut at).ok_or_else(|| unreadable("data"))?.bits(),
+                            )),
                             _ => return Err("the output has data segments a patch cannot follow".into()),
                         };
                         let len = usize::try_from(uleb(payload, &mut at).ok_or_else(|| unreadable("data"))?)
@@ -332,4 +361,26 @@ pub fn kept<T: Copy>(
     name: &str,
 ) -> Option<T> {
     map.get(name).copied().flatten().filter(|&(_, o)| !replaced.contains(&o)).map(|(at, _)| at)
+}
+
+#[test]
+fn segment_immediates_use_signed_leb_for_both_halves_of_memory() {
+    for (bits, encoding) in [
+        (0, &[0][..]),
+        (63, &[63]),
+        (64, &[0xc0, 0]),
+        (0x7fff_ffff, &[0xff, 0xff, 0xff, 0xff, 7]),
+        (0x8000_0000, &[0x80, 0x80, 0x80, 0x80, 0x78]),
+        (0xffff_ffff, &[0x7f]),
+    ] {
+        let mut leb = I32Const::address(bits).signed_leb();
+        for (i, &byte) in encoding.iter().enumerate() {
+            assert_eq!(leb.next_byte(), (byte, i + 1 == encoding.len()));
+        }
+        let bytes = [&[0x41][..], encoding, &[0x0b]].concat();
+        let mut at = 0;
+        assert_eq!(u64::from(I32Const::read(&bytes, &mut at).unwrap().bits()), bits);
+        assert_eq!(at, bytes.len());
+        assert!(I32Const::read(&bytes[..bytes.len() - 1], &mut 0).is_none());
+    }
 }

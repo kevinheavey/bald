@@ -4,7 +4,7 @@ use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
-use bald_wasm_resolution::link::function_type_index;
+use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use std::borrow::Cow;
 
 /// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
@@ -327,9 +327,7 @@ pub fn image(
         };
         let mut offset = value.wrapping_add(addend as u64);
         if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
-            offset = strings
-                .address((r.0, symbol.index as usize), symbol.offset)
-                .map_or(offset, |address| address.wrapping_add(addend as u64));
+            offset = strings.symbol_address(r.0, symbol).map_or(offset, |address| address.wrapping_add(addend as u64));
         }
         let offset = offset & address_limit;
         Ok(match global {
@@ -429,7 +427,7 @@ pub fn image(
         if !matches!(rel.kind, 2 | 5 | 16 | 19) {
             return None;
         }
-        rel.symbol_index().map(|index| resolve((oi, index.0 as usize)))
+        rel.symbol_index().map(|index| resolve(symbol_ref(oi, index)))
     };
     let mut tls_stores = Vec::new();
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {

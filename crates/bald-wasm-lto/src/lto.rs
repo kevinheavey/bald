@@ -4,9 +4,37 @@ use bald_error::implementation::anyhow_context_message as context_error;
 use bald_input_archive::display_name as member;
 use bald_llvm_lto::Session;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
+use bald_wasm_output_kind::OutputKind;
 use hashbrown::HashSet;
 use std::borrow::Cow;
 use std::io::Write as _;
+
+/// LLVM may assume locality only in a final link. A relocatable file
+/// (including -r --shared) can still acquire interposable definitions.
+#[derive(Clone, Copy)]
+enum LtoBinding {
+    Preemptible,
+    FinalLocal,
+}
+
+impl LtoBinding {
+    #[inline]
+    fn for_output(kind: OutputKind, symbolic: bool) -> Self {
+        match kind {
+            OutputKind::Relocatable | OutputKind::RelocatableShared => Self::Preemptible,
+            OutputKind::Pie | OutputKind::Shared if !symbolic => Self::Preemptible,
+            OutputKind::Executable | OutputKind::Pie | OutputKind::Shared => Self::FinalLocal,
+        }
+    }
+
+    #[inline]
+    fn local_bit(self, prevailing: bool) -> u8 {
+        match self {
+            Self::Preemptible => 0,
+            Self::FinalLocal => u8::from(prevailing) << 2,
+        }
+    }
+}
 
 /// Like wasm-ld, `--trace` and `--trace-symbol` report a bitcode file when
 /// it joins the link, eagerly or extracted from an archive.
@@ -454,14 +482,8 @@ impl<'a> Lto<'a> {
         adapter.regular_object = opts.lto_object.is_some();
         adapter.stage_wasm_temps = opts.saved_lto.is_some();
         adapter.preserve_relocation_model = opts.relocatable();
-        // Distributed ThinLTO backends compile the files on disk, so an index
-        // must describe them, not rewritten copies: leave losing groups to
-        // LLVM's non-prevailing resolution there, as lld does.
-        if !bald_wasm_options::thin_outputs::requested(&adapter) {
-            adapter
-                .discarded_comdats
-                .extend(groups.discarded.iter().map(|(input, name)| (module_positions[*input], name.clone())));
-        }
+        crate::comdat::apply_discards(&mut adapter, &groups, &module_positions);
+        let binding = LtoBinding::for_output(opts.module.kind, opts.symbolic);
         let output = {
             // Lookup-only tables: symbol/input traversal, not hash iteration,
             // determines winners and the worker's resolution order.
@@ -601,9 +623,7 @@ impl<'a> Lto<'a> {
                         || opts.wrap.visible_to_lto(name);
                     let bits = u8::from(prevailing)
                         | (u8::from(visible) << 1)
-                        // A partial link's output may yet be linked -shared,
-                        // where a definition it keeps can be preempted.
-                        | (u8::from(prevailing && !opts.relocatable() && (!opts.pic() || opts.symbolic)) << 2)
+                        | binding.local_bit(prevailing)
                         | (u8::from(opts.wrap.contains(name)) << 3)
                         | (u8::from(defined && opts.export_dynamic && public) << 4);
                     resolutions.insert(name, bits);
@@ -751,5 +771,19 @@ mod tests {
                 assert_eq!(actual, expected, "round={round}, dirty={dirty}");
             }
         }
+    }
+}
+
+#[test]
+fn partial_links_never_promise_llvm_local_binding() {
+    for symbolic in [true, false] {
+        for kind in [OutputKind::Relocatable, OutputKind::RelocatableShared] {
+            assert_eq!(LtoBinding::for_output(kind, symbolic).local_bit(true), 0);
+        }
+        for kind in [OutputKind::Shared, OutputKind::Pie] {
+            assert_eq!(LtoBinding::for_output(kind, symbolic).local_bit(true), if symbolic { 4 } else { 0 });
+        }
+        assert_eq!(LtoBinding::for_output(OutputKind::Executable, symbolic).local_bit(false), 0);
+        assert_eq!(LtoBinding::for_output(OutputKind::Executable, symbolic).local_bit(true), 4);
     }
 }

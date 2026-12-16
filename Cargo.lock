@@ -23953,6 +23953,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-names",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "hashbrown 0.15.5",
 ]
 
