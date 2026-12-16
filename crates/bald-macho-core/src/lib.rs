@@ -267,8 +267,7 @@ pub fn source_version_by_default((platform, minos, _): (u32, u32, u32)) -> bool 
         _ => true,
     }
 }
-/// Entry spellings. `-e` names a symbol-table name exactly, as in ld64.lld:
-/// `-e _start` is C `start`, never `__start`.
+/// Like ld64.lld, `-e` uses the exact symbol spelling. `-e _start` names C `start`, never `__start`.
 pub fn entry_candidates(entry: &str, static_executable: bool) -> Vec<String> {
     if entry.is_empty() {
         vec![String::from(if static_executable { "start" } else { "_main" })]
