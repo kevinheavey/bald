@@ -7,7 +7,7 @@ use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_import_names::{check_tls_signature, import_names, signature_conflicts, spelling};
 use bald_wasm_metadata::metadata::display_name;
-use bald_wasm_object::object::GotModule;
+use bald_wasm_object::object::{GotModule, Object};
 use bald_wasm_options::SyntheticGlobal;
 use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use bald_wasm_select::select::{add_export, function_signature_is};
@@ -788,7 +788,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
     }
     let tls_base = SyntheticGlobal::TlsBase;
-    if (opts.export_all || named(tls_base.name()))
+    // Without garbage collection wasm-ld keeps a __tls_base an input leaves undefined (if only in debug info).
+    let (tls, gc) = (tls_base.name(), opts.module.gc.enabled());
+    let wants = |o: &Object<'_>| o.symbols.iter().any(|s| s.kind == 2 && s.undefined() && s.name == tls);
+    let unswept = || objects.iter().zip(active).any(|(o, &a)| a && wants(o));
+    if (opts.export_all || named(tls) || !gc && unswept())
         && !opts.relocatable()
         && !opts.multithreaded()
         && !defs.contains_key(tls_base.name())

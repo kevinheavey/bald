@@ -318,10 +318,14 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 RelocIndex::Symbol(index) => {
                     let own = (oi, index.0 as usize);
                     let target = match matches!(r.kind, 8 | 22) {
-                        true => self.offset_target(own, debug).unwrap_or_else(|| {
-                            dropped = true;
-                            own
-                        }),
+                        // Debug sections describe their own copy; other sections
+                        // follow resolution, as in wasm-ld.
+                        true => self
+                            .offset_target(own, tombstone.is_some_and(|t| t != Tombstone::Addend))
+                            .unwrap_or_else(|| {
+                                dropped = true;
+                                own
+                            }),
                         false => resolve(own),
                     };
                     ensure!(

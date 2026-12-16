@@ -89,9 +89,9 @@ impl Fixture {
         let key = patcher.reuse_key(0, &chunk, self.debug, self.place, &[(rel.clone(), rel.width())]);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if self.debug {
-                patcher.patch::<true>(0, &chunk, None, self.place)
+                patcher.patch::<true>(0, &chunk, None, self.place, bald_wasm_patch::Tombstone::MinusOne)
             } else {
-                patcher.patch::<false>(0, &chunk, None, self.place)
+                patcher.patch::<false>(0, &chunk, None, self.place, bald_wasm_patch::Tombstone::Addend)
             }
         }))
         .map_err(|_| "arithmetic overflow".to_string())

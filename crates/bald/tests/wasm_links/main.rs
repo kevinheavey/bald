@@ -2,6 +2,7 @@ mod accepted_inputs_and_spellings;
 mod audit_selection_and_pic_strings;
 mod custom_section_relocations;
 mod differential_harness;
+mod discarded_debug_fields;
 mod emit_relocs_symbol_table;
 mod emitted_debug_data_locations;
 mod export_options_sweep;

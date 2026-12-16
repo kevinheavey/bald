@@ -6,8 +6,12 @@ use bald_wasm_compress::compress::Location;
 use bald_wasm_const_expr::global::GlobalRef;
 use bald_wasm_object::object::{Chunk, Custom, Object, Reloc};
 use bald_wasm_partial_types::Resolution;
+use bald_wasm_patch::Tombstone;
 use bald_wasm_values::values::IndexedValues;
 use hashbrown::HashMap;
+
+/// Code, globals and data never reach a discarded symbol.
+const ADDEND: Tombstone = Tombstone::Addend;
 
 pub struct Patcher<'view, 'a> {
     pub replan: Option<&'view bald_relink_reuse::Session>,
@@ -63,7 +67,9 @@ impl<'view, 'a> CustomSection<'_, 'view, 'a> {
 
     #[inline]
     pub fn patch(self) -> Result<(Vec<u8>, Vec<Reloc>)> {
-        self.patcher.patch::<true>(self.owner, &self.section.chunk, None, 0)
+        // A discarded target takes the section's tombstone, as in a final link.
+        let tombstone = bald_wasm_patch::tombstone(&self.section.name);
+        self.patcher.patch::<true>(self.owner, &self.section.chunk, None, 0, tombstone)
     }
 }
 
@@ -73,22 +79,22 @@ impl<'view, 'a> Patcher<'view, 'a> {
     /// ```compile_fail,E0624
     /// use bald_wasm_partial_patch::Patcher;
     /// fn mismatch(p: &Patcher<'_, '_>) {
-    ///     let _ = p.patch::<false>(0, &p.inputs.objects()[1].code[0], None, 0);
+    ///     let _ = p.patch::<false>(0, &p.inputs.objects()[1].code[0], None, 0, ADDEND);
     /// }
     /// ```
     #[inline]
     pub fn code(&self, owner: usize, index: usize) -> Result<(Vec<u8>, Vec<Reloc>)> {
-        self.patch::<false>(owner, &self.inputs.objects()[owner].code[index], None, 0)
+        self.patch::<false>(owner, &self.inputs.objects()[owner].code[index], None, 0, ADDEND)
     }
 
     #[inline]
     pub fn global(&self, owner: usize, index: usize) -> Result<(Vec<u8>, Vec<Reloc>)> {
-        self.patch::<false>(owner, &self.inputs.objects()[owner].defined_globals[index], Some(index), 0)
+        self.patch::<false>(owner, &self.inputs.objects()[owner].defined_globals[index], Some(index), 0, ADDEND)
     }
 
     #[inline]
     pub fn data(&self, owner: usize, index: usize, place: u64) -> Result<(Vec<u8>, Vec<Reloc>)> {
-        self.patch::<false>(owner, &self.inputs.objects()[owner].data[index], None, place)
+        self.patch::<false>(owner, &self.inputs.objects()[owner].data[index], None, place, ADDEND)
     }
 
     #[inline]
@@ -102,6 +108,7 @@ impl<'view, 'a> Patcher<'view, 'a> {
         chunk: &Chunk<'_>,
         global: Option<usize>,
         place: u64,
+        tombstone: Tombstone,
     ) -> Result<(Vec<u8>, Vec<Reloc>)> {
         let Self { inputs, resolution, symbol_ids, got, values, code_locations, .. } = *self;
         let objects = inputs.objects();
@@ -153,7 +160,8 @@ impl<'view, 'a> Patcher<'view, 'a> {
                 ensure!(DEBUG, "live relocation targets a discarded symbol");
                 let start = bytes.len();
                 bytes.resize(start + rel.width(), 0);
-                rel.write_value(&mut bytes[start..], 0)?;
+                let value = tombstone.value(rel.addend as u64);
+                rel.write_value(&mut bytes[start..], if rel.width() <= 5 { value & 0xffff_ffff } else { value })?;
                 previous = old_offset + old_width;
                 continue;
             }

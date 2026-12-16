@@ -555,9 +555,19 @@ fn calls_that_extract_a_mismatched_definition_trap() {
 fn a_losing_first_variant_keeps_its_name_unexported() {
     let Some(t) = W::new() else { return };
     let flags = ["-O0", "-fvisibility=default", "-fPIC"];
-    let first = t.obj("lose_first", "__attribute__((weak)) int f(int x){return x+1;} int a(void){return f(1);} int (*pa)(int)=f;", &flags);
-    let second = t.obj("lose_second", "__attribute__((weak)) long long f(long long a,long long b){return a*b;} long long b(void){return f(1,2);}", &flags);
-    for mode in [&["--no-entry", "--export-all"][..], &["--no-entry", "--export-dynamic"], &["-shared", "--experimental-pic"]] {
+    let first = t.obj(
+        "lose_first",
+        "__attribute__((weak)) int f(int x){return x+1;} int a(void){return f(1);} int (*pa)(int)=f;",
+        &flags,
+    );
+    let second = t.obj(
+        "lose_second",
+        "__attribute__((weak)) long long f(long long a,long long b){return a*b;} long long b(void){return f(1,2);}",
+        &flags,
+    );
+    for mode in
+        [&["--no-entry", "--export-all"][..], &["--no-entry", "--export-dynamic"], &["-shared", "--experimental-pic"]]
+    {
         let [bald, lld] = [BALD, LLD].map(|linker| {
             let out = t.path(&format!("lose_{linker:?}.wasm"));
             t.run_ok(linker, &[mode, &[p(&first), p(&second), "-o", p(&out)]].concat());

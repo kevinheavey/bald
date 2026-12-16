@@ -16,6 +16,7 @@ bald-wasm-compress.workspace = true
 bald-wasm-const-expr.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-partial-types.workspace = true
+bald-wasm-patch.workspace = true
 bald-wasm-values.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true

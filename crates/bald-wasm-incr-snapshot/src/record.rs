@@ -97,10 +97,12 @@ pub fn place_mapped(
     // (zero-filled BSS) turns out fixed only once the output is read.
     let mut code_offsets = false;
     let mut offset_refs = Vec::new();
-    let mut hashed = |chunk, spot, location: Option<&bald_wasm_compress::compress::Location>| {
+    // `own`: a debug section's offsets describe its own copy (see
+    // `bald_wasm_patch::Patcher::offset_target`).
+    let mut hashed = |chunk, spot, location: Option<&bald_wasm_compress::compress::Location>, own: bool| {
         if !matches!(spot, Spot::Dead) {
             for r in object.relocs(chunk).iter().filter(|r| matches!(r.kind, 8 | 22)) {
-                if let Some(binding) = target(&r, matches!(spot, Spot::Custom(..))) {
+                if let Some(binding) = target(&r, own) {
                     code_offsets |= matches!(spot, Spot::Fixed) && binding.delta.is_none();
                     let at = location.map_or(r.offset as u64, |l| l.address(r.offset as i64).unwrap_or(u64::MAX));
                     offset_refs.push((spot, at, binding, r.width() as u8));
@@ -134,7 +136,7 @@ pub fn place_mapped(
                 Some(Some(moved)) => (spot, rewritten, Some(moved)),
                 None => (spot, rewritten, None),
             };
-            let (content, spot) = hashed(chunk, spot, rewritten.as_ref().map(|(_, location)| location));
+            let (content, spot) = hashed(chunk, spot, rewritten.as_ref().map(|(_, location)| location), false);
             let placed = matches!(spot, Spot::Body(_));
             PlacedCode {
                 content,
@@ -151,14 +153,15 @@ pub fn place_mapped(
             }
         })
         .collect();
-    let data = (object.data.iter().enumerate()).map(|(index, chunk)| hashed(chunk, data(index), None)).collect();
+    let data = (object.data.iter().enumerate()).map(|(index, chunk)| hashed(chunk, data(index), None, false)).collect();
     let customs = object
         .custom
         .iter()
         .filter_map(|custom| {
             let offset = custom_at(custom)?;
             let key = probe_hash(custom.name.as_bytes());
-            hashed(&custom.chunk, Spot::Custom(key, u64::from(offset)), None);
+            let own = bald_wasm_patch::tombstone(&custom.name) != bald_wasm_patch::Tombstone::Addend;
+            hashed(&custom.chunk, Spot::Custom(key, u64::from(offset)), None, own);
             Some(key)
         })
         .collect();
@@ -224,7 +227,18 @@ fn replace_symbols(
     );
     let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(object);
     let (name, data) = (String::new(), placed_data);
-    bald_wasm_replace_state::Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content: 0 }
+    bald_wasm_replace_state::Object {
+        name,
+        functions,
+        data,
+        customs,
+        dead,
+        unplaced,
+        interface,
+        uses,
+        weak_uses,
+        content: 0,
+    }
 }
 
 /// The snapshot of a link whose output is at `output`.
