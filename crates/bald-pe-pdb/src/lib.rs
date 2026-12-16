@@ -260,8 +260,9 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     writer: &mut OutputWriter<'_>,
     stripped_writer: Option<&mut OutputWriter<'_>>,
 ) -> Result<Written<'a>> {
-    // Thirteen fixed/index/hash streams; 0xffff is the invalid stream-index sentinel.
-    if modules.len() + 2 * options.imports.len() > usize::from(u16::MAX) - 13 {
+    // The DBI file info counts modules in 16 bits: objects, two per import
+    // DLL and the linker's.
+    if modules.len() + 2 * options.imports.len() >= usize::from(u16::MAX) {
         bail!("too many COFF modules for a PDB DBI stream");
     }
 
@@ -299,6 +300,18 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         let module = &mut modules[*index];
         warnings.push(bald_pe_warning::Warning::MissingDebug { module: module.name.to_string(), why: why.to_string() });
         module.drop_debug_info();
+    }
+    // Module streams share 16-bit stream indices with the fixed, index,
+    // hash and named streams (a margin of 64); 0xffff is the invalid
+    // stream-index sentinel. Past that, as lld-link, modules without symbols or lines
+    // take no stream; below it, every object keeps one for incremental links.
+    let debugless = |module: &Module<'_>| module.codeview_symbols.is_empty() && module.c13.is_empty();
+    let stream_limit = usize::from(u16::MAX) - 64;
+    let drop_empty = (modules.len() + options.imports.len() >= stream_limit)
+        .then(|| modules.iter().map(debugless).collect::<Vec<_>>());
+    let dropped = drop_empty.as_ref().map_or(0, |debugless| debugless.iter().filter(|&&d| d).count());
+    if modules.len() - dropped + options.imports.len() >= stream_limit {
+        bail!("too many COFF modules with debug information for a PDB");
     }
     // What module states record of modules goes as their streams are built.
     let recorded = options
@@ -397,10 +410,13 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
 
     // Fixed streams retain the conventional indices. Module streams begin at
     // seven, which keeps the named-stream map in stream 1 stable.
-    let streamless = |i: usize| {
-        i >= modules.len() && i < modules.len() + 2 * import_modules.len() && (i - modules.len()).is_multiple_of(2)
+    let streamless = |i: usize| match drop_empty.as_ref().and_then(|debugless| debugless.get(i)) {
+        Some(&debugless) => debugless,
+        None => {
+            i >= modules.len() && i < modules.len() + 2 * import_modules.len() && (i - modules.len()).is_multiple_of(2)
+        }
     };
-    let stream_count = rows.streams.len() - import_modules.len();
+    let stream_count = rows.streams.len() - import_modules.len() - dropped;
     let hash_index = u16::try_from(7 + stream_count).map_err(|e| int_context(e, "too many PDB module streams"))?;
     let id_hash_index = hash_index.checked_add(1).context("too many PDB module streams")?;
     let indexes = rows.build_index(par, modules, options.publics, phase)?;
