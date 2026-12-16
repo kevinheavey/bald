@@ -311,8 +311,8 @@ fn prescan_grouped<'link>(
         .collect();
     let name_index: Vec<u32> = sec_ni.iter().map(|name| name.index() as u32).collect();
     let inputs = bald_layout_bin_merge_grouped::Inputs { name: &name_index, align: &sec_align, data: &merge_data };
-    let (results, outs) = bald_layout_bin_merge_grouped::dedup(par, &grouped, inputs, &capacity, many_merge_frags);
-    let frag_tables = bald_layout_bin_merge_grouped::tables(par, storage, &grouped, &results);
+    let (frag_tables, outs) =
+        bald_layout_bin_merge_grouped::dedup(par, storage, &grouped, inputs, &capacity, many_merge_frags);
     static NO_OFFSETS: [u32; LARGE_MERGE_OFFSETS] = [0; LARGE_MERGE_OFFSETS];
     Ok(Some(PreDedup::Large(PreDedupN {
         scanned: vec![(&[][..], &NO_OFFSETS); n],

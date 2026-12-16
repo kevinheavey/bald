@@ -1,4 +1,4 @@
-use super::{Inputs, Rec, dedup_result, shard_of};
+use super::{Inputs, MergeFrag, Rec, shard_of};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -89,7 +89,6 @@ impl<T, const N: usize> FromIterator<T> for Vec<T, N> {
 }
 struct Group {
     shards: Vec<Vec<Rec, 2>, 2>,
-    meta: Vec<u32, 2>,
     counts: Vec<u32, 2>,
 }
 // The production group's contract: records shard by shard, input order kept
@@ -100,13 +99,10 @@ impl Group {
         for _ in 0..SHARDS {
             shards.push(Vec::new());
         }
-        let mut meta = Vec::new();
         for rec in records {
-            let shard = shard_of::<SHARDS>(rec.h);
-            meta.push(rec.len << SHARD_BITS | shard as u32);
-            shards[shard].push(*rec);
+            shards[shard_of::<SHARDS>(rec.h)].push(*rec);
         }
-        Self { shards, meta, counts }
+        Self { shards, counts }
     }
     fn shard(&self, shard: usize) -> &[Rec] {
         &self.shards[shard]
@@ -115,7 +111,6 @@ impl Group {
 struct Grouped {
     groups: Vec<Group>,
     frag_start: Vec<usize>,
-    meta: [u32; 3],
 }
 mod scanner {
     use super::{FileRef, Group, InputSectionId, MAX_LEN, Rec, Result, for_each_fragment};
@@ -139,13 +134,6 @@ impl<T: Copy> UninitVec<T> {
     fn new(n: usize) -> Self {
         assert!(n == 3);
         Self([const { Cell::new(None) }; 3])
-    }
-    fn prefault(&mut self, _: &Par) {
-        // The production path returns before touching any of these slots.
-        assert!(self.0.len() * size_of::<T>() < 2 * 4096);
-    }
-    fn writer(&mut self) -> &Self {
-        self
     }
     unsafe fn write(&self, i: usize, x: T) {
         assert!(self.0[i].replace(Some(x)).is_none());
@@ -208,7 +196,7 @@ struct ShardOut<'a> {
     aligns: [u64; 1],
     writes: Option<Vec<Vec<MergeWrite<'a>>>>,
 }
-fn dedup<'link>(grouped: &Grouped, inputs: Inputs<'_, 'link>) -> ([u32; 3], Vec<ShardOut<'link>>) {
+fn dedup<'link>(grouped: &Grouped, inputs: Inputs<'_, 'link>) -> ([MergeFrag; 3], Vec<ShardOut<'link>>) {
     // Both shards contribute to a single output section.
     macro_rules! vec {
         ($value:expr; $n:expr) => {{
@@ -219,14 +207,18 @@ fn dedup<'link>(grouped: &Grouped, inputs: Inputs<'_, 'link>) -> ([u32; 3], Vec<
     let par = &Par;
     let capacity = &[2];
     let keep_writes = false;
-    include!("dedup.rs")
+    let entries = UninitVec::<MergeFrag>::new(3);
+    let writer = &entries;
+    let shards = include!("dedup.rs");
+    // SAFETY: the proof checks every slot's single writer below.
+    (unsafe { entries.assume_init() }, shards)
 }
 
 #[kani::proof]
 #[kani::unwind(4)]
 fn empty_group_preserves_each_fragment_and_shard() {
-    // Reverse shard order in the first group. Both result words are
-    // identical, so only the recorded writer reveals a swapped pair.
+    // Reverse shard order in the first group. Both entries are identical
+    // but for their shard, so the recorded writer reveals a swapped pair.
     let a = 1u8;
     let b = u8::from(kani::any::<bool>());
     let data: [&[u8]; 3] = [&[a, 1 - a], &[], &[b]];
@@ -234,11 +226,12 @@ fn empty_group_preserves_each_fragment_and_shard() {
     assert!(grouped.frag_start.len() == 4);
     assert!(grouped.frag_start[0] == 0 && grouped.frag_start[1] == 2);
     assert!(grouped.frag_start[2] == 2 && grouped.frag_start[3] == 3);
-    let (words, shards) = dedup(&grouped, Inputs { name: &[0; 3], align: &[1; 3], data: &data });
+    let (entries, shards) = dedup(&grouped, Inputs { name: &[0; 3], align: &[1; 3], data: &data });
     for (i, byte) in [a, 1 - a, b].into_iter().enumerate() {
-        assert!(grouped.meta[i] == 2 + u32::from(byte));
+        let entry = entries[i];
         assert!(WRITERS[i].load(Relaxed) == usize::from(byte));
-        assert!(words[i] == if i < 2 { 1 << 31 } else { 0 });
+        assert!(entry.shard == byte && entry.len == 1 && entry.out_off == 0 && entry.owned == (i < 2));
+        assert!(entry.in_off == if i < 2 { i as u32 } else { 0 });
     }
     for sh in 0..2 {
         assert!(shards[sh].sizes[0] == 1 && shards[sh].aligns[0] == 1 && shards[sh].writes.is_none());

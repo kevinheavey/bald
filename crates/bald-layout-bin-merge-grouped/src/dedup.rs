@@ -1,8 +1,5 @@
 {
     let nnames = capacity.len();
-    let mut results = UninitVec::<u32>::new(grouped.meta.len());
-    results.prefault(par);
-    let writer = results.writer();
     let shards: Vec<ShardOut<'link>> = par
         .into_iter(0..SHARDS)
         .map(|sh| {
@@ -41,14 +38,15 @@
                         unsafe { write.push_coalesced(&mut writes[name], first_write) };
                     }
                     let slot = grouped.frag_start[current as usize] + rec.fragment as usize;
+                    let entry =
+                        MergeFrag { in_off: rec.in_off, out_off: out as u32, len: rec.len, owned, shard: sh as u8 };
                     // SAFETY: each fragment is in exactly one shard's run, so
                     // this shard is its slot's only writer.
-                    unsafe { writer.write(slot, dedup_result(out, owned)) };
+                    unsafe { writer.write(slot, entry) };
                 }
             }
             ShardOut { sizes, aligns, writes }
         })
         .collect();
-    // SAFETY: every fragment's record was in one shard, which wrote its slot.
-    (unsafe { results.assume_init() }, shards)
+    shards
 }

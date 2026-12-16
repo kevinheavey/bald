@@ -15058,7 +15058,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
