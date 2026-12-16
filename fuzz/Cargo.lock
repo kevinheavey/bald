@@ -3114,7 +3114,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lld-lto-options"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -3824,7 +3824,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-dbi"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-linker"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-input-file-name",
@@ -3908,7 +3908,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf-write"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-sections"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3959,7 +3959,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3974,7 +3974,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5620,6 +5620,7 @@ dependencies = [
  "bald-wasm-image-prefix",
  "bald-wasm-image-sections",
  "bald-wasm-import-names",
+ "bald-wasm-import-witness",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
  "bald-wasm-memory-types",
@@ -5730,6 +5731,16 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-import-witness"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-wasm-object",
+ "bald-wasm-replace-state",
  "hashbrown 0.15.5",
 ]
 
@@ -6072,6 +6083,7 @@ dependencies = [
  "bald-special-output",
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
+ "bald-wasm-replace-state",
  "bald-wasm-segments",
  "tempfile",
 ]
@@ -6272,6 +6284,7 @@ name = "bald-wasm-replace-check"
 version = "8.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-wasm-import-witness",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-state",
