@@ -195,8 +195,13 @@ fn patch_file(
             }
             for (member, recorded) in members.iter().zip(&mut record.members) {
                 // Members are named with their offset; an earlier member
-                // changing size moves a member without renaming it.
-                if member_name(name, member.name) != member_name(name, &recorded.name) {
+                // changing size moves a member without renaming it. rustc's
+                // units carry a per-build suffix (`stable_input_name`).
+                let stable = |unique| {
+                    let member = member_name(name, unique);
+                    bald_input_name::stable_input_name(member.strip_suffix(')').unwrap_or(member))
+                };
+                if stable(member.name) != stable(&recorded.name) {
                     return Err("a changed archive's members were renamed or reordered".into());
                 }
                 patch_member(patch, recorded, member.name, member.data)?;

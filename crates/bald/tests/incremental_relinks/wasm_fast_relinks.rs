@@ -3064,3 +3064,39 @@ fn re_placed_strings_take_their_merged_places() {
         re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", a1, a2), ("b.rcgu.c", b, b)]);
     }
 }
+
+/// rustc names an rlib's codegen units with a per-build suffix, so every
+/// rebuild of a dependency renames its members: they are still the same
+/// units, and a body edit to one patches in place.
+#[test]
+fn rebuilt_rlibs_whose_units_took_new_suffixes_patch() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    t.add(
+        "main.c",
+        "int dep(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return dep(2); }\n",
+        &["-O1"],
+    );
+    let main = t.inputs.clone();
+    let mut verdicts = Vec::new();
+    for (session, factor) in [("02zgvts", 3), ("1ezv936", 5)] {
+        let unit = format!("dep-a8ad5cf6355cea55.0eop9ftowezjzfyliwsq4dlzm.{session}.rcgu.c");
+        let source = format!("int dep(int x) {{ return x * {factor}; }}\n");
+        let member = t.compile(&unit, &source, &["-O1"]);
+        let rlib = t.path("libdep-a8ad5cf6355cea55.rlib");
+        let _ = std::fs::remove_file(&rlib);
+        if !pack_archive(&rlib, [&member]) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return;
+        }
+        std::fs::remove_file(&member).unwrap();
+        t.inputs = [main.clone(), vec![rlib.to_string_lossy().into_owned()]].concat();
+        let log = t.link("out.wasm", &[]);
+        assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
+        verdicts.push(verdict(&log));
+    }
+    assert_eq!(verdicts, [Verdict::Full, Verdict::Patch]);
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+        assert_eq!(ran, fresh);
+    }
+}
