@@ -55,3 +55,20 @@ fn gallop_then_resume() {
         assert!(deleted == (off < 24 && off % 2 == 0));
     }
 }
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn skipping_sites_before_the_first_edit_preserves_erasure() {
+    let (a, n, b, m, r): (u32, u32, u32, u32, u32) = kani::any();
+    let ranges = if kani::any() { vec![(a, n), (b, m)] } else { vec![] };
+    // Keep the sort length concrete in each branch.
+    let edits = if kani::any() {
+        SectionDels::try_with_rebase(ranges, vec![(r, RebaseKind::RiscvGp)])
+    } else {
+        SectionDels::try_new(ranges)
+    };
+    let Some(table) = edits else { return };
+    let off: u64 = kani::any();
+    let inspect = table.first_edit().is_some_and(|first| off >= first.0);
+    assert!(inspect || !table.erased(off));
+}

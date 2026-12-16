@@ -377,7 +377,18 @@ fn apply_relocations_loop<
     let mut slot = MergeSlot::<MERGE_FIRST>::empty();
     let mut merge_state = slot.bind(job, obj, &merge_layout);
     let section_deletions = layout.deletions.section(job.section);
-    let jump_flip = layout.x86_jump_flips.get(&job.section);
+    // On x86-64, skip both lookups before the first edit, even in a
+    // block that loses its trailing jump. An addend can still name
+    // another section, so its remapping below is independent of this
+    // bound. Other targets have only the deletion lookup.
+    let (jump_flip, first_edit) = if matches!(T::FAMILY, Arch::X86_64) {
+        let jump_flip = layout.x86_jump_flips.get(&job.section);
+        let first_erased = section_deletions.and_then(|d| d.first_edit()).map_or(u64::MAX, |at| at.0);
+        let first_edit = jump_flip.map_or(first_erased, |flip| first_erased.min(flip.offset));
+        (jump_flip, first_edit)
+    } else {
+        (None, 0)
+    };
     let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
     let arm_debug = matches!(T::FAMILY, Arch::Arm) && unallocated;
     let tombstone = if unallocated {
@@ -436,18 +447,23 @@ fn apply_relocations_loop<
                 }
             }
         }
-        if section_deletions.is_some_and(|d| d.erased(rela.r_offset)) {
-            continue;
-        }
         let rewritten;
-        if let Some(flip) = jump_flip.filter(|f| f.offset == rela.r_offset) {
-            rewritten =
-                bald_elf_abi::Rela { r_offset: rela.r_offset, r_info: flip.target_info, r_addend: flip.target_addend };
-            rela = &rewritten;
-            let opcode = usize::try_from(flip.offset)?
-                .checked_sub(1)
-                .ok_or_else(|| anyhow::anyhow!("invalid branch flip offset"))?;
-            *dst.get_mut(opcode).ok_or_else(|| anyhow::anyhow!("branch flip outside section"))? ^= 1;
+        if rela.r_offset >= first_edit {
+            if section_deletions.is_some_and(|d| d.erased(rela.r_offset)) {
+                continue;
+            }
+            if let Some(flip) = jump_flip.filter(|f| f.offset == rela.r_offset) {
+                rewritten = bald_elf_abi::Rela {
+                    r_offset: rela.r_offset,
+                    r_info: flip.target_info,
+                    r_addend: flip.target_addend,
+                };
+                rela = &rewritten;
+                let opcode = usize::try_from(flip.offset)?
+                    .checked_sub(1)
+                    .ok_or_else(|| anyhow::anyhow!("invalid branch flip offset"))?;
+                *dst.get_mut(opcode).ok_or_else(|| anyhow::anyhow!("branch flip outside section"))? ^= 1;
+            }
         }
         // A share indexes its own bytes; places and lookups stay section offsets.
         let off = (rela.r_offset as usize).wrapping_sub(part.base);

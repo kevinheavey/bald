@@ -321,6 +321,19 @@ impl SectionDels {
         let k = self.dels.partition_point(|&(o, c)| o as u64 + c as u64 <= off);
         RelaxedOffset(off - self.cum[k] as u64)
     }
+
+    /// Input sites below this offset cannot be erased. A rebased instruction
+    /// can precede the first deletion. Both lists are sorted by input offset.
+    #[inline]
+    pub fn first_edit(&self) -> Option<InputOffset> {
+        let first = match (self.dels.first(), self.rebase.0.first()) {
+            (Some(&(start, _)), Some(&(site, _))) => start.min(site),
+            (Some(&(start, _)), None) => start,
+            (None, Some(&(site, _))) => site,
+            (None, None) => return None,
+        };
+        Some(InputOffset(u64::from(first)))
+    }
 }
 
 pub struct SectionRemapper<'a> {
@@ -747,20 +760,6 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
         }
         placement.out_sec.output_section().is_none()
     })
-}
-
-#[test]
-fn wide_offsets_do_not_alias_edits() {
-    use RebaseKind::{RiscvGp, RiscvTp};
-    let d = SectionDels::try_with_rebase(vec![(8, 4)], vec![(24, RiscvTp), (16, RiscvGp), (16, RiscvGp)]).unwrap();
-    assert_eq!(d.rebased(16), Some(RiscvGp));
-    assert_eq!(d.rebased(24), Some(RiscvTp));
-    assert!(SectionDels::try_with_rebase(vec![], vec![(8, RiscvGp), (8, RiscvTp)]).is_none());
-    for off in [(1u64 << 32) + 8, (1u64 << 32) + 16] {
-        assert!(!d.deleted_at(off));
-        assert_eq!(d.rebased(off), None);
-        assert_eq!(d.remapper().relocation(InputOffset(off)), (RelaxedOffset(off - 4), false, None));
-    }
 }
 
 #[cfg(kani)]

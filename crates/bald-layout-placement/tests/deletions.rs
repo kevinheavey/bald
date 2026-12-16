@@ -1,5 +1,5 @@
 use bald_input_types::InputSectionId;
-use bald_layout_placement::{Deletions, InputOffset, RebaseKind, SectionDels};
+use bald_layout_placement::{Deletions, InputOffset, RebaseKind, RelaxedOffset, SectionDels};
 
 #[test]
 fn long_jumps_either_way_match_the_stateless_mapping() {
@@ -107,4 +107,40 @@ fn invalid_tail_does_not_replace_an_existing_edit() {
     assert!(deletions.try_insert_tail(id, u32::MAX, 1).is_none());
     assert_eq!(deletions.ranges(id), &[(1, 2)]);
     assert!(deletions.moves_symbols());
+}
+
+#[test]
+fn wide_offsets_do_not_alias_edits() {
+    use RebaseKind::{RiscvGp, RiscvTp};
+    let d = SectionDels::try_with_rebase(vec![(8, 4)], vec![(24, RiscvTp), (16, RiscvGp), (16, RiscvGp)]).unwrap();
+    assert_eq!(d.rebased(16), Some(RiscvGp));
+    assert_eq!(d.rebased(24), Some(RiscvTp));
+    assert!(SectionDels::try_with_rebase(vec![], vec![(8, RiscvGp), (8, RiscvTp)]).is_none());
+    for off in [(1u64 << 32) + 8, (1u64 << 32) + 16] {
+        assert!(!d.deleted_at(off));
+        assert_eq!(d.rebased(off), None);
+        assert_eq!(d.remapper().relocation(InputOffset(off)), (RelaxedOffset(off - 4), false, None));
+    }
+}
+
+#[test]
+fn earliest_edit_includes_rebased_sites_before_or_without_deletions() {
+    use RebaseKind::{RiscvGp, RiscvTp};
+    let rebases = [(u32::MAX, RiscvTp), (16, RiscvGp), (16, RiscvGp)];
+    for (deletions, sites, first) in [
+        (vec![], vec![], None),
+        (vec![], rebases.to_vec(), Some(16)),
+        (vec![], vec![rebases[0]], Some(u64::from(u32::MAX))),
+        (vec![(20, 4)], vec![], Some(20)),
+        (vec![(20, 4)], rebases.to_vec(), Some(16)),
+        (vec![(2, 4), (20, 4)], rebases.to_vec(), Some(2)),
+        (vec![(0, 0), (20, 4)], vec![], Some(0)),
+    ] {
+        let edits = SectionDels::try_with_rebase(deletions, sites).unwrap();
+        assert_eq!(edits.first_edit(), first.map(InputOffset));
+        for off in (0..28).chain([u64::from(u32::MAX), 1 << 32, u64::MAX]) {
+            let inspect = edits.first_edit().is_some_and(|start| off >= start.0);
+            assert_eq!(inspect && edits.erased(off), edits.erased(off));
+        }
+    }
 }
