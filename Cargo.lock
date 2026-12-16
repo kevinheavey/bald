@@ -1364,7 +1364,10 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-domain"
-version = "1.0.0"
+version = "1.1.0"
+dependencies = [
+ "bald-par",
+]
 
 [[package]]
 name = "bald-cache-gc-codec"
@@ -2506,8 +2509,10 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-jobserver",
+ "bald-par",
  "bald-performance-policy",
  "bald-pool-policy",
+ "bald-thread-reservoir",
 ]
 
 [[package]]
@@ -4919,6 +4924,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "bald-thread-reservoir",
  "tempfile",
  "windows-sys",
 ]
@@ -12925,6 +12931,7 @@ dependencies = [
  "bald-subprocess",
  "bald-teardown-marker",
  "bald-test-support-par",
+ "bald-thread-reservoir",
  "bald-timing",
 ]
 
@@ -22270,6 +22277,14 @@ dependencies = [
  "bald-wasm-binary",
  "wasm-encoder",
  "wasmparser",
+]
+
+[[package]]
+name = "bald-thread-reservoir"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "libc",
 ]
 
 [[package]]

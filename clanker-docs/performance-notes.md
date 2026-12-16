@@ -3273,3 +3273,38 @@ Not kept:
 
 The output unmap (~6 ms of dirty-folio work in `zap_pte_range`) is the
 longest low-parallel stretch, but Wild pays the same.
+
+### Startup: threads made ahead of the pool (2026-12-16, later)
+
+At equal width Bald and Wild are even on ruff (Wild at 12 threads pinned:
+76.3 ms; Bald 75.3), with nearly equal total CPU (~800 ms task-clock, 3.5 G
+instructions each). Wild's lead comes from 16 SMT threads (70.4 ms; every
+phase gains), where Bald gains nothing: 16 workers inside the automatic
+route (300-500 inputs pick 12) were level or slower on ruff and
+rust-analyzer. `--threads=16` under a 16-CPU `taskset` is no explicit width
+(`resolve_request` treats it as automatic); `BALD_THREADS=16` is, and it
+also leaves the automatic routes (ruff fresh +14 ms).
+
+Bald's serial startup to the first expansion is ~3 ms on ruff, mostly a
+`stat` per input (pricing, 0.8 ms on one thread below 1024 inputs) and the
+pool's twelve thread creations (0.5 ms). `bald-thread-reservoir` has a
+spawner thread make sixteen parked threads when full pricing starts; idle
+ones price the inputs in parts and then become pool workers through
+Rayon's spawn handler, each taking its creator's CPU mask at hand-off.
+Parked threads are never runnable, so the earlier objection to pricing
+helpers (exited threads count as runnable for ~1 ms) does not apply. Only
+links that fork for an early answer use it: a 17 ms rust-release link that
+exits in place paid 0.3-0.6 ms to tear down the unused threads, and made
+for every link of 64+ inputs it cost 4-7 ms links 3-7%. Startup 2.4-2.6 to
+2.0-2.1 ms on ruff; ruff over an existing output -0.4..-0.7 ms, typst
+-3..-6, mold-debug -3, zed-debug -5; scorecard rows level or better.
+
+Also: with transparent huge pages off (x86-64) memory configuration no
+longer reads `/proc/buddyinfo` or samples it during the link (14 reads on
+ruff, all for advice `advise` drops), and per-CPU sysfs files are read once
+(`bald_cache_domain::cpu_file`; cpu0's siblings were read ten times).
+
+Not kept: TSC instead of `clock_gettime` in Rayon's idle loop (HPET makes
+it a syscall: 4% of samples, all idle time; level), skipping the hidden
+call bookkeeping in the relocation scan (no `Global` read per PLT32;
+level), grouped-merge or lazy-table shard counts (see above).

@@ -932,6 +932,7 @@ bald-output-tail-compare = { path = "crates/bald-output-tail-compare", version =
 bald-output-unmap = { path = "crates/bald-output-unmap", version = "2.0.0" }
 bald-output-windows-map = { path = "crates/bald-output-windows-map", version = "2.0.0" }
 bald-par = { path = "crates/bald-par", version = "1.0.0" }
+bald-thread-reservoir = { path = "crates/bald-thread-reservoir", version = "1.0.0" }
 bald-parallel-write = { path = "crates/bald-parallel-write", version = "4.1.0" }
 bald-pauth-data = { path = "crates/bald-pauth-data", version = "9.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "8.0.0" }
@@ -1372,7 +1373,7 @@ bald-version-collating = { path = "crates/bald-version-collating", version = "4.
 bald-version-script = { path = "crates/bald-version-script", version = "7.0.0" }
 bald-version-script-exact = { path = "crates/bald-version-script-exact", version = "5.0.0" }
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "4.0.0" }
-bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
+bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.1.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "11.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "4.0.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.2.0" }

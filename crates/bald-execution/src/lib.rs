@@ -419,7 +419,31 @@ pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, ray
     let Some(state) = state else {
         let builder = gated(capped_builder(builder, process_maximum()));
         bound_global_pool(builder.get_num_threads());
-        return builder.build();
+        if !bald_thread_reservoir::started() {
+            return builder.build();
+        }
+        // Workers from threads made ahead of the pool; more as Rayon would.
+        return builder
+            .spawn_handler(|thread| {
+                if thread.stack_size().is_none() {
+                    let name = thread.name().map(str::to_owned);
+                    let Err(run) = bald_thread_reservoir::hand_to_pool(name.clone(), move || thread.run()) else {
+                        return Ok(());
+                    };
+                    let host = std::thread::Builder::new();
+                    let host = if let Some(name) = name { host.name(name) } else { host };
+                    return host.spawn(run).map(|_| ());
+                }
+                let mut host = std::thread::Builder::new();
+                if let Some(name) = thread.name() {
+                    host = host.name(name.to_owned());
+                }
+                if let Some(stack) = thread.stack_size() {
+                    host = host.stack_size(stack);
+                }
+                host.spawn(move || thread.run()).map(|_| ())
+            })
+            .build();
     };
     let count = limit(builder.get_num_threads());
     gated(builder.num_threads(count))

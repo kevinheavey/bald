@@ -15,6 +15,12 @@ use std::io::Write as _;
 /// Priced inputs from which a Windows link of few inputs hands its teardown
 /// to a worker process (see the early exit in [`link`]).
 const WORKER_INPUT_BYTES: u64 = 32 << 20;
+/// Links that price every input and answer the build before teardown make
+/// their pool threads ahead of the pool (`bald_thread_reservoir`): as many as
+/// a single cache domain of a large desktop CPU holds; wider pools spawn the
+/// rest. (Made for every link of 64 or more inputs, they cost 4-7 ms links
+/// 3-7%.)
+const RESERVOIR_THREADS: usize = 16;
 /// Run one link with the expanded command line `argv` (no program name).
 pub fn link(
     argv: &[&str],
@@ -441,6 +447,13 @@ fn run(
         {
             // The sampled estimate above stats at most 64 inputs; price them all (once per cache).
             let inputs = &parsed.common.inputs;
+            // Past the single-threaded forks above: make the pool's threads in
+            // the background while some of them price the inputs. Only where
+            // the build is answered before teardown: exiting the unused ones
+            // cost a 17 ms link that exits in place 0.3-0.6 ms.
+            if cfg!(target_os = "linux") && one_shot && !defer_pool && done_fd.is_some() {
+                bald_thread_reservoir::start(RESERVOIR_THREADS);
+            }
             let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.

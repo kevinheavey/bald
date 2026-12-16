@@ -29,13 +29,27 @@ pub fn largest(current: &[usize], mut l3: impl FnMut(usize) -> Option<(Vec<usize
 
 /// `cpu`'s level-3 cache domain and its size in KiB, from sysfs.
 pub fn l3(cpu: usize) -> Option<(Vec<usize>, u64)> {
-    let read =
-        |file: &str| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/{file}")).ok();
+    let read = |file: &str| cpu_file(cpu, &format!("cache/index3/{file}"));
     if read("level")?.trim() != "3" {
         return None;
     }
     let kib = read("size")?.trim().strip_suffix('K')?.parse().ok()?;
     Some((cpu_list(&read("shared_cpu_list")?)?, kib))
+}
+
+/// `file` under `/sys/devices/system/cpu/cpu{cpu}/`, read once per process:
+/// startup's placement asks for some several times (cpu0's siblings ten
+/// times on a 7950X3D), each an open, read and close on the serial path.
+pub fn cpu_file(cpu: usize, file: &str) -> Option<String> {
+    static READ: bald_par::Mutex<Vec<(usize, String, Option<String>)>> = bald_par::Mutex::new(Vec::new());
+    READ.with(|read| {
+        if let Some((_, _, text)) = read.iter().find(|(known, name, _)| *known == cpu && name == file) {
+            return text.clone();
+        }
+        let text = std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/{file}")).ok();
+        read.push((cpu, file.to_owned(), text.clone()));
+        text
+    })
 }
 
 /// Whether at most `others` tasks besides this one are runnable host-wide,

@@ -570,8 +570,7 @@ pub fn linux_hybrid_host() -> bool {
 
 #[cfg(target_os = "linux")]
 fn thread_siblings(cpu: usize) -> Option<CpuMask> {
-    let path = format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list");
-    parse_cpu_list(&std::fs::read_to_string(path).ok()?)
+    parse_cpu_list(&bald_cache_domain::cpu_file(cpu, "topology/thread_siblings_list")?)
 }
 
 #[cfg(target_os = "linux")]

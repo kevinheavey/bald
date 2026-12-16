@@ -120,6 +120,9 @@ impl<'a> PrimedSizes<'a> {
         // counts exited threads as runnable for about a millisecond, and the
         // link's worker budget reads the machine's runnable tasks.)
         const INPUTS_PER_WORKER: usize = 512;
+        // Below this, pricing on the calling thread is as quick.
+        const RESERVOIR_INPUTS: usize = 64;
+        const RESERVOIR_HELPERS: usize = 7;
         const MAX_WORKERS: usize = 64;
         let bytes = &mut self.bytes;
         bytes.resize(inputs.len(), UNPRICED);
@@ -137,7 +140,24 @@ impl<'a> PrimedSizes<'a> {
                 }
             }
         };
-        if workers == 1 {
+        if workers == 1 && inputs.len() >= RESERVOIR_INPUTS && bald_thread_reservoir::started() {
+            // Threads made ahead of the pool stat a few dozen inputs each and
+            // park again: none exits to count as runnable (see above).
+            const PART: usize = 32;
+            let parts = inputs.len().div_ceil(PART);
+            let out = bald_par::Mutex::new(&mut bytes[..]);
+            bald_thread_reservoir::run_parts(parts, RESERVOIR_HELPERS, &|part| {
+                let range = part * PART..((part + 1) * PART).min(inputs.len());
+                let mut priced = [UNPRICED; PART];
+                out.with(|bytes| priced[..range.len()].copy_from_slice(&bytes[range.clone()]));
+                for (price_slot, input) in priced.iter_mut().zip(&inputs[range.clone()]) {
+                    if *price_slot == UNPRICED {
+                        *price_slot = price(input);
+                    }
+                }
+                out.with(|bytes| bytes[range.clone()].copy_from_slice(&priced[..range.len()]));
+            });
+        } else if workers == 1 {
             price_chunk(bytes, inputs);
         } else {
             bald_execution::threads::scope(|scope| {

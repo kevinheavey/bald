@@ -49,6 +49,13 @@ pub fn configure(input_bytes: u64) {
     let _ = input_bytes;
     #[cfg(target_os = "linux")]
     SMALL_METADATA_BUDGET.store(0, Ordering::Relaxed);
+    // With transparent huge pages off every grant below is moot (`advise`
+    // returns at once): skip pricing them, and the pressure watch's rereads
+    // of /proc/buddyinfo on allocating threads during the link.
+    #[cfg(target_os = "linux")]
+    if THP_OFF.load(Ordering::Relaxed) {
+        return;
+    }
     #[cfg(target_os = "linux")]
     if let Ok(buddy) = std::fs::read_to_string("/proc/buddyinfo") {
         // The allocator's huge-page alignment policy is 2 MiB on this route.
