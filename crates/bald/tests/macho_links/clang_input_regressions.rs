@@ -340,3 +340,172 @@ fn sections_in_linkedit_or_pagezero_are_refused() {
         assert!(!output.status.success() && stderr.contains("cannot be placed in the"), "{name}: {stderr}");
     }
 }
+
+fn partial_link(inputs: &[&Path], out: &Path) {
+    let output =
+        uncached(bald_executable()).args(["-arch", "arm64", "-r", "-o"]).arg(out).args(inputs).output().unwrap();
+    assert_success(&output, "bald -r");
+}
+
+/// A lazy pointer's own relocation (`.quad helper`, the classic
+/// `dyld_stub_binding_helper`) only gives the slot's initial value: dyld binds
+/// the slot to its indirect symbol. The relocation used to win, so calls
+/// through the slot reached the helper, and the import was never bound.
+#[test]
+fn lazy_pointer_slots_bind_their_indirect_symbol_over_an_initial_value() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "x86_64",
+        "lazy.s",
+        "  .text\n  .globl _main\n_main:\n  callq *Llazy(%rip)\n  retq\nLhelper:\n  retq\n\
+         \x20 .lazy_symbol_pointer\nLlazy:\n  .indirect_symbol _strong\n  .quad Lhelper\n\
+         \x20 .lazy_symbol_pointer\nLlazy2:\n  .indirect_symbol _strong\n  .quad 6\n",
+    );
+    let out = t.path("lazy");
+    assert_success(
+        &link(&bald_executable(), "x86_64", &root, &out, &["-fixup_chains", "-lw", &object.display().to_string()]),
+        "bald",
+    );
+    let binds = chained_binds(&out, "_strong");
+    assert!(binds.len() == 2 && binds.iter().all(|row| row.contains(" bind 0x0 libw _strong")), "{binds:?}");
+}
+
+/// `-r` output has no indirect symbol table, so stub and pointer sections
+/// must not keep types that make a reader index one: relinking such output
+/// failed on a slot with no relocation (an absolute indirect entry).
+#[test]
+fn partial_links_leave_no_pointer_sections_without_an_indirect_table() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "pointers.s",
+        ".text\n.globl _main\n_main: ret\n.non_lazy_symbol_pointer\nL1:\n.indirect_symbol _strong\n.quad 0\n\
+         L2:\n.indirect_symbol _absx\n.quad 0x5555\n_absx = 0x5555\n",
+    );
+    let partial = t.path("partial.o");
+    partial_link(&[&object], &partial);
+    let out = t.path("pointers");
+    assert_success(
+        &link(&bald_executable(), "arm64", &root, &out, &["-fixup_chains", "-lw", &partial.display().to_string()]),
+        "bald",
+    );
+    assert_eq!(chained_binds(&out, "_strong").len(), 1);
+    let contents = objdump(&["--macho", "-s", "-j", "__nl_symbol_ptr"], &out);
+    assert!(contents.contains(" 00005555 00000000"), "{contents}");
+}
+
+/// ld64 -r writes a debug map (stabs) in place of the objects' DWARF. A
+/// partial link of such an object dropped its map, losing its debug info.
+#[test]
+fn partial_links_carry_an_input_debug_map_over() {
+    let Some(t) = Md::with_tools() else { return };
+    let helper = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "helper.c",
+        "int helper(int x) { return x * 3 + 1; }\n",
+        &["-g", "-O1"],
+    );
+    let main = t.compile(
+        &["clang", "-target", "arm64-apple-macos11"],
+        "main.c",
+        "int helper(int);\nint main(void) { return helper(2); }\n",
+        &["-g", "-O1"],
+    );
+    let mapped = t.path("mapped.o");
+    partial_link(&[&helper], &mapped);
+    let stabs_only = t.path("stabs_only.o");
+    let mut objcopy = Command::new("llvm-objcopy");
+    for line in objdump(&["-h"], &mapped).lines().filter(|line| line.ends_with(" DEBUG")) {
+        objcopy.arg(format!("--remove-section=__DWARF,{}", line.split_whitespace().nth(1).unwrap()));
+    }
+    objcopy.arg(&mapped).arg(&stabs_only).checked_output();
+    let combined = t.path("combined.o");
+    partial_link(&[&main, &stabs_only], &combined);
+    let symbols = bald_test_support_macho::macho::nm_with(&["-ap"], &combined);
+    let address = |kind: &str| {
+        symbols
+            .lines()
+            .find(|line| line.contains(kind) && line.ends_with(" _helper"))
+            .map(|line| line.split_whitespace().next().unwrap().to_owned())
+    };
+    assert!(address(" FUN ").is_some() && address(" FUN ") == address(" T "), "{symbols}");
+}
+
+/// A `.symbol_resolver` definition returns the function's address; its
+/// callers and export must go through a resolver stub, which bald does not
+/// write. It was exported and called as the function itself.
+#[test]
+fn symbol_resolvers_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "resolver.s",
+        ".text\n.globl _main\n_main: b _foo\n.globl _foo\n.symbol_resolver _foo\n_foo:\n  adr x0, _main\n  ret\n",
+    );
+    let output = link(&bald_executable(), "arm64", &root, &t.path("resolver"), &[&object.display().to_string()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("symbol resolvers"), "{stderr}");
+}
+
+/// An exported absolute symbol is a dead-strip root like any exported
+/// definition. With an export list in effect `-dead_strip` dropped it: a
+/// dylib lost the export, and naming it in `-exported_symbols_list` failed.
+#[test]
+fn dead_strip_keeps_exported_absolute_symbols_under_export_lists() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "absolute.s",
+        ".text\n.globl _main\n_main: ret\n.globl _abs_sym\n_abs_sym = 0x1234\n.subsections_via_symbols\n",
+    );
+    let object = object.display().to_string();
+    let empty = write_fixture(t.path("empty.txt"), "");
+    let list = write_fixture(t.path("exports.txt"), "_abs_sym\n_main\n");
+    for (name, flags) in [
+        ("lib.dylib", vec!["-dylib", "-unexported_symbols_list", empty.to_str().unwrap()]),
+        ("exe", vec!["-exported_symbols_list", list.to_str().unwrap()]),
+    ] {
+        let out = t.path(name);
+        let mut args = vec!["-dead_strip", object.as_str()];
+        args.extend(flags);
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), name);
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(exports.lines().any(|line| line.ends_with(" _abs_sym [absolute]")), "{name}: {exports}");
+    }
+}
+
+/// ld64 prefers a private-extern weak copy over an auto-hidden
+/// (`.weak_def_can_be_hidden`) one, so the definition stays hidden and an
+/// export list cannot export it. The merge forgot the private-extern copy and
+/// the export list exported it.
+#[test]
+fn private_extern_weak_copy_stays_hidden_beside_an_auto_hidden_one() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let main =
+        assemble(&t, "arm64", "main.s", ".text\n.globl _main\n_main: ret\n.data\n.globl _tab\n_tab: .quad _s1\n");
+    let private = assemble(
+        &t,
+        "arm64",
+        "private.s",
+        ".data\n.globl _s1\n.private_extern _s1\n.weak_definition _s1\n_s1: .quad 1\n",
+    );
+    let auto = assemble(&t, "arm64", "auto.s", ".data\n.globl _s1\n.weak_def_can_be_hidden _s1\n_s1: .quad 2\n");
+    let list = write_fixture(t.path("exports.txt"), "_s*\n_main\n");
+    for (index, order) in [[&private, &auto], [&auto, &private]].into_iter().enumerate() {
+        let out = t.path(&format!("out{index}"));
+        let mut args = vec![main.to_str().unwrap(), "-exported_symbols_list", list.to_str().unwrap()];
+        args.extend(order.iter().map(|path| path.to_str().unwrap()));
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), "bald");
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(!exports.contains("_s1"), "{exports}");
+    }
+}

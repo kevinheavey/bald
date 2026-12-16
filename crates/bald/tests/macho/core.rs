@@ -807,8 +807,10 @@ fn merged_commons_keep_public_visibility_in_either_order() {
     }
 }
 
+/// ld64 makes a command-line alias global, even of a hidden definition
+/// (`AliasAtom` is `scopeGlobal`); only an export list hides it.
 #[test]
-fn common_aliases_keep_visibility_before_export_filtering() {
+fn common_aliases_are_global_unless_an_export_list_hides_them() {
     let Some(t) = Md::with_tools_quiet() else { return };
     let object =
         t.cc_with("aliases.c", "int visible; __attribute__((visibility(\"hidden\"))) int hidden;", &["-fcommon"]);
@@ -830,17 +832,22 @@ fn common_aliases_keep_visibility_before_export_filtering() {
             "_hidden_mid",
         ];
         options.extend(&flags);
+        let listed = !flags.is_empty();
         let image = t.link_to_ok("aliases.dylib", &[&object], &options);
         let exports = exports_text(&image);
-        assert!(exports.contains("_visible_alias"), "{exports}");
-        assert!(!exports.contains("_hidden"), "{exports}");
+        let exported = |name: &str| exports.lines().any(|line| line.ends_with(&format!(" {name}")));
+        assert!(exported("_visible_alias") && !exported("_hidden"), "{exports}");
+        for name in ["_hidden_mid", "_hidden_alias"] {
+            assert_eq!(exported(name), !listed, "{name}: {exports}");
+        }
         let symbols = bald_test_support_macho::macho::nm_with(&["-m"], &image);
         for name in ["_hidden", "_hidden_mid", "_hidden_alias"] {
-            if flags.contains(&"-x") {
-                assert!(!symbols.lines().any(|line| line.ends_with(&format!(" {name}"))), "{symbols}");
+            let line = symbols.lines().find(|line| line.ends_with(&format!(" {name}")));
+            let hidden = name == "_hidden" || listed;
+            if hidden && flags.contains(&"-x") {
+                assert!(line.is_none(), "{symbols}");
             } else {
-                let line = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
-                assert!(line.contains("non-external"), "{symbols}");
+                assert_eq!(line.unwrap().contains("non-external"), hidden, "{name}: {symbols}");
             }
         }
         let line = symbols.lines().find(|line| line.ends_with(" _visible_alias")).unwrap();

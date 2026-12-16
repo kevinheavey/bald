@@ -18,16 +18,16 @@ pub struct Plan {
 pub fn plan(
     dylibs: Vec<MachoDylib>,
     input_uses: &[DylibUse],
-    (loader_exports, dynamic_lookup): (&[Vec<u8>], &[String]),
+    loader_and_lookup: (&[Vec<u8>], &[Vec<u8>], &[String]),
     names: &mut NameTable,
 ) -> Plan {
-    plan_with_previous(dylibs, input_uses, (loader_exports, dynamic_lookup), names, &[])
+    plan_with_previous(dylibs, input_uses, loader_and_lookup, names, &[])
 }
 
 pub fn plan_with_previous(
     mut dylibs: Vec<MachoDylib>,
     input_uses: &[DylibUse],
-    (loader_exports, dynamic_lookup): (&[Vec<u8>], &[String]),
+    (loader_exports, loader_weak_exports, dynamic_lookup): (&[Vec<u8>], &[Vec<u8>], &[String]),
     names: &mut NameTable,
     previous: &[bald_macho_types::PreviousDylib],
 ) -> Plan {
@@ -205,9 +205,16 @@ pub fn plan_with_previous(
             }
         }
     }
+    // The loader is searched first. As with a dylib, its weak export keeps
+    // the search going, and a later strong export wins.
     let loader = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE));
+    let loader_weak: FxHashSet<&[u8]> = loader_weak_exports.iter().map(Vec::as_slice).collect();
     for name in loader_exports {
-        import_ordinal.insert(names.intern_unchecked(name), loader);
+        let id = names.intern_unchecked(name);
+        if loader_weak.contains(name.as_slice()) && import_ordinal.contains_key(&id) && !weak_choice.contains(&id) {
+            continue;
+        }
+        import_ordinal.insert(id, loader);
     }
     let flat = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP));
     for name in dynamic_lookup {
@@ -366,7 +373,7 @@ mod tests {
         };
         let weak = DylibUse { weak: true, ..DylibUse::default() };
         let mut names = NameTable::default();
-        let plan = plan(vec![dylib(), dylib()], &[DylibUse::default(), weak], (&[], &[]), &mut names);
+        let plan = plan(vec![dylib(), dylib()], &[DylibUse::default(), weak], (&[], &[], &[]), &mut names);
         assert_eq!(plan.dylibs.len(), 1);
         assert!(plan.uses[0].weak);
     }
@@ -405,7 +412,7 @@ mod tests {
                 let mut result = plan(
                     vec![dylib("/one"), second, dylib("/two")],
                     &[uses[0], uses[1], DylibUse::default()],
-                    (&[], &[]),
+                    (&[], &[], &[]),
                     &mut names,
                 );
                 assert_eq!(result.dylibs.len(), 2);
@@ -444,7 +451,7 @@ mod tests {
                         dylib("/render"),
                     ],
                     &[parent_uses[0], DylibUse::default(), parent_uses[1], inherited(0), inherited(3), inherited(2)],
-                    (&[], &[]),
+                    (&[], &[], &[]),
                     &mut names,
                 );
                 assert_eq!(result.dylibs.len(), 4);

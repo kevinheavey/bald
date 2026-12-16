@@ -11,8 +11,7 @@ use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_st
 use bald_macho_types::{
     ARM_RELOC_PAIR, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, CPU_TYPE_ARM64, DysymtabCommand, LC_DYSYMTAB,
     LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS,
-    N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_NON_LAZY_SYMBOL_POINTERS,
-    S_THREAD_LOCAL_VARIABLE_POINTERS, SECTION_TYPE, SymtabCommand,
+    N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, SECTION_TYPE, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -665,7 +664,16 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 let entries = bald_macho_read::symbols(data, sy, nsyms, is32, "symbol table")?;
                 symbols.reserve(nsyms);
                 for entry in entries {
-                    symbols.push(entry?);
+                    let entry = entry?;
+                    // A resolver returns the function's address; calls and the
+                    // export must go through a stub that bald does not write.
+                    if entry.n_desc & bald_macho_types::N_SYMBOL_RESOLVER != 0
+                        && entry.n_type & (bald_macho_types::N_STAB | bald_macho_types::N_TYPE)
+                            == bald_macho_types::N_SECT
+                    {
+                        bail!("{name}: symbol resolvers (.symbol_resolver) are not supported");
+                    }
+                    symbols.push(entry);
                 }
                 strtab_off = st.stroff as usize;
                 strtab_len = st.strsize as usize;
@@ -677,73 +685,34 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         }
     }
 
-    // Pointer slots an assembler fills through `.indirect_symbol`
-    // (`__nl_symbol_ptr`, `__la_symbol_ptr`, `__thread_ptr`) are bound
-    // through the LC_DYSYMTAB indirect table (section `reserved1` is the
-    // first slot's index), with no relocation of their own. Synthesize the
-    // UNSIGNED/VANILLA relocs the rest of the pipeline expects, skipping
-    // slots an explicit relocation already covers.
-    let indirect_slots = |flags: u32| {
-        matches!(
-            flags & SECTION_TYPE,
-            S_NON_LAZY_SYMBOL_POINTERS | bald_macho_types::S_LAZY_SYMBOL_POINTERS | S_THREAD_LOCAL_VARIABLE_POINTERS
-        )
-    };
-    let (width, length) = if is32 { (4, 2) } else { (8, 3) };
-    if sections.iter().any(|sec| sec.size != 0 && indirect_slots(sec.flags)) {
-        let (indirect_off, indirect_count) =
+    // Pointer slots named only by the indirect symbol table get relocations.
+    if sections.iter().any(|sec| sec.size != 0 && bald_macho_indirect_slots::has_indirect_slots(sec.flags)) {
+        let indirect =
             indirect_table.with_context(|| format!("{name}: pointer section without LC_DYSYMTAB indirect symbols"))?;
-        array_bounds::<4>(data, indirect_off as usize, indirect_count as usize, "indirect symbols")?;
+        array_bounds::<4>(data, indirect.0 as usize, indirect.1 as usize, "indirect symbols")?;
         let ranges: Vec<_> = sections.iter().map(|sec| (sec.addr, sec.size)).collect();
-        for (si, sec) in sections.iter_mut().enumerate() {
-            if sec.size == 0 || !indirect_slots(sec.flags) {
+        let object = bald_macho_indirect_slots::Object {
+            name: &name,
+            data,
+            is32,
+            indirect,
+            symbol_count: symbols.len(),
+            ranges: &ranges,
+        };
+        for (sec, &reserved1) in sections.iter_mut().zip(&sect_reserved1) {
+            if sec.size == 0 || !bald_macho_indirect_slots::has_indirect_slots(sec.flags) {
                 continue;
             }
-            if !sec.size.is_multiple_of(width) {
-                bail!("{name}: pointer section {} is not a whole number of {width}-byte slots", sec.sectname);
-            }
-            let first = sect_reserved1[si] as usize;
-            let mut explicit: Vec<_> = sec.relocs.iter().map(|r| r.r_address).collect();
-            explicit.sort_unstable();
-            for slot in 0..(sec.size / width) as usize {
-                let offset = i32::try_from(slot * width as usize).context("indirect pointer offset exceeds 2 GiB")?;
-                if explicit.binary_search(&offset).is_ok() {
-                    continue;
-                }
-                let index = first.checked_add(slot).context("indirect symbol index overflows")?;
-                if index >= indirect_count as usize {
-                    bail!("{name}: indirect symbol index {index} out of range");
-                }
-                let symbolnum = read_at::<u32>(data, indirect_off as usize + index * 4, "indirect symbol")?;
-                let info = if symbolnum & 0x4000_0000 != 0 {
-                    continue;
-                } else if symbolnum & 0x8000_0000 != 0 {
-                    let at = sec.offset as usize + slot * width as usize;
-                    let value = if is32 {
-                        u64::from(read_at::<u32>(data, at, "indirect pointer")?)
-                    } else {
-                        read_at::<u64>(data, at, "indirect pointer")?
-                    };
-                    let ordinal = ranges
-                        .iter()
-                        .position(|&(start, size)| value >= start && value < start.saturating_add(size))
-                        .with_context(|| {
-                            format!("{name}: local indirect pointer {value:#x} is outside its sections")
-                        })?
-                        + 1;
-                    (length << 25) | u32::try_from(ordinal)?
-                } else {
-                    if symbolnum as usize >= symbols.len() || symbolnum > 0x00ff_ffff {
-                        bail!("{name}: indirect symbol {symbolnum} out of range");
-                    }
-                    (length << 25) | (1 << 27) | symbolnum
-                };
-                sec.relocs.push(RelocationInfo { r_address: offset, r_info: info });
-            }
-            if let Some(extra) = &mut sec.extras
-                && !extra.reloc_values.is_empty()
-            {
-                extra.reloc_values.resize(sec.relocs.len(), 0);
+            let section = bald_macho_indirect_slots::Section {
+                name: &sec.sectname,
+                flags: sec.flags,
+                size: sec.size,
+                offset: sec.offset,
+                reserved1,
+            };
+            let values = sec.extras.as_mut().map(|extra| &mut extra.reloc_values);
+            if let Some(bytes) = bald_macho_indirect_slots::synthesize(&object, &section, &mut sec.relocs, values)? {
+                sec.extras_mut().rewritten = Some(bytes);
             }
         }
     }

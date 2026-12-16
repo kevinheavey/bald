@@ -3,7 +3,6 @@
 use bald_macho_names::{NameId, NameTable};
 use bald_macho_types::{N_EXT, N_PEXT, N_SECT, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
-use rustc_hash::FxHashSet;
 
 #[derive(Clone, Copy)]
 pub struct Definition {
@@ -89,28 +88,4 @@ pub fn records<'a>(
                 && policy.local.as_ref().is_none_or(|(keep, patterns)| patterns.matches(name) == *keep));
         Some((symbol, emit))
     })
-}
-
-/// Private common aliases cannot use the synthetic-header export fallback.
-pub fn hidden_aliases<'a>(
-    symbols: &[Symbol],
-    names: &'a NameTable<'_>,
-    aliases: &'a [(String, String)],
-) -> FxHashSet<&'a [u8]> {
-    let mut hidden: FxHashSet<_> =
-        symbols.iter().filter(|symbol| symbol.private).map(|symbol| &names[symbol.name]).collect();
-    if !hidden.is_empty() {
-        loop {
-            let before = hidden.len();
-            for (real, alias) in aliases {
-                if hidden.contains(real.as_bytes()) {
-                    hidden.insert(alias.as_bytes());
-                }
-            }
-            if hidden.len() == before {
-                break;
-            }
-        }
-    }
-    hidden
 }

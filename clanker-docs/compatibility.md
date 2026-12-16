@@ -643,6 +643,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   warning, as ld64.lld does. `-weak_reference_mismatches` takes only
   `non-weak`.
 - Exported and unexported symbol lists cannot be combined.
+- A `-alias` name is global even when its target is hidden, as in ld64
+  (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
+  gives the alias its target's visibility.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated

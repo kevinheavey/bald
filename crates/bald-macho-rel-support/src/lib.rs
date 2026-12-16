@@ -164,20 +164,26 @@ fn stab<const N_DESC: u16>(n_type: u8, n_strx: u32, n_sect: u8, n_value: u64) ->
     Nlist64 { n_strx, n_type, n_sect, n_desc: N_DESC, n_value }
 }
 
-/// Append a debug map, as ld64 does: the `__DWARF` sections are dropped, so
-/// stabs name each ORIGINAL object (`N_OSO`) and its source (`N_SO`), with an
-/// `N_FUN` pair per function giving where it landed HERE, for `dsymutil` to
-/// follow back to the objects' DWARF. They go first in the table, where ld64
-/// puts them, since stabs count as local symbols.
+/// Append a debug map, as ld64 does: stabs name each ORIGINAL object
+/// (`N_OSO`) and its source (`N_SO`), with an `N_FUN` pair per function
+/// giving where it landed HERE, for `dsymutil` to follow back to the objects'
+/// DWARF. An input with stabs but no DWARF (an ld64 -r output) has its own
+/// map carried over, moved to the new addresses (`translate` maps an input
+/// address of object `oi`). They go first in the table, where ld64 puts them,
+/// since stabs count as local symbols.
 pub fn append_debug_map(
     objects: &[MachoObject],
     strtab: &mut Strtab,
     syms: &mut Vec<Nlist64>,
     located: impl Fn(usize, usize, &Nlist64) -> Option<(u8, u64)>,
+    translate: impl Fn(usize, u64) -> Option<(u8, u64)>,
 ) -> Result<()> {
     let mut oso_paths = bald_macho_debug::OsoPathResolver::default();
     for (oi, obj) in objects.iter().enumerate() {
         if !obj.sections.iter().any(|s| s.in_segment(bald_macho_types::Segment::Dwarf)) {
+            if obj.symbols.iter().any(Nlist64::is_stab) {
+                forward_stabs(obj, strtab, syms, |value| translate(oi, value))?;
+            }
             continue;
         }
         // Where the compile unit says it came from; the object's own path is
@@ -266,6 +272,40 @@ pub fn append_debug_map(
     Ok(())
 }
 
+/// Carry an input's own debug map over, dropping the rows of functions and
+/// data whose atoms were left out.
+fn forward_stabs(
+    obj: &MachoObject,
+    strtab: &mut Strtab,
+    syms: &mut Vec<Nlist64>,
+    translate: impl Fn(u64) -> Option<(u8, u64)>,
+) -> Result<()> {
+    let mut omitted = false;
+    for sym in obj.symbols.iter().filter(|sym| sym.is_stab()) {
+        let name = obj.sym_name(sym);
+        let mut out = *sym;
+        out.n_strx = if name.is_empty() { 0 } else { strtab.intern(name)? };
+        if sym.n_type == N_FUN && name.is_empty() {
+            // The size row of the function just named.
+            if omitted {
+                continue;
+            }
+        } else if sym.n_sect != 0 && !matches!(sym.n_type, N_SO | N_OSO) {
+            let Some((n_sect, n_value)) = translate(sym.n_value) else {
+                omitted |= sym.n_type == N_FUN;
+                continue;
+            };
+            if sym.n_type == N_FUN {
+                omitted = false;
+            }
+            out.n_sect = n_sect;
+            out.n_value = n_value;
+        }
+        syms.push(out);
+    }
+    Ok(())
+}
+
 pub struct OutputSpec<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub arch: Arch,
@@ -278,6 +318,21 @@ pub struct OutputSpec<'a> {
     pub vmsize: u64,
     pub syms: &'a [Nlist64],
     pub strtab: &'a Strtab,
+}
+
+/// A stub or pointer section's flags as a regular section's: without an
+/// indirect symbol table its type would make readers index a missing one.
+fn indirect_free_flags(flags: u32) -> u32 {
+    use bald_macho_types::{
+        S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_SYMBOL_STUBS, S_THREAD_LOCAL_VARIABLE_POINTERS,
+        SECTION_TYPE,
+    };
+    match flags & SECTION_TYPE {
+        S_NON_LAZY_SYMBOL_POINTERS | S_LAZY_SYMBOL_POINTERS | S_SYMBOL_STUBS | S_THREAD_LOCAL_VARIABLE_POINTERS => {
+            flags & !SECTION_TYPE
+        }
+        _ => flags,
+    }
 }
 
 fn file_offset(offset: u64) -> Result<u32> {
@@ -476,10 +531,11 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
             align: s.align_pow2,
             reloff: reloff[i.index()],
             nreloc: reloc_counts[i.index()],
-            flags: s.flags,
+            flags: indirect_free_flags(s.flags),
             // reserved1/2 index the indirect symbol table for stub and
-            // pointer sections. A relocatable object has no such tables, and
-            // an input's indices would name entries that no longer exist.
+            // pointer sections. bald writes no such table: an input's slots
+            // already carry relocations (synthesized from its table when
+            // read), so those sections become regular ones.
             reserved1: 0,
             reserved2: 0,
             reserved3: 0,

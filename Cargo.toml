@@ -753,6 +753,7 @@ bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "1.
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "1.0.0" }
 bald-macho-incremental-fits = { path = "crates/bald-macho-incremental-fits", version = "3.0.0" }
 bald-macho-init-offsets = { path = "crates/bald-macho-init-offsets", version = "3.0.0" }
+bald-macho-indirect-slots = { path = "crates/bald-macho-indirect-slots", version = "1.0.0" }
 bald-macho-input = { path = "crates/bald-macho-input", version = "6.0.0" }
 bald-macho-layout = { path = "crates/bald-macho-layout", version = "3.0.0" }
 bald-macho-link = { path = "crates/bald-macho-link", version = "1.0.0" }

@@ -51,7 +51,11 @@ pub fn load<'link>(
         .transpose()?;
     let (loader_exports, loader_weak_exports) =
         loader.map_or_else(|| (Vec::new(), Vec::new()), |loader| (loader.exports, loader.weak_exports));
-    let loader_names: FxHashSet<_> = loader_exports.iter().map(Vec::as_slice).collect();
+    // A weak loader export, like a dylib's, does not keep an archive member
+    // out: the search goes on for a strong definition.
+    let loader_weak: FxHashSet<_> = loader_weak_exports.iter().map(Vec::as_slice).collect();
+    let loader_names: FxHashSet<_> =
+        loader_exports.iter().map(Vec::as_slice).filter(|name| !loader_weak.contains(name)).collect();
     let flags = (request.options.objc_load, request.options.arch_errors_fatal);
     let mut loaded = load_resolved_inputs(par, input_context, &paths, target, flags, diagnostics)?;
     if request.options.why_load {

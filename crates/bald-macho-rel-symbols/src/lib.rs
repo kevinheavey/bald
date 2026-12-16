@@ -273,19 +273,36 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
         ))
     };
 
-    bald_macho_rel_support::append_debug_map(objects, &mut strtab, &mut syms, |oi, si, symbol| {
-        if symbol.is_common() {
-            return Some((0, 0));
-        }
-        if symbol.is_ext()
-            && global_of
-                .get(objects[oi].sym_name(symbol))
-                .is_some_and(|id| globals[id.index()].def != Some(InputSymbolId::from_indices_unchecked(oi, si)))
-        {
-            return None;
-        }
-        located(oi, si, symbol)
-    })?;
+    // Where an input address lands, for a debug map carried over as it is.
+    let translate = |oi: usize, value: u64| -> Option<(u8, u64)> {
+        let sections = &objects[oi].sections;
+        let isect = sections.iter().position(|sec| value >= sec.addr && value - sec.addr < sec.size)?;
+        let placement = place.get(AtomId::from_indices_unchecked(oi, isect))?;
+        let within = carved_off(oi, isect, value - sections[isect].addr)?;
+        Some((
+            out_number[placement.out_sec.index()] as u8,
+            out[placement.out_sec.index()].addr + placement.offset + within,
+        ))
+    };
+    bald_macho_rel_support::append_debug_map(
+        objects,
+        &mut strtab,
+        &mut syms,
+        |oi, si, symbol| {
+            if symbol.is_common() {
+                return Some((0, 0));
+            }
+            if symbol.is_ext()
+                && global_of
+                    .get(objects[oi].sym_name(symbol))
+                    .is_some_and(|id| globals[id.index()].def != Some(InputSymbolId::from_indices_unchecked(oi, si)))
+            {
+                return None;
+            }
+            located(oi, si, symbol)
+        },
+        translate,
+    )?;
 
     let mut labels = 0u32;
     let mut local_name = |name: &[u8], strtab: &mut Strtab| -> Result<u32> {
@@ -298,10 +315,7 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
 
     for (oi, obj) in objects.iter().enumerate() {
         for (si, sym) in obj.symbols.iter().enumerate() {
-            // Stabs describe a debug map into files this object was built
-            // from; their values are addresses that partial linking moves and
-            // that only a final link can make meaningful. Dropping them is
-            // what ld64 does too.
+            // Stabs were carried over, moved, by the debug map above.
             if sym.is_stab() || sym.is_ext() {
                 continue;
             }

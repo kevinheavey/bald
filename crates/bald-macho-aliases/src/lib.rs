@@ -1,8 +1,8 @@
 use bald_macho_types::{N_EXT, N_PEXT, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Expand aliases of the supplied definitions, preserving intrinsic visibility
-/// through chains before export lists filter each name independently. A patch
+/// Expand aliases of the supplied definitions: each is global unless the
+/// export lists hide it, whatever its target's visibility. A patch
 /// supplies only changed definitions; unrelated aliases produce no entries.
 pub fn collect(
     aliases: &[(String, String)],
@@ -24,7 +24,9 @@ pub fn collect(
                 continue;
             };
             generated.insert(alias.as_bytes(), symbol);
-            let hidden = symbol.n_type & N_PEXT != 0 || !exported(alias.as_bytes());
+            // ld64 makes a command-line alias global, even of a hidden
+            // definition; only the export lists hide it.
+            let hidden = !exported(alias.as_bytes());
             if hidden && discard_locals {
                 continue;
             }
@@ -32,6 +34,8 @@ pub fn collect(
             if hidden {
                 symbol.n_type = (symbol.n_type & !N_EXT) | N_PEXT;
                 symbol.n_desc = 0;
+            } else {
+                symbol.n_type = (symbol.n_type & !N_PEXT) | N_EXT;
             }
             result.push((alias.as_bytes(), symbol));
         }

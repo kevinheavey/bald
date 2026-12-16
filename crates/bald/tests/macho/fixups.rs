@@ -785,8 +785,9 @@ fn weak_definition_slots_name_their_symbol() {
     }
 }
 
-/// Aliases preserve the winning definition's TLS kind, weakness and intrinsic
-/// visibility. Export lists then filter each name independently.
+/// Aliases preserve the winning definition's TLS kind and weakness, and are
+/// global (as in ld64) even of a hidden one. Export lists then filter each
+/// name independently.
 #[test]
 fn aliases_inherit_definition_attributes() {
     skip_unless!(have_tools());
@@ -821,7 +822,8 @@ fn aliases_inherit_definition_attributes() {
                 let exports = objdump(&["--macho", "--exports-trie"], &out);
                 let symbols = bald_test_support_macho::macho::nm_with(&["-m"], &out);
                 for name in ["_value", "_alias", "_chain"] {
-                    let exported = !hidden && (!selected || name == "_chain");
+                    // ld64 makes an alias global even of a hidden definition.
+                    let exported = (!hidden || name != "_value") && (!selected || name == "_chain");
                     let line = exports.lines().find(|line| line.split_whitespace().any(|word| word == name));
                     assert_eq!(line.is_some(), exported, "{arch}/{label}/{selected}: {exports}");
                     if let Some(line) = line {
@@ -835,7 +837,7 @@ fn aliases_inherit_definition_attributes() {
                 let image = std::fs::read(&out).unwrap();
                 assert_eq!(
                     Le::get_at::<u32>(&image, 24) & 0x8000 != 0,
-                    weak && !hidden,
+                    weak,
                     "MH_WEAK_DEFINES must include the alias-only export"
                 );
                 let table = symbol_table(&image);
@@ -844,6 +846,10 @@ fn aliases_inherit_definition_attributes() {
                 let definitions = Le::get_at::<u32>(&image, command.offset + 20) as usize;
                 assert!(table[..locals].iter().all(|symbol| symbol.n_type & 1 == 0));
                 assert!(table[locals..locals + definitions].iter().all(|symbol| symbol.n_type & 1 != 0));
+                // ld64.lld gives an alias its target's visibility.
+                if hidden {
+                    continue;
+                }
                 let reference = t.path("reference.dylib");
                 Command::new(ld64()).args(&flags).input_output(&object, &reference).checked_as("ld64 aliases");
                 let expected = objdump(&["--macho", "--exports-trie"], &reference);
