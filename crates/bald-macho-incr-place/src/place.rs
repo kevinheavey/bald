@@ -460,17 +460,15 @@ pub fn prepare(
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };
         let replaced: Vec<usize> = old.recorded().chain(removed).copied().collect();
-        let outside = bald_macho_incr_live::shrink::Outside {
-            state,
-            old: &replaced,
-            old_set: &old_set,
-            used: &used,
-            rooted: &rooted,
-        };
-        if let Some(name) =
-            bald_macho_incr_live::shrink::stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside)
-        {
-            return fail(format!("{name} is no longer reached, and a full link strips it with -dead_strip"));
+        let outside =
+            bald_macho_incr_stale::Outside { state, old: &replaced, old_set: &old_set, used: &used, rooted: &rooted };
+        use bald_macho_incr_stale::{Stale, stale_name};
+        match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside) {
+            Some(Stale::Name(name)) => {
+                return fail(format!("{name} is no longer reached, and a full link strips it with -dead_strip"));
+            }
+            Some(Stale::Definers(pull)) => return Err(Refusal::More { pull, imports: vec![], lost: vec![] }),
+            None => {}
         }
     }
     // Each object keeps the frames of its live functions, as the full link

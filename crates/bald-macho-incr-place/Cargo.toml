@@ -24,6 +24,7 @@ bald-macho-core.workspace = true
 bald-macho-eh-prune.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-live.workspace = true
+bald-macho-incr-stale.workspace = true
 bald-macho-incr-state.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true

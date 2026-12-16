@@ -261,7 +261,10 @@ fn link_inner(
                 {
                     // Spaced out after refusals, as ELF's re-placing patches are.
                     match bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path()) {
-                        Err(why) => Err(bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
+                        // A link not tried is still patched in place where the plain proof
+                        // takes its edit, as a resting one is: rust-analyzer's waited.
+                        Err(why) => plain(par, input_context, cache_commit, output, output_transaction, &changes)
+                            .map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
                         Ok(attempt) => {
                             let patched = {
                                 bald_macho_incr::patch::patch(
@@ -333,17 +336,8 @@ fn link_inner(
                         }
                     }
                 } else {
-                    bald_macho_patch::incremental::keeping_state(
-                        par,
-                        &bald_macho_patch::patch::PatchRequest {
-                            context: input_context,
-                            cache: cache_commit,
-                            output,
-                            transaction: output_transaction,
-                        },
-                        &changes,
-                    )
-                    .map_err(bald_relink_reason::Decline::proof)
+                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
+                        .map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
                     bald_input_cache_state::veto_replan(input_context.cache_read());
@@ -866,6 +860,20 @@ fn header_identity_respects_bundle_precedence() {
             assert_eq!(bald_macho_core::OutputMode::resolve(kind, dynamic).header_symbol(), kind.header_symbol());
         }
     }
+}
+
+/// The plain in-place patch, which keeps an incremental image's state in step.
+#[cfg(unix)]
+fn plain(
+    par: &bald_par::Par,
+    context: &bald_input_load::InputContext<'_>,
+    cache: bald_input_cache_state::CacheCommit<'_>,
+    output: &std::path::Path,
+    transaction: &bald_output_io::OutputTransaction,
+    changes: &bald_fast_relink_plan::ForeignChanges,
+) -> Result<(), String> {
+    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction };
+    bald_macho_patch::incremental::keeping_state(par, &request, changes)
 }
 
 /// Why a patch could not report what a full link would: a patch replays the

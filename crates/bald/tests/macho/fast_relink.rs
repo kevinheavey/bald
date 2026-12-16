@@ -990,6 +990,33 @@ fn shrunk_exception_tables_patch_in_their_old_slot() {
     check_incremental(&p, &[&main, &shrunk], true, "105\n", true);
 }
 
+/// Exception tables are found through the unwind information, which a patch
+/// writes anew: one an edit drops is dead bytes, not an entry a runtime walks.
+#[test]
+fn dropped_exception_tables_patch() {
+    let Some(p) = Project::new() else { return };
+    let tables = |second: bool| {
+        let extra = if second { "+ ((const volatile int *)more)[0]" } else { "" };
+        let more = if second {
+            "__attribute__((section(\"__TEXT,__gcc_except_tab\"), used)) const int more[] = {21};\n"
+        } else {
+            ""
+        };
+        format!(
+            "__attribute__((section(\"__TEXT,__gcc_except_tab\"), used)) const int table[] = {{1, 2, 3}};\n{more}\
+             int table_sum(void) {{ return ((const volatile int *)table)[2] {extra}; }}\n"
+        )
+    };
+    let main = p.object(
+        "main.c",
+        "int printf(const char *, ...);\nint table_sum(void);\n\
+         int main(void) { printf(\"%d\\n\", table_sum()); return 0; }\n",
+    );
+    p.expect_no_patch(&[&main, &p.object("table.c", &tables(true))], true);
+    let dropped = p.rebuild("table.c", &tables(false));
+    check_incremental(&p, &[&main, &dropped], true, "3\n", true);
+}
+
 #[test]
 fn incremental_thread_locals_patch_chained_images() {
     incremental_thread_locals_patch(true);

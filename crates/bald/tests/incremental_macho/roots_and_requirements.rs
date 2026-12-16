@@ -241,6 +241,36 @@ fn dead_strip_patches_do_not_keep_exports_or_binds_nothing_reaches() {
     assert!(log.contains("patch-link:"), "{log}");
 }
 
+/// The record leaves out an object's references to its own names. A name
+/// an edit stops calling that its own object still calls stays reached: the
+/// patch places that object too, to tell, and keeps the name as a fresh
+/// link does.
+#[test]
+fn dead_strip_patches_keep_names_their_own_object_still_reaches() {
+    let sdk = bald_test_support_macho::macho::Sdk::stand_in();
+    let flags = ["-dead_strip", "-L", sdk.lib_dir(), "-lSystem"];
+    let p = Project::new();
+    p.compile(
+        "ballast",
+        ".text\n.globl _anchor,_keeper\n_anchor: ret\n_keeper: bl _anchor\nret\n.subsections_via_symbols\n",
+    );
+    let edit = |calls: &str, value: u32| {
+        let source = format!(".text\n.globl _main\n_main: {calls}mov w0,#{value}\nret\n.subsections_via_symbols\n");
+        p.compile("edit", &source);
+    };
+    let anchors = |fresh: bool| {
+        let image = std::fs::read(p.dir().join(if fresh { "fresh" } else { "out" })).unwrap();
+        symbol_table(&image).into_iter().filter(|symbol| symbol.name == "_anchor").count()
+    };
+    edit("bl _anchor\nbl _keeper\n", 1);
+    p.ok(&flags, false);
+    edit("bl _keeper\n", 2);
+    let log = p.ok(&flags, false);
+    assert!(log.contains("patch-link:") && !log.contains("no longer reached"), "{log}");
+    p.ok(&flags, true);
+    assert_eq!((anchors(false), anchors(true)), (1, 1), "{log}");
+}
+
 /// A patch replays the cached link's warnings. An edit that brings a new one
 /// (an object built for a newer OS than the target) must reach a full link,
 /// which reports it, and with `-fatal_warnings` fails, as a fresh link does.

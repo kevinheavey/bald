@@ -11650,6 +11650,7 @@ dependencies = [
  "bald-macho-incr-import-strength",
  "bald-macho-incr-live",
  "bald-macho-incr-refs",
+ "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-names",
@@ -11748,6 +11749,16 @@ dependencies = [
 [[package]]
 name = "bald-macho-incr-slots-state"
 version = "3.0.0"
+
+[[package]]
+name = "bald-macho-incr-stale"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-types",
+ "rustc-hash",
+]
 
 [[package]]
 name = "bald-macho-incr-state"
