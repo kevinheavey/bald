@@ -263,3 +263,21 @@ fn strong_overrides_are_distinct_from_weak_exports() {
     assert!(super::has_weak(&weak).unwrap());
     assert!(super::strong_overrides(&strong, &Default::default()).unwrap().is_empty());
 }
+
+#[test]
+fn parallel_decode_matches_the_serial_one() {
+    let names: Vec<Vec<u8>> = (0..3000u32).map(|i| format!("_s{}{}x{i}", i % 7, i % 13).into_bytes()).collect();
+    let exports = names.iter().enumerate().map(|(i, name)| export(name, 0x4000 + i as u64, i % 5 == 0)).collect();
+    bald_test_support_par::par(|par| {
+        let trie = bald_macho_dyld::encode_exports(par, exports);
+        let mut serial = super::decode(&trie).unwrap();
+        let mut parallel = super::decode_par(par, &trie).unwrap();
+        serial.sort_by(|a, b| a.0.cmp(&b.0));
+        parallel.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(serial.len(), 3000);
+        assert!(serial == parallel);
+        for cut in [1, 9, trie.len() / 2, trie.len() - 9] {
+            assert_eq!(super::decode_par(par, &trie[..cut]).is_none(), super::decode(&trie[..cut]).is_none());
+        }
+    });
+}

@@ -17,5 +17,7 @@ memmap2.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
+bald-performance-policy.workspace = true
+bald-relink-reason.workspace = true
 [lints]
 workspace = true

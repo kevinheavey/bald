@@ -10,6 +10,7 @@ use bald_macho_exports::ExportInputs;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use bald_symbol_pattern::bytes::BytePattern;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 const WEAK_DEFINITION: u64 = 0x04;
@@ -83,9 +84,26 @@ impl ExportBinding {
     }
 }
 
+/// A rewritten trie, and what the header and weak binds need of it, found
+/// from its entries before they are encoded: decoding rust-analyzer's
+/// 257,000 exports again for each took 35 ms.
+pub struct Rewritten {
+    pub trie: Vec<u8>,
+    /// Whether any export is weak.
+    pub weak: bool,
+    /// The strong exports that override a weak definition `dylib_weak`
+    /// names ([`strong_overrides`]).
+    pub overrides: Vec<Vec<u8>>,
+}
+
 /// The new trie, or `None` when every entry the patch could touch is
-/// already as the full link would write it.
-pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
+/// already as the full link would write it. `dylib_weak`, where asked, gives
+/// the loaded images' weak names.
+pub fn rewrite(
+    par: &bald_par::Par,
+    request: &Request<'_>,
+    dylib_weak: Option<&dyn Fn() -> Result<FxHashSet<Vec<u8>>, String>>,
+) -> Result<Option<Rewritten>, String> {
     let mini = request.mini;
     let no_weak = FxHashSet::default();
     let mut collected = bald_macho_exports::collect(
@@ -130,34 +148,36 @@ pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<
         .collect();
     touched.extend(wanted.keys().copied());
     bald_macho_aliases::expand_names(&mut touched, request.aliases);
-    let mut same = true;
     let listed = request.exported.map(|_| {
         bald_macho_link_synthetics::common::IndexedVisibility::new(request.exported, request.unexported, None)
     });
-    for &name in &touched {
-        let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
-        let new = wanted.get(name).copied();
-        // The mini link sees neither an export list's hold on an auto-hidden
-        // copy nor an alias target's weakness outside the changed objects.
-        if old.is_some() && new.is_none() && listed.as_ref().is_some_and(|listed| listed.is_exported(name)) {
-            return Err(format!("listed export {} would be dropped", String::from_utf8_lossy(name)));
-        }
-        if old.is_some_and(|old| old.weak)
-            && new.is_some_and(|new| !new.weak)
-            && request.aliases.iter().any(|(_, alias)| alias.as_bytes() == name)
-        {
-            return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
-        }
-        ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
-            request.state.local_got().any(|(used, _)| used.as_bytes() == name)
-        })?;
-        same &= old == new;
-    }
-    if same {
+    let names: Vec<&[u8]> = touched.iter().copied().collect();
+    let sames: Result<Vec<bool>, String> = (par.iter(&names))
+        .map(|&name| {
+            let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
+            let new = wanted.get(name).copied();
+            // The mini link sees neither an export list's hold on an auto-hidden
+            // copy nor an alias target's weakness outside the changed objects.
+            if old.is_some() && new.is_none() && listed.as_ref().is_some_and(|listed| listed.is_exported(name)) {
+                return Err(format!("listed export {} would be dropped", String::from_utf8_lossy(name)));
+            }
+            if old.is_some_and(|old| old.weak)
+                && new.is_some_and(|new| !new.weak)
+                && request.aliases.iter().any(|(_, alias)| alias.as_bytes() == name)
+            {
+                return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
+            }
+            ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
+                request.state.local_got().any(|(used, _)| used.as_bytes() == name)
+            })?;
+            Ok(old == new)
+        })
+        .collect();
+    if sames?.into_iter().all(|same| same) {
         return Ok(None);
     }
-    let kept = decode(request.trie).ok_or("the export trie cannot be read")?;
-    let mut exports: Vec<Export<'_>> = (kept.iter())
+    let kept = decode_par(par, request.trie).ok_or("the export trie cannot be read")?;
+    let mut exports: Vec<Export<'_>> = (par.iter(&kept))
         .filter(|(name, _)| !touched.contains(name.as_slice()))
         .map(|(name, t)| Export { name, addr: t.addr, weak: t.weak, kind: t.kind, reexport: None })
         .collect();
@@ -166,7 +186,16 @@ pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<
             .filter(|export| touched.contains(export.name))
             .map(|export| Export { name: export.name, ..*export }),
     );
-    Ok(Some(bald_macho_dyld::encode_exports(par, exports)))
+    let weak = exports.iter().any(|export| export.weak);
+    let overrides = match dylib_weak {
+        Some(names) => {
+            let names = names()?;
+            let strong = exports.iter().filter(|export| !export.weak && names.contains(export.name));
+            strong.map(|export| export.name.to_vec()).collect()
+        }
+        None => Vec::new(),
+    };
+    Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports(par, exports), weak, overrides }))
 }
 
 /// Whether the encoded exports require MH_WEAK_DEFINES.
@@ -282,18 +311,67 @@ fn lookup(trie: &[u8], name: &[u8]) -> Option<Option<Terminal>> {
     }
 }
 
+/// A trie's entries: each name and its terminal.
+type Entries = Vec<(Vec<u8>, Terminal)>;
+
 /// Every entry of `trie`; `None` if it is malformed.
-fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Terminal)>> {
+fn decode(trie: &[u8]) -> Option<Entries> {
+    let mut out = Vec::new();
+    if !trie.is_empty() {
+        walk(trie, vec![(0, Vec::new())], &mut out, trie.len())?;
+    }
+    Some(out)
+}
+
+/// [`decode`], walking subtrees in parallel once the top levels give
+/// enough of them.
+fn decode_par(par: &bald_par::Par, trie: &[u8]) -> Option<Entries> {
     let mut out = Vec::new();
     if trie.is_empty() {
         return Some(out);
     }
-    let mut stack = vec![(0usize, Vec::new())];
-    // A well-formed trie visits each node once: more visits mean a cycle.
+    let mut frontier = vec![(0usize, Vec::new())];
+    // Each round expands every frontier node; a cycle still ends here, as
+    // the rounds are bounded and each walk below counts its own visits.
+    for _ in 0..4 {
+        if frontier.len() >= 256 {
+            break;
+        }
+        let mut next = Vec::new();
+        for (at, prefix) in frontier {
+            let (entry, edges_at) = node(trie, at)?;
+            if let Some(entry) = entry {
+                out.push((prefix.clone(), entry));
+            }
+            edges(trie, edges_at, |label, child| {
+                if label.is_empty() {
+                    return None;
+                }
+                next.push((child, [prefix.as_slice(), label].concat()));
+                Some(())
+            })?;
+        }
+        frontier = next;
+    }
+    let parts: Vec<Option<Entries>> = (par.into_iter(frontier))
+        .map(|root| {
+            let mut part = Vec::new();
+            walk(trie, vec![root], &mut part, trie.len()).map(|()| part)
+        })
+        .collect();
+    for part in parts {
+        out.extend(part?);
+    }
+    Some(out)
+}
+
+/// Pushes every entry under `stack`'s nodes; `None` if malformed or if
+/// more than `limit` nodes are visited, which only a cycle does.
+fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit: usize) -> Option<()> {
     let mut visits = 0usize;
     while let Some((at, prefix)) = stack.pop() {
         visits += 1;
-        if visits > trie.len() {
+        if visits > limit {
             return None;
         }
         let (entry, edges_at) = node(trie, at)?;
@@ -317,7 +395,7 @@ fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Terminal)>> {
             Some(())
         })?;
     }
-    Some(out)
+    Some(())
 }
 
 #[cfg(test)]

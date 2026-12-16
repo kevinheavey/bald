@@ -249,6 +249,11 @@ pub fn patch(
     }) {
         return Err(format!("{name} is required, and a member the link left out now defines it").into());
     }
+    let (pulled, closure_bytes) =
+        bald_macho_incr_pull::dropped_closure(par, request.context, &state, (&changed, &parsed), &removed, &renamed)?;
+    if !pulled.is_empty() {
+        bald_macho_incr_pull::costed(closure_bytes, state.object_bytes)?;
+    }
     let reachability = bald_macho_incr_changed::selection::check(
         par,
         &state,
@@ -259,11 +264,9 @@ pub fn patch(
         &required,
         !candidates.is_empty(),
     )?;
-    let pulled = bald_macho_incr_pull::dropped_definers(par, &changed, &parsed, &state, &removed);
     if !pulled.is_empty() {
-        let loaded = bald_macho_incr_pull::load_objects(par, request.context, &state, &pulled, &renamed)?;
-        parsed.extend(parse(&loaded)?);
-        changed.extend(loaded);
+        parsed.extend(parse(&pulled)?);
+        changed.extend(pulled);
     }
     // A retry consumes the previous parse. Newly selected archive members
     // and transitive pulls are costed before parsing the full new closure.
@@ -281,15 +284,7 @@ pub fn patch(
         };
         if changed.len() != costed_objects {
             let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
-            if !bald_performance_policy::macho::PRODUCTION.incremental_patch_pays(changed_bytes, state.object_bytes) {
-                return Err(bald_relink_reason::Decline::new(
-                    bald_relink_reason::Kind::Performance,
-                    format!(
-                        "the dependency closure changes {changed_bytes} of {} object bytes, more than a patch pays for",
-                        state.object_bytes
-                    ),
-                ));
-            }
+            bald_macho_incr_pull::costed(changed_bytes, state.object_bytes)?;
             costed_objects = changed.len();
         }
         let before = (changed.len(), new_imports.len());
@@ -693,6 +688,7 @@ pub fn patch(
             &read
         }
     };
+    let weak_names = || bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs);
     let exports = bald_macho_incr_exports::rewrite(
         par,
         &bald_macho_incr_exports::Request {
@@ -705,23 +701,21 @@ pub fn patch(
             base: image.base(),
             weak_defines: header_flags & 0x8000 != 0,
         },
+        state.has_weak_dylib_exports.then_some(&weak_names as &dyn Fn() -> _),
     )?
     .filter(|_| !image.static_image); // A static image exports nothing.
-    crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
+    let trie_bytes = exports.as_ref().map(|exports| exports.trie.as_slice());
+    crate::coalescing::check(request, &image, &state, &mini, trie_bytes.unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {
-        let weak = bald_macho_incr_exports::has_weak(exports)?;
-        let overrides = if state.has_weak_dylib_exports {
-            let names = bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs)?;
-            let strong = bald_macho_incr_exports::strong_overrides(exports, &names)?;
-            // Classic images name their strong overrides in the weak-bind
-            // stream, as a full link does from its exports.
-            if let bald_macho_incr_linkedit::linkedit::Dyld::Classic { weak_bind, .. } = &mut dyld {
-                *weak_bind = bald_macho_incr_tables::weak::redefine(weak_bind, &strong)?;
-            }
-            !strong.is_empty()
-        } else {
-            false
-        };
+        let (weak, strong) = (exports.weak, &exports.overrides);
+        // Classic images name their strong overrides in the weak-bind
+        // stream, as a full link does from its exports.
+        if state.has_weak_dylib_exports
+            && let bald_macho_incr_linkedit::linkedit::Dyld::Classic { weak_bind, .. } = &mut dyld
+        {
+            *weak_bind = bald_macho_incr_tables::weak::redefine(weak_bind, strong)?;
+        }
+        let overrides = !strong.is_empty();
         let bytes = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
         let flags = u32::from_le_bytes(bytes.try_into().unwrap());
         let flags = (flags & !0x8000) | if weak || overrides { 0x8000 } else { 0 };
@@ -760,7 +754,7 @@ pub fn patch(
         &dyld,
         request.symbols,
         &slots,
-        exports.as_deref(),
+        trie_bytes,
         &strengths,
         &weak_imports,
         &flat_providers,

@@ -116,3 +116,33 @@ pub fn dependency_closure(
     pulled.sort_unstable();
     pulled
 }
+
+/// The definers of what the changed objects dropped ([`dropped_definers`]),
+/// loaded, and the bytes of the changed objects and them together: the
+/// closure a patch would place, costed before the proofs that read every
+/// input.
+pub fn dropped_closure(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    state: &StateView<'_>,
+    (changed, parsed): (&[Changed], &[bald_macho_input::MachoObject<'static>]),
+    removed: &[usize],
+    renamed: &[(String, String)],
+) -> Result<(Vec<Changed>, u64), String> {
+    let pulled = dropped_definers(par, changed, parsed, state, removed);
+    let pulled = if pulled.is_empty() { Vec::new() } else { load_objects(par, context, state, &pulled, renamed)? };
+    let bytes = changed.iter().chain(&pulled).map(|object| object.data.len() as u64).sum();
+    Ok((pulled, bytes))
+}
+
+/// Declines a closure of `changed` bytes, of the image's `all`, that is
+/// too large for a patch to beat a full link.
+pub fn costed(changed: u64, all: u64) -> Result<(), bald_relink_reason::Decline> {
+    if bald_performance_policy::macho::PRODUCTION.incremental_patch_pays(changed, all) {
+        return Ok(());
+    }
+    Err(bald_relink_reason::Decline::new(
+        bald_relink_reason::Kind::Performance,
+        format!("the dependency closure changes {changed} of {all} object bytes, more than a patch pays for"),
+    ))
+}

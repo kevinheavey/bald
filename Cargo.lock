@@ -11486,6 +11486,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-link-synthetics",
  "bald-par",
+ "bald-rayon",
  "bald-symbol-pattern",
  "bald-test-support-par",
  "rustc-hash",
@@ -11682,7 +11683,9 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-par",
+ "bald-performance-policy",
  "bald-rayon",
+ "bald-relink-reason",
  "memmap2",
  "rustc-hash",
 ]

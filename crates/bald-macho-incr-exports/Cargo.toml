@@ -21,6 +21,7 @@ bald-macho-link-synthetics.workspace = true
 bald-macho-incr-place.workspace = true
 bald-macho-incr-state.workspace = true
 rustc-hash.workspace = true
+rayon.workspace = true
 
 [[bench]]
 name = "lookup"
