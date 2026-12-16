@@ -9930,6 +9930,7 @@ dependencies = [
  "bald-lto-assembly",
  "bald-lto-control",
  "bald-lto-index",
+ "bald-lto-libcalls",
  "bald-lto-rescan",
  "bald-lto-runtime-symbols",
  "bald-par",
@@ -10426,6 +10427,16 @@ dependencies = [
  "bald-input-name",
  "bald-par",
  "libc",
+]
+
+[[package]]
+name = "bald-lto-libcalls"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-llvm-irsymtab",
+ "bald-script-name",
+ "rustc-hash",
 ]
 
 [[package]]
