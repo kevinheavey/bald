@@ -117,12 +117,12 @@ pub fn patch(
         return result.map_err(Into::into);
     }
     // The general placer reads the state whole (its checksum covers every byte), which is often out of the page
-    // cache by the next edit: faulting it in a page at a time took a 10 MB state ~70 ms on macOS, against ~1 ms
-    // once the system reads it ahead in large requests. A plain patch reads only the names: rust-analyzer's
-    // state is 120 MB, and reading it ahead took the plain patch from 17 to 70 ms. So with the output's tables,
-    // which a patched output's clone has out of the cache.
-    #[cfg(unix)]
-    let _ = state_map.advise(memmap2::Advice::WillNeed);
+    // cache by the next edit: faulting it in a page at a time took a 10 MB state ~70 ms on macOS. A plain patch
+    // reads only the names: rust-analyzer's state is 120 MB, and reading it ahead took the plain patch from 17
+    // to 70 ms. So with the output's tables, which a patched output's clone has out of the cache. An advisory
+    // read the checksum's threads then fault behind beat `madvise`, which reads alone before it returns (82
+    // against 100 ms of rust-analyzer's patch-load, cold).
+    bald_macho_incr_image::image::read_ahead(&state_file, &[(0, state_map.len() as u64)]);
     read_tables_ahead(request.output);
     let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
