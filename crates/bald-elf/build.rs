@@ -1,3 +1,3 @@
 fn main() {
-    bald_build_runtime::compact_relocations("bald-elf");
+    bald_build_runtime::standalone(&["bald-elf"]);
 }

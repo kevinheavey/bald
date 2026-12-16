@@ -128,6 +128,20 @@ jobs:
               --profile ci-test 2>&1 | tee -a install.log
           done
           if grep -q "without an embedded LTO helper" install.log; then exit 1; fi
+      - name: Check installed linker startup flags on x86-64 GNU/Linux
+        if: matrix.check == 'install'
+        run: |
+          # This runner has the static GCC unwinder and supports non-PIE.
+          for name in bald bald-elf bald-macho bald-pe bald-wasm bald-wasm-lto; do
+            binary="$RUNNER_TEMP/bald/bin/$name"
+            readelf -h "$binary" | grep -E 'Type:[[:space:]]+EXEC'
+            dynamic=$(readelf -d "$binary")
+            grep -F 'Shared library: [libc.so.6]' <<< "$dynamic"
+            if grep -F 'Shared library: [libgcc_s.so' <<< "$dynamic"; then
+              echo "$name still loads the shared unwinder" >&2
+              exit 1
+            fi
+          done
       - name: Link and LTO with the installed linkers
         if: matrix.check == 'install'
         run: |

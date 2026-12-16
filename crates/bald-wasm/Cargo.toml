@@ -51,4 +51,5 @@ mold-mimalloc-sys = { version = "=0.1.49", features = ["override", "v2", "extend
 workspace = true
 
 [build-dependencies]
+bald-build-runtime.workspace = true
 bald-lto-build-lib.workspace = true
