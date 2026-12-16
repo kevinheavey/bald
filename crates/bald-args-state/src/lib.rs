@@ -285,9 +285,8 @@ pub enum DefsymKind {
 }
 
 impl ParseState<'_> {
-    pub fn finish_map_file(&mut self, pe_gnu: bool) {
-        if !pe_gnu
-            && !self.common.mode.lld()
+    pub fn finish_map_file(&mut self) {
+        if !self.common.mode.lld()
             && !self.macho.ld64_syntax
             && let Some(path) = &mut self.common.args.map_file
         {

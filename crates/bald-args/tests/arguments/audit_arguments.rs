@@ -233,6 +233,19 @@ fn map_substitutes_only_first_percent_and_empty_sysroot_preserves_absolute_paths
         Some(PathBuf::from("prefix-chosen.%.map"))
     );
     assert_eq!(args("ld.lld", &["-o", "chosen", "-Map=%.map", "a.o"]).common.map_file, Some(PathBuf::from("%.map")));
+    // GNU ld's PE emulations substitute it too, the default `a.exe` included.
+    assert_eq!(
+        args("ld.bfd", &["-m", "i386pep", "-o", "chosen.exe", "-Map=prefix-%.map", "a.o"]).common.map_file,
+        Some(PathBuf::from("prefix-chosen.exe.map"))
+    );
+    assert_eq!(
+        args("ld.bfd", &["-m", "i386pe", "-Map=%.map", "a.o"]).common.map_file,
+        Some(PathBuf::from("a.exe.map"))
+    );
+    assert_eq!(
+        args("ld.lld", &["-m", "i386pep", "-o", "chosen.exe", "-Map=%.map", "a.o"]).common.map_file,
+        Some(PathBuf::from("%.map"))
+    );
     for mode in ["ld.bfd", "ld.lld"] {
         assert!(
             args(mode, &["-nostdlib", "--sysroot=", "-L=/absolute", "a.o"])
