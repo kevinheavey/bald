@@ -89,11 +89,11 @@ impl DynamicList {
         }
     }
     pub fn matches(&self, name: &[u8], is_data: bool) -> bool {
-        // An exact entry names a default version `foo@@V` too, in both
-        // personalities (GNU ld PR 34958); GNU globs still see the spelling.
+        // Exact `foo` names `foo@@V` (GNU ld PR 34958); GNU entries also see `foo@@V` spelled out.
         let default = bald_byte_search::find(b'@', name).filter(|&at| name.get(at + 1) == Some(&b'@'));
         (self.all_data && is_data)
             || self.exact.contains(default.map_or(name, |at| &name[..at]))
+            || (default.is_some() && !self.lld && self.exact.contains(name))
             || ((default.is_none() || !self.lld) && self.globs.iter().any(|g| g.matches(name)))
             || (!self.cpp.is_empty() && bald_version_script_quoted::matches_cpp(&self.cpp, name, self.lld))
     }

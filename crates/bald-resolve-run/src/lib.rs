@@ -21,6 +21,9 @@ pub struct ResolveOptions<'a> {
     pub lazy_definitions: &'a [&'a [u8]],
     pub lazy_default_versions: &'a [&'a [u8]],
     pub shared: bool,
+    /// `-N`/`-n`: GNU ld lays a shared library out with the executable's
+    /// script, whose `_edata`, `__bss_start` and `_end` are not PROVIDEd.
+    pub magic: bool,
     pub pic: bool,
     pub relocatable: bool,
     /// Commons get their slots in this link (`-d` under `-r`).
@@ -341,6 +344,7 @@ pub fn resolve_finish<'link>(
         lazy_definitions,
         lazy_default_versions,
         shared,
+        magic,
         pic,
         relocatable,
         allocate_common,
@@ -362,7 +366,7 @@ pub fn resolve_finish<'link>(
     let version_nodes =
         version_script.filter(|_| dynamic && !relocatable && !symbols.ld_lld).map_or(&[][..], |script| script.nodes());
     let gnu_bounds = !relocatable
-        && !shared
+        && (!shared || magic)
         && !symbols.ld_lld
         && (standard_symbols || script_layout.is_some_and(|script| script.default_overrides(b"_end")));
     let executable_start = standard_symbols

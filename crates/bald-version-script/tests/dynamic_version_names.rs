@@ -17,6 +17,23 @@ fn lld_exact_and_glob_version_spellings() {
     }
 }
 
+/// GNU ld 2.44 sees `api@@V2` spelled out (plain `api`: GNU ld PR 34958).
+#[test]
+fn gnu_exact_and_glob_version_spellings() {
+    for (pattern, expected) in [
+        ("api", [false, true]),
+        ("api@V1", [true, false]),
+        ("api@@V2", [false, true]),
+        ("api@@V1", [false, false]),
+        ("*V2", [false, true]),
+    ] {
+        let mut list = DynamicList::default();
+        list.add_str_for(pattern, false).unwrap();
+        assert_eq!(list.matches(b"api@V1", false), expected[0], "{pattern}");
+        assert_eq!(list.matches(b"api@@V2", false), expected[1], "{pattern}");
+    }
+}
+
 #[test]
 fn executable_full_spelling_does_not_select_the_symver_node() {
     let script = bald_version_script::VersionScript::parse("VE1 { global: api; }; VE2 { local: *; };").unwrap();

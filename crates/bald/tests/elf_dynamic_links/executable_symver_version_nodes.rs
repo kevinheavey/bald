@@ -1,5 +1,6 @@
 //! GNU executable `.symver` exports obey every version node's base-name
-//! rules, compared with GNU ld 2.44 and LLD 23.
+//! rules, and dynamic lists and the executable script's data bounds export
+//! as they do in GNU ld 2.44 and LLD 23.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
@@ -93,6 +94,97 @@ fn hidden_versions_are_absent_from_runtime_lookup() {
             for folder in &linkers {
                 t.link(folder, "bfd", &[pie, "-rdynamic", "runtime.c", "-Wl,--version-script=runtime.map"], "runtime");
                 t.run(t.path("runtime"), &[]);
+            }
+        }
+    }
+}
+
+/// The `.dynsym` names of `image`, in table order, with readelf's version
+/// suffix cut from version-node symbols (`V2@@V2` reads `V2` in GNU output).
+fn dynsym_names(t: &AsmLinks, image: &str) -> Vec<String> {
+    let report = readelf_stdout(&["--dyn-syms", "-W"], &t.path(image));
+    let mut names: Vec<String> = report
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(7))
+        .filter(|name| *name != "Name")
+        .map(|name| match name.split_once("@@") {
+            Some((base, version)) if base == version => base.to_owned(),
+            _ => name.to_owned(),
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// GNU ld 2.44 matches an exact dynamic-list entry against a default
+/// version's spelling `f@@V2`, and a list naming a version node exports that
+/// node's symbol once. LLD 23 matches neither spelling.
+#[test]
+fn dynamic_list_names_default_version_spelling() {
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
+    let t = AsmLinks::new();
+    let start = t.obj("start", ".text\n.globl _start\n_start: ret\n");
+    let object =
+        t.obj("versions", ".text\n.globl f_impl,g1\nf_impl: ret\ng1: ret\n.symver f_impl,f@@V2\n.symver g1,f@V1\n");
+    t.write("versions.map", "V1 { };\nV2 { };\n");
+    t.write("default.list", "{ \"f@@V2\"; };\n");
+    t.write("nodes.list", "{ *V2; };\n");
+    let lists = [
+        "--export-dynamic-symbol=f@@V2",
+        "--export-dynamic-symbol=f@V1",
+        "--export-dynamic-symbol=*V2",
+        "--export-dynamic-symbol=V*",
+        "--dynamic-list=default.list",
+        "--dynamic-list=nodes.list",
+        "--export-dynamic-symbol-list=default.list",
+    ];
+    for list in lists {
+        for (reference, bald) in [(gnu_ld(), t.bald("ld.bfd")), (reference_lld_path(Flavor::LdLld), t.bald("ld.lld"))] {
+            let why = format!("{list} {}", bald.display());
+            let args = ["-pie", "--version-script=versions.map", list, &start, &object];
+            let names: Vec<_> = [reference, bald.clone()]
+                .iter()
+                .map(|linker| {
+                    t.link_to_ok(linker, "out", &args, false);
+                    dynsym_names(&t, "out")
+                })
+                .collect();
+            assert_eq!(names[0], names[1], "{why}");
+        }
+    }
+}
+
+/// `-N`/`-n` make GNU ld 2.44 link a shared library with the executable's
+/// script, whose `_edata`, `__bss_start` and `_end` are assignments, not
+/// PROVIDEs, so the library exports them; also under an INSERT script, but
+/// not under a replacing `-T` script. LLD 23 exports none of them.
+#[test]
+fn magic_shared_library_exports_executable_script_bounds() {
+    skip_unless!(elf_x86_64_host() && have(&["clang"]));
+    let t = AsmLinks::new();
+    let object =
+        t.obj("bounds", ".text\n.globl foo\nfoo: ret\n.data\n.globl d\nd: .long 1\n.bss\n.globl b\nb: .zero 8\n");
+    t.write("insert.ld", "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .text;\n");
+    t.write("full.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n");
+    let bounds = ["__bss_start", "_edata", "_end"];
+    for magic in ["-N", "-n", "--omagic", "--nmagic"] {
+        for script in [&[][..], &["-T", "insert.ld"], &["-T", "full.ld"]] {
+            for (reference, bald) in
+                [(gnu_ld(), t.bald("ld.bfd")), (reference_lld_path(Flavor::LdLld), t.bald("ld.lld"))]
+            {
+                let why = format!("{magic} {script:?} {}", bald.display());
+                let args = [&["-shared", "-z", "norelro", magic][..], script, &[&object]].concat();
+                let names: Vec<_> = [reference, bald.clone()]
+                    .iter()
+                    .map(|linker| {
+                        t.link_to_ok(linker, "out", &args, false);
+                        dynsym_names(&t, "out")
+                    })
+                    .collect();
+                assert_eq!(names[0], names[1], "{why}");
+                let gnu_script = script.is_empty() || script[1] == "insert.ld";
+                let expected = bald.ends_with("ld.bfd") && gnu_script;
+                assert_eq!(bounds.iter().all(|b| names[1].iter().any(|n| n == b)), expected, "{why}");
             }
         }
     }

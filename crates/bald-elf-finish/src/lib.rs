@@ -251,6 +251,7 @@ pub fn finish_link_expanded<'link>(
                 lazy_definitions: &lazy_definitions,
                 lazy_default_versions: &lazy_default_versions,
                 shared: args.elf.output_kind.is_shared() || args.elf.output_kind.is_relocatable(),
+                magic: args.elf.layout.magic != bald_args_elf::Magic::Normal,
                 pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
                 relocatable: args.elf.output_kind.is_relocatable(),
                 allocate_common: (!args.elf.output_kind.is_relocatable() || args.elf.linking.force_common)

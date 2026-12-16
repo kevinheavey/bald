@@ -388,6 +388,8 @@ pub fn scan_prepare(
         for (index, node) in script.nodes().iter().enumerate() {
             if let Some(id) = node.name().and_then(|name| resolution.lookup_idx(name.as_ref()))
                 && matches!(resolution.globals[id.index()].def, Definition::Absolute { version_name: true, .. })
+                // A dynamic list naming the node already exported it.
+                && export_node.get(id.index()).is_none()
             {
                 exports.push(id);
                 export_node.insert(resolution.globals.len(), id.index(), index);
