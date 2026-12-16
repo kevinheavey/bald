@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_SIZE32};
 use bald_input_types::ObjectFile;
-use bald_output_apply_types::{Job, RelocationLayout};
+use bald_output_apply_types::{Job, RelocationLayout, UnappliedValue};
 use bald_resolve_types::Resolution;
 #[cold]
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -93,8 +93,10 @@ fn clear<const SPARC: bool, const M68K: bool>(
                     && bald_reloc::irelative_site(obj, resolution, (layout.global_flags, Some(layout.iplt)), target)
                         .is_some())
         };
-        if recorded
-            && SPARC
+        if !recorded {
+            continue;
+        }
+        if SPARC
             && !matches!(
                 bald_elf_sparc64::r_type(rela.rtype()),
                 bald_elf_sparc64::R_SPARC_64 | bald_elf_sparc64::R_SPARC_UA64 | bald_elf_sparc64::R_SPARC_REGISTER
@@ -109,41 +111,37 @@ fn clear<const SPARC: bool, const M68K: bool>(
             }
             continue;
         }
-        if recorded && layout.arch.is_ppc64() && bald_elf_ppc64::halfword_field(rela.rtype()) {
+        if layout.arch.is_ppc64() && bald_elf_ppc64::halfword_field(rela.rtype()) {
             // Apply already encoded the addend into this halfword. The loader
             // overwrites that field, preserving neighboring opcode/DS bits.
             continue;
         }
         // Only clear the relocation field. A narrow field such as
         // R_PPC64_ADDR32 can share an aligned word with unrelated data.
-        let width = if M68K {
+        let Some(field) = dst.get_mut(offset as usize..) else { continue };
+        let value = if unapplied.apply_relative {
+            UnappliedValue::Addend { value: rela.r_addend, big_endian: layout.arch.big_endian() }
+        } else {
+            UnappliedValue::Clear
+        };
+        if M68K {
             match rela.rtype() {
-                bald_elf_m68k::R_68K_8 => 1,
-                bald_elf_m68k::R_68K_16 => 2,
-                _ => 4,
+                bald_elf_m68k::R_68K_8 => value.write(field.first_chunk_mut::<1>()),
+                bald_elf_m68k::R_68K_16 => value.write(field.first_chunk_mut::<2>()),
+                _ => value.write(field.first_chunk_mut::<4>()),
             }
         } else if SPARC {
-            8
+            value.write(field.first_chunk_mut::<8>());
         } else if layout.arch == Arch::X86_64 && matches!(rela.rtype(), R_X86_64_32 | R_X86_64_SIZE32)
             || layout.arch.is_loongarch() && rela.rtype() == bald_elf_loongarch::R_LARCH_TLS_DTPREL32
             || layout.arch.is_ppc64()
                 && matches!(rela.rtype(), bald_elf_ppc64::R_PPC64_REL32 | bald_elf_ppc64::R_PPC64_ADDR32)
             || layout.arch == Arch::S390x && rela.rtype() == bald_elf_s390x::R_390_PC32
+            || layout.arch.is_32bit()
         {
-            4
+            value.write(field.first_chunk_mut::<4>());
         } else {
-            layout.arch.word_size() as usize
-        };
-        let at = offset as usize;
-        if recorded && let Some(place) = dst.get_mut(at..at + width) {
-            if unapplied.apply_relative {
-                place.copy_from_slice(&rela.r_addend.to_le_bytes()[..width]);
-                if layout.arch.big_endian() {
-                    place.reverse();
-                }
-            } else {
-                place.fill(0);
-            }
+            value.write(field.first_chunk_mut::<8>());
         }
     }
     Ok(())

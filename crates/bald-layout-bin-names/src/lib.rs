@@ -79,12 +79,31 @@ fn folded_legacy_name(obj_name: &str, name: &[u8]) -> Option<&'static [u8]> {
     }
     None
 }
+/// Output identity after the script and legacy constructor rules. The
+/// merger must never see a folded name paired with the original PROGBITS.
+#[derive(Clone, Copy)]
+pub struct FoldedSection<'a> {
+    name: &'a [u8],
+    sh_type: u32,
+}
+impl<'a> FoldedSection<'a> {
+    #[inline(always)]
+    pub fn classify<'input>(name: &'a [u8], input: impl FnOnce() -> &'input [u8], sh_type: u32, fold: bool) -> Self {
+        let sh_type = if fold { folded_legacy_type(name, input, sh_type) } else { sh_type };
+        Self { name, sh_type }
+    }
+    #[inline]
+    pub fn parts(self) -> (&'a [u8], u32) {
+        (self.name, self.sh_type)
+    }
+}
+
 /// The section type a scriptless LLD-personality link gives an input folded by
 /// `folded_legacy_name`. Legacy lists are PROGBITS, and LLD's mixed-type rule
 /// would turn the whole array output into PROGBITS; GNU ld, which folds them
 /// too, keeps the array type, and LLD itself never folds them.
 #[inline(always)]
-pub fn folded_legacy_type<'name>(out_name: &[u8], in_name: impl FnOnce() -> &'name [u8], sh_type: u32) -> u32 {
+fn folded_legacy_type<'name>(out_name: &[u8], in_name: impl FnOnce() -> &'name [u8], sh_type: u32) -> u32 {
     if sh_type != bald_elf_types::SHT_PROGBITS {
         return sh_type;
     }

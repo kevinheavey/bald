@@ -119,6 +119,22 @@ fn load_cursor(
     u128::from(segment.paddr) + u128::from(addr - segment.vaddr)
 }
 
+/// A TLS-only allocation has neither a load end nor a segment end.
+struct LoadExtent<'a>(&'a OutputSection);
+impl<'a> LoadExtent<'a> {
+    fn of(section: &'a OutputSection) -> Option<Self> {
+        (!is_tbss(section)).then_some(Self(section))
+    }
+
+    fn advance(self, cursor: &mut u128) {
+        *cursor = u128::from(self.0.lma.get()) + u128::from(self.0.size);
+    }
+
+    fn memory_end(self) -> u64 {
+        self.0.addr + self.0.size
+    }
+}
+
 // The cursor includes the LOAD's header prefix and may already be past
 // the address space. Keep that error distinct from file offset overflow.
 #[inline(always)]
@@ -131,8 +147,8 @@ fn declared_offset(
     section.lma = Lma::new(u64::try_from(u128::from(section.lma.get()).max(*lma_end))?);
     // TLS NOBITS occupies only the thread block. Neither its aligned
     // start nor its size advances the load cursor.
-    if !is_tbss(section) {
-        *lma_end = u128::from(section.lma.get()) + u128::from(section.size);
+    if let Some(extent) = LoadExtent::of(section) {
+        extent.advance(lma_end);
     }
     Ok(offset.checked_add(section.lma.get().wrapping_sub(paddr)))
 }
@@ -583,7 +599,7 @@ fn layout_retained(
                 offset = offset.max(section_offset + o.size);
             }
             // `.tbss` takes no room in the segment, not even its address.
-            if !is_tbss(o) {
+            if let Some(extent) = LoadExtent::of(o) {
                 // `PHDRS` can put a section below its segment's start (the
                 // members go by load address); no p_memsz covers it.
                 if o.addr < segment.vaddr {
@@ -595,7 +611,7 @@ fn layout_retained(
                         segment.vaddr
                     )));
                 }
-                let end = o.addr + o.size;
+                let end = extent.memory_end();
                 segment.memsz = segment.memsz.max(end - segment.vaddr);
                 image_end = image_end.max(end);
             }

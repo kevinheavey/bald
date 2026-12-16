@@ -2030,6 +2030,7 @@ version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-eh-frame-read",
  "bald-error",
 ]
 
@@ -7370,6 +7371,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-elf-types",
  "bald-id",
+ "bald-layout-bin-names",
  "bald-layout-bin-script",
  "bald-layout-section-init",
  "bald-parallel-write",

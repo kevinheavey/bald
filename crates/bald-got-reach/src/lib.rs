@@ -15,7 +15,7 @@
 //! target has no slot.
 #![forbid(unsafe_code)]
 use bald_got_types::{GotEntry, GotTarget};
-use bald_x86_got_relax::{GotReach, GotUse, classify_gotpcrel_for, gotpcrel_reach};
+use bald_x86_got_relax::{GotReach, GotUse, Relaxation, classify_gotpcrel_for, gotpcrel_reach};
 
 use anyhow::Result;
 use bald_elf_types::{
@@ -241,7 +241,7 @@ fn x86_in_reach(
     // absolute target must be within PC reach.
     if kind == GotUse::Slot
         || absolute
-            && rtype != R_X86_64_GOTPCREL
+            && Relaxation::for_relocation(rtype).is_some()
             && !matches!(kind, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
     {
         return true;

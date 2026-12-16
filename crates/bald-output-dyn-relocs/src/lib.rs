@@ -519,37 +519,35 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                 (r_offset, address),
                 relr_active && (!TAGGED || tags.size(files, resolution, target).is_none()),
             );
-            if record == RelativeRecord::Typed {
-                found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64));
-            } else if record == RelativeRecord::Unaligned {
-                found.symbolic.push((
-                    address,
-                    u32::MAX - 1,
-                    unaligned_type(layout.arch, false, 1, r_abs64(layout.arch)),
-                    value as i64,
-                ));
-            } else {
-                let row = if record == RelativeRecord::Ordinary {
-                    let index = RelaIndex(found.relative.len());
-                    found.relative.push(Rela {
-                        r_offset: address,
-                        r_info: r_relative(layout.arch) as u64,
-                        r_addend: value as i64,
-                    });
-                    Some(index)
-                } else {
-                    None
-                };
-                if C::ENABLED && relocation.rtype() == bald_elf_types::R_X86_64_64 {
-                    C::add(
-                        &mut found.cet,
-                        CapturedSite {
-                            section: site.section().index() as u32,
-                            ordinal: site.relocation().index() as u32,
-                            address,
-                            row,
-                        },
-                    );
+            match record {
+                RelativeRecord::Typed => found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64)),
+                RelativeRecord::Unaligned => {
+                    let ty = unaligned_type(layout.arch, false, 1, r_abs64(layout.arch));
+                    found.symbolic.push((address, u32::MAX - 1, ty, value as i64));
+                }
+                RelativeRecord::Ordinary | RelativeRecord::Packed => {
+                    let row = if record == RelativeRecord::Ordinary {
+                        let index = RelaIndex(found.relative.len());
+                        found.relative.push(Rela {
+                            r_offset: address,
+                            r_info: r_relative(layout.arch) as u64,
+                            r_addend: value as i64,
+                        });
+                        Some(index)
+                    } else {
+                        None
+                    };
+                    if C::ENABLED && relocation.rtype() == bald_elf_types::R_X86_64_64 {
+                        C::add(
+                            &mut found.cet,
+                            CapturedSite {
+                                section: site.section().index() as u32,
+                                ordinal: site.relocation().index() as u32,
+                                address,
+                                row,
+                            },
+                        );
+                    }
                 }
             }
         } else if bald_reloc_scan::module_tls_word(layout.arch, relocation.rtype()) {

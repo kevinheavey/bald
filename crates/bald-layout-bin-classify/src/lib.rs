@@ -754,11 +754,13 @@ fn pack_section<'link>(
         bail!("{}: section alignment {} is not a power of two", obj.name, align);
     };
     // LLD chunk keys only separate notes, so the folded type never regroups sections.
-    let sh_type = if lookup.lld() && rank.spec().is_none() {
-        bald_layout_bin_names::folded_legacy_type(name, || obj.section_name(shdr), shdr.sh_type)
-    } else {
-        shdr.sh_type
-    };
+    let folded = bald_layout_bin_names::FoldedSection::classify(
+        name,
+        || obj.section_name(shdr),
+        shdr.sh_type,
+        lookup.lld() && rank.spec().is_none(),
+    );
+    let (name, sh_type) = folded.parts();
     let ci = match lookup.find(chunks, name, rank, sh_type, shdr.sh_flags) {
         Some(ci) => ci,
         None if let Some(ci) = lookup.find_default(chunks, name, rank, sh_type, shdr.sh_flags) => ci,
@@ -784,7 +786,7 @@ fn pack_section<'link>(
     if obj.e_machine == bald_elf_types::EM_X86_64 {
         c.wx |= shdr.sh_flags & 0x1000_0000;
     }
-    lookup.merge_type(&mut c.sh_type, sh_type);
+    lookup.merge_type(&mut c.sh_type, folded);
     c.align = c.align.max(align);
     c.size = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
     if c.size > u32::MAX as u64 {

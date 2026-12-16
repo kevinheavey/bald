@@ -222,6 +222,29 @@ pub struct UnappliedPlaces<'a> {
     pub relr: bool,
 }
 
+/// A RELA field is either cleared or seeded with the low bytes of its addend.
+/// The caller lends exactly the field width, even on a 64-bit target.
+pub enum UnappliedValue {
+    Clear,
+    Addend { value: i64, big_endian: bool },
+}
+impl UnappliedValue {
+    #[inline]
+    pub fn write<const N: usize>(self, field: Option<&mut [u8; N]>) {
+        const { assert!(matches!(N, 1 | 2 | 4 | 8)) };
+        let Some(field) = field else { return };
+        match self {
+            Self::Clear => field.fill(0),
+            Self::Addend { value, big_endian } => {
+                field.copy_from_slice(&value.to_le_bytes()[..N]);
+                if big_endian {
+                    field.reverse();
+                }
+            }
+        }
+    }
+}
+
 impl<'a> UnappliedPlaces<'a> {
     /// The places of `layout`, when it has dynamic relocations at all.
     pub fn of(layout: &'a Layout<'_>) -> Option<Self> {
@@ -643,4 +666,21 @@ impl RelocationLayout<'_, '_> {
         }
         (self.segments[index].vaddr & !3) as i64
     }
+}
+
+#[test]
+fn narrow_unapplied_fields_preserve_the_adjacent_word() {
+    let mut pair = [0xa5; 8];
+    UnappliedValue::Clear.write(pair.first_chunk_mut::<4>());
+    assert_eq!(pair, [0, 0, 0, 0, 0xa5, 0xa5, 0xa5, 0xa5]);
+    for big_endian in [false, true] {
+        let value = 0x1122_3344_5566_7788;
+        UnappliedValue::Addend { value, big_endian }.write(pair.first_chunk_mut::<4>());
+        let low = value as u32;
+        assert_eq!(pair[..4], if big_endian { low.to_be_bytes() } else { low.to_le_bytes() });
+        assert_eq!(pair[4..], [0xa5; 4]);
+    }
+    let before = pair;
+    UnappliedValue::Clear.write(pair[..3].first_chunk_mut::<4>());
+    assert_eq!(pair, before);
 }

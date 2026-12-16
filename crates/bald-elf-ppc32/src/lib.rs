@@ -174,7 +174,7 @@ pub fn plt_header(plt: u64, got_plt: u64) -> [u8; PLT_HEADER_SIZE as usize] {
 /// thunk to a function bound through the PLT. r11 is left holding the
 /// slot's address, which the PLT header needs.
 pub fn load_stub(at: u64, slot: u64) -> [u8; PLT_ENTRY_SIZE as usize] {
-    let mut out = address_stub::<{ PLT_ENTRY_SIZE as usize }>(at, slot);
+    let mut out = address_stub::<Slot, _>(at, slot);
     store(
         &mut out[24..],
         &[
@@ -194,30 +194,35 @@ pub const THUNK_SIZE: u64 = 32;
 /// r12, as GNU ld's and lld's do: r11 is live across a branch to GCC's
 /// `_restgpr_N_x`/`_savegpr` helpers, which take the frame in it.
 pub fn branch_stub(at: u64, target: u64) -> [u8; THUNK_SIZE as usize] {
-    let offset = target.wrapping_sub(at + 8);
-    let mut out = [0; THUNK_SIZE as usize];
-    store(&mut out, &SELF_ADDRESS);
-    store(
-        &mut out[16..],
-        &[
-            0x3d8c_0000 | u32::from(ha(offset)), // addis r12, r12, offset@ha
-            0x398c_0000 | u32::from(lo(offset)), // addi r12, r12, offset@l
-            0x7d89_03a6,                         // mtctr r12
-            0x4e80_0420,                         // bctr
-        ],
-    );
+    let mut out = address_stub::<Branch, _>(at, target);
+    store(&mut out[24..], &[0x7d89_03a6, 0x4e80_0420]); // mtctr r12; bctr
     out
 }
 
-fn address_stub<const N: usize>(at: u64, target: u64) -> [u8; N] {
+// A stub's size and scratch register are a single ABI choice. A PLT
+// entry must leave the slot in r11; a direct branch must preserve r11.
+trait Stub<const N: usize> {
+    const SCRATCH: u32;
+}
+struct Slot;
+struct Branch;
+impl Stub<{ PLT_ENTRY_SIZE as usize }> for Slot {
+    const SCRATCH: u32 = 11;
+}
+impl Stub<{ THUNK_SIZE as usize }> for Branch {
+    const SCRATCH: u32 = 12;
+}
+
+fn address_stub<S: Stub<N>, const N: usize>(at: u64, target: u64) -> [u8; N] {
     let offset = target.wrapping_sub(at + 8);
+    let rd = S::SCRATCH;
     let mut out = [0; N];
     store(&mut out, &SELF_ADDRESS);
     store(
         &mut out[16..],
         &[
-            0x3d6c_0000 | u32::from(ha(offset)), // addis r11, r12, offset@ha
-            0x396b_0000 | u32::from(lo(offset)), // addi r11, r11, offset@l
+            0x3c0c_0000 | (rd << 21) | u32::from(ha(offset)), // addis rd, r12, offset@ha
+            0x3800_0000 | (rd << 21) | (rd << 16) | u32::from(lo(offset)), // addi rd, rd, offset@l
         ],
     );
     out

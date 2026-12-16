@@ -47,10 +47,39 @@ pub type Resolved = Result<((u32, u64, i64), Target), String>;
 pub struct Paired {
     /// The value each high part computed, by the address of its
     /// instruction: a low part names that instruction, not the target.
-    pub highs: rustc_hash::FxHashMap<u64, i64>,
+    highs: rustc_hash::FxHashMap<PairLabel, PairedHigh>,
     /// The value each `SET_ULEB128` sets, by the address of its field, for
     /// the `SUB_ULEB128` there.
     pub sets: rustc_hash::FxHashMap<u64, u64>,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct PairLabel(u64);
+
+/// Displacement already computed by the high relocation, including its addend.
+#[derive(Clone, Copy)]
+pub struct PairedHigh(i64);
+impl PairedHigh {
+    pub fn displacement(self) -> i64 {
+        self.0
+    }
+}
+impl Paired {
+    #[inline]
+    pub fn record_high(&mut self, place: u64, displacement: i64) {
+        self.highs.insert(PairLabel(place), PairedHigh(displacement));
+    }
+
+    /// A low relocation names the label itself, independent of its addend.
+    /// ```compile_fail,E0308
+    /// use bald_elf_replace_reloc::{Paired, Target};
+    /// let label = Target::default();
+    /// Paired::default().high_for(label.address + 4);
+    /// ```
+    #[inline]
+    pub fn high_for(&self, label: &Target) -> Option<PairedHigh> {
+        self.highs.get(&PairLabel(label.address)).copied()
+    }
 }
 
 /// A dynamic relocation the applied value needs at load time.

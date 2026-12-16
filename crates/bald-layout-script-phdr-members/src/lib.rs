@@ -403,6 +403,17 @@ fn note_orphans(sc: &Sections, outputs: &[OutputSection], order: &[OutputSection
     }
 }
 
+/// A placed NOBITS section has no file range to retag as a note.
+struct FileBacked<'a>(&'a mut u32);
+impl<'a> FileBacked<'a> {
+    fn from_type(ty: &'a mut u32) -> Option<Self> {
+        (*ty != bald_elf_types::SHT_NOBITS).then_some(Self(ty))
+    }
+    fn mark_note(self) {
+        *self.0 = bald_elf_types::SHT_NOTE;
+    }
+}
+
 /// BFD gives every output named by a GNU script NOTE header SHT_NOTE.
 /// File offsets are placed by now, so a NOBITS output (`.bss`, NOLOAD)
 /// stays NOBITS: as SHT_NOTE its bytes would overlap what follows it.
@@ -419,8 +430,8 @@ pub fn apply_note_types(
     for (declaration, group) in sc.phdrs().iter().zip(members) {
         if declaration.p_type == bald_elf_types::PT_NOTE {
             for index in group {
-                if outputs[index].sh_type != bald_elf_types::SHT_NOBITS {
-                    outputs[index].sh_type = bald_elf_types::SHT_NOTE;
+                if let Some(section) = FileBacked::from_type(&mut outputs[index].sh_type) {
+                    section.mark_note();
                 }
             }
         }

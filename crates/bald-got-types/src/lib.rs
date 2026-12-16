@@ -1,6 +1,8 @@
 //! GOT keys and tables, with rare PPC64 addends kept off ordinary slot storage.
 #[cfg(test)]
-mod dense_tests;
+mod dense_tests {
+    include!("../tests/unit/dense.rs");
+}
 mod local;
 pub mod tls;
 use bald_elf_types::Arch;
@@ -123,6 +125,14 @@ impl GotEntry {
             GotEntry::TlsIndex(_) | GotEntry::TlsLdIndex | GotEntry::TlsDesc(_) | GotEntry::AuthTlsDesc(_) => word * 2,
         }
     }
+}
+
+/// An ordinary address slot, including any addend carried by its input site.
+/// The projection is transient: the table still stores the compact GotEntry.
+#[derive(Clone, Copy)]
+pub struct AddressEntry {
+    pub target: GotTarget,
+    pub addend: i64,
 }
 
 #[derive(Clone, Default)]
@@ -549,15 +559,28 @@ impl GotTable {
     }
     #[inline]
     fn entry_target(&self, kind: AddendKind, entry: GotEntry) -> Option<(GotTarget, i64)> {
-        match (kind, entry) {
-            (AddendKind::Address, GotEntry::Addr(target))
-            | (AddendKind::ThreadOffset, GotEntry::TpOff(target))
-            | (AddendKind::ModuleOffset, GotEntry::DtpOff(target)) => Some((target, 0)),
-            (AddendKind::Address, GotEntry::AddrAt(..))
-            | (AddendKind::ThreadOffset, GotEntry::TpOffAt(..))
-            | (AddendKind::ModuleOffset, GotEntry::DtpOffAt(..)) => self.addends.as_ref()?.targets.get(&entry).copied(),
-            _ => None,
+        let (slot, target) = match entry {
+            GotEntry::Addr(target) => (AddendKind::Address, Some(target)),
+            GotEntry::AddrAt(..) => (AddendKind::Address, None),
+            GotEntry::TpOff(target) => (AddendKind::ThreadOffset, Some(target)),
+            GotEntry::TpOffAt(..) => (AddendKind::ThreadOffset, None),
+            GotEntry::DtpOff(target) => (AddendKind::ModuleOffset, Some(target)),
+            GotEntry::DtpOffAt(..) => (AddendKind::ModuleOffset, None),
+            GotEntry::NegTpOff(_)
+            | GotEntry::TlsIndex(_)
+            | GotEntry::TlsLdIndex
+            | GotEntry::TlsDesc(_)
+            | GotEntry::AuthAddr(_)
+            | GotEntry::AuthTlsDesc(_) => return None,
+        };
+        if kind != slot {
+            return None;
         }
+        if let Some(target) = target { Some((target, 0)) } else { self.addends.as_ref()?.targets.get(&entry).copied() }
+    }
+    #[inline]
+    pub fn address_slot(&self, entry: GotEntry) -> Option<AddressEntry> {
+        self.address_entry(entry).map(|(target, addend)| AddressEntry { target, addend })
     }
     #[inline]
     pub fn tpoff_entry(&self, entry: GotEntry) -> Option<(GotTarget, i64)> {

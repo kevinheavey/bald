@@ -30,7 +30,7 @@ fn compare<const M: i64>() {
             _ => false,
         };
     let expected = match (direct, constant, abs) {
-        (true, true, true) | (false, true, _) => GotReach::Immediate,
+        (true, true, true) | (false, true, _) => GotReach::Immediate(super::Relaxation::for_relocation(rtype).unwrap()),
         (true, _, _) => GotReach::PcRelative,
         _ => GotReach::Slot,
     };
@@ -58,7 +58,7 @@ fn rewrite_keeps_register_width_and_operation() {
     let r = if apx { super::R_X86_64_CODE_4_GOTPCRELX } else { super::R_X86_64_REX_GOTPCRELX };
     let kind = super::classify_gotpcrel(r, &bytes, 4, -4, true);
     assert!(kind != GotUse::Slot);
-    super::rewrite_immediate(&mut bytes, 4, kind, r);
+    super::rewrite_immediate(&mut bytes, 4, kind, super::Relaxation::for_relocation(r).unwrap());
     let dst = (bytes[3] & 7) | ((bytes[1] & 1) << 3) | (bytes[1] & 16);
     assert_eq!(dst, reg);
     assert_eq!(bytes[1] & 8 != 0, wide);

@@ -28,8 +28,13 @@ impl<'link> ChunkLookup<'link> {
         self.lld
     }
     /// Accumulate the section type just as successive output lookups would.
+    /// ```compile_fail,E0308
+    /// let lookup = bald_layout_bin_chunks::lookup::ChunkLookup::new(true, false);
+    /// lookup.merge_type(&mut 0, bald_elf_types::SHT_PROGBITS);
+    /// ```
     #[inline]
-    pub fn merge_type(&self, output: &mut u32, input: u32) {
+    pub fn merge_type(&self, output: &mut u32, section: bald_layout_bin_names::FoldedSection<'_>) {
+        let (_, input) = section.parts();
         if *output != input {
             if self.lld {
                 *output = bald_elf_types::SHT_PROGBITS;

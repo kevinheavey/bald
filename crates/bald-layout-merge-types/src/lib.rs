@@ -74,6 +74,16 @@ pub struct SectionOrigin(std::num::NonZeroU32);
 
 const _: [(); 4] = [(); std::mem::size_of::<Option<SectionOrigin>>()];
 
+/// A command index after excluding combined output hosts.
+#[derive(Clone, Copy)]
+pub struct ScriptCommandId(usize);
+impl ScriptCommandId {
+    #[inline]
+    pub fn lookup<T>(self, commands: &[T]) -> &T {
+        &commands[self.0]
+    }
+}
+
 impl SectionOrigin {
     const HOST: u32 = 1 << 31;
 
@@ -171,9 +181,13 @@ impl OutputSection {
     }
 
     pub fn script_index(&self) -> Option<usize> {
+        self.script_id().map(|id| id.0)
+    }
+    #[inline]
+    pub fn script_id(&self) -> Option<ScriptCommandId> {
         self.script_command
             .filter(|origin| origin.0.get() & SectionOrigin::HOST == 0)
-            .map(|origin| (origin.0.get() - 1) as usize)
+            .map(|origin| ScriptCommandId((origin.0.get() - 1) as usize))
     }
     /// Combined payloads retain independent writer spans without another ELF header.
     pub fn combined_host(&self) -> Option<OutputSectionId> {

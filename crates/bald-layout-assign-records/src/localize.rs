@@ -1,5 +1,14 @@
 {
     let globals = &resolution.globals;
+    // Only the original spelling can supply a key to the global memo.
+    enum Spelling<'a> {
+        Indexed(usize),
+        Rewritten(&'a [u8]),
+    }
+    let uncached = |spelling: Spelling<'_>| match spelling {
+        Spelling::Indexed(index) => script.classify_global::<false>(globals, index),
+        Spelling::Rewritten(name) => script.classify(name),
+    };
     // Parse classified each defined global by its name; a definition in an
     // object without versioned names is spelled exactly as its global.
     let classify = |index: usize, name: &[u8]| match bald_version_codes::class(
@@ -15,8 +24,8 @@
         }
         // LLD can strip @@VERSION from a .symtab record. That spelling
         // has its own classification, independent of the global's memo.
-        None if !std::ptr::eq(name, globals[index].name()) => script.classify(name),
-        None => script.classify_global::<false>(globals, index),
+        None if !std::ptr::eq(name, globals[index].name()) => uncached(Spelling::Rewritten(name)),
+        None => uncached(Spelling::Indexed(index)),
     };
     let localize = |index: usize, symbol: &mut Sym, name: &[u8]| {
         // Compaction already makes every hidden or internal record local

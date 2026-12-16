@@ -7,7 +7,7 @@ pub mod code;
 
 use bald_binary_read::leb128::read_uleb128;
 use bald_binary_write::write_uleb128_fixed;
-use bald_elf_replace_reloc::{Context, Dynamic, Paired, Resolved, Target, ThreadUse};
+use bald_elf_replace_reloc::{Context, Dynamic, Paired, PairedHigh, Resolved, Target, ThreadUse};
 use bald_elf_types::{
     R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD8, R_RISCV_ADD16, R_RISCV_ADD32, R_RISCV_ADD64, R_RISCV_ALIGN,
     R_RISCV_BRANCH, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_GOT_HI20, R_RISCV_GOT32_PCREL, R_RISCV_HI20, R_RISCV_JAL,
@@ -170,7 +170,7 @@ pub fn paired(base: u64, relocations: &mut dyn Iterator<Item = Resolved>, contex
         let ((kind, offset, addend), target) = relocation?;
         let place = base.wrapping_add(offset);
         if let Some(value) = high(kind, place, addend, &target, context)? {
-            paired.highs.insert(place, value);
+            paired.record_high(place, value);
         } else if kind == R_RISCV_SET_ULEB128 {
             defined(&target)?;
             paired.sets.insert(place, target.address.wrapping_add(addend as u64));
@@ -279,9 +279,8 @@ pub fn apply(
             if addend != 0 && !context.lld {
                 return Err("a PC-relative low part with an addend needs a full link".into());
             }
-            let high =
-                paired.highs.get(&target.address).ok_or("a PC-relative low part names no high part of its section")?;
-            low(section, at, kind == R_RISCV_PCREL_LO12_I, *high)?;
+            let high = paired.high_for(target).ok_or("a PC-relative low part names no high part of its section")?;
+            paired_low(section, at, kind == R_RISCV_PCREL_LO12_I, high)?;
         }
         R_RISCV_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S => {
             if target.import.is_some() {
@@ -348,6 +347,10 @@ pub fn apply(
         other => return Err(format!("relocation type {other} is not re-placed")),
     }
     Ok(None)
+}
+
+fn paired_low(section: &mut [u8], at: usize, immediate: bool, high: PairedHigh) -> Result<(), String> {
+    low(section, at, immediate, high.displacement())
 }
 
 /// Write the low twelve bits of `value` to a load or `addi`, or a store.

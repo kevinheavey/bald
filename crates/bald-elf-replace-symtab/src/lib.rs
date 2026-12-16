@@ -248,7 +248,7 @@ pub fn rewrite(
         to.push(entry);
     }
     let mut defined = Vec::new();
-    let thunk_size = image.thunk_size();
+    let thunk_size = definition::JumpSize::for_image(image);
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
         // STT_FILE has no placement of its own. Carry it with the first

@@ -12,6 +12,24 @@ const DW_EH_PE_SDATA2: u8 = 0x0a;
 const DW_EH_PE_SDATA4: u8 = 0x0b;
 const DW_EH_PE_SDATA8: u8 = 0x0c;
 
+/// A CIE's data alignment is signed, unlike the adjacent code alignment.
+///
+/// ```compile_fail,E0308
+/// use bald_eh_frame_read::augmentation::DataAlignment;
+/// let _: DataAlignment = bald_binary_read::leb128::read_uleb128(&[1], &mut 0).unwrap();
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct DataAlignment(i64);
+impl DataAlignment {
+    #[inline]
+    pub fn read(bytes: &[u8], at: &mut usize) -> std::result::Result<Self, Leb128Error> {
+        bald_binary_read::leb128::read_sleb128(bytes, at).map(Self)
+    }
+    pub const fn value(self) -> i64 {
+        self.0
+    }
+}
+
 /// Why a CIE's augmentation cannot be read, and the byte of the CIE where
 /// reading stopped. It is eight bytes, so a parse's `Result` stays in registers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,8 +120,8 @@ impl<'a> Reader<'a> {
     fn uleb(&mut self) -> Result<u64> {
         self.cursor.read_uleb128().map_err(|error| self.leb_error(error))
     }
-    fn sleb(&mut self) -> Result<i64> {
-        self.cursor.read_sleb128().map_err(|error| self.leb_error(error))
+    fn data_alignment(&mut self) -> Result<DataAlignment> {
+        self.cursor.read_sleb128().map(DataAlignment).map_err(|error| self.leb_error(error))
     }
     fn skip(&mut self, n: usize) -> Result<()> {
         self.cursor.skip(n).ok_or_else(|| self.fail(CieErrorKind::Truncated))
@@ -204,7 +222,7 @@ fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: Augmentat
         }
     }
     r.uleb()?; // code alignment factor
-    r.sleb()?; // data alignment factor, including signed ten-byte encodings
+    let _: DataAlignment = r.data_alignment()?;
     if version == 1 {
         r.u8()?; // return address register
     } else {
@@ -339,7 +357,7 @@ mod tests {
 
         let mut signed = [0x80; 10];
         signed[9] = 0x01;
-        let error = Reader::new(&signed, 0).sleb().unwrap_err();
+        let error = Reader::new(&signed, 0).data_alignment().unwrap_err();
         assert_eq!(error.kind(), CieErrorKind::MalformedLeb128, "{error}");
     }
 }

@@ -283,8 +283,8 @@ pub fn apply_script_order(
             // Legacy lists sort only their first input description, including CRT sentinels.
             let legacy = matches!(name.as_ref(), b".ctors" | b".dtors")
                 && outsecs.secs[first.out_sec]
-                    .script_index()
-                    .and_then(|at| sc.commands()[at].input_specs().next())
+                    .script_id()
+                    .and_then(|id| id.lookup(sc.commands()).input_specs().next())
                     .is_some_and(|spec| Some(spec.rank) == first.rank.spec());
             if legacy || matches!(name.as_ref(), b".init_array" | b".fini_array") {
                 bucket.sort_by_key(|c| {
@@ -951,8 +951,8 @@ pub fn apply_backend_inputs(
             }
         }
     }
-    if let Some(command) = outsecs[plan.out_sec].script_index()
-        && let Command::Output(description) = &sc.commands()[command]
+    if let Some(id) = outsecs[plan.out_sec].script_id()
+        && let Command::Output(description) = id.lookup(sc.commands())
     {
         bald_layout_script_flags::apply(
             &mut outsecs[plan.out_sec],

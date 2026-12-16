@@ -39,6 +39,30 @@ pub(super) fn locate<'a>(
     Ok(Some(Definition { symbol, name, value, base }))
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct JumpSize(u64);
+impl JumpSize {
+    pub(super) fn for_image(image: &bald_elf_replace_image::Image<'_>) -> Self {
+        Self(image.thunk_size())
+    }
+}
+
+struct BodySize(u64);
+struct Span<Size> {
+    address: u64,
+    size: Size,
+}
+impl Span<BodySize> {
+    fn ordinary(self, symbol: Symbol, shndx: u32) -> Symbol {
+        Symbol { value: self.address, size: self.size.0, shndx, ..symbol }
+    }
+}
+impl Span<JumpSize> {
+    fn exported(self, symbol: Symbol) -> Symbol {
+        Symbol { value: self.address, size: self.size.0, ..symbol }
+    }
+}
+
 impl Definition<'_> {
     /// A moved function keeps its exported address. Only the forwarding
     /// jump occupies that entry. The ordinary symbol describes the full
@@ -46,7 +70,7 @@ impl Definition<'_> {
     pub(super) fn rows(
         &self,
         offset: u32,
-        thunk_size: u64,
+        thunk_size: JumpSize,
         section_of: impl Fn(u64) -> u32,
         tls_location: impl FnOnce(u64) -> Result<(u64, u32), &'static str>,
     ) -> Result<(Symbol, Symbol), &'static str> {
@@ -58,10 +82,11 @@ impl Definition<'_> {
         if !tls && symbol.binding() != STB_LOCAL {
             let body = self.base.checked_add(symbol.value).ok_or("a global symbol's address overflows")?;
             if value != body {
-                entry.value = body;
-                entry.shndx = section_of(body);
+                let implementation = Span { address: body, size: BodySize(symbol.size) };
+                entry = implementation.ordinary(entry, section_of(body));
                 if symbol.kind() == STT_FUNC {
-                    exported.size = thunk_size;
+                    let jump = Span { address: value, size: thunk_size };
+                    exported = jump.exported(exported);
                 }
             }
         }

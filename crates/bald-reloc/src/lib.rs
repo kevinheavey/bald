@@ -7,7 +7,7 @@ use bald_elf_types::{
     Arch, R_386_PC32, R_386_SIZE32, R_X86_64_PC32, R_X86_64_SIZE32, R_X86_64_SIZE64, SHF_WRITE, STT_GNU_IFUNC,
     STT_SECTION,
 };
-use bald_got_types::GotTarget;
+use bald_got_types::{AddressEntry, GotTarget};
 use bald_input_types::{
     DynamicSymbolId, FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionRelocationId,
     SymbolId, SymbolValue,
@@ -681,8 +681,8 @@ fn relr_coordinates(pack: bool, offset: u64, address: u64, address_mask: u64) ->
     pack && offset & 1 == 0 && address & address_mask == 0
 }
 
-// Dense and sparse collectors share this decision. GNU PowerPC fields
-// retain their original relocation type, even at word-aligned addresses.
+// Only an eligible whole word can leave the dense or sparse collector.
+struct PackableSite(u64);
 #[inline]
 fn relr_candidate(
     arch: Arch,
@@ -690,13 +690,13 @@ fn relr_candidate(
     rtype: u32,
     tagged: bool,
     (pack, base, offset, mask): (bool, u64, u64, u64),
-) -> Option<u64> {
+) -> Option<PackableSite> {
     let address = base + offset;
     (!tagged
         && relr_coordinates(pack, offset, address, mask)
         && relr_word_site(arch, rtype)
         && (lld || !bald_elf_arch_dynamic::typed_relative_site(arch, lld, rtype)))
-    .then_some(address)
+    .then_some(PackableSite(address))
 }
 
 // Select the deletion-aware loop once per link. Ordinary RELR tables can
@@ -754,7 +754,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                     let rela = &relas.at(site.relocation().index());
                     let offset = deleted.map_or(rela.r_offset, |deleted| deleted.remap(rela.r_offset.into()).get());
                     let offset = legacy.as_ref().map_or(offset, |array| array.offset(offset));
-                    if let Some(address) = relr_site::<TAGGED>(
+                    if let Some(PackableSite(address)) = relr_site::<TAGGED>(
                         fi,
                         files,
                         resolution,
@@ -782,7 +782,7 @@ fn relr_site<const TAGGED: bool>(
     tags: &bald_aarch64_memtag::relocations::Tags,
     rela: &bald_elf_abi::Rela,
     coordinates: (bool, u64, u64, u64),
-) -> Option<u64> {
+) -> Option<PackableSite> {
     let (rtype, target) =
         (rela.rtype(), InputSymbolId::new(FileId::from_usize_unchecked(fi), SymbolId::from_u32(rela.sym())));
     let tagged = TAGGED && tags.size(files, resolution, target).is_some();
@@ -830,7 +830,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
         } else {
             offset
         };
-        if let Some(address) = relr_site::<TAGGED>(
+        if let Some(PackableSite(address)) = relr_site::<TAGGED>(
             fi,
             files,
             resolution,
@@ -847,12 +847,12 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
 // Only a slot with no addend can hold an IFUNC resolver.
 #[inline]
 fn relr_got_site(
-    slot: Option<(GotTarget, i64)>,
+    slot: Option<AddressEntry>,
     (base, offset): (u64, u64),
     resolver: impl FnOnce(GotTarget) -> bool,
     packable: impl FnOnce(GotTarget) -> bool,
 ) -> Option<u64> {
-    let (target, addend) = slot?;
+    let AddressEntry { target, addend } = slot?;
     if addend == 0 && resolver(target) {
         return None;
     }
@@ -897,7 +897,7 @@ fn relr_addresses(
         }
     };
     for &(entry, goff) in &layout.got.entries {
-        let slot = layout.got.address_entry(entry);
+        let slot = layout.got.address_slot(entry);
         if let Some(address) = relr_got_site(slot, (layout.got_addr, goff), resolver, packable) {
             addrs.push(address);
         }

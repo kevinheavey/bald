@@ -7,8 +7,8 @@ use bald_elf_types::R_RISCV_PCREL_LO12_I;
 #[test]
 fn low_part_addend_follows_the_full_link() {
     let mut paired = Paired::default();
-    paired.highs.insert(0x1000, 0x123);
-    paired.highs.insert(0x1004, 0x456);
+    paired.record_high(0x1000, 0x123);
+    paired.record_high(0x1004, 0x456);
     let label = Target { address: 0x1000, ..Target::default() };
     let addi = 0x0005_0513u32; // addi a0, a0, 0
     let lld = Context { pie: false, shared: false, relax: false, lld: true, thread_pointer: None };

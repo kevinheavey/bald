@@ -18,6 +18,28 @@ pub enum GotUse {
     Slot,
 }
 
+/// Only an assembler-approved GOTPCRELX relocation grants access to
+/// prefix bytes. The legacy GOTPCREL form cannot produce this value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Relaxation(Prefix);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prefix {
+    None,
+    Rex,
+    Rex2,
+}
+impl Relaxation {
+    #[inline]
+    pub fn for_relocation(rtype: u32) -> Option<Self> {
+        match rtype {
+            R_X86_64_GOTPCRELX => Some(Self(Prefix::None)),
+            R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),
+            R_X86_64_CODE_4_GOTPCRELX => Some(Self(Prefix::Rex2)),
+            _ => None,
+        }
+    }
+}
+
 /// How a relaxable GOT load ends up once addresses are known, as GNU ld and
 /// lld choose it: PC-relative while the target is within ±2 GiB, else (no
 /// PIC) an absolute `mov $imm32`, else the GOT slot after all. A non-PIC
@@ -27,10 +49,12 @@ pub enum GotReach {
     /// `lea sym(%rip), %reg` or `addr32 call sym`.
     PcRelative,
     /// `mov $sym, %reg` (sign-extended 32-bit immediate).
-    Immediate,
+    Immediate(Relaxation),
     /// Out of reach: load the address from the GOT slot.
     Slot,
 }
+
+const _: () = assert!(size_of::<GotReach>() == 1);
 
 /// Decide [`GotReach`] for a relaxable site of kind `kind` (not
 /// [`GotUse::Slot`]) at `place`, its target at `symbol`, the field's addend
@@ -51,27 +75,21 @@ pub fn gotpcrel_reach<const MARGIN: i64>(
     (symbol, addend, place): (i64, i64, i64),
 ) -> GotReach {
     let fits = |value: i64| -(1i64 << 31) + MARGIN <= value && value < (1i64 << 31) - MARGIN;
-    if kind == GotUse::RelaxAlu32ToImmediate {
-        return if !pic && u32::try_from(symbol).is_ok() { GotReach::Immediate } else { GotReach::Slot };
-    }
-    if kind == GotUse::RelaxAluToImmediate {
-        return if !pic && fits(symbol) { GotReach::Immediate } else { GotReach::Slot };
-    }
     let pc = fits(symbol.wrapping_add(addend).wrapping_sub(place));
-    let imm = !pic
-        && rtype != R_X86_64_GOTPCREL
-        && match kind {
-            GotUse::RelaxMovToLea => fits(symbol),
-            GotUse::RelaxMov32ToLea => u32::try_from(symbol).is_ok(),
-            GotUse::RelaxAluToImmediate
-            | GotUse::RelaxAlu32ToImmediate
-            | GotUse::RelaxCallToDirect
-            | GotUse::RelaxJumpToDirect
-            | GotUse::Slot => false,
-        };
-    if imm && (absolute || !pc) {
-        GotReach::Immediate
-    } else if pc {
+    let (pc_allowed, fits_immediate) = match kind {
+        GotUse::RelaxAlu32ToImmediate => (false, u32::try_from(symbol).is_ok()),
+        GotUse::RelaxAluToImmediate => (false, fits(symbol)),
+        GotUse::RelaxMovToLea => (pc, fits(symbol)),
+        GotUse::RelaxMov32ToLea => (pc, u32::try_from(symbol).is_ok()),
+        GotUse::RelaxCallToDirect | GotUse::RelaxJumpToDirect | GotUse::Slot => (pc, false),
+    };
+    if !pic
+        && fits_immediate
+        && (absolute || !pc_allowed)
+        && let Some(relaxation) = Relaxation::for_relocation(rtype)
+    {
+        GotReach::Immediate(relaxation)
+    } else if pc_allowed {
         GotReach::PcRelative
     } else {
         GotReach::Slot
@@ -94,7 +112,7 @@ pub enum GotWrite {
 /// ```
 pub struct Immediate {
     kind: GotUse,
-    rtype: u32,
+    relaxation: Relaxation,
     value: u32,
 }
 
@@ -103,7 +121,7 @@ impl Immediate {
     #[inline]
     #[must_use]
     pub fn rewrite(self, dst: &mut [u8], off: usize) -> u32 {
-        rewrite_immediate(dst, off, self.kind, self.rtype);
+        rewrite_immediate(dst, off, self.kind, self.relaxation);
         self.value
     }
 }
@@ -118,7 +136,7 @@ impl GotWrite {
         }
         match gotpcrel_reach::<0>(kind, rtype, pic, absolute, address) {
             GotReach::PcRelative => Self::PcRelative,
-            GotReach::Immediate => Self::Immediate(Immediate { kind, rtype, value: address.0 as u32 }),
+            GotReach::Immediate(relaxation) => Self::Immediate(Immediate { kind, relaxation, value: address.0 as u32 }),
             GotReach::Slot => Self::Slot,
         }
     }
@@ -243,9 +261,9 @@ fn alu(opcode: u8) -> bool {
 }
 
 /// Rewrite only a form already validated by `classify_gotpcrel`.
-fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, rtype: u32) {
-    let apx = rtype == R_X86_64_CODE_4_GOTPCRELX;
-    let rex = rtype != R_X86_64_GOTPCRELX;
+fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relaxation) {
+    let apx = relaxation.0 == Prefix::Rex2;
+    let rex = relaxation.0 != Prefix::None;
     if kind == GotUse::RelaxMovToLea {
         rewrite_mov_to_immediate(dst, off, apx);
         return;

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-binary-read.workspace = true
+bald-eh-frame-read.workspace = true
 bald-error.workspace = true
 
 [lints]

@@ -443,7 +443,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                                 r_offset -= 1;
                                             }
                                         }
-                                        GotReach::Immediate => {
+                                        GotReach::Immediate(_) => {
                                             rtype = if matches!(
                                                 kind,
                                                 GotUse::RelaxMov32ToLea | GotUse::RelaxAlu32ToImmediate

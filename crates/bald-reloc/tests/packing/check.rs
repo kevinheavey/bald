@@ -149,7 +149,7 @@ fn relative_site_partition_after_relaxation() {
         && expected_offset.is_multiple_of(2);
     assert!(collected.is_some() == expected);
     if let Some(address) = collected {
-        assert!(address == expected_address);
+        assert!(address.0 == expected_address);
     }
     assert!((record == RelativeRecord::Packed) == expected);
     assert!((record == RelativeRecord::Typed) == typed);
@@ -177,7 +177,7 @@ fn check_got(addend: i64, local: bool, resolver: bool) {
     let mut got = GotTable::new(Arch::Aarch64);
     let entry = GotEntry::AddrAt(file, SectionRelocationId::from_usize_unchecked(1, 2));
     got.add_address_at(entry, target, addend);
-    let collect = |entry| super::relr_got_site(got.address_entry(entry), (0x1000, 16), |_| resolver, |t| t == target);
+    let collect = |entry| super::relr_got_site(got.address_slot(entry), (0x1000, 16), |_| resolver, |t| t == target);
     assert!(collect(entry) == Some(0x1010));
     assert!(collect(GotEntry::Addr(target)) == (!resolver).then_some(0x1010));
     assert!(collect(GotEntry::TpOff(target)).is_none());
@@ -205,7 +205,7 @@ fn addended_got_slots_keep_their_base_relocation() {
     } else {
         GotTarget::Global(GlobalId::from_u32(kani::any()))
     };
-    let slot = address.then_some((target, addend));
+    let slot = address.then_some(bald_got_types::AddressEntry { target, addend });
     let collected =
         super::relr_got_site(slot, (base, offset), |t| t == target && resolver, |t| t == target && eligible);
     let expected = address && eligible && !(resolver && addend == 0);

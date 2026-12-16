@@ -49,7 +49,7 @@ fn live_owners_publish_the_winning_body_and_pin() {
     let offset: u32 = kani::any();
     let output_section = |value| if value < split { 7 } else { 8 };
     let thunk_size: u64 = kani::any();
-    let rows = def.rows(offset, thunk_size, output_section, |_| unreachable!());
+    let rows = def.rows(offset, super::JumpSize(thunk_size), output_section, |_| unreachable!());
     let Some(body) = body else {
         assert!(rows.is_err());
         return;

@@ -1,5 +1,6 @@
 use anyhow::Result;
-use bald_binary_read::leb128::{Leb128Error, read_sleb128, read_uleb128};
+use bald_binary_read::leb128::{Leb128Error, read_uleb128};
+use bald_eh_frame_read::augmentation::DataAlignment;
 pub mod cfi;
 
 #[derive(Clone)]
@@ -99,7 +100,7 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
         }
     }
     leb(bytes, &mut at)?; // code alignment factor
-    read_sleb128(bytes, &mut at).map_err(leb_error)?; // data alignment factor
+    let _: DataAlignment = DataAlignment::read(bytes, &mut at).map_err(leb_error)?;
     if version == 1 {
         skip(bytes, &mut at, 1)?;
     } else {
