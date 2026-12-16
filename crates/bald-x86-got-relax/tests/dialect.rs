@@ -87,3 +87,22 @@ fn legacy_gotpcrel_never_takes_an_immediate() {
         assert!(matches!(GotWrite::decide(kind, R_X86_64_GOTPCREL, false, true, (42, -4, 1 << 40)), GotWrite::Slot));
     }
 }
+
+#[test]
+fn non_rex_gotpcrelx_checks_one_complete_field_in_both_dialects() {
+    use bald_elf_types::R_X86_64_GOTPCRELX;
+    for (op, gnu, lld) in [
+        (0x8b, GotUse::RelaxMov32ToLea, GotUse::RelaxMov32ToLea),
+        (0x85, GotUse::RelaxAlu32ToImmediate, GotUse::Slot),
+        (0x2b, GotUse::RelaxAlu32ToImmediate, GotUse::Slot),
+    ] {
+        let bytes = [0x4c, op, 0x0d, 0, 0, 0, 0];
+        for (dialect, expected) in [(false, gnu), (true, lld)] {
+            let classify = |s: &[u8], off| classify_gotpcrel_for(R_X86_64_GOTPCRELX, s, off, -4, true, dialect);
+            assert!(classify(&bytes[1..], 2) == expected);
+            assert!(classify(&bytes[1..6], 2) == GotUse::Slot);
+            assert!(classify(&bytes, 3) == GotUse::Slot);
+            assert!(classify(&bytes[1..], u64::MAX) == GotUse::Slot);
+        }
+    }
+}

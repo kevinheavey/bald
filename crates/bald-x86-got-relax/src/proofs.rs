@@ -121,3 +121,43 @@ fn legacy_sites_are_only_complete_mov_or_call() {
     kani::cover!(kind == GotUse::RelaxMovToLea && !direct && absolute, "far absolute MOV");
     kani::cover!(off > len && kind == GotUse::Slot, "offset outside section");
 }
+
+/// Only GNU admits non-REX arithmetic. Both dialects require a complete
+/// field and agree on every other use of the unprefixed relocation.
+#[kani::proof]
+fn plain_gotpcrelx_dialects_agree_except_for_arithmetic() {
+    let bytes: [u8; 9] = kani::any();
+    let len: usize = kani::any();
+    kani::assume(len <= bytes.len());
+    let offset: u64 = kani::any();
+    let addend: i64 = kani::any();
+    let exec: bool = kani::any();
+    let input = &bytes[..len];
+    let classify = |lld| super::classify_gotpcrel_for(R_X86_64_GOTPCRELX, input, offset, addend, exec, lld);
+    let (gnu, lld) = (classify(false), classify(true));
+    let off = offset as usize;
+    if addend != -4 || off < 2 || off > len || len - off < 4 {
+        assert!(gnu == GotUse::Slot && lld == GotUse::Slot);
+        return;
+    }
+    let op = input[off - 2];
+    let modrm = input[off - 1];
+    let memory = modrm >> 6 == 0 && modrm & 7 == 5;
+    let rex = off >= 3 && input[off - 3] >> 4 == 4;
+    let arithmetic = matches!(op, 0x03 | 0x0b | 0x13 | 0x1b | 0x23 | 0x2b | 0x33 | 0x3b | 0x85);
+    let word = off >= 3 && input[off - 3] == 0x66;
+    let shared = if op == 0xff && modrm == 0x15 {
+        GotUse::RelaxCallToDirect
+    } else if op == 0xff && modrm == 0x25 {
+        GotUse::RelaxJumpToDirect
+    } else if op == 0x8b && memory && !rex && !word {
+        GotUse::RelaxMov32ToLea
+    } else {
+        GotUse::Slot
+    };
+    let expected = if arithmetic && memory && !rex { GotUse::RelaxAlu32ToImmediate } else { shared };
+    assert!(gnu == expected);
+    assert!(lld == shared);
+    kani::cover!(gnu == GotUse::RelaxAlu32ToImmediate && off == 2, "arithmetic at section start");
+    kani::cover!(memory && arithmetic && rex && gnu == GotUse::Slot, "ambiguous REX prefix");
+}

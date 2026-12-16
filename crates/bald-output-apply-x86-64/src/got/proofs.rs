@@ -39,3 +39,18 @@ fn legacy_mov_preserves_its_neighbors() {
     kani::cover!(lld && !pic && absolute && rex_like && !written, "LLD, far absolute fallback");
     kani::cover!(pic && !written && !rex_like, "PIC, far unprefixed fallback");
 }
+
+/// Bypassing the fallback may only commit the PC-relative plan.
+#[kani::proof]
+fn mov_fast_path_agrees_with_reach() {
+    let (s, a, p): (i64, i64, i64) = kani::any();
+    let (pic, lld, abs, wide): (bool, bool, bool, bool) = kani::any();
+    let rtype: u32 = kani::any();
+    let kind = if wide { GotUse::RelaxMovToLea } else { GotUse::RelaxMov32ToLea };
+    let prefer_immediate = !pic && (!lld || abs);
+    if !super::needs_mov_fallback(super::sap(s, a, p), rtype, prefer_immediate) {
+        let plan = super::GotWrite::decide(kind, rtype, pic, !lld || abs, (s, a, p));
+        assert!(matches!(plan, super::GotWrite::PcRelative));
+        kani::cover!(!pic && !lld && rtype == R_X86_64_GOTPCREL, "GNU legacy MOV stays PC-relative");
+    }
+}
