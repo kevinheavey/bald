@@ -240,6 +240,15 @@ pub fn patch(
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
     }
     let required: Vec<_> = roots.required().chain(entry_target).chain(init_target).collect();
+    // A name the link must define (an alias target, an exported name) that
+    // nothing defined would now select the member that defines it.
+    if let Some(name) = required.iter().find(|&&name| {
+        state.global(name).is_none_or(|global| global.definer.is_none())
+            && (unlinked_defines.contains(name)
+                || candidates.iter().any(|candidate| candidate.defines.iter().any(|defined| defined == name)))
+    }) {
+        return Err(format!("{name} is required, and a member the link left out now defines it").into());
+    }
     let reachability = bald_macho_incr_changed::selection::check(
         par,
         &state,

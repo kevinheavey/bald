@@ -268,3 +268,27 @@ fn unused_member_proofs_follow_each_accepted_generation() {
         }
     }
 }
+
+/// A member the link left out that starts defining a name the link requires
+/// but nothing defined (an `-alias` target, an exported name under
+/// `-undefined dynamic_lookup`) is selected by a full link; a patch kept the
+/// old image without it.
+#[test]
+fn unused_archive_members_can_start_defining_required_names() {
+    skip_unless!(have_arm64_clang());
+    for flags in
+        [&["-alias", "_unused", "_alias"][..], &["-exported_symbol", "_unused", "-undefined", "dynamic_lookup"]]
+    {
+        let t = Project::new();
+        t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n");
+        for data in
+            [".globl _other\n_other: .quad 1\n", ".globl _other\n_other: .quad 1\n.globl _unused\n_unused: .quad 42\n"]
+        {
+            t.compile("unused", "arm64", &format!(".data\n{data}"));
+            t.archive();
+            let mut args = vec!["anchor.o", "libunused.a"];
+            args.extend(flags);
+            t.agrees(&args, true);
+        }
+    }
+}
