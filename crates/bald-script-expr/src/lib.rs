@@ -78,6 +78,19 @@ macro_rules! children {
     }};
 }
 impl Expr {
+    /// Preserve left-to-right evaluation without nesting a long operator run.
+    #[inline]
+    pub fn chain(first: Self, mut rest: Vec<(BinOp, Self)>) -> Self {
+        match rest.len() {
+            0 => first,
+            1 => {
+                let (op, rhs) = rest.pop().expect("one operand");
+                Self::Bin(op, Box::new(first), Box::new(rhs))
+            }
+            _ => Self::Chain(Box::new(first), rest),
+        }
+    }
+
     pub fn children(&self) -> impl Iterator<Item = &Expr> {
         children!(self, as_ref, as_deref, iter)
     }

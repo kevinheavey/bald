@@ -707,14 +707,7 @@ impl<'a> ExprParser for Parser<'a> {
             }
             rest.push((op, rhs));
         }
-        Ok(match rest.len() {
-            0 => lhs,
-            1 => {
-                let (op, rhs) = rest.pop().expect("one operand");
-                Expr::Bin(op, Box::new(lhs), Box::new(rhs))
-            }
-            _ => Expr::Chain(Box::new(lhs), rest),
-        })
+        Ok(Expr::chain(lhs, rest))
     }
     /// Every nesting level passes through here, so this is where the depth is bounded: parsing, folding and evaluating all recurse once per level.
     fn unary(&mut self) -> Result<Expr> {

@@ -58,12 +58,5 @@ fn fold_chain(first: Expr, rest: Vec<(BinOp, Expr)>, lld: bool) -> bald_error_co
             }
         };
     }
-    Ok(match tail.len() {
-        0 => first,
-        1 => {
-            let (op, b) = tail.pop().expect("one operand");
-            Expr::Bin(op, Box::new(first), Box::new(b))
-        }
-        _ => Expr::Chain(Box::new(first), tail),
-    })
+    Ok(Expr::chain(first, tail))
 }
