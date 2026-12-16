@@ -3308,3 +3308,16 @@ Not kept: TSC instead of `clock_gettime` in Rayon's idle loop (HPET makes
 it a syscall: 4% of samples, all idle time; level), skipping the hidden
 call bookkeeping in the relocation scan (no `Global` read per PLT32;
 level), grouped-merge or lazy-table shard counts (see above).
+
+Later the same day, measured and not kept:
+
+| Candidate | Observation |
+|---|---|
+| 16 workers inside the automatic route (300-500 inputs) | ruff 75.7 against 75.7 ms over 41 rounds |
+| Explicit widths, pinned: 8 workers on 8 cores / on 16 CPUs / 12 / 16 | 85.6 / 81.2 / 75.7 / 75.9 ms: Bald gains from SMT up to 12 workers, then nothing (Wild gains 6 ms from 12 to 16) |
+| Gap planning of a reused output's copy jobs in parallel chunks | ruff +1.5, rust-analyzer +4.6 ms, though the serial loop takes 0.7-1.2 ms on the main thread |
+| Lazy-table slots filled in parallel from 16K (was 256K) | its 0.4 ms halves; wall not measurable |
+| Merge shard vectors sized from the thread's previous group | +1,600 faults, slower: doubling already recycles freed blocks |
+| One Teddy pass instead of two `memmem` passes over member section names | 8.6 against 7.1 CPU-ms |
+| Deferring a 157 MB reused output's population past input loading | level. During expansion the populate thread blocks on `mmap_lock` 223 times (and blocks 17 input `mmap`s and 28 faults), but expansion is no faster without it |
+| Tree-shaped thread creation for the reservoir | level: thread creation serializes in the kernel |
