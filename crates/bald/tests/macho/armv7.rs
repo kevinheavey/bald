@@ -412,3 +412,51 @@ fn scattered_references_to_losing_weak_copies_reach_the_kept_one() {
     let symbols = objdump(&["--macho", "--syms"], &exe);
     assert_eq!(symbols.lines().filter(|line| line.ends_with(" _w")).count(), 1, "{symbols}");
 }
+
+/// A pointer to a Thumb weak definition in the same object holds the
+/// definition's address with the Thumb bit set. The weak bind's addend is
+/// the rest: dyld binds to the address with the bit already set, so an
+/// addend of 1 would point past the function's first byte.
+#[test]
+fn weak_binds_to_thumb_definitions_drop_the_thumb_bit() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios9", "-mthumb"],
+        "weak.c",
+        "__attribute__((weak, noinline)) int wk(int x) { return x * 7; }\n\
+         int (*pw)(int) = wk;\n\
+         int main(int c, char **v) { return pw(c); }\n",
+        &["-O1"],
+    );
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let exe = t.link_to_ok("app", &[&input, &stub], &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"]);
+    let binds = objdump(&["--macho", "--weak-bind"], &exe);
+    let line = binds.lines().find(|line| line.ends_with("_wk")).unwrap_or_else(|| panic!("{binds}"));
+    assert!(line.split_whitespace().nth(4) == Some("0"), "{binds}");
+}
+
+/// A movw/movt pair holds an absolute address that no dyld fixup can patch,
+/// so a slidable image cannot take an in-image address that way. Linking one
+/// silently left the address unslid.
+#[test]
+fn absolute_movw_movt_is_refused_in_slidable_images() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios9", "-mthumb"],
+        "nopic.c",
+        "int counter = 5;\nint bump(void) { return ++counter; }\nint main(void) { return bump(); }\n",
+        &["-O1", "-mdynamic-no-pic"],
+    );
+    let relocations = objdump(&["--macho", "-r"], &input);
+    assert!(relocations.contains(" HALF "), "{relocations}");
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    for extra in [&[][..], &["-dylib", "-install_name", "/x/a.dylib"][..]] {
+        let args: Vec<&str> = base.iter().chain(extra).copied().collect();
+        let (_, out) = t.link_to("slid", &[&input, &stub], &args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains("movw/movt"), "{args:?}: {stderr}");
+    }
+    let args: Vec<&str> = base.iter().chain(&["-no_pie"]).copied().collect();
+    t.link_to_ok("fixed", &[&input, &stub], &args);
+}

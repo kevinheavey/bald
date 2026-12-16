@@ -702,6 +702,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
     objects may go into an x86_64h image.
   - Bitcode archive members for another architecture are skipped like
     native ones.
+  - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
+    in slidable images, since no fixup can slide it; link with `-no_pie`.
+    ld64 refuses it in dylibs and turns PIE off in executables with a warning.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated
