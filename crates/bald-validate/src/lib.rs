@@ -341,11 +341,8 @@ fn check<'a>(
     let fixed = matches!(request, Some((_, false, _)));
     let dynamic = options.pie.is_some() || request.is_some();
     options.check_layout(request.is_some()).map_err(Error::Unsupported)?;
-    let selected = inputs
-        .iter()
-        .any(|b| b.starts_with(b"!<arch>\n"))
-        .then(|| bald_validate_archive::select(inputs))
-        .transpose()?;
+    let archive = inputs.iter().any(|b| b.starts_with(b"!<arch>\n"));
+    let selected = archive.then(|| bald_validate_archive::select(inputs)).transpose()?;
     let inputs = selected.as_deref().unwrap_or(inputs);
     let mut objects = bald_validate_input::objects(inputs)?;
     if let Some(cmd) = invocation {
@@ -354,6 +351,7 @@ fn check<'a>(
     }
     let plugin = plugin::read(invocation, &objects)?;
     let mut bindings = Bindings::default();
+    bindings.text_entry = options.text_entry();
     bindings.metadata = plugin.as_ref().map(|p| p.id);
     let out = if fixed {
         bald_validate_elf::parse_dynamic_debug(image, false)
@@ -384,7 +382,7 @@ fn check<'a>(
     };
     let forced = invocation
         .filter(|_| request.is_none())
-        .map(|c| c.symbols.live_roots(&objects, bindings.winners()))
+        .map(|c| bald_validate_evidence::script::roots(c, &objects, &bindings))
         .transpose()?
         .unwrap_or_default();
     let dead = if options.gc_sections {
@@ -455,7 +453,7 @@ fn check<'a>(
     } else if dynamic {
         mapping::check_dynamic(&out, false, table_requested && has_frame)?;
     } else if invocation.is_some_and(|c| c.placement.scripted()) {
-        mapping::check_script(&out)?;
+        mapping::check_script(&out, options.text_entry())?;
     } else {
         mapping::check_static(
             &out,
@@ -485,7 +483,9 @@ fn check<'a>(
     let pie_tls = !pie_got && options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
     let mut forwarding = Forwarders::default();
     let mut shared_common = None;
-    let mut locations = if options.replaced {
+    let mut locations = if let Some(scripted) = options.scripted(&objects, &out, &dead)? {
+        scripted
+    } else if options.replaced {
         let merged: Vec<_> = out
             .sections
             .iter()

@@ -75,8 +75,8 @@ The runtime check excludes recognized non-allocated DWARF sections, including
 bounds and isolation. RELA and explicit-addend CREL tables must account for
 every field without overlaps. A zero-addend 64-bit address in `.debug_info` or
 `.debug_addr` may name an external symbol. Its symbol table entry and all
-runtime references still participate in resolution. The exclusion counts
-do not certify debug contents.
+runtime references still participate in resolution. The embedded debug checker separately verifies the
+relocated contents.
 
 [Smoke CI](../../.github/workflows/validator-smoke.yml) checks the Cargo
 graph and the source paths Cargo lists for the two binaries. This catches
@@ -105,11 +105,23 @@ use `-static --incremental --eh-frame-hdr` and keep the output unstripped.
 A valid digest alone cannot establish that the current inputs produced
 the executable.
 
-Static `-T` scripts can place `.text`, `.rodata`, `.data` and `.bss` at explicit
-page addresses. Each output accepts one matching selector such as
-`*(.text)` or `*(.text*)`. The latter also covers ordinary subsections
-such as `.text.main`. The checker requires every nonempty allocated input
-to match and checks output order, addresses and individual contributions.
+Static `-T` scripts support ordered `SECTIONS` rules for ordinary code,
+read-only data, writable data and BSS. Outputs can have custom names,
+numeric addresses and power-of-two `ALIGN` expressions. A selector such
+as `*(.text .text.*)` preserves input order. Separate selectors such as
+`*(.text.hot*) *(.text*)` give the first match priority. Patterns support
+`*`, `?` and bracket classes. File patterns match direct object basenames.
+The checker accounts for `SORT`, `SORT_BY_NAME`, `SORT_BY_ALIGNMENT` and
+`KEEP` during garbage collection. It places unclaimed sections by name
+and driver-specific ordering, then checks order, addresses, alignment,
+padding, permissions and each contribution. A leading `ENTRY(_start)`
+selects the entry symbol. Without an explicit entry GNU uses the start
+of `.text` (zero if absent) and LLD uses `_start`.
+
+This layout grammar excludes general expressions, `MEMORY`, `PHDRS`,
+archive-member patterns, folded code, mergeable sections and TLS.
+Outputs must preserve section type and permissions and satisfy the
+same load-page checks as other static executables.
 
 For embedded DWARF, check every supported relocation against its selected
 definition, including code and data addresses, module-relative TLS offsets,

@@ -128,6 +128,9 @@ pub fn inventory(
             }
         }
     }
+    if options.invocation.is_some_and(|c| c.placement.scripted()) {
+        return Ok((Layout::default(), expected));
+    }
     if !prior.order.is_empty() {
         let rank: BTreeMap<_, _> = prior.order.iter().copied().enumerate().map(|(i, f)| (f, i)).collect();
         if options.gc_sections || prior.order.len() != objects.len() || !rank.keys().copied().eq(0..objects.len()) {
@@ -180,14 +183,8 @@ pub fn inventory(
             }
         }
     }
-    let layout = Layout::from_inputs(
-        ordinary,
-        common,
-        gnu && !reserved,
-        options.driver == Some(Driver::Lld),
-        options.gc_sections,
-        reserved,
-    )?;
+    let lld = options.driver == Some(Driver::Lld);
+    let layout = Layout::from_inputs(ordinary, common, gnu && !reserved, lld, options.gc_sections, reserved)?;
     Ok((layout, expected))
 }
 

@@ -72,13 +72,23 @@ pub fn check32(elf: &Elf<'_>) -> Result<(), Error> {
 
 /// The admitted SECTIONS grammar locates every load explicitly and omits
 /// FILEHDR and PHDRS. The header bytes remain outside all load segments.
-pub fn check_script(elf: &Elf<'_>) -> Result<(), Error> {
+pub fn check_script(elf: &Elf<'_>, implicit_text_entry: bool) -> Result<(), Error> {
     if elf.kind != 2
-        || elf.segments.iter().any(|p| p.kind == LOAD && p.offset < elf.phoff + 56 * elf.segments.len() as u64)
+        || elf
+            .segments
+            .iter()
+            .any(|p| p.kind == LOAD && p.filesz != 0 && p.offset < elf.phoff + 56 * elf.segments.len() as u64)
     {
         return Err(Contradiction("unexpected mapped headers in scripted executable".into()));
     }
-    check_loads(elf, None, None, None, Profile { scripted: true, ..Profile::default() }, Padding::Plain)
+    check_loads(
+        elf,
+        None,
+        None,
+        None,
+        Profile { scripted: true, implicit_text_entry, ..Profile::default() },
+        Padding::Plain,
+    )
 }
 
 pub fn check_static(
@@ -194,6 +204,7 @@ pub fn check_dynamic(elf: &Elf<'_>, shared: bool, frames: bool) -> Result<(), Er
 #[derive(Clone, Copy, Default)]
 struct Profile {
     scripted: bool,
+    implicit_text_entry: bool,
     elf32: bool,
     shared: bool,
     client: bool,
@@ -501,14 +512,22 @@ fn check_loads(
     if text.is_some_and(|addr| base(b".text") != Some(addr)) || data.is_some_and(|addr| base(b".data") != Some(addr)) {
         return Err(Contradiction("wrong requested section address".into()));
     }
+    // GNU scripts with neither ENTRY nor a .text output have no entry.
+    let absent = profile.implicit_text_entry && base(b".text").is_none() && elf.entry == 0;
     if !shared
+        && !absent
         && !sections.iter().any(|s| {
-            (s.name == b".text" || replaced.is_some() && s.name == b".bald.text")
-                && elf.entry >= s.addr
+            (if profile.scripted {
+                s.flags & 4 != 0
+            } else {
+                s.name == b".text" || replaced.is_some() && s.name == b".bald.text"
+            }) && elf.entry >= s.addr
                 && elf.entry - s.addr < s.size
         })
     {
-        return Err(Contradiction("entry outside .text".into()));
+        return Err(Contradiction(
+            if profile.scripted { "entry outside executable code" } else { "entry outside .text" }.into(),
+        ));
     }
     Ok(())
 }
@@ -625,6 +644,9 @@ fn check_contents(
             b".data.rel.ro" if s.kind == 1 && s.flags == 3 => 6,
             b".eh_frame_hdr" if frames => 4,
             b".data" | b".bss" => 6,
+            _ if profile.scripted && s.kind == 1 && s.flags == 6 => 5,
+            _ if profile.scripted && s.kind == 1 && s.flags == 2 => 4,
+            _ if profile.scripted && matches!(s.kind, 1 | 8) && s.flags == 3 => 6,
             _ => return Err(Unsupported(format!("allocated section {:?}", String::from_utf8_lossy(s.name)))),
         };
         if let Padding::Hosted(_, _, Some(initial), _) = padding

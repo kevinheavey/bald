@@ -94,7 +94,10 @@ struct Output {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Layout(Vec<Output>);
+pub struct Layout {
+    outputs: Vec<Output>,
+    entry: bool,
+}
 
 struct Bucket<'a> {
     name: &'a [u8],
@@ -118,18 +121,22 @@ fn align(value: u64, alignment: u64) -> Result<u64, ReadError> {
 
 impl Layout {
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.outputs.is_empty()
+    }
+
+    pub fn has_entry(&self) -> bool {
+        self.entry
     }
 
     pub fn named_files(&self) -> bool {
-        self.0.iter().any(|o| o.groups.iter().any(|g| g.file.is_some()))
+        self.outputs.iter().any(|o| o.groups.iter().any(|g| g.file.is_some()))
     }
 
     pub fn roots(&self, objects: &[Elf<'_>], names: &[&[u8]]) -> Vec<Id> {
         let mut keep = Vec::new();
         for (file, obj) in objects.iter().enumerate() {
             for (idx, s) in obj.sections.iter().enumerate().filter(|(_, s)| s.flags & 2 != 0) {
-                if self.0.iter().flat_map(|o| &o.groups).any(|g| g.keep && g.matches(names[file], s.name)) {
+                if self.outputs.iter().flat_map(|o| &o.groups).any(|g| g.keep && g.matches(names[file], s.name)) {
                     keep.push((file, idx));
                 }
             }
@@ -160,7 +167,7 @@ impl Layout {
         }
         let mut buckets = Vec::new();
         let mut pending = None;
-        for rule in &self.0 {
+        for rule in &self.outputs {
             let mut members = Vec::new();
             for group in &rule.groups {
                 let start = members.len();
@@ -210,17 +217,20 @@ impl Layout {
                 (3, _) => b".bss",
                 _ => b".rodata",
             };
-            let mut at = None;
+            let mut same_class = None;
+            let mut lower_class = None;
             for (i, bucket) in buckets.iter().enumerate() {
                 let other = class(section(bucket.members[0]), lld)?;
-                if other <= rank {
-                    at = Some(i + 1);
+                if other == rank {
+                    same_class = Some(i + 1);
+                } else if other < rank {
+                    lower_class = Some(i + 1);
                 }
                 if last.get(&rank) == Some(&bucket.name) || !lld && bucket.name == base && !last.contains_key(&rank) {
                     break;
                 }
             }
-            let index = at.unwrap_or(0);
+            let index = same_class.or(lower_class).unwrap_or(0);
             let mut orphan = orphan;
             if index == 0 {
                 orphan.at = buckets.first_mut().and_then(|b| b.at.take()).or(pending.take());

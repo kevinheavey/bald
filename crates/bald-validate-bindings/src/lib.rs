@@ -40,6 +40,7 @@ pub struct Bindings<'a> {
     pub gnu_export_dynamic: bool,
     pub metadata: Option<(usize, usize)>,
     shared: bool,
+    pub text_entry: bool,
     defs: BTreeMap<&'a [u8], Definition>,
     // A reference can make a definition in a different object less visible.
     visibility: BTreeMap<&'a [u8], u8>,
@@ -230,8 +231,7 @@ impl<'a> Bindings<'a> {
         self.resolve(defer_unresolved, false)
     }
 
-    /// Shared links still resolve ordinary definitions, but have no
-    /// implicit executable entry point.
+    /// Shared links and GNU scripts without ENTRY have no implicit _start root.
     pub fn resolve(&mut self, defer_unresolved: bool, shared: bool) -> Result<(), Error> {
         self.shared = shared;
         if !self.tls_helpers.is_empty() && self.defs.contains_key(b"__tls_get_addr".as_slice()) {
@@ -244,7 +244,7 @@ impl<'a> Bindings<'a> {
         {
             return Err(Error::Contradiction(format!("unresolved strong name {:?}", label(name))));
         }
-        if !shared && !self.defs.contains_key(b"_start".as_slice()) {
+        if !shared && !self.text_entry && !self.defs.contains_key(b"_start".as_slice()) {
             return Err(Error::Unsupported("expected _start".into()));
         }
         Ok(())
@@ -349,7 +349,7 @@ impl<'a> Bindings<'a> {
         {
             return Err(Error::Unsupported("dynamic symbol visibility".into()));
         }
-        if !self.shared {
+        if !self.shared && !self.text_entry {
             let (file, row) = self.root();
             let sym = objects[file].symbols[row];
             let input = objects[file].sections[sym.section];

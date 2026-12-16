@@ -1,6 +1,7 @@
 //! Requested link semantics and the evidence a successful checker returns.
 //! Shared by executable and library checks, independently of the CLI and JSON.
 #![forbid(unsafe_code)]
+pub mod script;
 pub mod static_link;
 
 /// These facts come from the invocation, never from the image.

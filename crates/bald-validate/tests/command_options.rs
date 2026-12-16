@@ -179,7 +179,7 @@ fn explicit_script_checks_the_selected_input_and_page_addresses() {
         f.contradiction(words, &image);
         fs::write(&path, script.replace("*(.text)", "*(.text*)")).unwrap();
         f.verified(words);
-        for unsupported in ["*(.rodata*)", "*(.text *)", "*(.text**)", "*(.te*t)"] {
+        for unsupported in ["*(.text[)", "*(.text[9-0])", "*()", "*(SORT_BY_SIZE(.text*))"] {
             fs::write(&path, script.replace("*(.text)", unsupported)).unwrap();
             assert!(capture(f.temp.path(), &f.args(words)).is_err());
         }
@@ -203,7 +203,10 @@ fn wildcard_scripts_cover_suffixed_contributions_only_when_requested() {
         fs::write(&path, script.replace("0x400000", "0x500000")).unwrap();
         f.contradiction(words, &image);
         fs::write(&path, script.replace(".text*", ".text")).unwrap();
-        assert!(matches!(validate_invocation(&f.capture(words), &image), Err(Error::Unsupported(_))));
+        f.contradiction(words, &image);
+        let orphan = f.verified(words);
+        fs::write(&path, script).unwrap();
+        f.contradiction(words, &orphan);
     })
 }
 
@@ -1982,4 +1985,159 @@ fn shared_library_dwarf_uses_the_selected_export() {
             f.contradiction(&words, &image);
         }
     });
+}
+
+#[test]
+fn script_selectors_own_inputs_once_and_order_their_contributions() {
+    both(|f| {
+        f.assemble(
+            "main.o",
+            r#".globl _start
+_start: .byte 0x11
+.section .text.c,"ax"
+.byte 0x33
+.section .text.a,"ax"
+.byte 0x22
+.section .text.hot,"ax"
+.byte 0x44"#,
+        );
+        let path = f.temp.path().join("rules.ld");
+        let words = "-static -T rules.ld main.o";
+        let mut original: Option<Vec<u8>> = None;
+        for (body, expected) in [
+            ("*(.text.a .text .text.*)", [0x11, 0x33, 0x22, 0x44]),
+            ("*(.text.a) *(.text*)", [0x22, 0x11, 0x33, 0x44]),
+            ("*(SORT_BY_NAME(.text*))", [0x11, 0x22, 0x33, 0x44]),
+            ("*(.text.?) *(.text*)", [0x33, 0x22, 0x11, 0x44]),
+            ("*(.text.[a-c]) *(.text*)", [0x33, 0x22, 0x11, 0x44]),
+            ("*(.text.h*) *(.te*t*)", [0x44, 0x11, 0x33, 0x22]),
+            ("*(.text.*)", [0x33, 0x22, 0x44, 0x11]),
+        ] {
+            fs::write(&path, format!("SECTIONS {{ . = 0x400000; .text : {{ {body} }} }}")).unwrap();
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse(&image).unwrap();
+            let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+            assert_eq!(text.data, expected);
+            if let Some(bytes) = &original {
+                f.contradiction(words, bytes);
+            } else {
+                original = Some(image);
+            }
+        }
+    })
+}
+
+#[test]
+fn script_matches_files_and_separate_outputs_before_assigning_orphans() {
+    both(|f| {
+        f.assemble("first.o", ".globl _start\n_start: call other\n.section .text.extra,\"ax\"\n.byte 0x7a");
+        f.assemble("second.o", ".globl other\nother: ret\n.section .text.tail,\"ax\"\n.byte 0xa7");
+        let path = f.temp.path().join("files.ld");
+        let script = "SECTIONS { . = 0x400000; .early : { sec*.o(.text) } .text : { *(.text) } }";
+        fs::write(&path, script).unwrap();
+        let words = "-static -T files.ld first.o second.o";
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        for name in [".text", ".early", ".text.extra", ".text.tail"] {
+            let s = out.sections.iter().find(|s| s.name == name.as_bytes()).unwrap();
+            let mut bad = image.clone();
+            bad[s.offset as usize] ^= 1;
+            f.contradiction(words, &bad);
+        }
+        fs::write(path, script.replace("sec*.o", "first.o")).unwrap();
+        f.contradiction(words, &image);
+    })
+}
+
+#[test]
+fn script_alignment_and_keep_affect_gc_and_padding() {
+    both(|f| {
+        f.assemble("main.o", ".globl _start\n_start: nop\n.section .text.live,\"ax\"\n.balign 16\nret\n.section .text.dead,\"ax\"\n.byte 0x42");
+        let path = f.temp.path().join("keep.ld");
+        let words = "-static -e _start --gc-sections -T keep.ld main.o";
+        let script = "SECTIONS { . = 0x400000; .text : { *(.text) KEEP(*(.text.live)) *(.text*) } }";
+        fs::write(&path, script).unwrap();
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        assert_eq!(text.size, 17);
+        let mut bad = image.clone();
+        bad[text.offset as usize + 4] ^= 1;
+        f.contradiction(words, &bad);
+        fs::write(&path, script.replace("KEEP(*(.text.live))", "")).unwrap();
+        f.contradiction(words, &image);
+        f.verified(words);
+        fs::write(&path, "SECTIONS { . = 0x400000; .text : { KEEP(*(SORT_BY_ALIGNMENT(.text*))) } }").unwrap();
+        let sorted = f.verified(words);
+        let out = bald_validate_elf::parse(&sorted).unwrap();
+        assert_eq!(out.sections.iter().find(|s| s.name == b".text").unwrap().data, &[0xc3, 0x90, 0x42]);
+    })
+}
+
+#[test]
+fn script_places_code_and_bss_orphans_and_checks_the_entry() {
+    both(|f| {
+        f.assemble(
+            "mixed.o",
+            r#".globl _start
+nop
+_start: .quad y
+.section .text.extra,"ax"
+ret
+.section .rodata.val,"a"
+.byte 0x21
+.section .data.x,"aw"
+.quad _start
+.section .bss.y,"aw",@nobits
+.balign 8
+y: .zero 9"#,
+        );
+        let path = f.temp.path().join("layout.ld");
+        let script = "SECTIONS { . = 0x400000; .text : { *(.text) }
+            . = ALIGN(0x1000); .rodata : { *(.rodata*) }
+            . = ALIGN(0x1000); .data : { *(.data*) } }";
+        let words = "-static -T layout.ld mixed.o";
+        for explicit in [false, true] {
+            let entry = if explicit { "ENTRY(_start)" } else { "" };
+            fs::write(&path, format!("{entry} {script}")).unwrap();
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse(&image).unwrap();
+            assert_eq!(out.entry, 0x400000 + u64::from(explicit || f.driver == "ld.lld"));
+            assert_eq!(out.sections.iter().find(|s| s.name == b".text.extra").unwrap().addr, 0x400009);
+            assert_eq!(out.sections.iter().find(|s| s.name == b".bss.y").unwrap().addr, 0x402008);
+            let mut bad = image.clone();
+            bad[24] ^= 1;
+            f.contradiction(words, &bad);
+            fs::write(&path, script.replace("0x1000", "0x2000")).unwrap();
+            f.contradiction(words, &image);
+        }
+    })
+}
+
+#[test]
+fn script_gc_checks_implicit_roots_and_fileless_loads() {
+    both(|f| {
+        f.assemble("main.o", ".globl _start\n_start: .quad y\n.section .rodata.x,\"a\"\n.byte 17\n.bss\ny: .zero 8");
+        let path = f.temp.path().join("gc.ld");
+        let words = "-static --gc-sections -T gc.ld main.o";
+        for entry in ["", "ENTRY(_start)"] {
+            let script = format!(
+                "{entry} SECTIONS {{ . = 0x400000; .code : {{ *(.text*) }}
+                    . = 0x401000; .rodata : {{ KEEP(*(.rodata.*)) }}
+                    . = 0x402000; .bss : {{ *(.bss*) }} }}"
+            );
+            fs::write(&path, script).unwrap();
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse(&image).unwrap();
+            let live = !entry.is_empty() || f.driver == "ld.lld";
+            assert_eq!(out.entry, if live { 0x400000 } else { 0 });
+            assert_eq!(out.sections.iter().any(|s| s.name == b".code" && s.size > 0), live);
+            if live {
+                let idx = out.segments.iter().position(|p| p.kind == 1 && p.filesz == 0 && p.memsz == 8).unwrap();
+                let mut bad = image.clone();
+                bad[out.phoff as usize + 56 * idx + 32] = 1;
+                f.contradiction(words, &bad);
+            }
+        }
+    })
 }

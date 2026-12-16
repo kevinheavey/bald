@@ -16,7 +16,7 @@ pub fn discarded(
     exports: impl Iterator<Item = Id>,
 ) -> Result<Discarded, Error> {
     let mut pending: Vec<_> = exports.collect();
-    if !bindings.shared {
+    if !bindings.shared && !bindings.text_entry {
         let (file, row) = bindings.root();
         pending.push((file, objects[file].symbols[row].section));
     }

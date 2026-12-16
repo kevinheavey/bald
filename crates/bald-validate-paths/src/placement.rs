@@ -30,7 +30,7 @@ pub enum Constraint {
 pub struct Placement {
     base: Option<u64>,
     pub separate_code: bool,
-    layout: Vec<(String, bool)>,
+    pub layout: bald_validate_script::Layout,
     pub discard_all: bool,
     starts: BTreeMap<String, u64>,
     assertions: Vec<(Expression, Expression)>,
@@ -163,74 +163,12 @@ impl Placement {
         !self.layout.is_empty()
     }
 
-    // Demand explicit starts for load boundaries and one selector per output.
     pub fn script(&mut self, bytes: &[u8]) -> Result<(), String> {
         if !self.is_empty() || bytes.len() > 8 * 1024 * 1024 {
             return Err("combined or oversized layout script".into());
         }
         let text = std::str::from_utf8(bytes).map_err(|_| "expected a UTF-8 layout script")?;
-        let mut words = bald_validate_script::tokens(text, true)?.into_iter().peekable();
-        expect(&mut words, "SECTIONS")?;
-        expect(&mut words, "{")?;
-        while words.next_if_eq(&"}").is_none() {
-            let base = if words.next_if_eq(&".").is_some() {
-                expect(&mut words, "=")?;
-                let addr = number(words.next().ok_or("missing script address")?)?;
-                expect(&mut words, ";")?;
-                Some(addr)
-            } else {
-                None
-            };
-            let name = words.next().ok_or("missing output section")?;
-            if !matches!(name, ".text" | ".data" | ".rodata" | ".bss") || self.layout.iter().any(|(n, _)| n == name) {
-                return Err(format!("unsupported or repeated script section {name}"));
-            }
-            if let Some(addr) = base {
-                if addr % 4096 != 0 {
-                    return Err(format!("expected page boundary for {name}"));
-                }
-                self.starts.insert(name.into(), addr);
-            } else if name != ".bss" || !self.layout.last().is_some_and(|(n, _)| n == ".data") {
-                return Err(format!("expected explicit page address for {name}"));
-            }
-            for token in [":", "{", "*", "("] {
-                expect(&mut words, token)?;
-            }
-            let wildcard = words.next_if(|s| s.strip_suffix('*') == Some(name)).is_some();
-            if !wildcard {
-                expect(&mut words, name)?;
-            }
-            expect(&mut words, ")")?;
-            expect(&mut words, "}")?;
-            self.layout.push((name.into(), wildcard));
-        }
-        if words.next().is_some() || !self.starts.contains_key(".text") {
-            return Err("unsupported layout outside explicit .text rules".into());
-        }
-        Ok(())
-    }
-
-    fn check_script(&self, elf: &Elf<'_>, inputs: &[&[u8]]) -> Result<(), ReadError> {
-        for bytes in inputs {
-            let obj = parse(bytes).map_err(|e| Unsupported(e.to_string()))?;
-            for s in obj.sections.iter().filter(|s| s.size != 0 && s.flags & 2 != 0) {
-                // Ordinary placement independently checks each contribution's family and bytes.
-                if !self.layout.iter().any(|(name, wildcard)| {
-                    s.name == name.as_bytes() || *wildcard && s.name.starts_with(name.as_bytes())
-                }) {
-                    return Err(Unsupported("orphan input outside explicit SECTIONS layout".into()));
-                }
-            }
-        }
-        if !elf
-            .sections
-            .iter()
-            .filter(|s| s.size != 0 && s.flags & 2 != 0)
-            .map(|s| s.name)
-            .eq(self.layout.iter().map(|(name, _)| name.as_bytes()))
-        {
-            return Err("script section order or inventory".into());
-        }
+        self.layout = bald_validate_script::Layout::parse(text)?;
         Ok(())
     }
 
@@ -302,6 +240,7 @@ impl Placement {
     }
 
     pub fn check(&self, image: &[u8], inputs: &[&[u8]], gnu: bool, pie: bool) -> Result<(), ReadError> {
+        // Script contributions and orphans are checked after GC.
         if self.is_empty() {
             return Ok(());
         }
@@ -310,9 +249,6 @@ impl Placement {
         } else {
             bald_validate_elf::parse_companion(image)?
         };
-        if self.scripted() {
-            self.check_script(&elf, inputs)?;
-        }
         if let Some(base) = self.base
             && !elf.segments.iter().any(|p| p.kind == 1 && p.offset == 0 && p.vaddr == base && p.filesz >= 64)
         {

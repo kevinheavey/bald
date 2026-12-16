@@ -76,6 +76,13 @@ fn group(words: &mut Words<'_>) -> Result<Group, String> {
 impl Layout {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut words = tokens(text, true)?.into_iter().peekable();
+        let entry = words.next_if_eq(&"ENTRY").is_some();
+        if entry {
+            for token in ["(", "_start", ")"] {
+                expect(&mut words, token)?;
+            }
+            words.next_if_eq(&";");
+        }
         expect(&mut words, "SECTIONS")?;
         expect(&mut words, "{")?;
         let mut outputs = Vec::<Output>::new();
@@ -113,6 +120,6 @@ impl Layout {
         if outputs.is_empty() || words.next().is_some() {
             return Err("missing or trailing script rules".into());
         }
-        Ok(Layout(outputs))
+        Ok(Layout { outputs, entry })
     }
 }
