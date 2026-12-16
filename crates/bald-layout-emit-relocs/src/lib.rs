@@ -35,10 +35,7 @@ pub fn plan_sections(
     let noload: FxHashSet<_> = plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
     for (fi, obj) in files.iter().enumerate() {
         for (shndx, placement) in placements[fi].iter().enumerate() {
-            // Merged and rebuilt sections have no linear input-to-output
-            // offset map, so their relocation records cannot be rewritten.
-            let rebuilt = placement.out_sec == bald_layout_placement::EH_FRAME_SEC;
-            let Some(output_section) = placement.out_sec.output_section().or(if rebuilt { eh.0 } else { None }) else {
+            let Some((output_section, rebuilt)) = placement.out_sec.relocation_target(eh.0) else {
                 continue;
             };
             // An ICF-folded copy's records would describe the

@@ -64,13 +64,15 @@ impl PlacementTarget {
     pub const OUTPUT_SECTION_CAPACITY: u64 = (u32::MAX - Self::MERGE.0) as u64;
 
     #[inline]
-    const fn output(section: OutputSectionId) -> Self {
-        Self(!section.get())
-    }
-
-    #[inline]
     pub const fn output_section(self) -> Option<OutputSectionId> {
         if self.0 > Self::MERGE.0 { Some(OutputSectionId::from_u32(!self.0)) } else { None }
+    }
+
+    /// Target of an --emit-relocs record and whether its offset must be
+    /// mapped through the rebuilt unwind table. Merged inputs have no offset map.
+    #[inline]
+    pub fn relocation_target(self, eh_frame: Option<OutputSectionId>) -> Option<(OutputSectionId, bool)> {
+        if self == Self::EH_FRAME { Some((eh_frame?, true)) } else { Some((self.output_section()?, false)) }
     }
 
     /// Index a table whose preceding control flow established that this is a
@@ -84,7 +86,7 @@ impl PlacementTarget {
 
 impl From<OutputSectionId> for PlacementTarget {
     fn from(section: OutputSectionId) -> Self {
-        Self::output(section)
+        Self(!section.get())
     }
 }
 

@@ -184,8 +184,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     0
                 };
                 for (shndx, p) in placements[fi].iter().enumerate() {
-                    let rebuilt = p.out_sec == bald_layout_placement::EH_FRAME_SEC;
-                    let Some(output_section) = p.out_sec.output_section().or(if rebuilt { eh.0 } else { None }) else {
+                    let Some((output_section, rebuilt)) = p.out_sec.relocation_target(eh.0) else {
                         continue;
                     };
                     let Some(&slot) = slot_of.get(&output_section) else {
