@@ -72,21 +72,22 @@ class RequiredCovers(unittest.TestCase):
 
     def test_parallel_loop_checks_keep_each_qualified_witness_count(self):
         expected = {"one_group_scan_preserves_order_and_pending_frontier": 2,
+                    "grouped_and_conditional_drain_matches_transitive_closure": 6,
                     "ordinary_drain_consumes_every_reachable_seed": 3}
         qualified = {"closure::" + name: count for name, count in expected.items()}
         listing = "".join(start(name) + f"Loop batch.{i}:\n  file lib.rs function drain_pre::go\n"
-                          for i, name in enumerate(qualified)) + complete(2)
+                          for i, name in enumerate(qualified)) + complete(3)
         with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=listing)), \
                 patch("kani.verify", return_value=1) as checked:
-            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected, parallel=True)
+            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected, parallel=True, workers=3)
         self.assertNotEqual(status, 0)
         checked.assert_called_once()
         args, _, _, required = checked.call_args.args
         self.assertEqual(required, qualified)
         self.assertIn("--exact", args)
-        self.assertEqual(args[args.index("--jobs") + 1], "2")
+        self.assertEqual(args[args.index("--jobs") + 1], "3")
         self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--harness"], list(qualified))
-        self.assertEqual(args[-1], "batch.0:5,batch.1:1")
+        self.assertEqual(args[-1], "batch.0:5,batch.1:1,batch.2:4")
 
     def test_parallel_flag_reaches_loop_discovery_suites(self):
         crates = ["bald-gc-mark", "bald-layout-dyn-gnu-order", "bald-pdb-msf", "bald-pe-incr-suffix-order"]
@@ -99,6 +100,60 @@ class RequiredCovers(unittest.TestCase):
             self.assertEqual(verify_loops.call_count, len(crates))
             for call in verify_loops.call_args_list:
                 self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
+                workers = 3 if "bald-gc-mark" in call.args[0] else 2
+                self.assertEqual(call.kwargs.get("workers", 2), workers)
+
+    def test_relocation_workers_keep_loop_contracts_and_object_limits(self):
+        for crate, workers in (("bald-output-dyn-relocs", "4"), ("bald-elf-replace-relr", "2")):
+            for flags in ([], ["--parallel"]):
+                with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                        patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                        patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                        patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                    self.assertEqual(kani.main(), 0)
+                command, _, _, expected = proof.call_args.args
+                self.assertIn("loop-contracts", command)
+                self.assertEqual(command[-2:], ["--object-bits", "11"])
+                self.assertEqual(expected, REQUIRED[crate])
+                if flags:
+                    self.assertEqual(command[command.index("--jobs") + 1], workers)
+                else:
+                    self.assertNotIn("--jobs", command)
+
+    def test_pe_discovers_only_the_splitter_then_verifies_the_entire_suite(self):
+        crate = "bald-args-pe-options"
+        splitter = "address_key_split_matches_the_standard_library"
+        report = start(splitter) + "Loop byte.0:\n  file lib.rs function core::slice::memchr::memchr_naive\n" + complete(1)
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=report)) as listing, \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            listing.assert_called_once()
+            probe = listing.call_args.args[0]
+            self.assertIn("--exact", probe)
+            self.assertEqual(probe[probe.index("--harness") + 1], splitter)
+            proof.assert_called_once()
+            command, _, env, expected = proof.call_args.args
+            self.assertNotIn("--harness", command)
+            self.assertNotIn("--exact", command)
+            self.assertEqual(command[-2:], ["--unwindset", "memcmp.0:32,byte.0:24"])
+            self.assertEqual(sum(expected.values()), 5)
+            self.assertEqual(env["CARGO_BUILD_JOBS"], "4" if flags else "1")
+            if flags:
+                self.assertEqual(command[command.index("--jobs") + 1], "4")
+            else:
+                self.assertNotIn("--jobs", command)
+
+    def test_pe_incomplete_splitter_listing_stops_verification(self):
+        name = "address_key_split_matches_the_standard_library"
+        for report in (start("other") + complete(1), start(name), start(name) + "out of memory\n" + complete(1)):
+            with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=report)), \
+                    patch.object(kani, "verify") as proof, redirect_stderr(StringIO()):
+                self.assertNotEqual(kani.verify_pe_options(["cargo", "kani"], {}, {}, True), 0)
+                proof.assert_not_called()
 
     def test_macho_parser_caps_compilation_and_verification_separately(self):
         crate = "bald-args-parse-macho"

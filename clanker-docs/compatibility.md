@@ -620,7 +620,14 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - Non-PIC code's `R_386_PC32` to a shared library's function in a PIE is a
   dynamic `R_386_PC32` text relocation (needs `-z notext`); `PC16`/`PC8`/
   `GOTOFF` there are refused ("recompile with -fPIE").
-- PIC output refuses `R_386_16`/`R_386_8` against anything that moves.
+- PIC output has no dynamic relocation for an `R_386_16`/`R_386_8` field.
+  LLD mode refuses one against anything that moves (lld's own output there
+  is broken: a symbol-less dynamic `R_386_16` and the bare addend). GNU mode
+  writes the link-time address of a symbol the output defines and binds
+  locally, as GNU ld does silently, and warns once per input: the output is
+  right only when it runs at its link address, as syslinux's boot core does
+  (it is a PIE only for its dynamic symbols). An interposable or
+  shared-library symbol stays refused in both modes.
   `R_386_32` in read-only sections of PIC output needs `-z notext`.
 
 ## Mach-O

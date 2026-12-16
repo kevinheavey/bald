@@ -28,14 +28,8 @@ trap 'wait; rm -r -- "$out"' EXIT
 export LEAN_PATH="$out"
 
 compile_modules() {
-    local module
-    for module in "$@"; do
-        lean -DwarningAsError=true -o "$out/$module.olean" "$module.lean"
-    done
-}
-
-compile_dynamic() {
-    compile_modules RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
+    python3 ../scripts/compile-lean.py "$@" \
+        RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynVersionTypes DynVersion DynResolve DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
         DynIfunc DynIfuncElf DynCopy DynMixed DynMixedElf \
@@ -226,7 +220,6 @@ if [[ "${1:-}" == --dynamic ]]; then
         cd verification
         compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStore RelrMapping \
             RelrMixed RelrElf RelrChecked
-        compile_dynamic
     )
     check_dynamic_mir
     check_dynamic_images
@@ -239,14 +232,8 @@ fi
     cd verification
     compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
-        RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects
-
-    # The three proof chains share the prefix above. Join all of them
-    # before replay, including when a foreground proof fails.
-    trap 'wait' EXIT
-    compile_dynamic &
-    dynamic=$!
-    compile_modules RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
+        RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
+        RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
         RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
         RelrParsed RelrParsedHistory RelrParsedDual \
@@ -261,9 +248,8 @@ fi
         RelrSourceEdit RelrSourceEditDelta RelrSourceEditOptimal \
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
-        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources &
-    relr=$!
-    compile_modules LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
+        LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkUnwind \
@@ -274,8 +260,6 @@ fi
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire
-    wait "$relr"
-    wait "$dynamic"
 ) &
 modules=$!
 # All generated inputs to the kernel must agree with the pinned compiler.

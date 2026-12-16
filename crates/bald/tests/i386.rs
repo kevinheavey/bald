@@ -1814,34 +1814,93 @@ fn i386_non_pic_calls_into_a_shared_library_are_text_relocations_in_a_pie() {
 }
 
 /// No dynamic relocation fills a 16- or 8-bit absolute field, so a PIC image
-/// cannot point one at its own data: refused, as by lld.
+/// cannot point one at its own data and still be loaded anywhere. lld
+/// refuses. GNU ld writes the link-time address, which boot code run at its
+/// link address relies on (syslinux's core is a PIE for its dynamic symbols),
+/// so GNU mode does too, with a warning once per input; a symbol another
+/// module may interpose stays refused.
 #[test]
-fn i386_narrow_absolute_fields_are_refused_in_pic_output() {
+fn i386_narrow_absolute_fields_in_pic_output() {
     bald_test_support_host_tools::skip_unless!(
         tools(),
         "skipping: no 32-bit toolchain or no ia32 emulation on this host"
     );
-    for (name, insn, rtype) in [("abs16", "movw $foo, %ax", "R_386_16"), ("abs8", "movb $foo, %al", "R_386_8")] {
+    for (name, insn, rtype, width) in [
+        ("abs16", "movw $foo, %ax\nmovw $foo, %bx", "R_386_16", 2),
+        ("abs8", "movb $foo, %al\nmovb $foo, %bl", "R_386_8", 1),
+    ] {
         let mut t = T::new();
         t.cc(
             &format!("{name}.s"),
-            &format!(".text\n.globl _start\n_start:\n{insn}\nret\n.data\nfoo: .long 0\n"),
+            &format!(".text\n.globl _start\n_start:\n{insn}\nret\n.data\n.byte 0\nfoo: .long 0\n"),
             false,
         );
+        let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
         for kind in ["-pie", "-shared"] {
-            let (_, out) = t.link("out", &[kind]);
+            let (exe, out) = t.link("out", &[kind]);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let warning =
+                format!("{rtype} against `.data` in a position-independent output holds its link-time address");
+            assert_eq!(stderr.matches(&warning).count(), 1, "{name} {kind}: {stderr}");
+            if width == 1 {
+                // No PIC image has its data below 0x100 (its headers and
+                // dynamic tables are there): out of range, as GNU ld's
+                // "relocation truncated to fit".
+                assert!(
+                    !out.status.success() && stderr.contains("out of range for R_386_8"),
+                    "{name} {kind}: {stderr}"
+                );
+            } else {
+                assert!(out.status.success(), "{name} {kind}: {stderr}");
+                check_link_time_fields(&exe, width, rtype);
+            }
+
+            let out = Command::new(&lld)
+                .args(["--no-fork", "-m", "elf_i386", "-e", "_start", kind, "-o"])
+                .arg(t.path("lld-out"))
+                .args(&t.objects)
+                .output()
+                .expect("run bald");
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert!(
                 !out.status.success()
                     && stderr
                         .contains(&format!("{rtype} against `.data` cannot be used in a position-independent output")),
-                "{name} {kind}: {stderr}"
+                "{name} {kind} ld.lld: {stderr}"
             );
         }
         // Fixed addresses that fit: the data below 0x100, a page apart from
         // the text so the two LOADs do not map over each other.
         t.link_ok("fixed", &["-Ttext=0x1010", "-Tdata=0x40"]);
+
+        // A library's exported symbol may be interposed: still refused.
+        let mut t = T::new();
+        t.cc(
+            &format!("{name}-export.s"),
+            &format!(".text\n.globl _start\n_start:\n{insn}\nret\n.data\n.globl foo\nfoo: .long 0\n"),
+            false,
+        );
+        let (_, out) = t.link("lib", &["-shared"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && stderr.contains(&format!("{rtype} against `foo` cannot be used in a position-independent output")),
+            "{name} export: {stderr}"
+        );
     }
+}
+
+/// `movw $foo, %ax; movw $foo, %bx` both hold foo's link-time address, with
+/// no dynamic relocation for them.
+fn check_link_time_fields(exe: &Path, width: usize, rtype: &str) {
+    let target = sym_addr(exe, "foo");
+    let start = sym_addr(exe, "_start");
+    let expected = &target.to_le_bytes()[..width];
+    // 66 b8 imm16, then 66 bb imm16.
+    assert_eq!(read_at_va(exe, start + 2, width), expected, "{exe:?}");
+    assert_eq!(read_at_va(exe, start + 6, width), expected, "{exe:?}");
+    let relocs = readelf_clean(&["-rW"], exe);
+    assert!(!relocs.contains(rtype), "{exe:?}: {relocs}");
 }
 
 /// An ELFCLASS32 object's compressed debug sections carry a 12-byte

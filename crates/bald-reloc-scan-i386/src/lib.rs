@@ -23,28 +23,38 @@ use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_file};
 /// the writer does not carry out.
 pub fn scan_file_i386(
     context: &ScanInputs<'_>,
-    options: (bool, Option<&FxHashSet<GotTarget>>),
+    options: (bool, Option<&bald_args_diagnostics::Diagnostics>),
     file_idx: FileId,
     obj: &ObjectFile,
     placements: &[Placement],
 ) -> Result<ScanResult> {
-    scan_with_models(context, options.0, options.1, file_idx, obj, placements)
+    scan_with_models(context, options, None, file_idx, obj, placements)
 }
 
+/// `diagnostics` is given on the first scan only, so a TLS-model rescan
+/// does not repeat its warnings.
 fn scan_with_models(
     context: &ScanInputs<'_>,
-    publish_weak: bool,
+    (publish_weak, diagnostics): (bool, Option<&bald_args_diagnostics::Diagnostics>),
     initial_exec: Option<&FxHashSet<GotTarget>>,
     file_idx: FileId,
     obj: &ObjectFile,
     placements: &[Placement],
 ) -> Result<ScanResult> {
-    let mut arch = I386(context.files, publish_weak, initial_exec, 0);
+    let mut arch = I386(context.files, publish_weak, initial_exec, 0, diagnostics);
     let mut result = scan_file(&mut arch, &context.common, file_idx, obj, placements)?;
     result.i386_tls_models = arch.3;
     Ok(result)
 }
-struct I386<'a, 'models>(&'a [FileRef<'a>], bool, Option<&'models FxHashSet<GotTarget>>, u8);
+/// Input files, publish weak, initial-exec targets, TLS models seen, and
+/// where to warn (taken after the first warning, which is once per input).
+struct I386<'a, 'models>(
+    &'a [FileRef<'a>],
+    bool,
+    Option<&'models FxHashSet<GotTarget>>,
+    u8,
+    Option<&'models bald_args_diagnostics::Diagnostics>,
+);
 impl I386<'_, '_> {
     fn initial_exec(&self, site: &Site<'_>) -> bool {
         self.2.is_some_and(|targets| targets.contains(&site.got_target()))
@@ -79,6 +89,18 @@ fn narrow_pic_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
         si,
         "cannot be used in a position-independent output",
     )
+}
+
+#[cold]
+#[inline(never)]
+fn narrow_pic_warning(diagnostics: &bald_args_diagnostics::Diagnostics, obj: &ObjectFile, rtype: u32, si: usize) {
+    diagnostics.warn(format_args!(
+        "{}: {} against `{}` in a position-independent output holds its link-time address; \
+         the output is wrong if it is loaded at another address",
+        obj.name,
+        bald_elf_i386::rtype_name(rtype),
+        bald_reloc_scan::symbol_name(obj, si),
+    ));
 }
 
 #[cold]
@@ -366,7 +388,17 @@ impl RelocScan for I386<'_, '_> {
                             )
                         }))
                 {
-                    return Err(narrow_pic_error(s.cx.obj, rtype, s.si()));
+                    // GNU ld writes the link-time address of a symbol this
+                    // output defines and binds locally, with no dynamic
+                    // relocation: right only for an image run at its link
+                    // address, such as boot code (syslinux). Follow it, but
+                    // say so; lld refuses.
+                    if s.cx.common.lld || s.interposable().is_some() || s.dso().is_some() {
+                        return Err(narrow_pic_error(s.cx.obj, rtype, s.si()));
+                    }
+                    if let Some(diagnostics) = self.4.take() {
+                        narrow_pic_warning(diagnostics, s.cx.obj, rtype, s.si());
+                    }
                 }
                 if let Some(g) = s.dso() {
                     if s.cx.common.lld {

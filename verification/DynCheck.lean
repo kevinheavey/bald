@@ -132,6 +132,10 @@ open Relr
 
 -- Check the transitive dependencies of the image, layout and update theorems.
 run_cmd do
+  let env ← Lean.getEnv
+  -- All roots share one environment. Reuse the visited set of the
+  -- standard Lean axiom collector across overlapping dependencies.
+  let mut state : Lean.CollectAxioms.State := {}
   for theoremName in [
     ``Dynamic.Shard.Bits.mask,
     ``Dynamic.Shard.Bits.wordBound,
@@ -1339,6 +1343,8 @@ run_cmd do
     ``Dynamic.Layout.requirements, ``Dynamic.Layout.explicit_wins,
     ``Dynamic.Layout.base_hidden, ``Dynamic.Layout.missing,
     ``Dynamic.Layout.import_policy] do
-    for ax in ← Lean.collectAxioms theoremName do
+    let (_, next) := ((Lean.CollectAxioms.collect theoremName).run env).run state
+    state := next
+    for ax in state.axioms do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {theoremName}"
