@@ -624,3 +624,26 @@ fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
         assert_eq!(b0 % 8, 0, "{}:\n{syms}", exe.display());
     }
 }
+
+/// The same with an R_RISCV_ALIGN at the section's start that covers less
+/// than its alignment: GAS emits `ALIGN +6` for a `.p2align 3` following a
+/// `.option norelax` `.p2align 6`. That ALIGN does not keep the 64-byte
+/// alignment, so `-r` still pads before the section.
+#[test]
+fn riscv_two_stage_link_keeps_alignment_past_a_smaller_leading_align() {
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
+    let a = riscv64_asm(&t, "a.s", ".globl _start\n_start:\n  call far\n  call bsym\n  ret\nfar:\n  ret\n");
+    let b = riscv64_asm(
+        &t,
+        "b.s",
+        ".option push\n.option norelax\n.p2align 6\n.option pop\n.p2align 3\n.globl bsym\nbsym:\n  ret\n",
+    );
+    let single = linked(t.path("ab"), &[], &[&a, &b]);
+    let partial = linked(t.path("ab.o"), &["-r"], &[&a, &b]);
+    let two_stage = linked(t.path("ab.r"), &[], &[&partial]);
+    for exe in [&single, &two_stage] {
+        let syms = nm(&[], exe);
+        let bsym = find_nm_symbol(&syms, "bsym").expect(&syms);
+        assert_eq!(bsym % 64, 0, "{}:\n{syms}", exe.display());
+    }
+}

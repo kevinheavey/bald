@@ -54,7 +54,14 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
             let input = InputSectionId::from_usize_unchecked(file, section);
             let alignment = effective.get(&input).copied().unwrap_or(object.section_geometry(section).1).max(1);
             let relas = object.relas_for(section)?;
-            let own_alignment = relas.iter().any(|r| r.rtype() == align && r.r_offset == 0);
+            // A RISC-V ALIGN at the start only stands in for the section's
+            // alignment when its NOPs cover it: GAS also leaves a smaller
+            // one there (`.p2align 3` after a `.option norelax` `.p2align 6`).
+            let own_alignment = relas.iter().any(|r| {
+                r.rtype() == align
+                    && r.r_offset == 0
+                    && (!riscv || u64::try_from(r.r_addend).is_ok_and(|nops| nops.saturating_add(minimum) >= alignment))
+            });
             let padding = relaxable && alignment > minimum && !own_alignment;
             let offset = if padding {
                 let bytes = alignment - minimum;
