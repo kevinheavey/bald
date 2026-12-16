@@ -603,15 +603,20 @@ incremental linking.
 `-flto` inputs are linked through the compiler's linker plugin
 (`ld-plugin.h`: GCC's `liblto_plugin`, LLVM's `LLVMgold`). In GNU mode
 several `-plugin` entries may be given, each `--plugin-opt` belonging to the
-preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
-`-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
-options are ignored (a `-plugin` that is not a compiler's gets a warning,
-below), except that slim GCC IR, which LLD would link as empty objects, is
-compiled through the GCC plugin the driver named, with the `lto-wrapper` the
-driver chose (`COLLECT_LTO_WRAPPER`, which honours `-B`), else the one beside
-the plugin. Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
-The driver's plugin comes first because the `gcc` on PATH need not be the
-compiler that wrote the IR.
+preceding one, and GCC and LLVM IR may coexist.
+
+In LLD mode Bald uses the GCC driver's `liblto_plugin` for GCC IR. This
+includes final links where every GCC LTO input is a fat object
+(`-ffat-lto-objects`), even in archives. GCC's `-fno-lto` omits the
+plugin and links the machine code instead. A relocatable link with only
+fat objects keeps the native code and IR. Slim objects have no machine
+code, so without a usable driver plugin Bald asks
+`gcc -print-file-name=liblto_plugin.so`. The driver's plugin comes first
+because the `gcc` on PATH may differ from the compiler that wrote the IR.
+
+Bald uses the driver's `COLLECT_LTO_WRAPPER`, which honours `-B`, or the
+wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
+`-fresolution=` and `-pass-through=` plugin options in LLD mode.
 ld.lld's own LTO options (`--lto-O`, `-plugin-opt=mcpu=`, `-mllvm`, ...)
 configure LLVM only: GCC IR is compiled without them.
 
@@ -641,8 +646,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - In a GNU-mode link without IR, Bald warns about each named plugin that is
   not GCC's `liblto_plugin` or LLVM's `LLVMgold`, saying its hooks do not
   run. The check uses only the file name, or the name a symlink resolves to.
-- In LLD mode, `-plugin` is never loaded; Bald runs its own LTO. It warns
-  the same way about a plugin that is not a compiler's.
+- In LLD mode, only GCC IR uses the driver's `-plugin`. Bald selects
+  LLVMgold itself for LLVM bitcode and warns the same way about a plugin
+  that is not a compiler's.
 - A PE/COFF (MinGW) link loads no `-plugin` either, in a GNU-style PE
   emulation (`-m i386pep`, `i386pe`, ...) as in ld.lld's MinGW driver: Bald
   runs its own LTO for LLVM bitcode and refuses GCC's slim LTO objects

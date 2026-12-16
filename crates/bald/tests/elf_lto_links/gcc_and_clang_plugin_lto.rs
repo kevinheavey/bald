@@ -85,3 +85,29 @@ fn lld_thinlto_wrapped_bitcode_definition_keeps_a_strong_wrapper_import() {
         String::from_utf8_lossy(&run.stdout)
     );
 }
+
+/// A fat object can silently link from machine code. Check that GCC actually
+/// folds the call across files, including when the callee comes from an archive.
+#[test]
+fn lld_gcc_driver_optimizes_fat_objects_unless_disabled() {
+    let Some(work) = Work::with_tools(&["gcc", "ar", "nm"]) else {
+        return;
+    };
+    if !super::support::have_gcc_lto(work.dir.path()) {
+        return;
+    }
+    work.write("main.c", "int twice(int); int main(void) { return twice(21) != 42; }\n");
+    work.write("helper.c", "int twice(int x) { return x * 2; }\n");
+    work.ok("gcc", &["-O2", "-flto", "-ffat-lto-objects", "-c", "main.c", "helper.c"]);
+    work.ok("ar", &["rcs", "libhelper.a", "helper.o"]);
+    let prefix = format!("-B{}/", work.bald_dir("ld.lld").display());
+    for input in ["helper.o", "libhelper.a"] {
+        for mode in ["-fno-lto", "-flto"] {
+            work.ok("gcc", &[&prefix, "-fuse-ld=lld", "-O2", mode, "main.o", input, "-o", "out"]);
+            work.ok(work.path("out"), &[]);
+            let symbols = work.stdout("nm", &["out"]);
+            let retained = symbols.lines().any(|line| line.ends_with(" twice"));
+            assert_eq!(retained, mode == "-fno-lto", "{input} {mode}: {symbols}");
+        }
+    }
+}

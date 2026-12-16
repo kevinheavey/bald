@@ -46,7 +46,7 @@ pub struct PluginOptions<'a> {
     pub kind: OutputKind,
     pub save_temps: bool,
     pub lld: bool,
-    pub lld_driver_plugin: Option<&'a str>, // ld.lld mode: the driver's (ignored) compiler plugin.
+    pub lld_driver_plugin: Option<&'a str>, // ld.lld mode: the driver's compiler plugin.
     pub script: bool,                       // A linker script's SECTIONS lay out the output.
 }
 pub struct PluginSetup<'link> {
@@ -68,7 +68,7 @@ pub fn finish_empty_assembly(arguments: &[String]) -> Result<()> {
     }
     Ok(())
 }
-/// Whether this input/configuration requests a plugin rather than native fallback.
+/// Whether an explicit GNU plugin or an input without machine code requires a plugin.
 pub fn requested(
     par: &bald_par::Par,
     input_context: &InputContext<'_>,
@@ -96,9 +96,12 @@ fn load_plugin<'link>(
     wrap: &[String],
     session: std::rc::Rc<bald_par::Turn<'static>>,
 ) -> Result<Option<PluginSetup<'link>>> {
-    // GNU -r without an explicit plugin preserves GCC IR, including slim
-    // objects. Final links and LLVM bitcode still need their default plugin.
-    if !requested(par, input_context, raw, config) {
+    // GCC supplies its plugin for final links even if every LTO input has
+    // machine code. Use the IR in that case too. With -fno-lto GCC omits
+    // the plugin, and -r can preserve both halves of a fat object.
+    let driver = config.lld_driver_plugin.filter(|path| path.contains("lto_plugin") && Path::new(path).is_file());
+    let optimize_fat = bald_lto::ENABLED && driver.is_some() && !config.kind.is_relocatable();
+    if !optimize_fat && !requested(par, input_context, raw, config) {
         return Ok(None);
     }
     anyhow::ensure!(
@@ -124,7 +127,6 @@ fn load_plugin<'link>(
         (select_llvm_plugin(configured, bitcode, input_context.verbose(), minimum)?, named)
     } else {
         // ld.lld mode: the GCC that wrote the IR, not whichever `gcc` is on PATH.
-        let driver = config.lld_driver_plugin.filter(|path| path.contains("lto_plugin") && Path::new(path).is_file());
         (driver.map(str::to_owned).or_else(default_plugin), false)
     };
     let Some(plugin_path) = plugin_path else {

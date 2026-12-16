@@ -476,7 +476,7 @@ pub struct LinkingArgs {
     /// -plugin <path>: the LTO plugin (GCC's liblto_plugin.so or LLVM's LLVMgold.so).
     pub plugins: Vec<(String, Vec<String>)>,
     pub plugin: Option<String>,
-    /// ld.lld mode: the driver's compiler plugin, which LLD ignores; slim GCC IR uses it.
+    /// ld.lld mode: the driver's compiler plugin, which Bald uses for GCC IR.
     pub lld_driver_plugin: Option<String>,
     /// Plugin options in command-line order, including `-mllvm` and `--lto-O` aliases.
     pub plugin_opts: Vec<String>,
