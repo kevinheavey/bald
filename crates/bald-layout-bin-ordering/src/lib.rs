@@ -703,17 +703,7 @@ fn place_ranked(
         let file = files[id.file().index()];
         !matches!(file.section_name(&file.sections[id.section().index()]), b".init" | b".fini")
     })?;
-    let planned: FxHashSet<_> = plans.iter().map(|plan| plan.out_sec).collect();
-    let orphans: Vec<_> = wanted
-        .iter()
-        .copied()
-        .filter(|id| {
-            placements[id.file().index()][id.section().index()]
-                .out_sec
-                .output_section()
-                .is_some_and(|output| !planned.contains(&output))
-        })
-        .collect();
+    let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
     place_first(&orphans, files, deletions, placements, outsecs, incremental);
     Ok(())
 }

@@ -2,7 +2,7 @@ pub mod ppc64;
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::FixedRecord;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_call_graph_types::NamedCallGraphEdge;
@@ -36,6 +36,26 @@ pub fn place_first(
     incremental: bool,
 ) {
     place(wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
+}
+
+/// Script replay places planned outputs. Preserve the requested rank only
+/// for inputs that still need ordinary placement.
+pub fn ranked_orphans(
+    wanted: &[InputSectionId],
+    placements: &[&mut [Placement]],
+    planned: impl Iterator<Item = OutputSectionId>,
+) -> Vec<InputSectionId> {
+    let planned: FxHashSet<_> = planned.collect();
+    wanted
+        .iter()
+        .copied()
+        .filter(|id| {
+            placements[id.file().index()][id.section().index()]
+                .out_sec
+                .output_section()
+                .is_some_and(|output| !planned.contains(&output))
+        })
+        .collect()
 }
 
 /// Move the sections in `wanted` behind the rest of their output sections,

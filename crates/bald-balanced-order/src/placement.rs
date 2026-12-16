@@ -4,7 +4,7 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::ScriptSecPlan;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 fn fixed(name: &[u8]) -> bool {
     [
@@ -33,7 +33,6 @@ pub(super) fn movable(file: &FileRef<'_>, section: usize, output: &OutputSection
 }
 
 #[expect(clippy::too_many_arguments, reason = "placement keeps phase state and independent policies explicit")]
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn place(
     wanted: &mut [InputSectionId],
     files: &[FileRef],
@@ -54,29 +53,9 @@ pub fn place(
         let si = id.section().index();
         placements[fi][si].out_sec.output_section().is_some_and(|out| movable(&files[fi], si, &outsecs[out]))
     })?;
-    // The existing script replay owns all offsets, symbols, fill and data sites
-    // in planned outputs. Ordinary orphan outputs still use ordinary placement.
-    let planned: FxHashSet<_> = plans.iter().map(|p| p.out_sec).collect();
-    let orphans: Vec<_> = wanted
-        .iter()
-        .copied()
-        .filter(|id| {
-            placements[id.file().index()][id.section().index()]
-                .out_sec
-                .output_section()
-                .is_some_and(|out| !planned.contains(&out))
-        })
-        .collect();
+    let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
     bald_layout_bin_order::place_first(&orphans, files, deletions, placements, outsecs, incremental);
-    let positions: FxHashMap<_, _> = plans
-        .iter()
-        .flat_map(|plan| {
-            plan.items.iter().enumerate().filter_map(|(i, item)| match item {
-                bald_layout_script_types::ScriptItem::Input { section, .. } => Some((*section, i as u64)),
-                _ => None,
-            })
-        })
-        .collect();
+    let positions: FxHashMap<_, _> = plans.iter().flat_map(ScriptSecPlan::input_positions).collect();
     // The report must describe the constrained order, not the requested rank.
     wanted.sort_by_key(|id| {
         let p = &placements[id.file().index()][id.section().index()];
