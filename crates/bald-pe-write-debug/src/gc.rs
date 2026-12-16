@@ -21,12 +21,15 @@ pub(super) fn dead_relocations(
                 object.symbols.len()
             )
         })?;
-        if symbol.section_number > 0
-            && placements
+        // An external defined in a losing COMDAT copy names the kept copy,
+        // which lld-link's records describe; only what is gone is dead.
+        if symbol.section_number > 0 && {
+            let placement = placements
                 .get(symbol.section_number as usize - 1)
-                .context("debug symbol names a missing input section")?
-                .dropped()
-        {
+                .context("debug symbol names a missing input section")?;
+            let external = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+            placement.dropped() && !(external && placement.discarded())
+        } {
             dead.push(relocation.virtual_address as usize);
         }
     }

@@ -94,6 +94,7 @@ mod msvc_cxx_pdb_publics;
 mod msvc_import_descriptors;
 mod native_bitcode_mixing;
 mod optional_include_imports;
+mod pdb_kept_comdat_data;
 mod pdb_module_stream_limit;
 mod pseudo_relocation_narrow_fields;
 mod rad_linker_issues;
