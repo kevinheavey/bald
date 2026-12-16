@@ -44,6 +44,44 @@ fn the_last_entry_operand_names_the_function_in_lc_main() {
     }
 }
 
+/// `-e` names a symbol-table name exactly: `-e _start` is C `start`, so a
+/// file defining only C `_start` (`__start`) has no entry, and `-e start`
+/// does not find `_start`. bald retried each name with one more underscore.
+#[test]
+fn the_entry_operand_is_not_retried_with_an_underscore() {
+    let Some(t) = have_arm64_clang().then(Md::new) else { return };
+    let sdk = Sdk::or_stand_in();
+    let underscored = t.cc("underscored.c", "int _start(void){return 1;}");
+    let plain = t.cc("plain.c", "int start(void){return 2;}");
+    let both = t.cc("both.c", "int start(void){return 3;} int _start(void){return 4;}");
+    let cases = [("_start", &underscored, None), ("start", &plain, None), ("_start", &both, Some("_start"))];
+    for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
+        for (index, &(entry, object, expected)) in cases.iter().enumerate() {
+            let image = t.path(&format!("underscore-{index}"));
+            let output = Command::new(&linker)
+                .args(["-arch", "arm64", "-platform_version", "macos", "13", "13", "-e", entry])
+                .arg(object)
+                .args(sdk.libs())
+                .arg("-o")
+                .arg(&image)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let Some(expected) = expected else {
+                assert!(!output.status.success(), "{linker:?} -e {entry} linked {object:?}");
+                assert!(stderr.contains(entry), "{linker:?}: {stderr}");
+                continue;
+            };
+            assert!(output.status.success(), "{linker:?}: {stderr}");
+            let data = std::fs::read(&image).unwrap();
+            let text = segments(&data).into_iter().find(|s| s.name == "__TEXT").unwrap();
+            let main = load_commands(&data).into_iter().find(|c| c.cmd == 0x8000_0028).unwrap();
+            let offset = Le::get_at::<u64>(&data, main.offset + 8);
+            assert_eq!(text.vmaddr + (offset - text.fileoff), sym_addr(&image, expected), "{linker:?}");
+        }
+    }
+}
+
 #[test]
 fn archive_loading_uses_the_first_spelling_and_force_overrides_start_lib() {
     use bald_test_support_macho::lld_pairs::Image;

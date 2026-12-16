@@ -267,12 +267,13 @@ pub fn source_version_by_default((platform, minos, _): (u32, u32, u32)) -> bool 
         _ => true,
     }
 }
-/// Entry spellings, in preference order. Defaults name the ABI entry exactly.
+/// Entry spellings. `-e` names a symbol-table name exactly, as in ld64.lld:
+/// `-e _start` is C `start`, never `__start`.
 pub fn entry_candidates(entry: &str, static_executable: bool) -> Vec<String> {
     if entry.is_empty() {
         vec![String::from(if static_executable { "start" } else { "_main" })]
     } else {
-        vec![entry.to_string(), format!("_{entry}")]
+        vec![entry.to_string()]
     }
 }
 /// How the output loads one dylib, as the command line named it.

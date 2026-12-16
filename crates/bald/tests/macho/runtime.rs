@@ -697,7 +697,7 @@ fn macho_links_are_deterministic() {
     std::fs::create_dir_all(t.path("d2")).unwrap();
 
     let link = |name: &str| {
-        let out = t.link_to_ok(name, &[&a, &b], &["-e", "p", "-static"]);
+        let out = t.link_to_ok(name, &[&a, &b], &["-e", "_p", "-static"]);
         std::fs::read(out).unwrap()
     };
     assert_eq!(link("d1/out"), link("d2/out"), "two identical links produced different bytes");

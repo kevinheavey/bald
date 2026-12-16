@@ -157,8 +157,8 @@ fn executable_entry_candidates_cannot_disappear_or_change_silently() {
     };
     for (extra, name, diagnostic) in [
         (vec![], "_main", "main"),
-        (vec!["-e", "required"], "_required", "required"),
-        (vec!["-e", "alias", "-alias", "_required", "_alias"], "_required", "alias"),
+        (vec!["-e", "_required"], "_required", "required"),
+        (vec!["-e", "_alias", "-alias", "_required", "_alias"], "_required", "alias"),
     ] {
         let p = Project::new();
         let flags = [&["-L", sdk.lib_dir(), "-lSystem"][..], &extra].concat();

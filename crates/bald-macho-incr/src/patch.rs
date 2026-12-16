@@ -138,7 +138,7 @@ pub fn patch(
     if uuid != snapshot.uuid {
         return Err("the patch snapshot describes another image".into());
     }
-    // Use the same candidate spelling and order as the full writer. The command may name `foo` while the selected symbol is `_foo`.
+    // Use the same candidate spelling and order as the full writer.
     let entry = request
         .entry
         .map(|name| {
