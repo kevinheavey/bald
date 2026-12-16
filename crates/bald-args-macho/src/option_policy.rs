@@ -20,6 +20,42 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Refused options that ld64.lld pairs with a negation, the last of each
+/// pair winning: each with its negation.
+const NEGATABLE: [(&str, &str); 3] = [
+    ("-objc_category_merging", "-no_objc_category_merging"),
+    ("-objc_relative_method_lists", "-no_objc_relative_method_lists"),
+    ("--tail-merge-strings", "--no-tail-merge-strings"),
+];
+
+/// Which negatable refused options are left on by the last of their pair:
+/// `-objc_category_merging -no_objc_category_merging` asks for nothing
+/// Bald lacks.
+#[derive(Debug, Default, Clone)]
+pub struct NegatableRefusals {
+    on: [bool; NEGATABLE.len()],
+}
+
+impl NegatableRefusals {
+    /// Claims a negation, or under ld64 syntax either option of a pair.
+    pub fn take(&mut self, arg: &str, ld64_syntax: bool) -> bool {
+        let Some((index, on)) = NEGATABLE
+            .iter()
+            .enumerate()
+            .find_map(|(index, &(yes, no))| (arg == no || (ld64_syntax && arg == yes)).then(|| (index, arg == yes)))
+        else {
+            return false;
+        };
+        self.on[index] = on;
+        true
+    }
+
+    /// The option left on and why it is refused, if any.
+    pub fn refused(&self) -> Option<(&'static str, &'static str)> {
+        NEGATABLE.iter().zip(self.on).find(|&(_, on)| on).and_then(|((option, _), _)| unsupported(option))
+    }
+}
+
 /// ld64 options Bald accepts without doing what they ask, as ld64.lld
 /// does, warning: each with how many values it takes and why.
 pub fn ignored(arg: &str) -> Option<(usize, &'static str)> {
@@ -74,10 +110,7 @@ pub fn already(arg: &str) -> bool {
     matches!(
         arg,
         "-reproducible"
-            | "-no_objc_category_merging"
-            | "-no_objc_relative_method_lists"
             | "-no_dtrace_dof"
-            | "--no-tail-merge-strings"
             | "--no-warn-thin-archive-missing-members"
             | "-ld_classic"
             | "-ld_new"

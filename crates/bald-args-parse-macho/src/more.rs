@@ -14,6 +14,9 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         Some((name, value)) if name.starts_with("--") => (name, Some(value)),
         _ => (arg, None),
     };
+    if state.macho.negatable_refusals.take(arg, state.macho.ld64_syntax) {
+        return Ok(true);
+    }
     if state.macho.ld64_syntax
         && let Some((option, why)) = unsupported(name)
     {

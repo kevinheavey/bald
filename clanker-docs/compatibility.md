@@ -693,6 +693,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--compression-sort*`/`--irpgo-profile-sort` spellings are refused if the
   last of each still asks for it. `--irpgo-profile` alone and
   `--verbose-bp-section-orderer` are accepted, as they change nothing.
+  Likewise `-objc_category_merging`, `-objc_relative_method_lists` and
+  `--tail-merge-strings` are refused only if a later `-no_`/`--no-` form
+  does not undo them.
 - The last `-sectalign` for a section wins, as in ld64.lld, but never lowers
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write

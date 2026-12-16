@@ -211,3 +211,21 @@ fn allowable_clients_are_deduplicated_in_order() {
     let state = claim_all(&["-allowable_client", "B", "-allowable_client", "A", "-allowable_client", "B"]).unwrap();
     assert_eq!(state.macho.allowable_clients, ["B", "A"]);
 }
+
+/// As in ld64.lld the last of a refused option and its negation wins, so
+/// `-objc_category_merging -no_objc_category_merging` asks for nothing.
+#[test]
+fn negated_refused_options_keep_the_last_request() {
+    for (args, refused) in [
+        (&["-objc_category_merging", "-no_objc_category_merging"][..], None),
+        (&["-no_objc_category_merging", "-objc_category_merging"], Some("-objc_category_merging")),
+        (&["-objc_relative_method_lists", "-no_objc_relative_method_lists"], None),
+        (&["-no_objc_relative_method_lists", "-objc_relative_method_lists"], Some("-objc_relative_method_lists")),
+        (&["--tail-merge-strings", "--no-tail-merge-strings"], None),
+        (&["--tail-merge-strings", "-no_objc_category_merging"], Some("--tail-merge-strings")),
+        (&["--no-tail-merge-strings"], None),
+    ] {
+        let state = claim_all(args).unwrap();
+        assert_eq!(state.macho.negatable_refusals.refused().map(|(option, _)| option), refused, "{args:?}");
+    }
+}
