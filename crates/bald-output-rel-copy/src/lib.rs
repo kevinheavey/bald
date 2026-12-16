@@ -26,6 +26,11 @@ pub fn copy(
     let mut code: Vec<(usize, u64, u64)> = Vec::new();
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
+    // GNU mode, and any link that deleted records, folds every byte after an
+    // input's last record into that record. An LLD-mode link otherwise keeps
+    // its inputs' bytes and only covers alignment gaps between inputs: four
+    // zero bytes there would terminate the table early (`ld -r` trims the
+    // final FDE's padding, leaving inputs that are not a multiple of 8).
     let bridge_unwind = !lld || !deletions.is_empty();
     for input in bald_output_rel_metadata::unwind::inputs(files) {
         let object = input.object();
@@ -48,11 +53,11 @@ pub fn copy(
                     object.name
                 ))
             })?;
-            let is_unwind = bridge_unwind && {
+            let skip = output_section.is_nobits() || output_section.ignores_input_contents();
+            let is_unwind = (bridge_unwind || !skip) && {
                 let name = object.section_name(&object.sections[section_index]);
                 name == b".eh_frame" || name.starts_with(b".eh_frame.")
             };
-            let skip = output_section.is_nobits() || output_section.ignores_input_contents();
             if skip && !is_unwind {
                 continue;
             }
@@ -164,7 +169,7 @@ pub fn copy(
             }
         }
     }
-    bald_output_rel_metadata::unwind::bridge(unwind, offsets, out)?;
+    bald_output_rel_metadata::unwind::bridge(unwind, offsets, out, !bridge_unwind)?;
     // Ordinary partial links end at their final input span. Only script
     // location-counter/data statements can leave an unrepresented tail.
     if !bin.script_plans.is_empty() {

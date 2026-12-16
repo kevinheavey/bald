@@ -29,6 +29,7 @@ struct Section {
 /// Discovery sees temporary call relocations so imported/weak initializers
 /// receive exactly the stubs and GOT slots a call to that function needs.
 pub fn convert(
+    _dyld: bald_macho_core::Dyld,
     par: &bald_par::Par,
     objects: &mut [MachoObject<'_>],
     live: Option<&LiveSections>,

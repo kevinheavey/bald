@@ -21,7 +21,7 @@ pub struct ImageLayout {
     pub install_name: String,
     pub sizeofcmds: u32,
     pub arm64e: bool,
-    pub chained: bool,
+    pub chained: Option<bald_macho_core::Dyld>,
     pub text_vmsize: u64,
     pub text_filesize: u64,
     pub data_vmaddr: u64,
@@ -333,13 +333,13 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         );
     // arm64e's authenticated pointers exist only as chained fixups, which
     // replace LC_DYLD_INFO_ONLY with two linkedit_data_commands.
-    let chained = arch.is_64() && mode.has_dyld() && (opts.chained_fixups || arm64e);
+    let chained = mode.dyld().filter(|_| arch.is_64() && (opts.chained_fixups || arm64e));
     // iOS and tvOS 12 dyld predates LC_DYLD_CHAINED_FIXUPS; ld64 gives such
     // arm64e images threaded binds, which bald does not write.
-    if chained && arm64e && matches!(opts.platform_version, (2 | 3 | 7 | 8, minos, _) if minos < 13 << 16) {
+    if chained.is_some() && arm64e && matches!(opts.platform_version, (2 | 3 | 7 | 8, minos, _) if minos < 13 << 16) {
         anyhow::bail!("arm64e before iOS and tvOS 13 needs threaded binds, which are not supported");
     }
-    let dyld_meta_size = if chained { 2 * LINKEDIT_DATA_CMD_SIZE } else { DYLD_INFO_CMD_SIZE };
+    let dyld_meta_size = if chained.is_some() { 2 * LINKEDIT_DATA_CMD_SIZE } else { DYLD_INFO_CMD_SIZE };
     let rpaths_sz = rpaths_size(opts.rpaths)?;
     let page_zero_size = if opts.header.pagezero_size == Some(0) { 0 } else { segment_command_size(arch, 0)? };
     let mode_command_sizes: &[u32] = if dylib {

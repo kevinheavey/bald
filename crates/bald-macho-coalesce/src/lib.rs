@@ -369,6 +369,16 @@ pub fn weak_folds(
             let mut folds = Vec::new();
             let mut independent = vec![false; object.sections.len()];
             for (si, symbol) in object.symbols.iter().enumerate() {
+                // Another label inside the atom names code or data beyond the
+                // copy (a section without subsections, or an `l` label): a
+                // reference to it must not land at the winner plus its offset.
+                if !symbol.is_stab()
+                    && symbol.is_defined_sect()
+                    && !(symbol.is_ext() && symbol.is_weak_def())
+                    && object.sections.get(object.sym_sect[si].index()).is_some_and(|s| s.addr != symbol.n_value)
+                {
+                    independent[object.sym_sect[si].index()] = true;
+                }
                 if symbol.is_stab() || !symbol.is_ext() || !symbol.is_defined_sect() {
                     continue;
                 }

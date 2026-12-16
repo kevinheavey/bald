@@ -49,6 +49,20 @@ impl Arch64 {
         }
     }
 }
+/// Layout of an architecture's __LD,__compact_unwind records.
+#[derive(Clone, Copy)]
+pub struct CompactUnwindRecord(u64);
+impl CompactUnwindRecord {
+    pub const fn bytes(self) -> u64 {
+        self.0
+    }
+    pub const fn index(self, offset: u64) -> usize {
+        (offset / self.0) as usize
+    }
+    pub const fn span(self, count: usize) -> u64 {
+        count as u64 * self.0
+    }
+}
 impl Arch {
     pub const fn as_64(self) -> Option<Arch64> {
         match self {
@@ -95,8 +109,8 @@ impl Arch {
     }
     /// Bytes in one `__LD,__compact_unwind` record: five fields, three of
     /// them pointers (start, personality, LSDA).
-    pub const fn compact_unwind_record(self) -> u64 {
-        if self.is_64() { 32 } else { 20 }
+    pub const fn compact_unwind_record(self) -> CompactUnwindRecord {
+        CompactUnwindRecord(3 * self.ptr_size() + 2 * 4)
     }
     /// Whether headers and pointers are the 64-bit forms.
     pub const fn is_64(self) -> bool {
@@ -174,7 +188,13 @@ impl OutputKind {
         }
     }
 }
+/// Permission for dyld-only records, derived from the resolved image mode.
+#[derive(Clone, Copy)]
+pub struct Dyld(());
 impl OutputMode {
+    pub const fn dyld(self) -> Option<Dyld> {
+        if self.has_dyld() { Some(Dyld(())) } else { None }
+    }
     pub const fn header_symbol(self) -> &'static [u8] {
         match self {
             Self::StaticExecutable | Self::DynamicExecutable => OutputKind::Executable,

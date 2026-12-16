@@ -3405,3 +3405,52 @@ Ruled out this round:
 | Output unmap discarded by 4 or 8 pool workers instead of 2 | level / +0.6 ms (the file's dirty-page lock) |
 | A reused output's merge-only sections (`.debug_str`) written beside the copy instead of after it | +1.2 ms; byte-identical. (Writing every group beside the copy is wrong: a reused output's jobs clear the gaps beside them, where a mixed section such as `.rodata` holds merged fragments.) |
 | Large retained merge groups split into 4096-write tasks after the copy | level |
+
+### Ruff over an existing output beats pinned Wild (2026-12-16, evening)
+
+`benchall.sh 21` at f33114bfa4 (medians, ms; Bald / Wild / Wild pinned to
+Bald's CCD at 16 threads):
+
+| link | fresh | over an existing output |
+|---|---|---|
+| ruff | 78.5 / 115.8 / 90.0 | 69.9 / 76.4 / 70.6 (61 rounds: 69.1 against 71.1) |
+| rust-analyzer | 190.4 / 285.6 / 227.9 | 172.6 / 198.0 / 191.4 |
+| typst | 312.7 / 583.1 / 499.5 | 309.6 / 425.0 / 432.6 |
+| CMake | 77.8 / 131.5 / 96.7 | 72.1 / 92.6 / 81.7 |
+
+How it closed (ruff over its output, 74.7 -> 69.1 ms), each verified
+byte-identical:
+
+- Serial stretches where the pool waited, found with markers aligned to
+  perf samples through their stderr writes (`mwin.py`): the GC pipeline's
+  0.7 MB slot table (aaf944107a), input dedup's member table (6f6a1084c8),
+  the lazy table's slot fill (52c0d22c28), the lazy members' slot clear
+  (895eb7bfb5), the reused output's gap planning (f7b7a946f0, f33114bfa4)
+  and the leftover build-ID chunks split by count (4de45a2a21).
+- Fewer copies: the grouped merge's records in one exactly sized vector
+  per group (6897a54700), its fragment tables written by the dedup shards
+  (d3a12a4305).
+- A reused output's population stops within a 256 KiB chunk instead of a
+  2 MiB one when the write starts (9fc12a37da; typst -5 ms).
+- With those waits gone, more workers finally pay: a byte-large link of
+  300-500 inputs over an output it reuses takes every CPU of its mask but
+  the population thread's (15 of 16; 3ae7a71507). Fresh outputs keep 12:
+  their preparation runs several threads (ruff fresh +3.7 ms at 15).
+
+Measurement notes:
+
+- Two builds of the same logic can differ by ~1 ms on ruff from code
+  layout alone (a never-taken debug branch moved one build by 1.4 ms over
+  41 rounds). Confirm sub-millisecond wins with markers, not only walls.
+- `--stats`' `cpus` column counts helper threads too; it is not the pool
+  width.
+- With perf recording, markers drift from samples; align them by the
+  markers' own `write(2, ...)` syscalls (record the tracepoint with
+  `-c 1` and cycles with an explicit period, not `-F`).
+
+Not kept: prefetching GOT-relative instruction bytes in the relocation
+scan (layout level), a 32-bit fast path for debug-section words (+0.5 ms
+ruff, +3.3 rust-analyzer), pre-sized extraction walks (level), longer or
+shorter Rayon idle spinning (128 rounds +1.5 ms, 8 level), the eager GC
+scan after selection instead of beside it (+0.4 ms), zeroed slot
+allocation (mimalloc still writes it).

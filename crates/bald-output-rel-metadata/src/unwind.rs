@@ -181,7 +181,9 @@ pub struct BridgeSpan<'a> {
 }
 
 /// Use contributions already decoded by the copy pass, including relaxed bytes.
-pub fn bridge(mut spans: Vec<BridgeSpan<'_>>, offsets: &[u64], output: &mut [u8]) -> Result<()> {
+/// With `gaps_only`, an input followed directly by the next is left as it is
+/// (bytes after its last record included), so only padding is scanned for.
+pub fn bridge(mut spans: Vec<BridgeSpan<'_>>, offsets: &[u64], output: &mut [u8], gaps_only: bool) -> Result<()> {
     spans.sort_by_key(|span| (span.section, span.start));
     for pair in spans.windows(2) {
         let span = &pair[0];
@@ -189,6 +191,7 @@ pub fn bridge(mut spans: Vec<BridgeSpan<'_>>, offsets: &[u64], output: &mut [u8]
         let (section, start, size) = (span.section, span.start, span.size);
         let next = next_span.start;
         if section != next_span.section
+            || (gaps_only && start + size == next)
             || next
                 != bald_arithmetic::checked_align_up_pow2(start + size, next_span.align)
                     .context("unwind input alignment overflow")?

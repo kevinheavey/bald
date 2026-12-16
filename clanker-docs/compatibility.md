@@ -98,6 +98,14 @@ reference linkers and known limitations.
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
   both.
+- `-r` in LLD mode extends the last record of an input `.eh_frame` over the
+  alignment padding before the next input, as GNU mode (and GNU ld) do.
+  ld.lld (18 to 23) leaves the zero fill, which reads as a terminator when
+  the input's size is not a multiple of its alignment (GNU `ld -r` output
+  trims the last FDE's padding: 0x2c bytes, align 8): every later record is
+  lost, and a final link fails ("relocation is not in any piece") or, with
+  GNU ld, aborts C++ throws. LLD mode only touches records at such gaps; GNU
+  mode also folds bytes after an input's last record into it.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
@@ -694,6 +702,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
     objects may go into an x86_64h image.
   - Bitcode archive members for another architecture are skipped like
     native ones.
+  - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
+    in slidable images, since no fixup can slide it; link with `-no_pie`.
+    ld64 refuses it in dylibs and turns PIE off in executables with a warning.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated
@@ -919,6 +930,13 @@ been run on a native Windows loader.
   `--lto-whole-program-visibility` and the PGO and remarks options.
 - Mach-O `--lto-emit-llvm` and lld-link's `/lldemit:llvm|asm|obj` write the
   last task's bitcode only.
+- Mach-O weak definitions stay exported when any copy is visible, native or
+  bitcode, including copies beside `-load_hidden` bitcode members. Not done:
+  a native `-load_hidden` member that prevails over a visible bitcode copy
+  still hides the name (LTO drops the bitcode copy first).
+- Mach-O `-flat_namespace` executables do not keep definitions that only a
+  flat-namespace dylib's undefined symbols use: LTO may internalize them and
+  `-dead_strip` may remove them (ld64 treats those imports as roots).
 
 ## AArch64 ELF
 

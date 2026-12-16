@@ -42,7 +42,7 @@ fn copied_and_relaxed_contributions_bridge_padding_in_both_formats_and_orders() 
                         data: if owned { Cow::Owned(data.clone()) } else { Cow::Borrowed(&data) },
                     },
                 ];
-                bridge(spans, &[0, 16], &mut output).unwrap();
+                bridge(spans, &[0, 16], &mut output, false).unwrap();
                 let length = if extended {
                     let bytes = output[20..28].try_into().unwrap();
                     if big { u64::from_be_bytes(bytes) } else { u64::from_le_bytes(bytes) }

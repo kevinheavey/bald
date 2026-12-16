@@ -66,6 +66,47 @@ fn is_data_pointer(obj: &MachoObject<'_>, r: &RelocationInfo) -> bool {
     }
 }
 
+/// A movw/movt pair (`ARM_RELOC_HALF`) holds an absolute address that no
+/// rebase or bind can patch, so a slidable image may only use it for an
+/// absolute value. ld64 refuses the rest.
+#[cold]
+fn half_needs_fixup(
+    obj: &MachoObject<'_>,
+    object_id: ObjectId,
+    r: &RelocationInfo,
+    globals: &FxHashMap<NameId, Def>,
+    object_names: &ObjectNames,
+    imports: &FxHashMap<NameId, DylibOrdinal>,
+    sec: &MachoSection,
+) -> Result<()> {
+    let target = if r.is_extern() {
+        let symbol_id = SymbolId::from_raw(r.symbolnum());
+        let symbol = &obj.symbols[symbol_id.index()];
+        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
+        if symbol.is_absolute()
+            || (!symbol.is_defined_sect() && matches!(globals.get(&name), Some(Def::Absolute { .. })))
+        {
+            return Ok(());
+        }
+        let imported = import_ord(obj, *r, name, imports).is_some();
+        let kind = if imported { "an imported symbol" } else { "a symbol in the image" };
+        format!("{kind} `{}`", String::from_utf8_lossy(obj.sym_name(symbol)))
+    } else if r.symbolnum() == 0 {
+        // Section 0 marks an absolute value (a scattered one sets a high bit).
+        return Ok(());
+    } else {
+        "an address in the image".to_owned()
+    };
+    bail!(
+        "{}: movw/movt in {},{} at offset {:#x} takes the absolute address of {target}, which no \
+         dyld fixup can slide; compile without -mdynamic-no-pic or link with -no_pie",
+        obj.name,
+        sec.segname,
+        sec.sectname,
+        r.r_address
+    )
+}
+
 fn pointer_addend(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo) -> Result<i64> {
     let bytes = obj.section_bytes(sec);
     let offset = r.r_address as usize;
@@ -161,6 +202,10 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                         continue;
                     }
                     let arm = obj.cputype == bald_macho_types::CPU_TYPE_ARM;
+                    if arm && !no_pie && r.r_type() == bald_macho_types::ARM_RELOC_HALF {
+                        half_needs_fixup(obj, object_id, r, globals, object_names, imports, sec)?;
+                        continue;
+                    }
                     let narrow = !arm && r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
                     if !is_data_pointer(obj, r) && !narrow {
                         continue;
@@ -171,6 +216,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     let signing = auth_and_addend(obj, sec, r)?;
                     let auth = signing.map(|(auth, _)| auth);
                     let mut weak_name = None;
+                    let mut thumb_def = false;
                     let mut bound = false;
                     if r.is_extern() {
                         let symbol_id = SymbolId::from_raw(r.symbolnum());
@@ -185,7 +231,13 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                         }
                         bound = import_ord(obj, *r, name, imports).is_some();
                         if weak_defs.contains(&name) {
-                            weak_name = Some(obj.sym_name(&obj.symbols[symbol_id.index()]));
+                            weak_name = Some(obj.sym_name(symbol));
+                            // The field of a pointer to a Thumb definition in
+                            // this object carries the Thumb bit, which the
+                            // bound address already holds (ld64 drops it).
+                            thumb_def = arm
+                                && symbol.is_defined_sect()
+                                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
                         }
                     }
                     if no_pie && !bound && weak_name.is_none() {
@@ -234,6 +286,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                             name: name.to_vec(),
                             addend: match signing {
                                 Some((_, addend)) => addend,
+                                None if thumb_def => pointer_addend(obj, sec, r)? & !1,
                                 None => pointer_addend(obj, sec, r)?,
                             },
                             auth,

@@ -8,7 +8,7 @@ use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alig
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
 use bald_macho_incr_state::gone::Gone;
-use bald_macho_incr_state::{AtomState, GlobalState, StateView};
+use bald_macho_incr_state::{AtomState, GlobalState, Recorded, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
 use bald_symbol_pattern::bytes::BytePattern;
@@ -310,13 +310,14 @@ pub fn prepare(
             if globals.contains_key(&name) || imports.names.contains(&name) {
                 continue;
             }
-            if let Some(global) = global_of(name) {
-                // The full link allocated commons past every atom, and
-                // commons::check proved their declarations unchanged.
-                if global.flags & GlobalState::COMMON != 0 {
-                    globals.insert(name, Def::Common { addr: global.addr });
-                    continue;
-                }
+            if let Some(recorded) = global_of(name).map(bald_macho_incr_state::Global::recorded) {
+                let global = match recorded {
+                    Recorded::Common(addr) => {
+                        globals.insert(name, Def::Common { addr });
+                        continue;
+                    }
+                    Recorded::Definition(global) => global,
+                };
                 let Some(definer) = global.definer.filter(|d| !old_set.contains(&d.get())) else {
                     lost.push(global.name.to_owned());
                     continue;

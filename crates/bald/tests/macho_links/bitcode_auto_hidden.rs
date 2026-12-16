@@ -11,7 +11,8 @@ const MH_WEAK_DEFINES: u32 = 0x8000;
 /// `.weak_def_can_be_hidden` (ld64; ld64.lld 23 ANDs `weakDefCanBeHidden`
 /// across copies). Another image's copy of the inline function no longer
 /// coalesces with this one, so `&inl` differs between images (C++ requires one
-/// address).
+/// address). The same holds with the roles swapped: a native auto-hidden copy
+/// loaded first does not hide an address-taken bitcode copy.
 #[test]
 fn bitcode_auto_hidden_copy_does_not_hide_a_native_exported_copy() {
     bald_test_support_host_tools::skip_unless!(
@@ -23,45 +24,49 @@ fn bitcode_auto_hidden_copy_does_not_hide_a_native_exported_copy() {
     for arch in ["arm64", "x86_64"] {
         for lto in ["-flto=full", "-flto=thin"] {
             let tgt = target(arch);
-            let tag = format!("{arch}_{}", &lto[6..]);
-            let bitcode = t.compile(
-                &["clang++", "-target", &tgt],
-                &format!("use_{tag}.cpp"),
-                &format!("{header}int use_a(int x) {{ return inl(x); }}\n"),
-                &["-O1", lto],
-            );
-            let native = t.compile(
-                &["clang++", "-target", &tgt],
-                &format!("addr_{tag}.cpp"),
-                &format!("{header}int (*addr_b())(int) {{ return &inl; }}\n"),
-                &["-O1"],
-            );
-            let (path, out) = link(
-                &t,
-                &format!("libinl_{tag}.dylib"),
-                arch,
-                &[&bitcode, &native],
-                &["-dylib", "-install_name", "@rpath/libinl.dylib"],
-            );
-            assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
-            let image = std::fs::read(&path).unwrap();
-            let inl: Vec<_> = symbol_table(&image).into_iter().filter(|s| s.name == "__Z3inli").collect();
-            assert!(!inl.is_empty(), "{tag}: no __Z3inli in the symbol table");
-            assert!(
-                inl.iter().all(|s| s.n_type & N_EXT != 0),
-                "{tag}: the native copy of inl() is not .weak_def_can_be_hidden, so ld64.lld 23 keeps it a \
+            for swap in [false, true] {
+                let tag = format!("{arch}_{}_{swap}", &lto[6..]);
+                let (use_flags, addr_flags) =
+                    if swap { (&["-O1"][..], &["-O1", lto][..]) } else { (&["-O1", lto][..], &["-O1"][..]) };
+                let auto_hidden = t.compile(
+                    &["clang++", "-target", &tgt],
+                    &format!("use_{tag}.cpp"),
+                    &format!("{header}int use_a(int x) {{ return inl(x); }}\n"),
+                    use_flags,
+                );
+                let address_taken = t.compile(
+                    &["clang++", "-target", &tgt],
+                    &format!("addr_{tag}.cpp"),
+                    &format!("{header}int (*addr_b())(int) {{ return &inl; }}\n"),
+                    addr_flags,
+                );
+                let (path, out) = link(
+                    &t,
+                    &format!("libinl_{tag}.dylib"),
+                    arch,
+                    &[&auto_hidden, &address_taken],
+                    &["-dylib", "-install_name", "@rpath/libinl.dylib"],
+                );
+                assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
+                let image = std::fs::read(&path).unwrap();
+                let inl: Vec<_> = symbol_table(&image).into_iter().filter(|s| s.name == "__Z3inli").collect();
+                assert!(!inl.is_empty(), "{tag}: no __Z3inli in the symbol table");
+                assert!(
+                    inl.iter().all(|s| s.n_type & N_EXT != 0),
+                    "{tag}: the native copy of inl() is not .weak_def_can_be_hidden, so ld64.lld 23 keeps it a \
                  weak external; bald made it non-external: {inl:?}"
-            );
-            assert!(
-                exports_text(&path).contains("__Z3inli"),
-                "{tag}: ld64.lld 23 exports __Z3inli; bald's export trie lacks it:\n{}",
-                exports_text(&path)
-            );
-            assert_ne!(
-                Le::get_at::<u32>(&image, 24) & MH_WEAK_DEFINES,
-                0,
-                "{tag}: the dylib exports a weak definition, so MH_WEAK_DEFINES must be set"
-            );
+                );
+                assert!(
+                    exports_text(&path).contains("__Z3inli"),
+                    "{tag}: ld64.lld 23 exports __Z3inli; bald's export trie lacks it:\n{}",
+                    exports_text(&path)
+                );
+                assert_ne!(
+                    Le::get_at::<u32>(&image, 24) & MH_WEAK_DEFINES,
+                    0,
+                    "{tag}: the dylib exports a weak definition, so MH_WEAK_DEFINES must be set"
+                );
+            }
         }
     }
 }
@@ -148,6 +153,67 @@ fn bitcode_archive_member_is_not_loaded_for_a_name_an_earlier_archive_provides()
                 "{tag}: libfoo.dylib, before libbar.a, defines _compat_hash, so ld64.lld 23 imports it and leaves \
                  libbar.a(bcompat.o) out; bald linked the bitcode member's copy (imports: {undefined:?})"
             );
+        }
+    }
+}
+
+/// `-load_hidden` hides only the definitions its archives provide. Weak
+/// copies coalesce, so a weak name stays exported when any copy outside those
+/// archives is visible, as it does when every input is native. A bitcode
+/// member loaded first used to hide the name for all copies.
+#[test]
+fn hidden_archive_bitcode_does_not_hide_visible_weak_copies() {
+    let Some(t) = Md::with_tools() else { return };
+    let hidden_src = "int hfun(void) { return 1; }\n\
+                      __attribute__((weak)) int w(void) { return 3; }\n\
+                      __attribute__((weak)) int wd = 5;\n";
+    let visible_src = "__attribute__((weak)) int w(void) { return 4; }\n\
+                       __attribute__((weak)) int wd = 6;\n\
+                       int dfun(void) { return w() + wd; }\n";
+    for arch in ["arm64", "x86_64"] {
+        let tgt = target(arch);
+        for hidden_lto in ["", "-flto", "-flto=thin"] {
+            for visible_lto in ["", "-flto"] {
+                // Not yet: a native hidden member prevails over the visible
+                // bitcode copy, which LTO then drops (compatibility.md).
+                if hidden_lto.is_empty() && !visible_lto.is_empty() {
+                    continue;
+                }
+                let tag = format!("{arch}{hidden_lto}{visible_lto}");
+                let cc = |name: &str, src: &str, lto: &str| {
+                    let flags: Vec<&str> = ["-O2", lto].into_iter().filter(|flag| !flag.is_empty()).collect();
+                    t.compile(&["clang", "-target", &tgt], &format!("{name}{tag}.c"), src, &flags)
+                };
+                let hidden = cc("h", hidden_src, hidden_lto);
+                let visible = cc("d", visible_src, visible_lto);
+                let user = cc("n", "int hfun(void);\nint api(void) { return hfun(); }\n", "");
+                let archive = t.archive(&format!("libh{tag}.a"), &[&hidden]);
+                let archive = archive.to_str().unwrap();
+                let (path, out) = link(
+                    &t,
+                    &format!("lib{tag}.dylib"),
+                    arch,
+                    &[&user],
+                    // The archive member loads first, for `_hfun`.
+                    &[
+                        "-dylib",
+                        "-install_name",
+                        "@rpath/lib.dylib",
+                        "-load_hidden",
+                        archive,
+                        visible.to_str().unwrap(),
+                    ],
+                );
+                assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
+                let exports = exports_text(&path);
+                for name in ["_api", "_dfun", "_w", "_wd"] {
+                    assert!(
+                        exports.lines().any(|line| line.split_whitespace().nth(1) == Some(name)),
+                        "{tag}: {name}\n{exports}"
+                    );
+                }
+                assert!(!exports.contains("_hfun"), "{tag}:\n{exports}");
+            }
         }
     }
 }

@@ -682,6 +682,27 @@ mod tests {
     }
 }
 
+/// Image-relative LC_FUNCTION_STARTS value, including the Thumb bit.
+/// A previous image already encoded that bit in its deltas.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(transparent)]
+pub struct FunctionStart(u64);
+impl FunctionStart {
+    #[inline]
+    pub fn for_symbol(cpu: i32, symbol: &bald_macho_types::Nlist64, offset: u64) -> Self {
+        let thumb = cpu == bald_macho_types::CPU_TYPE_ARM && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
+        Self(offset | u64::from(thumb))
+    }
+    #[inline]
+    pub fn next(self, delta: u64) -> Self {
+        Self(self.0 + delta)
+    }
+    #[inline]
+    pub fn offset(self) -> u64 {
+        self.0
+    }
+}
+
 /// `LC_FUNCTION_STARTS`: ULEB128 deltas between function addresses.
 ///
 /// Each value is the distance from the previous function start, the first
@@ -691,7 +712,11 @@ mod tests {
 ///
 /// `addrs` are image-relative offsets; they are sorted and deduplicated here,
 /// so callers may pass them in any order.
-pub fn encode_function_starts(mut addrs: Vec<u64>) -> Vec<u8> {
+///
+/// ```compile_fail,E0308
+/// bald_macho_dyld::encode_function_starts(vec![0x460u64]);
+/// ```
+pub fn encode_function_starts(mut addrs: Vec<FunctionStart>) -> Vec<u8> {
     // A patch passes the image's sorted starts and then its new ones: the
     // stable sort merges such runs in linear time.
     addrs.sort();
@@ -701,7 +726,7 @@ pub fn encode_function_starts(mut addrs: Vec<u64>) -> Vec<u8> {
     }
     let mut out = Vec::with_capacity(addrs.len() + 8);
     let mut prev = 0u64;
-    for a in addrs {
+    for FunctionStart(a) in addrs {
         // A delta of 0 would terminate the list, which is why duplicates are
         // removed above rather than encoded.
         uleb(&mut out, a - prev);
@@ -716,7 +741,17 @@ pub fn encode_function_starts(mut addrs: Vec<u64>) -> Vec<u8> {
 
 #[cfg(test)]
 mod function_starts_tests {
-    use super::encode_function_starts;
+    use super::{FunctionStart, encode_function_starts};
+
+    #[test]
+    fn thumb_starts_survive_a_patch() {
+        use bald_macho_types::{CPU_TYPE_ARM, CPU_TYPE_ARM64, N_ARM_THUMB_DEF, Nlist64};
+        let symbol = Nlist64 { n_strx: 0, n_type: 0, n_sect: 0, n_desc: N_ARM_THUMB_DEF, n_value: 0 };
+        let thumb = FunctionStart::for_symbol(CPU_TYPE_ARM, &symbol, 0x100);
+        let other = FunctionStart::for_symbol(CPU_TYPE_ARM64, &symbol, 0x100);
+        let previous = FunctionStart::default().next(0x101);
+        assert_eq!(decode(&encode_function_starts(vec![other, previous, thumb])), [0x100, 0x101]);
+    }
 
     fn decode(b: &[u8]) -> Vec<u64> {
         let (mut i, mut addr, mut out) = (0usize, 0u64, Vec::new());
@@ -744,7 +779,7 @@ mod function_starts_tests {
     /// image offset 0x460: `e0 08 00` then padding to 8 bytes.
     #[test]
     fn matches_ld64_for_a_single_function() {
-        let b = encode_function_starts(vec![0x460]);
+        let b = encode_function_starts(vec![FunctionStart(0x460)]);
         assert_eq!(b.len(), 8, "padded to 8");
         assert_eq!(&b[..3], &[0xe0, 0x08, 0x00]);
         assert_eq!(decode(&b), vec![0x460]);
@@ -754,7 +789,7 @@ mod function_starts_tests {
     /// produce a zero delta, which would silently truncate the list.
     #[test]
     fn sorts_dedups_and_round_trips() {
-        let b = encode_function_starts(vec![0x800, 0x100, 0x800, 0x4000, 0x100]);
+        let b = encode_function_starts([0x800, 0x100, 0x800, 0x4000, 0x100].map(FunctionStart).to_vec());
         assert_eq!(decode(&b), vec![0x100, 0x800, 0x4000]);
     }
 
