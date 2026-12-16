@@ -412,8 +412,10 @@ pub fn check_duplicate_weak(
     if symbols.weak_aliases.is_empty() {
         return Ok(Vec::new());
     }
+    // A strong definition settles the name when symbols resolve, before
+    // /OPT:REF can collect it, as in lld-link.
     let duplicates =
-        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].dropped());
+        bald_pe_weak::duplicates::definitions(par, objects, msvc_weak, |oi, si| !placements[oi][si].discarded());
     if let Some(first) = duplicates.first().filter(|_| !warn) {
         anyhow::bail!("{first}");
     }

@@ -114,5 +114,6 @@ mod timestamp_pdb_reproducibility;
 mod tls_callbacks_and_debug_directory_growth;
 mod unusual_coff_inputs;
 mod warm_fresh_links;
+mod weak_default_duplicates;
 mod whole_archive_import_objects;
 mod xlink_response_files;

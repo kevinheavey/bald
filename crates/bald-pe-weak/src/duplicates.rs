@@ -65,7 +65,9 @@ pub fn definitions(
             let Some(fallback) = object.symbols.get(id.index()) else {
                 continue;
             };
-            let target = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+            // A weak default that is itself weak names the same global as
+            // any other object's default of that name.
+            let target = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL || is_weak(fallback) {
                 Target::External(object.symbol_name(fallback))
             } else {
                 Target::Local(fallback as *const _)
