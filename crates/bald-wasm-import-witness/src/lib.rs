@@ -377,8 +377,12 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
                 let mut targets = object.relocs(chunk).iter().filter_map(|r| r.symbol_index());
                 targets.any(|t| object.symbols.get(t.0 as usize).is_some_and(binds))
             };
-            if (i == 0 && !root_holds(w.root, object, si)) || next.is_empty() || !chunk(object, si).is_some_and(refers)
-            {
+            if i == 0 && !root_holds(w.root, object, si) {
+                return None;
+            }
+            // A replaced member's own definition ends its chain.
+            let own = matches!(&w.target, Target::Member(unit) if after.is_none() && *unit == units[o]);
+            if !own && (next.is_empty() || !chunk(object, si).is_some_and(refers)) {
                 return None;
             }
             w.nodes[i].unit = units[o].clone().into_owned();

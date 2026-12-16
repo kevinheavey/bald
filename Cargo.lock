@@ -24401,6 +24401,7 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",
+ "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
  "bald-wasm-incr",

@@ -3076,6 +3076,82 @@ fn re_placed_strings_take_their_merged_places() {
     }
 }
 
+/// Links `main` with an rlib of each step's members (codegen-unit name,
+/// source), each build with its own unit suffix, and the verdicts; each
+/// relink must behave as a scratch link.
+fn rlib_steps(main: &str, steps: &[&[(&str, &str)]]) -> Option<Vec<Verdict>> {
+    let mut t = Relink::with_clang(&["--incremental"])?;
+    t.add("main.c", main, &["-O1"]);
+    let main = t.inputs.clone();
+    let mut verdicts = Vec::new();
+    for (step, members) in steps.iter().enumerate() {
+        let session = format!("{step:07}");
+        let rlib = t.path("libdep-a8ad5cf6355cea55.rlib");
+        let _ = std::fs::remove_file(&rlib);
+        let mut objects = Vec::new();
+        for &(cgu, source) in *members {
+            objects.push(t.compile(&format!("dep-a8ad5cf6355cea55.{cgu}.{session}.rcgu.c"), source, &["-O1"]));
+        }
+        if !pack_archive(&rlib, &objects) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return None;
+        }
+        objects.iter().for_each(|o| std::fs::remove_file(o).unwrap());
+        t.inputs = [main.clone(), vec![rlib.to_string_lossy().into_owned()]].concat();
+        let log = t.link("out.wasm", &[]);
+        assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
+        verdicts.push(verdict(&log));
+        let stderr = String::from_utf8_lossy(&log.stderr).into_owned();
+        // The state is saved once the build is released.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+            assert_eq!(ran, fresh, "step {step}: {stderr}");
+        }
+    }
+    Some(verdicts)
+}
+
+const RLIB_MAIN: &str = "int dep(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return dep(2); }\n";
+
+/// An edit to a dependency crate re-places the codegen units of its rlib
+/// whose bytes changed, wherever the rebuild put them, and leaves the rest.
+#[test]
+fn rebuilt_rlibs_re_place_the_units_that_changed() {
+    let other = "int other(int x) { return x * 7; }\n";
+    let dep = |body: &str| format!("int other(int);\nint dep(int x) {{ {body} }}\n");
+    let d1 = dep("return other(x) + 1;");
+    let d2 = format!("int table[3] = {{4, 5, 6}};\nint step(int x) {{ return table[x % 3] + x; }}\n{}", dep("return step(other(x));"));
+    let d3 = format!("int table[3] = {{7, 8, 9}};\nint step(int x) {{ return table[x % 3] * x; }}\n{}", dep("return step(other(x)) + 2;"));
+    let (a, b) = ("0eop9ftowezjzfyliwsq4dlzm", "1kq0wd8hd5c3dsdg5nb81w3ce");
+    let steps: [&[(&str, &str)]; 3] = [&[(a, &d1), (b, other)], &[(a, &d2), (b, other)], &[(a, &d3), (b, other)]];
+    if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Replace, Verdict::Replace]);
+    }
+}
+
+/// A unit of a rebuilt rlib the link left out is pulled once an edit uses
+/// it; one that now defines what the link has or uses relinks in full, as
+/// the link might select it.
+#[test]
+fn rebuilt_rlibs_select_their_units_as_a_link_would() {
+    let spare = "int spare(int x) { return x * 11; }\n";
+    let dep = |body: &str| format!("int spare(int);\nint dep(int x) {{ {body} }}\n");
+    let (d1, d2) = (dep("return x + 1;"), dep("int s = 3; for (int i = 0; i < x; i++) s += spare(i); return s;"));
+    let steps: [&[(&str, &str)]; 2] =
+        [&[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)], &[("0eop9ftowezjzfyliwsq4dlzm", &d2), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)]];
+    if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Replace]);
+    }
+    // `dep` moves to a unit the link did not have.
+    let moved = "int dep(int x) { return x * 9 + 2; }\n";
+    let steps: [&[(&str, &str)]; 2] =
+        [&[("0eop9ftowezjzfyliwsq4dlzm", &d1), ("1kq0wd8hd5c3dsdg5nb81w3ce", spare)], &[("0eop9ftowezjzfyliwsq4dlzm", spare), ("2xx0wd8hd5c3dsdg5nb81w3ce", moved)]];
+    if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
+    }
+}
+
 /// rustc names an rlib's codegen units with a per-build suffix, so every
 /// rebuild of a dependency renames its members: they are still the same
 /// units, and a body edit to one patches in place.

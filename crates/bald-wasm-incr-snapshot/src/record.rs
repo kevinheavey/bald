@@ -224,7 +224,7 @@ fn replace_symbols(
     );
     let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(object);
     let (name, data) = (String::new(), placed_data);
-    bald_wasm_replace_state::Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses }
+    bald_wasm_replace_state::Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content: 0 }
 }
 
 /// The snapshot of a link whose output is at `output`.

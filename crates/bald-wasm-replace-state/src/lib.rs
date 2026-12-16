@@ -60,6 +60,9 @@ pub struct Object {
     pub uses: Vec<String>,
     /// Those of `uses` it refers to only weakly: they request no member.
     pub weak_uses: Vec<String>,
+    /// For an archive member, a hash of its bytes: a rebuilt archive's
+    /// member of the same stable name and bytes is the same unit. Else 0.
+    pub content: u64,
 }
 
 /// One symbol on a [`Witness`]: the unit defining it, its name and
@@ -131,7 +134,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL7";
+const MAGIC: &[u8; 8] = b"BWAREPL8";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
@@ -194,6 +197,7 @@ impl State {
             object.uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
             write_usize(&mut out, object.weak_uses.len());
             object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
+            word(&mut out, object.content);
         }
         word(&mut out, u64::from(self.witnesses.is_some()));
         // Chains share their units' and symbols' long names: each is kept
@@ -259,7 +263,8 @@ impl State {
             let interface = input.list::<8, _>(Cursor::word)?;
             let uses = input.list::<8, _>(Cursor::string)?;
             let weak_uses = input.list::<8, _>(Cursor::string)?;
-            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses })
+            let content = input.word()?;
+            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content })
         })?;
         let complete = match input.word()? {
             0 => false,
@@ -385,6 +390,7 @@ mod tests {
                 interface: vec![1, 5],
                 uses: vec!["_RNvCs1_2rg4core".into(), "_RNvCs1_2rg4weak".into()],
                 weak_uses: vec!["_RNvCs1_2rg4weak".into()],
+                content: 77,
             }],
             witnesses: Some(vec![
                 Witness {

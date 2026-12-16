@@ -43,6 +43,16 @@ fn defining_member(bytes: &[u8], symbol: &str) -> Option<usize> {
 /// The offsets of the members an archive's symbol table says define
 /// `symbol`, in table order.
 fn defining_members<'b>(bytes: &'b [u8], symbol: &'b str) -> Option<impl Iterator<Item = usize> + 'b> {
+    Some(entries(bytes)?.filter(move |&(name, _)| name == symbol.as_bytes()).map(|(_, at)| at))
+}
+
+/// Each name archive `bytes`' symbol table has, with its member's offset.
+pub(crate) fn symbol_map(bytes: &[u8]) -> Option<Vec<(&str, usize)>> {
+    Some(entries(bytes)?.filter_map(|(name, at)| Some((std::str::from_utf8(name).ok()?, at))).collect())
+}
+
+/// The GNU symbol table's entries: each name and its member's offset.
+fn entries(bytes: &[u8]) -> Option<impl Iterator<Item = (&[u8], usize)>> {
     let header = bald_ar::Header::at(bytes, bald_ar::ARCHIVE_MAGIC.len()).ok()?;
     let wide = match header.name_field() {
         f if f.starts_with(b"/ ") => false,
@@ -64,9 +74,7 @@ fn defining_members<'b>(bytes: &'b [u8], symbol: &'b str) -> Option<impl Iterato
     let strings = table.get(width * (count + 1)..)?;
     // Each name ends in a NUL: slot `i` is the `i`th of them.
     let names = strings.split(|&b| b == 0).take(count).enumerate();
-    Some(
-        names.filter(move |(_, name)| *name == symbol.as_bytes()).filter_map(move |(slot, _)| word(width * (slot + 1))),
-    )
+    Some(names.filter_map(move |(slot, name)| Some((name, word(width * (slot + 1))?))))
 }
 
 /// Member `at` of archive `bytes`: its name and contents.
@@ -85,7 +93,16 @@ fn member_at(bytes: &[u8], at: usize) -> Option<(&[u8], &[u8])> {
     Some((member.name?, member.data))
 }
 
-pub(crate) struct Pulls<'a, 'c, 'p>(pub(crate) &'a LinkInputs<'c, 'p>);
+/// The link's inputs, naming each archive member as the state does: a
+/// rebuilt archive's by the state's member of its key (`keys`).
+pub(crate) struct Pulls<'a, 'c, 'p>(pub(crate) &'a LinkInputs<'c, 'p>, pub(crate) &'a dyn Fn(&str) -> Option<String>);
+
+impl Pulls<'_, '_, '_> {
+    fn named(&self, path: &str, at: usize, name: &str) -> String {
+        let unique = format!("{path}(at {at}:{name})");
+        (self.1)(&unique).unwrap_or_else(|| bald_input_name::stable_input_name(&unique).into_owned())
+    }
+}
 
 impl<'a, 'c, 'p> Inputs<'a> for Pulls<'a, 'c, 'p> {
     fn open(&self, name: &str) -> Option<(String, &'a [u8])> {
@@ -99,8 +116,7 @@ impl<'a, 'c, 'p> Inputs<'a> for Pulls<'a, 'c, 'p> {
             let Some(bytes) = self.0.map(i).filter(|b| b.starts_with(bald_ar::ARCHIVE_MAGIC)) else { continue };
             let Some(at) = defining_member(bytes, symbol) else { continue };
             let (name, data) = member_at(bytes, at)?;
-            let name = format!("{path}(at {at}:{})", std::str::from_utf8(name).ok()?);
-            return Some((bald_input_name::stable_input_name(&name).into_owned(), data));
+            return Some((self.named(path, at, std::str::from_utf8(name).ok()?), data));
         }
         None
     }
@@ -114,7 +130,7 @@ impl<'a, 'c, 'p> Inputs<'a> for Pulls<'a, 'c, 'p> {
                 let Some(name) = member_at(bytes, at).and_then(|(name, _)| std::str::from_utf8(name).ok()) else {
                     continue;
                 };
-                found.push(bald_input_name::stable_input_name(&format!("{path}(at {at}:{name})")).into_owned());
+                found.push(self.named(path, at, name));
             }
         }
         found

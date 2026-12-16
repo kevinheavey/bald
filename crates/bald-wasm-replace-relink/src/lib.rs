@@ -1,6 +1,7 @@
 //! Where a WebAssembly link tries a re-placing patch (`bald_wasm_replace`),
 //! and how it records what one needs and commits one.
 mod inputs;
+mod members;
 
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
@@ -28,7 +29,7 @@ pub fn after_churn<'a>(
 }
 
 /// Re-place changed inputs an in-place patch declined: rustc's codegen
-/// units, or any input of an image a re-placing patch wrote, which only
+/// units and rlibs, or any input of an image a re-placing patch wrote, which only
 /// another can follow. Other edits to an image a full link wrote take the
 /// byte-identical paths. Whether it did.
 pub fn after_decline<'a>(
@@ -38,9 +39,10 @@ pub fn after_decline<'a>(
     changes: &bald_fast_relink_plan::ForeignChanges,
     current: &dyn Fn() -> Vec<&'a str>,
 ) -> bool {
-    // rustc's codegen units alone take a layout of their own, as when they
-    // churn; anything else keeps an image a full link wrote byte-identical.
-    let units = changes.files.iter().all(|f| f.path.ends_with(".rcgu.o"));
+    // rustc's codegen units alone, loose or in rlibs, take a layout of
+    // their own, as when they churn; anything else keeps an image a full
+    // link wrote byte-identical.
+    let units = changes.files.iter().all(|f| f.path.ends_with(".rcgu.o") || f.path.ends_with(".rlib"));
     opts.incremental && report(opts, relink(par, cache, opts, changes, (!units, current)))
 }
 
@@ -76,7 +78,17 @@ pub fn record(
         None => (None, (0, 0), Default::default()),
     };
     let path = bald_wasm_incr_snapshot::path_beside(cache_path);
-    let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| (p.name.clone(), std::mem::take(&mut p.replace));
+    // Each member's bytes say whether a rebuilt archive's has changed.
+    let mut bytes = hashbrown::HashMap::new();
+    for file in files {
+        if let bald_wasm_incr_snapshot::record::InputKind::Archive(members) = &file.kind {
+            bytes.extend(members.iter().copied());
+        }
+    }
+    let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| {
+        let content = bytes.get(p.name.as_str()).map_or(0, |b| members::content(b));
+        (p.name.clone(), bald_wasm_replace_state::Object { content, ..std::mem::take(&mut p.replace) })
+    };
     let replace = placed.as_mut().map(|placed| placed.iter_mut().map(take).collect());
     let saved = placed.and_then(|placed| {
         bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path)
@@ -124,16 +136,39 @@ fn relink<'a>(
     let added: HashSet<&str> = changes.churn.iter().flat_map(|c| &c.added).map(String::as_str).collect();
     let stable = |path: &str| bald_input_name::stable_input_name(path).into_owned();
     let mut replaced: Vec<String> = changes.churn.iter().flat_map(|c| &c.removed).map(|p| stable(p)).collect();
-    replaced.extend(changes.files.iter().filter(|f| !added.contains(f.path.as_str())).map(|f| stable(&f.cache_path)));
+    // A rebuilt archive's members whose bytes changed take the places of
+    // those the link had of their names.
+    let keys = members::recorded(&state);
+    let mut rebuilt = members::Rebuilt::default();
+    let (archives, files): (Vec<_>, Vec<_>) =
+        changes.files.iter().partition(|f| f.data.starts_with(bald_ar::ARCHIVE_MAGIC));
+    for f in archives {
+        // Every member of a whole archive is linked, used or not.
+        if opts.inputs.iter().any(|(path, whole)| *whole && path.as_os_str() == f.path.as_str()) {
+            return Err(format!("{} is linked whole", f.path));
+        }
+        if f.path != f.cache_path {
+            return Err(format!("{} moved", f.path));
+        }
+        rebuilt.add(&state, &keys, (&f.path, f.data))?;
+    }
+    replaced.extend(files.iter().filter(|f| !added.contains(f.path.as_str())).map(|f| stable(&f.cache_path)));
+    replaced.extend(std::mem::take(&mut rebuilt.replaced));
     let replaced: HashSet<&str> = replaced.iter().map(String::as_str).collect();
-    let inputs: Vec<(String, &[u8])> = changes.files.iter().map(|f| (f.path.clone(), f.data)).collect();
+    rebuilt.check(opts, &state, &replaced)?;
+    let mut inputs: Vec<(String, &[u8])> = files.iter().map(|f| (f.path.clone(), f.data)).collect();
+    inputs.append(&mut rebuilt.inputs);
     // SAFETY: a read-only view of the output this process alone writes,
     // dropped before the patch is written.
     let image = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| String::from("the output cannot be mapped"))?;
     // Unchanged inputs, mapped once a patch needs one.
     let link_inputs = inputs::LinkInputs::new(current);
-    let planned =
-        bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &inputs::Pulls(&link_inputs))?;
+    let recorded = |unique: &str| match keys.get(&members::key(unique)?)? {
+        &Some(o) => Some(state.objects[o].name.clone()),
+        None => None,
+    };
+    let pulls = inputs::Pulls(&link_inputs, &recorded);
+    let planned = bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &pulls)?;
     drop(image);
     let (mut file, mut writes) = (file, planned.writes);
     // The ID hashes the image as re-placed, as a fresh link's would.
@@ -154,6 +189,12 @@ fn relink<'a>(
     // The in-place patch's snapshot describes the image before this one.
     let _ = std::fs::remove_file(bald_wasm_incr_snapshot::path_beside(cache_path));
     state = planned.state;
+    // Members of the rebuilt archives are known by their bytes from now.
+    for object in &mut state.objects {
+        if let Some(&hash) = members::key(&object.name).and_then(|key| rebuilt.contents.get(&key)) {
+            object.content = hash;
+        }
+    }
     match bald_input_cache_io::stat_path(&opts.module.output) {
         Some((_, identity)) => {
             state.output = (identity.size, identity.mtime_ns);
