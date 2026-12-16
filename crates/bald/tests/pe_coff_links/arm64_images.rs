@@ -452,3 +452,19 @@ fn a34_pearm64_13_ambiguous_mains_warn() {
     assert!(stderr.contains("found main and WinMain; defaulting to /subsystem:console"), "{stderr}");
     assert!(stderr.contains("found both wmain and main; using latter"), "{stderr}");
 }
+
+/// A link of an ARM64 library alone, its entry pulled by `/include`, is an
+/// ARM64 image, as lld-link infers it: the command line's `/include` takes
+/// the library's machine, not x64.
+#[test]
+fn library_only_link_with_include_takes_the_library_machine() {
+    let Some(t) = setup() else { return };
+    let dir = t.dir.path().to_path_buf();
+    let main = assemble(&dir, "main", ".text\n.globl main\n.p2align 2\nmain: mov w0, #3\nret\n");
+    Command::new("llvm-lib").current_dir(&dir).args(["/out:only.lib", &main]).checked_output();
+    for args in [&["/entry:main", "/include:main"][..], &["/entry:main"]] {
+        let image = linked(&dir, &[args, &["only.lib", "/out:only.exe"]].concat());
+        let headers = tool("llvm-readobj", &["--file-headers"], &image);
+        assert!(headers.contains("Machine: IMAGE_FILE_MACHINE_ARM64 (0xAA64)"), "{args:?}: {headers}");
+    }
+}

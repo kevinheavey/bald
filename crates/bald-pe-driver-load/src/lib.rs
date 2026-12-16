@@ -472,7 +472,13 @@ pub fn load<'link>(
         } else if let Some((data, path)) = datas.iter().zip(&paths).find(|(data, _)| bald_llvm_lto::is_bitcode(data)) {
             lto.parse(par, path.display().to_string(), data)?.header.machine
         } else {
-            IMAGE_FILE_MACHINE_AMD64
+            // A link of libraries alone takes the first library's machine,
+            // as the output does below; x64 only when none names one.
+            datas
+                .iter()
+                .filter(|data| coff_archive::is_archive(data))
+                .find_map(|data| coff_data_machine(data))
+                .unwrap_or(IMAGE_FILE_MACHINE_AMD64)
         };
         if !command_directives.is_empty() || !whole_directives.is_empty() {
             let data = directives::object_bytes(
