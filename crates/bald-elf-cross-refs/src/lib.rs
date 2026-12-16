@@ -64,6 +64,11 @@ pub fn check_after<'link>(
                 }
                 for rela in obj.relas_for(shndx)? {
                     let si = SymbolId::from_u32(rela.sym()).index();
+                    // Non-allocated sections' relocations are validated
+                    // only when applied, after this check.
+                    if si >= obj.symbols.len() {
+                        bail!("{}: relocation references bad symbol index {si}", obj.name);
+                    }
                     let global = mapped_global(file_globals, obj.first_global, si);
                     if earlier && global.is_some() {
                         continue;
