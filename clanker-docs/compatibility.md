@@ -517,8 +517,9 @@ preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
 `-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
 options are ignored (a `-plugin` that is not a compiler's gets a warning,
 below), except that slim GCC IR, which LLD would link as empty objects, is
-compiled through the GCC plugin the driver named (its `lto-wrapper` is the one
-beside it). Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
+compiled through the GCC plugin the driver named, with the `lto-wrapper` the
+driver chose (`COLLECT_LTO_WRAPPER`, which honours `-B`), else the one beside
+the plugin. Without one, bald asks `gcc -print-file-name=liblto_plugin.so`.
 The driver's plugin comes first because the `gcc` on PATH need not be the
 compiler that wrote the IR.
 

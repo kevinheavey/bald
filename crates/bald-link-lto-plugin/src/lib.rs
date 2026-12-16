@@ -159,13 +159,13 @@ fn load_plugin<'link>(
     if gcc {
         let wrapper_option = options.iter().position(|option| option.ends_with("lto-wrapper"));
         let explicit_wrapper = wrapper_option.map(|index| PathBuf::from(&options[index]));
+        // ld.lld mode drops the driver's options; collect2 exports its lto-wrapper, which honours -B.
+        let driver = config.lld_driver_plugin == Some(plugin_path.as_str());
+        let exported = bald_env::get(bald_env::Var::CollectLtoWrapper).filter(|_| driver).map(PathBuf::from);
+        let beside = Path::new(&plugin_path).parent().map(|directory| directory.join("lto-wrapper"));
         let real_wrapper = match explicit_wrapper {
             Some(path) => path.is_file().then_some(path),
-            None => Path::new(&plugin_path)
-                .parent()
-                .map(|directory| directory.join("lto-wrapper"))
-                .filter(|path| path.is_file())
-                .or_else(default_lto_wrapper),
+            None => [exported, beside].into_iter().flatten().find(|path| path.is_file()).or_else(default_lto_wrapper),
         };
         let Some(real_wrapper) = real_wrapper else {
             bail!("GCC LTO plugin {plugin_path} has no usable lto-wrapper");

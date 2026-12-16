@@ -238,3 +238,32 @@ fn ld_lld_compiles_gcc_ir_through_the_drivers_plugin() {
     );
     assert!(run(&exe).status.success());
 }
+
+#[test]
+fn ld_lld_runs_the_lto_wrapper_the_driver_chose() {
+    // `gcc -B dir` runs dir/lto-wrapper (collect2 exports it as
+    // COLLECT_LTO_WRAPPER), not the one beside the driver's plugin.
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
+    let real = Command::new("gcc").arg("-print-prog-name=lto-wrapper").checked_output();
+    let real = String::from_utf8(real.stdout).unwrap().trim().to_owned();
+    let bin = t.path("bin");
+    std::fs::create_dir(&bin).unwrap();
+    bald_as(&bin, "ld.lld");
+    let marker = t.path("wrapper-ran");
+    let wrapper = bin.join("lto-wrapper");
+    std::fs::write(&wrapper, format!("#!/bin/sh\n: > '{}'\nexec '{real}' \"$@\"\n", marker.display())).unwrap();
+    std::fs::set_permissions(&wrapper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let a = t.write("a.c", "int f(int);\nint main(void) { return f(41) - 42; }\n");
+    let b = t.write("b.c", "int f(int x) { return x + 1; }\n");
+    let exe = t.path("t.out");
+    output_ok(
+        Command::new("gcc")
+            .args(["-O2", "-flto", "-fno-fat-lto-objects", "-fuse-ld=lld", "-B"])
+            .arg(&bin)
+            .args([&a, &b])
+            .output_file(&exe),
+        "gcc -flto -fuse-ld=lld -B",
+    );
+    assert!(marker.is_file(), "the driver's lto-wrapper did not run");
+    assert!(run(&exe).status.success());
+}
