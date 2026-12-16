@@ -1,5 +1,6 @@
 """Check raw grouped archive links and compiler MIR against published ELF bytes."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import itertools
 import json
 from pathlib import Path
@@ -72,19 +73,23 @@ def main():
         mir = root / "loader.mir"
         subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-layout-dyn-loader",
                         "--", "--emit=mir="+str(mir)], cwd=HERE.parent, check=True)
+
+        def replay(module, path, mode):
+            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / module,
+                            mir, path, mode], cwd=path.parent, check=True)
+
         if args.commands:
-            manifest = args.commands.resolve()
+            replay("DynInvocationReplay.lean", args.commands.resolve(), "verify")
+        elif args.verify:
+            replay("DynProofReplay.lean", args.verify.resolve(), "verify")
         else:
-            manifest = args.verify.resolve() if args.verify else matrix(args.linker.resolve(), root)
-        if not args.verify:
-            cmds = manifest if args.commands else root / "commands.json"
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynInvocationReplay.lean",
-                            mir, cmds, "verify" if args.commands else "matrix"], cwd=cmds.parent, check=True)
-        if args.commands:
-            return
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynProofReplay.lean",
-                        mir, manifest, "verify" if args.verify else "matrix"],
-                       cwd=manifest.parent, check=True)
+            manifest = matrix(args.linker.resolve(), root)
+            # Both readers use the same immutable fixtures. Join the worker
+            # even on failure before the temporary directory is removed.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                prediction = pool.submit(replay, "DynInvocationReplay.lean", root / "commands.json", "matrix")
+                replay("DynProofReplay.lean", manifest, "matrix")
+                prediction.result()
 
 
 if __name__ == "__main__":

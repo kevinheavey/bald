@@ -240,7 +240,14 @@ covered 7,888 theorem declarations in 197 modules. Both audits rejected
 a test theorem that depended indirectly on an unapproved axiom.
 
 The script checks the program-header source pins before starting either
-compiler. It finishes the LTO fixtures before rebuilding the production
+compiler. The full build prepares the replacement MIR and checks the
+dispatch, transaction, partial-write and rollback translations while
+Lean builds the imports. On four local CPUs this reduced the opening
+phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
+matched byte for byte. A fourth Lean worker saved less than two seconds
+in a separate repeat and used more CPU time.
+
+The script finishes the LTO fixtures before rebuilding the production
 linker without default features. The runtime, thread and full-link
 fixtures then read that executable and work in private directories.
 The [reference linker](dyn-shard.md) has its own Cargo target directory.
@@ -254,6 +261,14 @@ seconds in sequence and 301 seconds with the reference build and two
 archive replays running alongside the other probes. The command lists
 and reported results matched in each comparison. Timings exclude the
 optional external inputs.
+
+After the command replay was added, the 35 checks took 391 seconds
+on four local CPUs. Running the publication and GC checks after the
+reference build and the input and MIR checks after the archive replays
+reduced that to 316 seconds. With the [two readers](dyn-proof.md)
+also running concurrently, the group took 231 seconds. All three runs
+reported the same 55 result lines. These are local elapsed times on a
+shared machine, so load can affect the comparison.
 
 ## Reading the result
 

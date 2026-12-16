@@ -173,14 +173,23 @@ check_dynamic_images() {
     python3 verification/dyn_parity.py --linker "$linker"
     wait "$runtime"
     wait "$threads"
-    # The byte-exact reference linker builds in its own workspace and
-    # target directory while the remaining checks use the production one.
+    # Keep the reference build in its own target directory. Follow it
+    # with the publication and GC fixtures while the archive replays
+    # and compiler probes run independently in private directories.
     local shard links
-    python3 verification/dyn_shard.py --linker "$linker" --build-exact &
+    (
+        python3 verification/dyn_shard.py --linker "$linker" --build-exact
+        python3 verification/dyn_tls_use.py --linker "$linker"
+        python3 verification/dyn_headers.py --linker "$linker"
+        python3 verification/dyn_publish.py --linker "$linker"
+        python3 verification/dyn_roots.py --linker "$linker"
+    ) &
     shard=$!
     (
         python3 verification/dyn_link.py --linker "$linker"
         python3 verification/dyn_demand.py --linker "$linker"
+        python3 verification/dyn_proof.py --linker "$linker"
+        python3 verification/dyn_mir.py --linker "$linker"
     ) &
     links=$!
     python3 verification/dyn_emit.py --linker "$linker"
@@ -202,17 +211,11 @@ check_dynamic_images() {
     python3 verification/dyn_place_script.py --linker "$linker"
     python3 verification/dyn_backend_auth.py --linker "$linker"
     python3 verification/dyn_export.py --linker "$linker"
-    python3 verification/dyn_tls_use.py --linker "$linker"
-    python3 verification/dyn_headers.py --linker "$linker"
     python3 verification/dyn_scratch.py --linker "$linker"
-    python3 verification/dyn_publish.py --linker "$linker"
-    python3 verification/dyn_mir.py --linker "$linker"
     python3 verification/dyn_thin.py --linker "$linker"
-    python3 verification/dyn_proof.py --linker "$linker"
     python3 verification/dyn_restart.py --linker "$linker"
     python3 verification/dyn_script.py --linker "$linker"
     python3 verification/dyn_region.py --linker "$linker"
-    python3 verification/dyn_roots.py --linker "$linker"
     python3 verification/dyn_scan.py --linker "$linker"
     python3 verification/dyn_variant.py --linker "$linker"
     wait "$shard"
@@ -295,12 +298,16 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
 done
-wait "$modules"
-check_dynamic_mir
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
 python3 verification/link_rollback_mir.py
+for crate in elf image relr tables spans plan; do
+    cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
+done
+cargo rustc --locked --lib -p bald-elf-replace -- --emit="mir=$out/replace.mir"
+wait "$modules"
+check_dynamic_mir
 python3 verification/link_adoption_mir.py --check
 python3 verification/link_prefilter_mir.py
 python3 verification/link_comdat_mir.py --check
@@ -309,10 +316,6 @@ lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out
 python3 verification/link_cache_wire_mir.py --check
 python3 verification/link_binding_mir.py --check
 python3 verification/link_repair_mir.py --check --mutations
-for crate in elf image relr tables spans plan; do
-    cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
-done
-cargo rustc --locked --lib -p bald-elf-replace -- --emit="mir=$out/replace.mir"
 python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
     --replace "$out/replace.mir" --tables "$out/tables.mir"
 python3 verification/link_allocation_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir"

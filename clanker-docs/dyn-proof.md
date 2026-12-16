@@ -69,8 +69,16 @@ changes to relocation data, provider order, roots, input bytes and
 external snapshots. The command checker rejects 576 additional changes
 to arguments, inputs, placement and output names.
 
-The two replay modes read existing files relative to the supplied JSON
-file. All modes request retention MIR from the pinned Rust compiler.
+Once the matrix has finished writing the files and checking the input
+snapshots, the command and role-based readers can run concurrently.
+They share the retention MIR and read the same linked images. The
+driver waits for both before removing the fixtures and fails if either
+reader fails. A four-CPU run of the matrix took 116 seconds with the
+readers in sequence and 72 seconds with them running together.
+
+The two standalone modes each run one reader on existing files relative
+to the supplied JSON file. All modes request retention MIR from the
+pinned Rust compiler.
 For `--commands`, use a nonempty array of objects with just `argv`
 (excluding the executable name) and `files` (including external thin
 members). For example, the first matrix entry has this form.
