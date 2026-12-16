@@ -113,3 +113,23 @@ fn pr_24123_incremental_relink_with_new_merge_strings() {
         assert_eq!(stdout(&out), output, "after relinking with {object}");
     }
 }
+
+/// gcc passes only its own `liblto_plugin.so`, which declines LLVM bitcode.
+/// An archive member of clang `-flto` bitcode selected for `f` then has no
+/// code to give: GNU ld refuses the archive, and so does Bald, rather than
+/// dropping the member and binding `f` to a later library's definition.
+#[test]
+fn an_llvm_bitcode_member_no_plugin_claims_is_refused_not_skipped() {
+    let Some(f) = lto_fixture() else { return };
+    if !bald_test_support_gold::have(&["clang"]) {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let bitcode = f.cc("clang", "f.c", "int f(int x) { return x * 3; }\n", &["-O2", "-flto"]);
+    let native = f.gcc("g.c", "int f(int x) { return x * 100; }\n", &["-O2"]);
+    let main = f.gcc("m.c", "int f(int);\nint main(void) { return f(4) == 12 ? 0 : 1; }\n", &["-O2"]);
+    let (libf, libg) = (f.archive("libf.a", &[&bitcode]), f.archive("libg.a", &[&native]));
+    let out = f.driver_link_bfd("gcc", &[main.as_os_str(), libf.as_os_str(), libg.as_os_str(), "-o".as_ref(), "m".as_ref()]);
+    assert!(!out.status.success(), "linked without the bitcode member");
+    assert!(stderr(&out).contains("libf.a(f.o): LLVM bitcode (LTO) object, but no linker plugin claimed it"), "{}", stderr(&out));
+}

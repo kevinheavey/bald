@@ -255,6 +255,16 @@ fn claim_inputs<'link: 'names, 'names>(
                         ClaimMode::LlvmProbe
                     };
                     claimed.push(ClaimedFile { id, mode, name: unit.name, position: place, symbols, excluded });
+                } else if !probed && bald_input_scan::is_bitcode(unit.data) {
+                    // A selected LLVM member no plugin took (GCC's alone is
+                    // loaded) has no native code: dropping it would leave its
+                    // definitions to a later library, or undefined. GNU ld
+                    // refuses it too.
+                    return Err(bald_error::unsupported(format!(
+                        "{}: LLVM bitcode (LTO) object, but no linker plugin claimed it. \
+                         Pass -plugin <LLVMgold.so>, or recompile without -flto / with -ffat-lto-objects",
+                        unit.name
+                    )));
                 } else {
                     retained.push(
                         index,
