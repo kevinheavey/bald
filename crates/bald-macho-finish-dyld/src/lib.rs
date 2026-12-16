@@ -126,7 +126,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
             },
         mode: DyldMode { output: output_mode, arch, platform_version, no_pie },
     } = input;
-    let chained = layout.chained;
+    let chained = layout.chained.is_some();
     let data_segments = &layout.data_segs;
     // libunwind authenticates a personality's slot on arm64e.
     let signed_slots = if layout.arm64e {
@@ -348,7 +348,7 @@ fn build_function_starts(
 ) -> Vec<u8> {
     use rayon::prelude::*;
     // Per object in parallel; the encoder's sort then meets sorted input.
-    let mut starts: Vec<u64> = par
+    let mut starts: Vec<macho_dyld::FunctionStart> = par
         .iter(objects)
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
@@ -374,19 +374,12 @@ fn build_function_starts(
                     .checked_add(symbol.n_value.checked_sub(input_section.addr)?)?;
                 // As in ld64, a Thumb function's start carries the Thumb bit,
                 // as its export does.
-                Some(address.checked_sub(base)? | thumb_bit(object, symbol))
+                Some(macho_dyld::FunctionStart::for_symbol(object.cputype, symbol, address.checked_sub(base)?))
             })
         })
         .collect();
     par.sort_unstable(&mut starts);
     macho_dyld::encode_function_starts(starts)
-}
-
-/// 1 for an armv7 Thumb function (`N_ARM_THUMB_DEF`), else 0.
-fn thumb_bit(object: &MachoObject, symbol: &bald_macho_types::Nlist64) -> u64 {
-    u64::from(
-        object.cputype == bald_macho_types::CPU_TYPE_ARM && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0,
-    )
 }
 
 fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut FxHashSet<NameId>) {

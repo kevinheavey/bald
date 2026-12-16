@@ -181,9 +181,10 @@ pub fn prepare<'link>(
         &object_names,
     );
     phase("macho-icf");
-    let use_init_offsets = opts.header.init_offsets || opts.chained_fixups;
-    let init_offsets = if use_init_offsets {
-        bald_macho_init_offsets::convert(par, &mut objects, live.as_ref(), arch)?
+    // Only dyld runs __init_offsets, even when -init_offsets is explicit.
+    let use_init_offsets = mode.dyld().filter(|_| opts.header.init_offsets || opts.chained_fixups);
+    let init_offsets = if let Some(dyld) = use_init_offsets {
+        bald_macho_init_offsets::convert(dyld, par, &mut objects, live.as_ref(), arch)?
     } else {
         bald_macho_init_offsets::Plan::default()
     };
@@ -195,7 +196,7 @@ pub fn prepare<'link>(
             if routing.active() { routing.input(segment, section) } else { (segment.as_str(), section.as_str()) }
         }))
         .collect();
-    if use_init_offsets {
+    if use_init_offsets.is_some() {
         bounded.push(("__TEXT", "__init_offsets"));
     }
     // Section merging and symbol resolution read only the objects and

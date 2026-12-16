@@ -1,13 +1,6 @@
-//! What an incremental Mach-O link records so that a later link can
-//! re-place only the objects that changed.
-//!
-//! The image itself already holds the symbol table, unwind table, function
-//! starts and data-in-code entries; a patch decodes those from the output
-//! and replaces the changed objects' share, found by their atoms' old
-//! addresses. This state holds only what the image does not say: where
-//! each atom is and how much room it has, which names other objects can
-//! see, and where the import slots are.
-
+//! Incremental Mach-O placement state. The patcher recovers symbols, unwind
+//! entries, function starts and data-in-code from the image by atom address.
+//! This records atom boundaries, spare capacity, visible names and import slots.
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_id::NonMaxU32;
 use bald_macho_incr_slots_state::{local_slots, objc_slots, selector_refs};
@@ -55,8 +48,7 @@ pub struct SectionState {
 pub struct GlobalState {
     pub name: String,
     pub addr: u64,
-    /// The defining object, or None for a linker-made definition (stored
-    /// as `u32::MAX`).
+    /// None (stored as `u32::MAX`) for a linker-made definition.
     pub definer: Option<NonMaxU32>,
     pub flags: u8,
 }
@@ -500,6 +492,17 @@ pub struct Global<'a> {
     pub flags: u8,
 }
 
+/// An unchanged common has image storage but no defining object.
+pub enum Recorded<'a> {
+    Common(u64),
+    Definition(Global<'a>),
+}
+impl<'a> Global<'a> {
+    #[inline]
+    pub fn recorded(self) -> Recorded<'a> {
+        if self.flags & GlobalState::COMMON != 0 { Recorded::Common(self.addr) } else { Recorded::Definition(self) }
+    }
+}
 impl<'a> StateView<'a> {
     /// `None` unless `bytes` is a complete, intact state of this version
     /// whose every run and index lies within its tables.

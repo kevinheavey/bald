@@ -573,15 +573,22 @@ fn static_executables_keep_initializer_pointers() {
     for arch in ["x86_64", "arm64"] {
         let object = assemble(&t, arch, &format!("static-{arch}.s"), source);
         let out = t.path(&format!("static-{arch}"));
-        let output = uncached(bald_executable())
-            .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-static", "-e", "start", "-o"])
-            .arg(&out)
-            .arg(&object)
-            .output()
-            .unwrap();
-        assert_success(&output, arch);
-        let headers = objdump(&["--macho", "--section-headers"], &out);
-        assert!(headers.contains("__mod_init_func") && !headers.contains("__init_offsets"), "{arch}: {headers}");
+        for explicit in [false, true] {
+            let output = uncached(bald_executable())
+                .args(["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-static"])
+                .args(explicit.then_some("-init_offsets"))
+                .args(["-e", "start", "-o"])
+                .arg(&out)
+                .arg(&object)
+                .output()
+                .unwrap();
+            assert_success(&output, arch);
+            let headers = objdump(&["--macho", "--section-headers"], &out);
+            assert!(
+                headers.contains("__mod_init_func") && !headers.contains("__init_offsets"),
+                "{arch} explicit={explicit}: {headers}"
+            );
+        }
     }
 }
 

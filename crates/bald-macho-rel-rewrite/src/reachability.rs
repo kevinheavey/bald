@@ -9,7 +9,7 @@ pub struct Reachability {
     pub debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
     pub carved_records: FxHashMap<AtomId, Vec<bool>>,
     /// Bytes in one compact-unwind record of this architecture.
-    pub record: u64,
+    pub record: bald_macho_core::CompactUnwindRecord,
 }
 impl Reachability {
     pub fn kept_size(&self, objects: &[MachoObject], atom: AtomId) -> u64 {
@@ -17,7 +17,7 @@ impl Reachability {
         let section = atom.section().index();
         let input = &objects[object].sections[section];
         match self.carved_records.get(&atom) {
-            Some(removed) => input.size - removed.iter().filter(|&&gone| gone).count() as u64 * self.record,
+            Some(removed) => input.size - self.record.span(removed.iter().filter(|&&gone| gone).count()),
             None => input.size,
         }
     }
@@ -25,12 +25,12 @@ impl Reachability {
         let Some(removed) = self.carved_records.get(&atom) else {
             return Some(offset);
         };
-        let record = (offset / self.record) as usize;
+        let record = self.record.index(offset);
         if removed.get(record) == Some(&true) {
             return None;
         }
-        let before = removed[..record.min(removed.len())].iter().filter(|&&gone| gone).count() as u64;
-        Some(offset - before * self.record)
+        let before = removed[..record.min(removed.len())].iter().filter(|&&gone| gone).count();
+        Some(offset - self.record.span(before))
     }
 }
 /// An ARM64_RELOC_ADDEND carries the next relocation's addend, not a target.
@@ -40,7 +40,7 @@ fn is_addend(arch: Arch, relocation: &RelocationInfo) -> bool {
 /// Whether `relocation` sits in a carved-out compact-unwind record.
 fn in_removed_record(arch: Arch, removed: Option<&Vec<bool>>, relocation: &RelocationInfo) -> bool {
     let record = arch.compact_unwind_record();
-    removed.is_some_and(|removed| removed.get((relocation.r_address as u64 / record) as usize) == Some(&true))
+    removed.is_some_and(|removed| removed.get(record.index(relocation.r_address as u64)) == Some(&true))
 }
 pub fn plan(
     par: &bald_par::Par,
@@ -113,7 +113,7 @@ fn carve_unwind_records(
             {
                 continue;
             }
-            let mut removed = vec![false; (section.size / arch.compact_unwind_record()) as usize];
+            let mut removed = vec![false; arch.compact_unwind_record().index(section.size)];
             for relocation in &section.relocs {
                 if is_addend(arch, relocation) || relocation.is_extern() {
                     continue;
@@ -124,7 +124,7 @@ fn carve_unwind_records(
                 if dropped[object_index].get(target.index()) != Some(&true) {
                     continue;
                 }
-                let record = (relocation.r_address as u64 / arch.compact_unwind_record()) as usize;
+                let record = arch.compact_unwind_record().index(relocation.r_address as u64);
                 if let Some(slot) = removed.get_mut(record) {
                     *slot = true;
                 }

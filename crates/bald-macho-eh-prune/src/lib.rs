@@ -9,6 +9,28 @@ use rayon::prelude::*;
 
 pub mod implicit;
 
+/// ARM PAIR and ARM64 SUBTRACTOR share the same raw type. Both are
+/// companions, but only a subtractor's addend follows its moved FDE.
+enum Companion {
+    ArmPair,
+    Subtractor(u8),
+}
+struct Subtractor<'a>(&'a RelocationInfo);
+impl Companion {
+    fn encoding(&self) -> u8 {
+        match self {
+            Self::ArmPair => ARM_RELOC_PAIR,
+            Self::Subtractor(kind) => *kind,
+        }
+    }
+    fn subtractor<'a>(&self, r: &'a RelocationInfo) -> Option<Subtractor<'a>> {
+        match self {
+            Self::Subtractor(kind) => (*kind == r.r_type()).then_some(Subtractor(r)),
+            Self::ArmPair => None,
+        }
+    }
+}
+
 /// Drop the `__eh_frame` entries describing functions that were stripped.
 ///
 /// The section holds no symbols to cut at, so it is one atom rooted whole;
@@ -59,7 +81,11 @@ pub fn prune_eh_frame(
         // 32-bit ARM has no SUBTRACTOR: a field like `pc_begin` is a
         // scattered SECTDIFF whose PAIR (type 1, as ARM64's SUBTRACTOR is)
         // names the field's own input address.
-        let subtractor = if obj.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR };
+        let companion = match obj.cputype {
+            CPU_TYPE_ARM => Companion::ArmPair,
+            CPU_TYPE_X86_64 => Companion::Subtractor(X86_64_RELOC_SUBTRACTOR),
+            _ => Companion::Subtractor(ARM64_RELOC_SUBTRACTOR),
+        };
         let scattered = |r: &RelocationInfo| arm32 && !r.is_extern() && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0;
         let eh_addr = obj.sections[si].addr;
 
@@ -114,7 +140,7 @@ pub fn prune_eh_frame(
         let mut function_relocs = vec![None; entries.len()];
         for (index, (r, &entry)) in relocs.iter().zip(&reloc_entries).enumerate() {
             if let Some(start) = (r.r_address as usize).checked_sub(8)
-                && r.r_type() != subtractor
+                && r.r_type() != companion.encoding()
             {
                 let k = match entries.get(entry) {
                     Some(&(record_start, _, _)) if record_start == start => entry,
@@ -227,12 +253,15 @@ pub fn prune_eh_frame(
             .iter()
             .zip(&reloc_entries)
             // ARM's type 1 is a PAIR, handled with its SECTDIFF below.
-            .filter(|(r, k)| !arm32 && r.r_type() == subtractor && keep.get(**k).copied().unwrap_or(false))
+            .filter_map(|(r, k)| {
+                let subtractor = companion.subtractor(r)?;
+                keep.get(*k).copied().unwrap_or(false).then_some((subtractor, k))
+            })
             .collect();
         // Write in entry order (stable, so ties keep relocation order) in
         // case fields overlap.
         adjustments.sort_by_key(|(_, k)| **k);
-        for (r, &k) in adjustments {
+        for (Subtractor(r), &k) in adjustments {
             let (start, _, _) = entries[k];
             let new_start = moved[k];
             let delta = new_start as i64 - start as i64;

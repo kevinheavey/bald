@@ -143,9 +143,9 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, parallel);
     }
     if arch.is_64() {
-        rewrite_tls_descriptor_offsets::<8, 24>(output, sections)?;
+        rewrite_tls_descriptor_offsets::<{ size_of::<[u64; 3]>() }>(output, sections)?;
     } else {
-        rewrite_tls_descriptor_offsets::<4, 12>(output, sections)?;
+        rewrite_tls_descriptor_offsets::<{ size_of::<[u32; 3]>() }>(output, sections)?;
     }
     write_unwind(par, input)
 }
@@ -197,11 +197,12 @@ fn check_tlv_got(context: &RelocContext<'_>) -> Result<()> {
 
 /// Convert each TLS descriptor's linked address into an offset in the TLS
 /// template, rejecting foreign sections that overlap that template.
-/// `POINTER` is the architecture's pointer size and `RECORD` three of them.
-fn rewrite_tls_descriptor_offsets<const POINTER: usize, const RECORD: usize>(
-    output: &mut [u8],
-    sections: &[OutSec],
-) -> Result<()> {
+/// The descriptor is three target pointers. Its stride also fixes the field width.
+fn rewrite_tls_descriptor_offsets<const RECORD: usize>(output: &mut [u8], sections: &[OutSec]) -> Result<()> {
+    let pointer = const {
+        assert!(matches!(RECORD, 12 | 24));
+        RECORD / 3
+    };
     if !sections.iter().any(|section| section.flags & SECTION_TYPE == S_THREAD_LOCAL_VARIABLES) {
         return Ok(());
     }
@@ -242,13 +243,13 @@ fn rewrite_tls_descriptor_offsets<const POINTER: usize, const RECORD: usize>(
         let (records, partial) = output[offset..end].as_chunks_mut::<RECORD>();
         // A tlv_descriptor is { thunk, key, offset }: three pointer-sized words.
         for record in records {
-            let field = &mut record[2 * POINTER..];
+            let field = &mut record[2 * pointer..];
             let mut word = [0u8; 8];
-            word[..POINTER].copy_from_slice(field);
+            word[..pointer].copy_from_slice(field);
             let value = u64::from_le_bytes(word);
             // A zero-sized variable may start where the template ends.
             if value >= tls_base && value <= tls_end {
-                field.copy_from_slice(&(value - tls_base).to_le_bytes()[..POINTER]);
+                field.copy_from_slice(&(value - tls_base).to_le_bytes()[..pointer]);
             }
         }
         if !partial.is_empty() {

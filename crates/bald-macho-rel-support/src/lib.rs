@@ -322,16 +322,42 @@ pub struct OutputSpec<'a> {
 
 /// A stub or pointer section's flags as a regular section's: without an
 /// indirect symbol table its type would make readers index a missing one.
-fn indirect_free_flags(flags: u32) -> u32 {
-    use bald_macho_types::{
-        S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_SYMBOL_STUBS, S_THREAD_LOCAL_VARIABLE_POINTERS,
-        SECTION_TYPE,
-    };
-    match flags & SECTION_TYPE {
-        S_NON_LAZY_SYMBOL_POINTERS | S_LAZY_SYMBOL_POINTERS | S_SYMBOL_STUBS | S_THREAD_LOCAL_VARIABLE_POINTERS => {
-            flags & !SECTION_TYPE
-        }
-        _ => flags,
+struct TableFreeFlags(u32);
+impl TableFreeFlags {
+    fn from_section(section: &OutSect) -> Self {
+        let flags = section.flags;
+        use bald_macho_types::{
+            S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, S_SYMBOL_STUBS, S_THREAD_LOCAL_VARIABLE_POINTERS,
+            SECTION_TYPE,
+        };
+        Self(match flags & SECTION_TYPE {
+            S_NON_LAZY_SYMBOL_POINTERS | S_LAZY_SYMBOL_POINTERS | S_SYMBOL_STUBS | S_THREAD_LOCAL_VARIABLE_POINTERS => {
+                flags & !SECTION_TYPE
+            }
+            _ => flags,
+        })
+    }
+}
+
+#[inline(always)]
+fn partial_header(s: &OutSect, flags: TableFreeFlags, reloff: u32, nreloc: u32) -> Section64 {
+    Section64 {
+        sectname: to_name16(&s.sectname),
+        segname: to_name16(&s.segname),
+        addr: s.addr,
+        size: s.size,
+        offset: s.offset,
+        align: s.align_pow2,
+        reloff,
+        nreloc,
+        flags: flags.0,
+        // reserved1/2 index the indirect symbol table for stub and
+        // pointer sections. bald writes no such table: an input's slots
+        // already carry relocations (synthesized from its table when
+        // read), so those sections become regular ones.
+        reserved1: 0,
+        reserved2: 0,
+        reserved3: 0,
     }
 }
 
@@ -522,24 +548,7 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     }
     for &i in order {
         let s = &out[i.index()];
-        let sect = Section64 {
-            sectname: to_name16(&s.sectname),
-            segname: to_name16(&s.segname),
-            addr: s.addr,
-            size: s.size,
-            offset: s.offset,
-            align: s.align_pow2,
-            reloff: reloff[i.index()],
-            nreloc: reloc_counts[i.index()],
-            flags: indirect_free_flags(s.flags),
-            // reserved1/2 index the indirect symbol table for stub and
-            // pointer sections. bald writes no such table: an input's slots
-            // already carry relocations (synthesized from its table when
-            // read), so those sections become regular ones.
-            reserved1: 0,
-            reserved2: 0,
-            reserved3: 0,
-        };
+        let sect = partial_header(s, TableFreeFlags::from_section(s), reloff[i.index()], reloc_counts[i.index()]);
         if arch.is_64() {
             bald_macho_core::put(&mut buf, &mut off, bytemuck::bytes_of(&sect));
         } else {

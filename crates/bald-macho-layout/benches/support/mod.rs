@@ -13,7 +13,7 @@ fn snapshot(result: &Result<(ImageLayout, Vec<OutSec>), String>) -> Vec<u8> {
                 s.zerofill,s.reserved1,s.reserved2,s.parts.len()])).collect::<Vec<_>>(),
             "text":p.text_out.iter().map(|id|id.index()).collect::<Vec<_>>(),
             "data":p.data_out.iter().map(|id|id.index()).collect::<Vec<_>>(),
-            "state":[p.install_name,p.sizeofcmds,p.arm64e,p.chained,p.text_vmsize,p.text_filesize,
+            "state":[p.install_name,p.sizeofcmds,p.arm64e,p.chained.is_some(),p.text_vmsize,p.text_filesize,
                 p.data_vmaddr,p.data_vmsize,p.data_fileoff,p.linkedit_fileoff],
             "segments":p.data_segs.iter().map(|s|serde_json::json!([
                 s.name,s.vmaddr,s.vmsize,s.fileoff,s.filesize,s.maxprot,s.initprot,s.flags,

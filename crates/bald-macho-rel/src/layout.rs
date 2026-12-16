@@ -200,7 +200,7 @@ fn copy_contents(
                 if gone {
                     continue;
                 }
-                let size = live.record as usize;
+                let size = live.record.bytes() as usize;
                 let start = record * size;
                 let Some(bytes) = bytes.get(start..start + size) else {
                     continue;

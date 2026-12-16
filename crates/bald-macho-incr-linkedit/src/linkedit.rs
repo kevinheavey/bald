@@ -648,14 +648,15 @@ pub fn rebuild(
     };
     let starts_blob = blob(image.function_starts);
     let mut starts = Vec::new();
-    let (mut at, mut address) = (0, 0u64);
+    use bald_macho_dyld::FunctionStart;
+    let (mut at, mut address) = (0, FunctionStart::default());
     while at < starts_blob.len() {
         let delta = decode_uleb(&starts_blob, &mut at).ok_or("bad function starts")?;
         if delta == 0 {
             break;
         }
-        address += delta;
-        if !in_old(base + address) {
+        address = address.next(delta);
+        if !in_old(base + address.offset()) {
             starts.push(address);
         }
     }
@@ -676,10 +677,8 @@ pub fn rebuild(
             if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 || input.size == 0 {
                 continue;
             }
-            // A Thumb function's start carries the Thumb bit, as in the full writer.
-            let thumb = object.cputype == bald_macho_types::CPU_TYPE_ARM
-                && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
-            starts.push((section.addr + placement.offset + (symbol.n_value - input.addr) - base) | u64::from(thumb));
+            let offset = section.addr + placement.offset + (symbol.n_value - input.addr) - base;
+            starts.push(FunctionStart::for_symbol(object.cputype, symbol, offset));
         }
     }
     let function_starts =

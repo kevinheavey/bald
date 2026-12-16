@@ -350,10 +350,10 @@ pub fn apply_relocs_arm64(
         // sections cut into atoms those differ whenever the addend reaches
         // past the symbol's piece. This covers every relocation kind, whether
         // the addend came from ARM64_RELOC_ADDEND or an UNSIGNED field.
-        let symbol_plus = |addend: u64| context.symbol_plus(oi, external_symbol_id, addend as i64);
+        let symbol_plus = |addend: SectionOffset| context.symbol_plus(oi, external_symbol_id, addend.0 as i64);
         let mut s = target.wrapping_add_signed(addend);
         if addend != 0
-            && let Some(a) = symbol_plus(addend as u64)
+            && let Some(a) = symbol_plus(SectionOffset(addend as u64))
         {
             s = a;
         }
@@ -369,9 +369,8 @@ pub fn apply_relocs_arm64(
                 // As for UNSIGNED, a section-based relocation's low half
                 // holds the target's in-object address: take the section's
                 // address off to leave the offset into it.
-                let baseline = if r.is_extern() { 0 } else { section_in_addr(objects, oi, r) };
-                let addend = (addend as u64).wrapping_sub(baseline);
-                let value = symbol_plus(addend).unwrap_or_else(|| s.wrapping_add(addend));
+                let addend = InputBase::for_field(objects, oi, r).offset(addend as u64);
+                let value = symbol_plus(addend).unwrap_or_else(|| addend.apply(s));
                 output.write(value);
             }
             ARM64_RELOC_UNSIGNED => {
@@ -380,14 +379,14 @@ pub fn apply_relocs_arm64(
                 // field holds just the addend; a section-based one holds the
                 // target's in-object ADDRESS, so the section's address comes
                 // off to leave the addend.
-                let baseline = if r.is_extern() { 0 } else { section_in_addr(objects, oi, r) };
+                let baseline = InputBase::for_field(objects, oi, r);
                 let width = unsigned_width(r, &obj.name)?;
                 let mut output = relocation_field(out, field, width, &obj.name)?;
                 check_literal_target(objects, oi, r, i128::from(output.read_signed()))?;
                 // A 4-byte field's addend is signed, as lld reads it.
-                let implicit = output.read_signed().cast_unsigned().wrapping_sub(baseline);
-                let mut v = s.wrapping_add(implicit);
-                if implicit != 0
+                let implicit = baseline.offset(output.read_signed().cast_unsigned());
+                let mut v = implicit.apply(s);
+                if implicit.0 != 0
                     && let Some(a) = symbol_plus(implicit)
                 {
                     v = a;
@@ -673,6 +672,26 @@ pub fn apply_relocs_x86_64(
         }
     }
     Ok(())
+}
+
+/// An implicit addend is a section offset only after removing the input
+/// address. An external field already carries a symbol-relative addend.
+#[derive(Clone, Copy)]
+struct SectionOffset(u64);
+struct InputBase(u64);
+impl InputBase {
+    #[inline]
+    fn for_field(objects: &[MachoObject], oi: ObjectId, r: RelocationInfo) -> Self {
+        Self(if r.is_extern() { 0 } else { section_in_addr(objects, oi, r) })
+    }
+    fn offset(self, field: u64) -> SectionOffset {
+        SectionOffset(field.wrapping_sub(self.0))
+    }
+}
+impl SectionOffset {
+    fn apply(self, output_base: u64) -> u64 {
+        output_base.wrapping_add(self.0)
+    }
 }
 
 /// The width of an UNSIGNED or SUBTRACTOR field, which holds a 32- or
