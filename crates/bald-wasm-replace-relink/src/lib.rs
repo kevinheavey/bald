@@ -89,7 +89,19 @@ pub fn record(
         let content = bytes.get(p.name.as_str()).map_or(0, |b| members::content(b));
         (p.name.clone(), bald_wasm_replace_state::Object { content, ..std::mem::take(&mut p.replace) })
     };
-    let replace = placed.as_mut().map(|placed| placed.iter_mut().map(take).collect());
+    let replace = placed.as_mut().map(|placed| {
+        let mut objects: Vec<_> = placed.iter_mut().map(take).collect();
+        // Only the members' left-out definitions that another input uses.
+        let keep: Vec<Vec<bool>> = {
+            let uses: hashbrown::HashSet<&str> = objects.iter().flat_map(|(_, o)| o.uses.iter().map(String::as_str)).collect();
+            objects.iter().map(|(_, o)| o.bound.iter().map(|name| uses.contains(name.as_str())).collect()).collect()
+        };
+        for ((_, o), keep) in objects.iter_mut().zip(keep) {
+            let mut keep = keep.into_iter();
+            o.bound.retain(|_| keep.next().unwrap_or(false));
+        }
+        objects
+    });
     let saved = placed.and_then(|placed| {
         bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path)
     });
@@ -171,9 +183,9 @@ fn relink<'a>(
         &Some(o) => Some(state.objects[o].name.clone()),
         None => None,
     };
-    let pulls = inputs::Pulls(&link_inputs, &recorded);
+    let pulls = inputs::Pulls::new(&link_inputs, &recorded);
     let planned = bald_wasm_replace::plan::plan(opts, &image, &state, &replaced, &inputs, &pulls)?;
-    drop(image);
+    drop((image, pulls));
     let (mut file, mut writes) = (file, planned.writes);
     // The ID hashes the image as re-placed, as a fresh link's would.
     if let Some(id) = &opts.build_id {
@@ -193,6 +205,7 @@ fn relink<'a>(
     // The in-place patch's snapshot describes the image before this one.
     let _ = std::fs::remove_file(bald_wasm_incr_snapshot::path_beside(cache_path));
     state = planned.state;
+    rebuilt.bind(&mut state);
     // Members of the rebuilt archives are known by their bytes from now.
     for object in &mut state.objects {
         if let Some(&hash) = members::key(&object.name).and_then(|key| rebuilt.contents.get(&key)) {

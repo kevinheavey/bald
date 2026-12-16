@@ -3342,6 +3342,29 @@ fn rebuilt_rlibs_select_their_units_as_a_link_would() {
     }
 }
 
+/// A unit's definition the link left out as unused binds another unit's
+/// reference all the same: a rebuild of the unit that defines it again,
+/// once and once more, re-places it.
+#[test]
+fn rebuilt_rlibs_define_again_what_the_link_left_out() {
+    let user = "int other(int);\nint helper(int);\n\
+                int dep(int x) { return other(x) + 1; }\n\
+                int unused_caller(int x) { return helper(x); }\n";
+    let other = |n: usize| {
+        let table = (0..n).map(|i| (i * 3 + n).to_string()).collect::<Vec<_>>().join(", ");
+        format!(
+            "int tb[{n}] = {{{table}}};\nint other(int x) {{ return tb[x % {n}] * x; }}\n\
+             int helper(int x) {{ return x + {n}00; }}\n"
+        )
+    };
+    let (a, b) = ("0eop9ftowezjzfyliwsq4dlzm", "1kq0wd8hd5c3dsdg5nb81w3ce");
+    let (b1, b2, b3) = (other(2), other(3), other(4));
+    let steps: [&[(&str, &str)]; 3] = [&[(a, user), (b, &b1)], &[(a, user), (b, &b2)], &[(a, user), (b, &b3)]];
+    if let Some(verdicts) = rlib_steps(RLIB_MAIN, &steps) {
+        assert_eq!(verdicts, [Verdict::Full, Verdict::Replace, Verdict::Replace]);
+    }
+}
+
 /// rustc names an rlib's codegen units with a per-build suffix, so every
 /// rebuild of a dependency renames its members: they are still the same
 /// units, and a body edit to one patches in place.

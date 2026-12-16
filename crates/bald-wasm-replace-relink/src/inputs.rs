@@ -34,16 +34,14 @@ impl<'c, 'p> LinkInputs<'c, 'p> {
     }
 }
 
-/// The header offset of the member of archive `bytes` that its GNU symbol
-/// map says defines `symbol`.
-fn defining_member(bytes: &[u8], symbol: &str) -> Option<usize> {
-    defining_members(bytes, symbol)?.next()
-}
+/// An archive's symbol table by name: the header offsets of the members
+/// that define each, in table order.
+type Table<'b> = HashMap<&'b [u8], Vec<usize>>;
 
-/// The offsets of the members an archive's symbol table says define
-/// `symbol`, in table order.
-fn defining_members<'b>(bytes: &'b [u8], symbol: &'b str) -> Option<impl Iterator<Item = usize> + 'b> {
-    Some(entries(bytes)?.filter(move |&(name, _)| name == symbol.as_bytes()).map(|(_, at)| at))
+fn table(bytes: &[u8]) -> Option<Table<'_>> {
+    let mut table: Table<'_> = HashMap::new();
+    entries(bytes)?.for_each(|(name, at)| table.entry(name).or_default().push(at));
+    Some(table)
 }
 
 /// Each name archive `bytes`' symbol table has, with its member's offset.
@@ -95,38 +93,53 @@ fn member_at(bytes: &[u8], at: usize) -> Option<(&[u8], &[u8])> {
 
 /// The link's inputs, naming each archive member as the state does: a
 /// rebuilt archive's by the state's member of its key (`keys`).
-pub(crate) struct Pulls<'a, 'c, 'p>(pub(crate) &'a LinkInputs<'c, 'p>, pub(crate) &'a dyn Fn(&str) -> Option<String>);
+/// A patch may ask after thousands of names: each archive's symbol table
+/// is read into a map once, when first searched.
+pub(crate) struct Pulls<'a, 'c, 'p> {
+    inputs: &'a LinkInputs<'c, 'p>,
+    recorded: &'a dyn Fn(&str) -> Option<String>,
+    tables: OnceCell<Vec<OnceCell<Option<Table<'a>>>>>,
+}
 
-impl Pulls<'_, '_, '_> {
+impl<'a, 'c, 'p> Pulls<'a, 'c, 'p> {
+    pub(crate) fn new(inputs: &'a LinkInputs<'c, 'p>, recorded: &'a dyn Fn(&str) -> Option<String>) -> Self {
+        Pulls { inputs, recorded, tables: OnceCell::new() }
+    }
+
     fn named(&self, path: &str, at: usize, name: &str) -> String {
         let unique = format!("{path}(at {at}:{name})");
-        (self.1)(&unique).unwrap_or_else(|| bald_input_name::stable_input_name(&unique).into_owned())
+        (self.recorded)(&unique).unwrap_or_else(|| bald_input_name::stable_input_name(&unique).into_owned())
+    }
+
+    /// Each archive among the inputs, in order: its path, bytes, and the
+    /// members that define `symbol` in it.
+    fn defining(&self, symbol: &str) -> impl Iterator<Item = (&'p str, &'a [u8], &[usize])> {
+        let (list, _) = self.inputs.paths();
+        let tables = self.tables.get_or_init(|| list.iter().map(|_| OnceCell::new()).collect());
+        list.iter().zip(tables).enumerate().filter_map(move |(i, (&path, cell))| {
+            let bytes = self.inputs.map(i).filter(|b| b.starts_with(bald_ar::ARCHIVE_MAGIC))?;
+            let at = cell.get_or_init(|| table(bytes)).as_ref()?.get(symbol.as_bytes())?;
+            Some((path, bytes, at.as_slice()))
+        })
     }
 }
 
 impl<'a, 'c, 'p> Inputs<'a> for Pulls<'a, 'c, 'p> {
     fn open(&self, name: &str) -> Option<(String, &'a [u8])> {
-        let i = *self.0.paths().1.get(name)?;
-        Some((self.0.paths().0[i].to_owned(), self.0.map(i)?))
+        let i = *self.inputs.paths().1.get(name)?;
+        Some((self.inputs.paths().0[i].to_owned(), self.inputs.map(i)?))
     }
 
     fn member(&self, symbol: &str) -> Option<(String, &'a [u8])> {
-        let (list, _) = self.0.paths();
-        for (i, path) in list.iter().enumerate() {
-            let Some(bytes) = self.0.map(i).filter(|b| b.starts_with(bald_ar::ARCHIVE_MAGIC)) else { continue };
-            let Some(at) = defining_member(bytes, symbol) else { continue };
-            let (name, data) = member_at(bytes, at)?;
-            return Some((self.named(path, at, std::str::from_utf8(name).ok()?), data));
-        }
-        None
+        let (path, bytes, at) = self.defining(symbol).next()?;
+        let (name, data) = member_at(bytes, at[0])?;
+        Some((self.named(path, at[0], std::str::from_utf8(name).ok()?), data))
     }
 
     fn members(&self, symbol: &str) -> Vec<String> {
-        let (list, _) = self.0.paths();
         let mut found = Vec::new();
-        for (i, path) in list.iter().enumerate() {
-            let Some(bytes) = self.0.map(i).filter(|b| b.starts_with(bald_ar::ARCHIVE_MAGIC)) else { continue };
-            for at in defining_members(bytes, symbol).into_iter().flatten() {
+        for (path, bytes, at) in self.defining(symbol) {
+            for &at in at {
                 let Some(name) = member_at(bytes, at).and_then(|(name, _)| std::str::from_utf8(name).ok()) else {
                     continue;
                 };

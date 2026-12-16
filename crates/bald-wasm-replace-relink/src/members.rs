@@ -58,6 +58,8 @@ pub(crate) struct Rebuilt<'a> {
     pub contents: HashMap<String, u64>,
     /// The names the members the link did not have define.
     fresh: Vec<&'a str>,
+    /// The names each changed member defines, by the state's name for it.
+    defines: HashMap<String, Vec<&'a str>>,
 }
 
 impl<'a> Rebuilt<'a> {
@@ -71,7 +73,7 @@ impl<'a> Rebuilt<'a> {
     ) -> Result<(), String> {
         let members = objects(bytes).ok_or_else(|| format!("{path} does not parse"))?;
         let mut matched = HashSet::new();
-        let mut fresh = HashSet::new();
+        let (mut fresh, mut changed) = (HashSet::new(), HashMap::new());
         for (at, name, data) in members {
             let key = key(&format!("{path}(at {at}:{name})")).ok_or("a member name has no key")?;
             let hash = content(data);
@@ -83,6 +85,7 @@ impl<'a> Rebuilt<'a> {
                     matched.insert(o);
                     let old = &state.objects[o];
                     if old.content != hash {
+                        changed.insert(at, old.name.clone());
                         self.inputs.push((old.name.clone(), data));
                         self.replaced.push(old.name.clone());
                     }
@@ -103,8 +106,35 @@ impl<'a> Rebuilt<'a> {
             self.replaced.push(state.objects[o].name.clone());
         }
         let map = crate::inputs::symbol_map(bytes).ok_or_else(|| format!("{path} has no symbol map"))?;
-        self.fresh.extend(map.into_iter().filter(|&(_, at)| fresh.contains(&at)).map(|(name, _)| name));
+        for (name, at) in map {
+            if fresh.contains(&at) {
+                self.fresh.push(name);
+            } else if let Some(member) = changed.get(&at) {
+                self.defines.entry(member.clone()).or_default().push(name);
+            }
+        }
         Ok(())
+    }
+
+    /// The re-placed members' definitions the patch left out that another
+    /// input uses: what a later rebuild of them may define again.
+    pub(crate) fn bind(&self, state: &mut State) {
+        if self.defines.is_empty() {
+            return;
+        }
+        let bound: Vec<(usize, Vec<String>)> = {
+            let uses: HashSet<&str> = state.objects.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
+            let of = |(o, object): (usize, &bald_wasm_replace_state::Object)| {
+                let defines = self.defines.get(&object.name)?;
+                let placed: HashSet<&str> = (object.functions.iter().map(|f| f.name.as_str()))
+                    .chain(object.data.iter().map(|d| d.name.as_str()))
+                    .collect();
+                let left = defines.iter().filter(|n| !placed.contains(**n) && uses.contains(**n));
+                Some((o, left.map(|n| (*n).to_owned()).collect()))
+            };
+            state.objects.iter().enumerate().filter_map(of).collect()
+        };
+        bound.into_iter().for_each(|(o, names)| state.objects[o].bound = names);
     }
 
     /// A member the link did not have must define nothing the link has or
@@ -135,7 +165,7 @@ fn linked<'s>(opts: &'s bald_wasm_options::Options, state: &'s State, replaced: 
     for o in state.objects.iter().filter(|o| !replaced.contains(o.name.as_str())) {
         names.extend(o.functions.iter().filter(|f| !f.local).map(|f| f.name.as_str()));
         names.extend(o.data.iter().filter(|d| !d.local).map(|d| d.name.as_str()));
-        names.extend(o.dead.iter().chain(&o.uses).map(String::as_str));
+        names.extend(o.dead.iter().chain(&o.bound).chain(&o.uses).map(String::as_str));
     }
     names
 }

@@ -65,6 +65,10 @@ pub struct Object {
     /// For an archive member, a hash of its bytes: a rebuilt archive's
     /// member of the same stable name and bytes is the same unit. Else 0.
     pub content: u64,
+    /// For an archive member, the global names it defines that the link
+    /// left out and another input it had refers to: those references were
+    /// bound, though the archive the member came from may since be rebuilt.
+    pub bound: Vec<String>,
 }
 
 /// One symbol on a [`Witness`]: the unit defining it, its name and
@@ -139,7 +143,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL9";
+const MAGIC: &[u8; 8] = b"BWAREPLA";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
@@ -203,6 +207,8 @@ impl State {
             write_usize(&mut out, object.weak_uses.len());
             object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
             word(&mut out, object.content);
+            write_usize(&mut out, object.bound.len());
+            object.bound.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
         word(&mut out, u64::from(self.witnesses.is_some()));
         // Chains share their units' and symbols' long names: each is kept
@@ -271,7 +277,8 @@ impl State {
             let uses = input.list::<8, _>(Cursor::string)?;
             let weak_uses = input.list::<8, _>(Cursor::string)?;
             let content = input.word()?;
-            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content })
+            let bound = input.list::<8, _>(Cursor::string)?;
+            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content, bound })
         })?;
         let complete = match input.word()? {
             0 => false,
@@ -440,6 +447,7 @@ mod tests {
                 uses: vec!["_RNvCs1_2rg4core".into(), "_RNvCs1_2rg4weak".into()],
                 weak_uses: vec!["_RNvCs1_2rg4weak".into()],
                 content: 77,
+                bound: vec!["_RNvCs1_2rg4dead".into()],
             }],
             witnesses: Some(vec![
                 Witness {

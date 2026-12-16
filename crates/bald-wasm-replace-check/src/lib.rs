@@ -409,8 +409,14 @@ fn imported(
     inputs: &[&Object<'_>],
     had: &HashSet<&str>,
 ) -> Result<(), String> {
-    let new: HashSet<&str> =
-        inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains(n)).collect();
+    // The left-out definitions of the members replaced bound uses too.
+    let bound: HashSet<&str> = (state.objects.iter())
+        .filter(|o| replaced.contains(o.name.as_str()))
+        .flat_map(|o| o.bound.iter().map(String::as_str))
+        .collect();
+    let new: HashSet<&str> = (inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name))
+        .filter(|n| !had.contains(n) && !bound.contains(n))
+        .collect();
     if new.is_empty() {
         return Ok(());
     }

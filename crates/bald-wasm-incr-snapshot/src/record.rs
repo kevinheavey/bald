@@ -216,11 +216,10 @@ fn replace_symbols(
         0 => (s.index as usize).checked_sub(object.imports.len()).is_none_or(|ci| body(ci).is_none()),
         _ => !matches!(data(s.index as usize), Spot::Address(_)),
     };
-    let dead = (defined(0).chain(defined(1)))
-        .filter(|s| !member && !s.local())
-        .filter(unplaced)
-        .map(|s| s.name.to_owned())
-        .collect();
+    let left_out = (defined(0).chain(defined(1))).filter(|s| !s.local()).filter(unplaced).map(|s| s.name.to_owned());
+    // A member's are kept (as `bound`) only where another input refers to
+    // them: the link's caller filters them once it has every input.
+    let (dead, bound) = if member { (Vec::new(), left_out.collect()) } else { (left_out.collect(), Vec::new()) };
     let unplaced = (
         (0..object.code.len()).filter(|&ci| body(ci).is_none()).map(|ci| ci as u32).collect(),
         (0..object.data.len()).filter(|&di| matches!(data(di), Spot::Dead)).map(|di| di as u32).collect(),
@@ -238,6 +237,7 @@ fn replace_symbols(
         uses,
         weak_uses,
         content: 0,
+        bound,
     }
 }
 
