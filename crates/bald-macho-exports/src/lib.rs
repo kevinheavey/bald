@@ -190,7 +190,15 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                             };
                             export
                         }
-                        _ => continue,
+                        // A hidden absolute value: the alias exports it.
+                        Some(&Def::Absolute { value }) => Export {
+                            name: alias.as_bytes(),
+                            addr: value,
+                            weak: false,
+                            kind: bald_macho_dyld::ExportKind::Absolute,
+                            reexport: None,
+                        },
+                        None => continue,
                     }
                 };
                 by_name.insert(alias.as_bytes(), exports.len());

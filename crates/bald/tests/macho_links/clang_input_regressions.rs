@@ -536,3 +536,27 @@ fn dead_strip_keeps_whole_objects_without_subsections() {
         assert!(!headers.contains("__cstring"), "{name}: {headers}");
     }
 }
+
+/// An `-alias` of a hidden absolute symbol is a global absolute export, as
+/// ld64's `scopeGlobal` alias atom is. The symbol table called it external
+/// while the export trie left it out, so clients could not bind it.
+#[test]
+fn aliases_of_hidden_absolute_symbols_are_exported() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let object = assemble(
+        &t,
+        "arm64",
+        "absolute.s",
+        ".text\n.globl _f\n_f: ret\n.private_extern _habs\n.globl _habs\n_habs = 0x1234\n.subsections_via_symbols\n",
+    );
+    for (name, extra) in [("plain", vec![]), ("listed", vec!["-dead_strip", "-exported_symbol", "_pabs"])] {
+        let out = t.path(&format!("{name}.dylib"));
+        let mut args = vec!["-dylib", object.to_str().unwrap(), "-alias", "_habs", "_pabs"];
+        args.extend(extra);
+        assert_success(&link(&bald_executable(), "arm64", &root, &out, &args), name);
+        let exports = objdump(&["--macho", "--exports-trie"], &out);
+        assert!(exports.lines().any(|line| line.ends_with(" _pabs [absolute]")), "{name}: {exports}");
+        assert!(!exports.contains("_habs"), "{name}: {exports}");
+    }
+}
