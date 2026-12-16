@@ -21,8 +21,8 @@ from pathlib import Path
 from queue import SimpleQueue
 
 from kani_coverage import INCOMPLETE
-from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
-                  balanced_shards, harness_options, installed_version, kani_environment, mutation_groups)
+from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
+                  balanced_shards, harness_options, installed_version, kani_environment, minisat_options, mutation_groups)
 
 MAX_WORKERS = 3
 
@@ -173,7 +173,7 @@ def verify(root, env, command, case):
     elif crate in {"bald-elf-replace-relr", "bald-output-dyn-relocs"}:
         cmd.extend(["-Z", "unstable-options", "--cbmc-args", "--object-bits", "11"])
     elif crate in MINISAT_CRATES:
-        cmd.extend(MINISAT)
+        cmd.extend(minisat_options(crate))
     elif crate in ARRAY_CRATES:
         cmd.extend(EXPLICIT_ARRAYS)
     elif case.harness == "directory_recovers_each_byte":
@@ -244,10 +244,10 @@ def replay_batch(root, cases):
 
 
 def parallel_batches(cases):
-    # Keep the largest solver jobs isolated. Even with MiniSat, X196
-    # can use 3 GiB on its own.
+    # Keep the largest solver jobs isolated. The two-slot Wasm fixture
+    # now fits alongside other replays (1.1 GiB locally for X196).
     exclusive = {
-        "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-wasm-types", "bald-args-parse-b",
+        "bald-response", "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)

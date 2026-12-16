@@ -40,11 +40,11 @@ impl Slot for (&str, &str, TableType) {
         0
     }
 }
-pub(super) struct HashMap<K, V>([Option<V>; 6], std::marker::PhantomData<K>);
+pub(super) struct HashMap<K, V>([Option<V>; MAP_SLOTS], std::marker::PhantomData<K>);
 struct Entry<'a, V>(&'a mut Option<V>);
 impl<K: Slot, V> HashMap<K, V> {
     fn new() -> Self {
-        Self([const { None }; 6], std::marker::PhantomData)
+        Self([const { None }; MAP_SLOTS], std::marker::PhantomData)
     }
     fn get<Q: ?Sized + Slot>(&self, key: &Q) -> Option<&V>
     where

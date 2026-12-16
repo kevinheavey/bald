@@ -311,8 +311,8 @@ A parallel replay of 14 mutations took 355 seconds, down from 409,
 and caught all 14 at the same assertions.
 
 After loop discovery, `--parallel` runs up to three compatible harnesses
-for GC and two for the other suites. Each binary must retain its own
-loop bounds, including defaults.
+for GC and PE suffix ordering, four for GNU hash and two for PDB MSF.
+Each binary must retain its own loop bounds, including defaults.
 Harnesses with required witnesses run in separate groups from ordinary
 checks. The runner matches each result to its worker and checks the
 required count for each fully qualified harness name.
@@ -329,11 +329,41 @@ the same 12,470 checks and 17 witnesses. Sampled peak memory rose
 from 7.7 to 9.6 GiB. Four workers reached 11.1 GiB, so we kept three.
 Mutation replays still check one harness per invocation.
 
+For GNU hash, skip SAT preprocessing for the pair of lookup proofs
+with explicit loop bounds. Run the seven remaining proofs with up to
+four workers. Using populated Cargo targets on four CPUs per side,
+the suite took 174 seconds instead of 222. All 38,903 checks and
+21 witnesses matched. Sampled peak memory fell from 3.8 to 3.5 GiB.
+
+For PE suffix ordering, run the two name proofs with final placement
+using the default array encoding, as in their mutation replays. Keep
+whole arrays for the span proofs because CBMC 6.11 loses a moved span
+in the removal case. The three-worker group reduced the full suite
+from 209 to 181 seconds on four local CPUs. Peak sampled memory grew
+from 3.8 to 5.6 GiB. All six reports matched, with 5,450 checks and
+23 witnesses.
+
 On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
 to 172 seconds. Both retained their witness counts (7 and 6), and both
 mutations still triggered the expected assertion. Peak memory fell by
 about 2 GiB per harness.
+
+X196 has at most two keys per checked map. Give this fixture two slots
+and keep six for WAS2. Three unwind steps suffice for each X196 loop
+except the 25-byte ABI name comparison. Use the standard comparison
+with a separate bound of 26 for `memcmp` in proofs and replays. The
+comparison replaces the byte equality stub, so the generated check
+count changes from 1,664 to 1,576. All seven witnesses remain reachable.
+Omitting the separate bound failed an unwinding assertion. Keep the
+stub in WAS2, where the standard comparison was slower.
+
+X196 took 28 and 37 seconds locally, down from 143 and 190. Sampled
+peak memory fell from 5.3 to 1.1 GiB. Replaying X196 alongside X46
+and X47 took 110 seconds on four CPUs, down from 188 with X196
+alone after the other two. All three edits failed their expected
+assertions and combined peak memory rose from 4.6 to 5.0 GiB.
+
 For parse-a, four MiniSat workers reduced two local runs from 304 and
 271 seconds to 264 and 248 seconds. All 17 assertion and witness reports
 matched. The X121 replay still caught the mutation, in 116 seconds
@@ -1319,7 +1349,7 @@ the fraction of all bugs ruled out.
 | MAC5 | A | Sufficient | [macho-incr-image::write_inner](../crates/bald-macho-incr-image/src/access.rs#L46) | [writes_across_pages_are_ordered_and_out_of_bounds_writes_are_atomic](../crates/bald-macho-incr-image/src/overlay/proofs.rs#L7) · [dirty_pages_observe_overlapping_writes_and_reject_overruns](../crates/bald-macho-incr-image/tests/kani/overlay.rs#L82) | Carry two overlapping writes through page lookup and readback. Force a write equal to backing bytes after a dirty write. Compare the complete visible image with serial updates and check unchanged state after an overrun. |
 | MAC6 | A | Sufficient | [macho-unwind::read_encoded](../crates/bald-macho-unwind/src/lib.rs#L394) | [encoded_pointer_width_and_application](../crates/bald-macho-unwind/src/proofs.rs#L2) | For the pointer formats and relative bases enumerated by the harness, check width and reconstructed address. The claim ends at decoding one pointer. |
 | WAS1 | S | Sufficient | [wasm-incr-reframe::large_section](../crates/bald-wasm-incr-reframe/src/lib.rs#L100) | [offsets_obey_section_field_and_body_precedence](../crates/bald-wasm-incr-reframe/src/proofs.rs#L36) · [partition_selects_the_first_containing_span](../crates/bald-wasm-incr-reframe/src/proofs.rs#L73) · [offset_agrees_with_fixed_stride_at_the_cutover](../crates/bald-wasm-incr-reframe/src/proofs.rs#L120) | The two-section check takes the short path. Compare the partition search with a linear lookup on ordered disjoint spans. Exercise the caller at 32 and 33 sections around section 15, gaps and exclusive ends, with a concrete skeleton and one symbolic boundary. |
-| WAS2 | S | Sufficient | [wasm-tables::layout](../crates/bald-wasm-tables/src/layout.rs#L15) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) · [actual_layout_keeps_resolved_table_identities](../crates/bald-wasm-tables/src/tables/proofs.rs#L70) · [resolved_import_precedes_the_implicit_table](../crates/bald-wasm-tables/src/tables/proofs.rs#L83) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
+| WAS2 | S | Sufficient | [wasm-tables::layout](../crates/bald-wasm-tables/src/layout.rs#L15) | [implicit_slot_preserves_aliases](../crates/bald-wasm-tables/src/tables/proofs.rs#L3) · [actual_layout_keeps_resolved_table_identities](../crates/bald-wasm-tables/src/tables/proofs.rs#L71) · [resolved_import_precedes_the_implicit_table](../crates/bald-wasm-tables/src/tables/proofs.rs#L84) | The index shift is isolated. Exercise insertion through actual layout after resolving one import and zero to two definitions. Check alias identity, reserved references and import stability in both legacy and append modes. |
 | WAS3 | S | Sufficient | [wasm-segments::containing_or_end](../crates/bald-wasm-segments/src/segments/address.rs#L48) | [overlap_and_binary_search_agree_on_priority](../crates/bald-wasm-segments/src/segments/proofs.rs#L3) · [constructed_index_matches_first_owner_then_last_label](../crates/bald-wasm-segments/src/segments/proofs.rs#L54) · [constructed_index_prefers_adjacent_start_then_empty_label](../crates/bald-wasm-segments/src/segments/proofs.rs#L88) · [constructed_index_keeps_original_owner_after_empty_gap](../crates/bald-wasm-segments/src/segments/proofs.rs#L121) | Check the constructor and query on overlap, adjacent and gap layouts, each with an empty segment. For any address, earliest containment beats the last exact end. Check every end write and project the map onto the query key. Test the full map natively. |
 | WAS4 | S | Sufficient | [wasm-replace-check::claim](../crates/bald-wasm-replace-check/src/indices.rs#L160) | [predecessor_is_enough](../crates/bald-wasm-replace-check/src/indices.rs#L215) · [three_claims_preserve_the_exact_disjoint_set](../crates/bald-wasm-replace-check/src/indices.rs#L237) · [ordered_claims_respect_the_exclusive_end](../crates/bald-wasm-replace-check/src/indices.rs#L287) | The predecessor lemma assumes disjointness. Establish and preserve that premise across three claims from an empty map. Use wide arithmetic for the one-byte minimum, adjacency and overflow. A declined claim must leave all earlier claims unchanged. Check the concrete map after one insertion at every query bound. |
 | WAS5 | A | Sufficient | [wasm-binary::i33_multibyte](../crates/bald-wasm-binary/src/binary.rs#L99) | [heap_operand_obeys_signed_width_and_byte_limit](../crates/bald-wasm-binary/tests/kani/i33.rs#L10) | Independently sign-extend one to five payload groups. Accept only in-range i33 values and check consumption at the fifth byte, every truncated prefix and an overlong continuation. Include the signed minimum and the largest unsigned index. |

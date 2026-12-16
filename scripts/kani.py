@@ -35,7 +35,7 @@ PE_PADDING_BOUNDS = ("-Z", "unstable-options", "--cbmc-args", "--unwindset", "me
 # can exhaust memory. Use the same solver for proofs and fault replays.
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
-# On X196 and X213 this saves about 2 GiB each with the same cover counts.
+# Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
     "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
     "bald-elf-incr-endbr", "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index",
@@ -97,6 +97,14 @@ SHARED_RUN = {
     "bald-validate-replacement", "bald-validate-slots", "bald-validate-startup", "bald-validate-tls-slots",
     "bald-veneer-ranges", "bald-wasm-data-order", "bald-wasm-select", "bald-x86-retpoline",
 }
+
+
+def minisat_options(crate):
+    # Compare all 25 bytes of __indirect_function_table without
+    # increasing the unwind limit of every table layout loop.
+    if crate == "bald-wasm-types":
+        return (*MINISAT, "--unwindset", "memcmp.0:26")
+    return MINISAT
 
 
 def crate_groups(crates):
@@ -161,10 +169,13 @@ def harness_options(harness, report, cbmc_args):
     backend = ["-Z", "unstable-options"]
     if harness == "proofs::long::long_name_placement":
         return list(EXPLICIT_ARRAYS), 0
-    # Whole arrays cost several GiB on final placement. Keep that
-    # setting for the older suffix proofs, including the retain case.
-    if (cbmc_args == ("--no-array-field-sensitivity",)
-            and harness != "final_placement::final_grown_placement_preserves_both_markers"):
+    # The placement and name proofs share the default array encoding
+    # used in their mutation replays. Keep whole arrays for span edits.
+    if cbmc_args == ("--no-array-field-sensitivity",) and harness not in {
+        "final_placement::final_grown_placement_preserves_both_markers",
+        "proofs::replacement_respects_whole_name_order",
+        "proofs::short_name_recovers_every_suffix_byte",
+    }:
         return [*backend, "--cbmc-args", *cbmc_args], 0
     args = []
     lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
@@ -399,7 +410,7 @@ def main() -> int:
                 "bald-args-parse-b": "3", "bald-pdb-type-index": "3",
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
+            rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
             rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pe-driver-lld-options":
@@ -408,13 +419,15 @@ def main() -> int:
             # CBMC 6.11 loses the moved span when Vec::retain removes
             # the first of two owners with array field splitting.
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--no-array-field-sensitivity",))
+                                         workers=3, cbmc_args=("--no-array-field-sensitivity",))
         elif crate == "bald-args-pe-options":
             rc = verify_pe_options([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
                                    dict(env, CARGO_BUILD_JOBS="4" if args.parallel else "1"), expected, args.parallel)
         elif crate == "bald-layout-dyn-gnu-order":
+            # The two lookup proofs spend more time eliminating variables
+            # than solving. The remaining seven use the default encoding.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--arrays-uf-never",))
+                                         workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate == "bald-gc-mark":
             # Variable elimination dominates solving the activation scan.
             # Four concurrent proofs peaked above 11 GiB locally.

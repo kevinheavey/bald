@@ -58,9 +58,9 @@ bald-pe-driver-lld-options = 75
 bald-layout-bin-merge-scan = 80
 bald-output-record-copy = 120
 bald-input-format = 70
-# Nine serial harnesses including table serialization and both lookups.
-# Allow for loop discovery and per-harness compilation.
-bald-layout-dyn-gnu-order = 240
+# Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
+# with four workers and no preprocessing on the two lookups.
+bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
 # Mean of 49653928728, 49661498055 and 49670538548, scaled by
@@ -124,7 +124,8 @@ bald-args-pe-options = 200
 bald-args-parse-b = 165
 bald-args-native = 75
 bald-layout-dyn-strings = 120
-bald-wasm-types = 170
+# Two checked map slots and a separate memcmp bound for X196.
+bald-wasm-types = 35
 bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
@@ -277,7 +278,9 @@ bald-args-macho = 110
 bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
 bald-native-argv = 105
-bald-pe-incr-suffix-order = 165
+
+# Three PE name and placement proofs share one invocation.
+bald-pe-incr-suffix-order = 135
 
 # Hosted run 49137010382, with OPT5, X14, X16 and completed X25–X36
 # cases from 49150304998. For each harness, sum the seconds from
@@ -316,7 +319,8 @@ ordinary_child_response_has_two_words = 65
 ordinary_publication_preserves_the_previous_generation_on_error = 5
 outer_escaped_response_tokens = 55
 outer_plain_response_tokens = 45
-partial_table_marker_preserves_unrelocated_calls_at_zero = 135
+# X196 took 56 seconds locally for the baseline and mutation together.
+partial_table_marker_preserves_unrelocated_calls_at_zero = 30
 pe_exclusions_keep_exactly_nonempty_names = 95
 pending_routes_reach_the_file_before_clearance = 125
 provider_remembers_early_demand_and_never_extracts_twice = 5
