@@ -381,12 +381,19 @@ pub fn insert_order(
         {
             let (name, flags, kind) = insert::lld_synthetic_header(anchor, sc.z.now);
             let rank = section_rank(name, flags, kind);
+            // With read-only data first (`-z noseparate-code`), the data ahead
+            // of the code precedes an executable synthetic section as well.
+            let code = (flags & SHF_EXECINSTR != 0)
+                .then(|| order.iter().position(|id| outsecs[*id].flags & SHF_EXECINSTR != 0))
+                .flatten();
             order
                 .iter()
-                .find_map(|id| {
+                .enumerate()
+                .find_map(|(at, id)| {
                     let output = &outsecs[*id];
                     (output.script_index().is_none()
-                        && insert::synthetic_precedes(anchor, rank, output.flags, output.rank))
+                        && insert::synthetic_precedes(anchor, rank, output.flags, output.rank)
+                        && !code.is_some_and(|code| at < code && output.flags & SHF_WRITE == 0))
                     .then_some((output.name.as_ref(), false))
                 })
                 .unwrap_or((b"", true))

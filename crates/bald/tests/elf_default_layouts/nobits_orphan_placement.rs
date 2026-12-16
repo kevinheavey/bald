@@ -90,3 +90,28 @@ fn gnu_orphan_bss_does_not_follow_a_noload_output() {
         assert_eq!(order(&link(&t, script, &object)), expected, "{script}");
     }
 }
+
+/// GNU ld 2.44 places orphans after the built-in statement their flags select
+/// even when that statement stays empty, so a section `INSERT`ed BEFORE the
+/// empty statement precedes them and one inserted AFTER it follows them. TLS
+/// orphans, NOBITS ones included, follow `.tdata` while no `.tbss` exists.
+#[test]
+fn gnu_insert_around_an_empty_builtin_statement_keeps_its_orphans_behind() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let object = t.object(
+        "empty.s",
+        ".text\n.globl _start\n_start: ret\n.section .ro_o,\"a\"\n.long 1\n.section .t_o,\"awT\"\n.long 3\n\
+         .section .tb_o,\"awT\",@nobits\n.zero 4\n.data\n.long 1\n",
+    );
+    for (anchor, expected) in [
+        ("BEFORE .rodata", &[".text", ".ins", ".ro_o", ".t_o", ".tb_o", ".data"]),
+        ("AFTER .rodata", &[".text", ".ro_o", ".ins", ".t_o", ".tb_o", ".data"]),
+        ("BEFORE .tdata", &[".text", ".ro_o", ".ins", ".t_o", ".tb_o", ".data"]),
+        ("AFTER .tdata", &[".text", ".ro_o", ".t_o", ".tb_o", ".ins", ".data"]),
+        ("BEFORE .tbss", &[".text", ".ro_o", ".t_o", ".tb_o", ".ins", ".data"]),
+        ("AFTER .tbss", &[".text", ".ro_o", ".t_o", ".tb_o", ".ins", ".data"]),
+    ] {
+        let script = format!("SECTIONS {{ .ins : {{ LONG(1) }} }} INSERT {anchor};");
+        assert_eq!(order(&link(&t, &script, &object)), expected, "{anchor}");
+    }
+}

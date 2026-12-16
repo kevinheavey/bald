@@ -244,6 +244,16 @@ fn ordinary_order(outputs: &[OutputSection], name: &[u8], arch: Arch, script: &S
 
 /// An orphan follows its host but precedes the next default statement.
 fn statement_order(output: &OutputSection, arch: Arch, now: Option<bool>) -> u16 {
+    if output.flags & SHF_TLS != 0
+        && output.is_nobits()
+        && output.script_index().is_none()
+        && output.name.as_ref() != b".tbss"
+    {
+        // GNU places TLS orphans by the `.tdata` statement when no `.tbss`
+        // output holds a section to follow. With one, the anchors that could
+        // tell the two apart split the TLS block, which GNU refuses.
+        return target_order(arch, now, b".tdata", output.flags, bald_elf_types::SHT_PROGBITS);
+    }
     orphan_host(output, arch).map_or_else(
         || target_order(arch, now, &output.name, output.flags, output.sh_type),
         |host| default_order(host, output.flags, output.sh_type) + 1,
@@ -259,8 +269,10 @@ pub fn follows_statement(
     rank: u16,
     after: bool,
 ) -> bool {
-    // AFTER an empty statement follows its orphans too; BEFORE precedes them.
-    !(after && orphan_host(output, arch) == Some(anchor)) && statement_order(output, arch, now) > rank
+    // AFTER an empty statement follows its orphans too; BEFORE precedes them,
+    // including the orphans GNU places after the statement by their flags.
+    let order = statement_order(output, arch, now);
+    !(after && orphan_host(output, arch) == Some(anchor)) && (order > rank || !after && order == rank)
 }
 
 /// Same-statement orphans precede a trailing AFTER fragment.

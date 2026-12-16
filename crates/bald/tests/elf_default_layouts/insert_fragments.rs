@@ -293,3 +293,38 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
         panic!("{violation}");
     }
 }
+
+/// LLD 23 with `-z noseparate-code` keeps read-only data ahead of the code and
+/// its (here empty) PLT after the code, so `SECTIONS { .ins : { LONG(1) } }
+/// INSERT BEFORE .plt;` (or AFTER `.plt`, BEFORE `.iplt`) puts `.ins` after
+/// `.x_o`: `.ro_o .text .x_o .ins .data`.
+#[test]
+fn a34_insertrun_08_lld_insert_at_empty_plt_follows_the_code() {
+    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
+    let obj = asm(
+        &dir,
+        "x86_64-linux-gnu",
+        "plt",
+        ".globl _start\n_start: ret\n.section .ro_o,\"a\"\n.long 1\n.section .x_o,\"ax\"\nret\n.data\n.long 1\n",
+    );
+    let bin = bald_bin(&dir, &["ld.lld"]);
+    for anchor in ["BEFORE .plt", "AFTER .plt", "BEFORE .iplt"] {
+        let script =
+            write_fixture(dir.join("plt.ld"), format!("SECTIONS {{ .ins : {{ LONG(1) }} }} INSERT {anchor};\n"));
+        let image = dir.join("plt.out");
+        uncached(bin.join("ld.lld"))
+            .args(["-z", "noseparate-code"])
+            .arg(&obj)
+            .arg("-T")
+            .arg(&script)
+            .output_file(&image)
+            .checked_output();
+        let table = bald_test_support_base::elf_tools::readelf_stdout(&["-SW"], &image);
+        let order: Vec<_> = table
+            .lines()
+            .filter_map(|line| line.split_once(']').and_then(|(_, rest)| rest.split_whitespace().next()))
+            .filter(|name| [".ro_o", ".text", ".x_o", ".ins", ".data"].contains(name))
+            .collect();
+        assert_eq!(order, [".ro_o", ".text", ".x_o", ".ins", ".data"], "{anchor}");
+    }
+}
