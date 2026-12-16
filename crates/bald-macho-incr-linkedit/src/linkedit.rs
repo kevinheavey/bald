@@ -5,7 +5,7 @@ use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
-use bald_macho_types::{N_STAB, N_TYPE, Nlist64};
+use bald_macho_types::{N_STAB, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -110,10 +110,6 @@ fn read_string(file: &File, map: Option<&[u8]>, at: u64, limit: u64) -> Option<V
         offset += len as u64;
     }
     Some(out)
-}
-
-fn decode_uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {
-    bald_binary_read::leb128::read_uleb128(bytes, at).ok()
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -365,6 +361,7 @@ pub fn rebuild(
         })
     };
     let (mut new_maps, mut new_locals, mut new_defined) = (Vec::new(), Vec::new(), Vec::new());
+    let mut body_locals = Vec::new();
     // An alias of a changed object's name is defined where that name is.
     let mut alias_targets: FxHashMap<Vec<u8>, Nlist64> = FxHashMap::default();
     let built: Vec<bald_macho_write::ObjectSymbols> = par
@@ -396,14 +393,22 @@ pub fn rebuild(
             [(&mut new_maps, built.debug_map), (&mut new_locals, built.locals), (&mut new_defined, built.defined)]
         {
             for (name, mut symbol) in entries {
+                let body = symbol;
                 if symbol.n_type & bald_macho_types::N_TYPE == bald_macho_types::N_SECT {
                     retarget(&name, &mut symbol);
                 }
                 symbol.n_strx = intern(name);
+                // A body moved behind a thunk keeps a local of its name, as a
+                // fresh link names its code; exports and pointers use the thunk.
+                if body.n_value != symbol.n_value && body.n_type & N_STAB == 0 && !options.discard_locals {
+                    let n_desc = body.n_desc & !(N_WEAK_DEF | N_WEAK_REF);
+                    body_locals.push(Nlist64 { n_strx: symbol.n_strx, n_type: N_SECT, n_desc, ..body });
+                }
                 target.push(symbol);
             }
         }
     }
+    new_locals.append(&mut body_locals);
     let mut selectors = slots.iter().filter_map(NewSlots::objc);
     if let Some(first) = selectors.next() {
         // Incremental selector stubs all allocate from __TEXT,__text reserve.
@@ -651,7 +656,7 @@ pub fn rebuild(
     use bald_macho_dyld::FunctionStart;
     let (mut at, mut address) = (0, FunctionStart::default());
     while at < starts_blob.len() {
-        let delta = decode_uleb(&starts_blob, &mut at).ok_or("bad function starts")?;
+        let delta = bald_binary_read::leb128::read_uleb128(&starts_blob, &mut at).map_err(|_| "bad function starts")?;
         if delta == 0 {
             break;
         }
@@ -837,24 +842,4 @@ pub fn write_string<const LINKEDIT: bool>(
         return Err("a rename changes a debug map path's length".into());
     }
     overlay.write(at, bytes).ok_or_else(|| "a debug-map path cannot be written".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::decode_uleb;
-
-    /// A ULEB128 holds at most 64 payload bits; LLVM's `decodeULEB128`
-    /// rejects longer or wider encodings.
-    #[test]
-    fn function_start_uleb_rejects_encodings_wider_than_u64() {
-        let mut long = [0x80u8; 11];
-        long[10] = 0;
-        assert_eq!(decode_uleb(&long, &mut 0), None);
-        let mut wide = [0xffu8; 10];
-        wide[9] = 0x02;
-        assert_eq!(decode_uleb(&wide, &mut 0), None);
-        let mut max = [0xffu8; 10];
-        max[9] = 0x01;
-        assert_eq!(decode_uleb(&max, &mut 0), Some(u64::MAX));
-    }
 }

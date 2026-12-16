@@ -2815,3 +2815,42 @@ fn incremental_moved_x86_64_function_keeps_one_address_through_its_got_load() {
     assert_eq!(got.len(), 1, "{fixups}");
     assert!(got[0].ends_with(&format!("{f:#x}")), "{fixups}");
 }
+
+/// A body that moves behind a thunk keeps a symbol of its own, as a fresh
+/// link names its code: the exported name stays on the thunk, and a local
+/// of the same name marks the body, so backtraces and profilers do not
+/// blame whatever symbol precedes it.
+#[test]
+fn incremental_moved_body_keeps_a_symbol_of_its_name() {
+    let Some(p) = Project::new() else { return };
+    let target = "x86_64-apple-macos11";
+    let source = |steps: usize| {
+        let body = "    nop\n".repeat(steps);
+        format!(".text\n.globl _f\n.p2align 4\n_f:\n{body}    ret\n.globl _g\n_g:\n    ret\n.subsections_via_symbols\n")
+    };
+    let user = p.t.cc_for(target, "user.c", "void f(void);\nvoid g(void);\nint main(void) { f(); g(); return 0; }\n");
+    let out = p.t.path("inc/app");
+    std::fs::create_dir_all(p.t.path("inc")).unwrap();
+    let link = |object: &Path| {
+        let mut command = Command::new(bald_test_support_base::bald_executable());
+        command.args(INCREMENTAL).args(["-arch", "x86_64", "-platform_version", "macos", "14.0", "14.0"]);
+        command.arg("-syslibroot").arg(&p.sdk.path).arg("-lSystem").output_file(&out).arg(&user).arg(object);
+        link_stats(&mut command, Some(p.t.path("inc-cache")), "bald --incremental")
+    };
+    link(&p.t.cc_for(target, "f.s", &source(1)));
+    p.settle();
+    let stats = link(&p.t.cc_for(target, "f.s", &source(300)));
+    assert!(patched(&stats), "{stats}");
+    let symbols = nm_with(&["-n"], &out);
+    let named: Vec<(u64, &str)> = (symbols.lines())
+        .filter(|line| line.ends_with(" _f"))
+        .map(|line| (u64::from_str_radix(&line[..16], 16).unwrap(), &line[17..18]))
+        .collect();
+    let [(thunk, "T"), (body, "t")] = named[..] else { panic!("{symbols}") };
+    let range = [format!("--start-address={thunk:#x}"), format!("--stop-address={:#x}", thunk + 5)];
+    let thunk_code = objdump(&["-d", "--no-show-raw-insn", &range[0], &range[1]], &out);
+    assert!(
+        thunk_code.contains(&format!("{body:x}")),
+        "the thunk does not jump to the named body:\n{thunk_code}\n{symbols}"
+    );
+}
