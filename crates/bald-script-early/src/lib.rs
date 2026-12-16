@@ -3,7 +3,10 @@
 //! arithmetic diagnostics. It runs only for scripts containing division.
 pub mod defaults;
 use bald_script_env::{BaseEnv, SectionRef};
-use bald_script_expr::{Assign, AssignId, Expr, eval::eval_in_section};
+use bald_script_expr::{
+    Assign, AssignId, Expr,
+    eval::{SymbolSection, eval_in_section},
+};
 use bald_script_operators::BinOp;
 use bald_script_sections::{Command, SecCommand};
 use std::cell::{Cell, RefCell};
@@ -132,9 +135,9 @@ struct Early<'a> {
     unavailable: Cell<bool>,
 }
 impl Early<'_> {
-    fn evaluate(&self, expr: &Expr) -> bald_error_core::Result<u64> {
+    fn evaluate(&self, expr: &Expr) -> bald_error_core::Result<(u64, SymbolSection)> {
         let body = self.assignments[self.cursor.get()].1;
-        eval_in_section(expr, self, body.then_some(&SectionRef::Undefined)).map(|value| value.0)
+        eval_in_section(expr, self, body.then_some(&SectionRef::Undefined))
     }
 }
 impl BaseEnv for Early<'_> {
@@ -195,9 +198,16 @@ impl BaseEnv for Early<'_> {
         self.stack.borrow_mut().push(index);
         let cursor = self.cursor.replace(index);
         let outer_place = self.saw_place.replace(false);
-        let value = self.evaluate(&self.assignments[index].0.expr).ok();
+        let evaluated = self.evaluate(&self.assignments[index].0.expr).ok();
         let dependent = self.saw_place.replace(outer_place);
         self.saw_place.set(outer_place || dependent);
+        let relative = self.assignments[index].1 && evaluated.as_ref().is_some_and(|v| v.1 != SymbolSection::Absolute);
+        let value = evaluated.map(|value| value.0);
+        // GNU ld has not yet run a later assignment that depends on placement
+        // (or is section-relative), so the symbol is undefined and proves no zero.
+        if !self.lld && index >= cursor && (dependent || relative) {
+            self.unavailable.set(true);
+        }
         let value = if self.zero_symbols && dependent { value.map(|_| 0) } else { value };
         self.cursor.set(cursor);
         self.stack.borrow_mut().pop();

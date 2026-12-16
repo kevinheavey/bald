@@ -5810,6 +5810,31 @@ fn data_segment_align_without_relro_end_keeps_the_page_offset() {
     }
 }
 
+/// GNU ld leaves a symbol assigned later from placement, or relative to a
+/// section, undefined when an earlier divisor reads it, so only the final
+/// value counts; a backward or absolute zero still fails, as in GNU ld 2.44.
+#[test]
+fn forward_placement_dependent_divisors_wait_for_layout() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 2\n");
+    let head = "SECTIONS { . = 0x10000; .text : { *(.text) }";
+    for (name, body) in [
+        ("fbody", "x = 0x100000 / d0; .data : { d0 = .; *(.data) } }"),
+        ("ftop", "x = 0x100000 / d0; d0 = .; .data : { *(.data) } }"),
+        ("frel", "x = 0x100000 / d0; .data : { d0 = 0; *(.data) } }"),
+    ] {
+        let exe = link_ok(&t, name, &format!("{head} {body}"), &[]);
+        assert_eq!(sym(&exe, "x"), 0x100000 / sym(&exe, "d0"), "{name}");
+    }
+    for (name, body) in [
+        ("bbody", ".data : { d0 = .; *(.data) } x = 0x100000 / d0; }"),
+        ("fconst", "x = 0x100000 / d0; .data : { *(.data) } d0 = 0; }"),
+        ("fabs", "x = 0x100000 / d0; .data : { d0 = ABSOLUTE(0); *(.data) } }"),
+    ] {
+        assert!(link_err(&t, name, &format!("{head} {body}"), &[]).contains("division by zero"), "{name}");
+    }
+}
+
 /// `--wrap=foo` renames what a `--defsym` alias and a script expression
 /// read, as it renames an undefined reference, in GNU ld and lld alike:
 /// `foo` reads `__wrap_foo` and `__real_foo` reads `foo`. Assigned names
@@ -6472,3 +6497,4 @@ fn gnu_absent_defined_guard_does_not_activate_a_provide() {
     let eager = link_ok(&t, "lld-absent-guard", script, &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!((sym(&eager, "unused"), sym(&eager, "result")), (3, 0));
 }
+
