@@ -163,9 +163,14 @@ pub fn bindings(
     several(&old, inputs, &had, |name| archives.members(name).iter().any(|m| !replaced.contains(m.as_str())))?;
     had.extend(old.iter().copied().flat_map(definitions));
     imported(state, replaced, inputs, &had)?;
-    // With a witness for each import, those that still hold say none goes.
-    let witnesses = state.witnesses.as_deref().map(|w| bald_wasm_import_witness::hold(w, replaced, inputs)).transpose()?;
-    lost_requests(&old, &unchanged, inputs, (has_imports && witnesses.is_none()).then_some(&had))?;
+    // With witnesses for each import and member whose constructors run,
+    // those that still hold say none goes.
+    let witnesses =
+        state.witnesses.as_deref().map(|w| bald_wasm_import_witness::hold(w, replaced, inputs)).transpose()?;
+    {
+        let stays = witnesses.as_deref().map(bald_wasm_import_witness::members).unwrap_or_default();
+        lost_requests((&old, &unchanged, &stays), inputs, (has_imports && witnesses.is_none()).then_some(&had))?;
+    }
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
     before.sort_unstable();
@@ -256,8 +261,7 @@ fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str
 /// Removing a request can retire an import or a member. Unused private
 /// code may stay, but a constructor or an override cannot.
 fn lost_requests(
-    old: &[&bald_wasm_replace_state::Object],
-    unchanged: &[&bald_wasm_replace_state::Object],
+    (old, unchanged, stays): (&[&bald_wasm_replace_state::Object], &[&bald_wasm_replace_state::Object], &HashSet<&str>),
     inputs: &[&Object<'_>],
     defined: Option<&HashSet<&str>>,
 ) -> Result<(), String> {
@@ -282,10 +286,13 @@ fn lost_requests(
             return Err(format!("the edit stops using `{name}`, which may alone reach an import"));
         }
     }
-    // Batch all retiring members so dropping many requests still takes
-    // just one pass over the other definitions.
+    // Other inputs stay, and so do the members they request, and those a
+    // witness keeps live. Batch the rest: one pass over the definitions.
+    for o in unchanged.iter().filter(|o| !o.name.ends_with(')')) {
+        o.uses.iter().filter(|n| !o.weak_uses.contains(n)).for_each(|name| _ = lost.remove(name.as_str()));
+    }
     let mut retiring = HashMap::new();
-    let members = unchanged.iter().filter(|o| o.name.ends_with(')'));
+    let members = unchanged.iter().filter(|o| o.name.ends_with(')') && !stays.contains(o.name.as_str()));
     for member in members.filter(|o| strengths(o).any(|(n, _)| lost.contains(n))) {
         if !member.interface.is_empty() {
             return Err("a member with link-time effects may no longer be selected".into());
