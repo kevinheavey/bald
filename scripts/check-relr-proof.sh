@@ -204,6 +204,10 @@ check_dynamic_images() {
         python3 verification/dyn_demand.py --linker "$linker"
         python3 verification/dyn_proof.py --linker "$linker"
         python3 verification/dyn_mir.py --linker "$linker"
+        python3 verification/dyn_script.py --linker "$linker"
+        python3 verification/dyn_region.py --linker "$linker"
+        python3 verification/dyn_scan.py --linker "$linker"
+        python3 verification/dyn_variant.py --linker "$linker"
     ) &
     links=$!
     python3 verification/dyn_emit.py --linker "$linker"
@@ -228,10 +232,6 @@ check_dynamic_images() {
     python3 verification/dyn_scratch.py --linker "$linker"
     python3 verification/dyn_thin.py --linker "$linker"
     python3 verification/dyn_restart.py --linker "$linker"
-    python3 verification/dyn_script.py --linker "$linker"
-    python3 verification/dyn_region.py --linker "$linker"
-    python3 verification/dyn_scan.py --linker "$linker"
-    python3 verification/dyn_variant.py --linker "$linker"
     wait "$shard"
     wait "$links"
     python3 verification/dyn_dso.py --linker "$linker"

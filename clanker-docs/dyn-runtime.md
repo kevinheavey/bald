@@ -284,6 +284,15 @@ the reference linker from scratch and produced the same 55 sorted result
 lines. Together those two phases saved 68 seconds. Other stages of the
 workflow were outside this measurement.
 
+With native replays, the link group finished early enough to take the
+script, region, scan and variant checks after the MIR register probe.
+In two local four-CPU trials this reduced the 35-check group from 185.9
+to 166.9 seconds and from 156.5 to 151.7 seconds. The repeat swapped
+CPU assignments and reused the main Cargo build directories. Each run
+built a fresh reference linker and returned the same 55 result lines.
+The group still waits for both background processes and checks their
+exit statuses.
+
 On four local CPUs the 24 checks from the native loader through DTV took
 101 and 141 seconds in sequence versus 50 and 60 seconds in three
 groups. The next 35 checks, including the reference build, took 500
