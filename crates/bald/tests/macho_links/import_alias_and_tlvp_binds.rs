@@ -64,6 +64,12 @@ fn weak_tlvp_slots_follow_coalescing() {
                 let flags = ["-dylib", "-undefined", "dynamic_lookup", chains];
                 let image = t.link(arch, reference, &[&obj], &flags, true).0.unwrap();
                 let what = format!("{arch} {chains} reference={reference}");
+                // The weakly bound slot names its symbol in the indirect
+                // table, as stub and GOT slots for weak definitions do.
+                let indirect = objdump(&["--macho", "--indirect-symbols"], &image);
+                let slots = indirect.split("(__DATA,__thread_ptrs)").nth(1).expect(&indirect);
+                let row = slots.lines().find(|line| line.starts_with("0x")).expect(&indirect);
+                assert!(row.ends_with(" _v"), "{what}: {row}");
                 if chains == "-fixup_chains" {
                     let imports = imports(&image);
                     assert!(imports.contains(&("_v".into(), -3)), "{what}: {imports:?}");

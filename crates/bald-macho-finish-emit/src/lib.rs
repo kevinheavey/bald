@@ -15,7 +15,7 @@ use bald_macho_linkedit::{LinkeditLayout, LinkeditPayload};
 use bald_macho_map::{MapInputs, render_map};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_read::uuid_field;
-use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT};
+use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT, N_WEAK_DEF};
 use bald_macho_write::{BuiltSymtab, build_symtab};
 use bald_macho_write_inputs::SymtabInputs;
 use bald_symbol_pattern::bytes::BytePattern;
@@ -465,26 +465,37 @@ fn emit_parts(
         );
         let got_slots = slots(synthetic.got, arch.ptr_size(), got_names.len() + local_got_names.len());
         // Exported weak definitions are bound by name (weakly, so dyld can
-        // coalesce them across images): their stub and GOT slots name them
-        // in the indirect table, as ld64 and lld do, not INDIRECT_SYMBOL_LOCAL.
-        let weak_index: FxHashMap<NameId, OutputSymbolId> = if local_got_names.is_empty() {
-            FxHashMap::default()
-        } else {
-            // Only local slots' names are looked up: match against those
-            // alone rather than the whole name table. A large image defines
-            // hundreds of thousands of names, so the scan runs in parallel:
-            // the link-edit writers wait on it.
-            let local: FxHashMap<&[u8], NameId> = local_got_names.iter().map(|&id| (names.get(id), id)).collect();
-            par.into_iter(nlocal as usize..(nlocal + ndef) as usize)
-                .filter(|&at| nlists[at].n_type & N_EXT != 0)
-                .filter_map(|at| {
-                    let start = nlists[at].n_strx as usize;
-                    let length = memchr::memchr(0, strtab.get(start..)?)?;
-                    let name = *local.get(&strtab[start..start + length])?;
-                    Some((name, OutputSymbolId::try_from_index(at)?))
-                })
-                .collect()
-        };
+        // coalesce them across images): their stub, GOT and TLVP slots name
+        // them in the indirect table, as ld64 and lld do, not
+        // INDIRECT_SYMBOL_LOCAL.
+        let imported_tlvs: FxHashSet<NameId> = tlvp_imports.iter().map(|&(_, name)| name).collect();
+        let defined_tlvs = || tlvp_names.iter().copied().filter(|name| !imported_tlvs.contains(name));
+        let weak_index: FxHashMap<NameId, OutputSymbolId> =
+            if local_got_names.is_empty() && defined_tlvs().next().is_none() {
+                FxHashMap::default()
+            } else {
+                // Only local slots' names are looked up: match against those
+                // alone rather than the whole name table. A large image defines
+                // hundreds of thousands of names, so the scan runs in parallel:
+                // the link-edit writers wait on it. A TLVP slot is bound by name
+                // only for a weak definition, so a name only such a slot holds
+                // (the flag) must be one.
+                let mut local: FxHashMap<&[u8], (NameId, bool)> =
+                    defined_tlvs().map(|id| (names.get(id), (id, true))).collect();
+                local.extend(local_got_names.iter().map(|&id| (names.get(id), (id, false))));
+                par.into_iter(nlocal as usize..(nlocal + ndef) as usize)
+                    .filter(|&at| nlists[at].n_type & N_EXT != 0)
+                    .filter_map(|at| {
+                        let start = nlists[at].n_strx as usize;
+                        let length = memchr::memchr(0, strtab.get(start..)?)?;
+                        let &(name, tlv_only) = local.get(&strtab[start..start + length])?;
+                        if tlv_only && nlists[at].n_desc & N_WEAK_DEF == 0 {
+                            return None;
+                        }
+                        Some((name, OutputSymbolId::try_from_index(at)?))
+                    })
+                    .collect()
+            };
         let mut indirect = build_indirect_symbols(IndirectInputs {
             weak_index: &weak_index,
             stub_slots,
@@ -777,6 +788,7 @@ fn build_indirect_symbols(input: IndirectInputs<'_>) -> Result<Vec<u32>> {
             imported
                 .get(&TlvpSlotId::from_usize_unchecked(index))
                 .and_then(|name| import_index.get(name))
+                .or_else(|| weak_index.get(&tlvp_names[index]))
                 .map_or(INDIRECT_SYMBOL_LOCAL, |symbol| symbol.raw())
         }));
     }
