@@ -323,6 +323,96 @@ pub fn restore_assignments(sections: Option<&mut std::sync::Arc<Sections>>, acti
     });
 }
 
+/// The name an assignment spelled before LLD redirected it.
+fn literal(a: &bald_script_expr::Assign) -> &[u8] {
+    a.wrapped_name.as_ref().map_or(a.name.as_bytes(), |original| original.0.as_bytes())
+}
+
+/// Whether `a` spells `foo`, `__real_foo` or `__wrap_foo` for an active wrap.
+fn wrap_spelled(a: &bald_script_expr::Assign, active: &FxHashSet<&[u8]>) -> bool {
+    a.wrapped_name.is_some() || a.name.strip_prefix(b"__wrap_").is_some_and(|name| active.contains(name))
+}
+
+/// The spellings of the PROVIDEs that [`lld_declare`] decides.
+pub fn lld_provide_spellings(sections: &Sections, wrap: &[String]) -> Vec<String> {
+    let active: FxHashSet<&[u8]> = wrap.iter().map(String::as_bytes).collect();
+    let provides = sections.symbol_assignments().filter(|a| a.provide && wrap_spelled(a, &active));
+    let mut names: Vec<String> = provides.map(|a| String::from_utf8_lossy(literal(a)).into_owned()).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// LLD declares script symbols under their own spelling before `--wrap`
+/// redirects names. A PROVIDE of an undefined name a regular object uses is
+/// then unconditional, even once the redirected symbol has a definition,
+/// and a declared `foo` is an absolute 0 that only `__real_foo` reaches.
+/// Marks those PROVIDEs plain and returns the wrapped names `foo` declared.
+pub fn lld_declare(
+    sections: &mut std::sync::Arc<Sections>,
+    wrap: &[String],
+    used_undefined: impl Fn(&[u8]) -> bool,
+) -> Vec<String> {
+    let active: FxHashSet<&[u8]> = wrap.iter().map(String::as_bytes).collect();
+    let mut declared: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut accepted = Vec::new();
+    for (index, a) in sections.symbol_assignments().enumerate() {
+        if !wrap_spelled(a, &active) {
+            continue;
+        }
+        let name = literal(a);
+        if !a.provide || (used_undefined(name) && !declared.contains(name)) {
+            accepted.extend(a.provide.then_some(index));
+            declared.insert(name.to_vec());
+        }
+    }
+    if !accepted.is_empty() {
+        // The same statement order as `symbol_assignments`.
+        let mut index = 0;
+        let mut visit = |a: &mut bald_script_expr::Assign| {
+            if !a.is_dot() {
+                if accepted.binary_search(&index).is_ok() {
+                    a.provide = false;
+                }
+                index += 1;
+            }
+        };
+        std::sync::Arc::make_mut(sections).edit_commands(|commands| {
+            for command in commands {
+                match command {
+                    Command::Assign(a) => visit(a),
+                    Command::Output(o) => {
+                        for command in &mut o.body {
+                            if let SecCommand::Assign(a) = command {
+                                visit(a);
+                            }
+                        }
+                    }
+                    Command::Discard(_) | Command::Assert(..) => {}
+                }
+            }
+        });
+    }
+    wrap.iter().filter(|name| declared.contains(name.as_bytes())).cloned().collect()
+}
+
+#[cfg(test)]
+mod declaration_tests {
+    #[test]
+    fn lld_declares_provides_under_their_own_spelling() {
+        let script = "x = 1; PROVIDE(__wrap_x = 2); PROVIDE(__real_x = 3); PROVIDE(y = 4); PROVIDE(__real_x = 5);";
+        let mut sections = bald_script::parse(script).unwrap().sections.unwrap();
+        let wrap = ["x".to_string()];
+        super::rename_assignments(Some(&mut sections), &mut [], &wrap);
+        let mut sections = std::sync::Arc::new(sections);
+        assert_eq!(super::lld_provide_spellings(&sections, &wrap), ["__real_x", "__wrap_x"]);
+        let used = |name: &[u8]| name != b"y";
+        assert_eq!(super::lld_declare(&mut sections, &wrap, used), ["x"]);
+        let provides: Vec<_> = sections.symbol_assignments().map(|a| a.provide).collect();
+        assert_eq!(provides, [false, false, false, true, true]);
+    }
+}
+
 #[cfg(test)]
 mod provenance_tests {
     use super::{rename_assignments, restore_assignments};

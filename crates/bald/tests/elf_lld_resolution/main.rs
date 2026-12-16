@@ -26,3 +26,4 @@ mod wrap_and_commons_after_repairs;
 mod wrap_defsym_order;
 mod wrap_extracts_unreferenced_wrappers;
 mod wrap_facts;
+mod wrap_script_declarations;

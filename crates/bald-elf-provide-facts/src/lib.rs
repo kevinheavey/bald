@@ -393,17 +393,20 @@ pub fn adjusted(
         if elf.dynamic.wrap.len() != args.elf.dynamic.wrap.len() {
             bald_script_wrap::restore_assignments(elf.script.script_sections.as_mut(), &elf.dynamic.wrap);
         }
+        let declared = elf.script.script_sections.as_mut().map_or_else(Vec::new, |script| {
+            let spellings = bald_script_wrap::lld_provide_spellings(script, &elf.dynamic.wrap);
+            let spelled = (!spellings.is_empty()).then(|| RegularMentions::of(par, files, &spellings));
+            let used_undefined = |name: &[u8]| spelled.as_ref().is_some_and(|m| m.mentioned(name) && !m.defined(name));
+            bald_script_wrap::lld_declare(script, &elf.dynamic.wrap, used_undefined)
+        });
         for name in &elf.dynamic.wrap {
             let wrapper = format!("__wrap_{name}");
             let assigned = elf.dynamic.defsyms.iter().any(|(n, _)| *n == wrapper)
-                || elf.dynamic.defsym_aliases.iter().any(|(n, _)| *n == wrapper)
-                || elf
-                    .script
-                    .script_sections
-                    .as_ref()
-                    .is_some_and(|script| script.symbols().iter().any(|(n, ..)| *n == wrapper.as_bytes()));
+                || elf.dynamic.defsym_aliases.iter().any(|(n, _)| *n == wrapper);
             let defined = regular.defined(name.as_bytes());
-            if assigned && !defined && !dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes())) {
+            if declared.contains(name)
+                || (assigned && !defined && !dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes())))
+            {
                 elf.dynamic.defsyms.push((name.clone(), 0));
             }
         }
