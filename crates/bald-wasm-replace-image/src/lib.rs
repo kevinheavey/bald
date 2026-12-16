@@ -54,19 +54,14 @@ impl I32Const {
         Some(Self(value as i32))
     }
 
-    fn signed_leb(self) -> SignedLeb {
-        SignedLeb(i64::from(self.0))
-    }
-}
-
-/// Widen *after* interpreting the address bits as a signed i32.
-struct SignedLeb(i64);
-impl SignedLeb {
-    fn next_byte(&mut self) -> (u8, bool) {
-        let byte = (self.0 & 0x7f) as u8;
-        self.0 >>= 7;
-        let done = (self.0 == 0 && byte & 0x40 == 0) || (self.0 == -1 && byte & 0x40 != 0);
-        (if done { byte } else { byte | 0x80 }, done)
+    fn write_leb(self, out: &mut Vec<u8>) {
+        let mut value = self.0;
+        // The last group has six value bits and a sign bit.
+        while !(-64..=63).contains(&value) {
+            out.push(value as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8 & 0x7f);
     }
 }
 
@@ -366,24 +361,7 @@ pub fn kept<T: Copy>(
     map.get(name).copied().flatten().filter(|&(_, o)| !replaced.contains(&o)).map(|(at, _)| at)
 }
 
-#[test]
-fn segment_immediates_use_signed_leb_for_both_halves_of_memory() {
-    for (bits, encoding) in [
-        (0, &[0][..]),
-        (63, &[63]),
-        (64, &[0xc0, 0]),
-        (0x7fff_ffff, &[0xff, 0xff, 0xff, 0xff, 7]),
-        (0x8000_0000, &[0x80, 0x80, 0x80, 0x80, 0x78]),
-        (0xffff_ffff, &[0x7f]),
-    ] {
-        let mut leb = I32Const::address(bits).signed_leb();
-        for (i, &byte) in encoding.iter().enumerate() {
-            assert_eq!(leb.next_byte(), (byte, i + 1 == encoding.len()));
-        }
-        let bytes = [&[0x41][..], encoding, &[0x0b]].concat();
-        let mut at = 0;
-        assert_eq!(u64::from(I32Const::read(&bytes, &mut at).unwrap().bits()), bits);
-        assert_eq!(at, bytes.len());
-        assert!(I32Const::read(&bytes[..bytes.len() - 1], &mut 0).is_none());
-    }
+#[cfg(any(test, kani))]
+mod offset_proofs {
+    include!("../tests/kani/offsets.rs");
 }

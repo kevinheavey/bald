@@ -166,14 +166,7 @@ pub fn append_data(
     let mut tail = Vec::new();
     for (address, contents) in segments {
         tail.extend([0, 0x41]);
-        let mut immediate = super::I32Const::address(*address).signed_leb();
-        loop {
-            let (byte, done) = immediate.next_byte();
-            tail.push(byte);
-            if done {
-                break;
-            }
-        }
+        super::I32Const::address(*address).write_leb(&mut tail);
         tail.push(0x0b);
         leb(&mut tail, contents.len() as u64);
         tail.extend(contents);
