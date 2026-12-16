@@ -105,7 +105,9 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     } else {
         (Vec::new(), Vec::new())
     };
-    let mut job_gaps = if reused { vec![JobGap::new(0); jobs.len()] } else { Vec::new() };
+    // Filled in parallel: one thread wrote ruff's 1.5 MB of them first.
+    let mut job_gaps: Vec<JobGap> =
+        if reused { par.into_iter(0..jobs.len()).map(|_| JobGap::new(0)).collect() } else { Vec::new() };
     let mut upfront = Vec::new();
     let mut upfront_code = Vec::new();
     // Sections a script nested inside another (linker-made sections a
@@ -140,20 +142,41 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     } else {
         NestedRanges::default()
     };
-    for &span in &spans {
-        let range = span.range();
+    // Each section's jobs in output order: checked for all sections in one
+    // pass (per section, ruff's 19 parallel checks waited on each other).
+    let sorted: Vec<bool> = par
+        .iter(&spans)
+        .map(|span| {
+            jobs.get(span.range())
+                .is_none_or(|jobs| jobs.windows(2).all(|pair| pair[0].output.start() <= pair[1].output.start()))
+        })
+        .collect();
+    for (span, sorted) in spans.iter().zip(sorted) {
         let section_jobs =
-            jobs.get_mut(range.clone()).internal_context("internal error: copy-job span exceeds the job table")?;
-        // Debug links have millions of jobs: check their order in parallel.
-        if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
+            jobs.get_mut(span.range()).internal_context("internal error: copy-job span exceeds the job table")?;
+        if !sorted {
             // ClickHouse orders a million jobs: sorting them on one thread
             // took 13 ms.
             bald_bucket_sort::sort_slice_by_key(par, section_jobs, |job| job.output.start() as u64);
         }
-        if reused {
+    }
+    if reused {
+        // Every section's gaps in one pass, a chunk of at most `GAP_CHUNK`
+        // jobs per task, each starting from the job before it (ruff's 188K
+        // jobs took 1.1 ms on one thread while the pool waited).
+        struct Section {
+            start: GapState,
+            end: usize,
+            slotted: bool,
+            code: bool,
+        }
+        let mut sections = Vec::with_capacity(spans.len());
+        let mut tasks: Vec<(usize, &[Job], &mut [JobGap], GapState)> = Vec::new();
+        let mut rest = job_gaps.as_mut_slice();
+        let mut at = 0;
+        for (index, span) in spans.iter().enumerate() {
+            let range = span.range();
             let output = &job_layout.outsecs[span.output_section];
-            let pieces_to =
-                if output.flags & bald_elf_types::SHF_EXECINSTR != 0 { &mut upfront_code } else { &mut upfront };
             let previous_end = usize::try_from(output.offset)
                 .map_err(|error| int_context(error, "output-section offset exceeds address space"))?;
             let output_end = output
@@ -165,37 +188,47 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
                 && nested.is_empty()
                 && output.flags & bald_elf_types::SHF_EXECINSTR != 0
                 && output.name.starts_with(b".text");
-            let gaps = &mut job_gaps[range.clone()];
-            let start_state = GapState { previous_end, slot_end: None };
-            let (previous_end, slot_end) = if section_jobs.len() > GAP_CHUNK * 2 {
-                // ruff's 188K jobs took 1.1 ms on one thread while the pool
-                // waited. A chunk starts from the job before it.
-                let states: Vec<GapState> = (0..section_jobs.len().div_ceil(GAP_CHUNK))
-                    .map(|chunk| match chunk.checked_mul(GAP_CHUNK).and_then(|at| at.checked_sub(1)) {
-                        None => start_state,
-                        Some(before) => GapState::after(&section_jobs[before], slotted),
-                    })
-                    .collect();
-                let planned: Vec<(Vec<(u64, u64)>, GapState)> = par
-                    .chunks(section_jobs, GAP_CHUNK)
-                    .zip(par.chunks_mut(gaps, GAP_CHUNK))
-                    .zip(par.iter(&states))
-                    .map(|((jobs, gaps), &state)| {
-                        let mut pieces = Vec::new();
-                        plan_gaps(jobs, gaps, state, (slotted, &nested), &mut pieces).map(|end| (pieces, end))
-                    })
-                    .collect::<Result<_>>()?;
-                let mut end = start_state;
-                for (pieces, state) in planned {
-                    pieces_to.extend(pieces);
-                    end = state;
-                }
-                (end.previous_end, end.slot_end)
-            } else {
-                let end = plan_gaps(section_jobs, gaps, start_state, (slotted, &nested), pieces_to)?;
-                (end.previous_end, end.slot_end)
-            };
-            if let Some(last) = job_gaps[..range.end].last_mut() {
+            let start = GapState { previous_end, slot_end: None };
+            sections.push(Section {
+                start,
+                end: output_end,
+                slotted,
+                code: output.flags & bald_elf_types::SHF_EXECINSTR != 0,
+            });
+            if range.start != at {
+                return Err(bald_error::internal("internal error: copy-job spans are not consecutive"));
+            }
+            let (gaps, tail) = std::mem::take(&mut rest).split_at_mut(range.len());
+            rest = tail;
+            at = range.end;
+            let section_jobs = &jobs[range];
+            for (chunk, (jobs, gaps)) in section_jobs.chunks(GAP_CHUNK).zip(gaps.chunks_mut(GAP_CHUNK)).enumerate() {
+                let state = match chunk.checked_mul(GAP_CHUNK).and_then(|first| first.checked_sub(1)) {
+                    None => start,
+                    Some(before) => GapState::after(&section_jobs[before], slotted),
+                };
+                tasks.push((index, jobs, gaps, state));
+            }
+        }
+        let planned: Vec<PlannedChunk> = par
+            .into_iter(tasks)
+            .with_max_len(1)
+            .map(|(index, jobs, gaps, state)| {
+                let mut pieces = Vec::new();
+                plan_gaps(jobs, gaps, state, (sections[index].slotted, &nested), &mut pieces)
+                    .map(|end| (index, pieces, end))
+            })
+            .collect::<Result<_>>()?;
+        let mut planned = planned.into_iter().peekable();
+        for (index, (span, section)) in spans.iter().zip(&sections).enumerate() {
+            let pieces_to = if section.code { &mut upfront_code } else { &mut upfront };
+            let mut end = section.start;
+            while let Some((_, pieces, state)) = planned.next_if(|(task, ..)| *task == index) {
+                pieces_to.extend(pieces);
+                end = state;
+            }
+            let (previous_end, slot_end, output_end) = (end.previous_end, end.slot_end, section.end);
+            if let Some(last) = job_gaps[..span.range().end].last_mut() {
                 if output_end < previous_end {
                     return Err(bald_error::internal("internal error: copy job exceeds its output section"));
                 }
@@ -264,6 +297,10 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     }
     Ok(OpenPlan { output, jobs, spans, job_gaps, upfront, upfront_code })
 }
+
+/// A planned chunk: its section's index, the ranges it clears up front and
+/// the state after its last job.
+type PlannedChunk = (usize, Vec<(u64, u64)>, GapState);
 
 /// Reused-output jobs per gap-planning task.
 const GAP_CHUNK: usize = 4096;
