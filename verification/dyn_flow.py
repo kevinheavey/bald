@@ -39,7 +39,7 @@ PINS = {
     "only_indexed_addresses": "5a42acd0c106ad2e3248fdd1",
     "tpoff_entry": "e10ed144f4448f37b269b5cd",
     "dtpoff_entry": "c8b20c653a42835be69b504e",
-    "entry_target": "15f0591624d8ab28acf4d7e3",
+    "entry_target": "647ea700b40f00a23baab49f",
     "write_imports_and_ifuncs::{closure#2}": "558def7a3a749fa3a2e0364f",
     "write_imports_and_ifuncs::{closure#3}": "f6a4705cdd45d480fc855aad",
     "write_ifunc_records::{closure#0}": "456d9490b5b6782ab0aee3f8",
@@ -200,17 +200,13 @@ KINDS = {0: "addr", 1: "addrAt", 2: "tp", 3: "tpAt", 5: "gd", 6: "ld",
 
 
 def entry_target(g, tag):
-    """Follow the GOT variant to its slot kind and optional direct target."""
-    arm = walk(g, 0, {i: i for i in range(2, 9)}, {0: tag})
-    if arm == 2:
-        return "false"
-    body = "\n".join(g[arm])
-    slot, = re.findall(r"= AddendKind::(\w+)", body)
-    direct, = re.findall(r"= Option::<GotTarget>::(Some|None)", body)
+    """Follow the requested offset kind and the actual GOT entry together."""
     # The two TLS writers request thread and module offsets, respectively.
-    requested = "ThreadOffset" if tag < 5 else "ModuleOffset"
-    return walk(g, arm, {11: "false", 14: "true", 18: "false", 19: "e.found"},
-                {10: int(slot != requested), 12: int(direct == "Some"), 16: "!e.addends"})
+    requested = 2 if tag < 5 else 1
+    tests = {pc: requested for pc in (0, 1, 6)}
+    tests.update({pc: tag for pc in (2, 3, 4, 5, 7, 8, 9)})
+    tests[18] = "!e.addends"
+    return walk(g, 0, {11: "false", 16: "true", 20: "false", 21: "e.found"}, tests)
 
 
 def translate(gs):
@@ -395,8 +391,8 @@ def mutations(tmp, gs, original):
         ("write_impl", 87, "0: bb88", "0: bb18", "slot", "cfg gdEntry).rows.length"),
         ("write_impl", 118, "bb18", "bb119", "slot", "cfg descEntry).rows.length"),
         ("write_impl", 38, "1: bb40", "1: bb39", "slot", "cfg atEntry).failed"),
-        ("entry_target", 0, "3: bb5", "3: bb6", "slot", "cfg atEntry).failed"),
-        ("entry_target", 6, "ThreadOffset", "ModuleOffset", "slot", "cfg tpEntry).failed"),
+        ("entry_target", 3, "3: bb12", "3: bb14", "slot", "cfg atEntry).failed"),
+        ("entry_target", 3, "2: bb14", "2: bb11", "slot", "cfg tpEntry).failed"),
         ("symbolic_tpoff", 19, "1: bb21", "1: bb20", "route", "cfg false 8 0 1535 slots"),
         ("own_module_dynamic", 2, "0: bb3", "0: bb9", "own", "cfg"),
         ("got_target_dynsym", 0, "0: bb2", "0: bb1", "symbol", "gdEntry"),

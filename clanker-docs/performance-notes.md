@@ -3519,3 +3519,24 @@ every other link and mode by 7-37%):
 - Extraction's drain is fully busy; its top costs are flat per-section
   walks (`scan_sections` 14, `file_pre` 12, `object_parse_impl` 7
   CPU-ms), led by section-name cache misses and the GC edge scan.
+
+Chrome release, the README link Bald still lost to Wild (2026-12-16; 871
+against 861 ms): with 19K command inputs (43K files with its thin
+archives' members) and 1.3 GB priced, it ran on one cache domain, which
+the pool keeps for links under 2 GiB. On both domains it takes 16
+workers, and expansion drops from ~229 to ~151 ms. Links of
+16,384 command inputs or more now skip the one-domain preference:
+Chrome release 851 -> 771 ms (x86-64), 1331 -> 1228 (arm64), outputs
+identical. Turning the preference off for every link (19 README links)
+helped only Chrome release; links of 5.5K inputs and fewer were level or
+1-3% slower (godot +3%, firefox release +2%).
+
+Measurement pitfall: a forked link's parent exits when the output is
+done, and its child tears down for another 35-55 ms. Back-to-back runs
+of the same linker overlap that teardown (firefox release measured 220
+instead of 177 ms). Wait for the previous run's processes to exit
+(`pgrep -x ld.lld`) between runs.
+
+Also measured for Chrome release: reading files up to 256 KiB instead of
+mapping those over 16 KiB (the narrow pool's cutoff) is 28 ms slower,
+though mapping 43K files costs ~550 CPU-ms of mmap_lock spinning.

@@ -433,3 +433,22 @@ fn keep_synthesized_metadata_when_stripping() {
         }
     }
 }
+
+/// As in wasm-ld, the heap starts 16-aligned only when an input or an
+/// export names `__heap_base`, with or without section GC: keeping every
+/// symbol does not define it.
+#[test]
+fn heap_aligns_only_for_a_named_heap_base_without_gc() {
+    let Some(w) = W::new() else { return };
+    let lld_pages = w.run_ok(LLD, &["--help"]).stdout.contains("--page-size");
+    let obj = w.obj("heap_unaligned", "int d[5] = {1, 2, 3, 4, 5}; int run(void){ return d[0]; }", &[]);
+    let base = ["--export=run", "-z", "stack-size=0", "--global-base=1024", "--page-size=1", "--initial-heap=65536"];
+    for (extra, min) in [(&[][..], 66580), (&["--export=__heap_base"], 66592)] {
+        for gc in ["--gc-sections", "--no-gc-sections"] {
+            for linker in if lld_pages { vec![BALD, LLD] } else { vec![BALD] } {
+                let out = w.link(&[&obj], &[&base[..], extra, &[gc]].concat(), linker);
+                assert_eq!(memory_limits(&out, false).1, min, "{linker:?} {extra:?} {gc}");
+            }
+        }
+    }
+}

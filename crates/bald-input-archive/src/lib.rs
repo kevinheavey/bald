@@ -388,7 +388,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
                 continue;
             }
         }
-        if name_field.starts_with(b"// ") || name_field == b"//              " {
+        if name_field.starts_with(b"// ") {
             long_names = member_body(data, body_start, size, archive_name)?;
             pos = next_inline_member(data, body_start, size, archive_name)?;
             continue;
@@ -420,7 +420,8 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
     let archive_bytes = source_path.map_or(archive_name.as_bytes(), |path| path.as_os_str().as_encoded_bytes());
     let native_archive = source_path.is_some_and(|path| path.to_str().is_none());
     let report_thin = thin && joined_thin_names && !context.lld() && context.report_names();
-    let one = |par: &bald_par::Par, &(HeaderOffset(pos), size): &(HeaderOffset, usize)| -> Result<Member<'link>> {
+    let one = |par: &bald_par::Par, &(offset, size): &(HeaderOffset, usize)| -> Result<Member<'link>> {
+        let pos = offset.get();
         let hdr = &data[pos..pos + 60];
         let body_start = pos.checked_add(60).ok_or_else(|| msg(format!("{archive_name}: member offset overflow")))?;
         // BSD long names ("#1/<len>", written by macOS `ar`): the name is the
@@ -476,7 +477,7 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, M: Expansion>(
             // alignment); realignment happens in the parallel parse stage.
             (member_body(data, body_start, size, archive_name)?, name, None)
         };
-        let name = join_member_name(context.storage(), archive_name, &name, UNIQUE_NAMES.then_some(pos));
+        let name = join_member_name(context.storage(), archive_name, &name, UNIQUE_NAMES.then_some(offset));
         if native_member || native_archive || report_path.is_some() {
             let mut bytes = Vec::with_capacity(archive_bytes.len() + raw_name.len() + 2);
             bytes.extend_from_slice(archive_bytes);
@@ -563,15 +564,15 @@ fn join_member_name<'link>(
     storage: &'link LinkStorage,
     archive: &str,
     member: &str,
-    offset: Option<usize>,
+    offset: Option<HeaderOffset>,
 ) -> &'link str {
     let a = archive.len();
     let m = member.len();
-    let prefix = offset.map_or(0, |n| n.checked_ilog10().unwrap_or(0) as usize + 5);
+    let prefix = offset.map_or(0, |n| n.get().checked_ilog10().unwrap_or(0) as usize + 5);
     let out = storage.with_arena(|arena| arena.slice_zeroed::<u8>(a + m + 2 + prefix));
     out[..a].copy_from_slice(archive.as_bytes());
     out[a] = b'(';
-    if let Some(offset) = offset {
+    if let Some(HeaderOffset(offset)) = offset {
         use std::io::Write;
         // Exactly sized ASCII prefix, written directly into retained storage.
         write!(&mut &mut out[a + 1..a + 1 + prefix], "at {offset}:").unwrap();
@@ -670,10 +671,10 @@ mod tests {
         assert_eq!(join_member_name(&storage, "lib.a", "same.o", None), "lib.a(same.o)");
         for offset in [0, 9, 10, 999, usize::MAX] {
             assert_eq!(
-                join_member_name(&storage, "lib.a", "日本.rmeta", Some(offset)),
+                join_member_name(&storage, "lib.a", "日本.rmeta", Some(HeaderOffset(offset))),
                 format!("lib.a(at {offset}:日本.rmeta)")
             );
-            let unique = join_member_name(&storage, "lib.a", "日本.rmeta", Some(offset));
+            let unique = join_member_name(&storage, "lib.a", "日本.rmeta", Some(HeaderOffset(offset)));
             assert_eq!(display_name(unique), "lib.a(日本.rmeta)");
         }
         for name in ["main.o", "lib.a(md.o)", "(at x:y)", "a(at 1:b", "(at :b)"] {

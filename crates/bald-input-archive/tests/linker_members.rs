@@ -125,3 +125,28 @@ fn duplicate_names_retain_physical_offsets() {
         }
     }
 }
+
+#[test]
+fn padded_gnu_name_table_keeps_offset_like_text_literal() {
+    use rayon::iter::ParallelIterator;
+
+    let mut archive = b"!<arch>\n".to_vec();
+    member(&mut archive, "//", b"at 123:long member.o/\n");
+    let header = archive.len();
+    member(&mut archive, "/0", b"payload");
+    let storage = LinkStorage::new();
+    let context = InputContext::new(&storage, Default::default(), false, false, None);
+    bald_test_support_par::par(|par| {
+        let expanded =
+            parse_archive_at_path_with_stats(par, &context, "lib.a", Path::new("lib.a"), &archive, false, 0, false)
+                .unwrap();
+        expanded.with_pairs(par, |pairs, _| {
+            let entries: Vec<_> = pairs.collect();
+            assert_eq!(entries.len(), 1);
+            let (member, (offset, size)) = &entries[0];
+            assert_eq!(member.name, "lib.a(at 123:long member.o)");
+            assert_eq!(offset.get(), header);
+            assert_eq!(*size, 7);
+        });
+    });
+}

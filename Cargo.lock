@@ -19124,7 +19124,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "9.1.0"
+version = "10.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",
@@ -24390,7 +24390,6 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-name",
- "bald-output-retain",
  "bald-par",
  "bald-wasm-incr",
  "bald-wasm-incr-snapshot",

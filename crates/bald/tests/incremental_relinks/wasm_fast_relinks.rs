@@ -2937,3 +2937,78 @@ fn swapped_export_names_export_the_functions_they_name() {
     let b = "__attribute__((export_name(\"t_b\"))) int t_b(void) { return 3; }\n";
     relinks_as_scratch(&[], &[("a", a1, a2), ("b", b, b)], &[]);
 }
+
+/// A link stopped after it re-placed the output but before it saved its
+/// re-place state leaves no state the next link trusts: rustc deletes the
+/// output and the kept copy comes back, and the next edit's new data must
+/// not land on what the stopped link placed.
+#[test]
+fn re_places_after_a_stopped_link_do_not_reuse_its_room() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let a = "int g(int); int k(int);\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + k(2); }\n";
+    let b1 = "static int tb[4] = {1, 2, 3, 4};\nint g(int x) { tb[x] += 10; return tb[x] + tb[0]; }\n";
+    let b2 =
+        "static int tb2[8] = {5, 6, 7, 8, 9, 10, 11, 12};\nint g(int x) { tb2[x] += 20; return tb2[x] + tb2[0]; }\n";
+    let c1 = "static int kk[4] = {100, 200, 300, 400};\nint k(int x) { kk[x] += 1; return kk[x]; }\n";
+    let c2 = "static int kk2[8] = {700, 800, 900, 1000, 1, 2, 3, 4};\nint k(int x) { kk2[x] += 1; return kk2[x]; }\n";
+    let states = |t: &Relink| -> Vec<PathBuf> {
+        let found = walk(t.dir.path()).into_iter();
+        found.filter(|p| p.to_string_lossy().ends_with(".wasm-replace")).collect()
+    };
+    // The link saves its state once it has released the build.
+    let settled = |t: &Relink, unlike: &[u8]| {
+        for _ in 0..200 {
+            if let Some(p) = states(t).pop()
+                && let Ok(bytes) = std::fs::read(&p)
+                && bytes != unlike
+            {
+                return (bytes, p);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("no re-place state: {:?}", walk(t.dir.path()));
+    };
+    let mut saved = (Vec::new(), PathBuf::new());
+    for (step, (b, c)) in [(b1, c1), (b2, c1), (b2, c2)].into_iter().enumerate() {
+        t.inputs.clear();
+        // Named as rustc names codegen units, whose outputs a copy is kept of.
+        for (unit, source) in [("a", a), ("b", b), ("c", c)] {
+            t.add(&format!("app.{}.zzzzzzz.rcgu.c", unit.repeat(25)), source, &["-O1"]);
+        }
+        // As rustc links: the output is gone, and the cache is the default
+        // one beside it, which keeps a copy of the output to put back.
+        let _ = std::fs::remove_file(t.path("out.wasm"));
+        let log = Command::new(bald_test_support_base::bald_executable())
+            .env_remove("BALD_CACHE")
+            .args(["-flavor", "wasm", "--stats", "--no-entry", "--incremental", "-o"])
+            .arg(t.path("out.wasm"))
+            .args(&t.inputs)
+            .output()
+            .unwrap();
+        assert!(log.status.success(), "{}", String::from_utf8_lossy(&log.stderr));
+        match step {
+            0 => saved = settled(&t, &[]),
+            // The state this link would have saved, had it not stopped.
+            1 => {
+                assert_eq!(verdict(&log), Verdict::Replace, "{}", String::from_utf8_lossy(&log.stderr));
+                settled(&t, &saved.0);
+                std::fs::write(&saved.1, &saved.0).unwrap();
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+        assert_eq!(ran, fresh);
+    }
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() { found.extend(walk(&path)) } else { found.push(path) }
+    }
+    found
+}

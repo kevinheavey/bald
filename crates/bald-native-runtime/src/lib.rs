@@ -458,7 +458,7 @@ fn run(
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
-                pool::prefer_cache_domain(Some(input_bytes));
+                pool::prefer_cache_domain(Some(input_bytes), parsed.common.inputs.len());
                 pool::prefer_output_placement(input_bytes, parsed.common.inputs.len(), &parsed.common.output);
             }
             if one_shot {
@@ -471,7 +471,7 @@ fn run(
             }
         }
         if allow_automatic_route && one_shot && full_input_bytes.is_none() {
-            pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
+            pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
         }
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
         let sizes =
