@@ -236,7 +236,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
         .map(|(&name, &def)| {
             let weak = weak_definitions.contains(&name);
             GlobalState {
-                name: String::from_utf8_lossy(link.names.get(name)).into_owned(),
+                name: bald_macho_names::lossy_string(link.names.get(name)),
                 addr: bald_macho_reloc_target::final_addr(&link.sections, &source.placements, &source.objects, def),
                 definer: definer(name, &def),
                 flags: if seen_outside.contains(&name) { GlobalState::SEEN_OUTSIDE } else { 0 }

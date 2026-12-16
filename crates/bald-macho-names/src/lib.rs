@@ -311,10 +311,27 @@ pub fn unreported_undefined(name: &[u8]) -> bool {
             .any(|prefix| name.starts_with(prefix))
 }
 
+/// A name as an owned string, as `String::from_utf8_lossy` makes it: valid
+/// UTF-8 (almost every name, and mostly ASCII) is checked a word at a time,
+/// where the lossy scan goes a byte at a time.
+pub fn lossy_string(name: &[u8]) -> String {
+    match std::str::from_utf8(name) {
+        Ok(name) => name.to_owned(),
+        Err(_) => String::from_utf8_lossy(name).into_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bald_macho_ids::ObjectId;
+
+    #[test]
+    fn a_lossy_string_matches_the_standard_one() {
+        for name in [b"_main".as_slice(), "_caf\u{e9}".as_bytes(), b"_bad\xff\xfe", b""] {
+            assert_eq!(lossy_string(name), String::from_utf8_lossy(name));
+        }
+    }
 
     #[test]
     fn interns_each_name_once() {
@@ -407,3 +424,4 @@ mod tests {
         assert_eq!(diagnostic_symbol(b"_\xff", true), "_\u{fffd}");
     }
 }
+

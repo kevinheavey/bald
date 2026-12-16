@@ -99,7 +99,7 @@ pub fn dead_references<'a>(
             }
         }
     }
-    let mut dead: Vec<_> = unused.into_iter().map(|name| String::from_utf8_lossy(name).into_owned()).collect();
+    let mut dead: Vec<_> = unused.into_iter().map(bald_macho_names::lossy_string).collect();
     dead.sort_unstable();
     dead.dedup();
     dead

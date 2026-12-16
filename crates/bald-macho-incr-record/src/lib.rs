@@ -11,12 +11,27 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
     let link = source.incremental.as_ref()?;
     let objects = &source.objects;
-    // An atom another object's atom was folded into must keep its bytes.
-    let shared: FxHashSet<AtomId> = (source.folds.iter())
-        .filter(|(atom, representative)| atom.object() != representative.object())
-        .map(|(_, &representative)| representative)
+    // Per-atom flags, indexed from each object's first atom: a hash set of
+    // every fold took a tenth of the recording.
+    let starts: Vec<usize> = (objects.iter())
+        .scan(0, |next, object| {
+            let start = *next;
+            *next += object.sections.len();
+            Some(start)
+        })
         .collect();
-    let folded: FxHashSet<AtomId> = source.folds.keys().copied().collect();
+    let atoms = objects.iter().map(|object| object.sections.len()).sum();
+    let flag = |id: AtomId| starts[id.object().index()] + id.section().index();
+    // An atom another object's atom was folded into must keep its bytes.
+    let mut shared = vec![false; atoms];
+    let mut folded = vec![false; atoms];
+    for (&atom, &representative) in &source.folds {
+        folded[flag(atom)] = true;
+        if atom.object() != representative.object() {
+            shared[flag(representative)] = true;
+        }
+    }
+    let folded = |id: AtomId| folded[flag(id)];
     let mut cursor = vec![0u64; link.sections.len()];
     let mut states = Vec::with_capacity(objects.len());
     let mut names = FxHashSet::with_capacity_and_hasher(objects.len(), Default::default());
@@ -30,7 +45,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 .then_some((id, atom.size))
             })
         })
-        .filter(|&(id, _)| source.placements.get(id).is_some() && !folded.contains(&id))
+        .filter(|&(id, _)| source.placements.get(id).is_some() && !folded(id))
         .map(|(_, size)| size)
         .sum();
     // Code takes the room level the layout chose from the same atoms.
@@ -41,7 +56,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 (atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0).then_some((id, atom.size))
             })
         })
-        .filter(|&(id, _)| source.placements.get(id).is_some() && !folded.contains(&id))
+        .filter(|&(id, _)| source.placements.get(id).is_some() && !folded(id))
         .map(|(_, size)| size)
         .collect();
     let slack = bald_incremental_slots::IncrementalSlack {
@@ -67,7 +82,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             let Some(placement) = source.placements.get(id) else {
                 continue;
             };
-            if folded.contains(&id) {
+            if folded(id) {
                 continue;
             }
             let section = link.sections.get(placement.out_sec.index())?;
@@ -81,8 +96,8 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 slot,
                 out_sec: u32::try_from(placement.out_sec.index()).ok()?,
                 section_attrs: atom.flags & !bald_macho_types::SECTION_TYPE,
-                pinned: defines_external(object, &by_atom[atom_index]) || shared.contains(&id),
-                shared: shared.contains(&id),
+                pinned: defines_external(object, &by_atom[atom_index]) || shared[flag(id)],
+                shared: shared[flag(id)],
             });
         }
         let mut seen = FxHashSet::default();
@@ -111,7 +126,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 &refs,
                 |atom| {
                     let id = AtomId::from_indices_unchecked(object_index, atom);
-                    source.placements.get(id).is_some() && !folded.contains(&id)
+                    source.placements.get(id).is_some() && !folded(id)
                 },
                 |symbol| {
                     link.names.get(link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol)))
@@ -171,9 +186,14 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         object.dead_refs.dedup();
     }
     let mut globals = bald_macho_incr_refs::globals(source, link);
-    let mut indices: FxHashMap<_, _> = globals.iter().enumerate().map(|(i, global)| (global.name.clone(), i)).collect();
+    // Without LTO there is nothing to mark, so no name is copied into it.
+    let mut indices: FxHashMap<_, _> = if link.lto_facts.definitions.is_empty() {
+        FxHashMap::default()
+    } else {
+        globals.iter().enumerate().map(|(i, global)| (global.name.clone(), i)).collect()
+    };
     for (name, weak) in &link.lto_facts.definitions {
-        let name = String::from_utf8_lossy(name).into_owned();
+        let name = bald_macho_names::lossy_string(name);
         if let Some(&index) = indices.get(&name) {
             globals[index].flags |= GlobalState::LTO;
         } else {
@@ -253,5 +273,5 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
     })
 }
 fn name_string(link: &IncrementalSource<'_>, name: NameId) -> String {
-    String::from_utf8_lossy(link.names.get(name)).into_owned()
+    bald_macho_names::lossy_string(link.names.get(name))
 }

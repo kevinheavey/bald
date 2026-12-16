@@ -151,7 +151,7 @@ pub fn imports(
     // Sort compact identities and strings before constructing the larger
     // records. Moving every record during sorting penalizes dense slot tables.
     let mut names: Vec<_> =
-        names.into_iter().map(|name| (name, String::from_utf8_lossy(link.names.get(name)).into_owned())).collect();
+        names.into_iter().map(|name| (name, bald_macho_names::lossy_string(link.names.get(name)))).collect();
     names.sort_unstable_by(|left, right| left.1.cmp(&right.1));
     Some(
         names
