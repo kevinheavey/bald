@@ -142,7 +142,11 @@ Each package was built in a disposable overlay root over the pinned stage3,
 with dependencies from Gentoo's official binary package host where it had
 them and from source otherwise. Only the package itself was built with the
 linker shim, which ran the reference linker with `--dependency-file` and
-copied every input before the build could delete it. The build scripts are in
+copied every input before the build could delete it. Gentoo's own
+configuration was used unchanged except for `scripts/gentoo-corpus/base-portage/`:
+`dev-lang/ghc-9.0.2`, which the stable Haskell packages need, does not build
+with GCC 16 as shipped, so it got two small source patches, three
+`-Wno-error=` flags and a serial `make`. The build scripts are in
 the Bald repository under
 [`scripts/gentoo-corpus/`](https://github.com/kevinheavey/bald/tree/main/scripts/gentoo-corpus).
 

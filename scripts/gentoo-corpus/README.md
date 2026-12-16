@@ -51,6 +51,11 @@ uv and about 300 GB of free disk for a pilot.
      two-hex-digit subdirectories of `WORK/store` and `/corpus/hcache` mode
      1777, because builds run as the `portage` user.
 
+6. Copy `base-portage/` over `WORK/base/etc/portage/` (`cp -r`). It holds the
+   few per-package fixes the stage3's GCC needs: GHC 9.0.2 (needed by the
+   stable Haskell packages) gets two source patches, `-Wno-error=` flags and a
+   serial `make`.
+
 ## Build, replay, assemble
 
 ```sh
