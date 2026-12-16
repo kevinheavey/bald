@@ -7101,6 +7101,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-output-apply-util",
  "bald-output-eh-reloc",
  "bald-par",
  "bald-ppc64-toc-setup",

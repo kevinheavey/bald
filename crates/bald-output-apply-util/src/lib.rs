@@ -50,6 +50,16 @@ pub fn x86_branch_field(bytes: &[u8], offset: usize) -> bool {
             && bytes.get(offset.wrapping_sub(1)).is_some_and(|byte| byte & 0xf0 == 0x80)
 }
 
+/// For addend remapping after jump deletion, PLT32 always gets the
+/// four-byte bias. PC32 needs an actual branch in executable code.
+#[inline]
+pub fn x86_branch_for_deletions(rtype: u32, flags: u64, bytes: &[u8], offset: usize) -> bool {
+    rtype == bald_elf_types::R_X86_64_PLT32
+        || rtype == bald_elf_types::R_X86_64_PC32
+            && flags & bald_elf_types::SHF_EXECINSTR != 0
+            && x86_branch_field(bytes, offset)
+}
+
 #[inline]
 pub fn read32(src: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]])

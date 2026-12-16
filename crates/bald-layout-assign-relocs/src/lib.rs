@@ -11,8 +11,8 @@ use rustc_hash::FxHashMap;
 
 use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::{
-    Arch, EM_X86_64, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_JAL, R_RISCV_RVC_JUMP, R_X86_64_PC32, R_X86_64_PLT32,
-    SHF_ALLOC, SHF_EXECINSTR, SHT_RELA, STB_LOCAL, STT_SECTION,
+    Arch, EM_X86_64, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_JAL, R_RISCV_RVC_JUMP, R_X86_64_PC32, SHF_ALLOC,
+    SHF_EXECINSTR, SHT_RELA, STB_LOCAL, STT_SECTION,
 };
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId};
@@ -633,13 +633,7 @@ fn x86_branch_bias(obj: &ObjectFile, shndx: usize, rela: &Rela) -> Result<i64> {
     }
     let offset = rela.r_offset as usize;
     let bytes = obj.section_bytes(shndx)?;
-    let branch = rela.rtype() == R_X86_64_PLT32
-        || (rela.rtype() == R_X86_64_PC32
-            && obj.sections[shndx].sh_flags & SHF_EXECINSTR != 0
-            && offset > 0
-            && (matches!(bytes.get(offset - 1), Some(0xe8 | 0xe9))
-                || (offset > 1
-                    && bytes.get(offset - 2) == Some(&0x0f)
-                    && bytes.get(offset - 1).is_some_and(|b| b & 0xf0 == 0x80))));
+    let branch =
+        bald_output_apply_util::x86_branch_for_deletions(rela.rtype(), obj.sections[shndx].sh_flags, bytes, offset);
     Ok(if branch { 4 } else { 0 })
 }
