@@ -183,7 +183,8 @@ pub fn apply<'a>(
         ensure!(objects[target.0].symbols[target.1].kind == 0, "wrapper is not a function: {wrapper}");
         let real = storage.retain(format!("__real_{name}")).as_str();
         let original_rank = objects[original.0].symbol_ranks.get(original.1).copied().unwrap_or(usize::MAX);
-        actions.entry(real).or_insert((None, original_rank));
+        // As in wasm-ld, a later --wrap's __real_ mapping overrides an earlier wrap of that name.
+        actions.insert(real, (None, original_rank));
         let wrapper = storage.retain(wrapper).as_str();
         let mut alias = objects[original.0].symbols[original.1].clone();
         alias.name = real;

@@ -1,0 +1,63 @@
+//! Stub-library data in PIC links, and --wrap names that chain or name a
+//! lazy symbol, compared with wasm-ld.
+
+use crate::harness::{BALD, LLD, W, execute, listing, p};
+
+/// A `#STUB` library declares the data symbols a loader provides, as it
+/// does functions: `-pie` and `-shared` import such data through GOT.mem.
+#[test]
+fn stub_libraries_supply_data_to_pic_links() {
+    let Some(t) = W::new() else { return };
+    let object =
+        t.obj("stub_data", "extern int earr[]; int get(void){return earr[1];}", &["-fPIC", "-fvisibility=default"]);
+    let stub = t.path("stub_data.so");
+    std::fs::write(&stub, "#STUB\nearr\n").unwrap();
+    for mode in [&["-pie", "--no-entry", "--export=get"][..], &["-shared"]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.path(&format!("stub_data_{linker:?}.wasm"));
+            let args = [&["--experimental-pic"][..], mode, &[p(&object), p(&stub), "-o", p(&out)]].concat();
+            t.run_ok(linker, &args);
+            listing(&out)
+        });
+        assert!(lld.0.contains(&"GOT.mem.earr:global".to_owned()), "{lld:?}");
+        assert_eq!(bald, lld, "{mode:?}");
+    }
+}
+
+/// wasm-ld maps the names of each --wrap in command-line order, so a later
+/// `--wrap=f` sends `__real_f` to `f` even after `--wrap=__real_f` wrapped it.
+#[test]
+fn a_later_wrap_takes_over_its_real_name() {
+    let Some(t) = W::new() else { return };
+    let object = t.obj(
+        "wrap_chain",
+        "int f(void){return 1;} int __real_f(void); int __wrap_f(void){return 1000;}\n\
+         int _start(void){return f() + __real_f() * 1000 + 1;}",
+        &["-O0"],
+    );
+    let wraps = ["--wrap=__real_f", "--wrap=f"];
+    let results = [BALD, LLD].map(|linker| {
+        let out = t.path(&format!("wrap_chain_{linker:?}.wasm"));
+        t.run_ok(linker, &[&wraps[..], &["--export=_start", p(&object), "-o", p(&out)]].concat());
+        execute(&out, "e._start()")
+    });
+    assert_eq!(results[0], 2001);
+    assert_eq!(results[0], results[1]);
+}
+
+/// `__real_foo` of a function only an unextracted archive member defines is
+/// weak to calls, which trap, but an explicit --export of it is missing.
+#[test]
+fn exporting_the_real_name_of_a_lazy_wrapped_function_fails() {
+    let Some(t) = W::new() else { return };
+    let member = t.obj("lazy_foo", "int foo(int a){return a+10;}", &[]);
+    t.llvm_ar(&["rcs", "lazy_foo.a", p(&member)]);
+    let wrapper = t.obj("lazy_wrap", "int __real_foo(int); int __wrap_foo(int a){return __real_foo(a)*100;}", &[]);
+    for linker in [BALD, LLD] {
+        let out = t.path("lazy_real.wasm");
+        let args = ["--no-entry", "lazy_foo.a", p(&wrapper), "--wrap=foo", "--export=__real_foo", "-o", p(&out)];
+        let result = t.run(linker, &args);
+        assert!(result.failed(), "{linker:?}: {}", result.stderr);
+        assert!(result.stderr.contains("symbol exported via --export not found: __real_foo"), "{}", result.stderr);
+    }
+}

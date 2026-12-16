@@ -384,6 +384,8 @@ pub fn prepare<'ctx, 'a>(
                 && !opts.relocatable()
                 && references.peek().is_some()
                 && references.all(|s| s.kind == 0 && s.weak())
+                // Weak only as a call to a lazy function --wrap left unwrapped.
+                && !name.strip_prefix("__real_").is_some_and(|w| opts.wrap.contains(w) && !defs.contains_key(w))
             {
                 continue;
             }
