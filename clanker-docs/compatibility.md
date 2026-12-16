@@ -668,9 +668,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
     input has it; a mismatch warns, as `-warn_on_class_ro_signing_mismatches`
     makes ld64 do. Bits 16-31 keep the oldest Swift language version.
   - A `-flat_namespace` dylib binds its own references to its exported
-    commons by flat lookup, as it does its strong definitions'.
+    commons by flat lookup, as it does its strong definitions'. A common
+    that a hidden definition or hidden copy makes local stays unbound.
   - A `-static` executable gets no chained fixups, so its initializers stay
     in `__mod_init_func` rather than becoming `__init_offsets`.
+  - An x86_64h object is refused in a plain x86_64 image; plain x86_64
+    objects may go into an x86_64h image.
   - Bitcode archive members for another architecture are skipped like
     native ones.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`

@@ -584,3 +584,19 @@ fn static_executables_keep_initializer_pointers() {
         assert!(headers.contains("__mod_init_func") && !headers.contains("__init_offsets"), "{arch}: {headers}");
     }
 }
+
+/// ld64 refuses an x86_64h (Haswell) object in a plain x86_64 image, which
+/// would run its Haswell-only code on any x86_64 CPU; the reverse is fine.
+#[test]
+fn haswell_objects_are_refused_in_plain_x86_64_images() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let haswell = assemble(&t, "x86_64h", "haswell.s", ".text\n.globl _f\n_f: vpbroadcastd %xmm0, %ymm1\nret\n");
+    let plain = assemble(&t, "x86_64", "plain.s", ".text\n.globl _main\n_main: ret\n");
+    let (haswell, plain) = (haswell.to_str().unwrap(), plain.to_str().unwrap());
+    let output = link(&bald_executable(), "x86_64", &root, &t.path("plain-out"), &[plain, haswell]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("different x86_64 sub-type"), "{stderr}");
+    let output = link(&bald_executable(), "x86_64h", &root, &t.path("haswell-out"), &[plain, haswell]);
+    assert_success(&output, "x86_64h");
+}

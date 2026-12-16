@@ -476,3 +476,31 @@ mod tests {
         assert!(ensure_executable(&path).is_err());
     }
 }
+
+/// ld64 refuses an x86_64h (Haswell) object in a plain x86_64 image: the
+/// image would run on CPUs without the instructions it uses. Plain x86_64
+/// objects may go into an x86_64h image.
+pub fn check_x86_64_subtypes(
+    objects: &[bald_macho_input::MachoObject<'_>],
+    target_cputype: i32,
+    output_subtype: Option<i32>,
+) -> Result<()> {
+    const CAPABILITY_MASK: i32 = 0xff00_0000_u32 as i32;
+    let subtype = |value: i32| value & !CAPABILITY_MASK;
+    if target_cputype != bald_macho_types::CPU_TYPE_X86_64
+        || output_subtype.is_some_and(|output| subtype(output) == bald_macho_types::CPU_SUBTYPE_X86_64_H)
+    {
+        return Ok(());
+    }
+    if let Some(object) = objects.iter().find(|object| {
+        object.cputype == target_cputype && subtype(object.cpusubtype) == bald_macho_types::CPU_SUBTYPE_X86_64_H
+    }) {
+        bail!(
+            "object file {} was built for different x86_64 sub-type ({}) than link command line ({})",
+            object.name,
+            bald_macho_types::CPU_SUBTYPE_X86_64_H,
+            output_subtype.map_or(3, subtype)
+        );
+    }
+    Ok(())
+}
