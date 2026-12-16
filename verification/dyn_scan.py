@@ -19,7 +19,7 @@ PINS = {
     "scan_relocations": "2e65e6fd9667a95d34ea1436",
     "direct_ifunc_word": "286495ebfa27db476cf99af8",
     "note_consumed": "42e6a6d5d3eafd95bf93a049",
-    "scan_file": "0ffbb7c34146cab8f37c8dd2",
+    "scan_file": "f177b80e4a766a2ab3244898",
     "write_imports_and_ifuncs": "ab1e344da97a3216407f8060",
     "write_ifunc_records": "34921b4f905b689e16757be8",
 }
