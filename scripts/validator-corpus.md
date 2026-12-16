@@ -35,6 +35,9 @@ coverage.
 
 ## Link and validate the seven benchmark workloads
 
+See the [per-workload results](../clanker-docs/translation-validation-plan.md#original-mold-workload-results)
+for verified images, stale-input controls and remaining work.
+
 Use a trusted prepared corpus from [the preparation script](prepare-large-cpp-corpus.py)
 and the [snapshot tool](../crates/bald-validate-capture/README.md).
 Choose a scratch filesystem with room for one sealed workload and its output.
