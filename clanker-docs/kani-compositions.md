@@ -1283,10 +1283,13 @@ missing GNU bloom probe.
 
 * [X212](../crates/bald-macho-core/tests/kani/patch_headers.rs) checks current
   Mach-O placement, repair dispatch and the emitted section size for a matched
-  custom array. The allocation, prior visible size and proposed cursor span the full
-  field widths. An oversized cursor must fail. Otherwise the allocation stays fixed
-  and any required repair writes the cursor in little-endian order at the header's
-  size field. The proof supplies exact-array classification, fixed alignment and one
+  custom section. The allocation and both atom cursors span the full field
+  widths. For an ordinary array, an oversized cursor must fail. Otherwise
+  the allocation stays fixed and any required repair writes the cursor in
+  little-endian order at the header's size field. A nonempty `-sectcreate`
+  section has no atom bytes and no reserve. It must reject added atoms and
+  retain its full visible size even if another header needs repair.
+  The proof supplies exact-array classification, fixed alignment and one
   output slot. Losing the private tail exposes reserve bytes. This checks the live
   path independently of the deleted plan cache.
 
