@@ -2967,6 +2967,24 @@ all three projects. One that follows Bald's own incremental link trails
 by 2-14 ms, because the forked child's leftover work overlaps it. ruff
 with both fixes (7921b43400): incremental 0.855, full 1.032.
 
+The common-override pass now asks archive members for commons before
+it scans the objects' definitions (3ea3f01378). ruff's commons are
+defined by no remaining member, so its extract dropped from 6.0 to
+5.1 ms, against bald-head's 4.5.
+
+What a forked rust-analyzer link does after it releases the build (both
+builds, ~800 ms): it builds the incremental state (500-650 ms, one
+thread), saves it (210-400 ms, one thread), and builds the snapshot
+(30-40 ms). bald-head does the same work. Recording the state took
+520 ms of CPU and now takes 425 ms (475aba2037). Still left:
+- `atom_key` hashes unnamed atoms' bytes with byte-wise FNV-1a. A
+  faster hash needs a new state magic.
+- The save sorts and hashes every global name on one thread.
+Running the child at nice 10 after `notify_parent` is untested: the
+machine was loaded when it was tried. A link that follows quickly waits
+on the teardown mark (`bald-teardown-marker`), so a lower-priority
+teardown under load could make fast edit loops patch less often.
+
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
   and asynchronously (`F_RDADVISE`). A plain patch after a patch went
