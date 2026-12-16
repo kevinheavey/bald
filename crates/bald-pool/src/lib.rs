@@ -425,6 +425,31 @@ fn reused_medium_single_workers(bytes: u64, inputs: usize, output: &std::path::P
     reusable_ext4_output_bytes(output).filter(|bytes| (128 << 20..512 << 20).contains(bytes)).map(|_| workers)
 }
 
+/// `builder`, widened for a byte-large link of a moderate input count
+/// written over an output it reuses: every CPU of the placed SMT mask but
+/// one, which the output's population thread takes. Twelve workers on
+/// sixteen CPUs had left three siblings idle; fifteen linked ruff over its
+/// output ~2 ms faster (rust-analyzer, typst and CMake level or faster). A
+/// fresh output keeps `builder`: its preparation runs several threads, and
+/// ruff's fresh link was 3.7 ms slower with fifteen.
+pub fn widen_for_reused_output(
+    builder: rayon::ThreadPoolBuilder,
+    environment: bald_env::WorkerConfig,
+    requested: Option<usize>,
+    (inputs, bytes): (usize, Option<u64>),
+    output: &std::path::Path,
+) -> rayon::ThreadPoolBuilder {
+    if !allows_automatic_route(environment, requested) || !PRODUCTION.reused_output_smt(workload(inputs, bytes)) {
+        return builder;
+    }
+    let topology = TopologySnapshot::current();
+    let workers = topology.logical_cpus().saturating_sub(1);
+    match topology.logical_per_core() > 1 && workers > builder.get_num_threads() {
+        true if reusable_ext4_output_bytes(output).is_some() => builder.num_threads(workers),
+        _ => builder,
+    }
+}
+
 /// Avoid staged pools for a priced medium rewrite on a full SMT host.
 /// Explicit controls and unpriced or fresh outputs retain their existing route.
 pub fn full_input_single_workers_for_output(

@@ -82,13 +82,22 @@ pub enum Root {
     Retained,
 }
 
-/// A chain of references by which the link reached the function import
-/// `module`.`name`: from a root, each node's chunk refers to the next,
-/// and the last to the import as `import`. While it holds the import stays.
+/// What a [`Witness`] keeps: a function import, or an archive member (by
+/// its unit), whose constructors, retained data and other effects on the
+/// link last while one of its definitions is live.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Import { module: String, name: String },
+    Member(String),
+}
+
+/// A chain of references by which the link reached its `target`: from a
+/// root, each node's chunk refers to the next, and for an import the last
+/// to it as `import`; for a member the last node is the member's. While it
+/// holds the target stays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Witness {
-    pub module: String,
-    pub name: String,
+    pub target: Target,
     pub root: Root,
     pub nodes: Vec<Node>,
     pub import: String,
@@ -105,12 +114,13 @@ pub struct State {
     /// no longer is the image a full link writes.
     pub replaced: bool,
     pub objects: Vec<Object>,
-    /// A [`Witness`] for each function import, or None if some import has
-    /// none.
+    /// [`Witness`]es for each function import and each member whose
+    /// constructors or retained data wait for a live definition, or None
+    /// if one has none.
     pub witnesses: Option<Vec<Witness>>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPL4";
+const MAGIC: &[u8; 8] = b"BWAREPL6";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 
 impl State {
@@ -173,17 +183,35 @@ impl State {
             object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
         }
         word(&mut out, u64::from(self.witnesses.is_some()));
+        // Chains share their units' and symbols' long names: each is kept
+        // once, and the chains name them by their place in that table.
         let witnesses = self.witnesses.as_deref().unwrap_or_default();
-        write_usize(&mut out, witnesses.len());
+        let (mut table, mut ids, mut body) = (Vec::new(), std::collections::HashMap::new(), Vec::new());
+        let mut text = |body: &mut Vec<u8>, text: &'_ str| {
+            let id = *ids.entry(text.to_owned()).or_insert_with(|| {
+                table.push(text.to_owned());
+                table.len() as u64 - 1
+            });
+            word(body, id);
+        };
+        write_usize(&mut body, witnesses.len());
         for w in witnesses {
-            [&w.module, &w.name, &w.import].iter().for_each(|text| write_blob(&mut out, text.as_bytes()));
-            word(&mut out, ROOTS.iter().position(|&r| r == w.root).unwrap_or_default() as u64);
-            write_usize(&mut out, w.nodes.len());
+            let (kind, first, second) = match &w.target {
+                Target::Import { module, name } => (0, module.as_str(), name.as_str()),
+                Target::Member(unit) => (1, "", unit.as_str()),
+            };
+            word(&mut body, kind);
+            [first, second, &w.import].iter().for_each(|t| text(&mut body, t));
+            word(&mut body, ROOTS.iter().position(|&r| r == w.root).unwrap_or_default() as u64);
+            write_usize(&mut body, w.nodes.len());
             for n in &w.nodes {
-                [&n.unit, &n.name, &n.via].iter().for_each(|text| write_blob(&mut out, text.as_bytes()));
-                word(&mut out, u64::from(n.local));
+                [&n.unit, &n.name, &n.via].iter().for_each(|t| text(&mut body, t));
+                word(&mut body, u64::from(n.local));
             }
         }
+        write_usize(&mut out, table.len());
+        table.iter().for_each(|t| write_blob(&mut out, t.as_bytes()));
+        out.extend(body);
         bald_cache_codec::seal(out, 0)
     }
 
@@ -224,11 +252,19 @@ impl State {
             1 => true,
             _ => return None,
         };
+        let table = input.list::<8, _>(Cursor::string)?;
+        let text = |input: &mut Cursor<'_>| table.get(usize::try_from(input.word()?).ok()?).cloned();
         let witnesses = input.list::<32, _>(|input| {
-            let (module, name, import) = (input.string()?, input.string()?, input.string()?);
+            let kind = input.word()?;
+            let (module, name, import) = (text(input)?, text(input)?, text(input)?);
+            let target = match kind {
+                0 => Target::Import { module, name },
+                1 if module.is_empty() => Target::Member(name),
+                _ => return None,
+            };
             let root = *ROOTS.get(usize::try_from(input.word()?).ok()?)?;
             let nodes = input.list::<32, _>(|input| {
-                let (unit, name, via) = (input.string()?, input.string()?, input.string()?);
+                let (unit, name, via) = (text(input)?, text(input)?, text(input)?);
                 let local = match input.word()? {
                     0 => false,
                     1 => true,
@@ -236,7 +272,7 @@ impl State {
                 };
                 Some(Node { unit, name, local, via })
             })?;
-            Some(Witness { module, name, root, nodes, import })
+            Some(Witness { target, root, nodes, import })
         })?;
         let witnesses = complete.then_some(witnesses);
         input.is_done().then_some(Self { output, memory, replaced, objects, witnesses })
@@ -288,7 +324,7 @@ pub fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::{Custom, Data, Function, Node, Object, Root, State, Witness};
+    use super::{Custom, Data, Function, Node, Object, Root, State, Target, Witness};
 
     #[test]
     fn states_round_trip_and_reject_truncation() {
@@ -314,13 +350,30 @@ mod tests {
                 uses: vec!["_RNvCs1_2rg4core".into(), "_RNvCs1_2rg4weak".into()],
                 weak_uses: vec!["_RNvCs1_2rg4weak".into()],
             }],
-            witnesses: Some(vec![Witness {
-                module: "wasi_snapshot_preview1".into(),
-                name: "fd_write".into(),
-                root: Root::Constructor,
-                nodes: vec![Node { unit: "rg.abc.rcgu.o".into(), name: "init".into(), local: true, via: String::new() }],
-                import: "__imported_fd_write".into(),
-            }]),
+            witnesses: Some(vec![
+                Witness {
+                    target: Target::Import { module: "wasi_snapshot_preview1".into(), name: "fd_write".into() },
+                    root: Root::Constructor,
+                    nodes: vec![Node {
+                        unit: "rg.abc.rcgu.o".into(),
+                        name: "init".into(),
+                        local: true,
+                        via: String::new(),
+                    }],
+                    import: "__imported_fd_write".into(),
+                },
+                Witness {
+                    target: Target::Member("libstd.rlib(std.o)".into()),
+                    root: Root::Export,
+                    nodes: vec![Node {
+                        unit: "libstd.rlib(std.o)".into(),
+                        name: "f".into(),
+                        local: false,
+                        via: "f".into(),
+                    }],
+                    import: String::new(),
+                },
+            ]),
         };
         let bytes = state.encode();
         assert_eq!(&bytes[24..32], &(1u64 << 20).to_le_bytes());

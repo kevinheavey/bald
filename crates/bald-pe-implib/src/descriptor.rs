@@ -31,6 +31,25 @@ pub(crate) struct Section<'a> {
 /// Name, section number (0 undefined), storage class.
 type Symbol<'a> = (&'a [u8], i16, u8);
 
+/// COFF definitions in these members always name the beginning of a
+/// section. In particular __nm_ names the hint, not the string after it.
+/// The name encoder only gets eight bytes and cannot write the value.
+struct SectionStart {
+    name: [u8; 8],
+    section: i16,
+    class: u8,
+}
+
+impl SectionStart {
+    fn encode(self) -> [u8; 18] {
+        let mut record = [0; 18];
+        record[..8].copy_from_slice(&self.name);
+        Le::put_at(&mut record, 12, self.section);
+        record[16] = self.class;
+        record
+    }
+}
+
 /// The members (three, or GNU's two) and the symbols each defines, in
 /// archive order.
 pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
@@ -166,7 +185,7 @@ pub(crate) fn object(machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'
     }
     let mut strings = Vec::new();
     for &(name, section, class) in symbols {
-        let mut record = [0; 18];
+        let mut record = [0; 8];
         if name.len() <= 8 {
             record[..name.len()].copy_from_slice(name);
         } else {
@@ -174,9 +193,7 @@ pub(crate) fn object(machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'
             strings.extend_from_slice(name);
             strings.push(0);
         }
-        Le::put_at(&mut record, 12, section);
-        record[16] = class;
-        out.extend_from_slice(&record);
+        out.extend_from_slice(&SectionStart { name: record, section, class }.encode());
     }
     if safe_seh {
         // Descriptors and import jumps cannot register exception handlers.

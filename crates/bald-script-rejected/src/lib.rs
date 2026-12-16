@@ -81,15 +81,7 @@ fn capture_where(
 ) -> Vec<(Vec<u8>, RejectedSymbol)> {
     let mut names = FxHashMap::default();
     for (i, command) in script.commands().iter().enumerate() {
-        let (top, body): (Option<&bald_script_expr::Assign>, &[SecCommand]) = match command {
-            Command::Assign(a) => (Some(a), &[]),
-            Command::Output(o) => (None, &o.body),
-            Command::Discard(_) | Command::Assert(..) => (None, &[]),
-        };
-        for a in top.into_iter().chain(body.iter().filter_map(|c| match c {
-            SecCommand::Assign(a) => Some(a),
-            SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        })) {
+        for a in command.assignments() {
             if a.is_dot() {
                 continue;
             }

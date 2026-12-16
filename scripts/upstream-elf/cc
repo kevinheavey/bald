@@ -1,2 +1,2 @@
 #!/bin/bash
-exec clang -Wno-unused-command-line-argument --ld-path="${0%/*}/ld" "$@"
+exec clang -Wno-unused-command-line-argument --ld-path="$UPSTREAM_DRIVER" "$@"

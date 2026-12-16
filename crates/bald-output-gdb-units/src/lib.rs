@@ -5,6 +5,7 @@ use bald_dwarf_read::{
     parse_abbrevs_traced, short,
 };
 use bald_error::implementation::integer_context as int_context;
+pub mod pubnames;
 pub mod reuse;
 /// Everything the builder reads out of the image.
 #[derive(Default)]

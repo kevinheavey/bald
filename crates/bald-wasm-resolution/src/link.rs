@@ -3,6 +3,17 @@ use crate::object::Object;
 use anyhow::{Context, Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
+/// A call_indirect type is outside the object symbol table.
+///
+/// ```compile_fail,E0308
+/// use bald_wasm_object::object::TypeIndex;
+/// bald_wasm_resolution::link::symbol_ref(0, TypeIndex(0));
+/// ```
+#[inline]
+pub fn symbol_ref(object: usize, index: crate::object::SymbolIndex) -> Ref {
+    (object, index.0 as usize)
+}
+
 pub fn resolve(objects: &[Object], defs: &Definitions<'_>, r: Ref) -> Ref {
     let s = &objects[r.0].symbols[r.1];
     if s.local() { r } else { defs.get(s.name).copied().unwrap_or(r) }

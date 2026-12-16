@@ -77,6 +77,13 @@ pub fn script_placement<'a, const COMMON: bool>(
     bald_layout_input_placement::place::<COMMON>(script, obj, index, name)
 }
 
+/// Replacing scripts control priority ordering. INSERT and LLD OVERWRITE
+/// leave unclaimed inputs under the built-in ordering rules.
+#[inline(always)]
+pub fn uses_default_init_priority(script: Option<&bald_script_sections::Sections>, placed: Option<Place<'_>>) -> bool {
+    script.is_none_or(|script| !script.owns_init_priority()) && placed.is_none()
+}
+
 /// Precomputed per-file classification (pass A), outside layout so it overlaps resolution.
 /// Reads parsed sections, COMDAT masks and --strip-debug, not resolution results.
 /// Valid for one bin_sections call with empty deletions and unchanged masks.
@@ -439,12 +446,8 @@ impl<'script, 'link> Walk<'script, 'link> {
                         gnu_text::rank(script.is_none(), naming.lld, in_name)?,
                     ),
                 };
-                // Replacing scripts own priority ordering. INSERT/LLD OVERWRITE
-                // augmentation leaves unclaimed arrays under the built-in description.
-                let priority = script.is_none_or(|script| !script.owns_init_priority())
-                    && placed.is_none()
-                    && (matches!(oname, b".init_array" | b".fini_array")
-                        || naming.lld && matches!(oname, b".ctors" | b".dtors"));
+                let priority = uses_default_init_priority(script, placed)
+                    && bald_layout_bin_names::is_init_priority_output(oname, naming.lld);
                 Decision::Place { name: oname, rank, priority }
             },
         )

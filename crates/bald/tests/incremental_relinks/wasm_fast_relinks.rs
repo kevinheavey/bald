@@ -2804,3 +2804,59 @@ fn edits_that_drop_a_call_another_unit_makes_re_place() {
     let a2 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 5; }\nint x2(void) { return 1; }\n";
     re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", a1, a2), ("b.rcgu.c", b, b)]);
 }
+
+/// A member's constructor runs while one of its definitions is live: an
+/// edit that stops the only live call into it leaves it out, as the link
+/// does, though a function the link leaves out still calls it.
+#[test]
+fn constructors_of_members_no_live_code_reaches_stop_running() {
+    let a = |call: &str| {
+        format!(
+            "int f(void);\n__attribute__((noinline)) int H(int x) {{ return f() * x; }}\n\
+             __attribute__((export_name(\"t_a\"))) int t_a(void) {{ return {call}; }}\nint x2(void) {{ return 1; }}\n"
+        )
+    };
+    let (a1, a2) = (a("f()"), a("5"));
+    let b = "int counter;\nvoid __wasm_call_ctors(void);\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) { __wasm_call_ctors(); return counter; }\n";
+    let member = "extern int counter;\n__attribute__((constructor)) static void init(void) { counter += 100; }\n\
+                  int f(void) { return 1; }\n";
+    relinks_as_scratch(&[], &[("a", &a1, &a2), ("b", b, b)], &[&[member]]);
+}
+
+/// An edit that stops calling a member with a constructor, which another
+/// unit still calls, re-places: the constructor keeps running.
+#[test]
+fn edits_that_drop_a_call_into_a_member_another_unit_calls_re_place() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    let member = t.compile(
+        "m.c",
+        "extern int counter;\n__attribute__((constructor)) static void init(void) { counter += 100; }\n\
+         int f(void) { return 1; }\n",
+        &["-O1"],
+    );
+    let archive = t.path("libm.a");
+    if !pack_archive(&archive, [&member]) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    let archive = archive.to_string_lossy().into_owned();
+    let b = "int counter;\nint f(void);\nvoid __wasm_call_ctors(void);\n\
+             __attribute__((export_name(\"t_b\"))) int t_b(void) { __wasm_call_ctors(); return counter + f(); }\n";
+    let a1 = "int f(void);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return f(); }\n";
+    let a2 = "__attribute__((export_name(\"t_a\"))) int t_a(void) { return 5; }\nint x2(void) { return 1; }\n";
+    for (step, a) in [a1, a2].into_iter().enumerate() {
+        t.units(a, b);
+        t.inputs.push(archive.clone());
+        let log = t.link("out.wasm", &[]);
+        let want = if step == 0 { Verdict::Full } else { Verdict::Replace };
+        assert_eq!(verdict(&log), want, "{}", String::from_utf8_lossy(&log.stderr));
+    }
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+        assert_eq!(ran, fresh);
+    }
+}

@@ -141,7 +141,10 @@ check_dynamic_threads() {
 check_dynamic_images() {
     cargo build --locked -p bald-elf --features lto
     python3 verification/dyn_lto.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
-    cargo build --locked -p bald-elf --no-default-features
+    # Share this build's exact library paths with the dynamic and static probes.
+    cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
+        > "$out/elf-artifacts.jsonl"
+    export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
     local cross=()
     local clang
     clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
@@ -260,7 +263,11 @@ fi
 # before the first Lean replay, which imports the compiled modules.
 (
     cd verification
-    compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
+    replays=()
+    if [[ "${1:-}" == --images ]]; then
+        replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay --exe LinkClosureReplay --exe LinkReplay)
+    fi
+    compile_modules "${replays[@]}" RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
         RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
         RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
@@ -289,7 +296,7 @@ fi
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
         LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
-        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire
+        LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
 # All generated inputs to the kernel must agree with the pinned compiler.
@@ -356,6 +363,7 @@ if [[ "${1:-}" == --images ]]; then
     cargo test --locked -p bald-input-cache-store --test cache_wire
     check_dynamic_images
     linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    export BALD_LEAN_BIN="$out"
     # The image corpora use their own directories and only need the built linker.
     (
         for corpus in full stress; do
@@ -371,7 +379,7 @@ if [[ "${1:-}" == --images ]]; then
                 --gnu-manifest "$dir/gnu64" --gnu32-manifest "$dir/gnu32" \
                 --elf32-manifest "$dir/elf32" > "$dir/elf64"
             for width in 32 64; do
-                lean -DwarningAsError=true --run verification/RelrImages.lean \
+                "$out/RelrImages" \
                     "$states" "$dir/elf$width" "$dir/gnu$width"
             done
         done
@@ -392,7 +400,7 @@ if [[ "${1:-}" == --images ]]; then
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
     python3 verification/link_transaction.py --linker "$linker"
-    lean -DwarningAsError=true --run verification/LinkReplay.lean < "$out/links"
+    "$out/LinkReplay" < "$out/links"
     python3 verification/link_rollback.py
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_prefilter.py

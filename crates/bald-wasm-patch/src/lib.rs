@@ -66,7 +66,7 @@ pub struct Patcher<'ctx, 'a> {
     pub dynamic_got: &'ctx std::collections::BTreeMap<(usize, usize), u32>,
     pub got: &'ctx std::collections::BTreeMap<(usize, usize), u32>,
     pub table_ids: &'ctx bald_wasm_values::values::TableIndices,
-    pub custom_strings: &'ctx bald_wasm_strings::strings::Strings,
+    pub custom_strings: &'ctx bald_wasm_strings::strings::CustomStrings,
     pub strings: &'ctx bald_wasm_strings::strings::Strings,
     pub address_limit: u64,
     pub tls_base: u64,
@@ -473,7 +473,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         // The addend moves from the symbol's merged address,
                         // as in wasm-ld: it may reach past the string's end
                         // (a loop bound) into whatever the input put next.
-                        let address = strings.address((target.0, symbol.index as usize), symbol.offset)?;
+                        let address = strings.symbol_address(target.0, symbol)?;
                         u64::try_from(i128::from(address) + i128::from(r.addend)).ok()
                     })
                 };
@@ -600,7 +600,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             0 => self.function_ids[oi][index.checked_sub(object.imports.len())?].map(u64::from),
             1 => {
                 if object.data_strings[index]
-                    && let Some(address) = self.strings.address((oi, index), symbol.offset)
+                    && let Some(address) = self.strings.symbol_address(oi, symbol)
                 {
                     return Some(address);
                 }

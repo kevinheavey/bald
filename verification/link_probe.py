@@ -1,5 +1,6 @@
 """Compile a probe against the same Cargo artifacts as the ELF history driver."""
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -7,12 +8,17 @@ HERE = Path(__file__).resolve().parent
 
 
 def cargo_artifacts():
-    run = subprocess.run(
-        ["cargo", "build", "--locked", "-p", "bald-elf", "--no-default-features",
-         "--message-format=json-render-diagnostics"],
-        cwd=HERE.parent, check=True, stdout=subprocess.PIPE, text=True,
-    )
-    return [e for e in map(json.loads, run.stdout.splitlines()) if e["reason"] == "compiler-artifact"]
+    # The proof driver already built this exact target in the current run.
+    # Standalone probes still ask Cargo for a fresh build.
+    if manifest := os.environ.get("BALD_ELF_ARTIFACTS"):
+        events = Path(manifest).read_text()
+    else:
+        events = subprocess.run(
+            ["cargo", "build", "--locked", "-p", "bald-elf", "--no-default-features",
+             "--message-format=json-render-diagnostics"],
+            cwd=HERE.parent, check=True, stdout=subprocess.PIPE, text=True,
+        ).stdout
+    return [e for e in map(json.loads, events.splitlines()) if e["reason"] == "compiler-artifact"]
 
 
 def artifacts(names, *, consumer=None, events=None):

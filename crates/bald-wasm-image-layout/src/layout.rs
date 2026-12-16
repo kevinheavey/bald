@@ -49,7 +49,7 @@ pub struct Layout<'a> {
     pub synthetic_wrapper_ids: HashMap<bald_wasm_options::SyntheticFunction, u32>,
     pub code_offsets: bald_wasm_compress::compress::locations::Locations,
     pub code_offset: u32,
-    pub custom_strings: bald_wasm_strings::strings::Strings,
+    pub custom_strings: bald_wasm_strings::strings::CustomStrings,
     pub custom_offsets: HashMap<Ref, u32>,
     pub custom_sizes: BTreeMap<String, u32>,
 }

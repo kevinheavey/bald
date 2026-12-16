@@ -135,7 +135,10 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             Event::Command(index) => {
                 self.dot = insert_entry(inputs, self.outsecs, index, self.dot)?;
                 let command = &script.commands()[index];
-                if script.insert_trailing().start == index {
+                // GNU ld runs the commands after the final INSERT before the
+                // default script; an LLD final link runs them after the
+                // image (see `events`), where `.` is the end of the layout.
+                if script.insert_trailing().start == index && (!inputs.lld || inputs.relocatable) {
                     self.dot = 0;
                 }
                 if let Some(dot) = self.rejected_resume

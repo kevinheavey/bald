@@ -19,7 +19,7 @@ use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution, ScriptSection, ScriptSymbol};
 use bald_script_expr::Expr;
 use bald_script_operators::BinOp;
-use bald_script_sections::{Command, SecCommand, Sections};
+use bald_script_sections::Sections;
 use bald_script_type_choices::native::{Native, NativeTypes};
 use rustc_hash::FxHashMap;
 
@@ -70,18 +70,8 @@ fn script_symbols_observed(
     let mut assigned: Vec<(&[u8], &Expr)> = Vec::new();
     let mut ids = choices.map(|_| Vec::new());
     let mut last: FxHashMap<&[u8], usize> = FxHashMap::default();
-    for assign in script.commands().iter().flat_map(|command| {
-        let (top, body): (Option<_>, &[SecCommand]) = match command {
-            Command::Assign(a) => (Some(a), &[]),
-            Command::Output(o) => (None, &o.body),
-            Command::Discard(_) | Command::Assert(..) => (None, &[]),
-        };
-        top.into_iter().chain(body.iter().filter_map(|command| match command {
-            SecCommand::Assign(a) => Some(a),
-            SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-        }))
-    }) {
-        if !assign.is_dot() && (!assign.provide || effective.contains(&assign.id)) {
+    for assign in script.symbol_assignments() {
+        if !assign.provide || effective.contains(&assign.id) {
             last.insert(&assign.name, assigned.len());
             assigned.push((&assign.name, &assign.expr));
             if let Some(ids) = &mut ids {

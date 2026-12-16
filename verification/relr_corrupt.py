@@ -14,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from lean_replay import lean_command
 from elf_facts import Elf
 
 
@@ -115,7 +116,7 @@ def verify(manifest, width, directory):
             raise RuntimeError(f"{label}: unchanged input")
         sample.write_bytes(raw)
         record = f"{sample}|{mode}|{tag}|{target}|{data}\n"
-        check = subprocess.run(["lean", "--run", "verification/RelrImages.lean"],
+        check = subprocess.run(lean_command("RelrImages"),
                                cwd=ROOT, input=record, capture_output=True, text=True, timeout=90)
         if reason is None:
             ok = check.returncode == 0 and "Checked 1 ELF images" in check.stdout

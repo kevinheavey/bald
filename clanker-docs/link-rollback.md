@@ -169,7 +169,11 @@ with the entire output.
 
 [LinkStores.complete](../verification/LinkStoresReplay.lean) starts from
 the preceding public file. Lean checks all write bounds and readback
-ranges and scans every other byte for changes. Under the scheduler's
+ranges and scans every other byte for changes. The observer builds the
+[scan](../verification/LinkByteScan.lean) once with Lean and `leanc` for
+the folding and movement histories. `scanBytes_eq` proves by definitional
+equality that the byte-array scan uses the proof's zero-extending reader
+and interval test. Under the scheduler's
 ordering and isolation premises, both the serial and split stores
 succeed and reproduce every output byte. The default observer walk
 including the table supplied 25 queues and 439 writes. The two folding

@@ -82,6 +82,11 @@ an initially absent public file, and an obstructed staging write.
 Unknown flags and an unsupported script must fail before any producer
 call. Injected candidates are never executed.
 
+The Python test uses Lean's bundled `leanc` to compile
+[byte comparisons](../verification/LinkByteScan.lean) in the session
+directory. Both producer input checks and staged output checks use the
+same array equality as the interpreted runner.
+
 With the compiled modules on `LEAN_PATH`, the runner can also read the
 snapshot directory and arguments from each line of an existing
 [history manifest](link-history.md#reproduction). This example uses a
@@ -89,9 +94,10 @@ new directory for one session.
 
 ```sh
 session=$(mktemp -d)
+(cd verification && lean -DwarningAsError=true -o "$session/LinkByteScan.olean" LinkByteScan.lean)
 ln -s "$PWD/target/debug/bald-elf" "$session/ld.lld"
 cut -d ' ' -f 4- "$work/links" |
-    lean -DwarningAsError=true --run verification/LinkRun.lean \
+    LEAN_PATH="$session:$LEAN_PATH" lean -DwarningAsError=true --run verification/LinkRun.lean \
         "$session/ld.lld" "$session/session"
 ```
 

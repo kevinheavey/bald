@@ -4,7 +4,7 @@ use crate::{CliScriptOrder, ImplicitScript, PositionalDefault, PositionalProvide
 use anyhow::{Result, ensure};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_linker_made::gnu_bound as bound;
-use bald_script_sections::{Command, SecCommand, Sections};
+use bald_script_sections::Sections;
 use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Default)]
@@ -22,19 +22,11 @@ pub(crate) fn assignments(sections: &Sections) -> impl Iterator<Item = &Assign> 
 }
 
 fn located_assignments(sections: &Sections) -> impl Iterator<Item = (usize, &Assign)> {
-    sections.commands().iter().enumerate().flat_map(|(at, command)| {
-        let (top, body): (Option<&Assign>, &[SecCommand]) = match command {
-            Command::Assign(assign) => (Some(assign), &[]),
-            Command::Output(output) => (None, &output.body),
-            Command::Discard(_) | Command::Assert(..) => (None, &[]),
-        };
-        top.into_iter()
-            .chain(body.iter().filter_map(|command| match command {
-                SecCommand::Assign(assign) => Some(assign),
-                SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-            }))
-            .map(move |assign| (at, assign))
-    })
+    sections
+        .commands()
+        .iter()
+        .enumerate()
+        .flat_map(|(at, command)| command.assignments().map(move |assign| (at, assign)))
 }
 
 fn fact(assign: &Assign, position: usize, phase: ProvidePhase) -> PositionalProvide {

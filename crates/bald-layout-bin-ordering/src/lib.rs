@@ -29,8 +29,7 @@ pub fn sort_init_priority(
             !relocatable
                 && !scripted
                 && !script_plans.iter().any(|plan| plan.out_sec == section)
-                && (matches!(n.as_ref(), b".init_array" | b".fini_array")
-                    || lld && matches!(n.as_ref(), b".ctors" | b".dtors"))
+                && bald_layout_bin_names::is_init_priority_output(n.as_ref(), lld)
         })
         .collect();
     if !targets.is_empty() {

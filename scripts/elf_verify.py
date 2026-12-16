@@ -63,7 +63,7 @@ MOVED_SYMBOLS = {"symbol-range", "function-in-data"}
 
 # Both hashes run over a name's raw bytes: names need not be valid UTF-8,
 # and a decoded name re-encodes differently.
-def elf_hash(name):
+def elf_hash(name):  # type: (bytes) -> int
     h = 0
     for c in name:
         h = ((h << 4) + c) & 0xFFFFFFFF
@@ -74,7 +74,7 @@ def elf_hash(name):
     return h
 
 
-def gnu_hash(name):
+def gnu_hash(name):  # type: (bytes) -> int
     h = 5381
     for c in name:
         h = (h * 33 + c) & 0xFFFFFFFF
@@ -82,9 +82,9 @@ def gnu_hash(name):
 
 
 class Checker:
-    def __init__(self, elf):
+    def __init__(self, elf):  # type: (Elf) -> None
         self.elf = elf
-        self.problems = []
+        self.problems: list[tuple[str, str]] = []
         # Compressed sections cannot be read in place; leave them alone.
         self.secs = [s for s in elf.sections if s["idx"] and not s["flags"] & 0x800]
         self.final = elf.type in (2, 3)
@@ -514,7 +514,7 @@ class Checker:
         return out
 
 
-    def hashes(self):
+    def hashes(self):  # type: () -> None
         elf = self.elf
         dynsym = self.by_type(SHT_DYNSYM)
         if not dynsym:
@@ -576,7 +576,7 @@ class Checker:
                     self.bad("gnu-hash", f".gnu.hash cannot find {name}")
 
 
-    def versions(self):
+    def versions(self):  # type: () -> None
         elf = self.elf
         versym = self.by_type(SHT_VERSYM)
         dynsym = self.by_type(SHT_DYNSYM)

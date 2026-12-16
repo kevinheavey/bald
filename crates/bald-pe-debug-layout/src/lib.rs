@@ -92,14 +92,12 @@ fn insert(
         section.rva = next;
         rva = next.checked_add(section.size).context("PE debug RVA overflows")?;
         if section.raw_size() != 0 {
-            // Raw data maps directly onto RVAs only where the main layout
-            // did so too (`layout::place_sections_impl`): small section alignment that
-            // file alignment does not exceed.
-            section.file_off = if prepared.sect_align < 0x1000 && prepared.sect_align >= prepared.file_align {
-                next
-            } else {
-                aligned_size(offset, prepared.file_align)?
-            };
+            let layout::FileOffset(start) = layout::RawMapping::new(prepared.sect_align, prepared.file_align).place(
+                layout::Rva(next),
+                layout::FileOffset(offset),
+                |at| aligned_size(at, prepared.file_align),
+            )?;
+            section.file_off = start;
             offset = section
                 .file_off
                 .checked_add(aligned_size(section.raw_size(), prepared.file_align)?)

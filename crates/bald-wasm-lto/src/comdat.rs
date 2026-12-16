@@ -4,6 +4,34 @@ use anyhow::Result;
 use bald_llvm_lto_bridge::Compiler;
 use hashbrown::{HashMap, HashSet};
 
+/// Only the in-process backend can rewrite modules. A distributed
+/// backend compiles the original files named by its indexes.
+enum Backend<'a> {
+    Distributed,
+    Local(&'a mut Vec<(usize, Vec<u8>)>),
+}
+
+impl<'a> Backend<'a> {
+    fn for_adapter(adapter: &'a mut bald_llvm_lto_adapter::adapter::Options) -> Self {
+        if bald_wasm_options::thin_outputs::requested(adapter) {
+            Self::Distributed
+        } else {
+            Self::Local(&mut adapter.discarded_comdats)
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn apply_discards(
+    adapter: &mut bald_llvm_lto_adapter::adapter::Options,
+    groups: &Selection,
+    positions: &[usize],
+) {
+    if let Backend::Local(rewrites) = Backend::for_adapter(adapter) {
+        rewrites.extend(groups.discarded.iter().map(|(input, name)| (positions[*input], name.clone())));
+    }
+}
+
 pub struct Selection {
     pub symbols: Vec<HashMap<Vec<u8>, Vec<u8>>>,
     pub discarded: Vec<(usize, Vec<u8>)>,
@@ -57,4 +85,16 @@ pub fn select(compiler: &Compiler, modules: &[(&str, &[u8])], resolution: &Resol
         }
     }
     Ok(selected)
+}
+
+#[test]
+fn distributed_indexes_keep_original_module_contents() {
+    let mut local = bald_llvm_lto_adapter::adapter::Options::default();
+    let mut distributed = bald_llvm_lto_adapter::adapter::Options { emit_indexes: true, ..Default::default() };
+    let mut groups = Selection::empty(2);
+    groups.discarded.push((1, b"group".to_vec()));
+    apply_discards(&mut local, &groups, &[1, 0]);
+    apply_discards(&mut distributed, &groups, &[1, 0]);
+    assert_eq!(local.discarded_comdats, [(0, b"group".to_vec())]);
+    assert!(distributed.discarded_comdats.is_empty());
 }

@@ -9,14 +9,16 @@ import select
 import subprocess
 import tempfile
 
+from link_byte_scan import NativeScan
+
 RUN = Path(__file__).with_name("LinkRun.lean")
 
 
 @contextmanager
-def session(linker, root):
-    args = ["lean", "-DwarningAsError=true", "--run", RUN, linker, root]
+def session(linker, root, scan):
+    args = [*scan.command, RUN, linker, root]
     with tempfile.TemporaryFile(mode="w+") as errors, subprocess.Popen(
-        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True
+        args, env=scan.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True
     ) as child:
         def submit(line):
             child.stdin.write(line + "\n")
@@ -43,13 +45,13 @@ def session(linker, root):
             raise RuntimeError(errors.read())
 
 
-def native(work, linker, rows):
+def native(work, linker, rows, scan):
     program = work / "ld.lld"
     program.symlink_to(linker)
     root = work / "native"
     public = root / "out"
     counts = Counter()
-    with session(program, root) as submit:
+    with session(program, root, scan) as submit:
         for route, _, _, line in rows:
             if route == "rejected":
                 before = public.read_bytes()
@@ -69,7 +71,7 @@ def native(work, linker, rows):
     print(f"Checked publication of real Rust links: {dict(counts)}", flush=True)
 
 
-def controls(work, rows):
+def controls(work, rows, scan):
     # This test producer only supplies bytes. None of its output is executed.
     producer = work / "producer"
     producer.write_text("""#!/usr/bin/env python3
@@ -94,7 +96,7 @@ if not b:
     good = Path(seed).read_bytes()
     new = Path(moved).read_bytes()
     fresh = Path(reference).read_bytes()
-    with session(producer, root) as submit:
+    with session(producer, root, scan) as submit:
         def attempt(line, warm, cold, expect, output, routes):
             calls.write_text("")
             (work / "warm.bin").write_bytes(warm)
@@ -139,8 +141,9 @@ def main():
     rows = [line.split(" ", 3) for line in args.manifest.read_text().splitlines()]
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        controls(work, rows)
-        native(work, args.linker.resolve(strict=True), rows)
+        scan = NativeScan(work)
+        controls(work, rows, scan)
+        native(work, args.linker.resolve(strict=True), rows, scan)
 
 
 if __name__ == "__main__":

@@ -14,10 +14,11 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 import relr_corpus_controls
 from relr_images import LANES, Elf, assemble, link, require
 
-CHECK = ["lean", "-DwarningAsError=true", "--run", str(Path(__file__).with_name("RelrImages.lean")), "objects"]
+CHECK = [*lean_command("RelrImages"), "objects"]
 STEPS = 64
 SYMBOLS = ("target", "pivot", "tail")
 HISTORIES = ("parity", "windows", "resize", "binding")

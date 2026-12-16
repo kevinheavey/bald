@@ -1,15 +1,20 @@
-//! Witnesses that a link's function imports stay live. A full link keeps
-//! an import only while live code calls it; a re-placing patch keeps every
-//! import the image has. For each import, [`find`] records a chain of
+//! Witnesses that a link's function imports, and the archive members whose
+//! constructors it runs, stay live. A full link keeps an import only while
+//! live code calls it, and a member's constructors only while one of its
+//! definitions is live; a re-placing patch keeps every import and
+//! constructor the image has. For each, [`find`] records chains of
 //! references from a root that the link followed, and [`hold`] checks the
-//! links of each chain that lie in the units a patch replaces. While every
-//! chain holds, a full link of the edited inputs keeps every import too.
+//! links of each chain that lie in the units a patch replaces. While one
+//! chain of each holds, a full link of the edited inputs keeps them too.
 use bald_wasm_object::object::{Chunk, Object};
-use bald_wasm_replace_state::{Node, Root, Witness};
+use bald_wasm_replace_state::{Node, Root, Target, Witness};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, VecDeque};
 
 type Ref = (usize, usize);
+
+/// A chain from its root, each symbol with its node.
+type Way = (Root, Vec<(Ref, Node)>);
 
 /// Other ways to each import a witness set keeps, at most, and other
 /// referrers it notes of each symbol.
@@ -164,7 +169,8 @@ pub fn find<'a>(
             search.reach((oi, si), 0, false, From::Root(Root::Retained));
         }
     }
-    let mut promoted = HashSet::new();
+    // Each member reached, by the symbol it was first reached at.
+    let mut promoted = HashMap::new();
     let mut found: HashMap<(&str, &str), Ref> = HashMap::new();
     // For each symbol, the first few codegen units' symbols that refer to
     // it: other ways into it should an edit drop one.
@@ -184,7 +190,7 @@ pub fn find<'a>(
         if object.discarded(s) || s.common() || s.absolute() {
             continue;
         }
-        if object.lazy && promoted.insert(r.0) {
+        if object.lazy && promoted.insert(r.0, r).is_none() {
             for (si, _) in search.member_roots(r.0, live_data) {
                 search.reach(resolve((r.0, si)), cost, true, From::Ref(r, usize::MAX));
             }
@@ -205,32 +211,77 @@ pub fn find<'a>(
     }
     let mut witnesses = Vec::new();
     for (module, field) in imports {
-        let (root, path) = chain(objects, &search.reached, *found.get(&(module, field))?)?;
-        let mut ways = vec![(root, path.clone())];
-        // A patch replaces codegen units: where a unit's symbol leads on,
-        // another unit's symbol referring to the next may take its place.
-        // Those nearest the import go first.
-        let unit = |r: Ref| !objects[r.0].name.ends_with(')');
-        for at in (1..path.len()).rev().filter(|&at| unit(path[at - 1].0)) {
-            let (target, before) = (path[at].0, path[at - 1].0);
-            for &(from, referring) in entries.get(&target).into_iter().flatten().filter(|&&(from, _)| from != before) {
-                if ways.len() > WAYS {
-                    break;
-                }
-                let Some((root, mut way)) = chain(objects, &search.reached, from) else { continue };
-                let mut rest = path[at..].to_vec();
-                rest[0].1.via = name(objects, from, referring);
-                way.extend(rest);
-                ways.push((root, way));
-            }
-        }
-        for (root, mut nodes) in ways {
+        let target = Target::Import { module: module.to_owned(), name: field.to_owned() };
+        for (root, mut nodes) in ways(objects, &search.reached, &entries, *found.get(&(module, field))?)? {
             let import = nodes.pop()?.1.via;
             let nodes = nodes.into_iter().map(|(_, node)| node).collect();
-            witnesses.push(Witness { module: module.to_owned(), name: field.to_owned(), root, nodes, import });
+            witnesses.push(Witness { target: target.clone(), root, nodes, import });
+        }
+    }
+    // A member whose constructors or retained data the link keeps must
+    // keep a live definition; one with other effects on the link need
+    // only stay selected, which a live definition also proves.
+    let kept = constructors.iter().map(|&(_, r)| r.0).filter(|&oi| objects[oi].lazy);
+    let kept: HashSet<usize> = kept
+        .chain(
+            (0..objects.len())
+                .filter(|&oi| active[oi] && objects[oi].lazy && retained(&objects[oi], oi, live_data).next().is_some()),
+        )
+        .collect();
+    if kept.iter().any(|oi| !promoted.contains_key(oi)) {
+        return None;
+    }
+    let mut members: Vec<(usize, Ref)> =
+        promoted.into_iter().filter(|(oi, _)| kept.contains(oi) || effects(&objects[*oi])).collect();
+    members.sort_unstable();
+    for (oi, at) in members {
+        let target = Target::Member(bald_input_name::stable_input_name(&objects[oi].name).into_owned());
+        for (root, nodes) in ways(objects, &search.reached, &entries, at)? {
+            let nodes = nodes.into_iter().map(|(_, node)| node).collect();
+            witnesses.push(Witness { target: target.clone(), root, nodes, import: String::new() });
         }
     }
     Some(witnesses)
+}
+
+/// The chain to `end`, and others: a patch replaces codegen units, so
+/// where a unit's symbol leads on, another unit's symbol referring to the
+/// next may take its place. Those nearest `end` go first.
+fn ways(
+    objects: &[Object<'_>],
+    reached: &Reached,
+    entries: &HashMap<Ref, Vec<(Ref, usize)>>,
+    end: Ref,
+) -> Option<Vec<Way>> {
+    let (root, path) = chain(objects, reached, end)?;
+    let mut ways = vec![(root, path.clone())];
+    let unit = |r: Ref| !objects[r.0].name.ends_with(')');
+    for at in (1..path.len()).rev().filter(|&at| unit(path[at - 1].0)) {
+        let (target, before) = (path[at].0, path[at - 1].0);
+        for &(from, referring) in entries.get(&target).into_iter().flatten().filter(|&&(from, _)| from != before) {
+            if ways.len() > WAYS {
+                break;
+            }
+            let Some((root, mut way)) = chain(objects, reached, from) else { continue };
+            let mut rest = path[at..].to_vec();
+            rest[0].1.via = name(objects, from, referring);
+            way.extend(rest);
+            ways.push((root, way));
+        }
+    }
+    Some(ways)
+}
+
+/// Whether a member affects the link beyond its definitions while it is
+/// selected: it exports something itself or contributes custom sections.
+fn effects(object: &Object<'_>) -> bool {
+    !object.exports.is_empty()
+        || object.symbols.iter().any(|s| !s.undefined() && s.flags & 0xa0 != 0)
+        || object.custom.iter().any(|c| {
+            !c.name.starts_with(".debug_")
+                && !c.name.starts_with("reloc.")
+                && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
+        })
 }
 
 /// The name symbol `si` of `r`'s object has.
@@ -239,7 +290,7 @@ fn name(objects: &[Object<'_>], r: Ref, si: usize) -> String {
 }
 
 /// The chain of `reached` symbols from a root to `end`, each with its node.
-fn chain(objects: &[Object<'_>], reached: &Reached, end: Ref) -> Option<(Root, Vec<(Ref, Node)>)> {
+fn chain(objects: &[Object<'_>], reached: &Reached, end: Ref) -> Option<Way> {
     let (mut at, mut nodes) = (end, Vec::new());
     loop {
         let (_, from) = reached.get(&at)?;
@@ -318,10 +369,23 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
         Some(w)
     };
     let held: Vec<Witness> = witnesses.iter().filter_map(still).collect();
-    let kept: HashSet<(&str, &str)> = held.iter().map(|w| (w.module.as_str(), w.name.as_str())).collect();
-    if let Some(w) = witnesses.iter().find(|w| !kept.contains(&(w.module.as_str(), w.name.as_str()))) {
-        return Err(format!("the edit may drop the import {}.{}", w.module, w.name));
+    let kept: HashSet<&Target> = held.iter().map(|w| &w.target).collect();
+    if let Some(w) = witnesses.iter().find(|w| !kept.contains(&w.target)) {
+        return Err(match &w.target {
+            Target::Import { module, name } => format!("the edit may drop the import {module}.{name}"),
+            Target::Member(unit) => format!("the edit may leave {unit} out, or its constructors"),
+        });
     }
     drop(kept);
     Ok(held)
+}
+
+/// The members `witnesses` keep.
+pub fn members(witnesses: &[Witness]) -> HashSet<&str> {
+    (witnesses.iter())
+        .filter_map(|w| match &w.target {
+            Target::Member(unit) => Some(unit.as_str()),
+            Target::Import { .. } => None,
+        })
+        .collect()
 }

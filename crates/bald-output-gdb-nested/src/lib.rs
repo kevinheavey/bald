@@ -23,7 +23,7 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
-use bald_output_gdb_units::{DebugSections, Unit, units};
+use bald_output_gdb_units::{DebugSections, Unit, pubnames, units};
 use gimli::{
     AttributeSpecification, AttributeValue, DwTag, EndianSlice, EntriesRaw, RunTimeEndian, UnitOffset, UnitType,
 };
@@ -185,7 +185,7 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
     let root_offset = entry.offset();
     drop(tree);
     collect(dwarf, &unit, root_offset, (&mut nodes, &mut offsets))?;
-    let mut types = header_bytes(requested, endian);
+    let mut types = pubnames::header(requested, endian);
     let start = types.len();
     let mut resolver = Resolver { nodes: &nodes, offsets: &offsets, states: Vec::new() };
     resolver.states.resize_with(nodes.len(), || State::Unknown);
@@ -213,12 +213,12 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
         qualified.clear();
         qualified.extend_from_slice(prefix);
         qualified.extend_from_slice(name);
-        entry_bytes(&mut types, node.offset.0 as u64, flags, &qualified, endian);
+        pubnames::entry(&mut types, node.offset.0 as u64, flags, &qualified, endian);
     }
     if types.len() == start {
         return Ok(None);
     }
-    finish(&mut types, endian);
+    pubnames::finish(&mut types, endian);
     Ok(Some(Contribution { unit_offset: requested.offset, types }))
 }
 
@@ -436,31 +436,4 @@ impl<'a> Resolver<'_, 'a> {
         qualified.extend_from_slice(b"::");
         Some((qualified, class))
     }
-}
-
-fn header_bytes(unit: &Unit, endian: Endian) -> Vec<u8> {
-    let mut output = Vec::new();
-    output.extend_from_slice(&endian.bytes32(u32::MAX));
-    output.extend_from_slice(&[0; 8]);
-    output.extend_from_slice(&endian.bytes16(2));
-    output.extend_from_slice(&endian.bytes64(unit.offset));
-    output.extend_from_slice(&endian.bytes64(unit.length));
-    output
-}
-
-fn entry_bytes(output: &mut Vec<u8>, die: u64, flags: u8, name: &[u8], endian: Endian) {
-    output.extend_from_slice(&endian.bytes64(die));
-    output.push(flags);
-    output.extend_from_slice(name);
-    output.push(0);
-}
-
-fn finish(output: &mut Vec<u8>, endian: Endian) {
-    output.extend_from_slice(&[0; 8]);
-    let length = (output.len() - 12) as u64;
-    let encoded = match endian {
-        Endian::Little => length.to_le_bytes(),
-        Endian::Big => length.to_be_bytes(),
-    };
-    output[4..12].copy_from_slice(&encoded);
 }

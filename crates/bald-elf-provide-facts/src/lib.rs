@@ -43,7 +43,7 @@ fn bound_assignments(
             .commands()
             .iter()
             .enumerate()
-            .flat_map(|(index, command)| positional::assignments(command).map(move |a| (a.id, index)));
+            .flat_map(|(index, command)| command.assignments().map(move |a| (a.id, index)));
         for assignment in script.effective_assignments().filter(|assignment| bound(&assignment.name)) {
             if assignment.provide && bound_after {
                 if let Some((id, index)) = commands.find(|&(id, _)| id == assignment.id) {
@@ -471,14 +471,9 @@ fn opening_provides(script: &bald_script_sections::Sections) -> FxHashSet<bald_s
     }
     let mut first = FxHashMap::default();
     for (command, statement) in script.commands().iter().enumerate() {
-        let (top, body): (Option<&bald_script_expr::Assign>, &[bald_script_sections::SecCommand]) = match statement {
-            bald_script_sections::Command::Assign(a) => (Some(a), &[]),
-            bald_script_sections::Command::Output(output) => (None, &output.body),
-            bald_script_sections::Command::Discard(_) | bald_script_sections::Command::Assert(..) => (None, &[]),
-        };
         let position =
             script.cli_defined.positions().and_then(|positions| positions.get(command)).copied().unwrap_or(0);
-        for assignment in top.into_iter().chain(body.iter().filter_map(bald_script_sections::SecCommand::assign)) {
+        for assignment in statement.assignments() {
             if !assignment.is_dot() && !assignment.overlay_boundary {
                 let key = (position, assignment.id);
                 let prior = first.entry(assignment.name.as_bytes()).or_insert((key, assignment));

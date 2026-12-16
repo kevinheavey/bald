@@ -38,7 +38,7 @@ has no displacement event.
 * `all_revisions` lifts this equality to every finite history.
   `targets` connects successful revisions to the selected definition at
   each active call and pointer covered by the [target theorem](link-resolve.md).
-  [LinkReplay](../verification/LinkReplay.lean) runs this composed step on
+  [LinkHistoryAudit](../verification/LinkHistoryAudit.lean) runs this composed step on
   the reconstructed layouts. For a forwarded publication the step builds
   the logical direct image. The separate forwarding certificate checks
   the physical entry, references and jump.

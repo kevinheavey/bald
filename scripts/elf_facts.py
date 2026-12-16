@@ -15,6 +15,24 @@ a dependency resolve per invocation.
 import struct
 from collections import Counter
 
+# Keep typing out of the startup path of the linker comparison scripts.
+TYPE_CHECKING = False
+
+if TYPE_CHECKING:
+    from typing import TypedDict
+
+    class Symbol(TypedDict):
+        name: str
+        name_at: int
+        bind: int
+        type: int
+        vis: int
+        other: int
+        shndx: int
+        value: int
+        size: int
+
+
 SHT = {
     0: "NULL", 1: "PROGBITS", 2: "SYMTAB", 3: "STRTAB", 4: "RELA", 5: "HASH",
     6: "DYNAMIC", 7: "NOTE", 8: "NOBITS", 9: "REL", 10: "SHLIB", 11: "DYNSYM",
@@ -126,14 +144,14 @@ class Elf:
                             align=align))
         return out
 
-    def cbytes(self, off):
+    def cbytes(self, off):  # type: (int) -> bytes
         """The NUL-terminated string at `off` as its raw bytes."""
         end = self.data.find(b"\0", off)
         if end < 0:
             end = len(self.data)
         return self.data[off:end]
 
-    def cstr(self, off):
+    def cstr(self, off):  # type: (int) -> str
         return self.cbytes(off).decode("utf-8", "replace")
 
     def body(self, s):
@@ -141,10 +159,10 @@ class Elf:
             return b""
         return self.data[s["offset"]:s["offset"] + s["size"]]
 
-    def symbols(self, s):
+    def symbols(self, s):  # type: (dict) -> list[Symbol]
         strtab = self.sections[s["link"]]
         size = 24 if self.is64 else 16
-        out = []
+        out: list[Symbol] = []
         for i in range(s["size"] // size):
             off = s["offset"] + i * size
             if self.is64:

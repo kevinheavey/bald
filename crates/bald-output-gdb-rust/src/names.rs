@@ -2,6 +2,7 @@ use super::{Contribution, Discovery, Forest};
 use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
 use bald_output_gdb_units::Unit;
+use bald_output_gdb_units::pubnames::{self, finish, header};
 use gimli::DwTag;
 use rustc_hash::FxHashMap;
 
@@ -152,34 +153,10 @@ impl<'data> Resolver<'_, 'data> {
     }
 }
 
-fn header(unit: &Unit, endian: Endian) -> Vec<u8> {
-    let mut output = Vec::new();
-    output.extend_from_slice(&endian.bytes32(u32::MAX));
-    output.extend_from_slice(&[0; 8]);
-    output.extend_from_slice(&endian.bytes16(2));
-    output.extend_from_slice(&endian.bytes64(unit.offset));
-    output.extend_from_slice(&endian.bytes64(unit.length));
-    output
-}
-
 fn entry(output: &mut Vec<u8>, die: u64, flags: u8, name: &[u8], endian: Endian) {
-    if name.is_empty() {
-        return;
+    if !name.is_empty() {
+        pubnames::entry(output, die, flags, name, endian);
     }
-    output.extend_from_slice(&endian.bytes64(die));
-    output.push(flags);
-    output.extend_from_slice(name);
-    output.push(0);
-}
-
-fn finish(output: &mut Vec<u8>, endian: Endian) {
-    output.extend_from_slice(&[0; 8]);
-    let length = (output.len() - 12) as u64;
-    let encoded = match endian {
-        Endian::Little => length.to_le_bytes(),
-        Endian::Big => length.to_be_bytes(),
-    };
-    output[4..12].copy_from_slice(&encoded);
 }
 
 pub(super) fn encode(par: &bald_par::Par, nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result<Discovery> {

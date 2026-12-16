@@ -108,9 +108,9 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             pe.output_def = Some(PathBuf::from(operand()?));
         }
         "--exclude-symbols" | "--exclude-modules-for-implib" => {
+            let fields = exclusion_names(operand()?, pe);
             let names = if option == "--exclude-symbols" { &mut pe.excluded_symbols } else { &mut pe.excluded_modules };
-            // The automatic driver accepts GNU colon lists even with its LLD defaults.
-            names.extend(exclusion_names(operand()?, pe.lld_mingw).map(str::to_owned));
+            names.extend(fields.map(str::to_owned));
         }
         "--export" => {
             let value = operand()?;
@@ -173,14 +173,13 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     }
     Ok(true)
 }
-
-// GNU ld also separates names with ':' while lld-link only uses ','.
+// Only the named LLD driver drops ':', even with LLD defaults.
 #[inline(always)]
 pub(super) fn exclusion_separator(lld: bool) -> impl Fn(char) -> bool {
     move |ch| ch == ',' || (!lld && ch == ':')
 }
-
 #[inline(always)]
-pub(super) fn exclusion_names(value: &str, lld: bool) -> impl Iterator<Item = &str> {
+pub(super) fn exclusion_names<'a>(value: &'a str, pe: &PeArgs) -> impl Iterator<Item = &'a str> + use<'a> {
+    let lld = pe.lld_mingw;
     value.split(exclusion_separator(lld)).filter(|s| !s.is_empty())
 }

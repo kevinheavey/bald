@@ -11,7 +11,8 @@ fn pe_exclusions_keep_exactly_nonempty_names() {
     let input = kani::any::<[u8; 5]>().map(|b| b & 127);
     let len = usize::from(kani::any::<u8>() % 6);
     let text = std::str::from_utf8(&input[..len]).unwrap();
-    let actual = super::pe::exclusion_names(text, lld).fold(0u32, |out, field| {
+    let pe = super::PeArgs { lld_mingw: lld, ..Default::default() };
+    let actual = super::pe::exclusion_names(text, &pe).fold(0u32, |out, field| {
         let start = (field.as_ptr() as usize) - (input.as_ptr() as usize);
         assert!(!field.is_empty() && start + field.len() <= len);
         (out << 6) | ((start as u32) << 3) | field.len() as u32

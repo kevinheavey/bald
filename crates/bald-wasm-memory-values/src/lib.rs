@@ -101,7 +101,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                 )),
                 1 => {
                     let chunk = (r.0, s.index as usize);
-                    let pooled = o.data_strings[chunk.1].then(|| memory.strings.address(chunk, s.offset)).flatten();
+                    let pooled = o.data_strings[chunk.1].then(|| memory.strings.symbol_address(chunk.0, s)).flatten();
                     Some(placed_address(memory.data_addrs[chunk.0][chunk.1], s.offset, pooled)?)
                 }
                 _ => None,

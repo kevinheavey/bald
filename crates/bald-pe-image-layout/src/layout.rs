@@ -8,6 +8,29 @@ use bald_pe_write_types::{
     OutputSectionId,
     bounds::{checked_align_up, checked_pe_size},
 };
+pub struct Rva(pub u64);
+pub struct FileOffset(pub u64);
+
+/// Only a flat mapping lets an RVA stand in for a raw file position.
+///
+/// ```compile_fail,E0308
+/// use bald_pe_image_layout::layout::{RawMapping, Rva};
+/// fn misplaced(mapping: RawMapping) {
+///     mapping.place(Rva(0x1000), Rva(0x2000), Ok).unwrap();
+/// }
+/// ```
+pub struct RawMapping(bool);
+impl RawMapping {
+    #[inline]
+    pub fn new(section_align: u64, file_align: u64) -> Self {
+        Self(section_align < 0x1000 && section_align >= file_align)
+    }
+
+    #[inline]
+    pub fn place(&self, rva: Rva, cursor: FileOffset, align: impl FnOnce(u64) -> Result<u64>) -> Result<FileOffset> {
+        if self.0 { Ok(FileOffset(rva.0)) } else { align(cursor.0).map(FileOffset) }
+    }
+}
 pub struct ImageLayout {
     pub headers_size: u64,
     pub explicit_reloc: Option<u64>,
@@ -143,7 +166,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
     let mut file_offset = headers_size;
     let mut image_end = rva;
     let mut file_end = headers_size;
-    let direct_mapping = prepared.sect_align < 0x1000 && prepared.sect_align >= prepared.file_align;
+    let mapping = RawMapping::new(prepared.sect_align, prepared.file_align);
     for &index in &prepared.order {
         let section = prepared
             .outsecs
@@ -195,9 +218,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
         if section.raw_size() != 0 {
             let size = checked_align_up(section.raw_size(), prepared.file_align)?;
             // Preserve direct mapping for compatible sub-page alignments. A larger file alignment needs sequential raw blocks to avoid rounding several RVAs to the same file offset.
-            if direct_mapping {
-                file_offset = section.rva;
-            }
+            file_offset = mapping.place(Rva(section.rva), FileOffset(file_offset), Ok)?.0;
             let (end, addresses) =
                 bald_layout_sequence::place(reuse, b"pe-file", file_offset, &[(prepared.file_align, size)])?;
             section.file_off = addresses[0];
@@ -207,7 +228,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
             }
         } else {
             // Flat-mapped images require this equality even for virtual-only BSS.
-            section.file_off = if direct_mapping { section.rva } else { 0 };
+            section.file_off = mapping.place(Rva(section.rva), FileOffset(0), Ok)?.0;
         }
         checked_pe_size(section.rva, "section RVA")?;
         checked_pe_size(section.size, "section size")?;
@@ -306,11 +327,11 @@ pub fn append_base_relocations(
             );
         }
     }
-    let file_offset = if prepared.sect_align < 0x1000 && prepared.sect_align >= prepared.file_align {
-        rva
-    } else {
-        checked_align_up(layout.next_file_offset, prepared.file_align)?
-    };
+    let FileOffset(file_offset) = RawMapping::new(prepared.sect_align, prepared.file_align).place(
+        Rva(rva),
+        FileOffset(layout.next_file_offset),
+        |at| checked_align_up(at, prepared.file_align),
+    )?;
     let file_size = file_offset
         .checked_add(checked_align_up(size, prepared.file_align)?)
         .context("PE relocation file layout overflows u64")?;

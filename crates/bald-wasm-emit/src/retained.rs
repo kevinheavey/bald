@@ -61,7 +61,7 @@ impl Final<'_, '_> {
                     (s.kind == 2).then(|| self.synthetic_global_indices.get(s.name).copied()).flatten()
                 } else if s.kind == 1 && !s.common() && !s.absolute() {
                     self.strings
-                        .address((oi, s.index as usize), s.offset)
+                        .symbol_address(oi, s)
                         .or_else(|| self.data_addrs[oi][s.index as usize].and_then(|v| v.checked_add(s.offset)))
                 } else if matches!(s.kind, 0 | 2 | 4) {
                     chunks.get_or_init(chunk_values).get(&(oi, s.kind, s.index as usize)).copied()

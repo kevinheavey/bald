@@ -284,6 +284,12 @@ pub fn default_orphan_name<'name>(
 pub fn output_name(name: &[u8]) -> &[u8] {
     bald_layout_default_names::output_name(name)
 }
+/// Built-in ordering applies to legacy constructor lists only in LLD mode.
+#[inline(always)]
+pub fn is_init_priority_output(name: &[u8], lld: bool) -> bool {
+    matches!(name, b".init_array" | b".fini_array") || lld && matches!(name, b".ctors" | b".dtors")
+}
+
 /// Sort key for an init/fini section priority. The default priority is kept
 /// behind the type so callers cannot confuse its compact representation with
 /// a priority parsed from a section name.

@@ -121,7 +121,7 @@ pub struct Final<'a, 'b> {
     pub data_addrs: &'a bald_ragged_table::RaggedTable<Option<u64>>,
     pub code_offsets: &'a bald_wasm_compress::compress::locations::Locations,
     pub custom_offsets: &'a HashMap<(usize, usize), u32>,
-    pub custom_strings: &'a Strings,
+    pub custom_strings: &'a bald_wasm_strings::strings::CustomStrings,
     pub strings: &'a Strings,
     pub segments: &'a [segments::Output<'a>],
     pub imported: [usize; 6],
@@ -588,7 +588,7 @@ impl<'a> Final<'a, '_> {
                     && !s.undefined()
                     && !s.absolute()
                     && !s.common()
-                    && let Some(address) = self.strings.address((target.0, s.index as usize), s.offset)
+                    && let Some(address) = self.strings.symbol_address(target.0, s)
                 {
                     new.addend = (i128::from(address) + i128::from(rel.addend)
                         - i128::from(*retained.get(&target).expect("retained relocation target")))

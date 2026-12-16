@@ -1,3 +1,4 @@
+import LinkByteScan
 import RelrStore
 import RelrElf
 
@@ -35,12 +36,13 @@ theorem consistent {size initial output ws} (ok : Checked size initial output ws
   rw [store_scheduled size initial _ _ perm sorted stride pieces parallel fit,
     commit_ok initial fit,putAll_queue]
 
-/-- Linear scan, checking interval membership only where bytes changed.
-The file reader returns zero beyond EOF, as in a zero-extending resize. -/
-def follows (initial output : File) (ws : List Write) : Nat → Bool
-  | 0 => true
-  | n+1 => if output n == initial n || ws.any (fun w => decide (w.offset ≤ n ∧ n < stop w))
-           then follows initial output ws n else false
+def touched (ws : List Write) (n : Nat) : Bool :=
+  ws.any (fun w => decide (w.offset ≤ n ∧ n < stop w))
+
+abbrev follows (initial output : File) (ws : List Write) := LinkByteScan.scan initial output (touched ws)
+
+theorem scanBytes_eq (initial output : ByteArray) (ws : List Write) :
+    LinkByteScan.scanBytes initial output (touched ws) = follows (bytes initial) (bytes output) ws output.size := rfl
 
 theorem outside {size initial output ws} (ok : follows initial output ws size)
     {i} (hi : i < size) (away : ∀ w ∈ ws, i < w.offset ∨ stop w ≤ i) :
@@ -48,7 +50,7 @@ theorem outside {size initial output ws} (ok : follows initial output ws size)
   induction size with
   | zero => omega
   | succ n ih =>
-    rw [follows] at ok
+    rw [follows, LinkByteScan.scan] at ok
     split at ok
     · rename_i pass
       by_cases e : i = n
@@ -133,7 +135,7 @@ def run : IO Unit := do
     let initial ← IO.FS.readBinFile prior
     let output ← IO.FS.readBinFile path
     let ws ← IO.ofExcept (decode data output.size)
-    unless follows (bytes initial) (bytes output) ws output.size &&
+    unless LinkByteScan.scanBytes initial output (touched ws) &&
         decide (Checked output.size (bytes initial) (bytes output) ws) do
       throw (IO.userError s!"mapped store mismatch on {path}")
     if let some w := ws.find? (fun w => !w.bytes.isEmpty) then

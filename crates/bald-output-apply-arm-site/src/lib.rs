@@ -181,7 +181,9 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
     } else {
         place_state
     };
-    let thumb_target = !plt_entry && branch::target_is_thumb(s as u64, place_state) || layout.arm_thumb_only;
+    // A Thumb-only core has no ARM state to branch into (GNU ld PR 15302), but
+    // data keeps its address: `buf + 1` is not a Thumb function pointer.
+    let thumb_target = !plt_entry && branch::target_is_thumb(s as u64, place_state) || branch && layout.arm_thumb_only;
     let zero_tls = layout.lld && undef_weak && layout.weak_tls(obj, resolution, target_id);
     bald_output_apply_arm::apply::<BE>(
         dst,
