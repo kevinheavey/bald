@@ -151,7 +151,9 @@ mod skippable_tests {
 fn inflate_zlib(size: u64, mut stream: &[u8]) -> Result<Vec<u8>> {
     use miniz_oxide::inflate::TINFLStatus;
     use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
-    if size > 1 << 32 {
+    // Deflate expands at most about 1032:1, so no stream fills more than
+    // this: refuse a size it cannot reach before allocating it.
+    if size > (stream.len() as u64).saturating_mul(1032).saturating_add(64) {
         return Err(literal("implausible decompressed size"));
     }
     let mut out = vec![0; size as usize];
@@ -191,5 +193,17 @@ mod concatenated_tests {
         assert!(super::inflate_zlib(12, &stream).is_err());
         assert!(super::inflate_zlib(10, &stream).is_err());
         assert!(super::inflate_zlib(11, &stream[..stream.len() - 1]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod zlib_size_tests {
+    use super::inflate_zlib;
+    #[test]
+    fn zlib_refuses_a_size_the_stream_cannot_reach_before_allocating() {
+        // zlib output for "hello".
+        let stream = [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15];
+        assert_eq!(inflate_zlib(5, &stream).unwrap(), b"hello");
+        assert!(inflate_zlib(1 << 40, &stream).is_err());
     }
 }
