@@ -560,6 +560,25 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+# bwrap refuses more than 9000 arguments in all (sci-libs/libint links one
+# with more); such a link gets its arguments from a response file instead.
+MAX_DIRECT_ARGS = 8000
+
+
+def rsp_quote(arg: str) -> str:
+    """Quote one word for libiberty's buildargv (GNU ld, LLD and Bald on Unix)."""
+    return re.sub(r"([\\'\"\s])", r"\\\1", arg) if arg else "''"
+
+
+def linker_args(record: dict, root: Path) -> list[str]:
+    words = record["args"]
+    if len(words) <= MAX_DIRECT_ARGS:
+        return words
+    rsp = root / "tmp/corpus-replay-args.rsp"
+    rsp.write_text("\n".join(rsp_quote(w) for w in words) + "\n", errors="surrogateescape")
+    return ["@/tmp/corpus-replay-args.rsp"]
+
+
 def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
     record = json.loads(rec_path.read_text())
     result = {"record": str(rec_path), "reference_exit": record["exit"]}
@@ -587,7 +606,7 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool", *lto_binds,
             "--dev", "/dev", "--proc", "/proc", "--chdir", record["cwd"],
             "--clearenv", *env, "--setenv", "LC_ALL", "C",
-            *linker_env(record), *prefix, *record["args"],
+            *linker_env(record), *prefix, *linker_args(record, root),
         ]
         start = time.monotonic()
         try:
