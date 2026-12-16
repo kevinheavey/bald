@@ -521,7 +521,10 @@ fn inspect_bulk_rename<P: Send>(
         }
     };
     let probed: Option<Vec<RenameProbe>> = if parallel {
-        par.iter(candidates).enumerate().map_par(|par, item| probe(par, item)).collect()
+        // One candidate a task: a Rust unit's hash costs from microseconds
+        // to milliseconds, and count-split runs left one worker hashing
+        // for 34 of a rust-analyzer attempt's 60 ms.
+        par.iter(candidates).with_max_len(1).enumerate().map_par(|par, item| probe(par, item)).collect()
     } else {
         candidates.iter().enumerate().map(|item| probe(par, item)).collect()
     };
@@ -543,7 +546,7 @@ fn inspect_bulk_rename<P: Send>(
         build(par, candidates[index].check, data, hash, mtime)
     };
     let built: Result<Vec<P>, FastRelinkMiss> = if parallel {
-        par.into_iter(changed).map_par(patch).collect()
+        par.into_iter(changed).with_max_len(1).map_par(patch).collect()
     } else {
         changed.into_iter().map(|item| patch(par, item)).collect()
     };
