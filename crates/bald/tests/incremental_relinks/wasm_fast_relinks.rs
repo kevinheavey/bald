@@ -3133,6 +3133,23 @@ fn grown_data_no_other_unit_refers_to_moves() {
     }
 }
 
+ 
+/// A unit's weak copy of `g` comes first and loses to the strong one in a
+/// later unit, yet the link keeps both copies' data where they were placed:
+/// the re-placed unit that starts using `g` uses the strong one, as a
+/// fresh link binds it, not the first copy the record lists.
+#[test]
+fn a_re_placed_reference_binds_to_the_strong_definition_after_a_weak_copy() {
+    let weak = "int g __attribute__((weak)) = -54346;\nint *g_p = &g;\nint fa(int x) { return x * 76 + 285; }\n";
+    let strong = "int g = 1963;\nint fb(int x) { return x * 34 - 463; }\n";
+    let before = "int fc(int x) { return x * 95 + 373; }\n";
+    let after = "extern int g;\nint fc(int x) { int r = x * 95 + 373 + g; g += 7; return r & 0xffff; }\n";
+    let own = "int fc(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return fc(1) * 1000 + fc(0); }\n";
+    let units =
+        [("a.rcgu.c", weak, weak), ("b.rcgu.c", strong, strong), ("c.rcgu.c", before, after), ("d.rcgu.c", own, own)];
+    re_places_behave_as_scratch(&["--no-gc-sections"], &["-O1"], &units);
+}
+
 /// A re-placed unit's new data fills what its dropped data left free, as
 /// a fresh link of the edit behaves.
 #[test]

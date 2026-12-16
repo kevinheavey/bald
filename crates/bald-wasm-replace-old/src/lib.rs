@@ -167,12 +167,14 @@ impl<'s> Old<'s> {
             }
             for f in &object.functions {
                 if !f.local {
-                    bald_wasm_replace_image::keep_first(
-                        &mut old.functions,
-                        &old.replaced,
-                        f.name.as_str(),
-                        (f.body, o),
-                    );
+                    if !f.weak {
+                        bald_wasm_replace_image::keep_first(
+                            &mut old.functions,
+                            &old.replaced,
+                            f.name.as_str(),
+                            (f.body, o),
+                        );
+                    }
                     if replacing {
                         old.owned.entry(f.name.as_str()).or_insert(f.body);
                     }
@@ -185,7 +187,14 @@ impl<'s> Old<'s> {
                     room.push((d.address, d.size));
                 }
                 if !d.local {
-                    bald_wasm_replace_image::keep_first(&mut old.data, &old.replaced, d.name.as_str(), (d.address, o));
+                    if !d.weak {
+                        bald_wasm_replace_image::keep_first(
+                            &mut old.data,
+                            &old.replaced,
+                            d.name.as_str(),
+                            (d.address, o),
+                        );
+                    }
                     if replacing {
                         old.owned_data.entry(d.name.as_str()).or_insert(d.address);
                     }
@@ -198,6 +207,17 @@ impl<'s> Old<'s> {
                         old.constants.entry(bytes).or_insert(d.address);
                     }
                 }
+            }
+        }
+        // A full link's record keeps the weak copies that lost, at their own
+        // places: a name binds to a strong definition where one is, as the
+        // link bound it, and to the first weak one only where none is.
+        for (o, object) in state.objects.iter().enumerate() {
+            for f in object.functions.iter().filter(|f| !f.local && f.weak) {
+                bald_wasm_replace_image::keep_first(&mut old.functions, &old.replaced, f.name.as_str(), (f.body, o));
+            }
+            for d in object.data.iter().filter(|d| !d.local && d.weak) {
+                bald_wasm_replace_image::keep_first(&mut old.data, &old.replaced, d.name.as_str(), (d.address, o));
             }
         }
         old.room = bald_wasm_replace_image::DataRoom::new(room);
