@@ -220,3 +220,97 @@ fn selector_stubs_import_the_dispatcher_by_flat_lookup() {
         assert!(bald_test_support_macho::image::section(&image, "__objc_stubs").is_some(), "{arch}");
     }
 }
+
+/// ld64 links a flat executable as if it referenced every import of each
+/// flat dylib: the dylib's `_hook` loads an archive member and survives
+/// LTO, where Bald dropped it and dyld then failed to find it. A two-level
+/// executable does not look the dylib's imports up in itself.
+#[test]
+fn flat_dylib_imports_are_references_of_a_flat_executable() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let lib = t.compile(
+        &["clang", "-target", &tgt],
+        "flatlib.c",
+        "int hook(void);\nint libfn(void) { return hook(); }\n",
+        &[],
+    );
+    let flags = ["-dylib", "-flat_namespace", "-undefined", "suppress", "-install_name", "/tmp/libflat.dylib"];
+    let (dylib, out) = link_with_puts(&t, "libflat.dylib", "arm64", &[&lib], &flags, "1");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // The flat dylib's own dependency, found through the SDK root.
+    Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder")
+        .version("1")
+        .write(t.path("root/usr/lib/libSystem.B.tbd"));
+    let root = t.path("root");
+    let root = root.to_str().unwrap();
+    let hook = "int hook(void) { return 42; }\n";
+    let main = "int libfn(void);\nint main(void) { return libfn(); }\n";
+    for lto in ["-flto=full", "-flto=thin"] {
+        let object = t.compile(
+            &["clang", "-target", &tgt, "-O2", lto],
+            &format!("flatmain{}.c", &lto[6..]),
+            &format!("{hook}{main}"),
+            &[],
+        );
+        let (path, out) = link_with_puts(
+            &t,
+            &format!("flatlto{}", &lto[6..]),
+            "arm64",
+            &[&object, &dylib],
+            &["-flat_namespace", "-syslibroot", root],
+            "1",
+        );
+        assert!(out.status.success(), "{lto}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(defined_names(&path).iter().any(|name| name == "_hook"), "{lto}");
+    }
+    let member = t.compile(&["clang", "-target", &tgt], "flathook.c", hook, &[]);
+    let archive = t.archive("libflathook.a", &[&member]);
+    let object = t.compile(&["clang", "-target", &tgt], "flatmain.c", main, &[]);
+    for (namespace, loaded) in [("-flat_namespace", true), ("-twolevel_namespace", false)] {
+        let (path, out) = link_with_puts(
+            &t,
+            &format!("flatar{namespace}"),
+            "arm64",
+            &[&object, &dylib, &archive],
+            &[namespace, "-syslibroot", root],
+            "1",
+        );
+        assert!(out.status.success(), "{namespace}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(defined_names(&path).iter().any(|name| name == "_hook"), loaded, "{namespace}");
+    }
+}
+
+/// ld64 matches a binary dylib's `$ld$hide$os<version>$` against the
+/// target's `major.minor` text, so `os13.0` hides `_gone` from a 13.0.1
+/// link, where an exact version match kept it.
+#[test]
+fn binary_dylib_os_directives_match_major_minor() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let source = ".text\n.globl _gone, \"$ld$hide$os13.0$_gone\"\n_gone:\n\"$ld$hide$os13.0$_gone\":\n  ret\n";
+    let lib = t.compile(&["clang", "-target", &tgt], "ldhide.s", source, &[]);
+    let flags = ["-dylib", "-install_name", "/tmp/libldhide.dylib"];
+    let (dylib, out) = link_with_puts(&t, "libldhide.dylib", "arm64", &[&lib], &flags, "1");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let main = t.compile(
+        &["clang", "-target", &tgt],
+        "ldhidemain.c",
+        "void gone(void);\nint main(void) { gone(); return 0; }\n",
+        &[],
+    );
+    for (version, hidden) in [("13.0.1", true), ("12.0", false)] {
+        let system = Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder").version("1");
+        let (_, out) = crate::support::link_with_stub(
+            &t,
+            &format!("ldhide{version}"),
+            "arm64",
+            &[&main, &dylib],
+            &[],
+            version,
+            system,
+        );
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(!out.status.success() && log.contains("_gone"), hidden, "{version}: {log}");
+    }
+}

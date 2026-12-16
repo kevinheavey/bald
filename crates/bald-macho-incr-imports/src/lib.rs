@@ -187,7 +187,7 @@ fn parse(
         let inlined_names: Vec<_> = dylib.inlined.iter().map(|lib| lib.install_name.clone()).collect();
         let moved = bald_macho_dylib_directives::apply(
             &mut dylib,
-            bald_macho_dylib_directives::Target { platform: search.platform, min_os: search.min_os? },
+            bald_macho_dylib_directives::Target::of(search.platform, search.min_os?, data),
         );
         // Changing library ownership still needs the full link's load-command
         // planning, if it moves a name asked about (`None`: weak identities,

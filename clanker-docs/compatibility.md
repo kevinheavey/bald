@@ -769,14 +769,16 @@ IR input that no plugin claims. Plugins are never ignored silently:
   LC_LOAD_UPWARD_DYLIB in dylibs (ld64.lld ignores them).
 - Deduplication of identical functions runs only at `-O1` and above or with
   `-deduplicate`, not by default as in ld64.
-- Not done: an executable's own references to a symbol a dylib exports weak
-  are not weak-bound (ld64 weak-binds them).
+- Not done: `-static -pie` (ld64 slides a static PIE through local
+  relocations); bald refuses it rather than writing a fixed image.
+- References to a symbol a dylib exports weak are weak-bound in every output
+  kind (weak-lookup chained imports, or a bind plus a weak bind), as ld64 does.
 - Not done: a dylib does not re-export the linked dylibs whose
   `LC_SUB_FRAMEWORK` or tbd `parent-umbrella` names it (ld64's
   `markSubDylibsReexported`); pass `-reexport_library` instead.
-- `$ld$...$os<version>$` symbols of binary dylibs match the target version
-  exactly, as for text stubs; ld64 compares a binary dylib's as
-  `major.minor` text.
+- `$ld$...$os<version>$` symbols of text stubs match the target version
+  exactly; those of binary dylibs match as ld64 compares them, as the text
+  `<major>.<minor>` of a macOS target (`0.0` on other platforms).
 - Under `-flat_namespace` a stub's slot is bound at load time rather than
   lazily.
 - arm64 branches in images of 128 MiB or more go through thunks (with no
@@ -990,9 +992,11 @@ been run on a native Windows loader.
   bitcode, including copies beside `-load_hidden` bitcode members. Not done:
   a native `-load_hidden` member that prevails over a visible bitcode copy
   still hides the name (LTO drops the bitcode copy first).
-- Mach-O `-flat_namespace` executables do not keep definitions that only a
-  flat-namespace dylib's undefined symbols use: LTO may internalize them and
-  `-dead_strip` may remove them (ld64 treats those imports as roots).
+- A Mach-O `-flat_namespace` executable references every undefined symbol of
+  each flat (not `MH_TWOLEVEL`) binary dylib it links, as ld64's import atom
+  does: those names load archive members and LTO keeps their definitions.
+  As in ld64 they are not `-dead_strip` roots, so `-dead_strip` can still
+  remove such a definition; export it, or pass `-u` or `-export_dynamic`.
 
 ## AArch64 ELF
 
