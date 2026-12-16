@@ -40,7 +40,7 @@ use bald_output_apply_routing::{discarded, tls::dtp_base};
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_ppc64_calls::Calls;
 use bald_reloc::got_target;
-use bald_reloc_scan::GF_INTERPOSABLE;
+use bald_reloc_scan::{GF_BASE_REL, GF_INTERPOSABLE};
 use bald_reloc_scan_ppc64::{
     TlsForm, gd_form, ie_form, ld_form, marker_insn, section_has_ie_markers, section_has_tls_markers,
 };
@@ -120,6 +120,18 @@ impl Section<'_, '_> {
     }
     fn interposable(&self, sym: SymbolId) -> bool {
         self.flags(sym) & GF_INTERPOSABLE != 0
+    }
+    /// Whether `S + A - P` holds wherever the image loads: always in a
+    /// fixed-address output, otherwise only when the symbol's value moves
+    /// with the image (not an absolute or unbound weak symbol).
+    fn pc_relative_holds(&self, sym: SymbolId) -> bool {
+        if !(self.layout.pie || self.layout.shared) {
+            return true;
+        }
+        if sym.index() >= self.obj.first_global {
+            return self.flags(sym) & GF_BASE_REL != 0;
+        }
+        self.obj.symbols.get(sym.index()).is_some_and(|symbol| !symbol.is_undef() && !symbol.is_abs())
     }
     /// An unbound weak TLS symbol is at TP offset zero, as its GOT slot is:
     /// `0 - TP` depends on the layout and overflows once TP passes 2 GiB.
@@ -452,7 +464,10 @@ fn apply_in<'link, A: Abi>(
             | R_PPC64_PLT_PCREL34_NOTOC
                 if relaxed_call == Some(insn as u64) => {}
             R_PPC64_GOT_PCREL34
-                if rela.r_addend != 0 && !s.interposable(sym) && pld_to_paddi::<A>(&mut dst[off..off + 8]) =>
+                if rela.r_addend != 0
+                    && !s.interposable(sym)
+                    && s.pc_relative_holds(sym)
+                    && pld_to_paddi::<A>(&mut dst[off..off + 8]) =>
             {
                 let v = s.value_of(rela, sym)?.wrapping_sub(p);
                 put34::<A>(&s, dst, off, v, rtype, sym)?;
