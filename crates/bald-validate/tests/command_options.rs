@@ -230,6 +230,75 @@ fn static_icf_uses_section_extents_for_sizeless_assembly_labels() {
 }
 
 #[test]
+fn static_zlib_checks_embedded_debug_headers_streams_and_contents() {
+    both(|f| {
+        f.verified("-static --compress-debug-sections=zlib start.o");
+        let words = "-static --compress-debug-sections=zlib debug.o";
+        let source = ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.balign 4\n.fill 4096,1,0x41\n.section .debug_abbrev,\"\",@progbits\n.byte 1";
+        f.assemble("debug.o", source);
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse_companion(&image).unwrap();
+        let info = out.sections.iter().find(|s| s.name == b".debug_info").unwrap();
+        assert_eq!(info.flags, 0x800);
+        let small = out.sections.iter().find(|s| s.name == b".debug_abbrev").unwrap();
+        assert_eq!(small.flags, 0);
+        for position in [0, 4, 8, 16, 24, info.size - 1] {
+            let mut bad = image.clone();
+            bad[(info.offset + position) as usize] ^= 1;
+            f.contradiction(words, &bad);
+        }
+        let mut bad = image.clone();
+        bad[small.offset as usize] ^= 1;
+        f.contradiction(words, &bad);
+        let uncompressed = f.verified("-static debug.o");
+        f.contradiction(words, &uncompressed);
+        f.assemble("debug.o", &source.replace("0x41", "0x42"));
+        f.contradiction(words, &image);
+        assert!(capture(f.temp.path(), &f.args("-static --compress-debug-sections=unknown debug.o")).is_err());
+    })
+}
+
+#[test]
+fn static_zlib_preserves_runtime_checks_and_debug_exclusions() {
+    both(|f| {
+        f.assemble(
+            "debug.o",
+            ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.quad _start\n.zero 1024",
+        );
+        let words = "-static --compress-debug-sections=zlib debug.o";
+        let image = f.verified(words);
+        let checked = validate_invocation(&f.capture(words), &image).unwrap();
+        assert_eq!(checked.excluded_debug.fields, 1);
+        let out = bald_validate_elf::parse_companion(&image).unwrap();
+        let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+        let mut bad = image.clone();
+        bad[text.offset as usize] ^= 1;
+        f.contradiction(words, &bad);
+    })
+}
+
+#[test]
+fn static_zlib_checks_aligned_inputs_and_merged_debug_strings() {
+    both(|f| {
+        f.assemble(
+            "first.o",
+            ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.byte 42\n.section .debug_str,\"MS\",@progbits,1\n.asciz \"testcopy\"\n.asciz \"copy\"",
+        );
+        f.assemble(
+            "second.o",
+            ".section .debug_info,\"\",@progbits\n.balign 128\n.fill 8192,1,0x41\n.section .debug_str,\"MS\",@progbits,1\n.asciz \"testcopy\"\n.asciz \"tail\"",
+        );
+        let words = "-static --compress-debug-sections=zlib first.o second.o";
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse_companion(&image).unwrap();
+        let strings = out.sections.iter().find(|s| s.name == b".debug_str").unwrap();
+        let mut bad = image.clone();
+        bad[strings.offset as usize] ^= 1;
+        f.contradiction(words, &bad);
+    })
+}
+
+#[test]
 fn a_forced_reference_alone_retains_an_as_needed_library() {
     both(|f| {
         f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");

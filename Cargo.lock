@@ -22478,6 +22478,7 @@ dependencies = [
  "bald-validate-build-id",
  "bald-validate-capture",
  "bald-validate-client",
+ "bald-validate-compression",
  "bald-validate-dynsym",
  "bald-validate-elf",
  "bald-validate-evidence",
@@ -22623,6 +22624,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-compression"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-bindings",
+ "bald-validate-elf",
+ "bald-validate-invocation",
+ "miniz_oxide",
+]
+
+[[package]]
 name = "bald-validate-copy"
 version = "0.1.0"
 dependencies = [
@@ -22638,12 +22649,12 @@ dependencies = [
  "bald-validate",
  "bald-validate-bindings",
  "bald-validate-build-id",
+ "bald-validate-compression",
  "bald-validate-elf",
  "bald-validate-frames",
  "bald-validate-invocation",
  "crc32fast",
  "gimli",
- "miniz_oxide",
  "sha2",
  "tempfile",
 ]

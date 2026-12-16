@@ -4,7 +4,7 @@
 
 use bald_validate_bindings::{Bindings, debug, gc};
 use bald_validate_capture::Replay;
-use bald_validate_elf::{ReadError, Rela, parse, properties};
+use bald_validate_elf::{ReadError, Rela, properties};
 use bald_validate_evidence::static_link::StaticProfile;
 use bald_validate_got::fields;
 use bald_validate_input::{hosted, inventory, plugin, registry};
@@ -356,6 +356,15 @@ fn check<'a>(
     let mut bindings = Bindings::default();
     let plugin = plugin::read(invocation, &objects)?;
     bindings.metadata = plugin.as_ref().map(|p| p.id);
+    let out = if fixed {
+        bald_validate_elf::parse_dynamic_exec(image)
+    } else if options.pie.is_some() && options.emit_relocs {
+        bald_validate_relocatable::parse_retained_pie(image)
+    } else if dynamic {
+        bald_validate_elf::parse_pie(image)
+    } else {
+        bald_validate_compression::read_static(image, invocation, &objects, inputs)
+    }?;
     let excluded_debug = debug::exclude(&mut objects)?;
     let gnu = options.driver == Some(bald_validate_invocation::Driver::Gnu);
     let groups = bald_validate_groups::select_for(&objects, gnu).map_err(|e| Error::Unsupported(e.to_string()))?;
@@ -384,15 +393,6 @@ fn check<'a>(
         groups.discarded.clone()
     };
 
-    let out = if fixed {
-        bald_validate_elf::parse_dynamic_exec(image)
-    } else if options.pie.is_some() && options.emit_relocs {
-        bald_validate_relocatable::parse_retained_pie(image)
-    } else if dynamic {
-        bald_validate_elf::parse_pie(image)
-    } else {
-        parse(image)
-    }?;
     if let Some(cmd) = invocation {
         hosted::check_output(cmd, &out)?;
     }

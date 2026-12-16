@@ -111,6 +111,16 @@ page addresses. Each output accepts one matching selector such as
 such as `.text.main`. The checker requires every nonempty allocated input
 to match and checks output order, addresses and individual contributions.
 
+For unstripped, non-incremental static invocations with
+`--compress-debug-sections=zlib`, check the ELF compression headers,
+driver alignment, exact stream lengths and checksums. Expansion is bounded
+by the selected input files. Compare the resulting DWARF contributions
+outside relocation fields and allow merged string suffixes. Small sections
+can stay raw if compression would save no space. Raw sections larger than
+256 KiB need a separate check of the compression decision and are unsupported.
+The runtime report still excludes DWARF relocation values and does not
+certify debugger behavior.
+
 ## Contract
 
 On Linux x86-64 the checker accepts System V and GNU ELF identification

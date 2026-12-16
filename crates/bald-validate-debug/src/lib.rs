@@ -3,7 +3,6 @@
 //! inputs. Neither CRC equality nor a companion symbol table proves placement.
 #![forbid(unsafe_code)]
 
-mod compressed;
 mod fields;
 pub mod map;
 pub mod projection;
@@ -240,7 +239,8 @@ pub fn verify(
         .iter()
         .try_fold(0u64, |n, b| n.checked_add(b.len() as u64))
         .ok_or_else(|| unsupported("inputs too large"))?;
-    let compressed_sections = compressed::expand(&mut debug, &mut expanded, budget)?;
+    let compressed_sections = bald_validate_compression::zlib::expand(&mut debug.sections, &mut expanded, budget, 8)
+        .map_err(|why| bad(&why.to_string()))?;
     skeleton(&image, &debug)?;
     if map.is_some() && (gc_sections || compressed_sections != 0) {
         return Err(unsupported("map with compressed or collected DWARF"));

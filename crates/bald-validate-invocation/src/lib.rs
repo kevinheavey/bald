@@ -123,6 +123,7 @@ pub struct Invocation {
     pub unchecked: Vec<String>,
 }
 
+pub const ZLIB: &str = "--compress-debug-sections=zlib";
 impl Invocation {
     /// Explicit GNU static CRT links only. The caller must also prove the
     /// selected objects contain the startup records for this layout.
@@ -176,8 +177,6 @@ impl Invocation {
             && self.unchecked.iter().any(|f| f == "--no-undefined-version")
     }
 
-    /// The hosted profile must check eager binding and the absence of
-    /// stripped debug sections. Keep exact spellings in old captures.
     pub fn checkable_options(&self) -> bool {
         self.check_options().is_ok()
     }
@@ -228,6 +227,7 @@ impl Invocation {
                 && (!self.pie || self.interpreter.is_some() && self.uses_dsos())
                 && self.unchecked.iter().all(|flag| {
                     matches!(flag.as_str(), "-z relro" | "-z now" | "-z lazy" | "-O1")
+                        || standalone && !self.pie && !self.stripped && flag == ZLIB
                         || executable && self.no_incremental && matches!(flag.as_str(), "--relax" | "--no-relax")
                         || self.uses_dsos() && matches!(flag.as_str(), "-z text" | "-z nocopyreloc")
                         || self.plugin() && flag == "--no-undefined-version"
