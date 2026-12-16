@@ -133,7 +133,7 @@ pub fn external_paths(par: &bald_par::Par, state: &State<'_>, paths: &[&str]) ->
         let Ok(archive) = bald_coff_archive::Archive::parse(par, source.bytes()) else {
             return false;
         };
-        if bald_pe_incr_archive::digest(&archive) != Some(*expected) {
+        if !bald_pe_incr_archive::matches(&archive, *expected) {
             return false;
         }
         let parent = std::path::Path::new(path).parent().unwrap_or_else(|| std::path::Path::new("."));

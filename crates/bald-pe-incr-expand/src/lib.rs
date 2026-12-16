@@ -131,7 +131,9 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         // Ordinary body edits preserve the complete index digest. Only an
         // index edit needs the more detailed member/order proof.
         let new_digest = bald_pe_incr_archive::digest(&archive);
-        if new_digest != Some(*digest) {
+        // A whole archive records no index: changing its member list is
+        // refused below with the unindexed archives.
+        if new_digest != Some(*digest) && bald_pe_incr_archive::whole_digest(&archive) != *digest {
             let (_, new_selection) = bald_pe_incr_archive::digest_and_selection(&archive);
             match state.indexes.iter().find(|(recorded, ..)| recorded == path) {
                 Some((_, rest, index)) => {

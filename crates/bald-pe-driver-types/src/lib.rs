@@ -16,6 +16,8 @@ pub struct LoadedInputs<'link> {
     pub response_paths: Option<Vec<(&'static str, PathBuf)>>,
     /// The bytes of each of `paths`.
     pub datas: Vec<&'link [u8]>,
+    /// The archives of `paths` loaded whole.
+    pub whole_archives: rustc_hash::FxHashSet<PathBuf>,
     pub thin_paths: Vec<PathBuf>,
     /// The `.res` inputs, archive members included, and their bytes.
     pub resource_paths: Vec<(PathBuf, &'link [u8])>,

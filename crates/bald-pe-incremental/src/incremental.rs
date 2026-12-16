@@ -547,7 +547,7 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
             return Err(may_reselect());
         }
         let archive = bald_coff_archive::Archive::parse(par, data.as_ref()).map_err(|_| may_reselect())?;
-        if archive_digest_of(&archive) != Some(digest) {
+        if archive_digest_of(&archive) != Some(digest) && bald_pe_incr_archive::whole_digest(&archive) != digest {
             return Err(may_reselect());
         }
         for ((_, member), name) in archive.members.iter().zip(&archive.names) {

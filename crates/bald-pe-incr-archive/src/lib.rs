@@ -58,6 +58,44 @@ pub fn digest(archive: &bald_coff_archive::Archive<'_>) -> Option<[u8; 16]> {
     prove::<false>(archive).0
 }
 
+/// What a whole archive (`/WHOLEARCHIVE`, `--whole-archive`) loads: every
+/// member, whatever its index says. Its digest covers the member list too,
+/// so a member added, removed or renamed is a change a patch refuses;
+/// body edits of the same members keep it.
+pub fn whole_digest(archive: &bald_coff_archive::Archive<'_>) -> [u8; 16] {
+    use bald_coff_archive::Member;
+    let mut hash = twox_hash::XxHash3_128::new();
+    hash.write(b"whole");
+    hash.write(&digest(archive).unwrap_or([0; 16]));
+    for (((_, member), name), at) in archive.members.iter().zip(&archive.names).zip(0u64..) {
+        let kind = match member {
+            Member::Coff(_) => 0u8,
+            Member::Import(_) => 1,
+            Member::Thin(_) => 2,
+            Member::Meta => continue,
+        };
+        hash.write(&[kind]);
+        let name: &str = name.as_ref();
+        if let Member::Thin(path) = member {
+            let path = path.as_os_str().as_encoded_bytes();
+            hash.write(&(path.len() as u64).to_le_bytes());
+            hash.write(path);
+        } else if name.is_empty() {
+            // Members sharing a name are known only by their place.
+            hash.write(&at.to_le_bytes());
+        }
+        hash.write(&(name.len() as u64).to_le_bytes());
+        hash.write(name.as_bytes());
+    }
+    hash.finish_128().to_le_bytes()
+}
+
+/// Whether `archive` still matches the digest a link recorded for it, as
+/// an archive it selected members from or one it loaded whole.
+pub fn matches(archive: &bald_coff_archive::Archive<'_>, recorded: [u8; 16]) -> bool {
+    digest(archive) == Some(recorded) || whole_digest(archive) == recorded
+}
+
 fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Option<[u8; 16]>, Option<Selection>) {
     use bald_coff_archive::Member;
     use twox_hash::XxHash3_128;
@@ -158,7 +196,7 @@ fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Optio
 /// index by member, and the names it would bind to imports.
 pub fn record(
     par: &bald_par::Par,
-    paths: &[std::path::PathBuf],
+    (paths, whole): (&[std::path::PathBuf], &rustc_hash::FxHashSet<std::path::PathBuf>),
     datas: &[&[u8]],
     delay_load: &[String],
     auto_import: bool,
@@ -166,20 +204,28 @@ pub fn record(
 ) -> bald_pe_write_plan::ArchiveRecord {
     use bald_par::ParIteratorExt as _;
     use rayon::prelude::*;
-    let parsed: Vec<(String, Option<bald_coff_archive::Archive<'_>>)> = par
+    let parsed: Vec<(String, bool, Option<bald_coff_archive::Archive<'_>>)> = par
         .iter(paths)
         .zip(datas)
         .filter(|(_, data)| bald_coff_archive::is_archive(data))
-        .map_par(|par, (path, data)| (path.display().to_string(), bald_coff_archive::Archive::parse(par, data).ok()))
+        .map_par(|par, (path, data)| {
+            let archive = bald_coff_archive::Archive::parse(par, data).ok();
+            (path.display().to_string(), whole.contains(path), archive)
+        })
         .collect();
     let (digests, indexes): (Vec<_>, Vec<_>) = par
         .iter(&parsed)
-        .map(|(path, archive)| {
+        .map(|(path, whole, archive)| {
+            // A whole archive has no selection: any change to its member
+            // list makes a patch refuse it (`whole_digest`).
+            if *whole {
+                return ((path.clone(), archive.as_ref().map_or([0; 16], whole_digest)), None);
+            }
             let (digest, selection) = archive.as_ref().map_or((None, None), digest_and_selection);
             ((path.clone(), digest.unwrap_or([0; 16])), selection.map(|(rest, index)| (path.clone(), rest, index)))
         })
         .unzip();
-    let archives: Vec<_> = parsed.into_iter().filter_map(|(path, archive)| Some((path, archive?))).collect();
+    let archives: Vec<_> = parsed.into_iter().filter_map(|(path, _, archive)| Some((path, archive?))).collect();
     // An unreadable or unindexed archive, or a DLL linked directly, could
     // offer anything: no filter then.
     let objects = |archive: &bald_coff_archive::Archive<'_>| {

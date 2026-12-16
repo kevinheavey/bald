@@ -58,6 +58,7 @@ pub fn finish<'link>(
         imports,
         entry,
         paths,
+        whole_archives,
         response_paths,
         datas,
         resource_paths,
@@ -605,7 +606,7 @@ pub fn finish<'link>(
     let names = symbol_names.map(|names| &**unsafe { input_context.storage().retain_borrowed(names) });
     let mut linked = bald_execution::threads::scope(|scope| -> Result<_> {
         if let Some(sender) = archive_sender {
-            let (paths, datas, delay_load) = (&paths, &datas, &pe_args.delay_load);
+            let (paths, datas, delay_load) = ((&paths[..], &whole_archives), &datas, &pe_args.delay_load);
             let auto_import = opts.auto_import;
             scope.spawn(move || {
                 #[expect(
@@ -799,13 +800,14 @@ pub fn finish<'link>(
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
-    let late_archives =
-        late_archive_sender.filter(|_| matches!(pending, Recording::Deferred(_))).map(|sender| (sender, paths, datas));
+    let late_archives = late_archive_sender
+        .filter(|_| matches!(pending, Recording::Deferred(_)))
+        .map(|sender| (sender, (paths, whole_archives), datas));
     input_context.defer_before_cache(move |par, context| {
         if let Some((sender, paths, datas)) = late_archives {
             let _ = sender.send(bald_pe_incr_archive::record(
                 par,
-                &paths,
+                (&paths.0, &paths.1),
                 &datas,
                 delay_load,
                 auto_import,

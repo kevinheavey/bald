@@ -1,7 +1,7 @@
 use std::fs;
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_test_support_pe::pe::{P, pe_has_section, pe_section, pe_section_bytes, run, run_err, stderr};
+use bald_test_support_pe::pe::{P, assembler, pe_has_section, pe_section, pe_section_bytes, run, run_err, stderr};
 
 use super::coff::{
     ADDR32NB, ARM64, CODE, DATA, REMOVE, Section, Symbol, X64, archive, console, directive, entry, link, link_image,
@@ -173,6 +173,45 @@ fn whole_archive() {
         let path = link_image(&t, "whole.exe", &[option], &[&main, &a, &b]);
         assert_eq!(pe_has_section(&path, b".a"), have_a, "{option}");
         assert_eq!(pe_has_section(&path, b".b"), have_b, "{option}");
+    }
+}
+
+/// A whole archive loads every member, whatever its index says: a member
+/// added to it reaches the relink's image, whether or not the index names
+/// a symbol of it, as a fresh link's.
+#[test]
+fn incremental_relink_loads_members_added_to_a_whole_archive() {
+    let Some(t) = P::with_llvm("llvm-lib") else { return };
+    let assemble = |name: &str, source: &str| {
+        let path = t.path(name);
+        fs::write(t.path("source.s"), source).unwrap();
+        run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&path).arg(t.path("source.s")));
+        path
+    };
+    let main = assemble("main.obj", ".text\n.globl entry\nentry: ret\n");
+    let a = assemble("a.obj", ".data\n.globl a\na: .ascii \"aaaa\"\n");
+    let b = assemble("b.obj", ".data\n.globl b\nb: .ascii \"bbbb\"\n");
+    let c = assemble("c.obj", ".data\nc: .ascii \"cccc\"\n");
+    for replace in ["0", "1"] {
+        let data = |members: &[&std::path::Path]| {
+            let _ = fs::remove_file(t.path("members.lib"));
+            let library = t.llvm_lib("members.lib", members);
+            let mut command = console(&t, "whole.exe");
+            command
+                .arg("/incremental")
+                .arg(format!("/wholearchive:{}", library.display()))
+                .arg(&main)
+                .env("BALD_CACHE", t.path(&format!("whole{replace}.cache")))
+                .env("BALD_INTERNAL_TEST_PE_REPLACE", replace);
+            run(&mut command);
+            pe_section_bytes(&t.path("whole.exe"), b".data")
+        };
+        let has = |data: &[u8], bytes: &[u8]| data.windows(bytes.len()).any(|window| window == bytes);
+        data(&[&a]);
+        assert!(has(&data(&[&a, &b]), b"bbbb"), "replace {replace}");
+        assert!(has(&data(&[&a, &b, &c]), b"cccc"), "replace {replace}");
+        let data_ac = data(&[&a, &c]);
+        assert!(has(&data_ac, b"cccc") && !has(&data_ac, b"bbbb"), "replace {replace}");
     }
 }
 

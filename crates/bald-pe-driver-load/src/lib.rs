@@ -902,6 +902,7 @@ pub fn load<'link>(
             paths,
             response_paths,
             datas,
+            whole_archives: std::mem::take(&mut default_libraries.whole),
             thin_paths,
             resource_paths,
             type_server_inputs,

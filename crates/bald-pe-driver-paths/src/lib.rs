@@ -173,6 +173,8 @@ pub struct DefaultLibraryCache {
     resolved: FxHashMap<Vec<u8>, ResolvedLibrary>,
     /// Whether a command-line `/DEFAULTLIB` has been loaded.
     command_line_read: bool,
+    /// The archives loaded whole, as their paths were given.
+    pub whole: FxHashSet<PathBuf>,
 }
 impl DefaultLibraryCache {
     pub fn with_overlay(overlay: Option<bald_vfs_overlay::Overlay>) -> Self {
@@ -191,6 +193,7 @@ impl DefaultLibraryCache {
         let whole = mode != LibraryMode::Lazy;
         if mode == LibraryMode::Promote {
             self.asan_archives.promote(&path);
+            self.whole.insert(path.clone());
         } else {
             self.mark_loaded(&path, whole);
         }
@@ -221,6 +224,9 @@ impl DefaultLibraryCache {
 
     pub fn mark_loaded(&mut self, path: &Path, whole: bool) {
         self.loaded.insert(path);
+        if whole {
+            self.whole.insert(path.to_path_buf());
+        }
         if let Some(name) = path.file_name() {
             let name = name.as_encoded_bytes().to_ascii_lowercase();
             self.asan_archives.record(path, &name, whole);
