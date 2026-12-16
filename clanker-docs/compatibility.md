@@ -552,6 +552,11 @@ places a grown atom in its section's reserve, where a fresh link moves its
 neighbours, and toolchains do not pass `-no_uuid`. `-why_live` without
 `-dead_strip` only warns that it is ignored, and leaves relinks
 incremental; with `-dead_strip` its report needs a full link.
+`-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
+globals dead-strip and LTO roots, which a dylib's and a bundle's already
+are, so it is dropped for those and their edits patch. An executable
+linked with it still relinks in full: its patch would have to export
+every global it adds.
 
 rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
 directory: `--version-script=` for ELF, `-exported_symbols_list` for

@@ -721,7 +721,10 @@ fn link_inner(
             data_const_default: bald_macho_driver_ld64::data_const_by_default(macho_args.platform.version, ld64.no_pie),
             section_renames: &macho_args.section_renames,
             segment_renames: &macho_args.segment_renames,
-            export_dynamic: macho_args.export_dynamic,
+            // Only an executable's globals need it to be roots: a dylib's or
+            // a bundle's already are, so there it changes nothing and need
+            // not keep the image from being patched.
+            export_dynamic: macho_args.export_dynamic && executable,
             deduplicate_strings: macho_args.deduplicate_strings,
             separate_cstring_literals: macho_args.separate_cstring_literals,
             local_symbols: macho_args.local_symbols.as_ref().map(|(keep, patterns)| (*keep, patterns.as_slice())),
