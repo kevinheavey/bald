@@ -270,6 +270,11 @@ pub fn apply(
             write32(section, at, value as u32)?;
             Ok(None)
         }
+        // An import's size is the loader's to give, by a dynamic SIZE
+        // relocation that a full link emits; the image holds none for it.
+        R_X86_64_SIZE32 | R_X86_64_SIZE64 if target.import.is_some() => {
+            Err("the size of a symbol the loader binds needs a full link".into())
+        }
         R_X86_64_SIZE32 => {
             write32(section, at, target.size.wrapping_add(addend as u64) as u32)?;
             Ok(None)
