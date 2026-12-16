@@ -62,5 +62,22 @@ pub fn allocate(objects: &mut [MachoObject], demangle: bool, max_default_align: 
         symbol.n_value = offset;
         object.sym_sect[id.symbol().index()] = InputSectionId::from_usize_unchecked(section);
     }
+    // Every object's sections start at address 0. Place `__common` past
+    // them, or its addresses would also name the object's code and data,
+    // and so would an address-based reference (an FDE's pc_begin, say).
+    for (object, section) in sections {
+        let object = &mut objects[object.index()];
+        let end = (object.sections[..section].iter())
+            .try_fold(0u64, |end, other| other.addr.checked_add(other.size).map(|other| end.max(other)))
+            .context("Mach-O section end overflows")?;
+        let align = 1u64 << object.sections[section].align_pow2;
+        let base = checked_align_up(end, align, "Mach-O common allocation")?;
+        object.sections[section].addr = base;
+        for (symbol, &symbol_section) in object.symbols.iter_mut().zip(&object.sym_sect) {
+            if symbol_section.index() == section && symbol.is_defined_sect() {
+                symbol.n_value = symbol.n_value.checked_add(base).context("Mach-O common address overflows")?;
+            }
+        }
+    }
     Ok(())
 }
