@@ -3233,3 +3233,43 @@ Standing (13 rounds, medians, ms; fresh / existing output):
 | rust-analyzer | 192.3 / 180.1 | 279.2 / 201.1 | 224.5 / 188.7 |
 | typst | 323.8 / 316.3 | 574.3 / 436.2 | 484.6 / 423.9 |
 | CMake | 77.5 / 72.9 | 128.8 / 93.1 | 96.1 / 81.3 |
+
+### Full links over an existing output: idle workers and fresh pages (2026-12-16)
+
+On ruff Bald retires about the same instructions per link as Wild but at
+12 workers idles more (17% of the front end's worker time and 13.5% of
+layout's, against Wild's 10% and 5%), and faults more fresh pages (~91K
+faults per link; layout alone 33K, ~130 MB). Wild's own `--time` (pinned
+to Bald's CCD, 16 threads): pool through section resolution ~15 ms
+against Bald's startup through GC ~23.5 ms; layout 16.5 against 19.2;
+write 38.6 against 30.3. Bald's bin and merge (9.4 ms) plus GC (1.9 ms)
+match Wild's "merge strings and traverse reference graph" (11.3); the
+excess is after them: bin_finish with the relocation scan (3.7 ms), the
+dynamic shape beside the `.eh_frame` scans (2.4 ms, ~23 CPU-ms, 6 of them
+`parse_records`) and assign (3.5 ms), against Wild's ~4.7 ms.
+
+Landed:
+- d6637d3333: bump free lists are shared from 4 KiB (ruff -2 ms).
+- a2e850623f: the entry is rooted in the first GC drain after resolution
+  too (-0.2 ms).
+- f1fa0ff183: overlapped GC no longer needs inputs free of `@`. Version
+  folding changes a GC target only when an input defines a versioned
+  global or a versioned reference's base name has a section definition;
+  ruff's `@` names were nix's undefined `cfgetispeed@GLIBC_2.2.5`
+  references (ruff -0.3, rust-analyzer -1.3, CMake -1.2 ms).
+- ff05799753: the dedup result array is prefaulted in 256 KiB runs: two
+  2 MiB runs left 3 MB to two workers for 0.75 ms (now 0.2) while ten
+  waited (ruff -1.2, rust-analyzer -3 ms).
+
+Not kept:
+
+| Candidate | Observation |
+|---|---|
+| 32 or 48 name shards (16 shards make a 12 + 4 second round on 12 workers) | ruff +0.8 ms (32); 48 slowed the lazy table and extraction's end |
+| 32 or 64 lazy-table shards (resolution maps `table_shard % NSHARDS`) | ruff +1.2 / +1.5 ms; each shard walks every file |
+| Grouped merge records in one exactly sized vector per group, shards as index lists | ruff +1.9 ms without the fragment count, +3 with it: shard walks lose sequential access |
+| 16 workers pinned to the CCD | still +1 ms |
+| Pricing from the 64-input sample | the sample read 43 MB of ruff's 680 MB: full pricing decides the route |
+
+The output unmap (~6 ms of dirty-folio work in `zap_pte_range`) is the
+longest low-parallel stretch, but Wild pays the same.
