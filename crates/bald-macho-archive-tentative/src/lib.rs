@@ -17,23 +17,27 @@ pub fn load_overrides<'link>(
     extract: &mut Extract<'_, 'link>,
 ) -> Result<()> {
     loop {
-        let defined: FxHashSet<&[u8]> = (objects.iter())
-            .flat_map(|object| {
-                (object.symbols.iter())
-                    .filter(|symbol| {
-                        !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
-                    })
-                    .map(|symbol| object.sym_name(symbol))
-            })
-            .collect();
-        let mut wanted: FxHashSet<Vec<u8>> = (objects.iter())
+        // Commons are rare (C's -fcommon), so look for them first: without
+        // any, no defined name needs hashing and no member is searched.
+        let mut commons: FxHashSet<&[u8]> = (objects.iter())
             .flat_map(|object| {
                 (object.symbols.iter()).filter(|symbol| symbol.is_common()).map(|symbol| object.sym_name(symbol))
             })
-            .filter(|name| !defined.contains(name))
-            .map(<[u8]>::to_vec)
             .collect();
-        drop(defined);
+        if commons.is_empty() {
+            return Ok(());
+        }
+        for object in objects.iter() {
+            for symbol in object.symbols.iter() {
+                if !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute()) {
+                    commons.remove(object.sym_name(symbol));
+                }
+            }
+        }
+        if commons.is_empty() {
+            return Ok(());
+        }
+        let mut wanted: FxHashSet<Vec<u8>> = commons.into_iter().map(<[u8]>::to_vec).collect();
         // Only an archive's first definer of a name is asked, as ld64's
         // table-of-contents lookup does.
         let mut asked: FxHashSet<(&str, &[u8])> = FxHashSet::default();
