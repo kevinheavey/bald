@@ -717,9 +717,9 @@ fn add_loaded_input<'link>(state: &mut LoadedState<'link>, input: LoadedInput<'l
         ));
     }
     if let Some(order) = &mut state.input_order {
+        // A single file is its input's only member.
         let mut note = |data: &[u8]| {
-            let address = data.as_ptr() as usize;
-            order.entry(address).or_insert((position, address));
+            order.entry(data.as_ptr() as usize).or_insert((position, 0));
         };
         let member_data = |member: &ArchiveMember<'link>| match member {
             ArchiveMember::Lazy { data, .. } => *data,
@@ -733,14 +733,17 @@ fn add_loaded_input<'link>(state: &mut LoadedState<'link>, input: LoadedInput<'l
                     order.entry(address).or_insert((position, index));
                 }
             }
+            // Members rank by their place in the archive, not their address:
+            // a thin archive's members are separate maps, at addresses that
+            // vary from run to run.
             LoadedInput::Archive(members) => {
-                for member in members {
-                    note(member_data(member));
+                for (index, member) in members.iter().enumerate() {
+                    order.entry(member_data(member).as_ptr() as usize).or_insert((position, index));
                 }
             }
             LoadedInput::WholeArchive(objects) => {
-                for object in objects {
-                    note(object.data);
+                for (index, object) in objects.iter().enumerate() {
+                    order.entry(object.data.as_ptr() as usize).or_insert((position, index));
                 }
             }
             LoadedInput::ObjcArchive(objects, members) => {

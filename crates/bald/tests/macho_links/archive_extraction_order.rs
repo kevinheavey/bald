@@ -73,3 +73,53 @@ fn dead_functions_folded_into_live_ones_are_still_stripped() {
         );
     }
 }
+
+/// A thin archive's members are separate files, mapped at addresses that
+/// vary from run to run. Placing them as an object after the archive asks
+/// must follow the members' order in the archive, as a regular archive's
+/// do, not their addresses: the output was different from one link to the
+/// next.
+#[test]
+fn thin_archive_members_are_placed_in_archive_order() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let cc = |name: &str, src: &str| t.compile(&["clang", "-target", &tgt], &format!("{name}.c"), src, &["-O1"]);
+    let members: Vec<PathBuf> =
+        (0..12).map(|i| cc(&format!("m{i}"), &format!("int f{i}(int x) {{ return x * {i} + 3; }}\n"))).collect();
+    let calls: String = (0..12).map(|i| format!(" + f{i}(c)")).collect();
+    let decls: String = (0..12).map(|i| format!("int f{i}(int);\n")).collect();
+    let main = cc("main", &format!("{decls}int main(int c, char **v) {{ return 0{calls}; }}\n"));
+    // An object after the archive makes members rank by input order.
+    let late = cc("late", "int late(void) { return 1; }\n");
+    let member_paths: Vec<&Path> = members.iter().map(PathBuf::as_path).collect();
+    let regular = t.archive("libregular.a", &member_paths);
+    let thin = t.path("libthin.a");
+    let status = bald_test_support_macho::macho::llvm_tool("llvm-ar")
+        .arg("rc")
+        .arg("--thin")
+        .arg(&thin)
+        .args(&member_paths)
+        .status()
+        .unwrap();
+    assert!(status.success(), "llvm-ar --thin");
+    let functions = |path: &Path| -> Vec<(u64, String)> {
+        let mut symbols: Vec<_> = symbol_table(&std::fs::read(path).unwrap())
+            .into_iter()
+            .filter(|s| s.name.starts_with("_f"))
+            .map(|s| (s.n_value, s.name))
+            .collect();
+        symbols.sort();
+        symbols
+    };
+    let link = |name: &str, archive: &Path| {
+        let (path, out) = link_with_puts(&t, name, "arm64", &[&main, archive, &late], &[], "1319");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        path
+    };
+    let expected = functions(&link("regular", &regular));
+    let first = std::fs::read(link("thin", &thin)).unwrap();
+    assert_eq!(functions(&t.path("thin")), expected);
+    for _ in 0..10 {
+        assert!(std::fs::read(link("thin", &thin)).unwrap() == first, "thin-archive links differ");
+    }
+}
