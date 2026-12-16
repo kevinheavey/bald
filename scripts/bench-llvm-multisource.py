@@ -257,6 +257,16 @@ def prepare(args: argparse.Namespace) -> None:
         for target in targets:
             archive = build / "captures" / target.with_suffix(target.suffix + ".tar")
             arguments, inputs = capture_inputs(archive, build, source, staged / "inputs", host_inputs)
+            if args.applications:
+                # LLD expands --hash-style=gnu and captures Ninja's depfile.
+                # Use the compiler spelling and omit the build-only side file
+                # before replay, so both linkers and the validator see the same flags.
+                if "--hash-style" in arguments:
+                    i = arguments.index("--hash-style")
+                    arguments[i:i + 2] = ["--hash-style=" + arguments[i + 1]]
+                if "--dependency-file" in arguments:
+                    i = arguments.index("--dependency-file")
+                    del arguments[i:i + 2]
             workloads[target.as_posix()] = {"arguments": arguments, "inputs": inputs}
         files = {
             path.relative_to(staged).as_posix(): bench_manifest.sha256(path)

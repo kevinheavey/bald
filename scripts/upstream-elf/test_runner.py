@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,12 +13,13 @@ import unittest
 from unittest import mock
 
 import run as runner
+import validation
 
 
 class RunnerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.driver = runner.build_driver()
+        cls.driver, cls.validator = runner.build_tools()
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -56,6 +58,43 @@ class RunnerTests(unittest.TestCase):
                                         env=self.env, capture_output=True)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertEqual(self.log.read_bytes(), b"")
+
+    def test_validator_receives_link_arguments_and_checks_exit_status(self):
+        # Use LLD to make test images without depending on a local Bald build.
+        linker = self.root / "bald-elf"
+        linker.write_text('#!/bin/sh\n[ "$1" = --no-incremental ] || exit 17\nshift\nexec ld.lld "$@"\n')
+        linker.chmod(0o755)
+        validator = self.root / "validator"
+        cases = [(0, "verified", "verified"), (1, "contradiction", "contradiction"),
+                 (2, "unsupported", "unsupported"), (2, "invalid_input", "error"),
+                 (3, "missing_or_invalid_evidence", "error"), (2, "verified", "error")]
+        names = [f"out-{i}" for i in range(len(cases))]
+        self.env.update(validation.environment(validator, self.root, names), UPSTREAM_LINKER=str(linker))
+        for name, (code, status, _) in zip(names, cases):
+            data = json.dumps({"schema": "bald.validate.v1", "mode": "invocation", "planned_links": 1,
+                               "exit_code": code, "status": status, "first_failure": "example",
+                               "verified_links": int(status == "verified"), "counts": {}})
+            validator.write_text('#!/bin/sh\n[ "$1 $2 $3 $4" = "--json --invocation '
+                                 f'{linker} --no-incremental" ] || exit 17\n'
+                                 f"echo '{data}'\nexit {code}\n")
+            validator.chmod(0o755)
+            self.link(name)
+        self.link("probe")
+        records = runner.verify_programs(self.root, self.log, names, linker)
+        self.assertIsNone(records["probe"][1])
+        results = validation.check_records(records, names)
+        self.assertEqual([results[n]["status"] for n in names], [c[2] for c in cases])
+
+    def test_unsupported_is_separate_from_failures(self):
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(self.root / "summary")}):
+            report = validation.Report(self.root / "report.json")
+            report.add("sample", {"one": {"status": "unsupported", "reason": "feature"}})
+            report.finish()
+            report.add("other", {"two": {"status": "contradiction", "reason": "wrong byte"}})
+            with self.assertRaisesRegex(SystemExit, "contradictions"):
+                report.finish()
+            self.assertEqual(json.loads(report.path.read_text())["totals"],
+                             {"linked": 2, "unsupported": 1, "contradiction": 1, "error": 0, "verified": 0})
 
     def test_ctest_rejects_duplicates_and_skips(self):
         report = self.root / "results.xml"

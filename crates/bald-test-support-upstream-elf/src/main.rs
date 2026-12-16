@@ -2,11 +2,13 @@
 //! link time, before an upstream build can strip, replace or remove them.
 #![forbid(unsafe_code)]
 
+mod validation;
+
 use anyhow::{Context, Result, ensure};
 use object::read::elf::ElfFile64;
 use object::{Architecture, Object, ObjectKind, ObjectSegment, SegmentFlags, elf};
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -28,7 +30,7 @@ fn executable(bytes: &[u8]) -> Result<()> {
     anyhow::bail!("entry {entry:#x} is outside file-backed executable segments")
 }
 
-fn record(path: &Path) -> Result<()> {
+fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
     let path = path.canonicalize()?;
     if path == Path::new("/dev/null") {
         return Ok(()); // Toybox probes for optional libraries.
@@ -36,7 +38,8 @@ fn record(path: &Path) -> Result<()> {
     let bytes = fs::read(&path)?;
     executable(&bytes)?;
     let digest: String = bald_sha256::sha256(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-    let mut line = serde_json::to_vec(&(path, digest))?;
+    let validation = validation::selected(&path, linker, args)?;
+    let mut line = serde_json::to_vec(&(path, digest, validation))?;
     line.push(b'\n');
     let mut log = OpenOptions::new()
         .create(true)
@@ -49,7 +52,12 @@ fn record(path: &Path) -> Result<()> {
 }
 
 fn main() -> Result<ExitCode> {
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    // Make the runner's cold layout explicit in both invocations. The
+    // independent validator does not read Bald's test environment variables.
+    if env::var_os("UPSTREAM_VALIDATOR").is_some() {
+        args.insert(0, "--no-incremental".into());
+    }
     let linker = env::var_os("UPSTREAM_LINKER").context("missing UPSTREAM_LINKER")?;
     let status = Command::new(&linker).args(&args).status().with_context(|| format!("running {linker:?}"))?;
     if !status.success() {
@@ -61,7 +69,7 @@ fn main() -> Result<ExitCode> {
         && let Some(pair) = args.windows(2).find(|pair| pair[0] == "-o")
     {
         let path = Path::new(&pair[1]);
-        record(path).with_context(|| format!("checking {} from {linker:?}", path.display()))?;
+        record(path, &linker, &args).with_context(|| format!("checking {} from {linker:?}", path.display()))?;
     }
     Ok(ExitCode::SUCCESS)
 }

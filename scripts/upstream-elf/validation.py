@@ -1,0 +1,67 @@
+"""Report validation of Bald outputs independently from upstream test coverage."""
+
+from collections import Counter
+import json
+import os
+from pathlib import Path
+
+
+def environment(validator, directory, targets):
+    # Only validate the named corpus executables. Compiler probes and build
+    # helpers can have entirely different layouts and may be deleted by make.
+    return {"UPSTREAM_VALIDATOR": str(validator),
+            "UPSTREAM_TARGETS": json.dumps([str(directory / name) for name in targets])}
+
+
+def check_records(records, expected):
+    programs = {}
+    for name in expected:
+        digest, result = records[name]
+        if not result or result.get("status") not in {"verified", "unsupported", "contradiction", "error"}:
+            raise SystemExit(f"Missing validator result for {name}")
+        programs[name] = {"sha256": digest, **result}
+    return programs
+
+
+class Report:
+    def __init__(self, path):
+        self.path = path
+        self.projects = {}
+        self.rows = []
+        self.totals = Counter(verified=0, unsupported=0, contradiction=0, error=0)
+
+    def add(self, project, programs):
+        counts = Counter(result["status"] for result in programs.values())
+        self.totals.update(counts)
+        self.projects[project] = {"linked": len(programs), "programs": programs, "upstream_checks": "passed"}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        totals = {"linked": sum(self.totals.values()), **self.totals}
+        self.path.write_text(json.dumps({"projects": self.projects, "totals": totals}, indent=2) + "\n")
+        self.rows.append(self.row(project, counts))
+        print(f"{project}: {counts['verified']}/{len(programs)} verified by bald-validate, "
+              f"{counts['unsupported']} unsupported, {counts['contradiction']} contradictions, "
+              f"{counts['error']} errors", flush=True)
+        for name, result in programs.items():
+            if result["status"] in {"contradiction", "error"}:
+                print(f"{project}/{name}: {result['reason']}", flush=True)
+
+    @staticmethod
+    def row(label, counts):
+        return (f"| {label} | {sum(counts.values())} | {counts['verified']} | {counts['unsupported']} "
+                f"| {counts['contradiction']} | {counts['error']} | passed |")
+
+    def finish(self):
+        if not self.projects:
+            raise SystemExit("No completed checks")
+        table = ["### Bald executable validation", "",
+                 "| Project | Linked | Verified | Unsupported | Contradictions | Errors | Upstream checks |",
+                 "| --- | ---: | ---: | ---: | ---: | ---: | --- |", *self.rows]
+        if len(self.projects) > 1:
+            table.append(self.row("Total", self.totals))
+        text = "\n".join(table) + "\n\n"
+        print(text, f"Per-program results: {self.path}")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with Path(summary).open("a") as stream:
+                stream.write(text)
+        if self.totals["contradiction"] or self.totals["error"]:
+            raise SystemExit("bald-validate found contradictions or could not complete a check")

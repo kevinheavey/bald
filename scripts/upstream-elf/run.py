@@ -16,23 +16,24 @@ import time
 import wave
 import xml.etree.ElementTree as ET
 
+import validation
+
 HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "sources.sha256"
 PROGRAMS = json.loads((HERE / "programs.json").read_text())
 NIGHTLY = {"libsndfile", "libjpeg-turbo", "coreutils", "toybox"}
 
 
-def build_driver():
+def build_tools():
     # Cargo can put the executable outside target/debug (e.g. CARGO_TARGET_DIR).
     package = "bald-test-support-upstream-elf"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "-p", package, "--message-format=json-render-diagnostics"],
+        ["cargo", "build", "--locked", "-p", package, "-p", "bald-validate", "--message-format=json-render-diagnostics"],
         cwd=HERE, text=True, env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"})
-    for item in map(json.loads, output.splitlines()):
-        if (item["reason"] == "compiler-artifact" and item["target"]["name"] == package
-                and item["executable"]):
-            return item["executable"]
-    raise SystemExit(f"Cargo produced no {package} executable")
+    binaries = {item["target"]["name"]: item["executable"]
+                for item in map(json.loads, output.splitlines())
+                if item["reason"] == "compiler-artifact" and item["executable"]}
+    return binaries[package], binaries["bald-validate"]
 
 
 def check_digest(path, digest):
@@ -279,9 +280,11 @@ def verify_programs(directory, log, expected, linker):
     # count, and the last link of each must still match the file after testing.
     recorded = {}
     for line in log.read_text().splitlines():
-        name, digest = json.loads(line)
+        name, digest, result = json.loads(line)
         path = Path(name).relative_to(directory).as_posix()
-        recorded[path] = digest
+        if path in expected and path in recorded and recorded[path][1] != result:
+            raise SystemExit(f"Inconsistent validation results after relinking {path}")
+        recorded[path] = (digest, result)
     missing = set(expected) - recorded.keys()
     if missing:
         raise SystemExit(f"{linker} did not link: {sorted(missing)}")
@@ -289,16 +292,22 @@ def verify_programs(directory, log, expected, linker):
         path = directory / name
         if not path.is_file() or path.resolve() != path or not os.access(path, os.X_OK):
             raise SystemExit(f"Missing or invalid executable from {linker}: {path}")
-        check_digest(path, recorded[name])
+        check_digest(path, recorded[name][0])
+    return recorded
 
 
-def build(package, archive, directory, linker, full):
+def build(package, archive, directory, linker, full, validator=None):
     directory.mkdir()
     subprocess.run(["tar", "xf", archive, "--strip-components=1", "-C", directory], check=True)
     log = directory.with_suffix(".jsonl")
     log.touch(exist_ok=False)
     os.environ.update(UPSTREAM_LINKER=str(linker), UPSTREAM_LINKS=str(log),
                       BALD_CACHE="0", BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL="0")
+    if validator:
+        os.environ.update(validation.environment(validator, directory, PROGRAMS[package]))
+    else:
+        os.environ.pop("UPSTREAM_VALIDATOR", None)
+        os.environ.pop("UPSTREAM_TARGETS", None)
     with contextlib.chdir(directory):
         if package == "netpbm-free":
             results = netpbm(full)
@@ -306,8 +315,8 @@ def build(package, archive, directory, linker, full):
             results = cmake_project(package)
         else:
             results = make_project(package)
-    verify_programs(directory, log, PROGRAMS[package], linker)
-    return results
+    records = verify_programs(directory, log, PROGRAMS[package], linker)
+    return results, validation.check_records(records, PROGRAMS[package]) if validator else None
 
 
 def main():
@@ -317,6 +326,7 @@ def main():
     parser.add_argument("--extended", action="store_true", help="Include the nightly projects")
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
+    parser.add_argument("--report", type=Path, default=Path("target/upstream-validation/packages.json"))
     args = parser.parse_args()
     # Preserve the ld.lld driver name even when it is a symlink to lld.
     bald = args.bald.absolute()
@@ -337,7 +347,8 @@ def main():
     for package, paths in PROGRAMS.items():
         if not paths or len(paths) != len(set(paths)):
             parser.error(f"empty or duplicate {package} program list")
-    driver = build_driver()
+    driver, validator = build_tools()
+    report = validation.Report(args.report)
     total = 0
     defaults = [p for p in sources if args.extended or p not in NIGHTLY]
     for package in dict.fromkeys(args.project or defaults):
@@ -352,14 +363,16 @@ def main():
             # the system library directories. Keep that basename on the driver.
             (root / "ld").symlink_to(driver)
             os.environ["UPSTREAM_DRIVER"] = str(root / "ld")
-            actual = build(package, archive, root / "bald", bald, args.full)
-            expected = build(package, archive, root / "lld", reference, args.full)
+            actual, programs = build(package, archive, root / "bald", bald, args.full, validator)
+            expected, _ = build(package, archive, root / "lld", reference, args.full)
         if actual != expected:
             raise SystemExit(f"{filename}: test outcomes differ from LLD")
+        report.add(package, programs)
         count = len(PROGRAMS[package])
         total += count
         print(f"{filename}: {count} programs linked, upstream checks passed with both linkers in {time.monotonic()-start:.1f}s")
     print(f"Linked {total} programs per linker. All selected upstream checks passed.")
+    report.finish()
 
 
 if __name__ == "__main__":

@@ -13,6 +13,4 @@ git -C "$source_dir" checkout --detach HEAD
 # default benchmark mode replays them with both linkers and requires lit PASS.
 uv run --managed-python --script scripts/bench-llvm-multisource.py prepare \
   --applications --source "$source_dir" --build "$work/build" --corpus "$work/corpus" --jobs 4
-uv run --managed-python --with lit==18.1.8 --with psutil==7.2.2 \
-  --script scripts/bench-llvm-multisource.py run --corpus "$work/corpus" \
-  --work "$work/checks" --bald "$1" --jobs 4 --timeout 180
+python3 scripts/upstream-elf/llvm.py "$1" "$work"

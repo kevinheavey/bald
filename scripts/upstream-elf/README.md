@@ -29,6 +29,30 @@ Tests use upstream fixtures and expected outputs. Counts track program links.
 Test coverage varies by program. CTest projects require a JUnit report with
 distinct passing test names, no skips and the same names for both linkers.
 
+## Independent validation
+
+The runner also builds [bald-validate](../../crates/bald-validate/README.md).
+For each listed Bald executable the Rust driver runs
+`bald-validate --json --invocation` in the link directory, with the same
+linker arguments, before Clang removes temporary objects. The Bald command
+explicitly selects `--no-incremental` to match the cold layout used throughout
+this suite. LLD is the reference for upstream tests. The validator checks
+Bald's outputs against their own inputs.
+
+CI reports linked targets, validator results and upstream checks separately.
+Only `verified` counts toward validator coverage. An `unsupported` result is
+reported with its reason and leaves the checks running. Contradictions and
+validator errors, including invalid inputs, malformed reports and inconsistent
+exit codes, fail the run after the upstream checks. Missing links, missing
+validator records and failed upstream tests remain hard failures.
+
+CI uploads the per-program results as an `upstream-validation` artifact.
+Local results go to `target/upstream-validation/packages.json` (override
+with `--report`) and `target/upstream-validation/llvm.json`. Each file lists
+completed projects, executable digests, validation outcomes and diagnostics.
+The upstream result is recorded at project level because individual runtime
+coverage varies.
+
 Run the harness regression tests independently of the source archives with
 
 ```sh
@@ -103,6 +127,9 @@ bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
 
 A sparse checkout of the pinned LLVM test suite supplies the applications
 and test tools. The benchmark harness compiles once, then links the same
-objects with Bald and the Rust toolchain’s LLD. All 25 application targets
+objects with Bald and the Rust toolchain’s LLD. Application replay uses the
+joined spelling of `--hash-style` and drops Ninja’s dependency file output
+for both linkers. The same Rust driver validates each Bald replay before
+running lit. All 25 application targets
 must pass their upstream lit checks with each linker. Captured inputs stay
 in a temporary directory and are removed on exit.
