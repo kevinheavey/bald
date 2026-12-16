@@ -211,6 +211,9 @@ pub fn replace(
     if let Some(tables) = prefix.as_ref().and_then(|p| p.spill.as_ref()) {
         c.saves.extend(uses_paths.iter().flatten().cloned().zip(tables.iter().cloned()));
     }
+    if let Some(rebuilt) = &patched.exports {
+        c.side_writes.extend(import_library(c.request, rebuilt)?);
+    }
     timer.phase("pe-replace");
     c.len = (patched.len != output.len()).then_some(patched.len as u64);
     drop(output);
@@ -255,4 +258,24 @@ pub fn replace(
         bald_pe_incr_files::note_patch(c.context.cache_read(), changed.len(), micros);
     }
     committed
+}
+
+/// The import library a full link writes for a patch's new exports, if it
+/// differs from the one on disk. The patch knows the DLL's name only as the
+/// output's: a `.def` file or `/OUTPUTDEF` links in full.
+fn import_library(
+    request: &bald_pe_driver_types::LinkRequest<'_, '_>,
+    rebuilt: &bald_pe_incr_export_patch::Rebuilt,
+) -> Result<Option<(std::path::PathBuf, Vec<u8>)>, bald_pe_incremental::incremental::Miss> {
+    let options = request.options;
+    if !options.definitions.is_empty() || options.output_def.is_some() {
+        return Err("re-placing: a module-definition file names the exports' DLL".into());
+    }
+    let Some(path) = options.out_implib.clone().or_else(|| request.default_implib()) else {
+        return Ok(None);
+    };
+    let mingw = rebuilt.mingw || request.ld_lld;
+    let bytes = bald_pe_implib::lld_link_import_library(rebuilt.machine, &rebuilt.dll_name, &rebuilt.exports, mingw)
+        .map_err(|error| format!("re-placing: the import library: {error}"))?;
+    Ok((std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice())).then_some((path, bytes)))
 }

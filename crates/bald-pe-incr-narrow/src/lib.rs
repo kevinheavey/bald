@@ -71,6 +71,11 @@ pub fn patch<D: AsRef<[u8]>>(
     for name in changed.keys() {
         let index = state.objects.iter().position(|o| &o.name == name)?;
         let (object, digest) = parsed.remove(name)?;
+        // Only the general patch rewrites exports (`bald_pe_incr_export_patch`).
+        let recorded = state.exports.as_deref().map_or(&[][..], |e| e.of(index as u32));
+        if bald_pe_incr_export_state::export_values(&object).ne(recorded.iter().map(Vec::as_slice)) {
+            return None;
+        }
         let roles = bald_pe_comdat::comdat_info(&object).ok()?;
         let keys = bald_pe_incr_model::keys::section_keys(par, &object, &roles);
         let mut section = bald_pe_incr_model::keys::first_by_key(&keys, Vec::as_slice);
@@ -130,6 +135,7 @@ pub fn patch<D: AsRef<[u8]>>(
             writes: plan.writes,
             len: output.len(),
             pdb,
+            exports: None,
             state: state.tail(),
         },
         snapshot,

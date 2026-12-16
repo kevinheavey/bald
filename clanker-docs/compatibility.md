@@ -698,10 +698,19 @@ IR input that no plugin claims. Plugins are never ignored silently:
   stays there for code). A name only the patch's objects use takes a new
   address in its new object (`bald_pe_incr_adopt`). A unique (`one_only`)
   COMDAT may hold the moved definition. Names no archive member offers skip
-  the archive selection proof. Still linked in full: moving an exported
-  name, since its `/EXPORT` directive moves too and a patch writes no export
-  tables; and moving a shared COMDAT whose kept copy stands for another
-  object's.
+  the archive selection proof. Still linked in full: moving a shared COMDAT
+  whose kept copy stands for another object's.
+- lld-link incremental patches of an x64 or ARM64 DLL may change objects'
+  `/EXPORT` directives (`__declspec(dllexport)`, aliases, ordinals, `NONAME`,
+  `PRIVATE`, `DATA`, forwarders), so moving an exported name patches too. The
+  patch writes the export table a full link would into `.rdata`'s reserve,
+  points the export directory at it, and rewrites the import library when
+  its bytes change (`bald_pe_incr_export_patch`). From then on each patch
+  rewrites that table's address cells. Still linked in full: changing the
+  exports of an archive member, of an i386 image, of an EXE, or of a link
+  with `/DEF`, `/EXPORT` options, `/OUTPUTDEF`, `/guard:cf`, export-all
+  options or an input `.edata`; and any export change that may change archive
+  selection (a recorded selection order).
 - **MinGW (GNU-style) links:**
   - `--gc-sections` works with incremental layout. Fixed-layout edits can
     patch the image when they preserve symbol and relocation relationships.

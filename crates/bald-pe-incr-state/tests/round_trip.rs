@@ -95,6 +95,7 @@ fn fixture() -> State<'static> {
         dependent_load_flags: None,
         fail_if_mismatch: Some(vec![(b"_ITERATOR_DEBUG_LEVEL".to_vec(), b"2".to_vec())]),
         exports_all: true,
+        exports: None,
         pdata: Some((0, 24)),
         merges: vec![(b".CRT".to_vec(), 1)],
         groups: vec![b".rdata$reg".to_vec()],
@@ -519,6 +520,29 @@ fn fail_if_mismatch_agreement_is_fixed_and_optional_for_older_states() {
     // Unsorted pairs are malformed and admit none either.
     state.fail_if_mismatch = Some(pairs.into_iter().rev().collect());
     assert_eq!(State::decode(&state.encode()).unwrap().fail_if_mismatch, None);
+}
+
+#[test]
+fn export_directives_and_cells_ride_in_the_patch_tail() {
+    let mut state = fixture();
+    assert!(State::decode(&state.encode()).unwrap().exports.is_none());
+    let mut exports = bald_pe_incr_export_state::Exports {
+        patchable: true,
+        dll_name: b"t.dll".to_vec(),
+        objects: vec![(0, vec![b"f".to_vec()])],
+        ..Default::default()
+    };
+    state.exports = Some(Box::new(exports.clone()));
+    let encoded = state.encode();
+    let mut decoded = State::decode(&encoded).unwrap();
+    assert_eq!(decoded.exports.as_deref(), Some(&exports));
+    // A patch that rewrites the table records its directives and cells.
+    assert!(exports.update(0, vec![b"f".to_vec(), b"g,DATA".to_vec()]));
+    assert!(!exports.update(1, Vec::new()));
+    exports.cells = Some(vec![(7, 0x2010)]);
+    decoded.exports = Some(Box::new(exports.clone()));
+    let (_, patched) = splice_tail(&encoded, &decoded);
+    assert_eq!(State::decode(&patched).unwrap().exports.as_deref(), Some(&exports));
 }
 
 #[test]

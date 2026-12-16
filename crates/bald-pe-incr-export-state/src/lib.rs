@@ -1,0 +1,165 @@
+#![forbid(unsafe_code)]
+//! What a patch needs to rebuild an lld-link DLL's export table when an
+//! object's `/EXPORT` directives change (`bald_pe_incr_export_patch`).
+
+use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Exports {
+    /// A patch may rebuild the table: an lld-link DLL for x64 or ARM64
+    /// whose exports all come from objects' `/EXPORT` directives, with no
+    /// `.def` file, no exported-symbol options, no input `.edata`, no
+    /// Control Flow Guard table and no `/OUTPUTDEF`. Otherwise a patch that
+    /// changes an object's directives links in full.
+    pub patchable: bool,
+    pub mingw: bool,
+    /// The name the export directory and the import library give the DLL.
+    pub dll_name: Vec<u8>,
+    /// Sorted by object: each object's `/EXPORT` directive values in order.
+    /// Objects without any are absent.
+    pub objects: Vec<(u32, Vec<Vec<u8>>)>,
+    /// Once a patch has rebuilt the table: (target key, address-table cell
+    /// RVA) for each export, which every later patch rewrites in place of
+    /// the full link's `Export` roots.
+    pub cells: Option<Vec<(u128, u32)>>,
+    /// The patch under way changed some object's directives (not recorded).
+    pub changed: bool,
+}
+
+/// The options of the full link that decide whether a patch may rebuild
+/// its export table (`Exports::patchable`).
+pub struct Link<'a> {
+    pub lld_link: bool,
+    pub dll: bool,
+    pub machine: u16,
+    pub mingw: bool,
+    pub guard_cf: bool,
+    /// Command-line and `.def` export requests, or `--export-all-symbols`
+    /// and automatic exports.
+    pub other_exports: bool,
+    pub dll_name: &'a [u8],
+}
+
+pub fn export_values<'a>(object: &'a bald_coff::CoffObject<'_>) -> impl Iterator<Item = &'a [u8]> + 'a {
+    object.directive_values(bald_coff_directive_option::DirectiveOption::Export)
+}
+
+impl Exports {
+    pub fn record(objects: &[bald_coff::CoffObject<'_>], link: Link<'_>) -> Self {
+        let eligible = link.lld_link && link.dll && !link.guard_cf && !link.other_exports;
+        let mut input_edata = false;
+        let mut recorded = Vec::new();
+        for (oi, object) in objects.iter().enumerate() {
+            // Only where the table could be patched: other links skip the scan.
+            input_edata |= eligible && (0..object.sections.len()).any(|si| object.section_name_at(si) == b".edata");
+            let values: Vec<Vec<u8>> = export_values(object).map(<[u8]>::to_vec).collect();
+            if !values.is_empty() {
+                recorded.push((oi as u32, values));
+            }
+        }
+        Exports {
+            patchable: eligible
+                && matches!(
+                    link.machine,
+                    bald_coff_types::IMAGE_FILE_MACHINE_AMD64 | bald_coff_types::IMAGE_FILE_MACHINE_ARM64
+                )
+                && !input_edata,
+            mingw: link.mingw,
+            dll_name: link.dll_name.to_vec(),
+            objects: recorded,
+            cells: None,
+            changed: false,
+        }
+    }
+
+    pub fn of(&self, object: u32) -> &[Vec<u8>] {
+        self.objects.binary_search_by_key(&object, |(o, _)| *o).map_or(&[], |at| &self.objects[at].1)
+    }
+
+    /// Replace an object's directive values; true if they differ.
+    pub fn update(&mut self, object: u32, values: Vec<Vec<u8>>) -> bool {
+        match self.objects.binary_search_by_key(&object, |(o, _)| *o) {
+            Ok(at) if self.objects[at].1 == values => false,
+            Ok(at) if values.is_empty() => {
+                self.objects.remove(at);
+                true
+            }
+            Ok(at) => {
+                self.objects[at].1 = values;
+                true
+            }
+            Err(_) if values.is_empty() => false,
+            Err(at) => {
+                self.objects.insert(at, (object, values));
+                true
+            }
+        }
+    }
+
+    pub fn encode_option(this: Option<&Self>, out: &mut Vec<u8>) {
+        let Some(this) = this else {
+            return put(out, 0);
+        };
+        put(out, 1 | usize::from(this.patchable) << 1 | usize::from(this.mingw) << 2);
+        blob(out, &this.dll_name);
+        put(out, this.objects.len());
+        for (object, values) in &this.objects {
+            out.extend_from_slice(&object.to_le_bytes());
+            put(out, values.len());
+            for value in values {
+                blob(out, value);
+            }
+        }
+        put(out, this.cells.as_ref().map_or(0, |cells| cells.len() + 1));
+        for (key, cell) in this.cells.iter().flatten() {
+            out.extend_from_slice(&key.to_le_bytes());
+            out.extend_from_slice(&cell.to_le_bytes());
+        }
+    }
+
+    pub fn decode_option(c: &mut Cursor<'_>) -> Option<Option<Self>> {
+        let flags = c.num()?;
+        if flags == 0 {
+            return Some(None);
+        }
+        let dll_name = c.blob()?.to_vec();
+        let objects = c.list::<5, _>(|c| {
+            let object = u32::from_le_bytes(c.array::<4>()?);
+            Some((object, c.list::<1, _>(|c| Some(c.blob()?.to_vec()))?))
+        })?;
+        let cells = match c.num()? {
+            0 => None,
+            n => Some(
+                (1..n)
+                    .map(|_| Some((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?))))
+                    .collect::<Option<Vec<_>>>()?,
+            ),
+        };
+        objects.is_sorted_by(|a, b| a.0 < b.0).then_some(Some(Exports {
+            patchable: flags & 2 != 0,
+            mingw: flags & 4 != 0,
+            dll_name,
+            objects,
+            cells,
+            changed: false,
+        }))
+    }
+}
+
+#[test]
+fn round_trip() {
+    let exports = Exports {
+        patchable: true,
+        mingw: false,
+        dll_name: b"a.dll".to_vec(),
+        objects: vec![(1, vec![b"f".to_vec()]), (4, vec![b"g,DATA".to_vec(), b"h".to_vec()])],
+        cells: Some(vec![(7, 0x1000)]),
+        changed: false,
+    };
+    let mut out = Vec::new();
+    Exports::encode_option(Some(&exports), &mut out);
+    assert_eq!(Exports::decode_option(&mut Cursor::new(&out)), Some(Some(exports)));
+    let mut out = Vec::new();
+    Exports::encode_option(None, &mut out);
+    assert_eq!(Exports::decode_option(&mut Cursor::new(&out)), Some(None));
+}

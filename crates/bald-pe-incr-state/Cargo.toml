@@ -15,6 +15,7 @@ rayon.workspace = true
 bald-pe-incr-placed.workspace = true
 bald-binary-read.workspace = true
 bald-pe-incr-state-codec.workspace = true
+bald-pe-incr-export-state.workspace = true
 bald-pe-guid.workspace = true
 bald-pe-incr-pseudo-state.workspace = true
 bald-pe-incr-roots.workspace = true

@@ -235,3 +235,16 @@ pub fn request(state: &State, binding: u128) -> Option<Vec<Input>> {
         .collect::<Option<Vec<_>>>()?;
     (generated || !inputs.is_empty()).then_some(inputs)
 }
+
+/// Every moving binding's users, or none if there are none or any is
+/// unprovable.
+pub fn requests(state: &State, bindings: &[u128]) -> Option<Vec<Input>> {
+    if bindings.is_empty() {
+        return None;
+    }
+    let mut inputs = Vec::new();
+    for &key in bindings {
+        inputs.extend(request(state, key)?);
+    }
+    Some(inputs)
+}

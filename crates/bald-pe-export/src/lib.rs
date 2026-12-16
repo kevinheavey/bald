@@ -74,6 +74,14 @@ pub struct Edata {
     dllname: BString,
 }
 
+impl Edata {
+    /// The offset of an ordinal's export-address-table cell.
+    pub fn cell_offset(&self, ordinal: u16) -> Option<u64> {
+        let index = ordinal.checked_sub(self.base_ordinal)?;
+        (usize::from(index) < self.functions.len()).then(|| self.eat_off + u64::from(index) * 4)
+    }
+}
+
 /// Plan `.edata`: a possibly sparse export-address table covering the lowest
 /// through highest ordinal, followed by the lexically sorted name tables and
 /// their strings.

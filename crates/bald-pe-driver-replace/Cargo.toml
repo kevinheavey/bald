@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-export-patch.workspace = true
+bald-pe-implib.workspace = true
 bald-pdb-uses.workspace = true
 bald-par.workspace = true
 bald-args-common.workspace = true

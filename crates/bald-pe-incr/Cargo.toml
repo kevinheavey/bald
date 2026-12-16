@@ -34,6 +34,7 @@ bald-cache-generation.workspace = true
 bald-pe-incr-guard.workspace = true
 bald-pe-incr-emit.workspace = true
 bald-pe-incr-live-users.workspace = true
+bald-pe-incr-export-patch.workspace = true
 bald-pe-incr-metadata.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-symbol-policy.workspace = true

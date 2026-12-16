@@ -603,6 +603,7 @@ fn patch(
                 revision,
                 len: None,
                 saves: Vec::new(),
+                side_writes: Vec::new(),
                 tails: Vec::new(),
                 removes: vec![snapshot_path.clone()],
                 repairs: repairs.clone(),
@@ -747,6 +748,7 @@ fn patch(
             revision,
             len: None,
             saves: vec![(snapshot_path, snapshot)],
+            side_writes: Vec::new(),
             tails: Vec::new(),
             removes: (state_path(context.cache_read()).into_iter())
                 .chain(uses_paths(context.cache_read()).into_iter().flatten())

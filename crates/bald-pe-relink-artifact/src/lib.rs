@@ -49,6 +49,8 @@ pub struct Proof {
     sides: SideOutputs,
     maps: Vec<(PathBuf, Artifact)>,
     args_hash: u64,
+    /// A side output the patch wrote itself (`PublishedArtifacts::rewrote`).
+    rewritten: bool,
 }
 pub enum Update {
     /// Neither image bytes nor input paths changed.
@@ -67,6 +69,7 @@ impl Proof {
                 sides: SideOutputs::read(&[])?,
                 maps: Vec::new(),
                 args_hash: 0,
+                rewritten: false,
             });
         }
         let sides = SideOutputs::read(&requested)?;
@@ -85,7 +88,13 @@ impl Proof {
         let drifted = (old != current).then(|| sides.time_drift(&old, dated)).flatten();
         let intact = old == current || drifted.is_some();
         if intact && sides.all_missing() {
-            return Some(Self { status: SideOutputProof::Sealed, sides, maps: Vec::new(), args_hash: 0 });
+            return Some(Self {
+                status: SideOutputProof::Sealed,
+                sides,
+                maps: Vec::new(),
+                args_hash: 0,
+                rewritten: false,
+            });
         }
         let args_hash = bald_input_cache_state::args_identity(cache)?.args_hash();
         let paths: Vec<&Path> = requested.iter().map(PathBuf::as_path).collect();
@@ -132,7 +141,7 @@ impl Proof {
         } else {
             SideOutputProof::Captured
         };
-        Some(Self { status, sides, maps, args_hash })
+        Some(Self { status, sides, maps, args_hash, rewritten: false })
     }
 
     /// Stage side outputs from the verified generation before publication.
@@ -178,6 +187,24 @@ impl<'r, 'a, 'b> StagedArtifacts<'r, 'a, 'b> {
     }
 }
 impl PublishedArtifacts<'_, '_, '_> {
+    /// Prove a side output the patch wrote itself, such as an import
+    /// library whose exports changed, as it now is.
+    pub fn rewrote(&mut self, cache: CacheRead<'_>, path: &Path) -> bool {
+        let proof = &mut self.0.proof;
+        proof.rewritten = true;
+        let mut valid = proof.sides.refresh(path);
+        if let Some((_, bytes)) = proof.maps.iter_mut().find(|(p, _)| p == path) {
+            match cache.cache_path().and_then(|base| bytes.recapture(path, base)) {
+                Some(current) => {
+                    valid &= current.bytes().is_some_and(|data| proof.sides.refresh_bytes(path, data));
+                    *bytes = current;
+                }
+                None => valid = false,
+            }
+        }
+        valid
+    }
+
     /// Finish and schedule the manifest on the same link's input ledger.
     pub fn finish_deferred(self, context: &bald_input_load::InputContext<'_>, update: Update) -> bool {
         let cache = context.cache_read();
@@ -194,8 +221,9 @@ impl PublishedArtifacts<'_, '_, '_> {
         let StagedArtifacts { mut proof, request } = self.0;
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
-        if matches!(proof.status, SideOutputProof::Empty)
-            || matches!(update, Update::Null) && matches!(proof.status, SideOutputProof::Sealed)
+        if !proof.rewritten
+            && (matches!(proof.status, SideOutputProof::Empty)
+                || matches!(update, Update::Null) && matches!(proof.status, SideOutputProof::Sealed))
         {
             return (true, None);
         }
@@ -229,6 +257,7 @@ impl PublishedArtifacts<'_, '_, '_> {
         // Keep their existing record; restored maps and patched PDBs need one.
         if matches!(proof.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal)
             || matches!(update, Update::Pdb)
+            || proof.rewritten
         {
             valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &proof.sides.proof()).is_some());
         }

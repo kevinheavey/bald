@@ -100,6 +100,9 @@ pub fn apply(
                     }
                     write_rva(image, headers.optional + 16, relative(state.image_base)?)?;
                 }
+                // A table a patch writes has cells of its own
+                // (`bald_pe_incr_export_patch`).
+                RootUse::Export(_) if state.exports.as_deref().is_some_and(|e| e.changed || e.cells.is_some()) => {}
                 RootUse::Export(slot) => {
                     let value = relative(state.image_base)?;
                     write_rva(image, field(u64::from(slot), 4)?, value)?;

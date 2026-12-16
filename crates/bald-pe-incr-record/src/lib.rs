@@ -425,6 +425,20 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 && inputs.options.exports.is_empty()
                 && (inputs.objects.iter())
                     .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
+            inputs.objects,
+            bald_pe_incr_export_state::Link {
+                lld_link: inputs.options.lld_link,
+                dll: inputs.options.image.dll,
+                machine: inputs.options.image.machine,
+                mingw: inputs.options.stdcall.mingw,
+                guard_cf: inputs.options.guard_cf,
+                other_exports: !inputs.options.exports.is_empty()
+                    || inputs.options.export_all_symbols
+                    || inputs.options.auto_export_all,
+                dll_name: &inputs.options.image.dll_name,
+            },
+        ))),
         names,
         roots: roots.roots,
         added: bald_pe_incr_names::dynamic::Added::from_sorted(

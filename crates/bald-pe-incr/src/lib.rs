@@ -55,6 +55,8 @@ impl From<&str> for Miss {
 }
 
 pub struct Patched {
+    /// The exports, if the patch wrote the export table again.
+    pub exports: Option<bald_pe_incr_export_patch::Rebuilt>,
     pub extra_inputs: Vec<bald_input_cache_manifest::Note>,
     pub absolute: Option<bald_pe_incr_source_state::Pending>,
     pub revision: bald_input_cache_format::PeRevision,
@@ -190,6 +192,7 @@ fn once<'d, D: AsRef<[u8]>>(
             writes: Vec::new(),
             len: output.len(),
             pdb: None,
+            exports: None,
             state: state.tail(),
         });
     }
@@ -486,21 +489,13 @@ fn finish(
     bald_pe_incr_suffix_order::begin(&mut state.suffix_runs, |owner| in_patch.contains(&(owner as usize)));
     let records = bald_pe_incr_unwinds::Records::new(&state, &image);
     let (unwinds, image_bytes) = (|start, end| records.within(start, end), |at, len| image.read(at, len));
+    bald_pe_incr_export_patch::note(&mut state, &objects)?;
     for (position, (index, object)) in objects.iter().enumerate() {
         let invariants = tables.invariants.get(position).copied();
         let placed = place::place(par, &mut state, *index, object, invariants, &unwinds, &image_bytes);
         let layout = placed.map_err(|refusal| {
             let mut miss = Miss::from(refusal.reason);
-            // Every moving binding's users, or none if any is unprovable.
-            miss.replay = (!refusal.bindings.is_empty())
-                .then(|| {
-                    let mut inputs = Vec::new();
-                    for &key in &refusal.bindings {
-                        inputs.extend(bald_pe_incr_live_users::source::request(&state, key)?);
-                    }
-                    Some(inputs)
-                })
-                .flatten();
+            miss.replay = bald_pe_incr_live_users::source::requests(&state, &refusal.bindings);
             miss
         })?;
         state.note_placed(*index, &layout.detail);
@@ -679,6 +674,8 @@ fn finish(
                 .chain(changed.iter().copied()),
         )?;
     }
+    let exports = bald_pe_incr_export_patch::rewrite(&mut state, headers, &mut image)?;
+    let headers = exports.as_ref().and_then(|e| e.headers.as_ref()).unwrap_or(headers);
     phase("pe-replace-roots");
     let overlay =
         bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), state.guard.is_some())?;
@@ -805,6 +802,7 @@ fn finish(
         writes,
         len,
         pdb,
+        exports,
         state: state.tail(),
     })
 }

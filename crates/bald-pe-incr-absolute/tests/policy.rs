@@ -63,11 +63,13 @@ fn scoped_alignments_preserve_every_other_directive_and_invalid_alignment_diagno
     assert_eq!(digest(b" /include:kept -aligncomm:bound,4"), digest(b" /INCLUDE:kept -aligncomm:bound,8"));
     for (before, after) in [
         (b" /include:kept".as_slice(), b" /include:other".as_slice()),
-        (b" /export:kept", b" /export:other"),
         (b" /alternatename:a=bound", b" /alternatename:a=other"),
         (b" -aligncomm:other,4", b" -aligncomm:other,8"),
         (b" -aligncomm:bound,99", b" -aligncomm:bound,4"),
     ] {
         assert_ne!(digest(before), digest(after));
     }
+    // A patch compares exports with the recorded directives instead
+    // (`bald_pe_incr_export_patch::note`).
+    assert_eq!(digest(b" /include:kept /export:kept"), digest(b" /include:kept /export:other"));
 }

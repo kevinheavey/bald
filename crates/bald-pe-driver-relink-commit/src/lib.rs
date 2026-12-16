@@ -37,6 +37,8 @@ pub struct Commit<'r, 'c, 'k, 'v, 'a> {
     pub len: Option<u64>,
     /// Patch state files to write, and to remove, once the image is written.
     pub saves: Vec<(PathBuf, Vec<u8>)>,
+    /// Side outputs the patch writes itself, such as an import library.
+    pub side_writes: Vec<(PathBuf, Vec<u8>)>,
     /// State files to rewrite in place: writes at offsets, and new lengths.
     pub tails: Vec<(PathBuf, bald_pdb_uses::uses::FileWrites)>,
     pub removes: Vec<PathBuf>,
@@ -211,7 +213,11 @@ pub fn commit(
         } else {
             Update::Image
         };
-        let published = staged.publish(par)?;
+        let mut published = staged.publish(par)?;
+        let mut valid = true;
+        for (path, bytes) in &c.side_writes {
+            valid &= save_bytes(path, bytes).is_some() && published.rewrote(c.cache.read(), path);
+        }
         if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
             digests.note_patched(par, request.output(), &dirty);
@@ -222,7 +228,7 @@ pub fn commit(
         bald_input_cache_io::touch_modified(request.output())?;
         timer.phase("pe-patch-write");
         // Commit the new patch state before restoring the reusable cache header.
-        let mut valid = c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());
+        valid &= c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());
         for (path, (writes, len)) in &c.tails {
             let rewritten = std::fs::OpenOptions::new().write(true).open(path).and_then(|file| {
                 for (at, bytes) in writes {

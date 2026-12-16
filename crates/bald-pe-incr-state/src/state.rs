@@ -10,7 +10,8 @@ use bald_pe_incr_memo::Memo;
 use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_names::dynamic::{Added, Binding, put_names, read_names};
 use bald_pe_incr_state_codec::{
-    put_binding_root, put_importable, put_indexes, read_binding_root, read_importable, read_indexes,
+    put_binding_root, put_exporters, put_importable, put_indexes, read_binding_root, read_exporters, read_importable,
+    read_indexes,
 };
 
 /// Key in `State::referenced` marking an object placed by a patch.
@@ -24,7 +25,7 @@ pub fn name_key(name: &[u8]) -> u128 {
 }
 
 /// An archive member with export directives (`State::exporters`).
-pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
+pub type Exporter = bald_pe_incr_state_codec::Exporter;
 
 /// What a patch worked out about an object (`Memo`).
 pub type SectionKeys = Memo<Keys>;
@@ -60,6 +61,9 @@ pub struct State<'a> {
     /// The image exports every eligible external definition (GNU-style
     /// automatic exports or `--export-all-symbols`): a new name is an export.
     pub exports_all: bool,
+    /// Each object's `/EXPORT` directives, for patches to compare and to
+    /// write the export table from.
+    pub exports: Option<Box<bald_pe_incr_export_state::Exports>>,
     /// Sorted by key: the full link's names, which patches leave alone.
     pub names: bald_pe_incr_names::Names<'a>,
     pub roots: Option<Box<bald_pe_incr_roots::Roots<'a>>>,
@@ -507,18 +511,7 @@ impl<'proof> State<'proof> {
             fixed.push(*bits);
         }
         bald_pe_guid::codec::write(&mut fixed, self.guid_imports.as_deref());
-        put(&mut fixed, self.exporters.len());
-        for (object, keys, users) in &self.exporters {
-            fixed.extend_from_slice(&object.to_le_bytes());
-            put(&mut fixed, keys.len());
-            for key in keys {
-                fixed.extend_from_slice(&key.to_le_bytes());
-            }
-            put(&mut fixed, users.as_ref().map_or(0, |u| u.len() + 1));
-            for user in users.iter().flatten() {
-                fixed.extend_from_slice(&user.to_le_bytes());
-            }
-        }
+        put_exporters(&mut fixed, &self.exporters);
         put(&mut fixed, self.content_comdats.len());
         for key in &self.content_comdats {
             fixed.extend_from_slice(&key.to_le_bytes());
@@ -577,6 +570,7 @@ impl<'proof> State<'proof> {
         }
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         put(out, usize::from(self.exports_all));
+        bald_pe_incr_export_state::Exports::encode_option(self.exports.as_deref(), out);
         put_names(out, &self.added.to_vec());
         put(out, self.referenced.len() + self.undefined.len());
         let undefined = self.undefined.iter().map(|&(key, object)| (key, object | UNDEFINED));
@@ -730,18 +724,7 @@ impl<'proof> State<'proof> {
             chain_names.push((key, object, fixed.array::<1>()?[0]));
         }
         let mut guid_imports = bald_pe_guid::codec::read(&mut fixed)?;
-        let mut exporters = Vec::new();
-        for _ in 0..fixed.count::<6>()? {
-            let object = u32::from_le_bytes(fixed.array::<4>()?);
-            let keys = (0..fixed.count::<16>()?)
-                .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
-                .collect::<Option<_>>()?;
-            let users = match fixed.num()? {
-                0 => None,
-                n => Some((1..n).map(|_| Some(u32::from_le_bytes(fixed.array::<4>()?))).collect::<Option<_>>()?),
-            };
-            exporters.push((object, keys, users));
-        }
+        let exporters = read_exporters(&mut fixed)?;
         let content_comdats = (0..fixed.count::<16>()?)
             .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
             .collect::<Option<Vec<u128>>>()
@@ -806,6 +789,7 @@ impl<'proof> State<'proof> {
             flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
         let exports_all = c.num()? != 0;
+        let exports = bald_pe_incr_export_state::Exports::decode_option(&mut c)?.map(Box::new);
         let added = Added::from_sorted(read_names(&mut c)?);
         let (mut referenced, mut undefined) = (Vec::new(), Vec::new());
         for _ in 0..c.count::<20>()? {
@@ -955,6 +939,7 @@ impl<'proof> State<'proof> {
             dependent_load_flags,
             fail_if_mismatch,
             exports_all,
+            exports,
             names,
             roots,
             added,

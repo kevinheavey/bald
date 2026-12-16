@@ -78,3 +78,36 @@ pub fn read_binding_root(c: &mut Cursor<'_>) -> Option<[u8; 16]> {
         _ => None,
     }
 }
+
+/// An archive member with export directives: (object, the names it
+/// defines, the other objects that refer to any of them).
+pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
+
+pub fn put_exporters(out: &mut Vec<u8>, exporters: &[Exporter]) {
+    put(out, exporters.len());
+    for (object, keys, users) in exporters {
+        out.extend_from_slice(&object.to_le_bytes());
+        put(out, keys.len());
+        for key in keys {
+            out.extend_from_slice(&key.to_le_bytes());
+        }
+        put(out, users.as_ref().map_or(0, |u| u.len() + 1));
+        for user in users.iter().flatten() {
+            out.extend_from_slice(&user.to_le_bytes());
+        }
+    }
+}
+
+pub fn read_exporters(c: &mut Cursor<'_>) -> Option<Vec<Exporter>> {
+    let mut exporters = Vec::new();
+    for _ in 0..c.count::<6>()? {
+        let object = u32::from_le_bytes(c.array::<4>()?);
+        let keys = (0..c.count::<16>()?).map(|_| Some(u128::from_le_bytes(c.array::<16>()?))).collect::<Option<_>>()?;
+        let users = match c.num()? {
+            0 => None,
+            n => Some((1..n).map(|_| Some(u32::from_le_bytes(c.array::<4>()?))).collect::<Option<_>>()?),
+        };
+        exporters.push((object, keys, users));
+    }
+    Some(exporters)
+}
