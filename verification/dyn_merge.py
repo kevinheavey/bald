@@ -13,7 +13,7 @@ TARGET = Path(__file__).with_name("DynMergeRust.lean")
 CRATES = {
     "elf-code-fill": "traps code_fill_for",
     "layout-default-names": "section_prefix output_name text_group special_text_group",
-    "layout-bin-names": "incremental_pad_eligible default_orphan_name folded_legacy_type",
+    "layout-bin-names": "incremental_pad_eligible default_orphan_name folded_legacy_type classify parts",
     "layout-section-init": "compatible compatibility default_statement",
     "layout-bin-classify": "pack_section",
     "layout-bin-core": "serial::bin",
@@ -29,8 +29,11 @@ def read(work):
     for crate, names in CRATES.items():
         bodies = {}
         for m in re.finditer(r"^fn ([^\n(]+)\(.*?^}", (work / (crate+".mir")).read_text(), re.M | re.S):
-            if m[1].split("::{")[0] in names.split():
-                bodies.update(graphs(m[0]))
+            # The two FoldedSection methods have source locations in their MIR names.
+            name = re.sub(r"^<impl at [^>]+>::", "", m[1]) if crate == "layout-bin-names" else m[1]
+            if name.split("::{")[0] in names.split():
+                check(name not in bodies, name)
+                bodies[name], = graphs(m[0]).values()
         for key in names.split():
             check(key in bodies, key)
             for name, body in bodies.items():
@@ -169,7 +172,9 @@ PINS = {
     "compatibility": "32d1c11b59b701da30ebbe30",
     "default_statement": "e8b2d81e67b892437bbd786b",
     "folded_legacy_type": "f413153f36ebefccbbe11844",
-    "pack_section": "bc20065f6c6943afa10d14ce",
+    "classify": "1741f2f8d03680fc376eede2",
+    "parts": "7a3f798dc36f9dfefabe9652",
+    "pack_section": "e319f90c288f1d621b6875ff",
     "pack_section::{closure#0}": "e099a350efdf7fd8c3c25817",
     "serial::bin": "e9423273c6ea466309891177",
     "lay_out": "6485dddf630dfaf21de50170",

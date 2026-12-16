@@ -267,6 +267,31 @@ fn strong_names_sharing_weak_addresses_keep_their_own_strength() {
 }
 
 #[test]
+fn a_changed_user_keeps_the_recorded_common_address() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        for redeclare in [false, true] {
+            let common = ".comm _foo,8,3\n";
+            let p = Project::with_entry(arch, false, common);
+            let user = |addend| {
+                let declaration = if redeclare { common } else { "" };
+                p.object("a", &format!("{declaration}.data\n.globl _ptr\n_ptr: .quad _foo+{addend}\n"));
+            };
+            let inputs = ["entry.o", "a.o"];
+            user(0);
+            let (original, _) = p.link(&inputs, false);
+            let address = sym_addr(&original, "_foo");
+            assert_eq!(pointer(&original, "_ptr"), address);
+            user(4);
+            let (cached, log) = p.link(&inputs, false);
+            patched(&log);
+            assert_eq!(sym_addr(&cached, "_foo"), address);
+            assert_eq!(pointer(&cached, "_ptr"), address + 4, "{arch} redeclare={redeclare}");
+        }
+    }
+}
+
+#[test]
 fn removing_the_last_common_definition_diagnoses_unchanged_users() {
     skip_unless!(have_tools());
     for arch in ["arm64", "x86_64"] {
