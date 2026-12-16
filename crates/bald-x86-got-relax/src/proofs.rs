@@ -161,3 +161,26 @@ fn plain_gotpcrelx_dialects_agree_except_for_arithmetic() {
     kani::cover!(gnu == GotUse::RelaxAlu32ToImmediate && off == 2, "arithmetic at section start");
     kani::cover!(memory && arithmetic && rex && gnu == GotUse::Slot, "ambiguous REX prefix");
 }
+
+#[kani::proof]
+fn unprefixed_arithmetic_preserves_the_previous_instruction() {
+    let before: u8 = kani::any();
+    let group = kani::any::<u8>() & 7;
+    let reg = kani::any::<u8>() & 7;
+    let test = kani::any();
+    let opcode = if test { 0x85 } else { 3 + group * 8 };
+    let mut bytes = [before, opcode, 5 + reg * 8, 1, 2, 3, 4];
+    // Scan at the start of the input section, then apply inside a larger output.
+    let rtype = super::R_X86_64_GOTPCRELX;
+    let kind = super::classify_gotpcrel_for(rtype, &bytes[1..], 2, -4, true, false);
+    let value: u32 = kani::any();
+    let super::GotWrite::Immediate(plan) = super::GotWrite::decide(kind, rtype, false, false, (value.into(), -4, 0))
+    else {
+        panic!("expected a 32-bit immediate");
+    };
+    assert_eq!(plan.rewrite(&mut bytes, 3), value);
+    assert_eq!(bytes[0], before);
+    assert_eq!(bytes[1], if test { 0xf7 } else { 0x81 });
+    assert_eq!(bytes[2], 0xc0 | reg | if test { 0 } else { group << 3 });
+    assert_eq!(u32::from_le_bytes(bytes[3..].try_into().unwrap()), 0x04030201);
+}

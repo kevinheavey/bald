@@ -172,42 +172,41 @@ pub fn classify_gotpcrel_for(
     executable: bool,
     lld: bool,
 ) -> GotUse {
-    if rtype != R_X86_64_GOTPCRELX {
-        return classify_prefixed_or_legacy(rtype, sec, r_offset, addend, executable);
+    // The standard -4 addend refers to the end of a complete four-byte field.
+    if addend != -4 {
+        return GotUse::Slot;
     }
-    let Some(prefix) = instruction_prefix(sec, r_offset, addend) else {
+    let Ok(off) = usize::try_from(r_offset) else {
         return GotUse::Slot;
     };
-    // Only GNU accepts arithmetic without a REX prefix. A REX-like
-    // preceding byte makes the unprefixed MOV and ALU forms ambiguous.
-    match prefix {
-        [before @ .., opcode, modrm]
-            if !lld && alu(*opcode) && modrm & 0xc7 == 5 && !matches!(before.last(), Some(0x40..=0x4f)) =>
-        {
-            GotUse::RelaxAlu32ToImmediate
-        }
-        [before @ .., 0x8b, modrm] if modrm & 0xc7 == 5 && !matches!(before.last(), Some(0x40..=0x4f | 0x66)) => {
-            GotUse::RelaxMov32ToLea
-        }
-        [.., 0xff, 0x15] => GotUse::RelaxCallToDirect,
-        [.., 0xff, 0x25] => GotUse::RelaxJumpToDirect,
+    let Some((prefix, field)) = sec.split_at_checked(off) else {
+        return GotUse::Slot;
+    };
+    if field.len() < 4 {
+        return GotUse::Slot;
+    }
+    if rtype != R_X86_64_GOTPCRELX {
+        return classify_prefixed_or_legacy(rtype, prefix, executable);
+    }
+
+    // Each plain GOTPCRELX form addresses [rip+disp32]. Calls and jumps can
+    // follow any byte. A preceding REX byte rules out unprefixed MOV and ALU.
+    let [before @ .., opcode, modrm] = prefix else {
+        return GotUse::Slot;
+    };
+    if modrm & 0xc7 != 5 {
+        return GotUse::Slot;
+    }
+    match (*opcode, *modrm) {
+        (op, _) if !lld && alu(op) && !matches!(before.last(), Some(0x40..=0x4f)) => GotUse::RelaxAlu32ToImmediate,
+        (0x8b, _) if !matches!(before.last(), Some(0x40..=0x4f | 0x66)) => GotUse::RelaxMov32ToLea,
+        (0xff, 0x15) => GotUse::RelaxCallToDirect,
+        (0xff, 0x25) => GotUse::RelaxJumpToDirect,
         _ => GotUse::Slot,
     }
 }
 
-/// The standard -4 addend refers to the end of a complete four-byte field.
-/// Decode only the instruction bytes preceding that field.
-#[inline]
-fn instruction_prefix(sec: &[u8], offset: u64, addend: i64) -> Option<&[u8]> {
-    let off = usize::try_from(offset).ok()?;
-    let prefix = sec.get(..off)?;
-    (addend == -4 && sec.len() - off >= 4).then_some(prefix)
-}
-
-fn classify_prefixed_or_legacy(rtype: u32, sec: &[u8], r_offset: u64, addend: i64, executable: bool) -> GotUse {
-    let Some(prefix) = instruction_prefix(sec, r_offset, addend) else {
-        return GotUse::Slot;
-    };
+fn classify_prefixed_or_legacy(rtype: u32, prefix: &[u8], executable: bool) -> GotUse {
     // Match suffixes of one checked prefix. This proves every instruction
     // byte is in bounds without repeating bounds checks for individual bytes.
     match (rtype, prefix) {
@@ -270,10 +269,12 @@ pub fn rex2_reg_to_rm(payload: u8) -> u8 {
 fn alu(opcode: u8) -> bool {
     // TEST and the eight register-from-memory ALU opcodes, 03 through
     // 3b in steps of eight. Bits 3..5 select the arithmetic operation.
-    opcode == 0x85 || opcode & 0xc7 == 0x03
+    opcode & 0xc7 == 0x03 || opcode == 0x85
 }
 
 /// Rewrite only a form already validated by `classify_gotpcrel`.
+// Let callers with a known form drop the other encodings.
+#[inline(always)]
 fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relaxation) {
     let apx = relaxation.0 == Prefix::Rex2;
     let rex = relaxation.0 != Prefix::None;
@@ -293,8 +294,9 @@ fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relax
         return;
     }
     let opcode = dst[off - 2];
-    if let Some(prefix) = off.checked_sub(3).map(|at| dst[at])
-        && (apx || rex && (0x40..=0x4f).contains(&prefix))
+    if rex
+        && let Some(prefix) = off.checked_sub(3).map(|at| dst[at])
+        && (apx || (0x40..=0x4f).contains(&prefix))
     {
         dst[off - 3] = if apx { rex2_reg_to_rm(prefix) } else { (prefix & 0x48) | ((prefix >> 2) & 1) };
     }
