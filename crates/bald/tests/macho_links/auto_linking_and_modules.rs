@@ -359,3 +359,78 @@ fn an_umbrella_reexports_its_sub_frameworks() {
         }
     }
 }
+
+/// Turn `path`'s compressed link-edit data into classic: renumber its
+/// `LC_DYLD_INFO_ONLY` as an ignored `LC_IDENT`, so readers take exports
+/// from the symbol table, as from a dylib built before macOS 10.6.
+fn make_classic(path: &Path) {
+    let mut data = std::fs::read(path).unwrap();
+    let word = |data: &[u8], at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+    let mut at = 32;
+    for _ in 0..word(&data, 16) {
+        if word(&data, at) == 0x8000_0022 {
+            data[at..at + 4].copy_from_slice(&8u32.to_le_bytes());
+        }
+        at += word(&data, at + 4) as usize;
+    }
+    // Nor does such a dylib promise MH_NO_REEXPORTED_DYLIBS.
+    let flags = word(&data, 24) & !0x10_0000;
+    data[24..28].copy_from_slice(&flags.to_le_bytes());
+    std::fs::write(path, data).unwrap();
+}
+
+/// ld64 lets a classic dylib with no `LC_REEXPORT_DYLIB` republish each
+/// dependency whose `LC_SUB_FRAMEWORK` names the dylib's file leaf, as an
+/// umbrella did before re-export commands.
+#[test]
+fn a_classic_umbrella_republishes_its_sub_frameworks() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let root = t.path("classic");
+    Tbd::new("/usr/lib/libSystem.B.dylib", "_puts, dyld_stub_binder")
+        .version("1")
+        .write(root.join("usr/lib/libSystem.B.tbd"));
+    let sysroot = root.to_str().unwrap();
+    let sub = t.compile(&["clang", "-target", &tgt], "csub.c", "int sub(void) { return 1; }\n", &[]);
+    let umb =
+        t.compile(&["clang", "-target", &tgt], "cumb.c", "int sub(void);\nint umb(void) { return sub(); }\n", &[]);
+    let main =
+        t.compile(&["clang", "-target", &tgt], "cmain.c", "int sub(void);\nint main(void) { return sub(); }\n", &[]);
+    for (umbrella, republished) in [("Umb", true), ("Other", false)] {
+        let sub_path = root.join("Fw/Sub.framework/Sub");
+        std::fs::create_dir_all(sub_path.parent().unwrap()).unwrap();
+        let flags = ["-dylib", "-install_name", "/Fw/Sub.framework/Sub", "-umbrella", umbrella, "-no_fixup_chains"];
+        let (built, out) = link_with_puts(&t, "csub.dylib", "arm64", &[&sub], &flags, "1");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::copy(&built, &sub_path).unwrap();
+        // The umbrella's own install name differs from its file leaf, so
+        // only its dependents' rule applies.
+        let flags = [
+            "-dylib",
+            "-install_name",
+            "/Fw/Umb.framework/Versions/A/UmbLib",
+            "-no_fixup_chains",
+            "-syslibroot",
+            sysroot,
+        ];
+        let (built, out) = link_with_puts(&t, "cumb.dylib", "arm64", &[&umb, &sub_path], &flags, "1");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let umb_path = root.join("Fw/Umb.framework/Umb");
+        std::fs::create_dir_all(umb_path.parent().unwrap()).unwrap();
+        std::fs::copy(&built, &umb_path).unwrap();
+        make_classic(&umb_path);
+        let (_, out) = link_with_puts(
+            &t,
+            &format!("cmain{umbrella}"),
+            "arm64",
+            &[&main, &umb_path],
+            &["-syslibroot", sysroot],
+            "1",
+        );
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), republished, "{umbrella}: {log}");
+        if !republished {
+            assert!(log.contains("_sub"), "{log}");
+        }
+    }
+}

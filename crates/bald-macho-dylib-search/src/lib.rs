@@ -168,7 +168,16 @@ fn host_path(bytes: &[u8]) -> Option<&Path> {
     }
 }
 
-/// The matching platform's deployment minimum, gathered during validation.
+/// A binary dylib's dependencies that act as re-exports beyond its
+/// `LC_REEXPORT_DYLIB`s, the dependencies it re-exports if each names it as
+/// its umbrella, and the matching platform's deployment minimum, gathered
+/// during validation.
+///
+/// Linking flat, every `LC_LOAD_DYLIB` counts. Linking two-level, a dylib
+/// with classic (uncompressed) link-edit data re-exports, as ld64 reads it,
+/// the dependencies its `LC_SUB_UMBRELLA` and `LC_SUB_LIBRARY` name; with
+/// no `LC_REEXPORT_DYLIB`, also each other dependency whose
+/// `LC_SUB_FRAMEWORK` is this dylib's file leaf, which the caller checks.
 pub fn binary_dependencies_with_minimum(
     data: &[u8],
     name: &str,
@@ -176,7 +185,7 @@ pub fn binary_dependencies_with_minimum(
     subtype: Option<i32>,
     platform: u32,
     flat: bool,
-) -> anyhow::Result<(Vec<String>, u32)> {
+) -> anyhow::Result<(Vec<String>, Vec<String>, u32)> {
     use bald_macho_read::{command_iter, read_at};
     use bald_macho_types::{LC_BUILD_VERSION, LC_LOAD_DYLIB, MachHeader64};
     let data =
@@ -189,10 +198,21 @@ pub fn binary_dependencies_with_minimum(
         12 => 11,
         p => p,
     };
+    let string = |bytes: &[u8], min: usize| -> anyhow::Result<String> {
+        let offset = read_at::<u32>(bytes, 8, "dependency name")? as usize;
+        let rest = bytes
+            .get(offset..)
+            .filter(|_| offset >= min)
+            .ok_or_else(|| anyhow::anyhow!("bad dependency name offset"))?;
+        let end = rest.iter().position(|&b| b == 0).ok_or_else(|| anyhow::anyhow!("unterminated dependency name"))?;
+        Ok(std::str::from_utf8(&rest[..end])?.to_owned())
+    };
     let mut has_platform = false;
     let mut compatible = false;
     let mut minimum = 0;
     let mut dependencies = Vec::new();
+    let (mut loads, mut sub_umbrellas, mut sub_libraries) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut compressed, mut reexports) = (false, false);
     for (_, command, bytes) in command_iter(data, &header)? {
         let found = match command.cmd {
             LC_BUILD_VERSION => Some(read_at::<u32>(bytes, 8, "dylib platform")?),
@@ -210,20 +230,39 @@ pub fn binary_dependencies_with_minimum(
                 minimum = minimum.max(read_at::<u32>(bytes, at, "dylib minimum OS")?);
             }
         }
-        if flat && command.cmd == LC_LOAD_DYLIB {
-            let offset = read_at::<u32>(bytes, 8, "dependency name")? as usize;
-            let rest = bytes
-                .get(offset..)
-                .filter(|_| offset >= 24)
-                .ok_or_else(|| anyhow::anyhow!("bad dependency name offset"))?;
-            let end =
-                rest.iter().position(|&b| b == 0).ok_or_else(|| anyhow::anyhow!("unterminated dependency name"))?;
-            dependencies.push(std::str::from_utf8(&rest[..end])?.to_owned());
+        match command.cmd {
+            LC_LOAD_DYLIB if flat => dependencies.push(string(bytes, 24)?),
+            // LC_LOAD_DYLIB and LC_LOAD_WEAK_DYLIB.
+            LC_LOAD_DYLIB | 0x8000_0018 => loads.push(string(bytes, 24)?),
+            // LC_REEXPORT_DYLIB.
+            0x8000_001f => reexports = true,
+            // LC_DYLD_INFO, LC_DYLD_INFO_ONLY and LC_DYLD_EXPORTS_TRIE.
+            0x22 | 0x8000_0022 | 0x8000_0033 => compressed = true,
+            // LC_SUB_UMBRELLA and LC_SUB_LIBRARY.
+            0x13 => sub_umbrellas.push(string(bytes, 12)?),
+            0x15 => sub_libraries.push(string(bytes, 12)?),
+            _ => {}
         }
     }
     anyhow::ensure!(
         !has_platform || compatible || platform == 0,
         "{name}: dylib platform differs from target platform {platform}"
     );
-    Ok((dependencies, minimum))
+    let mut children = Vec::new();
+    if !flat && !compressed && header.flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {
+        for load in loads {
+            let leaf = load.rsplit('/').next().unwrap_or(&load);
+            // ld64 compares a sub-library up to the leaf's first dot only.
+            let base = &leaf[..leaf.find('.').unwrap_or(leaf.len())];
+            let library = |name: &String| name.as_bytes().get(..base.len()) == Some(base.as_bytes());
+            if (load.contains('/') && sub_umbrellas.iter().any(|name| name == leaf))
+                || sub_libraries.iter().any(library)
+            {
+                dependencies.push(load);
+            } else if !reexports {
+                children.push(load);
+            }
+        }
+    }
+    Ok((dependencies, children, minimum))
 }

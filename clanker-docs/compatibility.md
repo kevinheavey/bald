@@ -779,9 +779,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
   kind (weak-lookup chained imports, or a bind plus a weak bind), as ld64 does.
 - A dylib re-exports each linked library whose `LC_SUB_FRAMEWORK` or tbd
   `parent-umbrella` is the leaf of its own install name, as ld64's
-  `markSubDylibsReexported` does. Not done: ld64's older rule, for an input
-  umbrella with no `LC_REEXPORT_DYLIB` at all, that republishes the
-  dependents naming it as their umbrella.
+  `markSubDylibsReexported` does. A classic (uncompressed link-edit) input
+  dylib, without `MH_NO_REEXPORTED_DYLIBS`, also re-exports the dependencies
+  its `LC_SUB_UMBRELLA` and `LC_SUB_LIBRARY` name and, if it has no
+  `LC_REEXPORT_DYLIB`, each dependency whose `LC_SUB_FRAMEWORK` is its file
+  leaf, as ld64 reads one; a missing such dependency is skipped.
 - `$ld$...$os<version>$` symbols of text stubs match the target version
   exactly; those of binary dylibs match as ld64 compares them, as the text
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).

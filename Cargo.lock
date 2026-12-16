@@ -10907,6 +10907,7 @@ dependencies = [
  "bald-macho-dylib-stamp",
  "bald-macho-input",
  "bald-macho-load-types",
+ "bald-macho-parent-umbrella",
  "bald-macho-reexport-memo",
  "bald-macho-stub-prepare",
  "bald-macho-tbd-cache",

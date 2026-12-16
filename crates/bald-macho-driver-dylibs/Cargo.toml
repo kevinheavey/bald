@@ -14,6 +14,7 @@ bald-par.workspace = true
 bald-error-core.workspace = true
 bald-macho-reexport-memo.workspace = true
 bald-macho-dylib-search.workspace = true
+bald-macho-parent-umbrella.workspace = true
 bald-macho-dylib-retain.workspace = true
 bald-macho-driver-paths.workspace = true
 bald-macho-dylib-directives.workspace = true

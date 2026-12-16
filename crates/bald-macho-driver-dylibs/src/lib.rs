@@ -221,6 +221,10 @@ fn parse_inner<const EARLY: bool>(
                       (path, kind, _, data): &(PathBuf, DylibKind, bool, &[u8])|
      -> anyhow::Result<(Walked, bool)> {
         let searched = AtomicBool::new(false);
+        // Each classic binary dylib's dependencies it re-exports only if
+        // they name it as their umbrella, by the dylib's path.
+        let umbrella_children: bald_par::Mutex<FxHashMap<PathBuf, Vec<String>>> =
+            bald_par::Mutex::new(FxHashMap::default());
         let parse_bytes = |path: &Path, data: &[u8], implicit: bool| -> anyhow::Result<_> {
             if bald_macho_dylib::is_tbd(data) {
                 if implicit {
@@ -246,7 +250,7 @@ fn parse_inner<const EARLY: bool>(
                     .map_err(bald_error_core::Error::into_anyhow);
             }
             let name = path.display().to_string();
-            let (dependencies, minimum) = bald_macho_dylib_search::binary_dependencies_with_minimum(
+            let (dependencies, children, minimum) = bald_macho_dylib_search::binary_dependencies_with_minimum(
                 data,
                 &name,
                 target_cputype,
@@ -257,6 +261,10 @@ fn parse_inner<const EARLY: bool>(
             let mut dylib = bald_macho_dylib::parse_dylib_bytes(&name, data, target_cputype, target_subtype)
                 .map_err(bald_error_core::Error::into_anyhow)?;
             dylib.reexported.extend(dependencies);
+            if !children.is_empty() {
+                dylib.reexported.extend(children.iter().cloned());
+                umbrella_children.with(|map| map.insert(path.to_owned(), children));
+            }
             if minimum > min_os {
                 let version = |v: u32| format!("{}.{}.{}", v >> 16, v >> 8 & 255, v & 255);
                 dylib.warnings.push(format!(
@@ -382,6 +390,12 @@ fn parse_inner<const EARLY: bool>(
         }
         let mut seen: FxHashSet<(PathBuf, Option<usize>)> = Default::default();
         while let Some((install_name, owner, from)) = queue.pop() {
+            // ld64 re-exports such a dependency only if it is found and
+            // names the re-exporting dylib's file leaf as its umbrella.
+            let from_path = &froms[from].0;
+            let umbrella = umbrella_children
+                .with(|map| map.get(from_path).is_some_and(|children| children.contains(&install_name)))
+                .then(|| from_path.file_name().and_then(|leaf| leaf.to_str()).unwrap_or(""));
             let replacement =
                 overrides.iter().rev().find(|(name, _)| name == &install_name).map(|(_, path)| path.clone());
             let exists = |path: &Path| {
@@ -410,7 +424,7 @@ fn parse_inner<const EARLY: bool>(
                 let (from_path, from_data, _, _) = &froms[from];
                 locate(&install_name, (from_path.as_path(), *from_data), &exists)
             }) else {
-                if !froms[from].2 && !flat_namespace {
+                if (!froms[from].2 && !flat_namespace) || umbrella.is_some() {
                     continue;
                 }
                 bail!("{}: unable to locate re-export with install name {install_name}", froms[from].0.display());
@@ -436,12 +450,17 @@ fn parse_inner<const EARLY: bool>(
                 Err(error) if explicit => {
                     return Err(error).with_context(|| format!("-dylib_file {install_name}:{}", stub.display()));
                 }
-                Err(error) if froms[from].2 || flat_namespace => {
+                Err(error) if (froms[from].2 || flat_namespace) && umbrella.is_none() => {
                     return Err(error)
                         .with_context(|| format!("{}: loading re-export {install_name}", froms[from].0.display()));
                 }
                 Err(_) => continue,
             };
+            if let Some(leaf) = umbrella
+                && bald_macho_parent_umbrella::parent_umbrella(&install_name, nested_data, target_cputype) != Some(leaf)
+            {
+                continue;
+            }
             let is_public = public(&nested.install_name);
             let (libraries, mut hidden, _) =
                 bald_macho_stub_prepare::prepare(&mut nested, directive_target, &public, &external_inline);
