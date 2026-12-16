@@ -77,3 +77,32 @@ fn unmerged_writable_strings_stay_separate_copies() {
         assert_eq!(t.exit_code("out"), Some(115), "{}", linker.display());
     }
 }
+
+#[test]
+fn link_order_rejections_follow_input_order_and_merge_policy() {
+    let Some((t, [_, linker])) = setup() else { return };
+    let ordered = t.obj(
+        "ordered",
+        ".section .rodata.s,\"aMS\",@progbits,1\n.asciz \"x\"\n\
+         .section .meta,\"ao\",@progbits,.rodata.s\n.byte 1\n",
+    );
+    let writable = t.obj("writable", ".section .data.ws,\"awMS\",@progbits,1\n.asciz \"x\"\n");
+    for (first, second, diagnostic) in [
+        (&ordered, &writable, "a section .meta with SHF_LINK_ORDER"),
+        (&writable, &ordered, "(.data.ws): writable SHF_MERGE"),
+    ] {
+        let output = t.link(&linker, &["-shared", first, second]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains(diagnostic), "{stderr}");
+    }
+    t.link_ok(&linker, &["-shared", "-O0", &ordered, &writable]);
+    t.link_ok(&linker, &["-r", &ordered, &writable]);
+
+    let frame = t.obj(
+        "frame",
+        ".section .eh_frame,\"a\",@progbits\n.long 0\n.section .meta,\"ao\",@progbits,.eh_frame\n.byte 1\n",
+    );
+    let output = t.link(&linker, &["-shared", "-O0", &frame]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("SHF_LINK_ORDER") && stderr.contains(".eh_frame"), "{stderr}");
+}
