@@ -80,13 +80,9 @@ fn output_mode_sequences_match_the_reference() {
             };
             let (mut observed, error) = observe(&[]);
             if error.contains("PHDR segment not covered by LOAD segment") {
+                // GNU's -r implies -N; an unpaged PIE links once a script
+                // places the headers, in GNU ld and bald alike.
                 observed = observe(&["-T", "modes.ld"]).0;
-                // GNU's -r implies -N, and bald refuses an unpaged PIE even
-                // when a script places the headers (compatibility.md).
-                if flags == ["-r", "-no-pie", "-pie"] {
-                    assert!(observed[0].0 && !observed[1].0, "{observed:?}");
-                    continue;
-                }
             }
             // LLD gives a non-PIE executable without shared libraries a
             // PT_INTERP but no PT_DYNAMIC, which ld.so cannot start; bald's

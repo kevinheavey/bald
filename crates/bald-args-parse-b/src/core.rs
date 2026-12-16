@@ -151,8 +151,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let bracket = if matches!(arg, "--start-group" | "-(") { StartGroup } else { EndGroup };
             state.input.bracket(bracket).map_err(|error| msg(format!("{arg}: {error}")))?;
         }
-        // GNU ld and lld keep one discard mode, so either undoes an earlier
-        // -x; ld64's -X does nothing.
+        // GNU ld and lld keep one discard mode, so either undoes an earlier -x; ld64's -X does nothing.
         "-X" | "--discard-locals" | "-discard-locals" => {
             state.common.args.temporaries = bald_args_common::Temporaries::None;
             state.common.args.discard_locals &= state.macho.ld64_syntax;
@@ -161,8 +160,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.args.temporaries = bald_args_common::Temporaries::All;
             state.common.args.discard_locals = false;
         }
-        // -x keeps the static globals but discards all ordinary locals.
-        // Every backend reads this shared setting once the input format is known.
+        // -x keeps static globals, discards ordinary locals; every backend reads it once the format is known.
         "-x" | "--discard-all" | "-discard-all" => state.common.args.discard_locals = true,
         "-m" => emulation(&mut state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
@@ -194,8 +192,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.args.map_file = None;
             state.diagnostics.args.print_map = true;
         }
-        // ld64 and GNU ld both spell "name each input as it is read" -t;
-        // GNU ld names the archive members it extracts too under -t -t.
+        // ld64 and GNU ld spell "name each input as it is read" -t; GNU ld adds extracted members under -t -t.
         "-t" | "--trace" => state.common.args.trace = state.common.args.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
         "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<true>(),
@@ -209,8 +206,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         )?,
         "-plugin" => {
             let (path, lld) = (next("-plugin")?, state.common.mode.lld());
-            // ld.lld mode runs its own LTO; only a compiler's plugin, which
-            // compiler drivers pass on every link, may be dropped silently.
+            // ld.lld mode runs its own LTO; only a compiler's plugin (drivers pass one always) drops silently.
             if lld && !bald_lto_abi::plugin::compiler_plugin(path) {
                 diagnostics.warn(format_args!(
                     "{}",

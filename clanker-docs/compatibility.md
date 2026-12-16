@@ -434,9 +434,8 @@ reference linkers and known limitations.
   `-no-pie` with a shared link.
 - As in GNU ld, GNU-mode `-r` also does what `-N` and `-Bstatic` do, which
   shows when a later `-no-pie` or `-shared` replaces the partial output (one
-  writable, unpaged segment unless `--no-omagic` follows). GNU-mode `-pie`
-  after `-n` or `-N` (so also `-r -no-pie -pie`) is refused; GNU ld fails
-  such a link too, unless a script with PHDRS places the headers.
+  writable, unpaged segment unless `--no-omagic` follows), so
+  `-r -no-pie -pie` is an unpaged PIE (see `-pie` with `-n`/`-N` above).
 - Glob patterns match bytes in the C locale (GNU ld uses `LC_CTYPE`).
 - The automatic ELF driver accepts GNU, gold, mold and LLVM options,
   including gold's `--demangle[=STYLE]` (`none`, `auto`, `gnu-v3`, `java`,

@@ -159,10 +159,11 @@ fn gnu_no_pie_replaces_relocatable_like_any_other_output_type() {
     assert_eq!(args.elf.output_kind, OutputKind::Executable);
     assert_eq!(args.common.inputs.iter().map(|i| i.link_static).collect::<Vec<_>>(), [false, true, false]);
     assert_eq!(gnu(&["-no-pie", "-r", "a.o"]).elf.output_kind, OutputKind::Relocatable);
-    // -r also does what -N does, which a PIE cannot be laid out with.
+    // -r also does what -N does, so a later -pie is an unpaged PIE, which the
+    // layout refuses where GNU ld does (PHDR not covered by a LOAD).
     assert_eq!(gnu(&["-r", "-no-pie", "a.o"]).elf.layout.magic, bald_args_elf::Magic::OMagic);
     assert_eq!(gnu(&["-r", "-no-pie", "--no-omagic", "-pie", "a.o"]).elf.output_kind, OutputKind::Pie);
-    assert!(parse_as("ld.bfd", &["-r", "-no-pie", "-pie", "a.o"]).is_err());
+    assert_eq!(gnu(&["-r", "-no-pie", "-pie", "a.o"]).elf.layout.magic, bald_args_elf::Magic::OMagic);
     for (argv, conflict) in [
         (&["-r", "-pie", "a.o"][..], "-pie"),
         (&["-r", "-no-pie", "-r", "-pie", "a.o"], "-pie"),
