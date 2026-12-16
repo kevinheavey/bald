@@ -6559,3 +6559,24 @@ fn lld_tls_file_size_ignores_empty_sections() {
     let fields: Vec<_> = tls.split_whitespace().collect();
     assert_eq!((fields[4], fields[5]), ("0x000004", "0x000004"), "{tls}");
 }
+
+/// ld.lld keeps an output with only empty inputs, which starts the LOAD and
+/// sets its LMA offset: the next AT> section in it follows that offset.
+#[test]
+fn lld_empty_input_output_starts_its_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t
+        .add_source("b1.s", ".text\n.globl _start\n_start: ret\n.data\n.section .data.x,\"aw\"\n.balign 16\n.quad 1\n");
+    let script = t.write(
+        "b1.ld",
+        format!(
+            "{REGIONS}SECTIONS {{ .text : {{ *(.text*) }} > ROM .data : {{ *(.data) }} > RAM AT> ROM\n\
+             .data2 : {{ *(.data.*) }} > RAM AT> ROM l1 = LOADADDR(.data); l2 = LOADADDR(.data2); }}\n"
+        ),
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("b1");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    assert_eq!(sym(&exe, "l2"), sym(&exe, "l1"));
+}

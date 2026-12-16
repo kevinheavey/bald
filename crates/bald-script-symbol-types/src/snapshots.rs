@@ -93,14 +93,15 @@ pub struct LoadTracking {
     track_loads: bool,
     /// The previous output section's run-time and load regions.
     pub previous: Option<(Option<usize>, Option<usize>)>,
-    /// Permissions of the preceding nonempty allocated output. LLD starts a
+    /// Permissions of the preceding allocated output with contents or inputs. LLD starts a
     /// new implicit LOAD at permission changes, including within one AT> region.
     pub previous_permissions: Option<bald_layout_merge_types::LoadPermissions>,
 }
 
 impl LoadTracking {
     pub fn record(&mut self, section: OutputSectionId, region: Option<usize>, output: &OutputSection) {
-        if output.size != 0 && output.flags & bald_elf_types::SHF_ALLOC != 0 {
+        // LLD keeps an output with only empty inputs, and it starts a LOAD.
+        if (output.size != 0 || output.inputs.any()) && output.flags & bald_elf_types::SHF_ALLOC != 0 {
             self.previous_permissions = Some(output.perm());
         }
         if self.last.len() != 1 {
