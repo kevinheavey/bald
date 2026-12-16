@@ -115,7 +115,7 @@ pub fn disown_failed_commit(cache: bald_input_cache_state::CacheCommit<'_>) {
 }
 
 pub fn report_boundary_error(color: bool, default_kind: ErrorKind, error: impl Into<anyhow::Error>) {
-    CliFailure::categorized(default_kind, error, 1).with_color(color).report();
+    CliFailure::categorized(default_kind, error).with_color(color).report();
 }
 
 /// Successful forked links reach this point after stdout/stderr and the

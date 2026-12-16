@@ -177,10 +177,17 @@ impl MemoryRegion {
 /// keep the cell uninitialized; parsed-script clones start a fresh observation.
 #[derive(Debug, Default)]
 pub struct LazyWarnings(bald_par::Once<Box<bald_par::Mutex<WarningState>>>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemoryClaim {
+    Undeclared,
+    Origin,
+    Length,
+}
+
 #[derive(Debug, Default)]
 struct WarningState {
     messages: Vec<String>,
-    memory: Vec<(u8, Box<[u8]>)>,
+    memory: Vec<(MemoryClaim, Box<[u8]>)>,
 }
 impl Clone for LazyWarnings {
     fn clone(&self) -> Self {
@@ -212,7 +219,7 @@ impl LazyWarnings {
             }
         });
     }
-    fn claim_memory(&self, name: &[u8], kind: u8) -> bool {
+    fn claim_memory(&self, name: &[u8], kind: MemoryClaim) -> bool {
         self.state().with(|state| {
             if state.memory.iter().any(|(k, n)| *k == kind && &**n == name) {
                 return false;
@@ -223,12 +230,14 @@ impl LazyWarnings {
     }
     /// Reserve the canonical raw identity for a PHDR caller's warning vector.
     pub fn claim_missing_region(&self, name: &[u8]) -> bool {
-        self.claim_memory(name, 0)
+        self.claim_memory(name, MemoryClaim::Undeclared)
     }
     /// Whether an expression read the `ORIGIN`/`LENGTH` of an undeclared
     /// region: GNU ld then adds the region, as if declared.
     pub fn read_undeclared_region(&self) -> bool {
-        self.0.get().is_some_and(|state| state.with(|state| state.memory.iter().any(|(kind, _)| *kind == 0)))
+        self.0.get().is_some_and(|state| {
+            state.with(|state| state.memory.iter().any(|(kind, _)| *kind == MemoryClaim::Undeclared))
+        })
     }
     pub fn missing_region(&self, name: &[u8]) {
         if self.claim_missing_region(name) {
@@ -236,7 +245,7 @@ impl LazyWarnings {
         }
     }
     pub fn invalid_memory_field(&self, name: &[u8], origin: bool) {
-        if self.claim_memory(name, if origin { 1 } else { 2 }) {
+        if self.claim_memory(name, if origin { MemoryClaim::Origin } else { MemoryClaim::Length }) {
             self.push(format!(
                 "invalid {} for memory region {}",
                 if origin { "origin" } else { "length" },

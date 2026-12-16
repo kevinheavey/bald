@@ -129,7 +129,7 @@ impl<'a> Selection<'a> {
         par: &bald_par::Par,
         objects: &'a [CoffObject<'a>],
         prefer_nonzero: bool,
-        imports: Option<&[bald_coff_archive::ShortImport]>,
+        imports: &[bald_coff_archive::ShortImport],
     ) -> Result<()> {
         use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
         let found: Vec<Vec<Alias<'a>>> = (par.iter(objects).enumerate())
@@ -141,7 +141,7 @@ impl<'a> Selection<'a> {
             })
             .collect::<Result<_>>()?;
         for alias in found.into_iter().flatten() {
-            self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, imports);
+            self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
         }
         Ok(())
     }

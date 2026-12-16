@@ -45,13 +45,19 @@ impl<'a> Batch<'a> {
             let inputs = &mut compilation.inputs;
             let mut groups = BTreeSet::new();
             let mut rejected = Vec::new();
-            native::plan(0, &inputs.files, request.lists.symbols(), false, |kind, module, bytes| {
-                if kind == 0 {
-                    groups.insert(bytes.to_vec());
-                } else {
-                    rejected.push((module, bytes.to_vec()));
-                }
-            })?;
+            native::plan(
+                native::Mode::SelectComdats,
+                &inputs.files,
+                request.lists.symbols(),
+                false,
+                |kind, module, bytes| {
+                    if kind == 0 {
+                        groups.insert(bytes.to_vec());
+                    } else {
+                        rejected.push((module, bytes.to_vec()));
+                    }
+                },
+            )?;
             if !groups.is_empty() {
                 let selector =
                     select.as_mut().context("native COMDAT selection requires the object-format selector")?;
@@ -149,11 +155,11 @@ impl Compilation<'_> {
         let mut result = vec![vec![]; files.len()];
         native::plan(
             if PROBE {
-                2
+                native::Mode::Probe
             } else if request.settings.flags() & request_data::NATIVE_PREVAILING != 0 {
-                3
+                native::Mode::NativePrevailing
             } else {
-                1
+                native::Mode::Coff
             },
             files,
             request.lists.symbols(),

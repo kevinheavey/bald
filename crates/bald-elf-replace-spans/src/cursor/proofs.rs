@@ -1,4 +1,6 @@
 use super::Cursor;
+use std::cell::Cell;
+use std::num::NonZeroU64;
 
 #[kani::proof]
 fn only_representable_segments_can_be_opened() {
@@ -12,7 +14,7 @@ fn only_representable_segments_can_be_opened() {
     }
 }
 
-// Only diagnostic rendering is stubbed. The refusal and cursor update run as in the linker.
+// Cursor::take stubs only diagnostic rendering. The refusal and cursor update run as in the linker.
 #[allow(dead_code, reason = "called through kani::stub")]
 fn diagnostic(_: &Cursor, _: u64, _: u64) -> String {
     String::new()
@@ -69,14 +71,31 @@ fn small_alignments_match_widened_division() {
     check_take(next, kani::any(), kani::any(), align, u128::from(next).div_ceil(divisor) * divisor);
 }
 
+// Model the primitive remainder by its two bounds. The small-input proof
+// above runs the real division. LinkAllocation.aligned_exact proves the
+// full-width formula against the MIR projection, including block_offset.
+thread_local! {
+    static DIVISION: Cell<Option<(u64, NonZeroU64, u64)>> = const { Cell::new(None) };
+}
+
+#[allow(dead_code, reason = "called through kani::stub")]
+fn modeled_offset(address: u64, align: NonZeroU64) -> u64 {
+    let (previous, divisor, remainder) = DIVISION.take().unwrap();
+    assert_eq!((address, align), (previous, divisor));
+    remainder
+}
+
 #[kani::proof]
+#[kani::stub(crate::block_offset, modeled_offset)]
 fn general_alignment_finds_the_block_after_the_preceding_byte() {
     let (previous, align, remainder): (u64, u64, u64) = kani::any();
-    // previous % align has both bounds for every nonzero divisor.
     kani::assume(remainder <= previous && remainder < align);
+    let divisor = NonZeroU64::new(align).unwrap();
+    DIVISION.set(Some((previous, divisor, remainder)));
     let padding = u128::from(align - 1) - u128::from(remainder);
     let first = u128::from(previous) + 1 + padding;
-    let aligned = super::next_block(previous, align, remainder);
+    let aligned = super::next_block(previous, divisor);
+    assert!(DIVISION.get().is_none());
     assert_eq!(aligned.map(u128::from), (first <= u128::from(u64::MAX)).then_some(first));
 }
 

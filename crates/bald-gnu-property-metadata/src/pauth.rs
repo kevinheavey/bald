@@ -4,7 +4,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::CetReport;
 use bald_layout_records::GnuProperty;
 
-pub const PROPERTY: u32 = 0xc000_0001;
+pub const PROPERTY: u32 = GnuProperty::AARCH64_PAUTH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoreInfo {
@@ -29,7 +29,7 @@ impl CoreInfo {
         self.platform != 0
     }
     pub const fn property(self) -> GnuProperty {
-        GnuProperty::pair(PROPERTY, self.platform, self.version)
+        GnuProperty::aarch64_pauth(self.platform, self.version)
     }
 }
 

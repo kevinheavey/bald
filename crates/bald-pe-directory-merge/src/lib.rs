@@ -7,7 +7,7 @@ use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_
 use bald_par::Par;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::{MergedSection, Prepared};
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 
 fn align(value: u64, alignment: u64) -> Result<u64> {
@@ -16,7 +16,7 @@ fn align(value: u64, alignment: u64) -> Result<u64> {
 
 /// Apply the directory-sensitive batch after every other synthetic reservation.
 pub fn apply(par: &Par, prepared: &mut Prepared<'_>, section_layout: &[Vec<u8>]) -> Result<()> {
-    apply_objects(par, prepared, section_layout, &[], 32)
+    apply_objects(par, prepared, section_layout, &[], CommonAlignment::Msvc)
 }
 
 /// Native chunks retain their individual alignment when joining an output.
@@ -25,12 +25,12 @@ pub fn apply_objects(
     prepared: &mut Prepared<'_>,
     section_layout: &[Vec<u8>],
     objects: &[CoffObject<'_>],
-    common_align_cap: u64,
+    common_alignment: CommonAlignment,
 ) -> Result<()> {
     if prepared.deferred_merges.len() <= 1 {
-        apply_impl::<false>(par, prepared, section_layout, objects, common_align_cap)
+        apply_impl::<false>(par, prepared, section_layout, objects, common_alignment)
     } else {
-        apply_impl::<true>(par, prepared, section_layout, objects, common_align_cap)
+        apply_impl::<true>(par, prepared, section_layout, objects, common_alignment)
     }
 }
 
@@ -39,7 +39,7 @@ fn apply_impl<const BATCH: bool>(
     prepared: &mut Prepared<'_>,
     section_layout: &[Vec<u8>],
     objects: &[CoffObject<'_>],
-    common_align_cap: u64,
+    common_alignment: CommonAlignment,
 ) -> Result<()> {
     if prepared.deferred_merges.is_empty() {
         return Ok(());
@@ -102,7 +102,7 @@ fn apply_impl<const BATCH: bool>(
             let (source_align, source_size, source_raw, source_chars) =
                 (section.align, section.size, section.has_raw, section.chars);
             let source_initialized = section.raw_size();
-            if repack_native(par, prepared, objects, source, destination, common_align_cap)? {
+            if repack_native(par, prepared, objects, source, destination, common_alignment)? {
                 continue;
             }
             let target = &mut prepared.outsecs[destination.index()];
@@ -175,7 +175,7 @@ fn repack_native(
     objects: &[CoffObject<'_>],
     source: OutputSectionId,
     destination: OutputSectionId,
-    common_align_cap: u64,
+    common_alignment: CommonAlignment,
 ) -> Result<bool> {
     let src = &prepared.outsecs[source.index()];
     if objects.is_empty()
@@ -244,8 +244,7 @@ fn repack_native(
             }
         }
         for &(old, size) in &prepared.common_spans {
-            let alignment =
-                size.next_power_of_two().clamp(1, common_align_cap).max(alignments.get(&old).copied().unwrap_or(1));
+            let alignment = common_alignment.for_size(size).max(alignments.get(&old).copied().unwrap_or(1));
             chunks.push(Chunk { old, align: alignment, size, raw: false, input: None });
         }
     }

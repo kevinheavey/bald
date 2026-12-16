@@ -4,7 +4,7 @@ pub mod site;
 
 use bald_elf_types::Arch;
 use bald_input_types::{
-    FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolValue,
+    FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionId, SectionRelocationId, SymbolValue,
 };
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
@@ -555,10 +555,10 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         &self,
         obj: &ObjectFile<'_>,
         resolution: &Resolution<'_>,
-        section: usize,
+        section: SectionId,
         symbol: InputSymbolId,
     ) -> Option<u64> {
-        let alloc = obj.sections[section].sh_flags & bald_elf_types::SHF_ALLOC != 0;
+        let alloc = obj.sections[section.index()].sh_flags & bald_elf_types::SHF_ALLOC != 0;
         if alloc
             && matches!(self.arch, Arch::X86_64 | Arch::X86)
             && let Some(global) = symbol
@@ -582,7 +582,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             let copied = !self.shared
                 && matches!(self.arch, Arch::X86_64 | Arch::X86)
                 && flags & bald_reloc_scan::GF_BASE_REL != 0
-                && (!self.lld || obj.sections[section].sh_flags & bald_elf_types::SHF_WRITE == 0);
+                && (!self.lld || obj.sections[section.index()].sh_flags & bald_elf_types::SHF_WRITE == 0);
             if copied {
                 if self.lld
                     && matches!(

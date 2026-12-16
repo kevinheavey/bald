@@ -9,9 +9,19 @@ type Member = (usize, u64);
 pub type Candidates = bald_pe_extract_types::ProviderCandidates;
 
 /// A one-based object load order. Zero is reserved for natural command order.
-#[derive(Clone, Copy)]
-struct LoadOrder(std::num::NonZeroU32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadOrder(std::num::NonZeroU32);
 impl LoadOrder {
+    #[inline]
+    pub fn from_raw(order: u32) -> Option<Self> {
+        std::num::NonZeroU32::new(order).map(Self)
+    }
+
+    #[inline]
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+
     fn append(events: &mut Vec<u64>, event: u64) -> Result<Self> {
         ensure!(events.len() < i32::MAX as usize, "PE load order exceeds 31 bits");
         let order = (events.len() + 1) as u32;
@@ -32,7 +42,7 @@ impl LoadOrder {
 /// fn replace(walk: &mut Providers, replacement: &mut Vec<u64>) {
 ///     let loads = walk.loads();
 ///     walk.restore_events(replacement);
-///     let _ = loads.key(0, 1);
+///     let _ = loads.key(0, None);
 /// }
 /// ```
 pub struct LoadEvents<'a> {
@@ -42,19 +52,19 @@ pub struct LoadEvents<'a> {
 
 impl LoadEvents<'_> {
     #[inline]
-    pub fn key(&self, slot: usize, arrival: u32) -> Option<(u64, u32)> {
-        let event = match std::num::NonZeroU32::new(arrival) {
+    pub fn key(&self, slot: usize, arrival: Option<LoadOrder>) -> Option<(u64, u32)> {
+        let event = match arrival {
             None => {
                 let rank = *self.ranks.get(slot)?;
                 ((rank as u64) << 32) | (slot - rank) as u64
             }
-            Some(order) => *LoadOrder(order).event(self.events)?,
+            Some(order) => *order.event(self.events)?,
         };
-        Some((event, arrival))
+        Some((event, arrival.map_or(0, LoadOrder::get)))
     }
 
     fn arrival(&self, object: &ParsedCoff<'_>) -> Option<(u64, u32)> {
-        self.key(object.origin.rank() as usize, object.origin.load_order())
+        self.key(object.origin.rank() as usize, LoadOrder::from_raw(object.origin.load_order()))
     }
 
     /// Keep a compact comparator key. Missing events sort last even when a
@@ -264,8 +274,8 @@ impl Providers {
     pub fn restore_events(&self, events: &mut Vec<u64>) {
         std::mem::swap(&mut *self.events.borrow_mut(), events);
     }
-    pub fn loaded(&self, event: u64) -> Result<u32> {
-        Ok(LoadOrder::append(&mut self.events.borrow_mut(), event)?.0.get())
+    pub fn loaded(&self, event: u64) -> Result<LoadOrder> {
+        LoadOrder::append(&mut self.events.borrow_mut(), event)
     }
 
     /// This borrow excludes appends and restoring a different event directory.
@@ -273,7 +283,7 @@ impl Providers {
         LoadEvents { ranks: &self.ranks, events: self.events.get_mut() }
     }
 
-    pub fn load_event(&self, slot: usize, arrival: u32) -> Result<u64> {
+    pub fn load_event(&self, slot: usize, arrival: Option<LoadOrder>) -> Result<u64> {
         let events = self.events.borrow();
         let loads = LoadEvents { ranks: &self.ranks, events: &events };
         let (event, _) = loads.key(slot, arrival).context("missing PE load event")?;

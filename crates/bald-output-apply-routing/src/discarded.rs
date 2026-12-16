@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_elf_types::SHF_ALLOC;
-use bald_input_types::ObjectFile;
+use bald_input_types::{ObjectFile, SectionId};
 use bald_output_apply_types::{Job, RelocationLayout};
 #[cold]
 #[inline(never)]
@@ -12,9 +12,9 @@ pub fn value(
     offset: u64,
     addend: i64,
 ) -> Result<u64> {
-    let section = job.section.section().index();
-    if obj.sections[section].sh_flags & SHF_ALLOC != 0
-        || !layout.lld && !gnu_ignored(obj.section_name(&obj.sections[section]))
+    let section = job.section.section();
+    if obj.sections[section.index()].sh_flags & SHF_ALLOC != 0
+        || !layout.lld && !gnu_ignored(obj.section_name(&obj.sections[section.index()]))
     {
         return Ok(match check(obj, job, layout, symbol, offset)? {
             DiscardedRelocationAction::ZeroAddend => 0,
@@ -30,8 +30,8 @@ pub fn value(
     Ok(value)
 }
 #[cold]
-pub fn tombstone(obj: &ObjectFile<'_>, section: usize, dead_reloc: &[(String, u64)], lld: bool) -> Option<u64> {
-    named_tombstone(obj.section_name(&obj.sections[section]), dead_reloc, lld)
+pub fn tombstone(obj: &ObjectFile<'_>, section: SectionId, dead_reloc: &[(String, u64)], lld: bool) -> Option<u64> {
+    named_tombstone(obj.section_name(&obj.sections[section.index()]), dead_reloc, lld)
 }
 fn named_tombstone(raw: &[u8], dead_reloc: &[(String, u64)], lld: bool) -> Option<u64> {
     let renamed;

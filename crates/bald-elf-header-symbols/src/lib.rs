@@ -50,7 +50,7 @@ fn compute_optional<'link>(
             || bald_layout_types::loaded_header_address(
                 layout.script.script_phdrs.as_deref(),
                 &layout.image.segments,
-                layout.target.arch.word_size(),
+                bald_layout_placement::elf_class(layout.target.arch),
             )
             .is_none()
     }) else {

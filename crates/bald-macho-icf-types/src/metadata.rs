@@ -283,8 +283,8 @@ pub struct ObjectUnwind {
 
 impl ObjectUnwind {
     #[inline]
-    pub fn plain(&self, section: usize) -> &[[u64; 2]] {
-        self.plain.get(section).map_or(&[], PlainFrames::as_slice)
+    pub fn plain(&self, section: InputSectionId) -> &[[u64; 2]] {
+        self.plain.get(section.index()).map_or(&[], PlainFrames::as_slice)
     }
 }
 

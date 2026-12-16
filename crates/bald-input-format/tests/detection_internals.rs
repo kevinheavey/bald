@@ -107,7 +107,7 @@ mod detector {
             input.kind = InputKind::File("missing-but-remapped".into());
         }
         assert!(matches!(detect(&inputs, &[]), Detection::Unknown { path: None }));
-        let headers = read_headers(None, &inputs, &[], None);
+        let headers = read_headers(None, &inputs[SERIAL_HEADERS..], &[], None);
         assert_eq!(headers.len(), inputs.len() - SERIAL_HEADERS);
         assert!(headers.iter().all(Option::is_none));
         let native = dir.path().join("native.o");

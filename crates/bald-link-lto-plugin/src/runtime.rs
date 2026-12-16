@@ -2,7 +2,7 @@
 use anyhow::Result;
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_input_load::{InputContext, mmap_input};
-use bald_input_types::{GsymMeta, LazyKind, LazySym, RawInput};
+use bald_input_types::{FileId, GsymMeta, LazyKind, LazySym, RawInput};
 use bald_lto_libcalls::{defined, ir_libcalls, triple};
 use bald_resolve_extract::select_raw_with_options;
 use bald_resolve_extract_demand::DemandCatalog;
@@ -289,7 +289,7 @@ pub fn select<'link>(
             )?
             .unwrap();
             let round = Rescan::new(selection, next, raw.len())?;
-            previous_why.extend(why.drain(..).filter(|reason| round.new_member(reason.member.index())));
+            previous_why.extend(why.drain(..).filter(|reason| round.new_member(reason.member)));
             why = previous_why;
             let (merged, same) = round.finish(|index| {
                 if common_rescan && matches!(raw[index], RawInput::Member(_)) {
@@ -491,8 +491,8 @@ impl Rescan {
         anyhow::ensure!(previous.live.len() == count && next.live.len() == count, "mismatched LTO rescan inputs");
         Ok(Self { previous, next })
     }
-    fn new_member(&self, index: usize) -> bool {
-        !self.previous.live[index]
+    fn new_member(&self, member: FileId) -> bool {
+        !self.previous.live[member.index()]
     }
     fn finish(self, mut added: impl FnMut(usize)) -> (Selection, bool) {
         let Self { mut previous, mut next } = self;

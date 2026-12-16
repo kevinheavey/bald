@@ -709,9 +709,8 @@ impl<'a> Parser<'a> {
             return self.quoted_bytes();
         }
         let start = self.pos;
-        let assignment = gnu_name::lld_assignment_len(&self.src[start..]);
-        if assignment != 0 {
-            self.pos += assignment;
+        if let Some(assignment) = gnu_name::lld_assignment_len(&self.src[start..]) {
+            self.pos += assignment.get();
         } else {
             while self.src.get(self.pos).is_some_and(|&byte| gnu_name::lld_script(byte)) {
                 self.pos += 1;

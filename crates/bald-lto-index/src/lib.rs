@@ -12,6 +12,7 @@ use bald_error::implementation::{integer_context as int_context, io_context as i
 use bald_llvm_irsymtab::bitstream::is_thin;
 use bald_llvm_lto_types::{TaskId, temporary_path};
 use bald_lto::{InputFdPolicy, LtoPlugin};
+use bald_lto_abi::OutputKind;
 use bald_lto_assembly::{Artifact, IndexedBitcode, combined};
 use bald_lto_control::Control;
 use std::ffi::c_int;
@@ -25,7 +26,7 @@ pub struct Plan<'link> {
     plugin: String,
     options: Vec<String>,
     output: String,
-    kind: c_int,
+    kind: OutputKind,
     wrap: Vec<String>,
     pub only: bool,
     pub compilation: bool,
@@ -61,7 +62,13 @@ pub fn reports_on_exit(options: &[String]) -> bool {
 
 impl<'link> Plan<'link> {
     /// Separate host-side options from the arguments LLVMgold understands.
-    pub fn take(plugin: &str, options: &mut Vec<String>, output: &Path, kind: c_int, wrap: &[String]) -> Option<Self> {
+    pub fn take(
+        plugin: &str,
+        options: &mut Vec<String>,
+        output: &Path,
+        kind: OutputKind,
+        wrap: &[String],
+    ) -> Option<Self> {
         let emit = options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitIndexFiles]));
         let only = options.iter().any(|s| index_only(s));
         let artifact = Artifact::requested(options, only);
@@ -289,22 +296,6 @@ impl<'link> Plan<'link> {
     }
 }
 
-fn number(out: &mut impl Write, value: u64) -> Result<()> {
-    Ok(out.write_all(&value.to_le_bytes())?)
-}
-fn blob(out: &mut impl Write, bytes: &[u8]) -> Result<()> {
-    number(out, bytes.len() as u64)?;
-    out.write_all(bytes)?;
-    Ok(())
-}
-fn strings(out: &mut impl Write, values: &[String]) -> Result<()> {
-    number(out, values.len() as u64)?;
-    for value in values {
-        blob(out, value.as_bytes())?;
-    }
-    Ok(())
-}
-
 struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn bytes(&mut self, count: usize) -> Result<&'a [u8]> {
@@ -345,7 +336,7 @@ fn worker(path: &Path) -> Result<()> {
     ensure!(request.bytes(MAGIC.len())? == MAGIC, "invalid ThinLTO index request");
     let path = request.string()?;
     let output = request.string()?;
-    let kind = c_int::try_from(request.number()?)?;
+    let kind = bald_lto_session_wire::output_kind(request.number()?)?;
     let options = request.strings()?;
     let wrap = request.strings()?;
     let mut plugin = LtoPlugin::load(&path, &options, &output, kind, InputFdPolicy::RetainThroughFinish, &wrap, None)?;

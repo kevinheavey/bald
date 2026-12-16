@@ -84,7 +84,7 @@ impl Default for Bytes<'_> {
 fn key(row: &[u8]) -> u128 {
     u128::from_le_bytes(row[..16].try_into().unwrap())
 }
-fn index(row: &[u8]) -> u32 {
+fn index(row: &[u8; 20]) -> u32 {
     Le::get_at::<u32>(row, 16)
 }
 /// Wire tags shared by the borrowed decoder and the directory counts.

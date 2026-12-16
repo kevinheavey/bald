@@ -13,6 +13,18 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 type Id = [u8; 16];
+
+/// Nonempty half-open interval shared by both directory walks.
+struct KeyInterval {
+    low: u128,
+    high: u128,
+}
+impl KeyInterval {
+    fn new(low: u128, high: u128) -> Option<Self> {
+        (low < high).then_some(Self { low, high })
+    }
+}
+
 fn id(bytes: &[u8]) -> Id {
     // Two length-delimited hashes always encode 48 bytes.
     let mut key = Key::with_capacity(48);
@@ -239,13 +251,11 @@ impl<'a> Tree<'a> {
     }
     /// Enumerate just one ordered key interval, overlaying updates/tombstones.
     pub fn range(&self, low: u128, high: u128) -> Option<Vec<(u128, Arc<[u8]>)>> {
-        if low >= high {
-            return Some(Vec::new());
-        }
+        let Some(keys) = KeyInterval::new(low, high) else { return Some(Vec::new()) };
         let (base, delta) = self.roots()?;
         let mut items = BTreeMap::new();
-        self.range_base(base, low, high, &mut items, 0)?;
-        self.range_delta(delta, low, high, &mut items, 0)?;
+        self.range_base(base, &keys, &mut items, 0)?;
+        self.range_delta(delta, &keys, &mut items, 0)?;
         Some(items.into_iter().collect())
     }
     fn base_get(&self, mut root: Id, key: u128) -> Option<Option<Arc<[u8]>>> {
@@ -285,14 +295,7 @@ impl<'a> Tree<'a> {
         }
         None
     }
-    fn range_base(
-        &self,
-        root: Id,
-        low: u128,
-        high: u128,
-        out: &mut BTreeMap<u128, Arc<[u8]>>,
-        depth: u16,
-    ) -> Option<()> {
+    fn range_base(&self, root: Id, keys: &KeyInterval, out: &mut BTreeMap<u128, Arc<[u8]>>, depth: u16) -> Option<()> {
         if root == empty() {
             return Some(());
         }
@@ -302,45 +305,38 @@ impl<'a> Tree<'a> {
         let bytes = self.load(root)?;
         if bytes.first() == Some(&6) {
             let index = self.index(root, &bytes)?;
-            let first = index.0.partition_point(|row| pages::Index::entry(row).1 < low);
+            let first = index.0.partition_point(|row| pages::Index::entry(row).1 < keys.low);
             for row in &index.0[first..] {
                 let (start, _, child) = pages::Index::entry(row);
-                if start >= high {
+                if start >= keys.high {
                     break;
                 }
-                self.range_base(child, low, high, out, depth + 1)?;
+                self.range_base(child, keys, out, depth + 1)?;
             }
             return Some(());
         }
         if bytes.first() == Some(&1) {
             let base = Base::new(&bytes)?;
-            let first = base.rows.partition_point(|row| Base::key(row) < low);
+            let first = base.rows.partition_point(|row| Base::key(row) < keys.low);
             for row in &base.rows[first..] {
                 let key = Base::key(row);
-                if key >= high {
+                if key >= keys.high {
                     break;
                 }
                 out.insert(key, Arc::from(base.value(row)?));
             }
         } else {
             let branch = Branch::new(&bytes)?;
-            if low < branch.pivot {
-                self.range_base(branch.left, low, high, out, depth + 1)?;
+            if keys.low < branch.pivot {
+                self.range_base(branch.left, keys, out, depth + 1)?;
             }
-            if high > branch.pivot {
-                self.range_base(branch.right, low, high, out, depth + 1)?;
+            if keys.high > branch.pivot {
+                self.range_base(branch.right, keys, out, depth + 1)?;
             }
         }
         Some(())
     }
-    fn range_delta(
-        &self,
-        root: Id,
-        low: u128,
-        high: u128,
-        out: &mut BTreeMap<u128, Arc<[u8]>>,
-        depth: u16,
-    ) -> Option<()> {
+    fn range_delta(&self, root: Id, keys: &KeyInterval, out: &mut BTreeMap<u128, Arc<[u8]>>, depth: u16) -> Option<()> {
         if root == empty() {
             return Some(());
         }
@@ -350,7 +346,7 @@ impl<'a> Tree<'a> {
         let bytes = self.load(root)?;
         match Node::new(&bytes)? {
             Node::Leaf { key, value } => {
-                if low <= key && key < high {
+                if keys.low <= key && key < keys.high {
                     match value {
                         Some(id) => {
                             out.insert(key, self.load(id)?);
@@ -364,9 +360,9 @@ impl<'a> Tree<'a> {
             Node::Branch { representative, bit, left, right } => {
                 let start = prefix(representative, bit);
                 let end = start | if bit == 0 { u128::MAX } else { u128::MAX >> (bit) };
-                if start < high && low <= end {
-                    self.range_delta(left, low, high, out, depth + 1)?;
-                    self.range_delta(right, low, high, out, depth + 1)?;
+                if start < keys.high && keys.low <= end {
+                    self.range_delta(left, keys, out, depth + 1)?;
+                    self.range_delta(right, keys, out, depth + 1)?;
                 }
             }
         }

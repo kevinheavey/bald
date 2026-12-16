@@ -1,5 +1,6 @@
 //! The synthetic sections of a dynamic link: its symbol, version and
 //! relocation tables, interpreter, init/fini and PLT relocation entries.
+use bald_elf_abi::layout::ElfClass;
 use bald_elf_types::{
     Arch, DF_TEXTREL, SHF_ALLOC, SHT_ANDROID_RELR, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED,
     SHT_GNU_VERSYM, SHT_HASH, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB,
@@ -11,7 +12,7 @@ use bald_layout_dyn_inputs::relocations::DynamicRelocCounts;
 use bald_layout_dyn_options::DynamicOutputOptions;
 use bald_layout_dyn_plt::{PltProtection, configure_plt_relocations};
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::sym_size;
+use bald_layout_placement::{elf_class, sym_size};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynInfo, DynamicLayout, DynamicMetadata, IpltTable};
 use bald_resolve_types::Resolution;
@@ -69,7 +70,7 @@ pub fn configure_dynamic_sections(
         bald_layout_dyn_strings::strings::allocate_load_bias(&mut metadata)?;
     }
     let nsym = metadata.dynsym_len() as u64;
-    let word = opts.arch.word_size();
+    let class = elf_class(opts.arch);
     // A shared library gets an interpreter only when `--dynamic-linker`
     // names one (a library such as libc.so.6 also runs as a program; GNU ld
     // PR 16710), and not over its own `.interp` input.
@@ -100,7 +101,7 @@ pub fn configure_dynamic_sections(
     }
     let interp = configure_interpreter(outsecs, wanted && !discarded(), opts.interp);
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);
-    let versions = configure_version_sections(&metadata, outsecs, nsym, word);
+    let versions = configure_version_sections(&metadata, outsecs, nsym, class);
     let loader = interp.is_some() || opts.shared;
     let tls_reloc_count = bald_layout_dyn_got::count_tls_relocations(
         got,
@@ -206,7 +207,7 @@ pub fn configure_dynamic_sections(
         relacount,
         (dt_flags, policy.legacy_rpath),
         dt_flags_1,
-        word,
+        class,
         opts.shared,
         policy.rodynamic,
         policy.spare_dynamic_tags
@@ -311,7 +312,7 @@ fn configure_version_sections(
     metadata: &DynamicMetadata,
     outsecs: &mut OutSecs,
     nsym: u64,
-    word: u64,
+    class: ElfClass,
 ) -> VersionSections {
     let symbol_versions = if !metadata.verneeds.is_empty() || !metadata.verdefs.is_empty() {
         let versym = outsecs.get_sec(b".gnu.version", SHF_ALLOC, SHT_GNU_VERSYM);
@@ -327,7 +328,7 @@ fn configure_version_sections(
         let verneed = outsecs.get_sec(b".gnu.version_r", SHF_ALLOC, SHT_GNU_VERNEED);
         let size = metadata.verneeds.iter().map(|version| 16 + version.auxes.len() as u64 * 16).sum();
         let section = &mut outsecs.secs[verneed];
-        let payload_alignment = word;
+        let payload_alignment = class.word_size();
         section.size = size;
         section.set_generated_alignment(payload_alignment);
         Some(verneed)

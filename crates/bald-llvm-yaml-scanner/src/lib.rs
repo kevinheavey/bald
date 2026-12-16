@@ -49,6 +49,27 @@ pub struct Token {
     pub value: String,
 }
 
+/// Only a mapping discovered from a simple key starts before a queued token.
+enum BlockStart {
+    Sequence,
+    Mapping,
+    SimpleKey { column: usize, at: usize },
+}
+
+enum Indicator {
+    FlowEntry,
+    BlockEntry,
+    Key,
+}
+
+enum Scalar {
+    Plain,
+    Quoted,
+    Alias,
+    Anchor,
+    Tag,
+}
+
 struct SimpleKey {
     token: u64,
     column: usize,
@@ -363,16 +384,19 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Open a block collection at `to_column`, inserting its start token at
-    /// queue index `at` (the end of the queue when None).
-    fn roll_indent(&mut self, to_column: usize, kind: Kind, at: Option<usize>) {
+    fn roll_indent(&mut self, block: BlockStart) {
+        let (kind, to_column, at) = match block {
+            BlockStart::Sequence => (Kind::BlockSequenceStart, self.column, self.queue.len()),
+            BlockStart::Mapping => (Kind::BlockMappingStart, self.column, self.queue.len()),
+            BlockStart::SimpleKey { column, at } => (Kind::BlockMappingStart, column, at),
+        };
         if self.flow_level != 0 || self.indent >= to_column as isize {
             return;
         }
         self.indents.push(self.indent);
         self.indent = to_column as isize;
         let token = self.make(kind, self.cur, self.cur);
-        self.queue.insert(at.unwrap_or(self.queue.len()), token);
+        self.queue.insert(at, token);
     }
 
     fn skip_comment(&mut self) {
@@ -456,26 +480,27 @@ impl<'a> Scanner<'a> {
         match c {
             b'[' | b'{' => self.scan_flow_collection_start(c == b'['),
             b']' | b'}' => self.scan_flow_collection_end(c == b']'),
-            b',' => self.scan_flow_entry(),
-            b'-' if blank_after => self.scan_block_entry(),
-            b'?' if blank_after => self.scan_key(),
+            b',' => self.scan_indicator(Indicator::FlowEntry),
+            b'-' if blank_after => self.scan_indicator(Indicator::BlockEntry),
+            b'?' if blank_after => self.scan_indicator(Indicator::Key),
             b':' if !self.is_plain_safe_non_blank(self.cur + 1) || self.adjacent_value_allowed_in_flow => {
-                self.scan_value()
+                return self.scan_value();
             }
-            b'*' | b'&' => self.scan_alias_or_anchor(c == b'*'),
-            b'!' => self.scan_tag(),
-            b'|' | b'>' if self.flow_level == 0 => self.scan_block_scalar(),
-            b'\'' | b'"' => self.scan_flow_scalar(c == b'"'),
+            b'*' | b'&' => return self.scan_alias_or_anchor(c == b'*'),
+            b'!' => return self.scan_tag(),
+            b'|' | b'>' if self.flow_level == 0 => return self.scan_block_scalar(),
+            b'\'' | b'"' => return self.scan_flow_scalar(c == b'"'),
             _ if (!self.is_blank_or_break(self.cur) && !b"-?:,[]{}#&*!|>'\"%@`".contains(&c))
                 || (b"?:-".contains(&c) && self.is_plain_safe_non_blank(self.cur + 1)) =>
             {
-                self.scan_plain_scalar()
+                return self.scan_plain_scalar();
             }
             _ => {
                 self.set_error("Unrecognized character while tokenizing.", self.cur);
-                false
+                return false;
             }
         }
+        true
     }
 
     /// LLVM does not track the column across a directive.
@@ -501,7 +526,7 @@ impl<'a> Scanner<'a> {
         true
     }
 
-    fn scan_flow_collection_start(&mut self, sequence: bool) -> bool {
+    fn scan_flow_collection_start(&mut self, sequence: bool) {
         let kind = if sequence { Kind::FlowSequenceStart } else { Kind::FlowMappingStart };
         let id = self.push(kind, self.cur, self.cur + 1);
         self.skip(1);
@@ -509,10 +534,9 @@ impl<'a> Scanner<'a> {
         self.simple_key_allowed = true;
         self.adjacent_value_allowed_in_flow = false;
         self.flow_level += 1;
-        true
     }
 
-    fn scan_flow_collection_end(&mut self, sequence: bool) -> bool {
+    fn scan_flow_collection_end(&mut self, sequence: bool) {
         self.remove_simple_key_candidates_on_flow_level(self.flow_level);
         self.simple_key_allowed = false;
         self.adjacent_value_allowed_in_flow = true;
@@ -520,30 +544,26 @@ impl<'a> Scanner<'a> {
         self.push(kind, self.cur, self.cur + 1);
         self.skip(1);
         self.flow_level = self.flow_level.saturating_sub(1);
-        true
     }
 
-    fn scan_indicator(&mut self, kind: Kind, simple_key_allowed: bool) -> bool {
+    #[inline(always)]
+    fn scan_indicator(&mut self, indicator: Indicator) {
+        let (kind, simple_key_allowed) = match indicator {
+            Indicator::FlowEntry => (Kind::FlowEntry, true),
+            Indicator::BlockEntry => {
+                self.roll_indent(BlockStart::Sequence);
+                (Kind::BlockEntry, true)
+            }
+            Indicator::Key => {
+                self.roll_indent(BlockStart::Mapping);
+                (Kind::Key, self.flow_level == 0)
+            }
+        };
         self.remove_simple_key_candidates_on_flow_level(self.flow_level);
         self.simple_key_allowed = simple_key_allowed;
         self.adjacent_value_allowed_in_flow = false;
         self.push(kind, self.cur, self.cur + 1);
         self.skip(1);
-        true
-    }
-
-    fn scan_flow_entry(&mut self) -> bool {
-        self.scan_indicator(Kind::FlowEntry, true)
-    }
-
-    fn scan_block_entry(&mut self) -> bool {
-        self.roll_indent(self.column, Kind::BlockSequenceStart, None);
-        self.scan_indicator(Kind::BlockEntry, true)
-    }
-
-    fn scan_key(&mut self) -> bool {
-        self.roll_indent(self.column, Kind::BlockMappingStart, None);
-        self.scan_indicator(Kind::Key, self.flow_level == 0)
     }
 
     fn scan_value(&mut self) -> bool {
@@ -555,10 +575,10 @@ impl<'a> Scanner<'a> {
             let range = (self.queue[at].start, self.queue[at].end);
             let token = self.make(Kind::Key, range.0, range.1);
             self.queue.insert(at, token);
-            self.roll_indent(key.column, Kind::BlockMappingStart, Some(at));
+            self.roll_indent(BlockStart::SimpleKey { column: key.column, at });
             self.simple_key_allowed = false;
         } else {
-            self.roll_indent(self.column, Kind::BlockMappingStart, None);
+            self.roll_indent(BlockStart::Mapping);
             self.simple_key_allowed = self.flow_level == 0;
         }
         self.adjacent_value_allowed_in_flow = false;
@@ -567,12 +587,17 @@ impl<'a> Scanner<'a> {
         true
     }
 
-    fn finish_scalar<const ADJACENT_VALUE: bool>(&mut self, kind: Kind, start: usize, column: usize) -> bool {
+    fn finish_scalar(&mut self, scalar: Scalar, start: usize, column: usize) {
+        let kind = match scalar {
+            Scalar::Plain | Scalar::Quoted => Kind::Scalar,
+            Scalar::Alias => Kind::Alias,
+            Scalar::Anchor => Kind::Anchor,
+            Scalar::Tag => Kind::Tag,
+        };
         let id = self.push(kind, start, self.cur);
         self.save_simple_key_candidate(id, column);
         self.simple_key_allowed = false;
-        self.adjacent_value_allowed_in_flow = ADJACENT_VALUE;
-        true
+        self.adjacent_value_allowed_in_flow = matches!(scalar, Scalar::Quoted);
     }
 
     /// LLVM leaves the column and line untouched across a double-quoted scalar.
@@ -628,7 +653,8 @@ impl<'a> Scanner<'a> {
             return false;
         }
         self.skip(1);
-        self.finish_scalar::<true>(Kind::Scalar, start, column)
+        self.finish_scalar(Scalar::Quoted, start, column);
+        true
     }
 
     fn scan_plain_scalar(&mut self) -> bool {
@@ -698,7 +724,8 @@ impl<'a> Scanner<'a> {
             self.set_error("Got empty plain scalar", start);
             return false;
         }
-        self.finish_scalar::<false>(Kind::Scalar, start, column)
+        self.finish_scalar(Scalar::Plain, start, column);
+        true
     }
 
     fn scan_alias_or_anchor(&mut self, alias: bool) -> bool {
@@ -716,7 +743,8 @@ impl<'a> Scanner<'a> {
             self.set_error("Got empty alias or anchor", start);
             return false;
         }
-        self.finish_scalar::<false>(if alias { Kind::Alias } else { Kind::Anchor }, start, column)
+        self.finish_scalar(if alias { Scalar::Alias } else { Scalar::Anchor }, start, column);
+        true
     }
 
     fn scan_tag(&mut self) -> bool {
@@ -734,7 +762,8 @@ impl<'a> Scanner<'a> {
         } else {
             self.cur = self.skip_while(Self::skip_ns_char, self.cur);
         }
-        self.finish_scalar::<false>(Kind::Tag, start, column)
+        self.finish_scalar(Scalar::Tag, start, column);
+        true
     }
 
     fn scan_block_indicator(&mut self, indicators: &[u8]) -> u8 {
@@ -865,7 +894,7 @@ impl<'a> Scanner<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NOWHERE, Scanner};
+    use super::{Kind, NOWHERE, Scanner};
 
     #[test]
     fn first_failure_controls_the_diagnostic() {
@@ -886,5 +915,59 @@ mod tests {
         let mut empty = Scanner::new("");
         empty.set_error("no source", NOWHERE);
         assert_eq!(empty.error(), Some(&("no source".into(), NOWHERE)));
+    }
+
+    #[test]
+    fn a_simple_key_opens_its_mapping_before_the_queued_scalar() {
+        let mut scanner = Scanner::new("- key: [a, b]\n");
+        for kind in [
+            Kind::StreamStart,
+            Kind::BlockSequenceStart,
+            Kind::BlockEntry,
+            Kind::BlockMappingStart,
+            Kind::Key,
+            Kind::Scalar,
+            Kind::Value,
+            Kind::FlowSequenceStart,
+            Kind::Scalar,
+            Kind::FlowEntry,
+            Kind::Scalar,
+            Kind::FlowSequenceEnd,
+            Kind::BlockEnd,
+            Kind::BlockEnd,
+            Kind::StreamEnd,
+        ] {
+            assert_eq!(scanner.take().kind, kind);
+        }
+        assert!(!scanner.failed());
+    }
+
+    #[test]
+    fn a_failed_flow_scalar_stays_at_the_front() {
+        let mut scanner = Scanner::new("[\"unfinished");
+        assert_eq!(scanner.take().kind, Kind::StreamStart);
+        assert_eq!(scanner.peek().kind, Kind::Error);
+        assert_eq!(scanner.peek().kind, Kind::Error);
+        assert!(scanner.failed());
+    }
+
+    #[test]
+    fn only_quoted_scalars_allow_an_adjacent_flow_value() {
+        let mut scanner = Scanner::new(r#"{"a":b, plain:c}"#);
+        for kind in [
+            Kind::StreamStart,
+            Kind::FlowMappingStart,
+            Kind::Key,
+            Kind::Scalar,
+            Kind::Value,
+            Kind::Scalar,
+            Kind::FlowEntry,
+            Kind::Scalar,
+            Kind::FlowMappingEnd,
+            Kind::StreamEnd,
+        ] {
+            assert_eq!(scanner.take().kind, kind);
+        }
+        assert!(!scanner.failed());
     }
 }

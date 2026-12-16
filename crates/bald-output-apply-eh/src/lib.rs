@@ -8,7 +8,7 @@ use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing};
 use bald_input_cache_state as cache;
 use bald_input_cache_types::FdeOutputSlot;
-use bald_input_types::{FileRef, InputSectionId, ObjectFile, SymbolValue};
+use bald_input_types::{FileRef, InputSectionId, InputSymbolId, ObjectFile, SymbolId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{MERGE_SEC, Placement};
 use bald_layout_script_types::{EhFrames, Frag, FragKind};
@@ -68,13 +68,15 @@ impl<'a, 'link> EhLayout<'a, 'link> {
         }
     }
 
-    /// Whether symbol `si` of `obj` is an import: its value is the
+    /// Whether symbol `id` of `obj` is an import: its value is the
     /// canonical PLT entry or copy the relocation scan asked for, or
     /// nothing.
     #[cold]
-    fn imported(&self, obj: &ObjectFile<'_>, file: usize, si: usize) -> bool {
-        si.checked_sub(obj.first_global)
-            .and_then(|index| self.resolution.file_globals[file].get(index))
+    fn imported(&self, obj: &ObjectFile<'_>, id: InputSymbolId) -> bool {
+        id.sym
+            .index()
+            .checked_sub(obj.first_global)
+            .and_then(|index| self.resolution.file_globals[id.file.index()].get(index))
             .is_some_and(|g| self.global_flags[g.index()] & GF_DYNAMIC != 0)
     }
 
@@ -82,26 +84,19 @@ impl<'a, 'link> EhLayout<'a, 'link> {
     /// before applying the relocation, just as the ordinary section writer
     /// does: neither fragment merging nor instruction deletion is linear.
     #[inline]
-    fn section_target(
-        &self,
-        obj: &ObjectFile<'_>,
-        file: bald_input_types::FileId,
-        si: usize,
-        value: u64,
-        addend: i64,
-    ) -> Result<(u64, i64)> {
+    fn section_target(&self, obj: &ObjectFile<'_>, id: InputSymbolId, value: u64, addend: i64) -> Result<(u64, i64)> {
         // Assigned values answer S+0 and every linear S+A without further input loads.
         if addend == 0 || (self.deletions.is_empty() && self.merge.is_empty()) {
             return Ok((value, addend));
         }
-        let symbol = &obj.symbols[si];
+        let symbol = &obj.symbols[id.sym.index()];
         if symbol.sym_type() != bald_elf_types::STT_SECTION {
             return Ok((value, addend));
         }
-        let Some(section) = obj.sym_real_section(si) else {
+        let Some(section) = obj.sym_real_section(id.sym.index()) else {
             return Ok((value, addend));
         };
-        let placement = self.placements[file.index()][section.index()];
+        let placement = self.placements[id.file.index()][section.index()];
         if placement.out_sec == MERGE_SEC {
             let map = &self.merge[placement.merge_map().index()];
             let offset = symbol.st_value.wrapping_add_signed(addend);
@@ -112,7 +107,7 @@ impl<'a, 'link> EhLayout<'a, 'link> {
             })?;
             return Ok((address, 0));
         }
-        Ok((value, self.deletions.remap_addend(InputSectionId::new(file, section), symbol.st_value, addend, 0)))
+        Ok((value, self.deletions.remap_addend(InputSectionId::new(id.file, section), symbol.st_value, addend, 0)))
     }
 }
 struct FragContext<'a, 'b, 'link> {
@@ -311,7 +306,8 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             let original_rel = rel;
             let rel = rewrite.map_or(rel, |r| r.offset(rel));
             let field = dst_off + rel;
-            let si = bald_input_types::SymbolId::from_u32(rela.sym()).index();
+            let symbol = InputSymbolId::new(frag.section.file(), SymbolId::from_u32(rela.sym()));
+            let si = symbol.sym.index();
             if si >= values.len() {
                 return Err(bald_error::message(
                     bald_error_core::ErrorKind::InvalidInput,
@@ -321,14 +317,10 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             }
             let Field::Value(mut kind) = kind else {
                 let p = frag_addr.wrapping_add(rel as u64);
-                let symbol = bald_input_types::InputSymbolId::new(
-                    frag.section.file(),
-                    bald_input_types::SymbolId::from_usize_unchecked(si),
-                );
                 let target = bald_reloc::got_target(obj, layout.resolution, symbol)?;
                 let slot = layout.got_addr.wrapping_add(layout.got.offset_of(bald_got_types::GotEntry::Addr(target))?);
                 let value = slot.wrapping_add_signed(rela.r_addend).wrapping_sub(p) as i64;
-                write32(out, field, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela, si))?);
+                write32(out, field, signed32(value).ok_or_else(|| range_error(layout.arch, obj, &rela))?);
                 continue;
             };
             let converted = rewrite.is_some_and(|r| r.relative(original_rel))
@@ -350,9 +342,9 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 && !layout.lld
                 && layout.pic
                 && bald_eh_frame_policy::absolute_cfi(obj.e_machine, rela.rtype())
-                && !(layout.arch.is_ppc64() && s == 0 && layout.imported(obj, frag.section.file().index(), si))
+                && !(layout.arch.is_ppc64() && s == 0 && layout.imported(obj, symbol))
             {
-                let (value, addend) = layout.section_target(obj, frag.section.file(), si, s, rela.r_addend)?;
+                let (value, addend) = layout.section_target(obj, symbol, s, rela.r_addend)?;
                 let value = value.wrapping_add_signed(addend);
                 if kind.width() == 8 {
                     write64(out, field, value);
@@ -364,7 +356,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             // An import has an address in the image only if the scan asked
             // for one (a canonical PLT entry, a copy); without it the field
             // would point at zero.
-            if s == 0 && layout.imported(obj, frag.section.file().index(), si) {
+            if s == 0 && layout.imported(obj, symbol) {
                 if layout.arch.is_ppc64()
                     && matches!(kind, EhReloc::Abs64)
                     && let Some((encoding, pointer)) = bald_eh_personality::absolute(bytes)
@@ -385,9 +377,9 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     obj.sym_display_name(si)
                 )));
             }
-            let (s, a) = layout.section_target(obj, frag.section.file(), si, s, rela.r_addend)?;
+            let (s, a) = layout.section_target(obj, symbol, s, rela.r_addend)?;
             let p = frag_addr.wrapping_add(rel as u64);
-            let relocation_error = || range_error(layout.arch, obj, &rela, si);
+            let relocation_error = || range_error(layout.arch, obj, &rela);
             let checked_signed32 = |value| signed32(value).ok_or_else(relocation_error);
             let checked_unsigned32 = |value| unsigned32(value).ok_or_else(relocation_error);
             let absolute = s.wrapping_add_signed(a);
@@ -401,7 +393,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                 if converted {
                     kind = if kind.width() == 8 { EhReloc::Pc64 } else { EhReloc::PcWrap32 };
                 } else if si < obj.first_global || !layout.lld {
-                    absolute_in_pic(layout.arch, obj, rela.rtype(), si)?;
+                    absolute_in_pic(layout.arch, obj, &rela)?;
                 }
             }
             match kind {
@@ -558,7 +550,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             if recording && rewrite.is_none() {
                 written.slots.push((
                     frag.section.file().index(),
-                    FdeOutputSlot::new(frag.in_off, (osec.offset + layout.eh.base + frag.out_off).get()),
+                    FdeOutputSlot::new(frag.in_off, osec.offset + layout.eh.base + frag.out_off),
                 ));
             }
         }
@@ -757,12 +749,13 @@ pub fn write_eh_frame<'link>(
     if hdr.is_nobits() {
         return Ok(());
     }
-    let width = if layout.eh.wide_hdr { 8 } else { 4 };
+    let format = if layout.eh.wide_hdr { HeaderFormat::Wide } else { HeaderFormat::Narrow };
     bald_bucket_sort::sort_by_position(par, &mut fde_table, |&(pc, _)| pc);
     if layout.eh.table == bald_eh_frame_policy::Table::Unique {
         fde_table.dedup_by_key(|entry| entry.0);
     }
     if matches!(layout.eh.table, bald_eh_frame_policy::Table::Omit | bald_eh_frame_policy::Table::Empty) {
+        let width = format as usize;
         let start = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
         if layout.eh.table == bald_eh_frame_policy::Table::Empty {
             out[start + 4 + width..start + 8 + width].fill(0);
@@ -775,7 +768,7 @@ pub fn write_eh_frame<'link>(
         return Ok(());
     }
     let h = usize::try_from(hdr.offset).map_err(|e| integer(e, ".eh_frame_hdr offset exceeds usize"))?;
-    let header_end = clear_header_tail(out, h, fde_table.len(), layout.eh.fde_count, width)?;
+    let header_end = clear_header_tail(out, h, fde_table.len(), layout.eh.fde_count, format)?;
     let header = out.get_mut(h..header_end).ok_or_else(|| missing(".eh_frame_hdr output range exceeds the image"))?;
     header[0] = 1;
     header[2] = 0x03; // DW_EH_PE_udata4
@@ -784,7 +777,7 @@ pub fn write_eh_frame<'link>(
     let fde_count =
         u32::try_from(fde_table.len()).map_err(|e| integer(e, ".eh_frame_hdr contains more than u32::MAX FDEs"))?;
     let big = layout.arch.big_endian();
-    if layout.eh.wide_hdr {
+    if matches!(format, HeaderFormat::Wide) {
         header[1] = 0x1c; // DW_EH_PE_pcrel | sdata8
         header[3] = 0x3c; // DW_EH_PE_datarel | sdata8
         let put = |bytes: &mut [u8], at: usize, value: u64| {
@@ -856,14 +849,26 @@ fn write_header_entries<const MODULO32: bool>(
     )
 }
 
+#[derive(Clone, Copy)]
+enum HeaderFormat {
+    Narrow = 4,
+    Wide = 8,
+}
+
 // Only unused synthetic rows belong to this writer. Input sections and
 // script data can occupy the rest of the output .eh_frame_hdr section.
-fn clear_header_tail(out: &mut [u8], start: usize, rows: usize, reserved: usize, width: usize) -> Result<usize> {
+fn clear_header_tail(
+    out: &mut [u8],
+    start: usize,
+    rows: usize,
+    reserved: usize,
+    format: HeaderFormat,
+) -> Result<usize> {
     let end = start
-        .checked_add(eh_header_size(rows, width)?)
+        .checked_add(eh_header_size(rows, format)?)
         .ok_or_else(|| missing(".eh_frame_hdr output range overflows usize"))?;
     let reserved_end = start
-        .checked_add(eh_header_size(reserved, width)?)
+        .checked_add(eh_header_size(reserved, format)?)
         .ok_or_else(|| missing(".eh_frame_hdr output range overflows usize"))?;
     out.get_mut(end..reserved_end)
         .ok_or_else(|| missing(".eh_frame_hdr reserved rows exceed the image or plan"))?
@@ -871,7 +876,8 @@ fn clear_header_tail(out: &mut [u8], start: usize, rows: usize, reserved: usize,
     Ok(end)
 }
 
-fn eh_header_size(rows: usize, width: usize) -> Result<usize> {
+fn eh_header_size(rows: usize, format: HeaderFormat) -> Result<usize> {
+    let width = format as usize;
     rows.checked_mul(2 * width)
         .and_then(|size| size.checked_add(8 + width))
         .ok_or_else(|| missing(".eh_frame_hdr size overflows usize"))
@@ -892,12 +898,13 @@ mod tests {
     }
     #[test]
     fn unused_header_rows_clear_without_touching_input_payload() {
-        for width in [4, 8] {
+        for format in [HeaderFormat::Narrow, HeaderFormat::Wide] {
+            let width = format as usize;
             let start = 16;
             let written = 8 + width + 2 * width;
             let reserved = 8 + width + 3 * 2 * width;
             let mut output = vec![0x5a; start + reserved + 64];
-            let end = clear_header_tail(&mut output, start, 1, 3, width).unwrap();
+            let end = clear_header_tail(&mut output, start, 1, 3, format).unwrap();
             assert_eq!(end, start + written);
             assert!(output[..end].iter().all(|&byte| byte == 0x5a));
             assert!(output[end..start + reserved].iter().all(|&byte| byte == 0));
@@ -908,9 +915,9 @@ mod tests {
     #[test]
     fn invalid_header_reservations_leave_the_output_untouched() {
         let mut output = [0x5a; 64];
-        assert!(clear_header_tail(&mut output, 0, 3, 1, 4).is_err());
-        assert!(clear_header_tail(&mut output, usize::MAX, 0, 0, 4).is_err());
-        assert!(clear_header_tail(&mut output, 0, 0, usize::MAX, 8).is_err());
+        assert!(clear_header_tail(&mut output, 0, 3, 1, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut output, usize::MAX, 0, 0, HeaderFormat::Narrow).is_err());
+        assert!(clear_header_tail(&mut output, 0, 0, usize::MAX, HeaderFormat::Wide).is_err());
         assert_eq!(output, [0x5a; 64]);
     }
 }

@@ -211,6 +211,7 @@ name = "bald-android-relocs"
 version = "8.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-binary-read",
  "bald-binary-write",
  "bald-elf-abi",
@@ -1804,6 +1805,7 @@ dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-input-types",
  "bald-par",
  "rustc-hash",
 ]
@@ -2808,6 +2810,7 @@ dependencies = [
  "bald-layout",
  "bald-layout-bin-names",
  "bald-layout-bin-types",
+ "bald-layout-placement",
  "bald-layout-types",
  "bald-par",
  "bald-resolve-bind-undefined",
@@ -5680,6 +5683,7 @@ dependencies = [
 name = "bald-input-cache-fingerprint"
 version = "11.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-binary-read",
  "bald-elf-types",
  "bald-input-cache-types",
@@ -5796,6 +5800,7 @@ dependencies = [
 name = "bald-input-cache-prepare"
 version = "7.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-binary-read",
  "bald-input-cache-fingerprint",
  "bald-input-cache-records",
@@ -5918,6 +5923,7 @@ dependencies = [
 name = "bald-input-cache-types"
 version = "11.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-binary-read",
  "bald-elf-types",
  "bald-input-copy-hash",
@@ -7748,7 +7754,6 @@ name = "bald-layout-bin-sframe"
 version = "14.0.0"
 dependencies = [
  "anyhow",
- "bald-args-diagnostics",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -8237,6 +8242,7 @@ dependencies = [
 name = "bald-layout-dyn-init"
 version = "14.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-got-types",
  "bald-input-types",
@@ -8413,6 +8419,7 @@ dependencies = [
  "bald-aarch64-pauth-got",
  "bald-android-relocs",
  "bald-args-elf",
+ "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",
@@ -8810,6 +8817,7 @@ name = "bald-layout-placement"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-storage",
  "bald-input-types",
@@ -8826,6 +8834,7 @@ dependencies = [
 name = "bald-layout-records"
 version = "5.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-elf-types",
  "bald-layout-merge-types",
 ]
@@ -8904,6 +8913,7 @@ dependencies = [
  "bald-layout-assign-sections",
  "bald-layout-assign-state",
  "bald-layout-placement",
+ "bald-layout-records",
  "bald-layout-retain",
  "bald-layout-types",
  "bald-par",
@@ -9031,6 +9041,7 @@ dependencies = [
 name = "bald-layout-script-groups"
 version = "8.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-layout-merge-types",
 ]
 
@@ -9245,6 +9256,7 @@ dependencies = [
 name = "bald-layout-script-phdr-expr"
 version = "9.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-error",
  "bald-error-core",
  "bald-script-env",
@@ -15168,6 +15180,7 @@ dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-pauth",
  "bald-aarch64-pauth-got",
+ "bald-address-domains",
  "bald-elf-abi",
  "bald-elf-relr",
  "bald-elf-types",
@@ -15665,6 +15678,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-pe-write-plan",
+ "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -17258,6 +17272,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -17574,6 +17589,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-pe-write-types",
  "bald-rayon",
  "bald-test-support-pe",
  "tempfile",
@@ -19565,6 +19581,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-records",
  "bald-layout-types",
  "bald-par",
  "bald-parallel-write",
@@ -24324,6 +24341,7 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-ragged-table",
+ "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-definitions",
  "bald-wasm-object",

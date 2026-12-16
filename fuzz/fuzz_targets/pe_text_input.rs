@@ -49,9 +49,9 @@ fn check_round_trip(definition: &bald_pe_definition_types::ModuleDefinition) {
         if !quoted(&mut canonical, export.name.as_ref()) {
             return;
         }
-        if export.forwarder || export.target != export.name {
+        if export.is_forwarder() || export.target_name() != &export.name {
             canonical.push(b'=');
-            if !quoted(&mut canonical, export.target.as_ref()) {
+            if !quoted(&mut canonical, export.target_name().as_ref()) {
                 return;
             }
         }
@@ -105,8 +105,8 @@ fuzz_target!(|data: &[u8]| {
     // and round-trip actual bytes without routing them through argv delimiters.
     if let Ok(definition) = bald_pe_definition::parse_module_definition("fuzz.def", data, false) {
         for export in &definition.exports {
-            assert!(!export.name.is_empty() && !export.target.is_empty());
-            assert!(!export.name.contains(&0) && !export.target.contains(&0));
+            assert!(!export.name.is_empty() && !export.target_name().is_empty());
+            assert!(!export.name.contains(&0) && !export.target_name().contains(&0));
         }
         check_round_trip(&definition);
     }

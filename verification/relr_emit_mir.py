@@ -38,6 +38,7 @@ def checked(dest, rhs, e):
     elif m := re.fullmatch(r"(.*)\(((?:move|copy|const) .*)\)", rhs):
         op = {
             "<usize as TryFrom<u64>>::try_from": "(some {})",  # checked 64-bit host
+            "<usize as TryFrom<FileOffset>>::try_from": "(some {})",
             "Result::<usize, TryFromIntError>::ok": "{}",
             "<Option<usize> as Try>::branch": "{}",
             "<Option<RelrSlots> as FromResidual<Option<!>>>::from_residual": "{}",
@@ -157,7 +158,7 @@ def emit(funcs, *, wrapper=True):
 
     define(
         "checked (offset room width count limit : Nat) : Option Table",
-        "::checked(_1: u64, _2: u64, _3: usize, _4: usize, _5: usize) -> Option<RelrSlots>",
+        "::checked(_1: FileOffset, _2: u64, _3: usize, _4: usize, _5: usize) -> Option<RelrSlots>",
         {"_1": "offset", "_2": "room", "_3": "width", "_4": "count", "_5": "limit"},
         call=checked,
         payload={
@@ -269,13 +270,12 @@ def section_driver(funcs):
             value = "nobits"
         elif (
             m := re.fullmatch(
-                r"(?:SettledTable::<&\[u64\]>::words|Arch::word_size|"
-                r"bald_address_domains::FileOffset::get)\((.*)\)",
+                r"(?:SettledTable::<&\[u64\]>::words|Arch::word_size)\((.*)\)",
                 rhs,
             )
         ) or (m := re.fullmatch(r"(move _\d+) as usize \(IntToInt\)", rhs)):
             value = operand(m[1], e)
-        elif rhs == "PtrMetadata(move _38)" and e["_38"] == "limit":
+        elif rhs == "PtrMetadata(move _37)" and e["_37"] == "limit":
             value = "limit"
         elif m := re.fullmatch(r"RelrSlots::checked\((.*)\)", rhs):
             args = [operand(a, e) for a in m[1].split(", ")]
@@ -301,13 +301,13 @@ def section_driver(funcs):
     # Only erase formatting paths that provably return Err without a
     # call to the writer. Reject a changed control or effect on such paths.
     def error(pc, e, visited):
-        if pc not in (9, 23):
+        if pc not in (9, 22):
             return None
         check("effect" not in e, "error after a store")
         for _ in range(len(driver)):
             code = driver[pc]
             if code[0].startswith("_0 = Result::<(), anyhow::Error>::Err("):
-                check(code[1:] == ["goto -> bb25"] and driver[25] == ["return"], "changed error return")
+                check(code[1:] == ["goto -> bb24"] and driver[24] == ["return"], "changed error return")
                 return "none"
             check(
                 all(re.match(r"_\d+ = ", op) and "RelrSlots" not in op and "_1," not in op for op in code),
@@ -350,7 +350,7 @@ fn write_relr(out: &mut [u8], table: RelrSlots, words: &[u64]) {
 fn main() {
     let mut out = [189u8; 33];
     let words = [0x0102030405060708u64, 17];
-    if let Some(table) = RelrSlots::checked(1, 32, 8, words.len(), out.len()) {
+    if let Some(table) = RelrSlots::checked(FileOffset::new(1), 32, 8, words.len(), out.len()) {
         write_relr(&mut out, table, &words);
         println!("some {:?}", out);
     } else {
@@ -376,12 +376,28 @@ def controls(directory, funcs):
     exe = directory / "probe"
     src = directory / "probe.rs"
 
+    domains = directory / "libbald_address_domains.rlib"
+    subprocess.run(
+        [
+            "rustc",
+            "--edition=2024",
+            "--crate-name=bald_address_domains",
+            "--crate-type=rlib",
+            ROOT / "crates/bald-address-domains/src/lib.rs",
+            "-o",
+            domains,
+        ],
+        check=True,
+    )
+
     def run(source):
-        src.write_text(source + PROBE)
+        src.write_text("use bald_address_domains::FileOffset;\n" + source + PROBE)
         subprocess.run(
             [
                 "rustc",
                 "--edition=2024",
+                "--extern",
+                f"bald_address_domains={domains}",
                 "-C",
                 "overflow-checks=no",
                 "-A",

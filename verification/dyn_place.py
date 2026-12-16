@@ -15,7 +15,9 @@ DEST = Path(__file__).with_name("DynPlaceMir.lean")
 PINS = {
     'congruent': '624964f213db601466d1fbb8',
     'member_offset': '1119f8266a24e2440ccf40a8',
-    'declared_offset': 'a1aef3732b12daa7c033ebcc',
+    'declared_offset': 'c123d92aa2dec961fc481402',
+    'of': 'f09ffdd93b81b8917cc1ebb3',
+    'advance': 'bacc505cedf81a3a33994518',
     'pads_between': '2a5d011288802045019e4ab8',
     'next_segment_start': '6fd2ab9fc35a80b54bae1f2e',
     'apply_physical_image_base': 'e68145d3f81695b6203238c1',
@@ -33,6 +35,8 @@ def load(work):
                         "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
         for match in re.finditer(r"^fn ([^\n(]+)\(.*?^}", path.read_text(), re.M | re.S):
             key = match[1].split('>::')[-1]
+            if key in ("of", "advance") and "LoadExtent<" not in match[0].splitlines()[0]:
+                continue
             if key in PINS:
                 check(key not in result, key)
                 result[key] = next(iter(graphs(match[0]).values()))
@@ -55,7 +59,10 @@ def project(gs):
     contiguous = walk(g, 75, {76: "true", 78: "inside", 79: "false"}, {75: "same", 77: "prev"})
     extend = walk(g, 116, {121: "true", 123: "false"}, {116: "run", 119: "empty", 120: "contiguous"})
     removed = walk(gs["place_label"], 0, {1: "false", 2: "true"}, {0: "removed"})
-    header = walk(gs["declared_offset"], 10, {11: "lma + size", 16: "cursor"}, {10: "tbss"})
+    # LoadExtent::of returns None for TLS NOBITS. Only Some advances the cursor.
+    check("_2 = Not(move _3)" in gs["of"][1] and "is_tbss(" in gs["of"][0][-1], "TLS extent")
+    check("AddWithOverflow(copy _3, copy _6)" in gs["advance"][3][0], "load end")
+    header = walk(gs["declared_offset"], 10, {11: "lma + size", 12: "cursor"}, {10: ("tbss", 0, 1)})
     cand = walk(gs["congruent"], 3, {4: "candidate", 5: "candidate + page"}, {3: "candidate ≥ low"})
     new = gs["next_segment_start"]
     pair = walk(new, 1, {2: "(up v page, up f page)", 12: "(m, skew f m page)"}, {1: "pad"})
@@ -116,7 +123,10 @@ def guard(work, generate):
         for bb in blocks:
             changed = copy.deepcopy(gs)
             block = changed[body][bb]
-            block[-1] = re.sub(r"(0: bb)(\d+)(, otherwise: bb)(\d+)", r"\g<1>\4\3\2", block[-1])
+            if body == "declared_offset":
+                block[-1] = block[-1].replace("1: bb11, 0: bb12", "1: bb12, 0: bb11")
+            else:
+                block[-1] = re.sub(r"(0: bb)(\d+)(, otherwise: bb)(\d+)", r"\g<1>\4\3\2", block[-1])
             check(project(changed) != out, f"missed swapped edge {body} bb{bb}")
             count += 1
     print(f"Placement MIR: {len(gs)} functions and {count} changed branches")

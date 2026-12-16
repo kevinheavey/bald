@@ -224,11 +224,10 @@ impl Room {
         if self.size < size {
             return None;
         }
-        let align = align.get();
         let padding = if align.is_power_of_two() {
-            self.start.wrapping_neg() & (align - 1)
+            self.start.wrapping_neg() & (align.get() - 1)
         } else {
-            padding_from_remainder(self.start % align, align)
+            padding_needed(self.start, align)
         };
         self.split(size, padding)
     }
@@ -240,8 +239,14 @@ impl Room {
     }
 }
 
-fn padding_from_remainder(rem: u64, align: u64) -> u64 {
-    if rem == 0 { 0 } else { align - rem }
+#[inline]
+fn block_offset(address: u64, align: NonZeroU64) -> u64 {
+    address % align
+}
+
+fn padding_needed(start: u64, align: NonZeroU64) -> u64 {
+    let rem = block_offset(start, align);
+    if rem == 0 { 0 } else { align.get() - rem }
 }
 
 #[derive(Default)]

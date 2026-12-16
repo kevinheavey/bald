@@ -603,7 +603,7 @@ pub fn load_history(
     overlay: &bald_script_symbol_types::snapshots::Overlay,
     (vma, lma, declared): (Option<usize>, Option<usize>, Option<usize>),
     (lld, in_overlay): (bool, bool),
-    permissions: u32,
+    permissions: bald_layout_merge_types::LoadPermissions,
 ) -> Option<LoadAnchor> {
     let delta = lld
         && overlay.group.is_some()

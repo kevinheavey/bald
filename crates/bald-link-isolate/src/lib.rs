@@ -61,8 +61,7 @@ fn in_process(argv: &[&OsStr], embedded: impl FnOnce(&[&str]) -> Result<()>) -> 
 
 #[cold]
 fn native(argv: &[&OsStr], embedded: impl FnOnce(&[&str]) -> Result<()>) -> Result<()> {
-    let text = bald_native_argv::transport(argv.iter().map(|&arg| arg.to_owned()).collect())
-        .map_err(|message| bald_error::message(ErrorKind::InvalidInvocation, message))?;
+    let text = bald_native_argv::transport(argv.iter().map(|&arg| arg.to_owned()).collect());
     embedded(&text.iter().map(String::as_str).collect::<Vec<&str>>())
 }
 

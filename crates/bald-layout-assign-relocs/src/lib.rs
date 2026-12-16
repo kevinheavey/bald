@@ -190,7 +190,8 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     let Some(&slot) = slot_of.get(&output_section) else {
                         continue;
                     };
-                    if icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
+                    let input = InputSectionId::from_usize_unchecked(fi, shndx);
+                    if icf_folded.contains(&input) {
                         continue;
                     }
                     let sec_addr = outsecs[output_section].addr;
@@ -198,9 +199,13 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     // Relaxation moved this section's bytes about: a surviving
                     // record points at where its instruction ended up, and a
                     // record whose instruction is gone is dropped.
-                    let sec_dels = deletions.section(InputSectionId::from_usize_unchecked(fi, shndx));
-                    let legacy =
-                        bald_layout_placement::legacy::Array::for_section(obj, shndx, &outsecs[output_section], lld)?;
+                    let sec_dels = deletions.section(input);
+                    let legacy = bald_layout_placement::legacy::Array::for_section(
+                        obj,
+                        input.section(),
+                        &outsecs[output_section],
+                        lld,
+                    )?;
                     let relas = obj.relas_for(shndx)?;
                     let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
                     let mut lui_pairs = None;
@@ -210,9 +215,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             continue;
                         }
                         let mapped = if rebuilt {
-                            let Some(mapped) =
-                                eh.1.relocation_offset(InputSectionId::from_usize_unchecked(fi, shndx), rela.r_offset)
-                            else {
+                            let Some(mapped) = eh.1.relocation_offset(input, rela.r_offset) else {
                                 continue;
                             };
                             mapped
@@ -252,7 +255,8 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                         } else {
                             rela
                         };
-                        let si = SymbolId::from_u32(rela.sym()).index();
+                        let symbol = SymbolId::from_u32(rela.sym());
+                        let si = symbol.index();
                         // Non-alloc (debug) relocations are exempt from parse-time
                         // symbol validation; check here.
                         if si >= obj.symbols.len() {
@@ -380,8 +384,8 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 .map(|at| global_flags[resolution.file_globals[fi][at].index()]);
                             (rtype, r_offset, addend) = i386::retained(
                                 obj,
-                                shndx,
-                                si,
+                                input.section(),
+                                symbol,
                                 &rela,
                                 (rtype, r_offset, addend),
                                 (pic, call_nop_suffix),

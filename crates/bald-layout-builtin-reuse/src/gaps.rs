@@ -72,6 +72,6 @@ pub fn layout(mut input: BuiltinLayout<'_, '_>) -> anyhow::Result<Option<(u64, u
     unreachable!()
 }
 fn group(input: &BuiltinLayout<'_, '_>, first: usize, last: usize) -> Segment {
-    let flags = input.order[first..=last].iter().fold(0, |flags, id| flags | input.outsecs[*id].perm());
+    let flags = input.order[first..=last].iter().fold(0, |flags, id| flags | input.outsecs[*id].perm().bits());
     Segment { first, last, flags, vaddr: 0, paddr: 0, offset: 0, filesz: 0, memsz: 0, align: 0 }
 }

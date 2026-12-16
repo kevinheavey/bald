@@ -18,7 +18,7 @@ pub fn padded(bytes: &[u8], span: usize) -> Option<Vec<u8>> {
 
 /// A slot's body that calls function `target`, of type `ty`, with its
 /// arguments: what an outgrown slot holds.
-pub fn thunk(image: &Image<'_>, ty: u32, target: u32, span: usize) -> Option<Vec<u8>> {
+pub fn thunk(image: &Image<'_>, ty: u32, target: FunctionIndex, span: usize) -> Option<Vec<u8>> {
     let params = image.params.get(ty as usize).copied().flatten()?;
     let mut body = vec![0];
     for i in 0..params {
@@ -26,7 +26,7 @@ pub fn thunk(image: &Image<'_>, ty: u32, target: u32, span: usize) -> Option<Vec
         leb(&mut body, u64::from(i));
     }
     body.push(0x10);
-    body.extend(bald_wasm_room::padded(target));
+    body.extend(bald_wasm_room::padded(target.0));
     body.push(0x0b);
     padded(&body, span)
 }

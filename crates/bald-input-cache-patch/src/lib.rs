@@ -365,14 +365,13 @@ pub fn rejects_ordinary_geometry(loaded: &bald_input_cache_format::Loaded<'_>, p
 /// its patch instructions. None on any shape drift or missing state — the
 /// caller falls back to a full link.
 pub fn build_patch_file(
-    cached: Option<CachedPatch<'_>>,
+    cached: CachedPatch<'_>,
     c: &PatchCandidate,
     data: InputBytes,
     new_chash: u64,
     verified_time: Option<bald_input_name::NoteTime>,
     output: &[u8],
 ) -> Option<PatchFile> {
-    let cached = cached?;
     if cached.patch.is_empty() {
         return None;
     }

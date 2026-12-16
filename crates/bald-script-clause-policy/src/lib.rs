@@ -56,11 +56,11 @@ impl Repeated {
 /// its stage; stages must not decrease, and only repeatable stages (PHDR
 /// membership) may occur more than once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Sequence(u8);
+pub struct Sequence<Stage = u8>(Stage);
 
-impl Sequence {
+impl<Stage: Ord> Sequence<Stage> {
     /// Accept a clause at `stage`, or report that it is repeated/misordered.
-    pub fn advance(&mut self, stage: u8, repeatable: bool) -> bool {
+    pub fn advance(&mut self, stage: Stage, repeatable: bool) -> bool {
         if stage < self.0 || stage == self.0 && !repeatable {
             return false;
         }
@@ -69,7 +69,7 @@ impl Sequence {
     }
     #[cfg(test)]
     /// Whether a clause at `stage` has already been seen or overtaken.
-    fn reached(self, stage: u8) -> bool {
+    fn reached(self, stage: Stage) -> bool {
         self.0 >= stage
     }
 }

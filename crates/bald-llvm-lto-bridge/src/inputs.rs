@@ -136,7 +136,7 @@ impl Drop for Inputs<'_> {
 impl Compiler {
     /// Read complete COMDAT membership, including strong group members.
     pub fn comdats(&self, modules: &[(&str, &[u8])]) -> Result<Vec<Vec<Comdat>>> {
-        let _operation = bald_llvm_lto_core::runtime::operation()?;
+        let _operation = bald_llvm_lto_core::runtime::operation();
         let inputs = self.inputs(modules.iter().map(|(name, bytes)| (name.as_bytes(), *bytes)))?;
         Ok(inputs
             .files

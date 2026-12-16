@@ -13,19 +13,56 @@ use alloc::vec::Vec;
 use core::mem::size_of_val;
 use core::num::NonZeroUsize;
 
-#[inline]
-/// `out` with a checksum of its bytes from `from` on appended: a side file
-/// a link trusts must not be read after a bit of it changed.
-pub fn seal(mut out: Vec<u8>, from: usize) -> Vec<u8> {
-    let sum = twox_hash::XxHash3_64::oneshot(out.get(from..).unwrap_or_default());
-    out.extend_from_slice(&sum.to_le_bytes());
-    out
-}
+/// An append-only snapshot. The format fixes the length of the rewritable
+/// prefix, which is excluded from the checksum on both write and read.
+pub struct Checksum<const PREFIX: usize>(Vec<u8>);
 
-/// What [`seal`] sealed, when its checksum still holds.
-pub fn unseal(bytes: &[u8], from: usize) -> Option<&[u8]> {
-    let (body, sum) = bytes.split_last_chunk::<8>()?;
-    (u64::from_le_bytes(*sum) == twox_hash::XxHash3_64::oneshot(body.get(from..)?)).then_some(body)
+impl<const PREFIX: usize> Checksum<PREFIX> {
+    /// The entire prefix is required even when the payload is empty.
+    ///
+    /// ```compile_fail
+    /// let _ = bald_cache_codec::Checksum::<4>::new(&[1, 2, 3]);
+    /// ```
+    #[inline]
+    pub fn new(prefix: &[u8; PREFIX]) -> Self {
+        // Reserve both fixed fields and keep the writers' power-of-two growth.
+        let mut out = Vec::with_capacity((PREFIX + size_of::<u64>()).next_power_of_two());
+        out.extend_from_slice(prefix);
+        Self(out)
+    }
+
+    #[inline]
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+
+    #[inline]
+    pub fn word(&mut self, value: u64) {
+        write_u64(&mut self.0, value);
+    }
+
+    #[inline]
+    pub fn num(&mut self, value: usize) {
+        write_usize(&mut self.0, value);
+    }
+
+    #[inline]
+    pub fn blob(&mut self, bytes: &[u8]) {
+        write_blob(&mut self.0, bytes);
+    }
+
+    #[inline]
+    pub fn seal(mut self) -> Vec<u8> {
+        let sum = twox_hash::XxHash3_64::oneshot(&self.0[PREFIX..]);
+        self.word(sum);
+        self.0
+    }
+
+    #[inline]
+    pub fn unseal(bytes: &[u8]) -> Option<&[u8]> {
+        let (body, sum) = bytes.split_last_chunk::<8>()?;
+        (u64::from_le_bytes(*sum) == twox_hash::XxHash3_64::oneshot(body.get(PREFIX..)?)).then_some(body)
+    }
 }
 
 pub fn write_u64(out: &mut Vec<u8>, value: u64) {
@@ -180,6 +217,23 @@ impl<'a> Cursor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checksum_requires_the_prefix_and_covers_every_byte_after_it() {
+        type Stamped = Checksum<4>;
+        let mut short = Checksum::<0>::new(&[]);
+        short.bytes(&[1, 2, 3]);
+        assert!(Stamped::unseal(&short.seal()).is_none());
+        let empty = Stamped::new(&[0; 4]).seal();
+        assert_eq!(Stamped::unseal(&empty), Some(&[0; 4][..]));
+        let mut stamped = Stamped::new(&[0; 4]);
+        stamped.bytes(&[0]);
+        let mut bytes = stamped.seal();
+        bytes[3] = 1;
+        assert_eq!(Stamped::unseal(&bytes), Some(&bytes[..5]));
+        bytes[4] = 1;
+        assert!(Stamped::unseal(&bytes).is_none());
+    }
 
     #[test]
     fn counted_records_preserve_full_width_values_and_reject_bad_counts() {

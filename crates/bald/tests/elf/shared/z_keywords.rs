@@ -165,7 +165,7 @@ fn force_ibt_marks_the_output_and_names_inputs_without_ibt() {
     t.write("n.c", "void ext(void);\nvoid g(void) { ext(); }\n");
     cc(&t, &["-fPIC", "-fcf-protection=none"], "n.c", "n.o");
     let link = |args: &[&str]| {
-        let mut all = vec!["-shared", "n.o", "-o", "n.so", "-z", "force-ibt"];
+        let mut all = vec!["-flavor", "ld.lld", "-shared", "n.o", "-o", "n.so", "-z", "force-ibt"];
         all.extend(args);
         let out = bald_ok(&t, &all);
         String::from_utf8_lossy(&out.stderr).into_owned()

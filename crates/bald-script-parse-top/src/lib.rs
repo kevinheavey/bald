@@ -17,14 +17,25 @@ enum HeaderOption {
     Writable,
     Special,
 }
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum HeaderStage {
+    #[default]
+    Start,
+    At,
+    Align,
+    Subalign,
+    Constraint,
+    LldWritable,
+}
+
 impl HeaderOption {
-    fn stage(self, lld: bool) -> u8 {
+    fn stage(self, lld: bool) -> HeaderStage {
         match self {
-            Self::At => 1,
-            Self::Align | Self::AlignWithInput => 2,
-            Self::Subalign => 3,
-            Self::Writable if lld => 5,
-            Self::ReadOnly | Self::Writable | Self::Special => 4,
+            Self::At => HeaderStage::At,
+            Self::Align | Self::AlignWithInput => HeaderStage::Align,
+            Self::Subalign => HeaderStage::Subalign,
+            Self::Writable if lld => HeaderStage::LldWritable,
+            Self::ReadOnly | Self::Writable | Self::Special => HeaderStage::Constraint,
         }
     }
 }
@@ -372,12 +383,11 @@ impl<'a> TopParser for Parser<'a> {
                 return Err("unterminated SECTIONS block".into());
             }
             let save = self.pos;
-            let glued = bald_script_name_lex::dot_assignment_len(&self.src[save..]);
-            if !quoted && glued != 0 {
+            if !quoted && let Some(glued) = bald_script_name_lex::dot_assignment_len(&self.src[save..]) {
                 // GNU ld and LLD both read `.=` as one name; say what it is.
                 return Err(format!(
                     "location counter assignment `{}` needs a space between `.` and its operator (write `. =`) {}",
-                    String::from_utf8_lossy(&self.src[save..save + glued]),
+                    String::from_utf8_lossy(&self.src[save..save + glued.get()]),
                     self.here()
                 )
                 .into());

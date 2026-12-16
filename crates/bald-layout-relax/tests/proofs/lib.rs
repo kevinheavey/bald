@@ -1,3 +1,11 @@
+fn call_form(removed: u32) -> super::ShortCall {
+    match removed {
+        4 => super::ShortCall::Jal,
+        6 => super::ShortCall::CompressedJump,
+        _ => unreachable!(),
+    }
+}
+
 #[kani::proof]
 #[kani::unwind(3)]
 fn dense_halfword_keys() {
@@ -31,15 +39,15 @@ fn restore_in_long_log() {
     let mut cuts = super::Cuts { ranges: Vec::with_capacity(10), ..Default::default() };
     let shrink = || if kani::any() { 4u32 } else { 6 };
     let (a, b, c) = (shrink(), shrink(), shrink());
-    cuts.shorten_call(0, a);
-    cuts.shorten_call(8, b);
-    cuts.delete(16, 4);
-    cuts.delete(20, 4);
-    cuts.delete(24, 4);
-    cuts.shorten_call(28, c);
-    cuts.delete(36, 4);
-    cuts.delete(40, 4);
-    cuts.delete(44, 4);
+    cuts.shorten_call(0, call_form(a));
+    cuts.shorten_call(8, call_form(b));
+    cuts.delete_instruction(16);
+    cuts.delete_instruction(20);
+    cuts.delete_instruction(24);
+    cuts.shorten_call(28, call_form(c));
+    cuts.delete_instruction(36);
+    cuts.delete_instruction(40);
+    cuts.delete_instruction(44);
 
     // Fifty input bytes leave 26 - a - b - c live. Pick a base that
     // places the padding at 18, requiring six bytes with only four marked.
@@ -68,12 +76,12 @@ fn alignment_restores_only_the_last_shortened_call() {
     let mut cuts = super::Cuts { ranges: Vec::with_capacity(5), ..Default::default() };
     let shrink = || if kani::any() { 4u32 } else { 6 };
     let (a, b, c) = (shrink(), shrink(), shrink());
-    cuts.shorten_call(0, a);
-    cuts.shorten_call(8, b);
-    cuts.shorten_call(16, c);
+    cuts.shorten_call(0, call_form(a));
+    cuts.shorten_call(8, call_form(b));
+    cuts.shorten_call(16, call_form(c));
     let other: bool = kani::any();
     if other {
-        cuts.delete(24, 4);
+        cuts.delete_instruction(24);
     }
     let base = 2 * u64::from(kani::any::<u8>());
     let off = if kani::any() { 30 } else { 26 };
@@ -182,7 +190,7 @@ fn instruction_cuts_preserve_the_live_prefix_and_latest_call() {
     let removed = bytes - retained;
     let range = if call {
         history.pending = Some((history.count, removed));
-        cuts.shorten_call(history.count, site, removed)
+        cuts.shorten_call(history.count, site, call_form(removed))
     } else {
         cuts.delete(site, 4)
     };

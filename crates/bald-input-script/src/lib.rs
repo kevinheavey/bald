@@ -168,7 +168,7 @@ pub fn parse_with_memory_and_dirs(
     Ok(Some(script))
 }
 
-pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
+pub fn directives(path: &str, script: &mut Script) -> ImplicitScript {
     let assignments = (script.sections.as_ref())
         .map(|sections| sections.only_assignments().map(|a| a.into_iter().cloned().collect()));
     let (assignments, sections) = match assignments {
@@ -176,7 +176,7 @@ pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
         Some(Some(assignments)) => (assignments, None),
         Some(None) => (Vec::new(), script.sections.take()),
     };
-    Ok(ImplicitScript {
+    ImplicitScript {
         replay_search_dirs: None,
         position: InputBoundary(0),
         load_position: UnitBoundary(0),
@@ -205,7 +205,7 @@ pub fn directives(path: &str, script: &mut Script) -> Result<ImplicitScript> {
         externs: std::mem::take(&mut script.externs),
         assignments,
         sections,
-    })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -352,7 +352,7 @@ mod order_tests {
     #[test]
     fn ordinary_group_scripts_keep_the_no_directives_fast_path() {
         let mut parsed = super::parse_for(b"GROUP(libx.so liby.so)", None, true).unwrap().unwrap();
-        let mut scripts = vec![super::directives("libc.so", &mut parsed).unwrap()];
+        let mut scripts = vec![super::directives("libc.so", &mut parsed)];
         assert!(super::CommandOrder::new(&mut scripts).is_none());
         assert!(!scripts[0].has_directives());
     }
@@ -384,17 +384,17 @@ pub fn ordered_directives(
     applied: bool,
     lld: bool,
     position: usize,
-) -> Result<(Vec<ImplicitScript>, Option<CommandOrder>)> {
+) -> (Vec<ImplicitScript>, Option<CommandOrder>) {
     let mut scripts = if applied {
         if lld { applied_order(path, script, position) } else { Vec::new() }
     } else {
-        vec![directives(path, script)?]
+        vec![directives(path, script)]
     };
     for script in &mut scripts {
         script.position = InputBoundary(position);
     }
     let order = CommandOrder::for_mode(&mut scripts, lld);
-    Ok((scripts, order))
+    (scripts, order)
 }
 
 /// OUTPUT is replayed after the INPUT entries that preceded it.

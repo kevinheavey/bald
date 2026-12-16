@@ -30,7 +30,7 @@ use bald_elf_loongarch::{
 };
 use bald_elf_types::{SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, STT_GNU_IFUNC};
 use bald_got_types::{GotEntry, GotTable, GotTarget};
-use bald_input_types::{FileId, FileRef, ObjectFile};
+use bald_input_types::{FileId, FileRef, ObjectFile, SymbolId};
 use bald_layout_placement::Placement;
 use bald_layout_types::{GlobalSet, ImportKind};
 use bald_reloc_records::Relocations;
@@ -185,15 +185,15 @@ pub fn pcrel_linktime_const(
     file: FileId,
     resolution: &Resolution,
     preemptible: Option<&GlobalSet>,
-    sym: usize,
+    sym: SymbolId,
 ) -> bool {
-    let Some(s) = obj.symbols.get(sym) else {
+    let Some(s) = obj.symbols.get(sym.index()) else {
         return false;
     };
-    if sym < obj.first_global {
+    if sym.index() < obj.first_global {
         return !s.is_undef() && s.st_shndx != SHN_ABS && s.sym_type() != STT_GNU_IFUNC;
     }
-    let gidx = resolution.file_globals[file.index()][sym - obj.first_global];
+    let gidx = resolution.file_globals[file.index()][sym.index() - obj.first_global];
     if preemptible.is_some_and(|p| p.contains(&gidx)) {
         return false;
     }

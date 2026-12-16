@@ -16,6 +16,13 @@ use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
 const SEC_CACHE_BITS: u32 = 6;
 const SEC_CACHE_SLOTS: usize = 1 << SEC_CACHE_BITS;
+
+#[inline]
+fn cache_slot(address: usize) -> usize {
+    const MULTIPLIER: usize = (0x9E37_79B9_7F4A_7C15u64 >> (u64::BITS - usize::BITS)) as usize;
+    address.wrapping_mul(MULTIPLIER) >> (usize::BITS - SEC_CACHE_BITS)
+}
+
 #[expect(clippy::too_many_arguments, reason = "the parallel phase boundary has eight independent narrow inputs")]
 #[expect(clippy::wildcard_enum_match_arm)]
 pub(super) fn bin<'link>(
@@ -98,7 +105,7 @@ pub(super) fn bin<'link>(
             for (ci, c) in chunks.iter().enumerate() {
                 let (name, sh_type) = (c.name(), c.sh_type());
                 let key = (name.as_ptr() as usize, name.len());
-                let slot = key.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - SEC_CACHE_BITS);
+                let slot = cache_slot(key.0);
                 let e = &mut sec_cache[slot];
                 let idx = if !scripted
                     && opts.mode.lld()
@@ -371,4 +378,23 @@ pub(super) fn bin<'link>(
         gnu_text_groups,
         prescanned,
     })
+}
+
+#[test]
+fn common_outputs_cannot_evict_each_other_at_any_load_address() {
+    let names: &[&[u8]] =
+        &[b".text", b".rodata", b".data", b".bss", b".tdata", b".tbss", b".data.rel.ro", b".gcc_except_table"];
+    for (i, &name) in names.iter().enumerate() {
+        let output = bald_layout_bin_names::output_name(name);
+        assert_eq!(output, name);
+        for &other in &names[..i] {
+            let previous = bald_layout_bin_names::output_name(other);
+            // Multiplication wraps, so the hash of the distance is the
+            // difference of the hashes. Dropping low bits can add one
+            // slot of carry. Neither result may be zero modulo the table.
+            let distance = output.as_ptr().addr().wrapping_sub(previous.as_ptr().addr());
+            let delta = cache_slot(distance);
+            assert!((1..SEC_CACHE_SLOTS - 1).contains(&delta), "{name:?} and {other:?}");
+        }
+    }
 }

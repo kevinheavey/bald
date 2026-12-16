@@ -42,20 +42,19 @@ pub fn fast_relink_with_routes<'arg>(
     allow_deferred_routes: bool,
 ) -> FastVerdict {
     let limit = FAST_RELINK_POLICY.max_rehash_bytes();
-    fast_relink_within(par, cache, current_direct_inputs, allow_deferred_routes, limit, None)
+    fast_relink_within(par, cache, current_direct_inputs, allow_deferred_routes, limit)
 }
 
 /// [`fast_relink_with_routes`] for changed inputs of `limit` bytes at most:
 /// more are refused from their sizes, before any is read.
-pub fn fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
+pub fn fast_relink_within<'arg>(
     par: &bald_par::Par,
-    cache: CacheRead<'link>,
+    cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     allow_deferred_routes: bool,
     limit: u64,
-    retry: Option<&mut Option<ReplaceRetry<'r>>>,
 ) -> FastVerdict {
-    fast_relink_declining(par, cache, current_direct_inputs, (allow_deferred_routes, limit), retry, &|_, _| false)
+    fast_relink_declining(par, cache, current_direct_inputs, (allow_deferred_routes, limit), None, &|_, _| false)
 }
 
 /// [`fast_relink_within`] (its `routes` are whether deferred routes are
@@ -152,7 +151,7 @@ pub fn null_relink<'arg>(
     cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     changed: FastRelinkMiss,
-) -> FastVerdict {
+) -> Result<NullUpdatePlan, FastRelinkMiss> {
     let reads = inspect::Reads {
         digests: None,
         limit: FAST_RELINK_POLICY.max_rehash_bytes(),
@@ -165,13 +164,8 @@ pub fn null_relink<'arg>(
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
     };
-    let proved = {
-        prove::<std::convert::Infallible>(par, cache, current_direct_inputs, reads, None, &|_, _, _, _, _| Err(changed))
-    };
-    match proved {
-        Ok((plan, _)) => FastVerdict::Null(plan),
-        Err(reason) => FastVerdict::Full(reason),
-    }
+    prove::<std::convert::Infallible>(par, cache, current_direct_inputs, reads, None, &|_, _, _, _, _| Err(changed))
+        .map(|(plan, _)| plan)
 }
 
 /// [`fast_relink`] for a format that proves and writes its own patches:
@@ -303,26 +297,13 @@ fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
         return Err(if cache.is_enabled() { FastRelinkMiss::CacheUnavailable } else { FastRelinkMiss::CacheDisabled });
     };
     let arguments = args_identity(cache).ok_or(FastRelinkMiss::CacheDisabled)?;
-    let args_hash = arguments.args_hash();
-    let rename_args_hash = arguments.rename_args_hash();
-    let recorded = loaded.recorded_command();
-    let strict_args_match = args_hash != 0 && recorded.strict() == Some(args_hash);
-    let rename_args_match =
-        !strict_args_match && args_hash != 0 && rename_args_hash != 0 && recorded.rename() == Some(rename_args_hash);
-    if !strict_args_match && !rename_args_match {
-        // A link that vetoed the null path stores no arguments hash at all.
-        return Err(if recorded.strict().is_none() {
-            FastRelinkMiss::NullVetoed
-        } else {
-            FastRelinkMiss::CommandChanged
-        });
-    }
+    let command =
+        manifest::CommandMatch::check(loaded.recorded_command(), arguments.args_hash(), arguments.rename_args_hash())?;
     if loaded.notes.is_empty() {
         return Err(FastRelinkMiss::ManifestMissing);
     }
-    let manifest =
-        manifest::decode(loaded, cache.chroot(), args_hash, rename_args_hash, rename_args_match, current_direct_inputs)
-            .ok_or(FastRelinkMiss::ManifestRejected)?;
+    let manifest = manifest::decode(loaded, cache.chroot(), command, current_direct_inputs)
+        .ok_or(FastRelinkMiss::ManifestRejected)?;
     prove_inputs(par, cache, loaded, manifest, reads, retry, build)
 }
 

@@ -241,12 +241,12 @@ fn object(
     }
     let offset = entry.patch.as_ptr() as usize - loaded.base;
     let mut file = bald_input_cache_patch::build_patch_file(
-        Some(CachedPatch {
+        CachedPatch {
             patch: entry.patch,
             patch_file_off: offset,
             entry_mtime_off: CacheEntryRecord::mtime_field_offset(entry.entry_off)?,
             incremental: loaded.incremental,
-        }),
+        },
         c,
         data,
         hash,

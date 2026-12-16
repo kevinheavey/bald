@@ -59,7 +59,10 @@ fn snapshots_round_trip_and_reject_truncation() {
     let resealed = |edit: &dyn Fn(&mut Vec<u8>)| {
         let mut body = body.to_vec();
         edit(&mut body);
-        bald_cache_codec::seal(body, 48)
+        let (prefix, payload) = body.split_first_chunk::<48>().unwrap();
+        let mut out = bald_cache_codec::Checksum::new(prefix);
+        out.bytes(payload);
+        out.seal()
     };
     assert!(Snapshot::decode(&resealed(&|b| b[48] = 2)).is_none());
     assert!(!Snapshot::decode(&resealed(&|b| b[48] = 0)).unwrap().code_offsets);

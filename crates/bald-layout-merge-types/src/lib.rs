@@ -14,37 +14,12 @@ bald_id::define_u32_id! {
     pub struct MergeMapId;
 }
 
-/// Index of a real ELF output section.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, bytemuck::Zeroable)]
-pub struct OutputSectionId(u32);
-
-impl OutputSectionId {
-    #[inline]
-    pub const fn from_u32(value: u32) -> Self {
-        Self(value)
-    }
-
-    /// Construct after the layout entry point has bounded the maximum number
-    /// of output sections for this link.
-    #[inline(always)]
-    pub const fn from_usize_unchecked(value: usize) -> Self {
-        debug_assert!(value <= u32::MAX as usize);
-        Self(value as u32)
-    }
-
-    #[inline]
-    pub const fn get(self) -> u32 {
-        self.0
-    }
-
-    #[inline]
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
+bald_id::define_u32_id! {
+    /// Index of a real ELF output section. Layout bounds the number of
+    /// sections before using the unchecked conversion from usize.
+    #[derive(bytemuck::Zeroable)]
+    pub struct OutputSectionId;
 }
-
-const _: [(); std::mem::size_of::<u32>()] = [(); std::mem::size_of::<OutputSectionId>()];
 
 /// An output section carrying SHF_LINK_ORDER and the output section it
 /// describes. Both values are output-section identities, not ELF indices;
@@ -207,22 +182,36 @@ impl OutputSection {
     pub fn is_nobits(&self) -> bool {
         self.sh_type == SHT_NOBITS
     }
-    pub fn perm(&self) -> u32 {
+    pub fn perm(&self) -> LoadPermissions {
         segment_perm(self.flags)
     }
     /// LLD honors ARM/AArch64's execute-only contributor guarantee, including
     /// when a script places the section. GNU retains readable LOAD segments.
     #[inline]
     pub fn perm_for(&self, lld: bool) -> u32 {
-        if lld && self.flags & 0x2000_0000 != 0 { self.perm() & !PF_R } else { self.perm() }
+        let flags = self.perm().bits();
+        if lld && self.flags & 0x2000_0000 != 0 { flags & !PF_R } else { flags }
     }
 }
 
 #[cfg(target_pointer_width = "64")]
 const _: [(); 88] = [(); std::mem::size_of::<OutputSection>()];
 
-/// The p_flags a section with these sh_flags needs.
-pub fn segment_perm(flags: u64) -> u32 {
+/// Readable LOAD permissions inferred from sections, before execute-only
+/// handling or explicit script flags.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(transparent)]
+pub struct LoadPermissions(u32);
+impl LoadPermissions {
+    pub const READ: Self = Self(PF_R);
+    pub const READ_WRITE: Self = Self(PF_R | PF_W);
+    pub const READ_EXECUTE: Self = Self(PF_R | PF_X);
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+}
+
+pub fn segment_perm(flags: u64) -> LoadPermissions {
     let mut p = PF_R;
     if flags & SHF_WRITE != 0 {
         p |= PF_W;
@@ -230,7 +219,7 @@ pub fn segment_perm(flags: u64) -> u32 {
     if flags & SHF_EXECINSTR != 0 {
         p |= PF_X;
     }
-    p
+    LoadPermissions(p)
 }
 
 /// One fragment of a mergeable input section: where it came from, where the

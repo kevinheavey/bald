@@ -3,6 +3,20 @@ use bald_binary_read::leb128::{Leb128Error, read_uleb128};
 use bald_eh_frame_read::augmentation::DataAlignment;
 pub mod cfi;
 
+/// Native address size. Explicit DW_EH_PE encodings can specify a
+/// different operand width, including a two-byte field.
+#[derive(Clone, Copy)]
+pub enum AddressWidth {
+    Bits32 = 4,
+    Bits64 = 8,
+}
+
+impl AddressWidth {
+    pub const fn from_elf32(elf32: bool) -> Self {
+        if elf32 { Self::Bits32 } else { Self::Bits64 }
+    }
+}
+
 #[derive(Clone)]
 pub struct Record {
     pub width: usize,
@@ -62,9 +76,9 @@ fn skip(bytes: &[u8], at: &mut usize, width: usize) -> Result<()> {
     bytes.get(..*at).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated augmentation"))?;
     Ok(())
 }
-fn encoded(bytes: &[u8], at: &mut usize, encoding: u8, word: usize) -> Result<()> {
+fn encoded(bytes: &[u8], at: &mut usize, encoding: u8, address: AddressWidth) -> Result<()> {
     match encoding & 15 {
-        0 | 8 => skip(bytes, at, word),
+        0 | 8 => skip(bytes, at, address as usize),
         2 | 10 => skip(bytes, at, 2),
         3 | 11 => skip(bytes, at, 4),
         4 | 12 => skip(bytes, at, 8),
@@ -80,7 +94,7 @@ fn length(record: &mut Record, big: bool) -> Result<()> {
     Ok(())
 }
 /// Parse a validated CIE. Ordinary PC-relative encodings return without copying.
-pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
+pub fn cie(bytes: &[u8], address: AddressWidth, big: bool) -> Result<Option<Cie>> {
     let version = *bytes.get(8).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated CIE"))?;
     let end = 9 + bytes
         .get(9..)
@@ -95,7 +109,7 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
         // The address and segment sizes precede both alignment factors. The
         // relocation scanner can visit these bytes before CIE validation.
         skip(bytes, &mut at, 2)?;
-        if usize::from(bytes[at - 2]) != word || bytes[at - 1] != 0 {
+        if usize::from(bytes[at - 2]) != address as usize || bytes[at - 1] != 0 {
             return Ok(None);
         }
     }
@@ -134,7 +148,7 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
                     .get(at)
                     .ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated P augmentation"))?;
                 at += 1;
-                encoded(bytes, &mut at, enc, word)?;
+                encoded(bytes, &mut at, enc, address)?;
             }
             b'S' | b'B' | b'G' => {}
             _ => {
@@ -151,7 +165,7 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
         return Ok(None);
     }
     let width = match encoding & 15 {
-        0 | 8 => word,
+        0 | 8 => address as usize,
         2 | 10 => 2,
         3 | 11 => 4,
         4 | 12 => 8,
@@ -160,10 +174,9 @@ pub fn cie(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>> {
     let relative = if encoding & 0x7f == 0 {
         (encoding & 128)
             | 0x10
-            | match word {
-                8 => 12,
-                4 => 11,
-                _ => 10,
+            | match address {
+                AddressWidth::Bits64 => 12,
+                AddressWidth::Bits32 => 11,
             }
     } else {
         encoding | 0x10
@@ -264,7 +277,7 @@ pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record> {
 }
 #[cfg(test)]
 /// Identify an input absolute PC field for the cold relocation scanner.
-pub(crate) fn field(section: &[u8], offset: usize, word: usize, big: bool) -> Result<bool> {
+pub(crate) fn field(section: &[u8], offset: usize, address: AddressWidth, big: bool) -> Result<bool> {
     let read = |at: usize| -> Option<u32> {
         let raw: [u8; 4] = section.get(at..at + 4)?.try_into().ok()?;
         Some(if big { u32::from_be_bytes(raw) } else { u32::from_le_bytes(raw) })
@@ -282,7 +295,7 @@ pub(crate) fn field(section: &[u8], offset: usize, word: usize, big: bool) -> Re
         if offset >= at && offset < end {
             let id = read(at + 4).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated CIE id"))?;
             if id == 0 {
-                return Ok(cie(record, word, big)?.is_some_and(|c| c.record.relative(offset - at)));
+                return Ok(cie(record, address, big)?.is_some_and(|c| c.record.relative(offset - at)));
             }
             let parent = (at + 4)
                 .checked_sub(id as usize)
@@ -292,7 +305,7 @@ pub(crate) fn field(section: &[u8], offset: usize, word: usize, big: bool) -> Re
             let parent = section
                 .get(parent..parent + 4 + size)
                 .ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated CIE"))?;
-            return match cie(parent, word, big)? {
+            return match cie(parent, address, big)? {
                 Some(cie) => Ok(fde(record, &cie, big)?.relative(offset - at)),
                 None => Ok(false),
             };
@@ -304,7 +317,7 @@ pub(crate) fn field(section: &[u8], offset: usize, word: usize, big: bool) -> Re
 
 /// All absolute pointer fields converted in a section, in original coordinates.
 /// Called only by the lazy absolute-relocation scanner; normal CFI never visits it.
-pub fn fields(section: &[u8], word: usize, big: bool) -> Result<Vec<u64>> {
+pub fn fields(section: &[u8], address: AddressWidth, big: bool) -> Result<Vec<u64>> {
     let read = |at: usize| -> Option<u32> {
         let raw: [u8; 4] = section.get(at..at + 4)?.try_into().ok()?;
         Some(if big { u32::from_be_bytes(raw) } else { u32::from_le_bytes(raw) })
@@ -323,7 +336,7 @@ pub fn fields(section: &[u8], word: usize, big: bool) -> Result<Vec<u64>> {
             section.get(at..end).ok_or_else(|| bald_error::implementation::missing("EH record exceeds section"))?;
         let id = read(at + 4).ok_or_else(|| bald_error::implementation::missing("EH record lacks id"))?;
         if id == 0 {
-            let parsed = cie(bytes, word, big)?.filter(|cie| cie.width == word);
+            let parsed = cie(bytes, address, big)?.filter(|cie| cie.width == address as usize);
             if let Some(parsed) = &parsed {
                 fields.extend(parsed.record.fields.iter().map(|&field| (at + field) as u64));
             }
@@ -345,7 +358,7 @@ pub fn fields(section: &[u8], word: usize, big: bool) -> Result<Vec<u64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cie, fde, field};
+    use super::{AddressWidth, cie, fde, field};
     fn record(mut body: Vec<u8>, big: bool) -> Vec<u8> {
         let length = body.len() as u32;
         let mut result = if big { length.to_be_bytes() } else { length.to_le_bytes() }.to_vec();
@@ -354,7 +367,8 @@ mod tests {
     }
     #[test]
     fn explicit_and_implicit_cies_preserve_coordinates_in_both_word_sizes_and_orders() {
-        for word in [4, 8] {
+        for address in [AddressWidth::Bits32, AddressWidth::Bits64] {
+            let word = address as usize;
             for big in [false, true] {
                 for explicit in [false, true] {
                     let mut body = vec![0; 4];
@@ -366,7 +380,7 @@ mod tests {
                     }
                     body.extend_from_slice(&[0x0c, 7, 8]);
                     let original = record(body, big);
-                    let plan = cie(&original, word, big).unwrap().unwrap();
+                    let plan = cie(&original, address, big).unwrap().unwrap();
                     assert_eq!(plan.encoding, if word == 8 { 0x1c } else { 0x1b });
                     let mut body = vec![0; 4 + 2 * word];
                     if explicit {
@@ -399,8 +413,8 @@ mod tests {
                         input[..4].copy_from_slice(&if big { size.to_be_bytes() } else { size.to_le_bytes() });
                     }
                     section.extend(input);
-                    assert!(field(&section, at + 8, word, big).unwrap());
-                    assert!(!field(&section, at + 8 + word, word, big).unwrap());
+                    assert!(field(&section, at + 8, address, big).unwrap());
+                    assert!(!field(&section, at + 8 + word, address, big).unwrap());
                 }
             }
         }
@@ -412,7 +426,7 @@ mod tests {
         body.extend_from_slice(&[0; 127]);
         body.extend_from_slice(&[0x0e, 8]);
         let old = record(body, false);
-        let plan = cie(&old, 8, false).unwrap().unwrap();
+        let plan = cie(&old, AddressWidth::Bits64, false).unwrap().unwrap();
         assert_eq!(&plan.record.bytes[9..13], b"zRS\0");
         assert_eq!(&plan.record.bytes[16..19], &[0x80, 1, 0x1c]);
         assert_eq!(&plan.record.bytes[plan.record.offset(old.len() - 2)..][..2], &[0x0e, 8]);
@@ -426,7 +440,7 @@ mod tests {
             body.extend(std::iter::repeat_n(0x80, width - 2));
             body.extend_from_slice(&[0, 0, 0x0e, 8]);
             let old = record(body, false);
-            let plan = cie(&old, 8, false).unwrap().unwrap();
+            let plan = cie(&old, AddressWidth::Bits64, false).unwrap().unwrap();
             let mut prefix = vec![0x82];
             prefix.extend(std::iter::repeat_n(0x80, width - 2));
             prefix.extend_from_slice(&[0, 0x1c]);
@@ -441,7 +455,7 @@ mod tests {
         let mut body = vec![0; 4];
         body.extend_from_slice(b"\x01zR\0\x01\x78\x10\x01\x1b");
         let old = record(body, false);
-        assert!(cie(&old, 8, false).unwrap().is_none());
-        assert!(cie(&old[..12], 8, false).is_err());
+        assert!(cie(&old, AddressWidth::Bits64, false).unwrap().is_none());
+        assert!(cie(&old[..12], AddressWidth::Bits64, false).is_err());
     }
 }

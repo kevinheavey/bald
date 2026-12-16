@@ -27,7 +27,7 @@ fn c_bitcode_writer_does_not_preserve_a_thinlto_summary() -> anyhow::Result<()> 
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let bytes = std::fs::read(bitcode).unwrap();
-    let _operation = bald_llvm_lto_core::runtime::operation().unwrap();
+    let _operation = bald_llvm_lto_core::runtime::operation();
     let core = DynamicLibrary::open(session.runtime().image()).unwrap();
     let lto = DynamicLibrary::open(&toolchain.library).unwrap();
     type Handle = *mut c_void;
@@ -103,7 +103,7 @@ fn runtime_symbol_c_api_is_not_a_target_aware_replacement() -> anyhow::Result<()
     }
     let mut copied = copied.unwrap_or_default();
     copied.sort();
-    let _operation = bald_llvm_lto_core::runtime::operation().unwrap();
+    let _operation = bald_llvm_lto_core::runtime::operation();
     let lto = DynamicLibrary::open(&toolchain.library).unwrap();
     let create = symbol!(&lto, "lto_codegen_create", unsafe extern "C" fn() -> *mut c_void);
     let dispose = symbol!(&lto, "lto_codegen_dispose", unsafe extern "C" fn(*mut c_void));

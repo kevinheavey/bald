@@ -131,6 +131,9 @@ impl std::ops::Deref for OrderedDefinitions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NonEmptyGroups(ActiveGroups);
 impl NonEmptyGroups {
+    pub fn insert(&mut self, group: OrderedGroup) {
+        self.0.insert(group);
+    }
     pub fn new(groups: ActiveGroups) -> Option<Self> {
         (!groups.is_empty()).then_some(Self(groups))
     }

@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
+use bald_wasm_binary::binary::RelocEncoding;
 use bald_wasm_compress::compress::locations::Locations;
 use bald_wasm_object::object::{Chunk, RelocIndex};
 type Ref = (usize, usize);
@@ -111,10 +112,6 @@ pub fn tombstone(name: &str) -> Tombstone {
     } else {
         Tombstone::Addend
     }
-}
-/// wasm-ld writes 32-bit fields as the low half of the computed value.
-fn truncate(width: usize, value: u64) -> u64 {
-    if width <= 5 { value & u64::from(u32::MAX) } else { value }
 }
 /// A chunk selected from this link's inputs. Its relocation range and local
 /// type indices are meaningful only within the same object.
@@ -292,7 +289,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 && let Some(value) = self.function_value(resolve((oi, r.index())))
             {
                 let field = &mut bytes[r.offset..r.offset + r.width()];
-                r.write_value(field, truncate(r.width(), value))?;
+                r.write_value(field, r.encoding().truncate(value))?;
                 continue;
             }
             if opts.pic() && !debug && matches!(r.kind, 2 | 5 | 16 | 19) {
@@ -406,7 +403,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         Some(&index) => index,
                         None => tombstone.value(r.addend as u64),
                     };
-                    r.write_value(field, truncate(r.width(), value))?;
+                    r.write_value(field, r.encoding().truncate(value))?;
                     continue;
                 }
                 (None, None) if matches!(r.kind, 8 | 22) => r.addend as u64,
@@ -553,7 +550,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             if r.kind == 23 {
                 value &= u64::from(u32::MAX);
             }
-            r.write_value(field, truncate(r.width(), value))?;
+            r.write_value(field, r.encoding().truncate(value))?;
         }
         if debug && self.tls_debug {
             self.tls_relative_debug(oi, c, bytes)?;
@@ -580,12 +577,12 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 continue;
             }
             let field = &mut bytes[r.offset..r.offset + r.width()];
-            let value = if r.width() == 4 {
+            let value = if r.encoding() == RelocEncoding::Fixed32 {
                 u64::from(u32::from_le_bytes(field.try_into()?))
             } else {
                 u64::from_le_bytes(field.try_into()?)
             };
-            r.write_value(field, truncate(r.width(), value.wrapping_sub(self.tls_base)))?;
+            r.write_value(field, r.encoding().truncate(value.wrapping_sub(self.tls_base)))?;
         }
         Ok(())
     }

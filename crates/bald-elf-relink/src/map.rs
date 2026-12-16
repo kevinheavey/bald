@@ -4,6 +4,7 @@ use bald_elf_types::{SHT_STRTAB, SHT_SYMTAB};
 use bald_elf64_view::{Elf64View, SymbolTable};
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::PatchMode;
+use bald_input_types::SectionId;
 use std::collections::BTreeMap;
 
 pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
@@ -49,7 +50,7 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
             let name = String::from_utf8_lossy(view.section_name(header)?);
             let row = rows.get(&file.path, &name)?;
             if plan.output.lld {
-                lld(&mut lines, row, section.index(), resized.then_some(header.size()), symbols.as_ref())?;
+                lld(&mut lines, row, *section, resized.then_some(header.size()), symbols.as_ref())?;
             } else {
                 lines[row.index].replace_range(row.size, &format!("{:#10x}", header.size()));
             }
@@ -138,7 +139,7 @@ fn lld_row(line: &str) -> Option<ParsedRow<'_>> {
     Some((path, name, address, column::<2>(line)?))
 }
 
-type Sizes<'a> = BTreeMap<(usize, u64, &'a [u8]), Option<u64>>;
+type Sizes<'a> = BTreeMap<(SectionId, u64, &'a [u8]), Option<u64>>;
 
 fn symbol_sizes<'a>(data: &'a [u8], view: Elf64View<'_>) -> Option<Sizes<'a>> {
     let mut sizes = BTreeMap::new();
@@ -153,7 +154,7 @@ fn symbol_sizes<'a>(data: &'a [u8], view: Elf64View<'_>) -> Option<Sizes<'a>> {
             let offset = u32::from_le_bytes(symbol[..4].try_into().ok()?) as usize;
             let name = strings.get(offset..)?;
             let name = &name[..name.iter().position(|&byte| byte == 0)?];
-            let section = u16::from_le_bytes(symbol[6..8].try_into().ok()?) as usize;
+            let section = SectionId::from_u32(u16::from_le_bytes(symbol[6..8].try_into().ok()?).into());
             let value = u64::from_le_bytes(symbol[8..16].try_into().ok()?);
             let size = u64::from_le_bytes(symbol[16..24].try_into().ok()?);
             sizes
@@ -169,7 +170,7 @@ fn symbol_sizes<'a>(data: &'a [u8], view: Elf64View<'_>) -> Option<Sizes<'a>> {
     Some(sizes)
 }
 
-fn lld(lines: &mut [String], row: Row, section: usize, size: Option<u64>, symbols: Option<&Sizes<'_>>) -> Option<()> {
+fn lld(lines: &mut [String], row: Row, id: SectionId, size: Option<u64>, symbols: Option<&Sizes<'_>>) -> Option<()> {
     if let Some(size) = size {
         lines[row.index].replace_range(row.size, &format!("{size:>8x}"));
     }
@@ -178,7 +179,7 @@ fn lld(lines: &mut [String], row: Row, section: usize, size: Option<u64>, symbol
             let align = column::<3>(line)?;
             let Some(name) = line[align.end..].strip_prefix("                 ") else { break };
             let value = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
-            let size = (*symbols.get(&(section, value.checked_sub(row.address)?, name.as_bytes()))?)?;
+            let size = (*symbols.get(&(id, value.checked_sub(row.address)?, name.as_bytes()))?)?;
             let range = column::<2>(line)?;
             line.replace_range(range, &format!("{size:>8x}"));
         }
@@ -188,8 +189,9 @@ fn lld(lines: &mut [String], row: Row, section: usize, size: Option<u64>, symbol
 
 #[cfg(test)]
 mod tests {
-    use super::{Rows, lld};
+    use super::{Rows, SectionId, lld};
     use std::collections::BTreeMap;
+    const TEXT: SectionId = SectionId::from_u32(1);
 
     #[test]
     fn gnu_contributions_keep_addresses_and_paths_in_both_name_layouts() {
@@ -210,9 +212,9 @@ mod tests {
             "            12d0             12d0       14     1                 work".to_owned(),
             "            1300             1300        4     4         b.o:(.data)".to_owned(),
         ];
-        let sizes = BTreeMap::from([((1, 0, b"work".as_slice()), Some(12))]);
+        let sizes = BTreeMap::from([((TEXT, 0, b"work".as_slice()), Some(12))]);
         let row = Rows::new(&lines, true).get("a.o", ".text").unwrap();
-        lld(&mut lines, row, 1, Some(12), Some(&sizes)).unwrap();
+        lld(&mut lines, row, TEXT, Some(12), Some(&sizes)).unwrap();
         assert!(lines[0].contains("        c     1         a.o:(.text)"));
         assert!(lines[1].contains("        c     1                 work"));
         assert!(lines[2].contains("        4     4         b.o:(.data)"));
@@ -232,9 +234,9 @@ mod tests {
             "            12d0             12d0       14     1                 work".to_owned(),
         ];
         let original = lines[0].clone();
-        let sizes = BTreeMap::from([((1, 0, b"work".as_slice()), Some(12))]);
+        let sizes = BTreeMap::from([((TEXT, 0, b"work".as_slice()), Some(12))]);
         let row = Rows::new(&lines, true).get("a.o", ".text").unwrap();
-        lld(&mut lines, row, 1, None, Some(&sizes)).unwrap();
+        lld(&mut lines, row, TEXT, None, Some(&sizes)).unwrap();
         assert_eq!(lines[0], original);
         assert!(lines[1].contains("        c     1                 work"));
     }

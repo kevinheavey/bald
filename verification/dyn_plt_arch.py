@@ -10,7 +10,7 @@ from dyn_parity import build_probe, fixture
 
 HERE = Path(__file__).resolve().parent
 DEST = HERE / "DynPltArchRust.lean"
-PIN = "2898a6ada5b2e09d1e25854365451ee8fa02ce0ace3546f5debfa6d4537383c7"
+PIN = "336edd8e80075e76491f94b6142862ab3896c630f6881674f334baaa192c04a1"
 SOURCES = {
     "bald-output-plt": "write_plt_aarch64 write_plt_riscv64 write_plt_loongarch write_plt_arm "
                        "write_plt_sh4 write_plt_s390x write_plt_ppc32 write_plt_sparc64 write_plt_m68k "
@@ -38,6 +38,8 @@ def source():
             if not m:
                 raise ValueError(f"missing function {name}")
             parts.append(m[0])
+        if crate == "bald-elf-ppc32":
+            parts.append(re.search(r"impl Stub<.*? for Slot \{.*?\n}", text, re.S)[0])
         if crate == "bald-elf-loongarch":
             for field in ["PLT_ENTRY", "PLT_ENTRY_LD_W", "BREAK", "PLT0", "PLT0_32"]:
                 parts.append(re.search(r"const " + field + r": .*? = (?:\[.*?\]|\w+);", text, re.S)[0])
@@ -90,7 +92,13 @@ def generate(raw):
     branch = hexes(aa)[-1]
     arm = body("write_plt_arm")
     thumb, top, upper, middle, load, normal = [x for x in hexes(arm.split("let off = off as u32")[1]) if num(x) > 0xffff][:6]
-    p32 = hexes(body("address_stub"))
+    # The slot stub and direct branch now choose different registers by type.
+    if "address_stub::<Slot, _>" not in body("load_stub") or "let rd = S::SCRATCH;" not in body("address_stub"):
+        raise ValueError("PPC32 slot register selection")
+    rd, = pattern(raw, r"for Slot \{ const SCRATCH: u32 = (\d+);")
+    addis, addi = map(num, hexes(body("address_stub")))
+    first, dst, src = map(int, re.findall(r"rd << (\d+)", body("address_stub")))
+    p32 = [hex(addis | rd << first), hex(addi | rd << dst | rd << src)]
     p64 = hexes(body("write_stub"))
     v1 = hexes(raw.split("fn write_stub(")[1].split(" fn ")[0])
     adjust, split = pattern(body("ha"), r"wrapping_add\((\w+)\) >> (\d+)")
@@ -217,7 +225,8 @@ def controls(raw):
         ("value + 0x800", "value + 0x400"), ("hi << 12", "hi << 11"),
         ("0x000e_0367", "0x000e_0167"), ("0x1a00_000f", "0x1a00_0010"),
         ("immediate & 3", "immediate & 1"), ("0xe28c_ca00", "0xe28c_cb00"),
-        ("0x3d6c_0000", "0x3d6d_0000"), ("0x3068_0000", "0x3069_0000"),
+        ("0x3c0c_0000", "0x3c0d_0000"), ("0x3068_0000", "0x3069_0000"),
+        ("SCRATCH: u32 = 11", "SCRATCH: u32 = 12"), ("rd << 16", "rd << 17"),
         ("as i64 >> 1)", "as i64 >> 2)"), ("0xd004", "0xd003"),
         ("0x0410_0000", "0x0411_0000"), ("0x4e, 0xfb", "0x4e, 0xfa"),
     ]

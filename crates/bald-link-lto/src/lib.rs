@@ -745,7 +745,7 @@ pub fn run<'link: 'options, 'options>(
     let mut by_plugin: Vec<Vec<(usize, Vec<c_int>)>> = (0..count).map(|_| Vec::new()).collect();
     // Keep implicit shared exports visible without blocking devirtualization.
     let whole_program = options.plugin.lld
-        && matches!(options.plugin.kind, bald_link_lto_plugin::OutputKind::Shared)
+        && matches!(options.plugin.kind, bald_lto_abi::OutputKind::Shared)
         && options.plugin.arguments.iter().any(|arg| arg == "whole-program-visibility");
     let (visibility, dispatch) = resolutions.into_dispatch();
     for (id, mut values) in dispatch {

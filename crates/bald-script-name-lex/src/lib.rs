@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 // GNU SCRIPT-state NAME classes; file lists and wildcard patterns use other modes.
 #[inline]
 pub fn first(byte: u8) -> bool {
@@ -168,29 +170,29 @@ pub fn lld_script(byte: u8) -> bool {
         )
 }
 
-pub fn lld_assignment_len(source: &[u8]) -> usize {
+pub fn lld_assignment_len(source: &[u8]) -> Option<NonZeroUsize> {
     if source.starts_with(b"<<=") || source.starts_with(b">>=") {
-        return 3;
+        return NonZeroUsize::new(3);
     }
     if source.get(1) == Some(&b'=')
         && source.first().is_some_and(|byte| matches!(byte, b'+' | b'-' | b'*' | b'/' | b'!' | b'&' | b'^' | b'|'))
     {
-        2
+        NonZeroUsize::new(2)
     } else {
-        0
+        None
     }
 }
 
 /// Length of `.` glued to an assignment operator (`.=`, `.+=`, ...), which
-/// the script lexers read as one name; 0 if `source` does not start so.
-pub fn dot_assignment_len(source: &[u8]) -> usize {
-    let Some(rest) = source.strip_prefix(b".") else { return 0 };
+/// the script lexers read as one name.
+pub fn dot_assignment_len(source: &[u8]) -> Option<NonZeroUsize> {
+    let rest = source.strip_prefix(b".")?;
     if rest.starts_with(b"=") && !rest.starts_with(b"==") {
-        2
+        NonZeroUsize::new(2)
     } else if rest.starts_with(b"!=") {
-        0
+        None
     } else {
-        lld_assignment_len(rest).checked_add(1).filter(|&len| len > 1).unwrap_or(0)
+        lld_assignment_len(rest)?.checked_add(1)
     }
 }
 
@@ -203,4 +205,15 @@ pub fn ignored_warning(byte: u8) -> String {
     } else {
         format!("ignoring invalid character `\\{byte:03o}` in script")
     }
+}
+
+#[test]
+fn glued_assignment_operators_exclude_comparisons() {
+    for (bytes, len) in [(b".=x".as_slice(), 2), (b".+=1", 3), (b".<<=3", 4), (b".>>=2", 4)] {
+        assert_eq!(dot_assignment_len(bytes).map(NonZeroUsize::get), Some(len));
+    }
+    for bytes in [b".==x".as_slice(), b".!=x", b".", b". +=", b"+="] {
+        assert_eq!(dot_assignment_len(bytes), None);
+    }
+    assert_eq!(lld_assignment_len(b"!="), NonZeroUsize::new(2));
 }

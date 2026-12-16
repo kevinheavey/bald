@@ -4,7 +4,9 @@ use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoSection, parse_bytes};
 use bald_macho_live::{compute, compute_with_edges, unwind_edges};
 use bald_macho_live_state::index::names as index_names;
-use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_SECT, Nlist64, RelocationInfo};
+use bald_macho_types::{
+    CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS, N_EXT, N_SECT, Nlist64, RelocationInfo,
+};
 
 #[test]
 fn reached_names_expand_once_without_consuming_unreached_names() {
@@ -12,6 +14,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
     Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
     Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
     Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+    Le::put_at(&mut data, 24, MH_SUBSECTIONS_VIA_SYMBOLS);
     let strings = b"\0shared\0unused\0entry\0";
     data[32..32 + strings.len()].copy_from_slice(strings);
     let mut object = parse_bytes("shared-definitions.o".into(), &data).unwrap();
@@ -97,7 +100,7 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
         for (section, expected) in [false, true, false, true, true, false].into_iter().enumerate() {
             assert_eq!(live.get(AtomId::from_indices_unchecked(0, section)), Some(expected));
         }
-        let taken_name = |name: &[u8]| live.name_is_referenced(names.find(name).unwrap().index());
+        let taken_name = |name: &[u8]| live.name_is_referenced(names.find(name).unwrap());
         assert!(taken_name(b"shared"));
         assert!(!taken_name(b"unused"));
         assert_eq!(live.sections[1], [false, false]);

@@ -7,26 +7,25 @@ pub mod ppc64;
 pub mod tls;
 pub mod unapplied;
 use bald_elf_types::Arch;
-use bald_input_types::{GlobalId, InputSectionId, ObjectFile};
+use bald_input_types::{GlobalId, InputSectionId, ObjectFile, SymbolId};
 use bald_layout_placement::DROPPED;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
 #[inline(always)]
 pub fn aarch64_call_plt(
-    obj: &ObjectFile<'_>,
-    resolution: &Resolution<'_>,
-    layout: &RelocationLayout<'_, '_>,
-    job: &Job,
-    sym_idx: usize,
-    cache: &mut (usize, Option<i64>),
+    symbol: SymbolId,
+    cache: &mut Option<(SymbolId, Option<i64>)>,
+    lookup: impl FnOnce(SymbolId) -> Option<u64>,
 ) -> Option<i64> {
-    if cache.0 != sym_idx {
-        let global = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-        *cache =
-            (sym_idx, layout.dynamic.as_ref()?.preemptible_plt(layout.outsecs, global).map(|address| address as i64));
+    if let Some((cached, value)) = *cache
+        && cached == symbol
+    {
+        return value;
     }
-    cache.1
+    let value = lookup(symbol).map(|address| address as i64);
+    *cache = Some((symbol, value));
+    value
 }
 #[cold]
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -35,7 +34,7 @@ pub fn weak_call_plt(
     resolution: &Resolution<'_>,
     layout: &RelocationLayout<'_, '_>,
     job: &Job,
-    sym_idx: usize,
+    symbol: SymbolId,
     rtype: u32,
 ) -> Option<i64> {
     let dynamic = layout.dynamic.as_ref()?;
@@ -70,7 +69,7 @@ pub fn weak_call_plt(
     if !call {
         return None;
     }
-    let index = sym_idx.checked_sub(obj.first_global)?;
+    let index = symbol.index().checked_sub(obj.first_global)?;
     let global = *resolution.file_globals[job.section.file().index()].get(index)?;
     let resolved = &resolution.globals[global.index()];
     if !resolved.is_undefined_weak(resolution.values.get(global))
@@ -252,26 +251,28 @@ pub struct KeptTwinCache<'a, 'data, 'link> {
     obj: &'a ObjectFile<'link>,
     layout: &'a RelocationLayout<'data, 'link>,
     job: &'a Job,
-    symbol: usize,
-    value: Option<u64>,
+    last: Option<(SymbolId, Option<u64>)>,
 }
 impl<'a, 'data, 'link> KeptTwinCache<'a, 'data, 'link> {
     pub fn new(obj: &'a ObjectFile<'link>, layout: &'a RelocationLayout<'data, 'link>, job: &'a Job) -> Self {
-        Self { obj, layout, job, symbol: usize::MAX, value: None }
+        Self { obj, layout, job, last: None }
     }
     #[inline]
-    pub fn find(&mut self, symbol: usize, offset: u64) -> anyhow::Result<Option<u64>> {
-        if self.symbol != symbol {
-            let source = &self.obj.sections[self.job.section.section().index()];
-            self.value = if !self.layout.lld && !discarded::gnu_ignored(self.obj.section_name(source)) {
-                discarded::check(self.obj, self.job, self.layout, symbol, offset)?;
-                None // GNU retains an error's null value, never a COMDAT twin.
-            } else {
-                kept_twin(self.obj, self.layout, self.job, symbol)
-            };
-            self.symbol = symbol;
+    pub fn find(&mut self, symbol: SymbolId, offset: u64) -> anyhow::Result<Option<u64>> {
+        if let Some((cached, value)) = self.last
+            && cached == symbol
+        {
+            return Ok(value);
         }
-        Ok(self.value)
+        let source = &self.obj.sections[self.job.section.section().index()];
+        let value = if !self.layout.lld && !discarded::gnu_ignored(self.obj.section_name(source)) {
+            discarded::check(self.obj, self.job, self.layout, symbol.index(), offset)?;
+            None // GNU retains an error's null value, never a COMDAT twin.
+        } else {
+            kept_twin(self.obj, self.layout, self.job, symbol.index())
+        };
+        self.last = Some((symbol, value));
+        Ok(value)
     }
 }
 /// The loader-filled address slot of a locally bound IFUNC whose GOT
@@ -337,7 +338,7 @@ pub fn forced_import_field(
     resolution: &Resolution<'_>,
     layout: &RelocationLayout<'_, '_>,
     job: &Job,
-    symbol: usize,
+    symbol: SymbolId,
     rtype: u32,
 ) -> bool {
     layout.noinhibit_exec
@@ -345,6 +346,7 @@ pub fn forced_import_field(
         && layout.arch == bald_elf_types::Arch::X86_64
         && rtype == bald_elf_types::R_X86_64_PC32
         && symbol
+            .index()
             .checked_sub(obj.first_global)
             .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))
             .is_some_and(|g| {

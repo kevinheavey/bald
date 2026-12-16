@@ -226,12 +226,10 @@ impl DemandScan {
         let scan = cache.get_or_insert_with(|| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None));
         let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
         let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
-        let bits = (total * 16).next_power_of_two().max(64);
         scan.interest.hits = Arc::default();
         let names = Arc::make_mut(&mut scan.interest.names);
         names.track_weak |= demand.track_weak;
-        names.slots.reserve(largest.saturating_sub(names.slots.len()));
-        names.resize_bloom(bits);
+        names.resize_for(total, largest);
         let mut old = Arc::unwrap_or_clone(std::mem::take(&mut scan.libraries)).into_iter().peekable();
         let mut old_slots = Arc::unwrap_or_clone(std::mem::take(&mut scan.slots)).into_iter();
         scan.libraries = Arc::new(libraries.iter().map(|&(library, _)| library).collect());
@@ -249,7 +247,7 @@ impl DemandScan {
                 .collect(),
         );
         debug_assert!(old.next().is_none());
-        let count = names.slots.len();
+        let count = names.slot_count();
         scan.seen = Arc::new(FirstSeen::new(count));
         scan.scanned.resize(group_limit(files, *scan.libraries.last().unwrap_or(&0)), false);
         let mut group = scan.restarted_with(scan.seen.clone());
@@ -282,7 +280,7 @@ impl DemandScan {
             return never;
         }
         let names = &self.interest.names;
-        let shared = referrers.referenced_slots(names.slots.len(), |name| {
+        let shared = referrers.referenced_slots(names.slot_count(), |name| {
             names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0)
         });
         let (never_at, focus) = bald_resolve_demand_state::focus(&probe.seen, &self.slots, &shared);
@@ -326,7 +324,7 @@ impl DemandScan {
             })
             .collect();
         let mut policy = PluginRescan { inputs, boundary, names, original: FxHashSet::default() };
-        policy.bind(&self.interest.names.slots);
+        policy.bind(&self.interest.names);
         self.plugin_rescan = Some(Arc::new(policy));
     }
     pub fn force_archive_roots<'link, T: ExtractionInput<'link>>(
@@ -390,7 +388,7 @@ impl DemandScan {
         let mut scan = Self::empty(interest, Arc::new(slots), Arc::new(libraries), limit);
         scan.plugin_rescan = plugin_rescan;
         if let Some(policy) = &mut scan.plugin_rescan {
-            Arc::make_mut(policy).bind(&scan.interest.names.slots);
+            Arc::make_mut(policy).bind(&scan.interest.names);
         }
         scan.update(par, demand);
         scan
@@ -399,7 +397,7 @@ impl DemandScan {
         Self {
             asked: libraries.as_ref().clone(),
             libraries,
-            seen: Arc::new(FirstSeen::new(interest.names.slots.len())),
+            seen: Arc::new(FirstSeen::new(interest.names.slot_count())),
             interest,
             slots,
             scanned: vec![false; limit],
@@ -428,7 +426,7 @@ impl DemandScan {
         self.scanned.copy_from_slice(&demand.live[..limit]);
     }
     pub fn restarted(&self) -> Self {
-        self.restarted_with(Arc::new(FirstSeen::new(self.interest.names.slots.len())))
+        self.restarted_with(Arc::new(FirstSeen::new(self.interest.names.slot_count())))
     }
     fn restarted_with(&self, seen: Arc<FirstSeen>) -> Self {
         Self {

@@ -34,10 +34,10 @@ fn split_addresses(
                     last: end,
                     flags: order[first..=end].iter().fold(0, |flags, id| {
                         flags
-                            | if bald_layout_insert_contract::empty_load_permissions(Some(script), &outputs[*id]) {
+                            | if bald_layout_insert_contract::empty_load_permissions(script, &outputs[*id]) {
                                 0
                             } else {
-                                outputs[*id].perm()
+                                outputs[*id].perm().bits()
                             }
                     }),
                     vaddr: 0,

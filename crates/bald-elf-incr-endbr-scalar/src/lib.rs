@@ -45,10 +45,10 @@ struct BoundTarget {
 
 impl BoundTarget {
     #[inline(always)]
-    fn resolve(member: &Member, row: &[u8]) -> Option<Self> {
-        let index = Le::read::<u32>(row, 12)?;
+    fn resolve(member: &Member, row: &[u8; 24]) -> Option<Self> {
+        let index = Le::get_at::<u32>(row, 12);
         let at = member.bindings.binary_search_by_key(&index, |row| row.index).ok()?;
-        Some(Self { address: member.bindings[at].address, addend: Le::read::<i64>(row, 16)? })
+        Some(Self { address: member.bindings[at].address, addend: Le::get_at::<i64>(row, 16) })
     }
 
     #[inline(always)]
@@ -97,7 +97,7 @@ pub struct Repair {
 include!("prepare.rs");
 
 pub fn threaded(reference: &Reference, row: &[u8], tree: &Tree<'_>) -> Option<()> {
-    if reference.targets.len() != 1 || Le::read::<i64>(row, 16)? != -4 {
+    if reference.targets.len() != 1 || Le::get_at::<i64>(row, 16) != -4 {
         return None;
     }
     let offset = *reference.targets.iter().next()?;

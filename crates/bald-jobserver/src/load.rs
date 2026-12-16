@@ -63,7 +63,7 @@ pub(super) fn fair_share_now() -> Option<usize> {
 /// may use. This process's runnable threads (this one, helpers it started)
 /// are not competition; early in a link there are few to look at.
 pub(super) fn others() -> Option<(usize, usize)> {
-    let cpus = bald_pool_topology::usable_cpus();
+    let cpus = bald_pool_topology::usable_cpus().get();
     let running = runnable(&File::open("/proc/loadavg").ok()?)?;
     Some((running.saturating_sub(own_runnable()), cpus))
 }
@@ -116,7 +116,7 @@ fn runnable(loadavg: &File) -> Option<usize> {
 impl LoadSlots {
     pub(super) fn start() -> Option<Self> {
         let loadavg = File::open("/proc/loadavg").ok()?;
-        let cpus = bald_pool_topology::usable_cpus();
+        let cpus = bald_pool_topology::usable_cpus().get();
         // Workers waiting for a token refresh the sampled budget: no thread
         // of its own, and no sampling while every worker is running or idle.
         let shared = Arc::new_cyclic(|this: &Weak<Shared>| {

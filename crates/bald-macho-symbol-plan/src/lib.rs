@@ -107,11 +107,11 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     resolved_imports =
         keep_imports(par, resolved_imports, |name| !globals.contains_key(name) && !commons.contains_key(name));
     if let Some(live) = live {
-        commons.retain(|name, _| live.name_is_referenced(name.index()));
+        commons.retain(|&name, _| live.name_is_referenced(name));
         // Only an absolute definition is dropped, so only names that had
         // one are visited rather than every definition.
         for name in absolute {
-            if matches!(globals.get(&name), Some(Def::Absolute { .. })) && !live.name_is_referenced(name.index()) {
+            if matches!(globals.get(&name), Some(Def::Absolute { .. })) && !live.name_is_referenced(name) {
                 globals.remove(&name);
             }
         }
@@ -123,7 +123,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         names,
         import_ordinal,
         demangle,
-        |name| live.is_none_or(|live| live.name_is_referenced(name.index())),
+        |name| live.is_none_or(|live| live.name_is_referenced(name)),
     )?;
     let alias_warnings = aliases.warnings;
     let alias_common_targets = aliases.commons;

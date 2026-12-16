@@ -91,7 +91,8 @@ fn joined(value: i64, data_word: u64, got_addend: i64, got_word: u64, big: bool)
     image[8..16].copy_from_slice(&if big { data_word.to_be_bytes() } else { data_word.to_le_bytes() });
     image[24..32].copy_from_slice(&if big { got_word.to_be_bytes() } else { got_word.to_le_bytes() });
     if state.active() {
-        super::write_table(&mut image, 32, hints.bytes, &plan.words, big).unwrap();
+        super::write_table(&mut image, bald_address_domains::FileOffset::new(32), hints.bytes, &plan.words, big)
+            .unwrap();
         let mut patched = 0;
         each(sites, |site| {
             patched += u64::from(super::patch(&mut image, site, |address| Ok(8 + (address - BASE)), big).unwrap());
@@ -250,4 +251,16 @@ mod proofs {
         kani::cover!(super::fits(data) && !super::fits(got), "two packed records, one site");
         kani::cover!(!super::fits(data) && super::fits(got), "only GOT packed");
     }
+}
+
+#[test]
+fn table_rejects_invalid_reservations_before_the_first_store() {
+    use bald_address_domains::FileOffset;
+    let mut bytes = [0xa5; 16];
+    for (at, size, words) in [(1, 16, &[2][..]), (0, 7, &[2]), (u64::MAX - 4, 8, &[2]), (0, 16, &[2, 4, 6])] {
+        assert!(super::write_table(&mut bytes, FileOffset::new(at), size, words, false).is_err());
+        assert_eq!(bytes, [0xa5; 16]);
+    }
+    super::write_table(&mut bytes, FileOffset::new(u64::MAX), 0, &[], false).unwrap();
+    assert_eq!(bytes, [0xa5; 16]);
 }

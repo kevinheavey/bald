@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 /// An address and file reservation with representable ends and a used prefix.
 ///
 /// ```compile_fail,E0616
@@ -40,10 +42,16 @@ impl Area {
     pub fn with_used(self, used: u64) -> Option<Self> {
         (used <= self.capacity).then_some(Self { used, ..self })
     }
-    /// Reserve a trailer that is emitted but replaced by the next append.
+    /// End an .eh_frame write with the zero length that the next append will replace.
     #[inline]
-    pub fn with_trailer(self, used: u64, trailer: u64) -> Option<Self> {
-        (used.checked_add(trailer)? <= self.capacity).then_some(Self { used, ..self })
+    pub fn finish_eh_frame(self, records: &mut Vec<u8>) -> Option<Self> {
+        const END: [u8; 4] = 0u32.to_le_bytes();
+        let used = self.used.checked_add(records.len() as u64)?;
+        if used.checked_add(END.len() as u64)? > self.capacity {
+            return None;
+        }
+        records.extend_from_slice(&END);
+        Some(Self { used, ..self })
     }
     #[inline]
     pub fn cursor(self) -> Cursor {
@@ -78,15 +86,15 @@ impl Cursor {
 
     /// Reserve aligned bytes. A zero alignment means one, and a refusal preserves the cursor.
     pub fn take(&mut self, size: u64, align: u64) -> Result<u64, String> {
-        let align = align.max(1);
+        let align = NonZeroU64::new(align).unwrap_or(NonZeroU64::MIN);
         let aligned = if align.is_power_of_two() {
-            bald_arithmetic::checked_align_up_pow2(self.next, align)
+            bald_arithmetic::checked_align_up_pow2(self.next, align.get())
         } else if self.next == 0 {
             Some(0)
         } else {
             // The first multiple at or above next starts the block after its preceding byte.
             let previous = self.next - 1;
-            next_block(previous, align, previous % align)
+            next_block(previous, align)
         };
         self.take_aligned(aligned, size)
     }
@@ -129,8 +137,8 @@ impl Cursor {
     }
 }
 
-fn next_block(previous: u64, align: u64, remainder: u64) -> Option<u64> {
-    (previous - remainder).checked_add(align)
+fn next_block(previous: u64, align: NonZeroU64) -> Option<u64> {
+    (previous - super::block_offset(previous, align)).checked_add(align.get())
 }
 
 #[cfg(kani)]

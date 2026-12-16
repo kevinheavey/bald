@@ -1,5 +1,5 @@
 use bald_elf_abi::layout::Layout;
-use bald_fast_relink_plan::{FastPatchPlan, FastRelinkMiss, FastVerdict};
+use bald_fast_relink_plan::{CacheUpdatePlan, FastPatchPlan, FastRelinkMiss, FastVerdict, NullUpdatePlan};
 use bald_input_cache_patch::{BuildIdDescriptor, FieldWrite, PatchPlan};
 use bald_input_cache_state::CacheRead;
 use bald_input_types::SymbolId;
@@ -8,44 +8,42 @@ use bald_input_types::SymbolId;
 /// earlier repairs, including entries that precede any renames.
 #[inline]
 pub fn prepare(cache: CacheRead<'_>, verdict: FastVerdict) -> FastVerdict {
-    let rename = match &verdict {
-        FastVerdict::Null(plan) => &plan.rename,
-        FastVerdict::Patch(plan) => &plan.cache.rename,
-        FastVerdict::Full(_) => return verdict,
+    let collect = |plan: &CacheUpdatePlan| match &plan.rename {
+        None => Some(Vec::new()),
+        Some(rename) => repairs(cache, &rename.renamed),
     };
-    let Some(rename) = rename else { return verdict };
-    let Some(repairs) = repairs(cache, &rename.renamed) else {
-        return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
-    };
-    if repairs.is_empty() {
-        return verdict;
-    }
-    apply_repairs(cache, verdict, repairs)
-}
-
-#[inline(never)]
-fn apply_repairs(cache: CacheRead<'_>, verdict: FastVerdict, repairs: Vec<FieldWrite>) -> FastVerdict {
     match verdict {
+        FastVerdict::Full(_) => verdict,
         FastVerdict::Patch(mut plan) => {
-            plan.output.repairs.extend(repairs);
+            let Some(repairs) = collect(&plan.cache) else {
+                return FastVerdict::Full(FastRelinkMiss::InputProofFailed);
+            };
+            if !repairs.is_empty() {
+                plan.output.repairs.extend(repairs);
+            }
             FastVerdict::Patch(plan)
         }
         FastVerdict::Null(plan) => {
-            let Some(loaded) = cache.loaded() else { return FastVerdict::Full(FastRelinkMiss::CacheUnavailable) };
-            let output = PatchPlan {
-                lld: false,
-                repairs,
-                originals: Vec::new(),
-                code_rewrites: Vec::new(),
-                metadata: None,
-                files: Vec::new(),
-                build_id: (loaded.bid_kind == 1)
-                    .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
-            };
-            FastVerdict::Patch(FastPatchPlan { cache: plan.into_update(), output })
+            let Some(repairs) = collect(&plan) else { return FastVerdict::Full(FastRelinkMiss::InputProofFailed) };
+            if repairs.is_empty() { FastVerdict::Null(plan) } else { promote(cache, plan, repairs) }
         }
-        full @ FastVerdict::Full(_) => full,
     }
+}
+
+#[inline(never)]
+fn promote(cache: CacheRead<'_>, plan: NullUpdatePlan, repairs: Vec<FieldWrite>) -> FastVerdict {
+    let Some(loaded) = cache.loaded() else { return FastVerdict::Full(FastRelinkMiss::CacheUnavailable) };
+    let output = PatchPlan {
+        lld: false,
+        repairs,
+        originals: Vec::new(),
+        code_rewrites: Vec::new(),
+        metadata: None,
+        files: Vec::new(),
+        build_id: (loaded.bid_kind == 1)
+            .then_some(BuildIdDescriptor { output_offset: loaded.bid_off, len: loaded.bid_len }),
+    };
+    FastVerdict::Patch(FastPatchPlan { cache: plan.into_update(), output })
 }
 
 fn basename(path: &str) -> &[u8] {

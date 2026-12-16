@@ -9,7 +9,7 @@ use bald_pe_names::names::NameMap;
 use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_write_plan::{OutSec, PeOptions, Placement};
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use bald_test_support_pe_prepared::empty_prepared;
 
 fn fixture() -> Prepared<'static> {
@@ -92,8 +92,10 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
         // The runtime table makes the destination 60 bytes long. Its first
         // 4-byte native source then lands at 60, and its 64-byte sibling at 128.
         assert_eq!(prepared.outsecs[1].size, 60);
-        bald_test_support_par::par(|par| bald_pe_directory_merge::apply_objects(par, &mut prepared, &[], &objects, 32))
-            .unwrap();
+        bald_test_support_par::par(|par| {
+            bald_pe_directory_merge::apply_objects(par, &mut prepared, &[], &objects, CommonAlignment::Msvc)
+        })
+        .unwrap();
         assert_eq!(
             prepared.placements[0].iter().map(|p| (p.out.index(), p.off)).collect::<Vec<_>>(),
             [(1, 60), (1, 128)]

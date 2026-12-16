@@ -69,8 +69,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
                 def_sections: Vec::new(),
             },
             8,
-        )
-        .unwrap();
+        );
         assert_eq!(merged.globals.len(), names.len());
         assert!(merged.globals.capacity() >= names.len() + 8);
         assert!(merged.has_common);

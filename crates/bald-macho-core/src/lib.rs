@@ -526,6 +526,14 @@ impl SectionExtent {
     pub fn checked(size: u64, private_tail: u64) -> Option<Self> {
         (private_tail <= size).then_some(Self { size, private_tail })
     }
+    /// Publish exactly the bytes consumed by the placement cursor.
+    pub fn with_used(self, used: u64) -> Option<Self> {
+        Some(Self { private_tail: self.size.checked_sub(used)?, ..self })
+    }
+    /// Grow a fresh allocation and hide the reserve for exact-sized sections.
+    pub fn with_reserve(self, reserve: u64, private: bool) -> Option<Self> {
+        Some(Self { size: self.size.checked_add(reserve)?, private_tail: if private { reserve } else { 0 } })
+    }
     pub fn allocated(self) -> u64 {
         self.size
     }
@@ -537,20 +545,14 @@ impl SectionExtent {
     }
 }
 
-/// The room an incremental image gives an atom of `size` bytes from a
-/// section with these names and `flags`, the input's: code its `slack`
-/// level's; DWARF frames up to a quarter; a large atom in a section a patch may write, as a C or C++
-/// object's whole data or exception tables are, an eighth more; anything
-/// else just its size. Literals are shared, never rewritten, and
-/// thread-local values are copied per thread.
+/// Code and unwind frames get their configured slack. Large, expandable
+/// data atoms get an eighth extra. Shared literals and TLS keep their exact size.
 pub fn incremental_atom_slot(segname: &str, sectname: &str, flags: u32, size: u64, slack: IncrementalSlack) -> u64 {
     let frames_slack = slack.frames;
     if flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
         return bald_incremental_slots::incremental_code_slot(size, slack.code);
     }
-    // An object's pruned DWARF frames are one atom that grows and shrinks
-    // with its functions; `__unwind_info` finds each frame by offset, so
-    // the gaps slots leave are never walked.
+    // __unwind_info locates each frame by offset, so gaps between atoms are safe.
     if text_eh_frame(segname, sectname) {
         return if frames_slack == 0 { size } else { (size + size * frames_slack / 1000 + 32).next_multiple_of(8) };
     }

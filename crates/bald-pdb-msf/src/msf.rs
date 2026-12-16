@@ -30,7 +30,7 @@ pub type Kept = std::collections::BTreeMap<usize, Vec<std::ops::Range<usize>>>;
 
 /// Query pages in increasing order. The producer supplies sorted ranges;
 /// normalize other callers once, without joining partial-page ranges.
-fn kept_pages(kept: &Kept, stream: usize, block_size: usize) -> impl FnMut(usize) -> bool + '_ {
+fn kept_pages(kept: &Kept, stream: usize, BlockSize(block_size): BlockSize) -> impl FnMut(usize) -> bool + '_ {
     let ranges = kept.get(&stream).map(Vec::as_slice).unwrap_or_default();
     let ranges = if ranges.is_sorted_by_key(|r| r.start) {
         std::borrow::Cow::Borrowed(ranges)
@@ -198,7 +198,7 @@ impl<'a> Reader<'a> {
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
-            let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, bs));
+            let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in pages.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let at = page as usize * bs;
                 // Global type remapping may dirty many adjacent symbol pages.
@@ -298,7 +298,7 @@ impl<'a> Reader<'a> {
             }
             list.truncate(count);
             *size = data.len();
-            let changed = changed_pages(par, self, list, data, kept_pages(kept, i, bs));
+            let changed = changed_pages(par, self, list, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in list.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let mut page_bytes = vec![0; bs];
                 page_bytes[..chunk.len()].copy_from_slice(chunk);

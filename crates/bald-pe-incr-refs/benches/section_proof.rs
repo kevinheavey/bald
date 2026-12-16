@@ -1,6 +1,7 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR64, Reloc, SymbolId};
 use bald_pe_incr_refs::{CodeReferences, InteriorTargets, RelocationOptions};
+use bald_pe_write_types::InputSectionRef;
 use bald_test_support_pe::coff_proof::{ProofMode, bytes, roles};
 use std::{hint::black_box, time::Instant};
 #[global_allocator]
@@ -38,7 +39,9 @@ fn main() {
             data_crcs: None,
             interiors: Some(&targets),
         };
-        let mut proof = options.proof(black_box(&object), 0, 0, black_box(&roles)).unwrap();
+        let mut proof = options
+            .proof(black_box(&object), InputSectionRef::from_indices_unchecked(0, 0), black_box(&roles))
+            .unwrap();
         for i in 0..count {
             let relocation = Reloc {
                 virtual_address: 0,

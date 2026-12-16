@@ -85,7 +85,7 @@ mod spelling {
         let (par, files, cached_classes_current, hidden_local) = (Serial, (), true, false);
         include!("../../src/localize.rs");
 
-        let actual = super::record_mut(records, 0).unwrap();
+        let actual = super::record_mut(records, GlobalId::from_usize_unchecked(0)).unwrap();
         let visible = if strip { script.bare } else { script.global };
         let expected = if defined && !visible { STB_LOCAL } else { binding };
         assert!(actual.binding() == expected);

@@ -5,7 +5,7 @@ pub(super) struct Mapping<'a> {
     pub bytes: &'a [u8],
 }
 
-pub(super) fn section<'a>(data: &'a [u8], header: &[u8]) -> Option<Mapping<'a>> {
+pub(super) fn section<'a>(data: &'a [u8], header: &[u8; 40]) -> Option<Mapping<'a>> {
     let rva = u32_at(header, 12)?;
     let raw = u32_at(header, 20)? as usize;
     let size = u32_at(header, 16)? as usize;

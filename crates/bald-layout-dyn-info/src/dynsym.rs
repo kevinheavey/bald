@@ -247,9 +247,9 @@ fn output_base(bytes: &mut Vec<u8>) -> usize {
 
 // SAFETY: start..=start+name.len() is exclusively reserved for this name.
 #[inline(always)]
-unsafe fn write_name(base: usize, start: usize, name: &[u8]) {
+unsafe fn write_name(base: usize, start: DynStringOffset, name: &[u8]) {
     unsafe {
-        let destination = (base as *mut u8).add(start);
+        let destination = (base as *mut u8).add(start.index());
         std::ptr::copy_nonoverlapping(name.as_ptr(), destination, name.len());
         destination.add(name.len()).write(0);
     }

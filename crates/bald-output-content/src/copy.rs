@@ -17,6 +17,11 @@ use bald_output_digest::DIGEST_CHUNK;
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
+enum CopyMode<'link> {
+    Ordinary,
+    Reused(JobGap, Option<(Arch, bool)>),
+    Supplied(&'link [u8]),
+}
 struct JobWriter<'a, 'link> {
     context: Context<'a, 'link>,
     cache: cache::CacheRecorder<'link>,
@@ -31,20 +36,18 @@ impl<'link> JobWriter<'_, 'link> {
     /// A supplied source must be this job's unrelaxed section bytes.
     /// A reused output's gaps are cleared, or given `code_fill`'s padding in
     /// executable sections.
-    unsafe fn run(
-        &self,
-        par: &Par,
-        job: &Job,
-        gap: Option<(JobGap, Option<(Arch, bool)>)>,
-        source: Option<&'link [u8]>,
-    ) {
+    unsafe fn run(&self, par: &Par, job: &Job, mode: CopyMode<'link>) {
         let start = job.output.start();
         let end = job.output.end();
         let object = self.context.files[job.section.file().index()];
         let section_index = job.section.section().index();
         // Check the job against its source here, where the copy reads the
         // section anyway, not in a preflight pass over every cold header.
-        let source = match source.map_or_else(|| object.section_bytes(section_index), Ok).and_then(|source| {
+        let bytes = match mode {
+            CopyMode::Supplied(source) => Ok(source),
+            CopyMode::Ordinary | CopyMode::Reused(..) => object.section_bytes(section_index),
+        };
+        let source = match bytes.and_then(|source| {
             let copied = (source.len() as u64).checked_sub(self.context.layout.deletions.total(job.section));
             if copied != Some(job.output.len() as u64) {
                 return Err(bald_error::internal(format!(
@@ -60,7 +63,7 @@ impl<'link> JobWriter<'_, 'link> {
                 return;
             }
         };
-        if let Some((gap, code)) = gap {
+        if let CopyMode::Reused(gap, code) = mode {
             let fill = |range: &mut [u8], at: usize| match code {
                 Some((arch, traps)) => bald_elf_code_fill::code_fill_for(arch, traps, range, at as u64),
                 None => range.fill(0),
@@ -125,7 +128,7 @@ impl MergeWriter<'_> {
             if output_section.flags & SHF_COMPRESSED != 0 {
                 return;
             }
-            let base = self.validated.offset(output_section.offset.get());
+            let base = self.validated.offset(output_section.offset);
             let compare = self.compare_metadata && output_section.flags & SHF_ALLOC == 0;
             let write_chunk = |writes: &[MergeWrite<'_>]| {
                 for write in writes {
@@ -208,7 +211,7 @@ impl OrderedCopy<'_, '_, '_> {
                     prefetch_job_source::<true>(self.writer.context.files, self.jobs, index);
                     // SAFETY: run's preflight validated all retained jobs;
                     // these chunks partition their non-overlapping ranges.
-                    unsafe { self.writer.run(par, job, None, None) };
+                    unsafe { self.writer.run(par, job, CopyMode::Ordinary) };
                 }
                 if let Some((digest, chunks)) = self.merge.early_digest {
                     self.digest_piece((digest, chunks), span_index, (start, end), &pieces_left);
@@ -242,9 +245,8 @@ impl OrderedCopy<'_, '_, '_> {
         {
             return;
         }
-        let first_chunk = self.writer.validated.offset(output_section.offset.get()).div_ceil(DIGEST_CHUNK).max(1);
-        let end_chunk = (self.writer.validated.offset((output_section.offset + output_section.size).get())
-            / DIGEST_CHUNK)
+        let first_chunk = self.writer.validated.offset(output_section.offset).div_ceil(DIGEST_CHUNK).max(1);
+        let end_chunk = (self.writer.validated.offset(output_section.offset + output_section.size) / DIGEST_CHUNK)
             .min(digest.boundary_chunk);
         hash_missing_chunks(
             self.merge.output.as_mut_ptr() as usize,
@@ -355,7 +357,7 @@ pub(super) fn run<'a>(
                 let gap = request.plan.job_gaps[range.start + index];
                 // SAFETY: validate_jobs and validate_reused_gaps proved the
                 // source lengths and the disjoint output/gap ranges above.
-                unsafe { writer.run(par, job, Some((gap, code)), None) };
+                unsafe { writer.run(par, job, CopyMode::Reused(gap, code)) };
                 if let Some(gate) = gate {
                     gate.piece_done(piece(job, gap));
                 }
@@ -466,7 +468,7 @@ fn run_fresh<'link>(
                     .internal_context("internal error: fresh copy-job output range overflows")?;
                 let job = Job {
                     section: section_id,
-                    output: writer.validated.range(output_offset.get(), size)?,
+                    output: writer.validated.range(output_offset, size)?,
                     addr: output_section
                         .addr
                         .checked_add(placement.offset)
@@ -487,7 +489,7 @@ fn run_fresh<'link>(
                 }
                 // SAFETY: size came from the source byte slice minus checked
                 // deletion totals, bounds and disjoint finalized placements.
-                unsafe { writer.run(par, &job, None, Some(source)) };
+                unsafe { writer.run(par, &job, CopyMode::Supplied(source)) };
             }
             if record && !file_jobs.is_empty() {
                 cache::record_jobs(cache_ref, object.cache_record, file_jobs, file_dels);
@@ -581,7 +583,7 @@ fn run_compared(
             (request.plan.jobs, request.plan.spans, request.plan.job_gaps),
             output,
             writer.error,
-            |par, job, gap| writer.run(par, job, Some(gap), None),
+            |par, job, (gap, code)| writer.run(par, job, CopyMode::Reused(gap, code)),
         );
     }
 }

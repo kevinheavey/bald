@@ -14,8 +14,8 @@ DEST = Path(__file__).with_name("DynOrderMir.lean")
 PINS = {
     "output-reloc-order": "acc040e6a7ea1a6da8d59853",
     "bucket-sort": "2c43a0eefc3ddd6ff839d459",
-    "output-dyn-relocs": "dcb374a3696be7ba2f225f15",
-    "output-dyn": "9da8304a64e210be5e68a47b",
+    "output-dyn-relocs": "b0235046368f09e98e74c882",
+    "output-dyn": "17d19de5fd02ebb5e2c71ab1",
     "output-record-copy": "ca440f609f282abf73d4f91d",
 }
 CRATES = {

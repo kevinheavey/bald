@@ -314,7 +314,7 @@ pub fn build(
             let object = &objects[atom.object().index()];
             let metadata = &unwind[atom.object().index()];
             if has_plain {
-                for &[offset, encoding] in metadata.plain(atom.section().index()) {
+                for &[offset, encoding] in metadata.plain(atom.section()) {
                     *seed = hash(*seed, hash(hash(0x0050_4c41_494e, offset), encoding));
                 }
             }

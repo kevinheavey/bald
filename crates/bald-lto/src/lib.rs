@@ -538,7 +538,7 @@ impl<'link> LtoPlugin<'link> {
         path: &str,
         options: &[String],
         output_name: &str,
-        output_type: c_int,
+        output_type: bald_lto_abi::OutputKind,
         input_fd_policy: InputFdPolicy,
         wrap: &[String],
         session: Option<std::rc::Rc<bald_par::Turn<'static>>>,
@@ -578,7 +578,7 @@ impl<'link> LtoPlugin<'link> {
             section_policy: bald_lto_section_metadata::Policy::from_options(
                 path,
                 options,
-                output_type != bald_lto_abi::LDPO_REL,
+                !output_type.is_relocatable(),
             ),
             onload_complete: false,
             cleanup_on_drop: true,
@@ -609,7 +609,7 @@ impl<'link> LtoPlugin<'link> {
         // so offer it first.
         tv.push(LdPluginTv { tag: LDPT_MESSAGE, value: cb_message as *const () as usize });
         push_val(&mut tv, LDPT_GNU_LD_VERSION, 23900);
-        push_val(&mut tv, LDPT_LINKER_OUTPUT, output_type);
+        push_val(&mut tv, LDPT_LINKER_OUTPUT, output_type.plugin_type());
         push_str(&mut tv, &mut plugin._strings, LDPT_OUTPUT_NAME, output_name)?;
         for opt in options.as_ref().iter().filter(|s| {
             !matches!(
@@ -672,7 +672,7 @@ impl<'link> LtoPlugin<'link> {
         path: &str,
         _options: &[String],
         _output_name: &str,
-        _output_type: c_int,
+        _output_type: bald_lto_abi::OutputKind,
         input_fd_policy: InputFdPolicy,
         _wrap: &[String],
         _session: Option<std::rc::Rc<bald_par::Turn<'static>>>,

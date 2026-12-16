@@ -75,7 +75,7 @@ impl Routines {
         let mut reg = 20;
         while reg < 32 {
             self.label(prefix, reg);
-            self.emit(0x3980_0000 | displacement(reg, 16)); // li r12,offset
+            self.emit(0x3980_0000 | Register::Vector(reg).displacement()); // li r12,offset
             self.emit(opcode | (reg as u32) << 21); // stvx/lvx vN,r12,r0
             reg += 1;
         }
@@ -83,13 +83,23 @@ impl Routines {
     }
 }
 
-// Register 31 occupies the last slot below the base.
-const fn displacement(reg: u8, size: u32) -> u32 {
-    0x1_0000 - (32 - reg as u32) * size
+enum Register {
+    Scalar(u8),
+    Vector(u8),
+}
+impl Register {
+    // Register 31 occupies the last slot below the base.
+    const fn displacement(self) -> u32 {
+        let (reg, stride) = match self {
+            Self::Scalar(reg) => (reg, 8),
+            Self::Vector(reg) => (reg, 16),
+        };
+        0x1_0000 - (32 - reg as u32) * stride
+    }
 }
 
 const fn scalar_word(opcode: u32, base: u32, reg: u8) -> u32 {
-    opcode | (reg as u32) << 21 | base << 16 | displacement(reg, 8)
+    opcode | (reg as u32) << 21 | base << 16 | Register::Scalar(reg).displacement()
 }
 
 const TABLE: Routines = {

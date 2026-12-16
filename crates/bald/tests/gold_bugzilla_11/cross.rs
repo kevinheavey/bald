@@ -126,14 +126,17 @@ fn pr_20462_arm_exidx_with_phdrs_script() {
     );
     f.gold_ok(&["-shared", "-o", "foo.so", "empty.o", "-T", "rodso.ld"]);
     let phdrs = f.readelf(&["-l"], "foo.so");
-    let segment = |kind: &str| -> Vec<u64> {
-        let line = phdrs.lines().find(|line| line.trim_start().starts_with(kind)).unwrap_or_else(|| panic!("{kind}"));
+    let segment = |names: &[&str]| -> Vec<u64> {
+        let line = phdrs
+            .lines()
+            .find(|line| line.split_whitespace().next().is_some_and(|name| names.contains(&name)))
+            .unwrap_or_else(|| panic!("missing {names:?} in {phdrs}"));
         line.split_whitespace().skip(1).take(5).map(|field| u64::from_str_radix(&field[2..], 16).unwrap()).collect()
     };
-    let load = segment("LOAD");
+    let load = segment(&["LOAD"]);
     assert_eq!((load[0], load[1]), (0, 0), "first PT_LOAD does not map the headers:\n{phdrs}");
     let (addr, offset, size) = f.section("foo.so", ".ARM.exidx").expect(".ARM.exidx");
-    assert_eq!(segment("EXIDX"), vec![offset, addr, addr, size, size], "PT_ARM_EXIDX:\n{phdrs}");
+    assert_eq!(segment(&["EXIDX", "ARM_EXIDX"]), vec![offset, addr, addr, size, size], "PT_ARM_EXIDX:\n{phdrs}");
 }
 
 /// Gold PR 20834: `-z max-page-size=0x10000 -z common-page-size=0x10000`

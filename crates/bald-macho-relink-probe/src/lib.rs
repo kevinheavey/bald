@@ -13,7 +13,7 @@ pub fn cached_foreign_relink(
     fixed: bool,
 ) -> ForeignVerdict {
     let check = Check { cache, snapshot: Once::new(), fixed };
-    bald_fast_relink_probe::cached_foreign_relink(par, cache, inputs, Some(&check))
+    bald_fast_relink_probe::cached_foreign_relink(par, cache, inputs, &check)
 }
 
 struct Check<'link> {

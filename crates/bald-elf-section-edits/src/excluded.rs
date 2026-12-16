@@ -1,7 +1,7 @@
 //! Cold provenance for excluded definitions that resolution left unresolved.
 use anyhow::Result;
 use bald_elf_types::{SHF_EXCLUDE, SHT_NOBITS, STB_WEAK};
-use bald_input_types::{FileRef, InputSymbolId};
+use bald_input_types::{FileId, FileRef, InputSymbolId, SymbolId};
 use bald_resolve_types::{Definition, DynamicSource, RANK_STRONG, Resolution, merge_visibility};
 use bald_script_sections::Sections;
 
@@ -17,8 +17,8 @@ impl Definitions {
 
 // Full ranks are authoritative. Without them archive preparation already
 // materialized LLD files in load_at/extraction order, including eager files.
-fn before(files: &[FileRef<'_>], first: usize, second: usize) -> bool {
-    let (a, b) = (files[first].origin, files[second].origin);
+fn before(files: &[FileRef<'_>], first: FileId, second: FileId) -> bool {
+    let (a, b) = (files[first.index()].origin, files[second.index()].origin);
     if a.load_order() != 0 && b.load_order() != 0 { a.loaded_before(b) } else { first < second }
 }
 
@@ -37,10 +37,11 @@ pub(super) fn unresolved_definitions(files: &[FileRef<'_>], resolution: &Resolut
             {
                 continue;
             }
-            let global = resolution.file_globals[file][offset].index();
+            let file = FileId::from_usize_unchecked(file);
+            let global = resolution.file_globals[file.index()][offset].index();
             let earlier = lld
                 && matches!(resolution.globals[global].def,
-                Definition::Section(winner) if before(files, file, winner.file.index()));
+                Definition::Section(winner) if before(files, file, winner.file));
             if !earlier
                 && !matches!(
                     resolution.globals[global].def,
@@ -53,8 +54,8 @@ pub(super) fn unresolved_definitions(files: &[FileRef<'_>], resolution: &Resolut
                 candidates.missing.resize(resolution.globals.len(), None);
             }
             let slot = &mut candidates.missing[global];
-            if slot.is_none_or(|old| before(files, file, old.file.index())) {
-                *slot = Some(InputSymbolId::from_usize_unchecked(file, index));
+            if slot.is_none_or(|old| before(files, file, old.file)) {
+                *slot = Some(InputSymbolId::new(file, SymbolId::from_usize_unchecked(index)));
             }
         }
     }

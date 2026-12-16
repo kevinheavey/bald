@@ -187,7 +187,7 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             let mut before = record(&data);
             before.jobs.push(SectionCopyRecord::new(section, 0x1000, body.body.len as u64));
             before.sym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), SymbolTableId::from_u32(9)));
-            before.fde_slots.push(FdeOutputSlot::new(fde, 0x5000));
+            before.fde_slots.push(FdeOutputSlot::new(fde, bald_address_domains::FileOffset::new(0x5000)));
             let mut after = record(&data);
             after.sym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), SymbolTableId::from_u32(77)));
             if has_dynsym {

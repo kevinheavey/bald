@@ -135,10 +135,10 @@ INNER = ({
     31: (" = fast_relink(", "fast"),
     33: ("_0 = move _48;", "propagate"),
     51: ("FastRelinkCheck::AlreadyCompleted", "completed"),
-    **residuals(77, 86),
-    93: ("_0 = Par::install", "singleStage"),
-    97: ("::call_mut(", "singleStage"),
-    98: ("_0 = Par::scope", "singleStage"),
+    **residuals(83, 92),
+    99: ("_0 = Par::install", "singleStage"),
+    103: ("::call_mut(", "singleStage"),
+    104: ("_0 = Par::scope", "singleStage"),
 }, {32: OPTION})
 
 
@@ -248,7 +248,7 @@ TEMPLATES = {
     "missing": "398355fc42823164df9ead22c3e95873ac338e370da069f00b6dfa5668b4f999",
     "complete": "33366504838ed59fe6545fd3ead735cbe62a3952f5c656eaf359333788ebe196",
     "post": "62fbf78fc22dba26fff0568a9a92e67088902c57a58c97b9ed0b3272f099b344",
-    "inner": "dc25a70bec1d2101e0eb758997847003ce6366f7beb15c76d8d087071278a24c",
+    "inner": "0fafc0c2813259c46572092fd51301404afc747b0ec2c3681cbe469d9ff6b48c",
     "staged": "62580e19586b2489e95777108e33ea895c60d0a7e8d30f81d32ca90f00a918fa",
     "full": "6abedee4ba8212d45783a455069df48f80a4c9fcff3e08df879e1f1cefbd8176",
     "outer": "9946a4fd63cd42717e46d658098a5707745f23ebd8c026b12c9fcb137dd05a93",

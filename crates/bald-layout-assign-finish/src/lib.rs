@@ -219,7 +219,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         .map(|&(first, last, align)| {
             let start = &sections.outsecs[sections.order[first].index()];
             let end = &sections.outsecs[sections.order[last].index()];
-            NoteSegment::new(start.offset.get(), start.addr, end.addr + end.size - start.addr, align.max(1))
+            NoteSegment::new(start.offset, start.addr, end.addr + end.size - start.addr, align.max(1))
         })
         .collect();
     // On x86 common-page adjustment affects placement, not the backend's default

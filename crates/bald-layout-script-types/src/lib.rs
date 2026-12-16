@@ -267,13 +267,13 @@ impl ScriptSecPlan {
             .iter()
             .map(|item| match item {
                 ScriptItem::Synthetic { name } => made.iter().find(|input| input.name == *name).map_or(1, |input| {
-                    if input.size == 0 { input.align } else { header_align(input.align, Some(subalign), lld) }
+                    if input.size == 0 { input.align } else { header_align(input.align, Some(subalign)) }
                 }),
                 ScriptItem::Input { align, scripted, .. } | ScriptItem::Merged { align, scripted, .. } => {
-                    header_align(*align, (!lld || *scripted).then_some(subalign), lld)
+                    header_align(*align, (!lld || *scripted).then_some(subalign))
                 }
                 ScriptItem::Commons { align, .. } | ScriptItem::DynamicRelocations { align, .. } => {
-                    header_align(*align, Some(subalign), lld)
+                    header_align(*align, Some(subalign))
                 }
                 _ => 1,
             })
@@ -669,7 +669,7 @@ pub fn metadata_name(name: &[u8]) -> bool {
 }
 /// SUBALIGN replaces nonempty inputs' section-header alignment in both dialects.
 #[inline]
-pub fn header_align(natural: u64, subalign: Option<u64>, _lld: bool) -> u64 {
+pub fn header_align(natural: u64, subalign: Option<u64>) -> u64 {
     subalign.unwrap_or(natural).max(1)
 }
 /// Attributes become allocated when script commands add actual storage.

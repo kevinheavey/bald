@@ -27,8 +27,8 @@ impl TargetSection<'_> {
     }
 }
 
-fn mapped_global(globals: &[GlobalId], first: usize, symbol: usize) -> Option<GlobalId> {
-    symbol.checked_sub(first).and_then(|index| globals.get(index)).copied()
+fn mapped_global(globals: &[GlobalId], first: usize, symbol: SymbolId) -> Option<GlobalId> {
+    symbol.index().checked_sub(first).and_then(|index| globals.get(index)).copied()
 }
 
 /// `NOCROSSREFS(.a .b)`: none of these output sections may reference
@@ -72,13 +72,14 @@ pub fn check_after<'link>(
                     continue;
                 }
                 for rela in obj.relas_for(shndx)? {
-                    let si = SymbolId::from_u32(rela.sym()).index();
+                    let symbol = SymbolId::from_u32(rela.sym());
+                    let si = symbol.index();
                     // Non-allocated sections' relocations are validated
                     // only when applied, after this check.
                     if si >= obj.symbols.len() {
                         bail!("{}: relocation references bad symbol index {si}", obj.name);
                     }
-                    let global = mapped_global(file_globals, obj.first_global, si);
+                    let global = mapped_global(file_globals, obj.first_global, symbol);
                     if earlier && global.is_some() {
                         continue;
                     }

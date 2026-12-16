@@ -1,6 +1,6 @@
 //! Typed pre-placement offsets used by LLD partial script assignments.
 use bald_elf_types::{SHF_ALLOC, SHF_TLS};
-use bald_layout_merge_types::OutputSection;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use rustc_hash::FxHashMap;
@@ -103,19 +103,20 @@ impl DotSections {
     /// Bind pending dot assignments when an ordinary allocated output arrives.
     pub fn note(
         &mut self,
-        section: usize,
-        output: &OutputSection,
+        section: OutputSectionId,
+        outputs: &[OutputSection],
         stripped: bool,
         symbols: &mut FxHashMap<Vec<u8>, SymbolSection>,
     ) {
+        let output = &outputs[section];
         if output.flags & SHF_ALLOC == 0 || output.flags & SHF_TLS != 0 || stripped {
             return;
         }
-        let owner = dot_in(section);
+        let owner = dot_in(section.index());
         for name in std::mem::take(&mut self.pending) {
             self.settle(name, owner.clone(), symbols);
         }
-        self.previous = Some(section);
+        self.previous = Some(section.index());
         self.prefer_next = false;
     }
     pub fn owner(&self, lld: bool, next: Option<usize>) -> Option<usize> {

@@ -205,7 +205,7 @@ pub fn write_dynamic<'link>(
     let packed_size = if let Some((section, count)) = packed {
         Some(bald_android_relocs::pack_into(
             out,
-            section.offset.get(),
+            section.offset,
             section.size,
             count.get(),
             !arch.is_32bit(),

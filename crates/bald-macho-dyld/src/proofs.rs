@@ -36,7 +36,8 @@ fn short_offset(out: &mut Vec<u8>, offset: u64) {
 #[kani::unwind(2)]
 fn two_rebases_use_a_run_only_for_adjacent_locations_in_the_same_segment() {
     let offset = u64::from(kani::any::<u8>() & 63);
-    let other = offset + 8 + u64::from(kani::any::<u8>() & 31);
+    let width = if kani::any() { super::PointerWidth::Bits32 } else { super::PointerWidth::Bits64 };
+    let other = offset + width as u64 + u64::from(kani::any::<u8>() & 31);
     let segment = usize::from(kani::any::<bool>());
     let entry = |i, seg_off| Rebase { seg: OutputSegmentId::from_usize_unchecked(i), seg_off, auth: None };
     let mut bytes = Vec::with_capacity(8);
@@ -44,12 +45,12 @@ fn two_rebases_use_a_run_only_for_adjacent_locations_in_the_same_segment() {
         encode_sorted_rebases(
             &mut bytes,
             super::SortedRebases::new(&mut [entry(0, offset), entry(segment, other)]).unwrap(),
-            8,
+            width,
         )
         .is_ok()
     );
     assert_eq!((bytes[0], bytes[1], bytes[2]), (0x11, 0x20, offset as u8));
-    if segment == 0 && other - offset == 8 {
+    if segment == 0 && other - offset == width as u64 {
         assert_eq!(bytes.len(), 5);
         assert_eq!((bytes[3], bytes[4]), (0x52, 0));
     } else {
@@ -59,7 +60,7 @@ fn two_rebases_use_a_run_only_for_adjacent_locations_in_the_same_segment() {
             (0x51, 0x20 + segment as u8, other as u8, 0x51, 0)
         );
     }
-    kani::cover!(segment == 1 && other == offset + 8, "segment change breaks a contiguous run");
+    kani::cover!(segment == 1 && other == offset + width as u64, "segment change breaks a contiguous run");
 }
 
 #[kani::proof]

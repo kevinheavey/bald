@@ -1,7 +1,7 @@
 //! Claim and compile once in the same process, retaining generated files until consumed.
 use anyhow::{Context, Result, bail, ensure};
 use bald_lto::{GeneratedInputs, InputFdPolicy, LtoPlugin};
-use bald_lto_abi::{LocalHandle, PluginSym};
+use bald_lto_abi::{LocalHandle, OutputKind, PluginSym};
 use bald_lto_session_wire::{
     bytes, count, number, read_bytes, read_number, read_string, read_strings, read_wide, ready, response, strings, wide,
 };
@@ -37,7 +37,7 @@ impl Remote {
         path: &str,
         options: &[String],
         output: &str,
-        kind: c_int,
+        kind: OutputKind,
         wrap: &[String],
         session: Rc<bald_par::Turn<'static>>,
     ) -> Result<Self> {
@@ -60,7 +60,7 @@ impl Remote {
             bytes(&mut io.output, path.as_bytes())?;
             strings(&mut io.output, options)?;
             bytes(&mut io.output, output.as_bytes())?;
-            number(&mut io.output, usize::try_from(kind)?)?;
+            bald_lto_session_wire::write_output_kind(&mut io.output, kind)?;
             strings(&mut io.output, wrap)?;
             io.output.flush()?;
             response(&mut io.input)
@@ -208,7 +208,7 @@ pub fn serve_file(channel: File) -> Result<()> {
         let path = read_string(&mut input)?;
         let options = read_strings(&mut input)?;
         let name = read_string(&mut input)?;
-        let kind = c_int::try_from(read_number(&mut input)?)?;
+        let kind = bald_lto_session_wire::output_kind(read_number(&mut input)?)?;
         let wrap = read_strings(&mut input)?;
         let mut plugin =
             LtoPlugin::load(&path, &options, &name, kind, InputFdPolicy::RetainThroughFinish, &wrap, None)?;

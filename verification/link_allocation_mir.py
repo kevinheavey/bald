@@ -33,7 +33,7 @@ def extract(spans, plan, arithmetic):
         for n in range({"search": 2, "insert": 1, "ownTake": 1}.get(label, 0)):
             name += "::{closure#0}"
             result[f"{label}{n}"] = body(spans, name)
-    for name in ("next_block", "padding_from_remainder"):
+    for name in ("next_block", "padding_needed", "block_offset"):
         result[name] = body(spans, name)
     # Const functions also have CTFE copies. Select the ordinary MIR.
     arithmetic = re.sub(r"^// MIR FOR CTFE\nfn .*?^\}", "", arithmetic, flags=re.S | re.M)
@@ -49,11 +49,11 @@ def extract(spans, plan, arithmetic):
 
 
 TEMPLATES = {
-    "cursor": "1098e001a21bc109ee7cdbfacf18b838b17a38d8f87e3fce87876a16cf5f739c",
+    "cursor": "73f06bcba0d5537bd3f391cfb5d5b34637508e9f4e185896af614725d9a6ad13",
     "advance": "a2040c9530505582267f5d9c5524a809bd926da4d25b7a990453ee5a7b3376b3",
     "cmp": "75bc69e6f1e2fbcc064d010be5f3d089a0f917410076b1fb9f4a60f3b3fc86c5",
     "new": "20a73161410a39bc428c52d4c5e0f327714ea63591c6cc7ca7d95ba9f224bdca",
-    "place": "3d1a669863ef7f2c36b5e6afdd5547acc72cf9db69fb36025ea2a097afdb08e3",
+    "place": "36f87f0d2e4b2eba117a3cb804582d24b143cc748d3f3dd9d1eb49fbb26be565",
     "split": "abf35597b08cdd6bdc790efb422cb5841fb0335648a77a2532d218339bd7b5b0",
     "insert": "14cf73554e5cbe65dcb4279ed08ea95bb7012cc06806c3af708f964fe30d6561",
     "insert0": "d3f8df18378d001bc00bcee9c26ece18f4a3ee80731a37cfa4b160700b2fab36",
@@ -63,8 +63,9 @@ TEMPLATES = {
     "ownGive": "66b59cb4b5954e7e74c6d02d29bcdb9d99c80216ad702ecc94ac810193771e0a",
     "ownTake": "250c2ce582e00475d47558734835d533ae53d95c28a92f3e2d78312d278bb871",
     "ownTake0": "fdc740ff871e4c8129076c6ad26e4ab70b39daf1ad89b7dbc6f5ada60efe3e21",
-    "next_block": "d394bac0e5d3e5158499f780f5b7bee0560003cb348d960e1f76d6bc4f242b37",
-    "padding_from_remainder": "40760479d87bf27360725b21326fc66837a65fefdf6f1a9b709ac21fa7e53ccf",
+    "block_offset": "3b1b83878565f2c85fb99c29a5a769ffdc3e5e81272ed76d7ddafb13dad30765",
+    "next_block": "dc02387415bab11dce0839248df02c9947a4d39914703b767549afcdcdb123fe",
+    "padding_needed": "814c6a8616170cba3d9750d74164cbaec501e2bc00d3234a6841ca61e4a0a44a",
     "pow2_new": "7a66e2d763937b56013e30ee485d623bd5fc063a5f15ffd229673fa3a140cd02",
     "pow2_align_down": "48816ca5a9b26753eafe7619563a787a20aa011dad1cd166fb4a096fa33d12bb",
     "pow2_checked_align_up": "3a4e2b9acf334a0cbdfa9fe59710317d288d40bed53a56e65ce7fd26673ff090",
@@ -81,7 +82,7 @@ def emit(graphs):
         "invalidation": ("insert0", r"_0 = (\w+)\(move _4, copy _3\)"),
         "tooSmall": ("place", r"_4 = (\w+)\(move _5, copy _2\)"),
         "fits": ("advance", r"_12 = (\w+)\(copy _11, move _13\)"),
-        "mask": ("place", r"_7 = (\w+)\(move _9, move _11\)"),
+        "mask": ("place", r"_6 = (\w+)\(move _8, move _10\)"),
         "skip": ("handoff", r"_377 = (\w+)\(move _378, const 0_u64\)"),
     }
     ops = {"Lt": "<", "Le": "≤", "Gt": ">", "Ge": "≥", "Eq": "=", "Ne": "≠",
@@ -189,7 +190,10 @@ def compile_native(work):
 def controls(graphs):
     edits = [
         ("split", "checked_sub(copy _10, copy _3)", "checked_sub(copy _10, copy _2)"),
-        ("cursor", "max(copy _3, const 1_u64)", "max(copy _3, const 2_u64)"),
+        ("cursor", "NonZero::<u64>::MIN", "NonZero::<u64>::MAX"),
+        ("block_offset", "::rem(copy _1, copy _2)", "::div(copy _1, copy _2)"),
+        ("next_block", "SubWithOverflow(copy _1, copy _4)", "SubWithOverflow(copy _1, copy _1)"),
+        ("padding_needed", "Eq(copy _3, const 0_u64)", "Ne(copy _3, const 0_u64)"),
         ("search", "BTreeSet::<Room>::first(", "BTreeSet::<Room>::last("),
         ("advance", "((*_1).0: u64) = copy _11", "((*_1).0: u64) = copy _8"),
         ("handoff", "0: bb219, 1: bb220", "0: bb220, 1: bb219"),
@@ -244,7 +248,7 @@ def run(args, work):
         if emit(extract(changed, plan, align)) == generated or rows == cases:
             raise ValueError(f"ineffective mutation {before}")
         path.write_text(old)
-    print("Checked four allocator changes in Rust and translation, rejected six unsupported MIR edits")
+    print("Checked four allocator changes in Rust and translation, rejected nine unsupported MIR edits")
 
 
 def main():

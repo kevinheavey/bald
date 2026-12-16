@@ -66,8 +66,8 @@ CASES = (
               "assert_eq!(word >> 32, old >> 32);"),
         Fault("let packed = addresses.0.len()", "addresses.0.dedup(); let packed = addresses.0.len()",
               "assert_eq!(plan.packed, 2 * u64::from(data) + u64::from(got));"),
-        Fault("words.get(index as usize).copied().unwrap_or(1)",
-              "if index == 1 { 3 } else { words.get(index as usize).copied().unwrap_or(1) }",
+        Fault("words.get(index).copied().unwrap_or(1)",
+              "if index == 1 { 3 } else { words.get(index).copied().unwrap_or(1) }",
               "assert_eq!(read(&image, 40, big), if data && got { 5 } else { untouched });"),
     )),
     Case("bald-output-patch", "two_edits_preview_and_commit_only_the_fresh_field", "tests/fields.rs", (

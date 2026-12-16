@@ -234,7 +234,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>, binary:
             root,
             memory.as_ref(),
             state.pages,
-            Some(&load),
+            &load,
             state.file_remap.map(|r| r.as_ref()),
         );
         if prior.is_some() {
@@ -653,7 +653,7 @@ pub fn apply_implicit_scripts(
             if let Some(capture) = &mut provides {
                 capture.layout(elf.script.script_sections.as_deref(), elf.script.defsyms_only, &layout, &script);
             }
-            replace_layout(elf, common, layout)?;
+            replace_layout(elf, common, layout);
         }
         if !common.relocatable
             && let Some(capture) = &mut provides
@@ -736,11 +736,7 @@ pub fn apply_implicit_scripts(
 }
 /// GNU appends positional SECTIONS after its default script, retaining the tail cursor.
 /// LLD applies the positional layout as `-T`.
-fn replace_layout(
-    elf: &mut bald_args_elf::ElfArgs,
-    common: &bald_args_common::CommonArgs<'_>,
-    mut layout: Sections,
-) -> Result<()> {
+fn replace_layout(elf: &mut bald_args_elf::ElfArgs, common: &bald_args_common::CommonArgs<'_>, mut layout: Sections) {
     let previous = elf.script.script_sections.take();
     let explicit = previous.is_some() && !elf.script.defsyms_only;
     if let Some(previous) = previous {
@@ -799,7 +795,6 @@ fn replace_layout(
         bald_script_sort_section::apply(&mut layout, *order == bald_args_elf::SectionOrder::SortByAlignment);
     }
     Configured::new(layout, elf, common.image_base).install(elf);
-    Ok(())
 }
 /// Load the files the `-T` script's input descriptions name literally.
 pub fn load_script_named_files(state: &mut bald_args_state::ParseState<'_>) -> Result<()> {

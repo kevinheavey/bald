@@ -623,8 +623,8 @@ fn apply_in<'link, A: Abi>(
                     | R_PPC64_GOT_DTPREL16_DS => {
                         s.check16(rtype, sym, v)?;
                         let alignment = ds_alignment::<A>(dst, off);
-                        if u & (alignment - 1) != 0 {
-                            return Err(s.err(rtype, sym, &format!("is not {alignment}-byte aligned")));
+                        if u & alignment.mask() != 0 {
+                            return Err(s.err(rtype, sym, &format!("is not {}-byte aligned", alignment as u64)));
                         }
                         put_ds::<A>(dst, off, u, alignment);
                     }
@@ -636,8 +636,8 @@ fn apply_in<'link, A: Abi>(
                     | R_PPC64_DTPREL16_LO_DS
                     | R_PPC64_GOT_DTPREL16_LO_DS => {
                         let alignment = ds_alignment::<A>(dst, off);
-                        if u & (alignment - 1) != 0 {
-                            return Err(s.err(rtype, sym, &format!("is not {alignment}-byte aligned")));
+                        if u & alignment.mask() != 0 {
+                            return Err(s.err(rtype, sym, &format!("is not {}-byte aligned", alignment as u64)));
                         }
                         put_ds::<A>(dst, off, u, alignment);
                     }

@@ -37,17 +37,17 @@ pub struct Lib {
 
 impl Lib {
     /// Older libLTO runtimes can omit this optional archive-selection query.
-    pub fn has_objc_category(&self, data: &[u8]) -> Result<Option<bool>> {
+    pub fn has_objc_category(&self, data: &[u8]) -> Option<bool> {
         type Query = unsafe extern "C" fn(*const c_void, usize) -> bool;
         // SAFETY: lookup is confined to this live library handle.
         let symbol = unsafe { self.handle.symbol(c"lto_module_has_objc_category".as_ptr()) };
         if symbol.is_null() {
-            return Ok(None);
+            return None;
         }
         // SAFETY: the C API specifies this signature; serialize LLVM access.
         let query = unsafe { std::mem::transmute::<*mut c_void, Query>(symbol) };
-        let _operation = runtime::operation()?;
-        Ok(Some(unsafe { query(data.as_ptr().cast(), data.len()) }))
+        let _operation = runtime::operation();
+        Some(unsafe { query(data.as_ptr().cast(), data.len()) })
     }
 
     pub fn runtime_libcalls(&self) -> Result<Option<Vec<Vec<u8>>>> {
@@ -72,7 +72,7 @@ impl Lib {
     /// Read the GNU plugin's matching runtime without requiring an embedded
     /// code-generation helper. The plugin host owns its LTO capability check.
     pub fn open_for_metadata(path: &Path) -> Result<Self> {
-        let _operation = runtime::operation()?;
+        let _operation = runtime::operation();
         let handle = DynamicLibrary::open(path)?;
         Ok(Self {
             runtime: Runtime::read(&handle)?,
@@ -141,7 +141,7 @@ impl<'session> Module<'session> {
     pub fn parse_metadata(lib: &'session Lib, data: &[u8]) -> Result<Self> {
         // SAFETY: the buffer and empty C path remain valid throughout the call.
         // The returned module owns its LLVM context until module_dispose.
-        let operation = runtime::operation()?;
+        let operation = runtime::operation();
         let raw = unsafe { (lib.module_create_local)(data.as_ptr().cast(), data.len(), c"".as_ptr()) };
         if raw.is_null() {
             bail!("libLTO could not read a bitcode module: {}", lib.err());
@@ -155,7 +155,7 @@ impl<'session> Module<'session> {
         type Create = unsafe extern "C" fn() -> *mut c_void;
         type Dispose = unsafe extern "C" fn(*mut c_void);
         type Parse = unsafe extern "C" fn(*const c_void, usize, *const c_char, *mut c_void) -> LtoModule;
-        let _operation = runtime::operation()?;
+        let _operation = runtime::operation();
         let create = bald_dynamic_library::symbol!(lib.handle(), "lto_codegen_create_in_local_context", Create);
         let dispose = bald_dynamic_library::symbol!(lib.handle(), "lto_codegen_dispose", Dispose);
         let parse = bald_dynamic_library::symbol!(lib.handle(), "lto_module_create_in_codegen_context", Parse);

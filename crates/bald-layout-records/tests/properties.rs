@@ -3,10 +3,10 @@ use bald_layout_records::GnuProperty;
 #[test]
 fn property_records_encode_payload_width_byte_order_and_padding() {
     let properties = [
-        GnuProperty::empty(2),
-        GnuProperty::wide(1, 0x1122334455667788),
-        GnuProperty::pair(0xc0000001, 0x1122334455667788, 0x0807060504030201),
-        GnuProperty::new(0xc0000002, 3),
+        GnuProperty::NO_COPY_ON_PROTECTED,
+        GnuProperty::stack(0x1122334455667788, false),
+        GnuProperty::aarch64_pauth(0x1122334455667788, 0x0807060504030201),
+        GnuProperty::word(0xc0000002, 3).unwrap(),
     ];
     for elf32 in [false, true] {
         for big in [false, true] {
@@ -20,7 +20,7 @@ fn property_records_encode_payload_width_byte_order_and_padding() {
                         u32::from_le_bytes(bytes.try_into().unwrap())
                     }
                 };
-                assert_eq!(word(&encoded[..4]), property.kind);
+                assert_eq!(word(&encoded[..4]), property.kind());
                 assert_eq!(word(&encoded[4..8]), property.payload_size());
                 if property.payload_size() >= 8 {
                     let value = if big {
@@ -60,4 +60,20 @@ fn explicit_section_cannot_alias_the_absent_marker() {
         .in_section(bald_layout_merge_types::OutputSectionId::from_u32(u32::MAX))
         .section()
         .unwrap();
+}
+
+#[test]
+fn generic_property_kinds_keep_their_payload_and_target_specific_kinds_can_overlap() {
+    for kind in 1..=3 {
+        assert!(GnuProperty::word(kind, 0).is_none());
+    }
+    let arm = GnuProperty::aarch64_pauth(5, 6);
+    let x86 = GnuProperty::word(0xc000_0001, 7).unwrap();
+    assert_eq!(arm.kind(), x86.kind());
+    assert_eq!((arm.payload_size(), arm.words()), (16, Some((5, 6))));
+    assert_eq!((x86.payload_size(), x86.words()), (4, None));
+    assert_eq!(GnuProperty::MEMORY_SEAL.kind(), 3);
+    assert_eq!(GnuProperty::NO_COPY_ON_PROTECTED.kind(), 2);
+    assert!(GnuProperty::stack(0, false) < GnuProperty::NO_COPY_ON_PROTECTED);
+    assert!(GnuProperty::NO_COPY_ON_PROTECTED < GnuProperty::MEMORY_SEAL);
 }

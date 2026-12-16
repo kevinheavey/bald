@@ -58,18 +58,25 @@ impl<'a> SortedRebases<'a> {
         Some(Self { first, tail })
     }
 }
+/// Distance between consecutive pointer rebases in the target image.
+#[derive(Clone, Copy)]
+pub enum PointerWidth {
+    Bits32 = 4,
+    Bits64 = 8,
+}
+
 /// Encode a rebase opcode stream for a set of pointer locations. All are
 /// REBASE_TYPE_POINTER; sort by (seg, offset) and count consecutive pointers.
 pub fn encode_rebase(rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
-    encode_rebase_with_stride(rebases, 8)
+    encode_rebase_for_width(rebases, PointerWidth::Bits64)
 }
 
-pub fn encode_rebase_with_stride(mut rebases: Vec<Rebase>, stride: u64) -> DiagnosticResult<Vec<u8>> {
+pub fn encode_rebase_for_width(mut rebases: Vec<Rebase>, width: PointerWidth) -> DiagnosticResult<Vec<u8>> {
     let Some(rows) = SortedRebases::new(&mut rebases) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    encode_sorted_rebases(&mut out, rows, stride).or_else(invalid_segment)?;
+    encode_sorted_rebases(&mut out, rows, width).or_else(invalid_segment)?;
     while out.len() % 8 != 0 {
         out.push(0);
     }
@@ -77,7 +84,8 @@ pub fn encode_rebase_with_stride(mut rebases: Vec<Rebase>, stride: u64) -> Diagn
 }
 
 #[inline(always)]
-fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>, stride: u64) -> Result<(), u8> {
+fn encode_sorted_rebases(out: &mut Vec<u8>, rebases: SortedRebases<'_>, width: PointerWidth) -> Result<(), u8> {
+    let stride = width as u64;
     out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
     let first = rebases.first;
     let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;

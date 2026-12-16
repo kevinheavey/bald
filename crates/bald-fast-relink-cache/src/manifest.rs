@@ -1,16 +1,39 @@
-use bald_fast_relink_plan::CacheRenamePlan;
 use bald_fast_relink_plan::input::{FileCheck, InputManifest};
+use bald_fast_relink_plan::{CacheRenamePlan, FastRelinkMiss};
 use bald_input_cache_format::Loaded;
+use bald_input_cache_format::recorded::RecordedCommand;
 use bald_input_cache_notes::CacheNotesCursor;
 use std::borrow::Cow;
+use std::num::NonZeroU64;
 use std::path::Path;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CommandMatch {
+    Strict,
+    Rename { args_hash: NonZeroU64, rename_args_hash: NonZeroU64 },
+}
+
+impl CommandMatch {
+    pub(super) fn check(recorded: RecordedCommand, strict: u64, rename: u64) -> Result<Self, FastRelinkMiss> {
+        if let Some(args_hash) = NonZeroU64::new(strict) {
+            if recorded.strict() == Some(args_hash) {
+                return Ok(Self::Strict);
+            }
+            if let Some(rename_args_hash) = NonZeroU64::new(rename)
+                && recorded.rename() == Some(rename_args_hash)
+            {
+                return Ok(Self::Rename { args_hash, rename_args_hash });
+            }
+        }
+        // A link that vetoed the null path stores no strict hash.
+        Err(if recorded.strict().is_none() { FastRelinkMiss::NullVetoed } else { FastRelinkMiss::CommandChanged })
+    }
+}
 
 pub(crate) fn decode<'arg: 'link, 'link>(
     loaded: &Loaded<'link>,
     root: Option<&Path>,
-    args_hash: u64,
-    rename_args_hash: u64,
-    prove_rename: bool,
+    command: CommandMatch,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> Option<InputManifest<'link>> {
     let decoded = loaded.decode_notes()?;
@@ -58,7 +81,7 @@ pub(crate) fn decode<'arg: 'link, 'link>(
         }
     }
 
-    let rename = if prove_rename {
+    let rename = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
         Some(decode_rename(
             loaded,
             &mut files,
@@ -96,8 +119,8 @@ fn decode_rename<'arg: 'link, 'link>(
     files: &mut [FileCheck<'link>],
     cursor: &mut CacheNotesCursor<'link>,
     direct_count: usize,
-    args_hash: u64,
-    rename_args_hash: u64,
+    args_hash: NonZeroU64,
+    rename_args_hash: NonZeroU64,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> Option<CacheRenamePlan> {
     // A relaxed command match is only an invitation to prove a positional
@@ -179,7 +202,13 @@ fn decode_rename<'arg: 'link, 'link>(
             key_checks.push(loaded.renamed_key_check(entry, check.cache_path.as_bytes(), new.as_bytes())?);
         }
     }
-    Some(CacheRenamePlan { key_checks, writes, renamed, args_hash, rename_args_hash })
+    Some(CacheRenamePlan {
+        key_checks,
+        writes,
+        renamed,
+        args_hash: args_hash.get(),
+        rename_args_hash: rename_args_hash.get(),
+    })
 }
 
 fn disk_path<'a>(root: Option<&Path>, path: &'a str) -> Cow<'a, str> {
@@ -187,4 +216,23 @@ fn disk_path<'a>(root: Option<&Path>, path: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(_) => Cow::Borrowed(path),
         Cow::Owned(path) => Cow::Owned(bald_input_file_name::of_path(&path).into_owned()),
     }
+}
+
+#[test]
+fn command_identity_requires_a_current_strict_hash_and_prefers_exact_matches() {
+    let strict = NonZeroU64::MIN;
+    let rename = NonZeroU64::MAX;
+    let both = RecordedCommand::Renamable { strict, rename };
+    assert_eq!(CommandMatch::check(both, 1, u64::MAX), Ok(CommandMatch::Strict));
+    assert_eq!(CommandMatch::check(both, 1, 0), Ok(CommandMatch::Strict));
+    for recorded in [both, RecordedCommand::RenameOnly(rename)] {
+        assert_eq!(
+            CommandMatch::check(recorded, 2, u64::MAX),
+            Ok(CommandMatch::Rename { args_hash: NonZeroU64::new(2).unwrap(), rename_args_hash: rename })
+        );
+    }
+    assert_eq!(CommandMatch::check(both, 0, u64::MAX), Err(FastRelinkMiss::CommandChanged));
+    assert_eq!(CommandMatch::check(RecordedCommand::Strict(strict), 2, 0), Err(FastRelinkMiss::CommandChanged));
+    assert_eq!(CommandMatch::check(RecordedCommand::Unrecorded, 0, 0), Err(FastRelinkMiss::NullVetoed));
+    assert_eq!(CommandMatch::check(RecordedCommand::RenameOnly(rename), 0, u64::MAX), Err(FastRelinkMiss::NullVetoed));
 }

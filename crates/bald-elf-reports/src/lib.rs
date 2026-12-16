@@ -170,18 +170,16 @@ pub fn write_extraction_reports<'a>(
     output_transaction: &bald_output_io::OutputTransaction,
     live: &[bool],
     why: &[WhyExtract],
-    units: usize,
     name_of: &dyn Fn(input::FileId) -> Source<'a>,
 ) -> Result<Vec<(String, usize, usize)>> {
     use std::io::Write as _;
     if reports.trace != 0 {
         let mut out = std::io::stdout().lock();
         if reports.trace_inputs.is_empty() {
-            out.write_all(&render_trace(reports.trace, reports.lld, live, units, name_of))?;
+            out.write_all(&render_trace(reports.trace, reports.lld, live, name_of))?;
         } else {
             let selected: rustc_hash::FxHashSet<_> = live
                 .iter()
-                .take(units)
                 .enumerate()
                 .filter(|(_, live)| **live)
                 .map(|(i, _)| name_of(input::FileId::from_usize_unchecked(i)).buffer_key())
@@ -191,7 +189,7 @@ pub fn write_extraction_reports<'a>(
                 .iter()
                 .map(|(source, dso)| *dso || selected.contains(&source.buffer_key()))
                 .collect();
-            out.write_all(&render_trace(reports.trace, reports.lld, &opened, opened.len(), &|id| {
+            out.write_all(&render_trace(reports.trace, reports.lld, &opened, &|id| {
                 reports.trace_inputs[id.index()].0
             }))?;
         }
@@ -232,13 +230,12 @@ pub fn write_extraction_reports<'a>(
         {
             archives.counts(
                 live.iter()
-                    .take(units)
                     .enumerate()
                     .filter(|&(_, selected)| *selected)
                     .map(|(index, _)| name_of(input::FileId::from_usize_unchecked(index)).buffer_key()),
             )
         } else {
-            archive_extraction_counts(live, units, name_of)
+            archive_extraction_counts(live, name_of)
         };
         if let Some(path) = reports.archive_stats {
             let mut out = std::io::BufWriter::new(
@@ -261,16 +258,10 @@ pub fn write_extraction_reports<'a>(
 /// `-t` as GNU ld 2.42 prints it: each input in command-line order, an
 /// archive once by its own name; a second `-t` adds each member the link
 /// extracted from it as `(archive)member`.
-fn render_trace<'a>(
-    trace: u8,
-    lld: bool,
-    live: &[bool],
-    units: usize,
-    name_of: &dyn Fn(input::FileId) -> Source<'a>,
-) -> Vec<u8> {
+fn render_trace<'a>(trace: u8, lld: bool, live: &[bool], name_of: &dyn Fn(input::FileId) -> Source<'a>) -> Vec<u8> {
     let mut out = Vec::new();
     let mut archive_open = None;
-    for (i, &is_live) in live.iter().take(units).enumerate() {
+    for (i, &is_live) in live.iter().enumerate() {
         // Provenance, not display punctuation, says which names are members.
         let source = name_of(input::FileId::from_usize_unchecked(i));
         match source.encoded_parts() {
@@ -310,12 +301,11 @@ fn render_trace<'a>(
 /// the archives first appear on the command line.
 fn archive_extraction_counts<'a>(
     live: &[bool],
-    units: usize,
     name_of: &dyn Fn(input::FileId) -> Source<'a>,
 ) -> Vec<(String, usize, usize)> {
     let mut order: Vec<&str> = Vec::new();
     let mut counts: rustc_hash::FxHashMap<&str, (usize, usize)> = Default::default();
-    for (i, &is_live) in live.iter().take(units).enumerate() {
+    for (i, &is_live) in live.iter().enumerate() {
         let source = name_of(input::FileId::from_usize_unchecked(i));
         let (archive, Some(_)) = source.encoded_parts() else {
             continue;

@@ -42,7 +42,8 @@ impl Bytes {
 fn output_base(bytes: &mut Bytes) -> &Bytes {
     bytes
 }
-unsafe fn write_name(base: &Bytes, start: usize, name: &[u8]) {
+unsafe fn write_name(base: &Bytes, start: DynStringOffset, name: &[u8]) {
+    let start = start.index();
     for (i, &byte) in name.iter().enumerate() {
         assert!(base.0[start + i].replace(Some(byte)).is_none());
     }
@@ -104,7 +105,7 @@ fn raw_name_copy_preserves_neighbors() {
     let mut bytes = original.to_vec();
     let base = super::output_base(&mut bytes);
     // SAFETY: start + n < 5, and the source is a separate allocation.
-    unsafe { super::write_name(base, start, &name[..n]) };
+    unsafe { super::write_name(base, DynStringOffset::from_usize_unchecked(start), &name[..n]) };
     let i = kani::any_where(|i: &usize| *i < 5);
     if i < start || i > start + n {
         assert!(bytes[i] == original[i]);

@@ -1,7 +1,10 @@
 mod common;
 
 use bald_archive_providers::Symbols;
-use bald_pe_extract_scan::{events::Reads, providers::Providers};
+use bald_pe_extract_scan::{
+    events::Reads,
+    providers::{LoadOrder, Providers},
+};
 use bald_pe_extract_types::{ArchiveSymbols, names::ArchiveNames};
 use std::{path::PathBuf, sync::Arc};
 
@@ -33,7 +36,7 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
     let providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries[..2], &slots).unwrap();
     // The member arrived in an earlier pass, at its archive's event.
     let arrival = providers.loaded(providers.event(2)).unwrap();
-    let objects = [object(0, 0), object(1, 0), object(2, arrival)];
+    let objects = [object(0, 0), object(1, 0), object(2, arrival.get())];
     let reads = Reads::new(
         &providers,
         &summaries,
@@ -43,7 +46,7 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
         &[],
     )
     .unwrap();
-    let member = providers.load_event(2, arrival).unwrap();
+    let member = providers.load_event(2, Some(arrival)).unwrap();
     assert!(reads.definitions.contains(&(member, value)), "{:?}", reads.definitions);
 }
 
@@ -62,5 +65,5 @@ fn restored_orders_use_the_current_directory_and_reject_missing_events() {
     assert!(loads.order(&mut [object(1, 3)]).is_err());
     assert!(loads.order(&mut [object(0, 0), object(1, 3), object(1, 0)]).is_err());
     assert!(loads.insertion(&[object(2, 3)], &object(1, 0)).is_none());
-    assert!(providers.load_event(1, 3).is_err());
+    assert!(providers.load_event(1, LoadOrder::from_raw(3)).is_err());
 }

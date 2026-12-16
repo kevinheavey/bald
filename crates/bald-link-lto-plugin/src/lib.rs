@@ -9,34 +9,11 @@ use bald_input_load::InputContext;
 use bald_input_scan::is_slim_lto;
 use bald_input_types::RawInput;
 use bald_lto::{GeneratedInputs, InputFdPolicy, LtoPlugin};
-use bald_lto_abi::{LDPO_DYN, LDPO_EXEC, LDPO_PIE, LDPO_REL, OnloadFailed};
+use bald_lto_abi::{OnloadFailed, OutputKind};
 use bald_lto_control::{Control, ControlKind as Kind, gcc_options, lld_controls};
 use bald_lto_index::host::Host;
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-#[derive(Clone, Copy)]
-pub enum OutputKind {
-    Executable,
-    Pie,
-    Shared,
-    Relocatable,
-}
-impl OutputKind {
-    fn plugin_type(self) -> c_int {
-        match self {
-            Self::Executable => LDPO_EXEC,
-            Self::Pie => LDPO_PIE,
-            Self::Shared => LDPO_DYN,
-            Self::Relocatable => LDPO_REL,
-        }
-    }
-    pub fn is_relocatable(self) -> bool {
-        matches!(self, Self::Relocatable)
-    }
-    fn is_final_executable(self) -> bool {
-        matches!(self, Self::Executable | Self::Pie)
-    }
-}
 #[derive(Clone, Copy)]
 pub struct PluginOptions<'a> {
     pub path: Option<&'a str>,
@@ -224,7 +201,7 @@ fn load_plugin<'link>(
     }
     let output = direct_assembly_output(&mut options, raw, config.output, config.save_temps);
     let mut index = if !gcc {
-        bald_lto_index::Plan::take(&plugin_path, &mut options, config.output, config.kind.plugin_type(), wrap)
+        bald_lto_index::Plan::take(&plugin_path, &mut options, config.output, config.kind, wrap)
     } else {
         options.retain(|s| !Control::is(s, &[Kind::EmitIndexFiles, Kind::NativePrefix]));
         None
@@ -234,13 +211,13 @@ fn load_plugin<'link>(
     let fd_policy = if gcc { InputFdPolicy::ReleaseAfterClaim } else { InputFdPolicy::RetainThroughFinish };
     let completes_on_exit = !gcc && index.is_none() && bald_lto_index::reports_on_exit(&options);
     let loaded = if index.as_ref().is_some_and(|plan| plan.compilation) {
-        Host::isolated(&plugin_path, &options, &output.display().to_string(), config.kind.plugin_type(), wrap, session)
+        Host::isolated(&plugin_path, &options, &output.display().to_string(), config.kind, wrap, session)
     } else {
         LtoPlugin::load(
             &plugin_path,
             &options,
             &output.display().to_string(),
-            config.kind.plugin_type(),
+            config.kind,
             fd_policy,
             wrap,
             Some(session),

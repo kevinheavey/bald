@@ -16,7 +16,7 @@ pub struct Context<'a, 'link> {
     pub arch: Arch,
     pub lld: bool,
     pub pic: bool,
-    pub relr_word: Option<u64>,
+    pub pack_relr: bool,
     pub placements: &'a [&'link mut [Placement]],
     pub sites: &'a [Vec<SectionRelocationId>],
     pub auth: Option<&'a AuthDataSites>,
@@ -52,8 +52,7 @@ pub fn configure<'link>(
         return Ok(());
     };
     let empty = bald_aarch64_memtag::relocations::Tags::default();
-    let tags =
-        info.layout.memtag_globals.as_ref().filter(|_| cx.relr_word.is_some()).map_or(&empty, |state| &state.tags);
+    let tags = info.layout.memtag_globals.as_ref().filter(|_| cx.pack_relr).map_or(&empty, |state| &state.tags);
     let count_relocations = if tags.is_empty() {
         bald_layout_dyn_inputs::relocations::count_abs64_dynamic_relocations::<true, false>
     } else {
@@ -107,14 +106,14 @@ pub fn configure<'link>(
             (cx.global_flags, cx.iplt),
             &subset,
             cx.pic,
-            cx.relr_word,
+            cx.pack_relr,
             (&outsecs.secs, cx.placements),
             (cx.arch, false),
             cx.deletions,
             tags,
             cx.addresses,
         )?;
-        let relative = if cx.relr_word.is_some() { counts.relative_unpackable } else { counts.relative };
+        let relative = if cx.pack_relr { counts.relative_unpackable } else { counts.relative };
         let mut count = relative + counts.symbolic;
         if let Some(auth) = cx.auth {
             let sites: AuthDataSites = auth
@@ -164,11 +163,9 @@ pub fn configure<'link>(
                 if plan.noload() {
                     bail!("GNU dynamic-relocation output section has no contents (NOLOAD)");
                 }
-                outsecs.secs[parent].align = outsecs.secs[parent].align.max(bald_layout_script_types::header_align(
-                    cx.arch.word_size(),
-                    plan.subalign,
-                    false,
-                ));
+                outsecs.secs[parent].align = outsecs.secs[parent]
+                    .align
+                    .max(bald_layout_script_types::header_align(cx.arch.word_size(), plan.subalign));
                 replacements.entry(rank).or_default().push(ScriptItem::DynamicRelocations {
                     section: id,
                     size: count * stride,

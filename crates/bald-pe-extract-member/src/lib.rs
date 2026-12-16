@@ -232,7 +232,7 @@ pub fn load<'a>(
         u32::try_from(bald_input_file_name::of_path(&paths[loc.0]).len())?
     };
     let rank = u32::try_from(loc.0)?;
-    let arrival = gnu.map(|gnu| gnu.loaded(frontier.event())).transpose()?.unwrap_or(0);
+    let arrival = gnu.map(|gnu| gnu.loaded(frontier.event())).transpose()?;
     let object = if let Some(object) = caches.objects.get_mut(&key.object_key()) {
         set_origin(object, length, rank, arrival)?;
         object.clone()
@@ -403,14 +403,20 @@ where
     }
 }
 
-fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) -> Result<()> {
+fn set_origin(
+    object: &mut ParsedCoff<'_>,
+    length: u32,
+    rank: u32,
+    arrival: Option<bald_pe_extract_scan::providers::LoadOrder>,
+) -> Result<()> {
     if object.origin.archive_name_len() != length
         || object.origin.rank() != rank
-        || arrival != 0 && object.origin.load_order() != arrival
+        || arrival.is_some_and(|order| object.origin.load_order() != order.get())
     {
         let mut origin = object.origin.with_archive_name_len(length).with_rank(rank);
-        if arrival != 0 {
-            origin = origin.try_with_load_order(arrival as usize, true).context("PE load order exceeds 31 bits")?;
+        if let Some(arrival) = arrival {
+            origin =
+                origin.try_with_load_order(arrival.get() as usize, true).context("PE load order exceeds 31 bits")?;
         }
         Arc::make_mut(object).origin = origin;
     }

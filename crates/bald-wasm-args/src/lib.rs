@@ -127,9 +127,13 @@ pub type DebugProbe = fn(&[&std::path::Path]) -> Option<bool>;
 pub const HELP: &str = include_str!("help.txt");
 pub type InputProbe = fn(&bald_par::Par, &mut dyn Iterator<Item = &std::path::Path>) -> bool;
 type Parsed = Option<(Options, bald_args_diagnostics::Diagnostics)>;
+struct Probes<'a> {
+    debug: DebugProbe,
+    detect: Option<(InputProbe, &'a bald_par::Par, &'a mut bool)>,
+}
 
-pub fn parse(args: &[&str], process_lifetime: bool) -> Result<Option<(Options, bald_args_diagnostics::Diagnostics)>> {
-    parse_with(args, process_lifetime, None, true, None, None)
+pub fn parse(args: &[&str], process_lifetime: bool) -> Result<Parsed> {
+    parse_with(args, process_lifetime, None, true, None)
 }
 
 /// A link's parse: [`parse`], with the incremental layout as
@@ -137,12 +141,13 @@ pub fn parse(args: &[&str], process_lifetime: bool) -> Result<Option<(Options, b
 /// `--[no-]incremental`; otherwise by default only when
 /// `bald_env::default_incremental`, and then only if the link's objects
 /// carry debug information. [`parse`] reads no input to decide.
-pub fn parse_link(
-    args: &[&str],
-    process_lifetime: bool,
-) -> Result<Option<(Options, bald_args_diagnostics::Diagnostics)>> {
-    let probe: DebugProbe = |paths| bald_debug_probe::sample(paths.iter().copied());
-    parse_with(args, process_lifetime, bald_env::incremental(), bald_env::default_incremental(), Some(probe), None)
+pub fn parse_link(args: &[&str], process_lifetime: bool) -> Result<Parsed> {
+    let probes = Probes { debug: sample_debug, detect: None };
+    parse_with(args, process_lifetime, bald_env::incremental(), bald_env::default_incremental(), Some(probes))
+}
+
+fn sample_debug(paths: &[&std::path::Path]) -> Option<bool> {
+    bald_debug_probe::sample(paths.iter().copied())
 }
 
 /// Speculatively parse a command whose inputs may establish a Wasm link.
@@ -153,15 +158,9 @@ pub fn parse_detected(
     probe: InputProbe,
 ) -> Option<Result<Parsed>> {
     let mut detected = false;
-    let debug = |paths: &[&std::path::Path]| bald_debug_probe::sample(paths.iter().copied());
-    let result = parse_with(
-        args,
-        process_lifetime,
-        bald_env::incremental(),
-        bald_env::default_incremental(),
-        Some(debug),
-        Some((probe, par, &mut detected)),
-    );
+    let probes = Probes { debug: sample_debug, detect: Some((probe, par, &mut detected)) };
+    let result =
+        parse_with(args, process_lifetime, bald_env::incremental(), bald_env::default_incremental(), Some(probes));
     detected.then_some(result)
 }
 
@@ -170,9 +169,8 @@ fn parse_with(
     process_lifetime: bool,
     requested_incremental: Option<bool>,
     default_incremental: bool,
-    debug_info: Option<DebugProbe>,
-    probe: Option<(InputProbe, &bald_par::Par, &mut bool)>,
-) -> Result<Option<(Options, bald_args_diagnostics::Diagnostics)>> {
+    probes: Option<Probes<'_>>,
+) -> Result<Parsed> {
     let mut opts =
         Options { reproduce: bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from), ..Options::default() };
     let mut explicit_output = false;
@@ -496,7 +494,7 @@ fn parse_with(
         })();
         if let Err(error) = parsed {
             option_error.get_or_insert(error);
-            if probe.is_some() {
+            if probes.as_ref().is_some_and(|p| p.detect.is_some()) {
                 binary_scope.rejected_option(arg, &mut args, &mut inputs);
             }
         }
@@ -504,7 +502,8 @@ fn parse_with(
     if let Some(mode) = rsp_quoting.filter(|mode| !matches!(*mode, "posix" | "windows")) {
         option_error.get_or_insert_with(|| message(format!("invalid response file quoting: {mode}")));
     }
-    if let Some((probe, par, detected)) = probe {
+    let debug_info = probes.as_ref().map(|p| p.debug);
+    if let Some(Probes { detect: Some((probe, par, detected)), .. }) = probes {
         binary_scope.finish(&mut inputs);
         let mut paths = inputs
             .iter()

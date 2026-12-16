@@ -47,10 +47,10 @@ pub fn prepare_link_expanded<'link>(
     let skip_backward_from_dsos = !args.elf.output_kind.is_relocatable() && !args.elf.checks_shlib_undefined();
     let keep_commons = !linking.fortran_common.unwrap_or(!linking.ld_lld);
     let lto_output_kind = match args.elf.output_kind {
-        ElfOutputKind::Executable => bald_link_lto_plugin::OutputKind::Executable,
-        ElfOutputKind::Pie => bald_link_lto_plugin::OutputKind::Pie,
-        ElfOutputKind::Shared => bald_link_lto_plugin::OutputKind::Shared,
-        ElfOutputKind::Relocatable => bald_link_lto_plugin::OutputKind::Relocatable,
+        ElfOutputKind::Executable => bald_lto_abi::OutputKind::Executable,
+        ElfOutputKind::Pie => bald_lto_abi::OutputKind::Pie,
+        ElfOutputKind::Shared => bald_lto_abi::OutputKind::Shared,
+        ElfOutputKind::Relocatable => bald_lto_abi::OutputKind::Relocatable,
     };
     let mut definitions: Vec<_> = args
         .elf

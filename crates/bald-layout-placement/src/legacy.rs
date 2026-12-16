@@ -2,7 +2,7 @@
 //! when a script puts them there.
 
 use anyhow::{Result, ensure};
-use bald_input_types::ObjectFile;
+use bald_input_types::{ObjectFile, SectionId};
 use bald_layout_merge_types::OutputSection;
 
 pub struct Array {
@@ -16,16 +16,16 @@ impl Array {
     /// renames them; with no script the LLD personality folds them into the
     /// arrays itself (`bald_layout_bin_names::default_orphan_name`), as GNU
     /// ld's default layout does, and so reverses them too.
-    pub fn for_section(obj: &ObjectFile<'_>, index: usize, output: &OutputSection, lld: bool) -> Result<Option<Self>> {
-        let prefix: &[u8] = match output.name.as_ref() {
+    pub fn for_section(obj: &ObjectFile<'_>, index: SectionId, out: &OutputSection, lld: bool) -> Result<Option<Self>> {
+        let prefix: &[u8] = match out.name.as_ref() {
             b".init_array" => b".ctors",
             b".fini_array" => b".dtors",
             _ => return Ok(None),
         };
-        if lld && output.script_index().is_some() {
+        if lld && out.script_index().is_some() {
             return Ok(None);
         }
-        let section = &obj.sections[index];
+        let section = &obj.sections[index.index()];
         let name = obj.section_name(section);
         if name != prefix && name.strip_prefix(prefix).is_none_or(|rest| !rest.starts_with(b".")) {
             return Ok(None);
@@ -58,7 +58,7 @@ impl Array {
     }
 }
 
-pub fn offset(obj: &ObjectFile<'_>, index: usize, output: &OutputSection, offset: u64, lld: bool) -> Result<u64> {
+pub fn offset(obj: &ObjectFile<'_>, index: SectionId, output: &OutputSection, offset: u64, lld: bool) -> Result<u64> {
     Ok(Array::for_section(obj, index, output, lld)?.map_or(offset, |array| array.offset(offset)))
 }
 

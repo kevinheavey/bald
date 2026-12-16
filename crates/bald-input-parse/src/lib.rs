@@ -32,12 +32,17 @@ use std::num::NonZeroU32;
 fn name_at(strtab: &[u8], offset: u32) -> &[u8] {
     strtab.get(offset as usize..).unwrap_or(&[])
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LtoPolicy {
+    Probe,
+    RejectSlim,
+    AllowSlim,
+}
 #[derive(Clone, Copy)]
 struct ParseOptions<'link> {
     lld: bool,
     cache: CacheRecorder<'link>,
-    probe_lto: bool,
-    allow_slim_lto: bool,
+    lto: LtoPolicy,
     cache_key: Option<Key<'link>>,
     prehashed_globals: Option<&'link [GsymMeta]>,
 }
@@ -189,7 +194,7 @@ fn scan_sections<'link>(
         scan.name_facts.observe(shdr, nm);
         if nm.get(1) == Some(&b'g') {
             if nm.starts_with(b".gnu.lto_") {
-                if options.probe_lto {
+                if options.lto == LtoPolicy::Probe {
                     return Ok(None);
                 }
                 scan.has_lto = true;
@@ -707,7 +712,7 @@ fn object_parse_impl<'link>(
     } else {
         parse_symbol_tables::<false>(storage, name, headers, &scan, options.prehashed_globals)
     }?;
-    reject_slim_lto(storage, name, symbols, scan.has_lto, options.allow_slim_lto)?;
+    reject_slim_lto(storage, name, symbols, scan.has_lto, options.lto == LtoPolicy::AllowSlim)?;
     let bald_input_relocations::Parsed { relas, alloc_rela_count, lazy: lazy_relas, allocated_ordered } = {
         bald_input_relocations::parse_with_mode(
             par,
@@ -891,8 +896,7 @@ pub fn parse_object_or_lto<'link>(
     let options = ParseOptions {
         lld: storage.lld_input_validation(),
         cache: cache_session,
-        probe_lto: true,
-        allow_slim_lto: false,
+        lto: LtoPolicy::Probe,
         cache_key,
         prehashed_globals: None,
     };
@@ -931,8 +935,7 @@ fn parse_non_lto<'link>(
     let options = ParseOptions {
         lld: storage.lld_input_validation(),
         cache: CacheRecorder::disabled(),
-        probe_lto: false,
-        allow_slim_lto: false,
+        lto: LtoPolicy::RejectSlim,
         cache_key: None,
         prehashed_globals,
     };
@@ -953,8 +956,7 @@ pub fn parse_relocatable_lto_object<'link>(
     let options = ParseOptions {
         lld: storage.lld_input_validation(),
         cache: CacheRecorder::disabled(),
-        probe_lto: false,
-        allow_slim_lto: true,
+        lto: LtoPolicy::AllowSlim,
         cache_key: None,
         prehashed_globals: None,
     };

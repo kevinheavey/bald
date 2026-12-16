@@ -135,7 +135,10 @@ fn opaque_bodies_do_not_invoke_program_validation() {
             .unwrap()
             .filter_map(|s| {
                 let s = s.unwrap();
-                (s.id() == 10).then(|| s.count().unwrap())
+                match (s.id(), s.payload()) {
+                    (10, bald_wasm_sections::Payload::Vector(n)) => Some(n),
+                    _ => None,
+                }
             })
             .sum::<u32>(),
         2

@@ -190,7 +190,7 @@ impl View<'_, '_> {
         let placement = &self.placements[file.index()][section];
         let output = &self.outsecs[placement.out_sec.output_index()];
         let offset = self.deletions.remap(InputSectionId::new(file, site.section()), rela.r_offset.into()).get();
-        let offset = legacy::offset(obj, section, output, offset, self.lld)?;
+        let offset = legacy::offset(obj, site.section(), output, offset, self.lld)?;
         let input_offset = usize::try_from(rela.r_offset).map_err(|error| {
             bald_error::implementation::integer_context(error, "authenticated data offset exceeds host address space")
         })?;

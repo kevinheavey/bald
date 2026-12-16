@@ -14,6 +14,7 @@ use bald_input_types::{
 };
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{Deletions, Placement};
+use bald_layout_records::relr::EntrySize;
 use bald_layout_types::{CopyRelocation, DynamicMetadata, DynsymMap, GlobalSet, PltSlotId};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
@@ -529,7 +530,7 @@ pub struct RelrLayout<'view, 'link> {
     pub lld: bool,
     pub arch: Arch,
     /// The RELR entry size: 8 for ELFCLASS64, 4 for ELFCLASS32.
-    pub word: u64,
+    pub entry_size: EntrySize,
     pub memtag: Option<&'view bald_aarch64_memtag::relocations::Tags>,
     pub deletions: &'view Deletions,
 }
@@ -563,10 +564,7 @@ pub fn relative_record(
         RelativeRecord::Typed
     } else if unaligned_dynamic_word(arch, lld, address) {
         RelativeRecord::Unaligned
-    } else if pack
-        && relr_word_site(arch, rtype)
-        && relr_input_packable(output, natural, offset | address, arch.word_size())
-    {
+    } else if pack && relr_word_site(arch, rtype) && relr_input_packable(output, natural, offset | address) {
         RelativeRecord::Packed
     } else {
         RelativeRecord::Ordinary
@@ -584,13 +582,13 @@ pub fn unaligned_dynamic_word(arch: Arch, lld: bool, address: u64) -> bool {
 
 /// RELR requires an even input placement guarantee and even relocation coordinates.
 #[inline]
-pub fn relr_packable(align: u64, address: u64, _word: u64) -> bool {
+pub fn relr_packable(align: u64, address: u64) -> bool {
     align >= 2 && address & 1 == 0
 }
 /// Callers combine remapped input offset and final address for parity.
 #[inline]
-pub fn relr_input_packable(output: &OutputSection, align: u64, offsets: u64, word: u64) -> bool {
-    relr_packable(relr_input_alignment(output, align), offsets, word)
+pub fn relr_input_packable(output: &OutputSection, align: u64, offsets: u64) -> bool {
+    relr_packable(relr_input_alignment(output, align), offsets)
 }
 /// The input alignment guaranteed after script placement.
 #[inline]
@@ -604,7 +602,6 @@ pub fn relr_packability_changed(
     files: &[FileRef],
     sites: &[Vec<SectionRelocationId>],
     deletions: &Deletions,
-    word: u64,
 ) -> Result<bool> {
     // Missing file rows are not evidence that relaxation preserved the
     // packed set. Request a fresh scan instead of truncating the comparison.
@@ -620,7 +617,7 @@ pub fn relr_packability_changed(
             };
             let offset = object.relas_for(section.index())?.at(site.relocation().index()).r_offset;
             let align = object.sections[section.index()].sh_addralign;
-            if relr_packable(align, offset, word) != relr_packable(align, deleted.remap(offset.into()).get(), word) {
+            if relr_packable(align, offset) != relr_packable(align, deleted.remap(offset.into()).get()) {
                 return Ok(true);
             }
         }
@@ -633,7 +630,7 @@ pub fn relr_words(
     files: &[FileRef],
     resolution: &Resolution,
     layout: &bald_layout_types::Layout,
-    word: u64,
+    entry_size: EntrySize,
 ) -> Result<Vec<u64>> {
     let Some(dynamic) = &layout.dynamic.info else {
         bail!("internal error: RELR sizing without dynamic sections");
@@ -655,7 +652,7 @@ pub fn relr_words(
             lld: layout.target.lld,
             unaligned_words: unaligned_dynamic_word(layout.target.arch, layout.target.lld, 1),
             arch: layout.target.arch,
-            word,
+            entry_size,
             memtag: dynamic.layout.memtag_globals.as_ref().map(|state| &state.tags),
             deletions: &layout.relocations.deletions,
         },
@@ -669,7 +666,8 @@ pub fn relr_words_of(
     resolution: &Resolution,
     layout: RelrLayout<'_, '_>,
 ) -> Result<Vec<u64>> {
-    let size = if layout.word == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
+    let size =
+        if layout.entry_size.bytes() == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
     let mut addresses = relr_addresses(par, files, resolution, layout)?;
     Ok(bald_elf_relr::encode(&mut addresses, size))
 }
@@ -732,7 +730,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
     layout: RelrLayout<'_, '_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
 ) -> Result<Vec<u64>> {
-    let address_mask = if layout.unaligned_words { layout.word - 1 } else { 1 };
+    let address_mask = if layout.unaligned_words { layout.entry_size.bytes() - 1 } else { 1 };
     let per_file = par
         .iter(files)
         .enumerate()
@@ -764,7 +762,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let natural = obj.sections[shndx].sh_addralign;
                 let pack = relr_section::<CAPPED>(osec, natural);
                 let legacy = if matches!(osec.name.as_ref(), b".init_array" | b".fini_array") {
-                    bald_layout_placement::legacy::Array::for_section(obj, shndx, osec, layout.lld)?
+                    bald_layout_placement::legacy::Array::for_section(obj, section, osec, layout.lld)?
                 } else {
                     None
                 };
@@ -835,7 +833,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
             rela.r_offset
         };
         let offset = if matches!(output.name.as_ref(), b".init_array" | b".fini_array") {
-            bald_layout_placement::legacy::offset(obj, shndx, output, offset, layout.lld)?
+            bald_layout_placement::legacy::offset(obj, section, output, offset, layout.lld)?
         } else {
             offset
         };

@@ -150,10 +150,8 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
                 continue;
             }
             let reserve = bald_macho_core::incremental_reserve(os);
-            let tail =
-                if bald_macho_core::section_policy(&os.segname, &os.sectname, os.flags).exact() { reserve } else { 0 };
-            let size = os.extent.allocated().checked_add(reserve).context("section reserve exceeds u64")?;
-            os.extent = bald_macho_core::SectionExtent::checked(size, tail).unwrap();
+            let exact = bald_macho_core::section_policy(&os.segname, &os.sectname, os.flags).exact();
+            os.extent = os.extent.with_reserve(reserve, exact).context("section reserve exceeds u64")?;
             if os.segname == "__DATA" && os.sectname == "__data" {
                 os.align_pow2 = os.align_pow2.max(selector_align);
                 os.extent = checked_align_up(

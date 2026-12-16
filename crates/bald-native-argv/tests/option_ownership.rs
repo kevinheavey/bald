@@ -48,7 +48,7 @@ fn native_transport_preserves_output_operand_boundaries() {
 fn check_output<const OPTION_NAME: bool>() {
     let name = if OPTION_NAME { "-rpath" } else { "result" };
     let input = OsString::from_vec(vec![b'i', 0xff]);
-    let words = transport(vec!["-o".into(), name.into(), input]).unwrap();
+    let words = transport(vec!["-o".into(), name.into(), input]);
     assert!(words.len() == 4, "output operand and native input must remain distinct");
     assert!(words[1] == "-o" && words[2] == name && words[3] == "encoded", "operand order changed");
 }

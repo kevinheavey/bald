@@ -14,7 +14,7 @@ use bald_elf_types::{
     R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_RELAX, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20,
     R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS,
 };
-use bald_input_types::{FileRef, InputSectionId, SectionFold, SymbolId, SymbolValue};
+use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
@@ -526,7 +526,7 @@ fn plan(par: &bald_par::Par, layout: RelaxLayout<'_, '_>) -> anyhow::Result<Dele
                     layout: &layout,
                     gp: &gp,
                     movable: &movable,
-                    file_idx,
+                    file: FileId::from_usize_unchecked(file_idx),
                     obj,
                     shndx,
                     osec: placement.out_sec.output_index(),
@@ -573,7 +573,7 @@ struct Agreement {
 impl Agreement {
     fn tally(&mut self, section: &Section<'_, '_, '_>, relas: &Relocations<'_>) {
         let layout = section.layout;
-        let values = layout.values[section.file_idx];
+        let values = layout.values[section.file.index()];
         let gp = section.gp;
         if !layout.relax || !relas.iter().any(|rela| absolute_or_tls(rela.rtype())) {
             return;
@@ -582,7 +582,7 @@ impl Agreement {
             if gp.gp.is_some() && matches!(r.rtype(), R_RISCV_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S) {
                 let ok = relaxable(relas, i)
                     && section.movable(r.sym() as usize)
-                    && gp.reaches(section.obj, values, layout.symbol_flags[section.file_idx], r.sym(), r.r_addend);
+                    && gp.reaches(section.obj, values, layout.symbol_flags[section.file.index()], r.sym(), r.r_addend);
                 let entry = self.gp_syms.entry(r.sym()).or_insert((true, false));
                 entry.0 &= ok;
                 entry.1 |= r.rtype() == R_RISCV_HI20;
@@ -594,7 +594,7 @@ impl Agreement {
                     relaxable(relas, i)
                         && tp_reachable(
                             values,
-                            layout.symbol_flags[section.file_idx],
+                            layout.symbol_flags[section.file.index()],
                             layout.tp_addr,
                             r.sym(),
                             r.r_addend,
@@ -620,6 +620,13 @@ impl Agreement {
     }
 }
 
+/// Number of bytes kept from the AUIPC/JALR pair.
+#[derive(Clone, Copy)]
+enum ShortCall {
+    CompressedJump = 2,
+    Jal = 4,
+}
+
 #[derive(Default)]
 struct Cuts {
     ranges: Vec<(u32, u32)>,
@@ -627,12 +634,12 @@ struct Cuts {
 }
 
 impl Cuts {
-    fn delete(&mut self, site: u32, size: u32) {
-        self.ranges.push(self.prefix.delete(site, size));
+    fn delete_instruction(&mut self, site: u32) {
+        self.ranges.push(self.prefix.delete(site, 4));
     }
 
-    fn shorten_call(&mut self, site: u32, removed: u32) {
-        self.ranges.push(self.prefix.shorten_call(self.ranges.len(), site, removed));
+    fn shorten_call(&mut self, site: u32, form: ShortCall) {
+        self.ranges.push(self.prefix.shorten_call(self.ranges.len(), site, form));
     }
 
     fn align(&mut self, base: u64, off: u64, padding_end: u64, align: u64) -> Result<(), &'static str> {
@@ -659,9 +666,10 @@ impl CutPrefix {
         (site, size)
     }
 
-    fn shorten_call(&mut self, index: usize, site: u32, removed: u32) -> (u32, u32) {
+    fn shorten_call(&mut self, index: usize, site: u32, form: ShortCall) -> (u32, u32) {
         self.last_call = Some(index);
-        self.delete(site.saturating_add(8 - removed), removed)
+        let kept = form as u32;
+        self.delete(site.saturating_add(kept), 8 - kept)
     }
 
     fn align(
@@ -709,7 +717,7 @@ struct Section<'s, 'a, 'link> {
     layout: &'s RelaxLayout<'a, 'link>,
     gp: &'s GpWindow,
     movable: &'s [bool],
-    file_idx: usize,
+    file: FileId,
     obj: &'s FileRef<'link>,
     shndx: usize,
     /// Its output section, and its unrelaxed address.
@@ -722,7 +730,7 @@ impl Section<'_, '_, '_> {
     /// `.option norvc` its mapping symbols record (GNU ld PR 34174).
     #[inline(never)]
     fn compressible_at(&self, off: u64) -> bool {
-        let map = self.layout.isa[self.file_idx].get_or_init(|| isa_map(self.obj));
+        let map = self.layout.isa[self.file.index()].get_or_init(|| isa_map(self.obj));
         let key = (self.shndx as u32, off);
         let at = map.partition_point(|&(section, offset, _)| (section, offset) <= key);
         at.checked_sub(1).map(|index| map[index]).filter(|&(section, ..)| section == key.0).is_none_or(|(.., rvc)| rvc)
@@ -734,7 +742,7 @@ impl Section<'_, '_, '_> {
         match sym.checked_sub(obj.first_global) {
             None => obj.symbols.get(sym).is_some_and(|s| !s.is_abs() && !s.is_undef()),
             Some(global) => {
-                let g = self.layout.resolution.file_globals[self.file_idx][global];
+                let g = self.layout.resolution.file_globals[self.file.index()][global];
                 self.movable[g.index()]
             }
         }
@@ -744,7 +752,7 @@ impl Section<'_, '_, '_> {
     fn plan(&self, relas: &Relocations<'_>, agree: &Agreement) -> Result<Option<SectionDels>> {
         let layout = self.layout;
         let (obj, base) = (self.obj, self.base);
-        let values = layout.values[self.file_idx];
+        let values = layout.values[self.file.index()];
         let gp = self.gp;
         let mut pairs = None;
         let mut sorted = Vec::new();
@@ -772,7 +780,7 @@ impl Section<'_, '_, '_> {
             }
             let reachable = gp.gp.is_some()
                 && self.movable(symbol as usize)
-                && gp.reaches(obj, values, layout.symbol_flags[self.file_idx], symbol, addend);
+                && gp.reaches(obj, values, layout.symbol_flags[self.file.index()], symbol, addend);
             previous_reach = Some((symbol, addend, reachable));
             reachable
         };
@@ -787,22 +795,31 @@ impl Section<'_, '_, '_> {
             }
             match rela.rtype() {
                 R_RISCV_CALL | R_RISCV_CALL_PLT if layout.relax && relaxable(relas, i) => {
-                    let sym = SymbolId::from_u32(rela.sym()).index();
+                    let symbol = SymbolId::from_u32(rela.sym());
+                    let sym = symbol.index();
                     let moving = self.movable(sym);
                     let fixed = !moving
-                        && bald_layout_relax_drift::fixed_target(layout.files, layout.resolution, self.file_idx, sym);
+                        && bald_layout_relax_drift::fixed_target(
+                            layout.files,
+                            layout.resolution,
+                            InputSymbolId::new(self.file, symbol),
+                        );
                     let plt = layout.plt.filter(|_| sym >= obj.first_global);
-                    let Some(value) = plt.and_then(|plt| plt(self.file_idx, sym - obj.first_global)).or_else(|| {
-                        (moving || fixed)
-                            .then(|| {
-                                if sym == 0 {
-                                    Some(0)
-                                } else {
-                                    values.get(sym).and_then(|value| value.get(layout.symbol_flags[self.file_idx][sym]))
-                                }
-                            })
-                            .flatten()
-                    }) else {
+                    let Some(value) =
+                        plt.and_then(|plt| plt(self.file.index(), sym - obj.first_global)).or_else(|| {
+                            (moving || fixed)
+                                .then(|| {
+                                    if sym == 0 {
+                                        Some(0)
+                                    } else {
+                                        values
+                                            .get(sym)
+                                            .and_then(|value| value.get(layout.symbol_flags[self.file.index()][sym]))
+                                    }
+                                })
+                                .flatten()
+                        })
+                    else {
                         continue;
                     };
                     let target = (value as i64).wrapping_add(rela.r_addend) as u64;
@@ -835,20 +852,20 @@ impl Section<'_, '_, '_> {
                             .get(off as usize + 4..off as usize + 8)
                             .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67)
                         && self.compressible_at(off);
-                    let removed = if compressed_tail {
-                        6
+                    let form = if compressed_tail {
+                        ShortCall::CompressedJump
                     } else if d & 1 == 0 && reaches(d, margin, -(1 << 20), 1 << 20) {
-                        4
+                        ShortCall::Jal
                     } else {
                         continue;
                     };
-                    cuts.shorten_call(site()?, removed);
+                    cuts.shorten_call(site()?, form);
                 }
-                R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => cuts.delete(site()?, 4),
+                R_RISCV_TPREL_HI20 | R_RISCV_TPREL_ADD if tls_ok(rela.sym()) => cuts.delete_instruction(site()?),
                 R_RISCV_TPREL_LO12_I | R_RISCV_TPREL_LO12_S if tls_ok(rela.sym()) => rebase.push((site()?, TP_REG)),
                 // An absolute `lui`/`%lo` pair whose symbol sits in the
                 // small-data window: the high part goes.
-                R_RISCV_HI20 if gp_ok(rela.sym()) => cuts.delete(site()?, 4),
+                R_RISCV_HI20 if gp_ok(rela.sym()) => cuts.delete_instruction(site()?),
                 R_RISCV_LO12_I | R_RISCV_LO12_S if gp_ok(rela.sym()) => rebase.push((site()?, GP_REG)),
                 R_RISCV_PCREL_HI20
                     if gp.gp.is_some()
@@ -864,7 +881,7 @@ impl Section<'_, '_, '_> {
                         &mut pairs,
                         &mut rebase,
                     ) {
-                        cuts.delete(site()?, 4);
+                        cuts.delete_instruction(site()?);
                     }
                 }
                 R_RISCV_ALIGN => {
@@ -913,9 +930,9 @@ mod tests {
             let at = 38 * group;
             let old = cuts.ranges.len();
             for offset in [0, 8, 16] {
-                cuts.shorten_call(at + offset, 4);
+                cuts.shorten_call(at + offset, ShortCall::Jal);
             }
-            cuts.delete(at + 24, 4);
+            cuts.delete_instruction(at + 24);
             let end = u64::from(at) + 38;
             cuts.align(0, end - 4, end, 8).unwrap();
             assert_eq!(&cuts.ranges[old..], &[(at + 4, 4), (at + 12, 4), (at + 24, 4), (at + 36, 2)]);

@@ -87,7 +87,7 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
 /// Globals few enough that `merge_mid` copies them.
 const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
-fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolution<'link>> {
+fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> MergedResolution<'link> {
     let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed, def_sections: _ } = mid;
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
@@ -115,7 +115,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
         })
         .collect();
     let shards = bald_resolve_types::NameIndex::new(shards, keyed);
-    Ok(MergedResolution {
+    MergedResolution {
         name_hash_keys,
         globals,
         file_globals,
@@ -125,7 +125,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
         has_common,
         undefined,
         tls_candidates,
-    })
+    }
 }
 /// A forced root affects extraction but is not itself a diagnostic site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -402,7 +402,7 @@ pub fn resolve_finish<'link>(
         has_common,
         mut undefined,
         mut tls_candidates,
-    } = merge_mid(mid, spare)?;
+    } = merge_mid(mid, spare);
     let mut values = bald_resolve_types::GlobalValues::default();
     let merged_len = globals.len();
     if lld_duplicates && !wrap.is_empty() {

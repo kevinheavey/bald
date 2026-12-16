@@ -1,6 +1,7 @@
 #![cfg_attr(all(kani, test), feature(stmt_expr_attributes, proc_macro_hygiene))]
 
 use anyhow::{Result, bail};
+use bald_address_domains::FileOffset;
 use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_abs64, r_copy, r_glob_dat, r_irelative, r_relative, r_tpoff64};
 use bald_elf_incr_loader::capture::{CapturedSite, RelaIndex, RelaRun};
@@ -476,7 +477,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                 relocation.r_offset.into(),
             )
             .get();
-        let r_offset = legacy::offset(object, section_index, output_section, r_offset, layout.lld)?;
+        let r_offset = legacy::offset(object, site.section(), output_section, r_offset, layout.lld)?;
         let address = output_section.addr + placement.offset + r_offset;
         let target = InputSymbolId::new(FileId::from_usize_unchecked(file_index), SymbolId::from_u32(relocation.sym()));
         if bald_reloc::base_relative_site(
@@ -775,7 +776,7 @@ fn non_pie_file_symbolic(
                         relocation.r_offset.into(),
                     )
                     .get();
-                legacy::offset(object, section_index, output_section, offset, layout.lld)?
+                legacy::offset(object, site.section(), output_section, offset, layout.lld)?
             } else {
                 relocation.r_offset
             };
@@ -814,7 +815,7 @@ fn non_pie_file_symbolic(
                 relocation.r_offset.into(),
             )
             .get();
-        let r_offset = legacy::offset(object, section_index, output_section, r_offset, layout.lld)?;
+        let r_offset = legacy::offset(object, site.section(), output_section, r_offset, layout.lld)?;
         symbolic.push((
             output_section.addr + placement.offset + r_offset,
             global_index.get(),
@@ -861,7 +862,7 @@ pub fn write_relr(
     let words = words.words();
     let section = &layout.outsecs[relr_sec];
     let size = layout.arch.word_size() as usize;
-    let Some(table) = RelrSlots::checked(section.offset.get(), section.size, size, words.len(), out.len()) else {
+    let Some(table) = RelrSlots::checked(section.offset, section.size, size, words.len(), out.len()) else {
         bail!("internal error: invalid .relr.dyn reservation for {} words in {} bytes", words.len(), section.size);
     };
     table.write(
@@ -884,7 +885,7 @@ struct RelrSlots {
 }
 
 impl RelrSlots {
-    fn checked(offset: u64, have: u64, size: usize, count: usize, limit: usize) -> Option<Self> {
+    fn checked(offset: FileOffset, have: u64, size: usize, count: usize, limit: usize) -> Option<Self> {
         let offset = usize::try_from(offset).ok()?;
         let bytes = usize::try_from(have).ok()?;
         let slots = bytes / size;
@@ -983,7 +984,7 @@ fn write_auth_data<'link, const IFUNCS: bool>(
 pub fn emit_observed(size: usize, index: usize, word: Option<u64>) -> [u8; 8] {
     let len = (index + 1) * size;
     let count = index + usize::from(word.is_some());
-    let slots = RelrSlots::checked(0, len as u64, size, count, len).unwrap();
+    let slots = RelrSlots::checked(FileOffset::new(0), len as u64, size, count, len).unwrap();
     assert!(slots.range(index) == (index * size..len));
     let mut bytes = [0; 8];
     slots.emit(&mut bytes[..size], index, |i| {

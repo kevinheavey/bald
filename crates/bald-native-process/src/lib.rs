@@ -31,7 +31,7 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
         verify::link_then_verify(&verifier);
     }
     let result = checked.and_then(|()| run::<PE_FRONTEND>(par, link, wasm)).and_then(|completion| {
-        bald_env::isolated::complete().map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
+        bald_env::isolated::complete().map_err(|error| CliFailure::categorized(ErrorKind::Environment, error))?;
         Ok(completion)
     });
     let completion = match result {
@@ -50,7 +50,7 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
                 "bald"
             };
             failure.report_as(name);
-            std::process::exit(failure.exit_code());
+            std::process::exit(i32::from(failure.exit_code().get()));
         }
     };
     #[cfg(target_os = "linux")]
@@ -78,7 +78,7 @@ fn run<const PE_FRONTEND: bool>(
     bald_memory_advice::clear_inherited_thp_disable();
     if let Err(error) = bald_gcc_lto_route::maybe_run_gcc_make_wrapper() {
         let exit_code = error.exit_code();
-        return Err(CliFailure::categorized(ErrorKind::Environment, error, exit_code));
+        return Err(CliFailure::categorized(ErrorKind::Environment, error).with_exit_code(exit_code));
     }
     let timing_start = std::time::Instant::now();
     bald_bumpalloc::configure_one_shot_process();
@@ -117,11 +117,10 @@ fn run<const PE_FRONTEND: bool>(
             CliFailure::categorized(
                 ErrorKind::InvalidInvocation,
                 anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
-                1,
             )
         })?;
         wasm(par, &argv).map_err(|error| {
-            CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1).with_color(
+            CliFailure::categorized(ErrorKind::InvalidInvocation, error).with_color(
                 bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
                     .enabled(),
             )

@@ -41,27 +41,36 @@ fn thin_defines(path: &str, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
     file.read_exact(&mut head).ok()?;
     (head[..8] == *bald_ar::THIN_MAGIC).then_some(())?;
     let header = bald_ar::Header::at(&head, 8).ok()?;
-    let width = if header.name_field().starts_with(b"/ ") {
-        4
-    } else if header.name_field().starts_with(b"/SYM64/") {
-        8
-    } else {
-        return None;
-    };
+    let format = IndexFormat::parse(header.name_field())?;
     let size = bald_ar::decimal_field(header.size_field()).filter(|&size| size <= 1 << 28)?;
     let mut data = vec![0; size];
     file.read_exact(&mut data).ok()?;
-    index_defines(&data, width, names)
+    index_defines(&data, format, names)
 }
 
-fn index_defines(data: &[u8], width: usize, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
-    let count = match width {
-        4 => u64::from(Be::read::<u32>(data, 0)?),
-        8 => Be::read::<u64>(data, 0)?,
-        _ => return None,
+#[derive(Clone, Copy)]
+enum IndexFormat {
+    Sym32 = 4,
+    Sym64 = 8,
+}
+
+impl IndexFormat {
+    fn parse(name: &[u8]) -> Option<Self> {
+        match name {
+            [b'/', b' ', ..] => Some(Self::Sym32),
+            name if name.starts_with(b"/SYM64/") => Some(Self::Sym64),
+            _ => None,
+        }
+    }
+}
+
+fn index_defines(data: &[u8], format: IndexFormat, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
+    let count = match format {
+        IndexFormat::Sym32 => u64::from(Be::read::<u32>(data, 0)?),
+        IndexFormat::Sym64 => Be::read::<u64>(data, 0)?,
     };
     let count = usize::try_from(count).ok()?;
-    let start = count.checked_add(1)?.checked_mul(width)?;
+    let start = count.checked_add(1)?.checked_mul(format as usize)?;
     let mut strings = data.get(start..)?;
     for _ in 0..count {
         let length = strings.iter().position(|&byte| byte == 0)?;
@@ -75,30 +84,33 @@ fn index_defines(data: &[u8], width: usize, names: &FxHashSet<Vec<u8>>) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use super::index_defines;
+    use super::{IndexFormat, index_defines};
     use rustc_hash::FxHashSet;
 
     #[test]
     fn thin_indices_match_complete_names_in_both_offset_widths() {
-        for width in [4, 8] {
+        for format in [IndexFormat::Sym32, IndexFormat::Sym64] {
+            let width = format as usize;
             let mut data = vec![0; 3 * width];
             data[width - 1] = 2;
             data.extend_from_slice(b"function\0other\0");
             for (name, expected) in [("function", true), ("other", true), ("fun", false), ("missing", false)] {
                 let names = [name.as_bytes().to_vec()].into_iter().collect();
-                assert_eq!(index_defines(&data, width, &names), Some(expected));
+                assert_eq!(index_defines(&data, format, &names), Some(expected));
             }
             data.pop();
-            assert_eq!(index_defines(&data, width, &FxHashSet::default()), None);
+            assert_eq!(index_defines(&data, format, &FxHashSet::default()), None);
         }
     }
 
     #[test]
     fn truncated_and_overflowing_indices_do_not_prove_a_provider_absent() {
         let names = [b"function".to_vec()].into_iter().collect();
-        assert_eq!(index_defines(&[], 4, &names), None);
-        assert_eq!(index_defines(&u64::MAX.to_be_bytes(), 8, &names), None);
-        assert_eq!(index_defines(&u32::MAX.to_be_bytes(), 4, &names), None);
-        assert_eq!(index_defines(&[0; 8], 3, &names), None);
+        assert_eq!(index_defines(&[], IndexFormat::Sym32, &names), None);
+        assert_eq!(index_defines(&u64::MAX.to_be_bytes(), IndexFormat::Sym64, &names), None);
+        assert_eq!(index_defines(&u32::MAX.to_be_bytes(), IndexFormat::Sym32, &names), None);
+        assert!(IndexFormat::parse(b"/SYM32/").is_none());
+        assert!(matches!(IndexFormat::parse(b"/ "), Some(IndexFormat::Sym32)));
+        assert!(matches!(IndexFormat::parse(b"/SYM64/ "), Some(IndexFormat::Sym64)));
     }
 }

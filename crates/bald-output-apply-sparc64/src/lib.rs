@@ -34,7 +34,7 @@ use bald_elf_sparc64::{
 };
 use bald_elf_types::STT_TLS;
 use bald_got_types::{GotEntry, GotTarget};
-use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SymbolId};
+use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -104,39 +104,39 @@ struct Section<'a, 'link> {
 }
 
 impl Section<'_, '_> {
-    fn global(&self, sym: usize) -> Option<GlobalId> {
-        (sym >= self.obj.first_global)
-            .then(|| self.resolution.file_globals[self.job.section.file().index()][sym - self.obj.first_global])
+    fn global(&self, sym: SymbolId) -> Option<GlobalId> {
+        (sym.index() >= self.obj.first_global)
+            .then(|| self.resolution.file_globals[self.job.section.file().index()][sym.index() - self.obj.first_global])
     }
 
-    fn flags(&self, sym: usize) -> u8 {
+    fn flags(&self, sym: SymbolId) -> u8 {
         self.global(sym).map_or(0, |g| self.layout.global_flags[g.index()])
     }
 
-    fn interposable(&self, sym: usize) -> bool {
+    fn interposable(&self, sym: SymbolId) -> bool {
         self.flags(sym) & GF_INTERPOSABLE != 0
     }
 
     /// The symbol's value is a constant, not an address that moves with
     /// the image: an absolute symbol, or a weak one nothing defines.
-    fn absolute(&self, sym: usize) -> bool {
+    fn absolute(&self, sym: SymbolId) -> bool {
         match self.global(sym) {
             Some(_) => self.flags(sym) & (GF_BASE_REL | GF_DYNAMIC) == 0,
             None => {
-                let esym = &self.obj.symbols[sym];
+                let esym = &self.obj.symbols[sym.index()];
                 esym.is_abs() || esym.is_undef()
             }
         }
     }
 
     /// The address of this symbol's GOT slot of one kind (allocated in scan).
-    fn slot(&self, sym: usize, kind: fn(GotTarget) -> GotEntry) -> Result<u64> {
-        let id = InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym));
+    fn slot(&self, sym: SymbolId, kind: fn(GotTarget) -> GotEntry) -> Result<u64> {
+        let id = InputSymbolId::new(self.job.section.file(), sym);
         self.layout.got_slot(self.obj, self.resolution, id, kind)
     }
 
-    fn address_slot(&self, sym: usize) -> Result<u64> {
-        let id = InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym));
+    fn address_slot(&self, sym: SymbolId) -> Result<u64> {
+        let id = InputSymbolId::new(self.job.section.file(), sym);
         Ok(self.layout.got_addr.wrapping_add(bald_output_apply_routing::got_addr_offset(
             self.obj,
             self.resolution,
@@ -147,7 +147,7 @@ impl Section<'_, '_> {
 
     /// A call's target: a preemptible export of this library, or a weak
     /// function an executable may still bind, through its PLT entry.
-    fn call(&self, sym: usize, value: u64) -> u64 {
+    fn call(&self, sym: SymbolId, value: u64) -> u64 {
         if let Some(dynamic) = self.layout.dynamic.as_ref()
             && let Some(g) = self.global(sym)
         {
@@ -173,8 +173,8 @@ impl Section<'_, '_> {
         {
             return Ok(plt);
         }
-        self.layout.values[self.job.section.file().index()][sym]
-            .get(self.layout.symbol_flags[self.job.section.file().index()][sym])
+        self.layout.values[self.job.section.file().index()][sym.index()]
+            .get(self.layout.symbol_flags[self.job.section.file().index()][sym.index()])
             .ok_or_else(|| anyhow::anyhow!("{}: `__tls_get_addr` is undefined", self.obj.name))
     }
 }
@@ -182,8 +182,8 @@ impl Section<'_, '_> {
 /// `.stab`-style debugging tables, whose 32-bit value fields GNU ld lets
 /// overflow rather than fail the link.
 #[cold]
-fn stab_section(obj: &ObjectFile<'_>, shndx: usize) -> bool {
-    obj.section_name(&obj.sections[shndx]).starts_with(b".stab")
+fn stab_section(obj: &ObjectFile<'_>, section: SectionId) -> bool {
+    obj.section_name(&obj.sections[section.index()]).starts_with(b".stab")
 }
 
 #[cold]
@@ -233,7 +233,8 @@ pub fn apply_section<'link>(
         if rtype == R_SPARC_NONE {
             continue;
         }
-        let sym = SymbolId::from_u32(rela.sym()).index();
+        let symbol = SymbolId::from_u32(rela.sym());
+        let sym = symbol.index();
         if sym >= values.len() {
             bail!("{}: relocation references bad symbol index {sym}", obj.name);
         }
@@ -256,14 +257,13 @@ pub fn apply_section<'link>(
         if off.checked_add(width(rtype)).is_none_or(|end| end > dst.len()) {
             return Err(err("has out-of-bounds offset"));
         }
-        let weak_undef =
-            || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())));
+        let weak_undef = || layout.undefined_weak(obj, resolution, InputSymbolId::new(file, symbol));
         // Only locally bound weak TLS has no block. Loader-bound accesses
         // must follow the scan's GOT allocation and GD relaxation form.
         if esym.sym_type() == STT_TLS
             && matches!(rtype, R_SPARC_TLS_LE_HIX22 | R_SPARC_TLS_LE_LOX10)
             && values[sym].get(layout.symbol_flags[file.index()][sym]) == Some(0)
-            && s.flags(sym) & (GF_UNDEFINED_WEAK | GF_INTERPOSABLE) == GF_UNDEFINED_WEAK
+            && s.flags(symbol) & (GF_UNDEFINED_WEAK | GF_INTERPOSABLE) == GF_UNDEFINED_WEAK
         {
             continue;
         }
@@ -272,7 +272,7 @@ pub fn apply_section<'link>(
         if !layout.lld
             && !unallocated
             && (layout.shared || layout.pie)
-            && s.interposable(sym)
+            && s.interposable(symbol)
             && bald_reloc_scan::loader_type_word(layout.arch, word)
         {
             continue;
@@ -295,7 +295,7 @@ pub fn apply_section<'link>(
         let pc = sa.wrapping_sub(p);
         // What a PLT form names: the PLT entry where the loader may bind
         // the call elsewhere.
-        let via_plt = || s.call(sym, sa.wrapping_sub_signed(a)).wrapping_add_signed(a);
+        let via_plt = || s.call(symbol, sa.wrapping_sub_signed(a)).wrapping_add_signed(a);
         let check = |v: i64, ok: bool| {
             if ok { Ok(v) } else { Err(err("is out of range")) }
         };
@@ -305,7 +305,7 @@ pub fn apply_section<'link>(
             (!layout.lld || matches!(rtype, R_SPARC_32 | R_SPARC_UA32))
                 && (layout.shared || layout.pie)
                 && bald_reloc_scan::loader_type_word(bald_elf_types::Arch::Sparc64, rtype)
-                && s.interposable(sym)
+                && s.interposable(symbol)
         };
         let field = |v: i64, n: u32| check(v, fits_field(v, n) || loader_field());
         enum AbsoluteField {
@@ -339,7 +339,7 @@ pub fn apply_section<'link>(
                     Ok(v) => v,
                     // A stab's 32-bit value field cannot hold an address
                     // above 4 GiB (GNU ld PR 12152): keep the low bits.
-                    Err(error) if unallocated && stab_section(obj, shndx) => {
+                    Err(error) if unallocated && stab_section(obj, job.section.section()) => {
                         if !stab_truncated {
                             stab_truncated = true;
                             warn_stab_truncated(layout, &error);
@@ -460,7 +460,7 @@ pub fn apply_section<'link>(
             R_SPARC_L44 => patch(dst, off, 0xfff, bits::<0>(sa, 11)),
             // GOT-relative slot offsets (the psABI's G, with no addend).
             R_SPARC_GOT10 | R_SPARC_GOT13 | R_SPARC_GOT22 => {
-                let g = s.address_slot(sym)?.wrapping_sub(got);
+                let g = s.address_slot(symbol)?.wrapping_sub(got);
                 match rtype {
                     R_SPARC_GOT10 => patch(dst, off, 0x3ff, bits::<0>(g, 9)),
                     R_SPARC_GOT13 => {
@@ -481,10 +481,10 @@ pub fn apply_section<'link>(
                 }
             }
             R_SPARC_GOTDATA_OP_HIX22 | R_SPARC_GOTDATA_OP_LOX10 | R_SPARC_GOTDATA_OP => {
-                let id = InputSymbolId::new(job.section.file(), SymbolId::from_usize_unchecked(sym));
+                let id = InputSymbolId::new(job.section.file(), symbol);
                 let resolver = !layout.iplt.resolver_words.is_empty()
                     && bald_output_apply_routing::ifunc_address_slot(obj, resolution, layout, id)?.is_some();
-                let mut form = gotdata_form(s.interposable(sym) || resolver, s.absolute(sym));
+                let mut form = gotdata_form(s.interposable(symbol) || resolver, s.absolute(symbol));
                 let base = if form == GotData::GotRelative { got } else { 0 };
                 // The `%hix`/`%lox` pair reaches [-2^32, 2^32). A value
                 // beyond keeps its GOT load, as GNU ld keeps it; the
@@ -497,7 +497,7 @@ pub fn apply_section<'link>(
                     form = GotData::Slot;
                 }
                 let value = match form {
-                    GotData::Slot => s.address_slot(sym)?.wrapping_sub(got),
+                    GotData::Slot => s.address_slot(symbol)?.wrapping_sub(got),
                     GotData::Absolute | GotData::GotRelative => {
                         check(sa.wrapping_sub(base) as i64, fits_signed(sa.wrapping_sub(base) as i64, 33))? as u64
                     }
@@ -516,10 +516,10 @@ pub fn apply_section<'link>(
                     }
                 }
             }
-            R_SPARC_TLS_GD_HI22 => general_dynamic(&s, dst, (rela, Gd::High), sym, sa, p, insn)?,
-            R_SPARC_TLS_GD_LO10 => general_dynamic(&s, dst, (rela, Gd::Low), sym, sa, p, insn)?,
-            R_SPARC_TLS_GD_ADD => general_dynamic(&s, dst, (rela, Gd::Add), sym, sa, p, insn)?,
-            R_SPARC_TLS_GD_CALL => general_dynamic(&s, dst, (rela, Gd::Call), sym, sa, p, insn)?,
+            R_SPARC_TLS_GD_HI22 => general_dynamic(&s, dst, (rela, Gd::High), symbol, sa, p, insn)?,
+            R_SPARC_TLS_GD_LO10 => general_dynamic(&s, dst, (rela, Gd::Low), symbol, sa, p, insn)?,
+            R_SPARC_TLS_GD_ADD => general_dynamic(&s, dst, (rela, Gd::Add), symbol, sa, p, insn)?,
+            R_SPARC_TLS_GD_CALL => general_dynamic(&s, dst, (rela, Gd::Call), symbol, sa, p, insn)?,
             R_SPARC_TLS_LDM_HI22 | R_SPARC_TLS_LDM_LO10 => {
                 let v = if layout.shared {
                     (layout.got_addr + layout.got.offset_of(GotEntry::TlsLdIndex)?)
@@ -547,7 +547,7 @@ pub fn apply_section<'link>(
             }
             R_SPARC_TLS_LDO_HIX22 => patch(dst, off, 0x3f_ffff, bits::<10>(sa.wrapping_sub(dtp), 31)),
             R_SPARC_TLS_LDO_LOX10 => patch(dst, off, 0x1fff, bits::<0>(sa.wrapping_sub(dtp), 9)),
-            R_SPARC_TLS_IE_HI22 | R_SPARC_TLS_IE_LO10 if !layout.lld && !layout.shared && !s.interposable(sym) => {
+            R_SPARC_TLS_IE_HI22 | R_SPARC_TLS_IE_LO10 if !layout.lld && !layout.shared && !s.interposable(symbol) => {
                 let value = sa.wrapping_sub(tp);
                 if rtype == R_SPARC_TLS_IE_HI22 {
                     patch(dst, off, 0x3f_ffff, bits::<10>(!value, 31));
@@ -555,7 +555,7 @@ pub fn apply_section<'link>(
                     Be::put_at::<u32>(dst, off, 0x8018_2000 | rs1(insn) | rd(insn) | lox10_tp(value));
                 }
             }
-            R_SPARC_TLS_IE_LD | R_SPARC_TLS_IE_LDX if !layout.lld && !layout.shared && !s.interposable(sym) => {
+            R_SPARC_TLS_IE_LD | R_SPARC_TLS_IE_LDX if !layout.lld && !layout.shared && !s.interposable(symbol) => {
                 Be::put_at::<u32>(
                     dst,
                     off,
@@ -563,7 +563,7 @@ pub fn apply_section<'link>(
                 );
             }
             R_SPARC_TLS_IE_HI22 | R_SPARC_TLS_IE_LO10 => {
-                let v = s.slot(sym, GotEntry::TpOff)?.wrapping_add_signed(a).wrapping_sub(got);
+                let v = s.slot(symbol, GotEntry::TpOff)?.wrapping_add_signed(a).wrapping_sub(got);
                 if rtype == R_SPARC_TLS_IE_HI22 {
                     patch(dst, off, 0x3f_ffff, bits::<10>(v, 31));
                 } else {
@@ -584,8 +584,8 @@ pub fn apply_section<'link>(
                     Be::put_at::<u64>(dst, off, v);
                 }
             }
-            R_SPARC_SIZE32 => Be::put_at::<u32>(dst, off, symbol_size(&s, sym).wrapping_add_signed(a) as u32),
-            R_SPARC_SIZE64 => Be::put_at::<u64>(dst, off, symbol_size(&s, sym).wrapping_add_signed(a)),
+            R_SPARC_SIZE32 => Be::put_at::<u32>(dst, off, symbol_size(&s, symbol).wrapping_add_signed(a) as u32),
+            R_SPARC_SIZE64 => Be::put_at::<u64>(dst, off, symbol_size(&s, symbol).wrapping_add_signed(a)),
             // Markers of sequences whose other members do the work.
             R_SPARC_TLS_LDM_ADD | R_SPARC_TLS_LDO_ADD | R_SPARC_TLS_IE_LD | R_SPARC_TLS_IE_LDX | R_SPARC_TLS_IE_ADD => {
             }
@@ -619,12 +619,12 @@ fn lox10_tp(v: u64) -> u32 {
 /// The size of the symbol's definition, for `R_SPARC_SIZE32`: wherever it
 /// is defined (another object, a common symbol, or a shared library's
 /// `.dynsym`), as mold writes it statically.
-fn symbol_size(s: &Section<'_, '_>, sym: usize) -> u64 {
+fn symbol_size(s: &Section<'_, '_>, sym: SymbolId) -> u64 {
     bald_reloc::symbol_size(
         s.layout.files,
         s.obj,
         s.resolution,
-        InputSymbolId::new(s.job.section.file(), SymbolId::from_usize_unchecked(sym)),
+        InputSymbolId::new(s.job.section.file(), sym),
         Some(s.layout.deletions),
     )
 }
@@ -650,7 +650,7 @@ fn general_dynamic(
     s: &Section<'_, '_>,
     dst: &mut [u8],
     (rela, role): (&bald_elf_abi::Rela, Gd),
-    sym: usize,
+    sym: SymbolId,
     sa: u64,
     p: u64,
     insn: u32,

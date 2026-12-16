@@ -374,7 +374,7 @@ pub fn gc_early<'link>(
             |file, symbol| {
                 let obj = &files[file.index()];
                 let local = symbol.index().checked_sub(obj.first_global)?;
-                Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+                Some(mid.peek_def(file, local))
             },
             &def_sections,
         ),

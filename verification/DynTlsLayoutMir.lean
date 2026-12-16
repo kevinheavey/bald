@@ -73,7 +73,7 @@ def programHeader (h : Header) : List Nat :=
     octets 8 h.align
 
 def includeFile (lo hi : Nat) (s : Section) : Bool :=
-  (if s.nobits then false else (if ((s.flags &&& 2) != 0) then (if (s.addr ≥ lo) then (s.addr < hi) else false) else false))
+  (if s.nobits then false else (if (s.size != 0) then (if ((s.flags &&& 2) != 0) then (if (s.addr ≥ lo) then (s.addr < hi) else false) else false) else false))
 
 def clippedEnd (hi : Nat) (s : Section) := (s.offset + (min s.size (hi - s.addr)))
 

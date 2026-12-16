@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_eh_frame_rewrite::{Cie, Plan, cie, fde};
+use bald_eh_frame_rewrite::{AddressWidth, Cie, Plan, cie, fde};
 use bald_error::implementation::missing;
 use bald_input_types::FileRef;
 use bald_layout_script_types::{EhFrames, FragKind};
@@ -18,7 +18,7 @@ pub fn prepare(files: &[FileRef<'_>], eh: &mut EhFrames) -> Result<()> {
             .ok_or_else(|| missing("converted EH record exceeds input"))?;
         let record = match frag.kind {
             FragKind::Cie { relative_at: u32::MAX } => {
-                let parsed = cie(bytes, if object.elf32 { 4 } else { 8 }, object.big_endian)?
+                let parsed = cie(bytes, AddressWidth::from_elf32(object.elf32), object.big_endian)?
                     .ok_or_else(|| missing("absolute CIE has no conversion"))?;
                 let record = parsed.record.clone();
                 cies.insert(index, parsed);

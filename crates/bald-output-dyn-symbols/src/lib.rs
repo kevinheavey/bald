@@ -460,7 +460,7 @@ pub fn write_symbols<'link>(
                                 bald_layout_symbol_range::array_lookup_name(g.name(), outsecs),
                                 assigned.resolved_value(),
                                 image_end,
-                                arch.word_size(),
+                                arch,
                                 !dynamic.lld,
                                 resolution.script_symbol(gidx).is_none(),
                             ))

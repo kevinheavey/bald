@@ -9,7 +9,7 @@
 //! (`crates/bald-wasm/README.md`, "Relinks").
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
+use bald_cache_codec::Cursor;
 
 pub mod record;
 
@@ -107,9 +107,18 @@ pub enum Place {
 // snapshots can point at a linker-made body and must never be patched.
 const MAGIC: &[u8; 8] = b"BWAPATCH";
 /// The magic and the output stamp, which the checksum does not cover.
-const STAMPED: usize = 48;
+const STAMPED: usize = MAGIC.len() + size_of::<[u64; 5]>();
+type Checksum = bald_cache_codec::Checksum<STAMPED>;
 const DEAD: u64 = u64::MAX;
 const FIXED: u64 = u64::MAX - 1;
+
+fn header(output: OutputStamp) -> [u8; STAMPED] {
+    let mut bytes = [0; STAMPED];
+    let (magic, stamp) = bytes.split_at_mut(MAGIC.len());
+    magic.copy_from_slice(MAGIC);
+    stamp.copy_from_slice(output.words().map(u64::to_le_bytes).as_flattened());
+    bytes
+}
 
 impl Snapshot {
     /// Give the records of renamed inputs (cached path, current path) their
@@ -128,54 +137,51 @@ impl Snapshot {
     /// The snapshot's bytes; a checksum covers all but the output stamp,
     /// which [`follow`] rewrites in place.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        for value in self.output.words() {
-            write_u64(&mut out, value);
-        }
-        write_u64(&mut out, u64::from(self.code_offsets));
-        write_usize(&mut out, self.offsets.len());
+        let mut out = Checksum::new(&header(self.output));
+        out.word(u64::from(self.code_offsets));
+        out.num(self.offsets.len());
         for reference in &self.offsets {
             for word in reference.words() {
-                write_u64(&mut out, word);
+                out.word(word);
             }
         }
-        write_usize(&mut out, self.customs.len());
+        out.num(self.customs.len());
         for key in &self.customs {
-            write_u64(&mut out, *key);
+            out.word(*key);
         }
-        write_usize(&mut out, self.files.len());
+        out.num(self.files.len());
         for file in &self.files {
-            write_blob(&mut out, file.path.as_bytes());
-            write_u64(&mut out, file.kind as u64);
-            write_usize(&mut out, file.members.len());
+            out.blob(file.path.as_bytes());
+            out.word(file.kind as u64);
+            out.num(file.members.len());
             for member in &file.members {
-                write_blob(&mut out, member.name.as_bytes());
-                write_u64(&mut out, member.content);
+                out.blob(member.name.as_bytes());
+                out.word(member.content);
                 match &member.kind {
                     MemberKind::Unlinked { definitions } => {
-                        write_u64(&mut out, 0);
-                        write_u64(&mut out, *definitions);
+                        out.word(0);
+                        out.word(*definitions);
                     }
                     MemberKind::Linked(object) => {
-                        write_u64(&mut out, 1);
-                        write_u64(&mut out, object.structure);
-                        write_usize(&mut out, object.segments.rows().len());
+                        out.word(1);
+                        out.word(object.structure);
+                        out.num(object.segments.rows().len());
                         for (element, input, output) in object.segments.rows() {
-                            write_u64(&mut out, u64::from(element));
-                            write_u64(&mut out, u64::from(input));
-                            write_u64(&mut out, u64::from(output));
+                            out.word(u64::from(element));
+                            out.word(u64::from(input));
+                            out.word(u64::from(output));
                         }
-                        write_usize(&mut out, object.code.len());
+                        out.num(object.code.len());
                         for code in &object.code {
                             write_chunk(&mut out, code.chunk);
-                            write_u64(&mut out, code.span);
-                            write_u64(&mut out, code.relocations);
-                            write_usize(&mut out, code.offsets.len());
+                            out.word(code.span);
+                            out.word(code.relocations);
+                            out.num(code.offsets.len());
                             for &offset in &code.offsets {
-                                write_u64(&mut out, u64::from(offset));
+                                out.word(u64::from(offset));
                             }
                         }
-                        write_usize(&mut out, object.data.len());
+                        out.num(object.data.len());
                         for &chunk in &object.data {
                             write_chunk(&mut out, chunk);
                         }
@@ -183,12 +189,12 @@ impl Snapshot {
                 }
             }
         }
-        bald_cache_codec::seal(out, STAMPED)
+        out.seal()
     }
 
     /// `None` for anything but a complete snapshot of this version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let bytes = bald_cache_codec::unseal(bytes, STAMPED)?;
+        let bytes = Checksum::unseal(bytes)?;
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
         let mut words = [0u64; 5];
         for word in &mut words {
@@ -274,22 +280,13 @@ pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, r
     }
     let followed = (|| -> Option<()> {
         let mut file = bald_input_cache_io::open_regular::<true>(path).ok()?;
-        let mut head = [0u8; 48];
+        let mut head = [0u8; STAMPED];
         file.read_exact(&mut head).ok()?;
-        let mut words = [0u64; 5];
-        for (i, word) in words.iter_mut().enumerate() {
-            let at = 8 + i * 8;
-            *word = u64::from_le_bytes(head[at..at + 8].try_into().unwrap_or_default());
-        }
-        if head[..8] != MAGIC[..] || OutputStamp::from_words(words) != before {
+        if head != header(before) {
             return None;
         }
-        let mut field = Vec::with_capacity(40);
-        for value in after.words() {
-            write_u64(&mut field, value);
-        }
-        file.seek(std::io::SeekFrom::Start(8)).ok()?;
-        file.write_all(&field).ok()
+        file.seek(std::io::SeekFrom::Start(MAGIC.len() as u64)).ok()?;
+        file.write_all(&header(after)[MAGIC.len()..]).ok()
     })();
     if followed.is_none() {
         let _ = std::fs::remove_file(path);
@@ -301,16 +298,13 @@ pub fn path_beside(cache: &std::path::Path) -> std::path::PathBuf {
     bald_input_cache_io::side_file(cache, ".wasm-patch")
 }
 
-fn write_chunk(out: &mut Vec<u8>, chunk: ChunkRecord) {
-    write_u64(out, chunk.content);
-    write_u64(
-        out,
-        match chunk.place {
-            Place::Dead => DEAD,
-            Place::Fixed => FIXED,
-            Place::At(offset) => offset,
-        },
-    );
+fn write_chunk(out: &mut Checksum, chunk: ChunkRecord) {
+    out.word(chunk.content);
+    out.word(match chunk.place {
+        Place::Dead => DEAD,
+        Place::Fixed => FIXED,
+        Place::At(offset) => offset,
+    });
 }
 
 // Keep the body loop independent of the snapshot header's live vectors.

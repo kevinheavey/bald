@@ -3,6 +3,7 @@ use bald_input_cache_format::{
     CacheHeader, CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest, recorded::StrictChurn,
 };
 use bald_input_name::{MetadataIdentity, NameHashContext};
+use std::num::NonZeroU64;
 
 #[test]
 fn header_codec_preserves_the_existing_wire_layout() {
@@ -57,8 +58,8 @@ fn header_codec_preserves_the_existing_wire_layout() {
     assert_eq!(Le::read::<u64>(&data, 120), Some(0x33));
     assert_eq!(Le::read::<u64>(&data, 136), Some(0x77));
 
-    assert_eq!(header.strict_churn.for_command(Some(0x11)), Some(0x11));
-    assert_eq!(header.strict_churn.for_command(Some(0x22)), None);
+    assert_eq!(header.strict_churn.for_command(NonZeroU64::new(0x11)), NonZeroU64::new(0x11));
+    assert_eq!(header.strict_churn.for_command(NonZeroU64::new(0x22)), None);
     data[64] ^= 1;
     assert!(CacheHeader::decode(&data).is_none());
     data[64] ^= 1;
@@ -66,7 +67,7 @@ fn header_codec_preserves_the_existing_wire_layout() {
         let legacy = CacheHeader { strict_churn: StrictChurn::from_hashes(strict, churn), ..header };
         legacy.encode_into(keys, &mut data);
         assert_eq!(Le::read::<u64>(&data, 64), Some(0));
-        assert_eq!(CacheHeader::decode(&data).unwrap().strict_churn.for_command(Some(strict)), None);
+        assert_eq!(CacheHeader::decode(&data).unwrap().strict_churn.for_command(NonZeroU64::new(strict)), None);
     }
     let marker = CacheHeader::elf_state_patch(std::num::NonZeroU128::MIN);
     let field = marker.offset()..marker.offset() + marker.bytes().len();
@@ -89,9 +90,9 @@ fn header_codec_preserves_the_existing_wire_layout() {
 #[kani::proof]
 fn cached_churn_identity_belongs_to_the_recorded_strict_command() {
     let (full, churn, recorded): (u64, u64, Option<u64>) = kani::any();
-    let identity = StrictChurn::from_hashes(full, churn).for_command(recorded);
+    let identity = StrictChurn::from_hashes(full, churn).for_command(recorded.and_then(NonZeroU64::new));
     let expected = recorded.filter(|hash| *hash != 0 && *hash == full && *hash == churn);
-    assert_eq!(identity, expected);
+    assert_eq!(identity.map(NonZeroU64::get), expected);
     kani::cover!(identity.is_some(), "ordinary full command certifies both argument hashes");
     kani::cover!(
         full != 0 && full == churn && recorded == Some(full ^ 1),

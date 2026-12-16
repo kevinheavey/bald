@@ -73,6 +73,7 @@ fn proof_kind(f: &Fixture, arguments: u64, null_only: bool) -> Option<FastVerdic
                 &Vec::new,
                 FastRelinkMiss::OrderingInputsChanged,
             )
+            .into()
         })
     } else {
         bald_test_support_par::par(|par| bald_fast_relink_cache::fast_relink(par, handles.commit().read(), &Vec::new))

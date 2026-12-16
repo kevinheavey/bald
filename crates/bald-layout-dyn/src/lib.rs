@@ -55,11 +55,11 @@ impl DynShape {
             }
         }
     }
-    pub fn can_rebin(&self, files: &[FileRef], deletions: &Deletions, word: u64) -> Result<bool> {
+    pub fn can_rebin(&self, files: &[FileRef], deletions: &Deletions) -> Result<bool> {
         if self.dyn_info.as_ref().is_none_or(|info| info.layout.relr_dyn_sec.is_none()) {
             return Ok(true);
         }
-        Ok(!bald_reloc::relr_packability_changed(files, &self.abs64_sites, deletions, word)?)
+        Ok(!bald_reloc::relr_packability_changed(files, &self.abs64_sites, deletions)?)
     }
 }
 /// Effective RELR emission and the optional glibc loader requirement.
@@ -323,7 +323,7 @@ pub fn build_dynamic_shape(
         (&global_flags, &iplt),
         &abs64_sites,
         pic,
-        relr.enabled.then(|| output.arch.word_size()),
+        relr.enabled,
         (&outsecs.secs, placements),
         (output.arch, lld),
         deletions,
@@ -360,7 +360,7 @@ pub fn build_dynamic_shape(
                 (&global_flags, &iplt),
                 &mut abs64_sites,
                 pic,
-                relr.enabled.then(|| output.arch.word_size()),
+                relr.enabled,
                 (&outsecs.secs, placements),
                 deletions,
                 script.is_some(),
@@ -541,7 +541,7 @@ pub fn build_dynamic_shape(
                 arch: output.arch,
                 lld,
                 pic,
-                relr_word: relr.enabled.then(|| output.arch.word_size()),
+                pack_relr: relr.enabled,
                 placements,
                 sites: &abs64_sites,
                 auth: auth_data_sites.as_deref(),

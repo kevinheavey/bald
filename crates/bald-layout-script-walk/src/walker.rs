@@ -177,8 +177,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 }
                 self.handle_command(index, arch)
             }
-            Event::Section { output, command } => {
-                let index = output.index();
+            Event::Section { output: id, command } => {
+                let index = id.index();
                 if let Some(command) = command {
                     self.dot = insert_entry(inputs, self.outsecs, command, self.dot)?;
                 }
@@ -197,9 +197,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 }
                 let default_owned = inputs.default_owned_section(command, &self.outsecs[index]);
                 if (!inputs.assign_addresses || default_owned) && self.outsecs[index].flags & SHF_ALLOC != 0 {
-                    self.read_placed_section(output)?;
+                    self.read_placed_section(id)?;
                 } else {
-                    self.place_section(output, command)?;
+                    self.place_section(id, command)?;
                 }
                 if inputs.layout.headerless
                     && !inputs.lld
@@ -207,8 +207,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 {
                     self.section_resume = Some(before);
                 }
-                let resumes = inputs.resumes_counter(index, self.outsecs);
-                if inputs.resume_empty_output(&self.outsecs[index], self.plan(output)) {
+                let resumes = inputs.resumes_counter(id, self.outsecs);
+                if inputs.resume_empty_output(&self.outsecs[index], self.plan(id)) {
                     self.ignored_dot = ignored;
                     self.section_resume = ignored.or(self.section_resume).or(Some(before));
                 }
@@ -241,7 +241,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 {
                     self.dot_sections.finish_pending(&mut self.symbol_sections);
                 }
-                self.dot_sections.note(index, &self.outsecs[index], stripped, &mut self.symbol_sections);
+                self.dot_sections.note(id, self.outsecs, stripped, &mut self.symbol_sections);
                 Ok(())
             }
         }
@@ -837,7 +837,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         // A raw image keeps load addresses too, as GNU ld lays it out: LLD
         // used addresses there (LLD #62728, #114141).
         let groups = self.load_lmas.as_mut().filter(|_| size != 0);
-        self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section.index(), proposed));
+        self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section, proposed));
         let outsec = &self.outsecs[section];
         pass::note_input_load(
             (script, plan),

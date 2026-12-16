@@ -127,13 +127,13 @@ impl Arguments {
                             .and_then(|arg| std::str::from_utf8(arg).ok()),
                     )?;
                 }
-                arguments.push_proc_cmdline(data)?
+                arguments.push_proc_cmdline(data)
             }
             _ => {
                 if let Some(before) = before {
                     before(std::env::args_os().nth(1).as_deref().and_then(|arg| arg.to_str()))?;
                 }
-                arguments.push_environment_args()?
+                arguments.push_environment_args()
             }
         };
         #[cfg(not(target_os = "linux"))]
@@ -141,7 +141,7 @@ impl Arguments {
             if let Some(before) = before {
                 before(std::env::args_os().nth(1).as_deref().and_then(|arg| arg.to_str()))?;
             }
-            arguments.push_environment_args()?
+            arguments.push_environment_args()
         };
         if unexpanded.first().is_some_and(|&span| arguments.text(span) == bald_env::isolated::HEADER) {
             arguments.isolated =
@@ -345,7 +345,7 @@ impl Arguments {
     }
 
     #[cfg(target_os = "linux")]
-    fn push_proc_cmdline(&mut self, data: Vec<u8>) -> Result<Vec<Span>> {
+    fn push_proc_cmdline(&mut self, data: Vec<u8>) -> Vec<Span> {
         // Validate the whole buffer once (one SIMD-friendly pass) rather than
         // once per argument. Splitting valid UTF-8 at ASCII NULs preserves it.
         let text = match String::from_utf8(data) {
@@ -358,16 +358,15 @@ impl Arguments {
             self.program = Some(Program::Buffer(spans.remove(0)));
         }
         self.buffers.push(text);
-        Ok(spans)
+        spans
     }
 
-    fn push_environment_args(&mut self) -> Result<Vec<Span>> {
+    fn push_environment_args(&mut self) -> Vec<Span> {
         let mut arguments = std::env::args_os();
         self.program = arguments.next().map(Program::Environment);
-        let (arguments, native) =
-            bald_native_argv::response::arguments(arguments.collect()).map_err(anyhow::Error::msg)?;
+        let (arguments, native) = bald_native_argv::response::arguments(arguments.collect());
         self.native_argv |= native;
-        Ok(self.push_joined(&arguments))
+        self.push_joined(&arguments)
     }
 
     /// Store `arguments` concatenated in one new buffer.
@@ -903,7 +902,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn proc_splitting_preserves_empty_arguments() {
         let mut arguments = Arguments::default();
-        let spans = arguments.push_proc_cmdline(b"bald\0first\0\0last\0".to_vec()).unwrap();
+        let spans = arguments.push_proc_cmdline(b"bald\0first\0\0last\0".to_vec());
         arguments.expand_all(spans, 0).unwrap();
         assert_eq!(arguments.program(), Some(std::ffi::OsStr::new("bald")));
         assert_eq!(arguments.iter().collect::<Vec<_>>(), ["first", "", "last"]);
@@ -914,7 +913,7 @@ mod tests {
         let path = response_file("first second");
         let command = format!("/tools/wasm-ld\0@{}\0", path.display());
         let mut arguments = Arguments::default();
-        let spans = arguments.push_proc_cmdline(command.into_bytes()).unwrap();
+        let spans = arguments.push_proc_cmdline(command.into_bytes());
         arguments.expand_all(spans, 0).unwrap();
         assert_eq!(arguments.program(), Some(std::ffi::OsStr::new("/tools/wasm-ld")));
         assert_eq!(arguments.iter().collect::<Vec<_>>(), ["first", "second"]);
@@ -924,7 +923,7 @@ mod tests {
     fn environment_fallback_retains_original_program_name() {
         let expected = std::env::args_os().next();
         let mut arguments = Arguments::default();
-        arguments.push_environment_args().unwrap();
+        arguments.push_environment_args();
         assert_eq!(arguments.program(), expected.as_deref());
     }
 }

@@ -347,7 +347,7 @@ pub fn plan<'a>(
                     let call = thunk(
                         &image,
                         image.body_type(BodyIndex(body)).ok_or("missing function type")?,
-                        BodyIndex(target).function(image.import_count).0,
+                        BodyIndex(target).function(image.import_count),
                         len,
                     )
                     .ok_or("an outgrown slot cannot hold a call")?;

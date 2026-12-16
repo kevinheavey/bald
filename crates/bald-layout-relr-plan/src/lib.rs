@@ -5,6 +5,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, SectionFold};
 use bald_layout_assign_sections::SectionOptions;
 use bald_layout_placement::Deletions;
+use bald_layout_records::relr::EntrySize;
 use bald_layout_retain::Prepared;
 use bald_resolve_types::Resolution;
 
@@ -12,12 +13,12 @@ use bald_resolve_types::Resolution;
 pub struct Planner<'a, 'link> {
     diagnostics: &'a Diagnostics,
     storage: &'link LinkStorage,
-    word: u64,
+    entry_size: EntrySize,
 }
 
 impl<'a, 'link> Planner<'a, 'link> {
-    pub fn new(diagnostics: &'a Diagnostics, storage: &'link LinkStorage, word: u64) -> Self {
-        Self { diagnostics, storage, word }
+    pub fn new(diagnostics: &'a Diagnostics, storage: &'link LinkStorage, entry_size: EntrySize) -> Self {
+        Self { diagnostics, storage, entry_size }
     }
 
     /// `.relr.dyn`'s size once `prepared` is placed. A full planning layout
@@ -36,7 +37,8 @@ impl<'a, 'link> Planner<'a, 'link> {
     ) -> Result<u64> {
         let full = |resolution: &mut Resolution<'link>| -> Result<u64> {
             let layout = plan_in_full(resolution)?;
-            Ok(bald_reloc::relr_words(par, files, resolution, &layout, self.word)?.len() as u64 * self.word)
+            Ok(bald_reloc::relr_words(par, files, resolution, &layout, self.entry_size)?.len() as u64
+                * self.entry_size.bytes())
         };
         let Some(size) = self.placed_size(par, (files, folds), sections, resolution, prepared)? else {
             return full(resolution);
@@ -87,10 +89,10 @@ impl<'a, 'link> Planner<'a, 'link> {
             unaligned_words: bald_reloc::unaligned_dynamic_word(sections.target.arch, sections.lld, 1),
             lld: sections.lld,
             arch: sections.target.arch,
-            word: self.word,
+            entry_size: self.entry_size,
             memtag: None,
             deletions: &deletions,
         };
-        Ok(Some(bald_reloc::relr_words_of(par, files, resolution, layout_view)?.len() as u64 * self.word))
+        Ok(Some(bald_reloc::relr_words_of(par, files, resolution, layout_view)?.len() as u64 * self.entry_size.bytes()))
     }
 }

@@ -353,27 +353,37 @@ fn share(prior: &Path, dir: &Path, name: &str, source: &Path, prelinked: bool) -
     Ok(true)
 }
 
+enum Publication<'a> {
+    Fresh,
+    Shared(&'a Path),
+    Prelinked(&'a Path),
+}
+
 impl Prepared {
     /// Accept a successful result, rechecking every earlier absence as well
     /// as the bytes actually copied. Publish the manifest last in a new dir.
     pub fn seal(self, dir: &Path) -> io::Result<String> {
-        self.publish(dir, None, false)
+        self.publish(dir, Publication::Fresh)
     }
 
     /// As in seal, recheck every lookup. Reuse equal blobs by hard link
     /// from a trusted immutable snapshot on the same filesystem.
     pub fn seal_shared(self, dir: &Path, prior: &Path) -> io::Result<String> {
-        self.publish(dir, Some(prior), false)
+        self.publish(dir, Publication::Shared(prior))
     }
 
     /// Like seal_shared, with a staged directory containing a subset of
     /// the expected immutable input blobs. Preparing these links before
     /// the entire history avoids changing input ctimes between stages.
     pub fn seal_prelinked(self, dir: &Path, prior: &Path) -> io::Result<String> {
-        self.publish(dir, Some(prior), true)
+        self.publish(dir, Publication::Prelinked(prior))
     }
 
-    fn publish(mut self, dir: &Path, prior: Option<&Path>, prelinked: bool) -> io::Result<String> {
+    fn publish(mut self, dir: &Path, mode: Publication<'_>) -> io::Result<String> {
+        let prior = match mode {
+            Publication::Fresh => None,
+            Publication::Shared(path) | Publication::Prelinked(path) => Some(path),
+        };
         if prior.is_some_and(|p| !p.join("manifest.json").is_file()) {
             return Err(invalid("missing prior snapshot"));
         }
@@ -392,7 +402,7 @@ impl Prepared {
             manifest.files.push(Observation { path, sha256: Some(hash) });
         }
         let mut staged = BTreeSet::new();
-        if prelinked {
+        if matches!(mode, Publication::Prelinked(_)) {
             if !dir.symlink_metadata()?.is_dir() {
                 return Err(invalid("expected a staged input directory"));
             }

@@ -4,7 +4,7 @@
 //! through `bald-itanium-demangle-parse`'s hooks and printing through the
 //! printer's expression hook.
 
-use bald_itanium_demangle_ast::{Id, Kind};
+use bald_itanium_demangle_ast::{Id, Kind, ListKind, Numbered};
 use bald_itanium_demangle_parse::{Parser, R};
 use bald_itanium_demangle_print::Printer;
 
@@ -31,7 +31,7 @@ pub fn unnamed(p: &mut Parser<'_>) -> R<Id> {
     p.pos += 2;
     if kind == b't' {
         let num = p.compact_number()?;
-        let ret = p.numbered(Kind::UnnamedType, None, num);
+        let ret = p.tree.numbered(Numbered::UnnamedType, num);
         if !p.llvm {
             p.add_substitution(ret);
         }
@@ -67,7 +67,7 @@ pub fn unnamed(p: &mut Parser<'_>) -> R<Id> {
     let num = p.compact_number()?;
     // Unlike an unnamed type, a closure type is a candidate only as the
     // name it ends.
-    let id = p.numbered(Kind::Lambda, Some(params), num);
+    let id = p.tree.numbered(Numbered::Lambda(params), num);
     if before.is_some() || after.is_some() {
         p.tree.node_mut(id).right = Some(p.add(Kind::BinaryArgs, before, after));
     }
@@ -341,6 +341,6 @@ pub fn requires_expression(p: &mut Parser<'_>) -> R<Id> {
         };
         requirements.push(id);
     }
-    let list = if requirements.is_empty() { None } else { Some(p.list(Kind::ArgList, requirements)) };
+    let list = if requirements.is_empty() { None } else { Some(p.tree.list(ListKind::Arguments, requirements)) };
     Some(p.add(Kind::RequiresExpr, list, None))
 }

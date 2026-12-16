@@ -34,12 +34,12 @@ const _: [(); 8] = [(); std::mem::size_of::<SymbolSlot<DynamicSymbolId>>()];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FdeOutputSlot {
     pub input_offset: u32,
-    pub output_offset: u64,
+    pub output_offset: bald_address_domains::FileOffset,
 }
 
 impl FdeOutputSlot {
     #[inline]
-    pub const fn new(input_offset: u32, output_offset: u64) -> Self {
+    pub const fn new(input_offset: u32, output_offset: bald_address_domains::FileOffset) -> Self {
         Self { input_offset, output_offset }
     }
 }

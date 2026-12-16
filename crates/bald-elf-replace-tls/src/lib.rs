@@ -57,9 +57,21 @@ enum SlotKind {
     Pair,
     Offset,
 }
-impl SlotKind {
-    fn of(which: usize) -> Self {
-        if which == 0 { Self::Pair } else { Self::Offset }
+/// Local-dynamic accesses name the module. The other two kinds name a variable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refill {
+    LocalDynamic,
+    GeneralDynamic(u64),
+    InitialExec(u64),
+}
+impl Refill {
+    pub fn for_access(kind: ThreadUse, at: Option<u64>) -> Option<Self> {
+        match kind {
+            ThreadUse::LocalDynamic => Some(Self::LocalDynamic),
+            ThreadUse::GeneralDynamic => at.map(Self::GeneralDynamic),
+            ThreadUse::InitialExec => at.map(Self::InitialExec),
+            ThreadUse::LocalExec => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,24 +165,21 @@ pub struct Refills {
 }
 
 impl Refills {
-    /// The slot for an access of `kind` to what is at offset `at` of the
-    /// block (the block itself, for a local-dynamic access); `more` takes
-    /// room for a slot of so many bytes.
+    /// Reuse a slot or ask the patch for the space to make one.
     pub fn take(
         &mut self,
         slots: &Slots<'_>,
-        kind: ThreadUse,
-        at: Option<u64>,
-        more: &mut dyn FnMut(u64) -> Result<u64, String>,
-    ) -> Result<Option<u64>, String> {
-        let (which, key) = match (kind, at) {
-            (ThreadUse::GeneralDynamic, Some(at)) => (0, Some(at)),
-            (ThreadUse::InitialExec, Some(at)) => (1, Some(at)),
-            (ThreadUse::LocalDynamic, _) => (0, None),
-            _ => return Ok(None),
+        request: Refill,
+        more: impl FnOnce(u64) -> Result<u64, String>,
+    ) -> Result<u64, String> {
+        let (kind, key) = match request {
+            Refill::GeneralDynamic(at) => (SlotKind::Pair, Some(at)),
+            Refill::InitialExec(at) => (SlotKind::Offset, Some(at)),
+            Refill::LocalDynamic => (SlotKind::Pair, None),
         };
+        let which = kind as usize;
         if let Some(&slot) = self.given[which].get(&key) {
-            return Ok(Some(slot));
+            return Ok(slot);
         }
         // A GNU link reads by its offset what any object reads so: one
         // variable read both ways is a full link's to settle.
@@ -179,22 +188,23 @@ impl Refills {
         }
         let (slot, made) = match slots.own[which].get(self.given[which].len()) {
             Some(&slot) => (slot, false),
-            None => (more(if which == 0 { 16 } else { 8 })?, true),
+            None => (more(if kind == SlotKind::Pair { 16 } else { 8 })?, true),
         };
         self.given[which].insert(key, slot);
         self.filled.push(Own {
             slot,
-            kind: SlotKind::of(which),
+            kind,
             change: if made { Change::Created(key.unwrap_or(0)) } else { Change::Existing(key.unwrap_or(0)) },
         });
-        Ok(Some(slot))
+        Ok(slot)
     }
 
     /// Every such slot, with those of the link's that nothing took.
     pub fn done(mut self, slots: &Slots<'_>) -> Vec<Own> {
-        for which in 0..2 {
+        for kind in [SlotKind::Pair, SlotKind::Offset] {
+            let which = kind as usize;
             let left = slots.own[which].iter().skip(self.given[which].len());
-            self.filled.extend(left.map(|&slot| Own { slot, kind: SlotKind::of(which), change: Change::Removed }));
+            self.filled.extend(left.map(|&slot| Own { slot, kind, change: Change::Removed }));
         }
         self.filled
     }
@@ -549,4 +559,26 @@ mod tests {
         assert_eq!((template.initialized, template.zeroed, template.size, template.align), (0xc, 0x40, 0xc4, 64));
         assert_eq!(Rebuilt { start: 0x1000, ..template }.end(), 0x1100);
     }
+}
+
+#[test]
+fn refill_access_distinguishes_the_module_from_variable_zero() {
+    assert_eq!(Refill::for_access(ThreadUse::LocalDynamic, Some(42)), Some(Refill::LocalDynamic));
+    assert_eq!(Refill::for_access(ThreadUse::LocalExec, Some(0)), None);
+    assert_eq!(Refill::for_access(ThreadUse::InitialExec, None), None);
+    assert_eq!(Refill::for_access(ThreadUse::GeneralDynamic, None), None);
+    let mut refills = Refills::default();
+    let slots = Slots::default();
+    let mut next = 0;
+    let mut more = |bytes| {
+        let slot = next;
+        next += bytes;
+        Ok(slot)
+    };
+    assert_eq!(refills.take(&slots, Refill::LocalDynamic, &mut more), Ok(0));
+    assert_eq!(refills.take(&slots, Refill::GeneralDynamic(0), &mut more), Ok(16));
+    assert_eq!(refills.take(&slots, Refill::GeneralDynamic(0), &mut more), Ok(16));
+    assert!(refills.take(&slots, Refill::InitialExec(0), &mut more).is_err());
+    assert_eq!(refills.take(&slots, Refill::InitialExec(8), &mut more), Ok(32));
+    assert_eq!(next, 40);
 }

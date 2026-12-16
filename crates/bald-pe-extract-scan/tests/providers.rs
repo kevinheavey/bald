@@ -194,7 +194,7 @@ fn restoring_event_zero_does_not_change_natural_order() {
     let mut restored = Providers::from_state(providers.into_state());
     restored.restore_events(&mut events);
     let loads = restored.loads();
-    assert_eq!(loads.key(1, 0), Some((1 << 32, 0)));
-    assert_eq!(loads.key(1, loaded), Some((0, 1)));
-    assert_eq!(loads.key(1, loaded + 1), None);
+    assert_eq!(loads.key(1, None), Some((1 << 32, 0)));
+    assert_eq!(loads.key(1, Some(loaded)), Some((0, 1)));
+    assert_eq!(loads.key(1, bald_pe_extract_scan::providers::LoadOrder::from_raw(loaded.get() + 1)), None);
 }

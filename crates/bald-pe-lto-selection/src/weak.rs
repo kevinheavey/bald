@@ -1,4 +1,3 @@
-use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
@@ -47,7 +46,7 @@ impl Selection {
         native: &[&CoffObject<'_>],
         bindings: &bald_pe_lto_support::symbols::Bindings,
         positions: &[usize],
-    ) -> Result<Vec<(usize, Vec<u8>)>> {
+    ) -> Vec<(usize, Vec<u8>)> {
         self.losers.clear();
         self.commons.clear();
         self.duplicates.clear();
@@ -123,8 +122,7 @@ impl Selection {
             }
         }
         let strong = &strong;
-        Ok(weak
-            .iter()
+        weak.iter()
             .enumerate()
             .flat_map(|(module, names)| {
                 names
@@ -136,6 +134,6 @@ impl Selection {
                     })
                     .map(move |name| (module, [b"\0".as_slice(), name].concat()))
             })
-            .collect())
+            .collect()
     }
 }

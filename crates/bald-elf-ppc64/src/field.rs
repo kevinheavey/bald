@@ -55,13 +55,26 @@ pub const fn insn(off: usize) -> usize {
     off & !3
 }
 /// Required displacement alignment, preserving the DS or DQ opcode bits.
+#[derive(Clone, Copy)]
+pub enum DsAlignment {
+    Ds = 4,
+    Dq = 16,
+}
+
+impl DsAlignment {
+    #[inline(always)]
+    pub const fn mask(self) -> u64 {
+        self as u64 - 1
+    }
+}
+
 #[inline(always)]
-pub fn ds_alignment<A: Abi>(b: &[u8], o: usize) -> u64 {
+pub fn ds_alignment<A: Abi>(b: &[u8], o: usize) -> DsAlignment {
     let Some(bytes) = b.get(insn(o)..insn(o) + 4) else {
-        return 4;
+        return DsAlignment::Ds;
     };
     let word = A::get32(bytes);
-    if word >> 26 == 56 || (word >> 26 == 61 && matches!(word & 7, 1 | 5)) { 16 } else { 4 }
+    if word >> 26 == 56 || (word >> 26 == 61 && matches!(word & 7, 1 | 5)) { DsAlignment::Dq } else { DsAlignment::Ds }
 }
 /// Store a DS/DQ displacement, preserving instruction and register bits.
 #[inline(always)]
@@ -70,7 +83,7 @@ pub fn write_ds<A: Abi>(b: &mut [u8], o: usize, v: u64) {
 }
 /// Store after the caller has already classified and checked the instruction.
 #[inline(always)]
-pub fn put_ds<A: Abi>(b: &mut [u8], o: usize, v: u64, alignment: u64) {
-    let mask = alignment as u16 - 1;
+pub fn put_ds<A: Abi>(b: &mut [u8], o: usize, v: u64, alignment: DsAlignment) {
+    let mask = alignment.mask() as u16;
     write16::<A>(b, o, (read16::<A>(b, o) & mask) | (v as u16 & !mask));
 }

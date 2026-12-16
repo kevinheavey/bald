@@ -16,13 +16,13 @@ use bald_layout_types::{CopyRelocation, SymChunk};
 use bald_resolve_types::{Definition, Resolution, ScriptSection};
 use rustc_hash::FxHashSet;
 
-fn record_mut<'r>(records: &'r mut GlobalRecords<'_>, index: usize) -> Option<&'r mut Sym> {
+fn record_mut<'r>(records: &'r mut GlobalRecords<'_>, global: GlobalId) -> Option<&'r mut Sym> {
     match records {
         GlobalRecords::General(records) => {
-            records.get_mut(index).and_then(Option::as_mut).map(|record| &mut record.symbol)
+            records.get_mut(global.index()).and_then(Option::as_mut).map(|record| &mut record.symbol)
         }
         GlobalRecords::Fast(records) => {
-            records.get_mut(index).and_then(Option::as_mut).map(|record| &mut record.symbol)
+            records.get_mut(global.index()).and_then(Option::as_mut).map(|record| &mut record.symbol)
         }
     }
 }
@@ -61,12 +61,12 @@ fn script_symbol_records(
         // A zero-sized target can share its address with another section's
         // end. Borrow its actual record's owner before numeric fallback.
         let relative_section = match symbol.section {
-            ScriptSection::RelativeTo(global) => record_mut(records, global.index())
+            ScriptSection::RelativeTo(global) => record_mut(records, global)
                 .filter(|record| record.st_shndx != SHN_UNDEF)
                 .map(|record| (record.st_shndx, record.st_name)),
             ScriptSection::Evaluated | ScriptSection::Absolute => None,
         };
-        let record = record_mut(records, symbol.global.index());
+        let record = record_mut(records, symbol.global);
         let Some(record) = record.filter(|record| record.st_shndx != SHN_UNDEF) else {
             continue;
         };
@@ -143,7 +143,7 @@ pub fn bulk_copy_records(
         if dynamic.plt_addr(outsecs, copy.global).is_some() {
             continue;
         }
-        let record = record_mut(records, copy.global.index());
+        let record = record_mut(records, copy.global);
         if let Some(record) = record
             && let Some(shndx) = context.section_of_value(copy.address)
         {
@@ -162,7 +162,7 @@ pub fn bulk_copy_records(
 /// localization is applied afterward. GNU preserves displaced DSO metadata.
 pub fn alias_records(records: &mut GlobalRecords<'_>, resolution: &Resolution<'_>, lld: bool) {
     for alias in &resolution.defsym_aliases {
-        let symbol = record_mut(records, alias.index());
+        let symbol = record_mut(records, *alias);
         if let Some(symbol) = symbol {
             symbol.st_size = 0;
             symbol.st_info = (STB_GLOBAL << 4) | (symbol.st_info & 0xf);
@@ -178,7 +178,7 @@ pub fn alias_records(records: &mut GlobalRecords<'_>, resolution: &Resolution<'_
     if !lld {
         for (&id, definition) in &resolution.original_script_defs {
             if let bald_resolve_types::Definition::Dynamic { sym_type, size, .. } = *definition
-                && let Some(symbol) = record_mut(records, id.index())
+                && let Some(symbol) = record_mut(records, id)
             {
                 symbol.st_size = size;
                 symbol.st_info = (symbol.st_info & 0xf0) | sym_type;
@@ -212,7 +212,7 @@ fn canonical_ifunc_records(
     let canonical = dynamic.into_iter().flat_map(|info| info.metadata.dynsyms.iter().copied().map(GotTarget::global));
     for target in context.layout().synthetic.iplt.canonical.iter().copied().filter(|_| context.lld()).chain(canonical) {
         if let GotTarget::Global(global) = target
-            && let Some(record) = record_mut(records, global.index())
+            && let Some(record) = record_mut(records, global)
             && (record.sym_type() == STT_GNU_IFUNC || (context.lld() && record.sym_type() == STT_FUNC))
         {
             let value = resolution.values.get(global).resolved_value();
@@ -344,11 +344,14 @@ fn version_names_for<'link, T>(
             let (bytes, rest) = remaining.split_at_mut(length);
             remaining = rest;
             *name = {
-                let (base, suffix) = bytes.split_at_mut(name.len());
-                copy_spelling(base, name);
-                let (separator, suffix) = suffix.split_first_mut().expect("symbol version has a separator");
-                *separator = b'@';
-                copy_spelling(suffix, version);
+                let mut tail = &mut bytes[..];
+                copy_spelling(&mut tail, name);
+                *tail.split_off_first_mut().expect("symbol version has a separator") = b'@';
+                // This last write must consume the entire reservation.
+                let suffix = *version;
+                let suffix_len = suffix.len();
+                assert_eq!(tail.len(), suffix_len);
+                copy_spelling(&mut tail, suffix);
                 &*bytes
             };
         }
@@ -366,10 +369,11 @@ fn spelling_delimiter<const NEEDLE: u8>(bytes: &[u8]) -> Option<usize> {
 }
 
 // Tiny symbol/version identifiers need no out-of-line dynamic-length memcpy.
+// Consume only the prefix of the reservation occupied by this identifier.
 #[inline]
-fn copy_spelling(destination: &mut [u8], source: &[u8]) {
+fn copy_spelling(tail: &mut &mut [u8], source: &[u8]) {
     let length = source.len();
-    assert_eq!(destination.len(), length);
+    let destination = tail.split_off_mut(..length).expect("symbol spelling exceeds its reservation");
     match length {
         0 => {}
         1 => destination[0] = source[0],
@@ -401,7 +405,7 @@ pub fn finish_records<'link>(
     {
         for (&id, &(kind, size)) in &dynamic.metadata.dynsym_undef_overrides {
             if matches!(resolution.globals[id.index()].def, Definition::Section(_))
-                && let Some(record) = record_mut(records, id.index())
+                && let Some(record) = record_mut(records, id)
             {
                 record.st_info = (record.st_info & 0xf0) | kind as u8;
                 if record.st_size == 0 {
@@ -620,10 +624,10 @@ pub fn localize_call_records(
     let Some(calls) = calls else { return };
     // Snapshot nomination before any duplicate caller makes the record local.
     for (id, _, forced) in calls.iter_mut() {
-        *forced = fixed || record_mut(records, id.index()).is_some_and(|symbol| symbol.binding() == STB_LOCAL);
+        *forced = fixed || record_mut(records, *id).is_some_and(|symbol| symbol.binding() == STB_LOCAL);
     }
     for (id, _, _) in calls.iter() {
-        if let Some(symbol) = record_mut(records, id.index())
+        if let Some(symbol) = record_mut(records, *id)
             && !symbol.is_undef()
             && matches!(symbol.st_other & 3, 1 | 2)
         {
@@ -634,3 +638,16 @@ pub fn localize_call_records(
 
 #[cfg(kani)]
 include!("../tests/kani/spelling.rs");
+
+#[test]
+fn spelling_consumes_the_identifier_and_preserves_the_tail() {
+    let source: Vec<u8> = (0..=255).collect();
+    for len in 0..=source.len() {
+        let mut buffer = [0xcc; 257];
+        let mut remaining = &mut buffer[..];
+        copy_spelling(&mut remaining, &source[..len]);
+        assert_eq!(remaining.len(), 257 - len);
+        assert!(remaining.iter().all(|&b| b == 0xcc));
+        assert_eq!(&buffer[..len], &source[..len]);
+    }
+}

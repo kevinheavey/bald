@@ -46,7 +46,7 @@ fn positional_layouts_compose_with_explicit_layouts_in_document_order() {
                     program == "ld.lld",
                 )
                 .unwrap();
-                let implicit = bald_input_script::directives("second.ld", &mut second).unwrap();
+                let implicit = bald_input_script::directives("second.ld", &mut second);
                 bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, vec![implicit]).unwrap();
                 let layout = args.elf.script.script_sections.as_ref().unwrap();
                 if program == "ld.lld" && !first.contains("INSERT") {
@@ -99,8 +99,7 @@ fn explicit_and_positional_insert_groups_keep_independent_source_ranges() {
                 .enumerate()
                 .map(|(position, text)| {
                     let mut parsed = bald_script::parse_linking_for(text, None, false, program == "ld.lld").unwrap();
-                    let mut script =
-                        bald_input_script::directives(&format!("insert-{position}.ld"), &mut parsed).unwrap();
+                    let mut script = bald_input_script::directives(&format!("insert-{position}.ld"), &mut parsed);
                     script.position = position.into();
                     script
                 })

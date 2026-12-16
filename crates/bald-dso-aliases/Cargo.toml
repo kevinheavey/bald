@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-types.workspace = true
 bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true

@@ -1,4 +1,5 @@
 //! APS2 encoding and in-place packing; fixture construction is untimed.
+use bald_address_domains::FileOffset;
 use bald_android_relocs::{bound, encode, pack_into};
 use std::{hint::black_box, time::Instant};
 
@@ -32,7 +33,7 @@ fn main() {
     let reservation = bound(n as u64);
     let mut image = vec![0xa5; 37 + reservation as usize + 19];
     image[37..37 + raw.len()].copy_from_slice(raw);
-    let size = pack_into(&mut image, 37, reservation, n as u64, wide, rela).unwrap();
+    let size = pack_into(&mut image, FileOffset::new(37), reservation, n as u64, wide, rela).unwrap();
     assert_eq!(size as usize, frame.len());
     assert_eq!(&image[37..37 + frame.len()], frame);
     assert!(image[37 + frame.len()..37 + reservation as usize].iter().all(|&byte| byte == 0));
@@ -43,7 +44,9 @@ fn main() {
         if packing {
             // Restoring the raw records is part of this timed case.
             image[37..37 + raw.len()].copy_from_slice(raw);
-            black_box(pack_into(black_box(&mut image), 37, reservation, n as u64, wide, rela).unwrap());
+            black_box(
+                pack_into(black_box(&mut image), FileOffset::new(37), reservation, n as u64, wide, rela).unwrap(),
+            );
         } else {
             black_box(encode(black_box(raw), wide, rela).unwrap());
         }

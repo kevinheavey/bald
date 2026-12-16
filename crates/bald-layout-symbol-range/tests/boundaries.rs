@@ -1,3 +1,4 @@
+use bald_elf_types::Arch;
 use bald_layout_symbol_range::{bound_suffix, section_of_value};
 
 #[test]
@@ -20,7 +21,7 @@ fn missing_array_bounds_share_the_section_at_the_cursor_after_a_segment_gap() {
                 bald_layout_symbol_range::array_lookup_name(name.as_bytes(), &[]),
                 0x402000,
                 0x402018,
-                8,
+                Arch::X86_64,
                 true,
                 true,
             );
@@ -28,6 +29,15 @@ fn missing_array_bounds_share_the_section_at_the_cursor_after_a_segment_gap() {
         }
     }
     // An ordinary end symbol still describes the preceding byte.
-    let at = bald_layout_symbol_range::lookup_address(b"_edata", 0x402000, 0x402018, 8, true, true);
+    let at = bald_layout_symbol_range::lookup_address(b"_edata", 0x402000, 0x402018, Arch::X86_64, true, true);
     assert_eq!(at, 0x401fff);
+}
+
+#[test]
+fn gnu_end_uses_the_target_word_and_preserves_wrapping() {
+    use bald_layout_symbol_range::end_value;
+    assert_eq!(end_value(9, Arch::X86, true), 12);
+    assert_eq!(end_value(9, Arch::X86_64, true), 16);
+    assert_eq!(end_value(9, Arch::X86_64, false), 9);
+    assert_eq!(end_value(u64::MAX, Arch::X86_64, true), 0);
 }

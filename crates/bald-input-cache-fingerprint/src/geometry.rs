@@ -47,8 +47,8 @@ impl<'a> Ordinary<'a> {
         let jobs = rows::<16>(bytes, &mut at, h.job_count)?;
         (at == bytes.len()).then_some(Self { slots_offset, jobs_offset, slots, jobs, flags, sizes })
     }
-    pub fn section_size(&self, section: u32) -> Option<u32> {
-        let i = section as usize;
+    pub fn section_size(&self, section: bald_input_types::SectionId) -> Option<u32> {
+        let i = section.index();
         if !matches!(*self.flags.get(i)? & CHECK_BITS, 0 | 8) {
             return None;
         }

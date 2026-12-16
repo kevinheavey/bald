@@ -8,7 +8,7 @@ use anyhow::Result;
 use bald_elf_abi::Phdr;
 use bald_elf_types::{PF_R, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::{Segment, ehdr_size};
+use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_output::{FinalLayout, congruent};
 use bald_layout_script_phdr_members::{load_members_with_anchors, phdr_members, phdr_members_with_anchors};
@@ -92,14 +92,14 @@ impl LldLoadLmas {
             .collect();
         Ok(Some(Box::new(Self { groups, explicit, anchors: vec![None; sc.phdrs().len()] })))
     }
-    pub fn place(&mut self, section: usize, proposed: LoadAnchor) -> Lma {
-        let Some(group) = self.groups.get(section).copied().flatten() else {
+    pub fn place(&mut self, section: OutputSectionId, proposed: LoadAnchor) -> Lma {
+        let Some(group) = self.groups.get(section.index()).copied().flatten() else {
             return proposed.lma;
         };
         // A section's own load address holds even inside one segment, as in
         // GNU ld; LLD gave every section of a LOAD its first section's
         // LMA-VMA offset (LLD #222593). Later members continue from it.
-        if self.explicit.get(section).copied().unwrap_or(false) {
+        if self.explicit.get(section.index()).copied().unwrap_or(false) {
             self.anchors[group] = Some(proposed);
             return proposed.lma;
         }
@@ -232,6 +232,7 @@ fn implicit_phdrs(
 /// the table itself, which is how a PT_LOAD comes to start at file offset 0.
 pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec<String>)> {
     let warnings = RefCell::new(Vec::new());
+    let script = Some(phdr_expr::ScriptContext { source: inputs.sections, warnings: Some(&warnings) });
     let &DeclaredPhdrInputs {
         anchors,
         sections: sc,
@@ -297,7 +298,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
                 file_end = file_end.max((o.offset + o.size).get());
             }
             if o.size != 0 || !sized {
-                flags |= o.perm();
+                flags |= o.perm().bits();
             }
             align = align.max(o.align);
         }
@@ -419,11 +420,11 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         });
         layout.with_env(vaddr, None, &empty, false, |env| -> Result<()> {
             if let Some(e) = &d.at {
-                paddr = phdr_expr::evaluate::<false>(e, env, ehdr_size(arch), Some(sc), Some(&warnings))
+                paddr = phdr_expr::evaluate::<false>(e, env, elf_class(arch), script)
                     .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
             }
             if let Some(e) = &d.flags {
-                flags = phdr_expr::evaluate::<true>(e, env, ehdr_size(arch), Some(sc), Some(&warnings))
+                flags = phdr_expr::evaluate::<true>(e, env, elf_class(arch), script)
                     .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?
                     as u32;
             } else if (secs.is_empty() && d.p_type == PT_PHDR) || d.filehdr || d.phdrs {
@@ -669,11 +670,12 @@ pub fn validate_relocatable_flags(
         return Ok(Vec::new());
     }
     let warnings = RefCell::new(Vec::new());
+    let script = Some(phdr_expr::ScriptContext { source: sc, warnings: Some(&warnings) });
     let headers_size = ehdr_size(arch);
     bases::with_env::<_, true>(sc, outsecs, symbols, objsyms, headers_size, page, |env| {
         for declaration in sc.phdrs() {
             if let Some(expression) = &declaration.flags {
-                phdr_expr::evaluate_partial_flags(expression, env, headers_size, Some(sc), Some(&warnings))
+                phdr_expr::evaluate_partial_flags(expression, env, elf_class(arch), script)
                     .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?;
             }
         }

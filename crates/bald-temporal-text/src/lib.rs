@@ -10,9 +10,15 @@ fn trim(bytes: &[u8]) -> &[u8] {
     &bytes[start..end]
 }
 
-fn number(bytes: &[u8], radix: u32) -> Result<u64> {
-    let (digits, radix) = if radix != 0 {
-        (bytes, radix)
+#[derive(Clone, Copy)]
+enum Radix {
+    Auto,
+    Decimal,
+}
+
+fn number(bytes: &[u8], mode: Radix) -> Result<u64> {
+    let (digits, radix) = if matches!(mode, Radix::Decimal) {
+        (bytes, 10u32)
     } else if bytes.starts_with(b"0x") || bytes.starts_with(b"0X") {
         (&bytes[2..], 16)
     } else if bytes.starts_with(b"0b") || bytes.starts_with(b"0B") {
@@ -65,11 +71,11 @@ impl<'a> Lines<'a> {
         self.peek();
         self.peeked.take().context("truncated LLVM text profile")
     }
-    fn number(&mut self, radix: u32) -> Result<u64> {
-        number(self.next()?, radix)
+    fn number(&mut self, mode: Radix) -> Result<u64> {
+        number(self.next()?, mode)
     }
-    fn count<const RADIX: u32>(&mut self, limit: usize) -> Result<usize> {
-        let count = usize::try_from(self.number(RADIX)?)?;
+    fn count(&mut self, mode: Radix, limit: usize) -> Result<usize> {
+        let count = usize::try_from(self.number(mode)?)?;
         ensure!(count <= limit, "LLVM profile count exceeds input");
         Ok(count)
     }
@@ -77,8 +83,8 @@ impl<'a> Lines<'a> {
 
 // A bounded endpoint probe uses the same membership proof as the full scan.
 // Inspect complete name bytes, but check boundaries against the original data.
-fn endpoint_name(bytes: &[u8], name: &[u8], mut at: usize, limit: usize) -> bool {
-    while let Some(found) = memchr::memmem::find(&bytes[at..limit], name) {
+fn endpoint_name(bytes: &[u8], name: &[u8], mut at: usize) -> bool {
+    while let Some(found) = memchr::memmem::find(&bytes[at..], name) {
         let start = at + found;
         let end = start + name.len();
         if (start == 0 || bytes[start - 1] == b'\n')
@@ -99,11 +105,11 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
         let line = lines.next()?;
         if line.eq_ignore_ascii_case(b":temporal_prof_traces") {
             temporal = true;
-            let count = lines.count::<0>(bytes.len())?;
+            let count = lines.count(Radix::Auto, bytes.len())?;
             ensure!(count <= u32::MAX as usize, "temporal trace count overflow");
-            lines.number(0)?; // LLVM replaces the reservoir stream size per block.
+            lines.number(Radix::Auto)?; // LLVM replaces the reservoir stream size per block.
             for _ in 0..count {
-                lines.number(0)?;
+                lines.number(Radix::Auto)?;
                 traces
                     .push(lines.next()?.split(|&b| b == b',').filter(|n| !n.is_empty()).map(trim).collect::<Vec<_>>());
             }
@@ -146,8 +152,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
             // Prove a nearby final record without scanning a large counter
             // region. A miss retains the ordinary full search below.
             let edge = 256;
-            if lines.bytes.len() > edge && endpoint_name(lines.bytes, name, lines.bytes.len() - edge, lines.bytes.len())
-            {
+            if lines.bytes.len() > edge && endpoint_name(lines.bytes, name, lines.bytes.len() - edge) {
                 *seen = true;
                 remaining -= 1;
                 continue;
@@ -181,17 +186,17 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
             remaining -= 1;
             *seen = true;
         }
-        lines.number(0)?; // Function hash.
-        let count = lines.count::<10>(bytes.len())?;
+        lines.number(Radix::Auto)?; // Function hash.
+        let count = lines.count(Radix::Decimal, bytes.len())?;
         ensure!(count != 0, "LLVM profile has zero counters");
         for _ in 0..count {
-            lines.number(10)?;
+            lines.number(Radix::Decimal)?;
         }
         if lines.peek().is_some_and(|line| line.starts_with(b"$")) {
-            let count = usize::try_from(number(trim(&lines.next()?[1..]), 0)?)?;
+            let count = usize::try_from(number(trim(&lines.next()?[1..]), Radix::Auto)?)?;
             ensure!(count <= bytes.len(), "LLVM bitmap count exceeds input");
             for _ in 0..count {
-                ensure!(lines.number(0)? <= 255, "invalid LLVM bitmap byte");
+                ensure!(lines.number(Radix::Auto)? <= 255, "invalid LLVM bitmap byte");
             }
         }
         // A decimal record after counters introduces optional value profiling;
@@ -199,20 +204,20 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
         if let Some(kinds) = lines
             .peek()
             .filter(|line| line.first().is_some_and(u8::is_ascii_digit))
-            .and_then(|line| number(line, 10).ok())
+            .and_then(|line| number(line, Radix::Decimal).ok())
         {
             lines.next()?;
             ensure!((1..=3).contains(&kinds), "invalid LLVM value kind count");
             for _ in 0..kinds {
-                let kind = lines.number(10)?;
+                let kind = lines.number(Radix::Decimal)?;
                 ensure!(kind <= 2, "invalid LLVM value kind");
-                let sites = lines.count::<10>(bytes.len())?;
+                let sites = lines.count(Radix::Decimal, bytes.len())?;
                 for _ in 0..sites {
-                    let count = lines.count::<10>(bytes.len())?;
+                    let count = lines.count(Radix::Decimal, bytes.len())?;
                     for _ in 0..count {
                         let line = lines.next()?;
                         let at = line.iter().rposition(|&b| b == b':').context("invalid LLVM value record")?;
-                        number(&line[at + 1..], 10)?;
+                        number(&line[at + 1..], Radix::Decimal)?;
                         if kind == 0 {
                             if &line[..at] != b"** External Symbol **"
                                 && let Some(seen) = names.get_mut(&line[..at])
@@ -222,7 +227,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
                                 *seen = true;
                             }
                         } else if kind == 1 {
-                            number(&line[..at], 10)?;
+                            number(&line[..at], Radix::Decimal)?;
                         }
                     }
                 }

@@ -179,9 +179,11 @@ fn rebuild(
             records.extend_from_slice(&relocated(image, laid, selected, base)?);
         }
     }
-    let used = records.len() as u64;
-    records.extend_from_slice(&[0; 4]);
-    let moved = state.eh_frame.with_trailer(used, 4).ok_or("the moved .eh_frame is full")?;
+    let moved = state
+        .eh_frame
+        .with_used(0)
+        .and_then(|area| area.finish_eh_frame(&mut records))
+        .ok_or("the moved .eh_frame is full")?;
     let frames = parse(&records)?;
     let header = header(par, &frames, state.eh_frame.vaddr(), state.eh_frame_hdr.vaddr())
         .ok_or("the .eh_frame_hdr table cannot be built")?;
@@ -247,15 +249,13 @@ fn update(
             tail.extend_from_slice(&bytes);
         }
     }
-    let used = frame.used().checked_add(tail.len() as u64).ok_or("the moved .eh_frame is full")?;
-    let moved = frame.with_trailer(used, 4).ok_or("the moved .eh_frame is full")?;
-    tail.extend_from_slice(&[0; 4]);
+    let moved = frame.finish_eh_frame(&mut tail).ok_or("the moved .eh_frame is full")?;
     added.sort_unstable();
     let count = remaining.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
     merge_table(&table[..8], remaining, &added, at, |bytes| built.extend_from_slice(bytes)).ok_or_else(malformed)?;
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
-    let sizes = (used + 4, built.len() as u64);
+    let sizes = (frame.used() + tail.len() as u64, built.len() as u64);
     writes.put(frame.offset() + frame.used(), tail);
     state.eh_frame = moved;
     // Written from the first entry that differs.

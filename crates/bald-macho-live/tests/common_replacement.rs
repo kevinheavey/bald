@@ -3,7 +3,8 @@ use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection, parse_bytes};
 use bald_macho_live::compute;
 use bald_macho_types::{
-    CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_PEXT, N_SECT, N_UNDF, Nlist64, RelocationInfo,
+    CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS, N_EXT, N_PEXT, N_SECT, N_UNDF, Nlist64,
+    RelocationInfo,
 };
 
 fn parsed<'a>(data: &'a [u8], name: &str) -> MachoObject<'a> {
@@ -32,6 +33,7 @@ fn exported_common_does_not_consume_the_hidden_winners_live_reference() {
     Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
     Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
     Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+    Le::put_at(&mut data, 24, MH_SUBSECTIONS_VIA_SYMBOLS);
     data[32..49].copy_from_slice(b"\0counter\0pointer\0");
     for referenced in [false, true] {
         for hidden in [false, true] {

@@ -98,12 +98,14 @@ fn moved_frame_reuses_the_terminator_for_the_next_append() {
     let area = Area::new(0x1100, 0, 0, 40).unwrap();
     let out = moved(&frames, 0x1000, area.vaddr()).unwrap();
     assert_eq!(&out[28..30], &256u16.to_le_bytes());
-    let used = frames.end() as u64;
-    let stored = area.with_trailer(used, 4).unwrap();
+    let mut records = out;
+    records.truncate(frames.end());
+    let stored = area.finish_eh_frame(&mut records).unwrap();
+    assert_eq!(&records[frames.end()..], &[0; 4]);
     assert_eq!(stored.used(), 36);
     assert_eq!(stored.cursor().next(), area.vaddr() + 36);
     assert_eq!(stored.cursor().end() - stored.cursor().next(), 4);
-    assert_eq!(stored.with_trailer(used + 1, 4), None);
+    assert_eq!(stored.finish_eh_frame(&mut vec![1]), None);
 }
 
 #[test]

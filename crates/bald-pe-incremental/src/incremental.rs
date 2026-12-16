@@ -899,7 +899,6 @@ fn prepare_pdb_recorded(
             (old, None),
             plan.guid,
             &changes,
-            None,
             page_size,
             Default::default(),
             phase,

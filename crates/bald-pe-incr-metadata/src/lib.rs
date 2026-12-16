@@ -8,11 +8,11 @@ use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::Headers;
 
-fn definition(state: &State, names: &[&[u8]]) -> Option<u64> {
-    names.iter().find_map(|name| match state.resolve(name) {
+fn definition(state: &State, name: &[u8]) -> Option<u64> {
+    match state.resolve(name) {
         Some(Resolved::Defined { rva, .. }) => Some(rva),
         _ => None,
-    })
+    }
 }
 fn read32(image: &Image<'_>, at: usize) -> Result<u32, String> {
     image.read_u32(at).ok_or_else(|| "loader metadata is outside the image".into())
@@ -60,7 +60,7 @@ pub fn rewrite(
 ) -> Result<(), bald_relink_reason::Decline> {
     let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let tls_name = if pe32 { b"__tls_used".as_slice() } else { b"_tls_used" };
-    let tls = definition(state, &[tls_name]);
+    let tls = definition(state, tls_name);
     if tls.is_some() || !state.tls_alignments.is_empty() {
         state.tls_alignments.retain(|&(object, _)| !state.in_patch.contains(&(object as usize)));
         for ((oi, object), layout) in objects.iter().zip(layouts) {

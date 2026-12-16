@@ -25,7 +25,7 @@ fn write_fdes(
         for i in 0..count {
             let at = input(i)?;
             let slot = slots.iter().find(|s| s.input_offset == at);
-            write(i, slot.map_or(u64::MAX, |s| s.output_offset))?;
+            write(i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
         }
         return Some(());
     }
@@ -43,7 +43,7 @@ fn write_fdes(
             remaining = &remaining[1..];
         }
         let slot = remaining.first().filter(|s| s.input_offset == at);
-        write(i, slot.map_or(u64::MAX, |s| s.output_offset))?;
+        write(i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
     }
     Some(())
 }

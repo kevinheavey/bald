@@ -42,8 +42,8 @@ fn two_stage_plan(
     let wide = automatic_route.filter(|_| automatic && transcoded).and_then(|_| pool::transcoded_hybrid_start());
     if let Some(cores) = wide {
         return Some(TwoStagePlan {
-            bootstrap_workers: cores,
-            post_workers: cores,
+            bootstrap_workers: cores.get(),
+            post_workers: cores.get(),
             precreate_post: true,
             late_post: None,
             write_workers: None,
@@ -629,6 +629,7 @@ fn append_implied_inputs<'link>(
 /// target on a hybrid host (`pool::transcoded_hybrid_workers`).
 fn transcoded_workers(runtime: &LinkRuntime<'_>, args: &LinkArgs<'_, '_>, object_bytes: u64) -> Option<usize> {
     pool::transcoded_hybrid_workers(runtime.workers, args.common.threads, object_bytes, transcoded(args))
+        .map(std::num::NonZeroUsize::get)
 }
 
 /// Whether the target's inputs are 32-bit or big-endian, transcoded into

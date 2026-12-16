@@ -349,7 +349,6 @@ where
             output_transaction,
             report_live,
             report_why,
-            report_live.len(),
             &report_name,
         )
     })?;

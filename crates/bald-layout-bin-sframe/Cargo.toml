@@ -12,7 +12,6 @@ rust-version.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
-bald-args-diagnostics.workspace = true
 bald-input-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true

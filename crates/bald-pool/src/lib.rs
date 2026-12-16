@@ -4,6 +4,7 @@
 use bald_pool_policy::{AutomaticRoute, ExpandedWorkload, PRODUCTION, PeRoute, SinglePoolWorkload, Workload};
 use bald_pool_topology::TopologySnapshot;
 use bald_process_lifetime::LinkLifetime;
+use std::num::NonZeroUsize;
 
 fn workload(inputs: usize, bytes: Option<u64>) -> Workload {
     Workload { command_inputs: inputs, estimated_bytes: bytes }
@@ -29,13 +30,9 @@ pub fn pe_small_route(
     PeRoute::small_for_capacity(inputs, bytes, automatic_threads(TopologySnapshot::place_on_performance_cores()))
 }
 
-/// Bound an explicitly very wide pool on moderate and large fan-in links.
-///
-/// Opening and faulting many files saturates well before the compute-heavy
-/// phases do, so expansion runs narrow; large fan-in links then restore the
-/// requested width, moderate ones finish at twelve workers. Command fan-in
-/// rather than the byte estimate selects the band, since archive-heavy links
-/// estimate only a few MiB before expanding.
+/// Limit the initial width for large explicit thread requests. Command
+/// count predicts input pressure even for small archives. After expansion,
+/// large inputs restore the requested width and moderate ones use twelve.
 pub fn explicit_wide_route(
     environment: bald_env::WorkerConfig,
     requested: Option<usize>,
@@ -54,8 +51,8 @@ fn automatic_post_workers(inputs: usize, bytes: Option<u64>) -> Option<usize> {
     PRODUCTION.automatic_post_workers(workload(inputs, bytes))
 }
 
-fn automatic_route_for_capacity(inputs: usize, bytes: Option<u64>, capacity: usize) -> Option<AutomaticRoute> {
-    PRODUCTION.automatic_route(workload(inputs, bytes), capacity)
+fn automatic_route_for_capacity(inputs: usize, bytes: Option<u64>, capacity: NonZeroUsize) -> Option<AutomaticRoute> {
+    PRODUCTION.automatic_route(workload(inputs, bytes), capacity.get())
 }
 
 /// Select the normal automatic ELF route when no explicit width overrides it.
@@ -79,7 +76,7 @@ pub fn automatic_route(
     let topology = TopologySnapshot::place_on_performance_cores();
     let capacity = topology.worker_capacity();
     let route = automatic_route_for_capacity(inputs, bytes, capacity)?;
-    let widest = PRODUCTION.cap_default_workers(capacity, topology.logical_per_core());
+    let widest = PRODUCTION.cap_default_workers(capacity.get(), topology.logical_per_core());
     // Probe the output only for the shapes that would use it.
     Some(
         reused_output_route(route, bytes, widest)
@@ -97,11 +94,11 @@ pub fn fresh_output_widths(post_workers: usize) -> Option<(usize, usize)> {
         return None;
     }
     let topology = TopologySnapshot::place_on_performance_cores();
-    let widest = PRODUCTION.cap_default_workers(topology.worker_capacity(), topology.logical_per_core());
+    let widest = PRODUCTION.cap_default_workers(topology.worker_capacity().get(), topology.logical_per_core());
     let link = bald_performance_policy::pool::fresh_route_link_workers(
         widest,
         post_workers,
-        topology.physical_cores(),
+        topology.physical_cores().get(),
         topology.logical_per_core(),
         topology.performance_cores().is_some() || bald_pool_topology::linux_hybrid_host(),
     );
@@ -141,7 +138,7 @@ pub fn resolve_request(
     environment: bald_env::WorkerConfig,
     requested: Option<usize>,
 ) -> (bald_env::WorkerConfig, Option<usize>) {
-    let explicit = |n: usize| n == 1 || n < bald_pool_topology::usable_cpus();
+    let explicit = |n: usize| n == 1 || n < bald_pool_topology::usable_cpus().get();
     let environment = match (requested, environment.threads()) {
         (None, Some(n)) if explicit(n) => environment,
         _ => bald_env::WorkerConfig::default(),
@@ -334,7 +331,7 @@ fn automatic_threads(topology: TopologySnapshot) -> usize {
     if logical <= 8 {
         return logical;
     }
-    topology.physical_cores().max(8).min(logical)
+    topology.physical_cores().get().max(8).min(logical)
 }
 
 /// Refine the worker count after expansion reveals the materialized unit
@@ -354,7 +351,7 @@ pub fn expanded_refinement_workers(
     PRODUCTION.expanded_refinement(
         current,
         ExpandedWorkload { command_inputs, units, bytes },
-        TopologySnapshot::current().worker_capacity(),
+        TopologySnapshot::current().worker_capacity().get(),
     )
 }
 
@@ -369,7 +366,7 @@ pub fn transcoded_hybrid_workers(
     requested: Option<usize>,
     bytes: u64,
     transcoded: bool,
-) -> Option<usize> {
+) -> Option<NonZeroUsize> {
     if !transcoded || bytes < TRANSCODED_HYBRID_BYTES || !allows_automatic_route(environment, requested) {
         return None;
     }
@@ -378,7 +375,7 @@ pub fn transcoded_hybrid_workers(
 
 /// [`transcoded_hybrid_workers`] from the start of an automatic two-stage
 /// link, whose expansion then runs on every core too.
-pub fn transcoded_hybrid_start() -> Option<usize> {
+pub fn transcoded_hybrid_start() -> Option<NonZeroUsize> {
     TopologySnapshot::reopen_efficiency_cores()
 }
 
@@ -395,7 +392,7 @@ pub fn large_expansion_workers(
         return None;
     }
     PRODUCTION.large_expansion(current, bytes, usize::MAX)?;
-    PRODUCTION.large_expansion(current, bytes, TopologySnapshot::current().physical_cores())
+    PRODUCTION.large_expansion(current, bytes, TopologySnapshot::current().physical_cores().get())
 }
 
 // Keep one worker per physical core without removing its SMT sibling from
@@ -474,8 +471,9 @@ pub fn full_input_single_workers_for_output(
         return Some(workers);
     }
     PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
-    let original = compact_smt_workers(bytes)
-        .or_else(|| PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores()))?;
+    let original = compact_smt_workers(bytes).or_else(|| {
+        PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores().get())
+    })?;
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
     if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes, inputs, original)
         && !output.try_exists().unwrap_or(true)
@@ -665,7 +663,7 @@ pub enum StartupWait {
 /// both startup spinning and a gate that wakes every worker at once. Pools
 /// within physical capacity retain the lower-latency spinning startup.
 pub fn direct_startup_wait(short_search: bool, workers: usize) -> StartupWait {
-    if short_search && workers > TopologySnapshot::current().physical_cores() {
+    if short_search && workers > TopologySnapshot::current().physical_cores().get() {
         StartupWait::WorkerIdle
     } else {
         StartupWait::Backoff
@@ -873,12 +871,13 @@ mod tests {
 
     #[test]
     fn only_large_routes_widen_for_a_reused_output() {
-        let godot = automatic_route_for_capacity(143, Some(404 << 20), 48).unwrap();
+        let capacity = NonZeroUsize::new(48).unwrap();
+        let godot = automatic_route_for_capacity(143, Some(404 << 20), capacity).unwrap();
         assert_eq!(godot.post_workers, 12);
         let widened = reused_output_route(godot, Some(404 << 20), 24).unwrap();
         assert_eq!((widened.post_workers, widened.late_post), (24, None));
         assert_eq!(reused_output_route(godot, Some(404 << 20), 12), None);
-        let smaller = automatic_route_for_capacity(143, Some(200 << 20), 48).unwrap();
+        let smaller = automatic_route_for_capacity(143, Some(200 << 20), capacity).unwrap();
         assert_eq!(reused_output_route(smaller, Some(200 << 20), 24), None);
     }
 

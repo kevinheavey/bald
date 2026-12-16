@@ -165,7 +165,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             if let Some(relr) = relr {
                 let full =
                     |res: &mut Resolution<'link>| finish_with(prepared.duplicate(par, inputs.storage), true, res);
-                let planner = bald_layout_relr_plan::Planner::new(self.diagnostics, inputs.storage, entry_size.bytes());
+                let planner = bald_layout_relr_plan::Planner::new(self.diagnostics, inputs.storage, entry_size);
                 let sections = self.assign_options(true).sections;
                 let size =
                     planner.relr_size(par, (inputs.files, inputs.folds), sections, resolution, &prepared, full)?;
@@ -268,8 +268,9 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         }
         let relr = layout.dynamic.info.as_ref().and_then(|d| d.layout.relr_dyn_sec);
         if let (Some(relr), Some(prepared), 0) = (relr, retained.prepared.as_mut(), hints.relr) {
-            let word = retry.arch.word_size();
-            let size = bald_reloc::relr_words(par, files, resolution, &layout, word)?.len() as u64 * word;
+            let entry_size = bald_layout_records::relr::EntrySize::of(retry.arch);
+            let size =
+                bald_reloc::relr_words(par, files, resolution, &layout, entry_size)?.len() as u64 * entry_size.bytes();
             self.set_relr_size(prepared, relr, size);
         }
         let mut patches = errata::Patches::default();
@@ -448,7 +449,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let prepared = match rebin {
             Some((first, rebin)) => rebin
                 .rebin_if(self.par, &dels, first.bin, &mut unrelaxed.sections.merge_writes, |files, deletions| {
-                    first.shape.can_rebin(files, deletions, self.options.scan.arch.word_size())
+                    first.shape.can_rebin(files, deletions)
                 })?
                 .map(|bin| Prepared { bin, shape: first.shape, jump_sites: first.jump_sites }),
             None => None,

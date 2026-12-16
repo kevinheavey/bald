@@ -91,7 +91,7 @@ pub fn report(
                 + placement.offset
                 + bald_layout_placement::legacy::offset(
                     object,
-                    section,
+                    site.section(),
                     output_section,
                     relocation.r_offset,
                     layout.target.lld,

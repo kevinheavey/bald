@@ -1,4 +1,4 @@
-use bald_macho_core::{OutputKind, OutputMode, checked_align_up, matches_symbol_pattern};
+use bald_macho_core::{OutputKind, OutputMode, SectionExtent, checked_align_up, matches_symbol_pattern};
 
 #[test]
 fn output_mode_resolves_executable_dependencies_without_invalid_states() {
@@ -55,4 +55,15 @@ fn compiled_byte_policies_agree_with_generic_matching() {
             );
         }
     }
+}
+
+#[test]
+fn cursor_and_reserve_preserve_section_bounds() {
+    let extent = SectionExtent::from(7).with_reserve(3, true).unwrap();
+    assert_eq!(extent.parts(), (10, 3));
+    assert_eq!(extent.with_used(10).unwrap().visible(), 10);
+    assert_eq!(extent.with_used(0).unwrap().visible(), 0);
+    assert!(extent.with_used(11).is_none());
+    assert!(extent.with_reserve(u64::MAX, true).is_none());
+    assert_eq!(SectionExtent::from(7).with_reserve(3, false).unwrap().parts(), (10, 0));
 }

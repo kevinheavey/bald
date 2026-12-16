@@ -155,7 +155,7 @@ mod tests {
                 b"-o -rpath --rpath dir\xff",
             ),
         ] {
-            let argv = bald_native_argv::transport(words).unwrap();
+            let argv = bald_native_argv::transport(words);
             let command = command_line(argv.iter().map(String::as_str), |_| true, Driver::GnuPe);
             assert_eq!(bald_input_file_name::decode(&command).as_ref(), expected);
         }

@@ -105,7 +105,7 @@ inductive KindOp where
 
 def KindOp.body : Body KindOp where
   file := "dso-definitions"
-  signature := "fn <impl at crates/bald-dso-definitions/src/lib.rs:46:1: 46:26>::import_type(_1: DsoSym<'_>) -> u8"
+  signature := "fn <impl at crates/bald-dso-definitions/src/lib.rs:59:1: 59:26>::import_type(_1: DsoSym<'_>) -> u8"
   dict := [
     (["_3 = copy (_1.4: u8)",
       "_2 = Eq(move _3, const bald_elf_types::STT_GNU_IFUNC)"],.isIfunc),

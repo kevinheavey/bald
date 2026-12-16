@@ -13,6 +13,21 @@ use std::collections::BTreeMap;
 /// An extension's version, `major`p`minor`.
 pub type Version = (u64, u64);
 
+/// A RISC-V architecture string's base register width.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Xlen {
+    Rv32,
+    Rv64,
+}
+impl Xlen {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Rv32 => "rv32",
+            Self::Rv64 => "rv64",
+        }
+    }
+}
+
 /// Every extension LLVM 23 knows, sorted by name: its default version (the
 /// one an implication adds) and the extensions it implies.
 struct Extension {
@@ -55,7 +70,7 @@ fn add_default(exts: &mut BTreeMap<String, Version>, name: &str) {
 /// merged extensions of an `xlen`-bit link. `exts` includes the base (`i` or
 /// `e`) and keeps the versions it already has: an implied extension already
 /// present is not touched. Unknown extensions imply nothing.
-pub fn apply_lld_implications(xlen: u32, exts: &mut BTreeMap<String, Version>) {
+pub fn apply_lld_implications(xlen: Xlen, exts: &mut BTreeMap<String, Version>) {
     let mut work: Vec<String> = exts.keys().cloned().collect();
     while let Some(name) = work.pop() {
         for implied in implied(&name) {
@@ -66,7 +81,7 @@ pub fn apply_lld_implications(xlen: u32, exts: &mut BTreeMap<String, Version>) {
         }
     }
     let has = |exts: &BTreeMap<String, Version>, name: &str| exts.contains_key(name);
-    let rv32 = xlen == 32;
+    let rv32 = xlen == Xlen::Rv32;
     if has(exts, "c") && has(exts, "d") && !has(exts, "zcd") && (rv32 || !has(exts, "y")) {
         add_default(exts, "zcd");
     }
@@ -118,7 +133,7 @@ pub fn apply_lld_implications(xlen: u32, exts: &mut BTreeMap<String, Version>) {
 
 /// LLVM's `checkDependency`, which ld.lld runs on the expanded extensions
 /// and reports as a link error: the combinations no hart can implement.
-pub fn check_lld_dependencies(xlen: u32, exts: &BTreeMap<String, Version>) -> Result<(), String> {
+pub fn check_lld_dependencies(xlen: Xlen, exts: &BTreeMap<String, Version>) -> Result<(), String> {
     let has = |name: &str| exts.contains_key(name);
     let incompatible = |a: &str, b: &str| Err(format!("'{a}' and '{b}' extensions are incompatible"));
     let base = |ext: &str, base: &str| Err(format!("'{ext}' is incompatible with {base} base"));
@@ -144,7 +159,7 @@ pub fn check_lld_dependencies(xlen: u32, exts: &BTreeMap<String, Version>) -> Re
     {
         return incompatible(ext, "zcd");
     }
-    if xlen != 32
+    if xlen != Xlen::Rv32
         && let Some(ext) = listed(RV32_ONLY).find(|ext| has(ext))
     {
         return Err(format!("'{ext}' is only supported for 'rv32'"));
@@ -159,7 +174,7 @@ pub fn check_lld_dependencies(xlen: u32, exts: &BTreeMap<String, Version>) -> Re
         return incompatible("zclsd", "zcf");
     }
     if has("y") {
-        if xlen == 32 {
+        if xlen == Xlen::Rv32 {
             if let Some(ext) = ["zclsd", "zcf"].into_iter().find(|ext| has(ext)) {
                 return base(ext, "rv32y");
             }
@@ -179,11 +194,11 @@ pub fn check_lld_dependencies(xlen: u32, exts: &BTreeMap<String, Version>) -> Re
 #[cfg(test)]
 mod tests {
     use super::{
-        COMBINATIONS, EXTENSIONS, Version, apply_lld_implications, check_lld_dependencies, entry, implied, listed,
+        COMBINATIONS, EXTENSIONS, Version, Xlen, apply_lld_implications, check_lld_dependencies, entry, implied, listed,
     };
     use std::collections::BTreeMap;
 
-    fn expand(xlen: u32, exts: &[&str]) -> Vec<String> {
+    fn expand(xlen: Xlen, exts: &[&str]) -> Vec<String> {
         let mut map: BTreeMap<String, Version> = exts.iter().map(|name| ((*name).to_owned(), (9, 9))).collect();
         apply_lld_implications(xlen, &mut map);
         map.into_keys().collect()
@@ -233,9 +248,9 @@ mod tests {
             }
             apply_lld_implications(xlen, &mut exts);
             let verdict = check_lld_dependencies(xlen, &exts);
-            text.push_str(&format!("rv{xlen} {names:?} {exts:?} {verdict:?}\n"));
+            text.push_str(&format!("{} {names:?} {exts:?} {verdict:?}\n", xlen.name()));
         };
-        for xlen in [32, 64] {
+        for xlen in [Xlen::Rv32, Xlen::Rv64] {
             for (index, a) in EXTENSIONS.iter().enumerate() {
                 check(xlen, &[a.name()]);
                 for b in &EXTENSIONS[index..] {
@@ -254,17 +269,17 @@ mod tests {
         }
         assert_eq!(text.lines().count(), 72_732);
         assert_eq!(fnv1a(&text), 13_883_358_815_759_275_622);
-        assert_eq!(expand(64, &["i", "zba", "zbb", "zbs"]), ["b", "i", "zba", "zbb", "zbs"]);
+        assert_eq!(expand(Xlen::Rv64, &["i", "zba", "zbb", "zbs"]), ["b", "i", "zba", "zbb", "zbs"]);
         let exts = BTreeMap::from([("i".to_owned(), (2, 1)), ("zcf".to_owned(), (1, 0))]);
-        assert_eq!(check_lld_dependencies(64, &exts), Err("'zcf' is only supported for 'rv32'".to_owned()));
+        assert_eq!(check_lld_dependencies(Xlen::Rv64, &exts), Err("'zcf' is only supported for 'rv32'".to_owned()));
     }
 
     #[test]
     fn rv32_and_rv64_differ_on_zcf_and_c() {
-        assert_eq!(expand(32, &["i", "f", "c"]), ["c", "f", "i", "zca", "zcf", "zicsr"]);
-        assert_eq!(expand(64, &["i", "f", "c"]), ["c", "f", "i", "zca", "zicsr"]);
+        assert_eq!(expand(Xlen::Rv32, &["i", "f", "c"]), ["c", "f", "i", "zca", "zcf", "zicsr"]);
+        assert_eq!(expand(Xlen::Rv64, &["i", "f", "c"]), ["c", "f", "i", "zca", "zicsr"]);
         // Zca with D needs Zcd before it stands for C.
-        assert_eq!(expand(64, &["i", "d", "zca"]), ["d", "f", "i", "zca", "zicsr"]);
+        assert_eq!(expand(Xlen::Rv64, &["i", "d", "zca"]), ["d", "f", "i", "zca", "zicsr"]);
     }
 
     #[test]
@@ -274,7 +289,7 @@ mod tests {
             .chain([("xunknown", (1, 0))])
             .map(|(name, version)| (name.to_owned(), version))
             .collect();
-        apply_lld_implications(64, &mut map);
+        apply_lld_implications(Xlen::Rv64, &mut map);
         assert_eq!(map.get("zmmul"), Some(&(7, 7)));
         assert_eq!(map.len(), 4);
     }

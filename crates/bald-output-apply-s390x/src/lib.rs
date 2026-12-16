@@ -89,28 +89,23 @@ fn fits_unsigned(v: i64, bits: u32) -> bool {
     (0..(1i64 << bits)).contains(&v)
 }
 
-fn put(dst: &mut [u8], off: usize, width: usize, value: u64) {
-    dst[off..off + width].copy_from_slice(&value.to_be_bytes()[8 - width..]);
-}
-
-fn get<const WIDTH: usize>(dst: &[u8], off: usize) -> u64 {
-    let mut word = [0u8; 8];
-    word[8 - WIDTH..].copy_from_slice(&dst[off..off + WIDTH]);
-    u64::from_be_bytes(word)
+fn put<const N: usize>(dst: &mut [u8; N], value: u64) {
+    const { assert!(matches!(N, 1 | 2 | 3 | 4 | 8)) };
+    dst.copy_from_slice(&value.to_be_bytes()[8 - N..]);
 }
 
 /// A 12-bit displacement in the low bits of a halfword.
-fn put12(dst: &mut [u8], off: usize, value: i64) {
-    let field = (get::<2>(dst, off) & 0xf000) | (value as u64 & 0xfff);
-    put(dst, off, 2, field);
+fn put12(dst: &mut [u8; 2], value: i64) {
+    let field = (u16::from_be_bytes(*dst) & 0xf000) | (value as u16 & 0xfff);
+    *dst = field.to_be_bytes();
 }
 
 /// A 20-bit long displacement split DL (12 bits) / DH (8 bits) across the
 /// last four bytes of an RXY/RSY instruction.
-fn put20(dst: &mut [u8], off: usize, value: i64) {
-    let v = value as u64;
-    let field = (get::<4>(dst, off) & 0xf000_00ff) | ((v & 0xfff) << 16) | (((v >> 12) & 0xff) << 8);
-    put(dst, off, 4, field);
+fn put20(dst: &mut [u8; 4], value: i64) {
+    let v = value as u32;
+    let field = (u32::from_be_bytes(*dst) & 0xf000_00ff) | ((v & 0xfff) << 16) | (((v >> 12) & 0xff) << 8);
+    *dst = field.to_be_bytes();
 }
 
 /// Materialize an unbound weak address independently of load bias. LARL's
@@ -125,8 +120,7 @@ fn rewrite_undefined_weak(
     err: &dyn Fn(&str) -> anyhow::Error,
 ) -> Result<bool> {
     let Some(start) = offset.checked_sub(2) else { return Ok(false) };
-    let Some(end) = offset.checked_add(4) else { return Ok(false) };
-    let Some(code) = dst.get_mut(start..end) else { return Ok(false) };
+    let Some(code) = dst.get_mut(start..).and_then(<[_]>::first_chunk_mut::<6>) else { return Ok(false) };
     if code[0] != 0xc0 {
         return Ok(false);
     }
@@ -140,7 +134,8 @@ fn rewrite_undefined_weak(
             }
             if fits_signed(value, 20) {
                 code.copy_from_slice(&[0xe3, register, 0, 0, 0, 0x71]);
-                put20(code, 2, value);
+                let [_, _, field @ ..] = code;
+                put20(field, value);
             } else if i32::try_from(value).is_ok() {
                 code[..2].copy_from_slice(&[0xc0, register | 1]); // lgfi
                 code[2..].copy_from_slice(&(value as i32).to_be_bytes());
@@ -172,22 +167,12 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
         got_slot,
         ..
     } = input;
-    let width = match rtype {
-        R_390_NONE | R_390_TLS_LOAD => return Ok(()),
-        R_390_8 => 1,
-        R_390_12 | R_390_16 | R_390_PC12DBL | R_390_PLT12DBL | R_390_PC16 | R_390_PC16DBL | R_390_PLT16DBL
-        | R_390_GOT12 | R_390_GOTPLT12 | R_390_GOT16 | R_390_GOTPLT16 | R_390_GOTOFF16 | R_390_PLTOFF16
-        | R_390_TLS_GOTIE12 => 2,
-        R_390_64 | R_390_PC64 | R_390_PLT64 | R_390_GOT64 | R_390_GOTPLT64 | R_390_GOTOFF64 | R_390_PLTOFF64
-        | R_390_GOTPC | R_390_TLS_LE64 | R_390_TLS_GD64 | R_390_TLS_LDM64 | R_390_TLS_LDO64 | R_390_TLS_GOTIE64
-        | R_390_TLS_IE64 => 8,
-        R_390_TLS_GDCALL | R_390_TLS_LDCALL => 6,
-        // The last three bytes of `bprp`/`bprpl`.
-        R_390_PC24DBL | R_390_PLT24DBL => 3,
-        _ => 4,
-    };
-    if off.checked_add(width).is_none_or(|end| end > dst.len()) {
-        return Err(err("has out-of-bounds offset"));
+    let out_of_bounds = || err("has out-of-bounds offset");
+    // Each arm checks exactly the bytes that its encoder consumes.
+    macro_rules! bytes {
+        ($width:literal) => {
+            dst.get_mut(off..).and_then(<[_]>::first_chunk_mut::<$width>).ok_or_else(out_of_bounds)?
+        };
     }
     let slot = || got_slot.map(|slot| slot as i64).ok_or_else(|| err("has no GOT slot"));
     let unsigned = |v: i64, bits: u32| {
@@ -221,104 +206,106 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
     let sa = s.wrapping_add(a);
     let gotoff = || slot().map(|slot| slot.wrapping_sub(got).wrapping_add(a));
     let pcrel = |base: i64| base.wrapping_add(a).wrapping_sub(p);
+    let gd = || match input.tls {
+        TlsForm::GeneralDynamic | TlsForm::InitialExec => gotoff(),
+        TlsForm::LocalExec => Ok(sa.wrapping_sub(tp)),
+    };
+    let ldm = || if input.ld_relaxed { Ok(dtp.wrapping_sub(tp)) } else { gotoff() };
     match rtype {
-        R_390_64 => put(dst, off, 8, sa as u64),
-        R_390_8 => put(dst, off, 1, field(sa, 8)? as u64),
-        R_390_12 => put12(dst, off, unsigned(sa, 12)?),
-        R_390_16 => put(dst, off, 2, field(sa, 16)? as u64),
-        R_390_20 => put20(dst, off, signed(sa, 20)?),
-        R_390_32 => put(dst, off, 4, field(sa, 32)? as u64),
-        R_390_PC16 => put(dst, off, 2, signed(sa.wrapping_sub(p), 16)? as u64),
-        R_390_PC32 | R_390_PLT32 => put(dst, off, 4, signed(sa.wrapping_sub(p), 32)? as u64),
-        R_390_PC64 | R_390_PLT64 => put(dst, off, 8, sa.wrapping_sub(p) as u64),
-        R_390_PC12DBL | R_390_PLT12DBL => put12(dst, off, dbl(sa.wrapping_sub(p), 12)?),
-        R_390_PC16DBL | R_390_PLT16DBL => put(dst, off, 2, dbl(sa.wrapping_sub(p), 16)? as u64),
+        R_390_NONE | R_390_TLS_LOAD => return Ok(()),
+        R_390_64 => put(bytes!(8), sa as u64),
+        R_390_8 => put(bytes!(1), field(sa, 8)? as u64),
+        R_390_12 => put12(bytes!(2), unsigned(sa, 12)?),
+        R_390_16 => put(bytes!(2), field(sa, 16)? as u64),
+        R_390_20 => put20(bytes!(4), signed(sa, 20)?),
+        R_390_32 => put(bytes!(4), field(sa, 32)? as u64),
+        R_390_PC16 => put(bytes!(2), signed(sa.wrapping_sub(p), 16)? as u64),
+        R_390_PC32 | R_390_PLT32 => put(bytes!(4), signed(sa.wrapping_sub(p), 32)? as u64),
+        R_390_PC64 | R_390_PLT64 => put(bytes!(8), sa.wrapping_sub(p) as u64),
+        R_390_PC12DBL | R_390_PLT12DBL => put12(bytes!(2), dbl(sa.wrapping_sub(p), 12)?),
+        R_390_PC16DBL | R_390_PLT16DBL => put(bytes!(2), dbl(sa.wrapping_sub(p), 16)? as u64),
         R_390_PC24DBL | R_390_PLT24DBL => {
-            put(dst, off, 3, dbl(sa.wrapping_sub(p), 24)? as u64 & 0xff_ffff);
+            put(bytes!(3), dbl(sa.wrapping_sub(p), 24)? as u64 & 0xff_ffff);
         }
-        R_390_PC32DBL => put(dst, off, 4, dbl(sa.wrapping_sub(p), 32)? as u64),
+        R_390_PC32DBL => put(bytes!(4), dbl(sa.wrapping_sub(p), 32)? as u64),
         R_390_PLT32DBL => {
+            let dst = bytes!(4);
             let v = sa.wrapping_sub(p);
             let v = if input.undef_weak { v >> 1 } else { dbl(v, 32)? };
-            put(dst, off, 4, v as u64);
+            put(dst, v as u64);
         }
         R_390_GOT12 | R_390_GOTPLT12 => {
-            let g = gotoff()?;
-            put12(dst, off, unsigned(g, 12)?);
+            put12(bytes!(2), unsigned(gotoff()?, 12)?);
         }
         R_390_GOT16 | R_390_GOTPLT16 => {
-            let g = gotoff()?;
-            put(dst, off, 2, unsigned(g, 16)? as u64);
+            put(bytes!(2), unsigned(gotoff()?, 16)? as u64);
         }
         R_390_GOT20 | R_390_GOTPLT20 => {
-            let g = gotoff()?;
-            put20(dst, off, signed(g, 20)?);
+            put20(bytes!(4), signed(gotoff()?, 20)?);
         }
         R_390_GOT32 | R_390_GOTPLT32 => {
-            let g = gotoff()?;
-            put(dst, off, 4, unsigned(g, 32)? as u64);
+            put(bytes!(4), unsigned(gotoff()?, 32)? as u64);
         }
-        R_390_GOT64 | R_390_GOTPLT64 => put(dst, off, 8, gotoff()? as u64),
-        R_390_GOTOFF16 | R_390_PLTOFF16 => put(dst, off, 2, either(sa.wrapping_sub(got), 16)? as u64),
-        R_390_GOTOFF32 | R_390_PLTOFF32 => put(dst, off, 4, either(sa.wrapping_sub(got), 32)? as u64),
-        R_390_GOTOFF64 | R_390_PLTOFF64 => put(dst, off, 8, sa.wrapping_sub(got) as u64),
-        R_390_GOTPC => put(dst, off, 8, pcrel(got) as u64),
-        R_390_GOTPCDBL => put(dst, off, 4, dbl(pcrel(got), 32)? as u64),
+        R_390_GOT64 | R_390_GOTPLT64 => put(bytes!(8), gotoff()? as u64),
+        R_390_GOTOFF16 | R_390_PLTOFF16 => put(bytes!(2), either(sa.wrapping_sub(got), 16)? as u64),
+        R_390_GOTOFF32 | R_390_PLTOFF32 => put(bytes!(4), either(sa.wrapping_sub(got), 32)? as u64),
+        R_390_GOTOFF64 | R_390_PLTOFF64 => put(bytes!(8), sa.wrapping_sub(got) as u64),
+        R_390_GOTPC => put(bytes!(8), pcrel(got) as u64),
+        R_390_GOTPCDBL => put(bytes!(4), dbl(pcrel(got), 32)? as u64),
         R_390_GOTENT => {
+            let (prefix, rest) = dst.split_at_mut_checked(off).ok_or_else(out_of_bounds)?;
+            let disp = rest.first_chunk_mut::<4>().ok_or_else(out_of_bounds)?;
             // `lgrl %rN, sym@GOTENT` loads an address the link already
             // knows relative to the PC: `larl %rN, sym` computes it instead
             // (0xc4n8 -> 0xc0n0), as mold does.
-            if input.pc_relative_const && a == 2 && off >= 2 {
-                let op = get::<2>(dst, off - 2);
+            if input.pc_relative_const
+                && a == 2
+                && let Some(opcode) = prefix.last_chunk_mut::<2>()
+            {
+                let op = u16::from_be_bytes(*opcode);
                 let v = sa.wrapping_sub(p);
                 if op & 0xff0f == 0xc408 && v & 1 == 0 && fits_signed(v, 33) {
-                    put(dst, off - 2, 2, 0xc000 | (op & 0x00f0));
-                    put(dst, off, 4, (v >> 1) as u64);
+                    *opcode = (0xc000 | (op & 0x00f0)).to_be_bytes();
+                    put(disp, (v >> 1) as u64);
                     return Ok(());
                 }
             }
-            put(dst, off, 4, dbl(pcrel(slot()?), 32)? as u64);
+            put(disp, dbl(pcrel(slot()?), 32)? as u64);
         }
         // Like the other GOTPLT forms, the address slot: loading it gives
         // the function's address all the same.
-        R_390_GOTPLTENT => put(dst, off, 4, dbl(pcrel(slot()?), 32)? as u64),
-        R_390_TLS_LE32 => put(dst, off, 4, either(sa.wrapping_sub(tp), 32)? as u64),
-        R_390_TLS_LE64 => put(dst, off, 8, sa.wrapping_sub(tp) as u64),
+        R_390_GOTPLTENT => put(bytes!(4), dbl(pcrel(slot()?), 32)? as u64),
+        R_390_TLS_LE32 => put(bytes!(4), either(sa.wrapping_sub(tp), 32)? as u64),
+        R_390_TLS_LE64 => put(bytes!(8), sa.wrapping_sub(tp) as u64),
         R_390_TLS_GOTIE12 => {
-            let g = gotoff()?;
-            put12(dst, off, unsigned(g, 12)?);
+            put12(bytes!(2), unsigned(gotoff()?, 12)?);
         }
-        R_390_TLS_GOTIE20 => put20(dst, off, signed(gotoff()?, 20)?),
-        R_390_TLS_GOTIE32 => put(dst, off, 4, either(gotoff()?, 32)? as u64),
-        R_390_TLS_GOTIE64 => put(dst, off, 8, gotoff()? as u64),
-        R_390_TLS_IE32 => put(dst, off, 4, either(slot()?.wrapping_add(a), 32)? as u64),
-        R_390_TLS_IE64 => put(dst, off, 8, slot()?.wrapping_add(a) as u64),
-        R_390_TLS_IEENT => put(dst, off, 4, dbl(pcrel(slot()?), 32)? as u64),
-        R_390_TLS_GD32 | R_390_TLS_GD64 => {
-            let v = match input.tls {
-                TlsForm::GeneralDynamic | TlsForm::InitialExec => gotoff()?,
-                TlsForm::LocalExec => sa.wrapping_sub(tp),
-            };
-            let v = if width == 4 { either(v, 32)? } else { v };
-            put(dst, off, width, v as u64);
-        }
-        R_390_TLS_GDCALL => match input.tls {
-            TlsForm::GeneralDynamic => {}
-            TlsForm::InitialExec => dst[off..off + 6].copy_from_slice(&LOAD_TP_OFFSET),
-            TlsForm::LocalExec => dst[off..off + 6].copy_from_slice(&NOP6),
-        },
-        R_390_TLS_LDM32 | R_390_TLS_LDM64 => {
-            let v = if input.ld_relaxed { dtp.wrapping_sub(tp) } else { gotoff()? };
-            let v = if width == 4 { either(v, 32)? } else { v };
-            put(dst, off, width, v as u64);
-        }
-        R_390_TLS_LDCALL => {
-            if input.ld_relaxed {
-                dst[off..off + 6].copy_from_slice(&NOP6);
+        R_390_TLS_GOTIE20 => put20(bytes!(4), signed(gotoff()?, 20)?),
+        R_390_TLS_GOTIE32 => put(bytes!(4), either(gotoff()?, 32)? as u64),
+        R_390_TLS_GOTIE64 => put(bytes!(8), gotoff()? as u64),
+        R_390_TLS_IE32 => put(bytes!(4), either(slot()?.wrapping_add(a), 32)? as u64),
+        R_390_TLS_IE64 => put(bytes!(8), slot()?.wrapping_add(a) as u64),
+        R_390_TLS_IEENT => put(bytes!(4), dbl(pcrel(slot()?), 32)? as u64),
+        R_390_TLS_GD32 => put(bytes!(4), either(gd()?, 32)? as u64),
+        R_390_TLS_GD64 => put(bytes!(8), gd()? as u64),
+        R_390_TLS_GDCALL => {
+            let code = bytes!(6);
+            match input.tls {
+                TlsForm::GeneralDynamic => {}
+                TlsForm::InitialExec => *code = LOAD_TP_OFFSET,
+                TlsForm::LocalExec => *code = NOP6,
             }
         }
-        R_390_TLS_LDO32 => put(dst, off, 4, either(sa.wrapping_sub(dtp), 32)? as u64),
-        R_390_TLS_LDO64 => put(dst, off, 8, sa.wrapping_sub(dtp) as u64),
+        R_390_TLS_LDM32 => put(bytes!(4), either(ldm()?, 32)? as u64),
+        R_390_TLS_LDM64 => put(bytes!(8), ldm()? as u64),
+        R_390_TLS_LDCALL => {
+            let code = bytes!(6);
+            if input.ld_relaxed {
+                *code = NOP6;
+            }
+        }
+        R_390_TLS_LDO32 => put(bytes!(4), either(sa.wrapping_sub(dtp), 32)? as u64),
+        R_390_TLS_LDO64 => put(bytes!(8), sa.wrapping_sub(dtp) as u64),
         _ => return Err(err("is not supported for s390x")),
     }
     Ok(())
@@ -362,6 +349,29 @@ mod tests {
             undef_weak: false,
             lld: true,
         }
+    }
+
+    #[test]
+    fn short_fields_and_unknown_kinds_preserve_the_destination() {
+        let error = |s: &str| anyhow::anyhow!("{s}");
+        for (kind, size) in [
+            (R_390_8, 1),
+            (R_390_12, 2),
+            (R_390_PC24DBL, 3),
+            (R_390_20, 4),
+            (R_390_GOTENT, 4),
+            (R_390_TLS_GDCALL, 6),
+            (R_390_TLS_LDM64, 8),
+        ] {
+            let mut dst = [0xc4, 0x08, 0, 0, 0, 0, 0, 0, 0, 0];
+            let original = dst;
+            let input = input(kind, 0, 2, 0);
+            let err = apply(&mut dst[..size + 1], input, &error).unwrap_err();
+            assert_eq!(err.to_string(), "has out-of-bounds offset");
+            assert_eq!(dst, original);
+        }
+        let err = apply(&mut [], input(u32::MAX, 0, 0, 0), &error).unwrap_err();
+        assert_eq!(err.to_string(), "is not supported for s390x");
     }
 
     #[test]

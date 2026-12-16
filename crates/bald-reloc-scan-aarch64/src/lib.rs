@@ -205,7 +205,7 @@ impl RelocScan for Aarch64<'_> {
             return Err(pc_relative_error(*s, shared));
         }
         match rtype {
-            581..=594 => out.slot(GotEntry::AuthAddr(s.got_target()), s.interposable(), ImportKind::Got),
+            581..=594 => out.slot(GotEntry::AuthAddr(s.got_target()), s.interposable()),
             595..=598 => {
                 let weak = s.interposable().is_none()
                     && s.gidx().is_some_and(|id| {
@@ -213,7 +213,7 @@ impl RelocScan for Aarch64<'_> {
                             .is_undefined_weak(s.cx.common.resolution.values.get(id))
                     });
                 if !weak {
-                    out.slot(GotEntry::AuthTlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
+                    out.slot(GotEntry::AuthTlsDesc(s.got_target()), s.interposable());
                 }
             }
             bald_aarch64_pauth::R_AARCH64_AUTH_ABS64 => {
@@ -306,14 +306,19 @@ impl RelocScan for Aarch64<'_> {
                     && (!self.lld || shared || s.dso().is_none())
                     && s.interposable().is_some()
                     && (self.lld
-                        || !(target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())
-                            || s.gidx().is_some_and(|g| {
-                                matches!(
-                                    s.cx.common.resolution.globals[g.index()].def,
-                                    bald_resolve_types::Definition::Absolute { .. }
-                                        | bald_resolve_types::Definition::LinkerDefined
-                                )
-                            })))
+                        || !(target_is_absolute(
+                            s.cx.obj,
+                            s.cx.common.resolution,
+                            s.flags(),
+                            s.gidx(),
+                            s.target().sym,
+                        ) || s.gidx().is_some_and(|g| {
+                            matches!(
+                                s.cx.common.resolution.globals[g.index()].def,
+                                bald_resolve_types::Definition::Absolute { .. }
+                                    | bald_resolve_types::Definition::LinkerDefined
+                            )
+                        })))
                     && s.flags() & GF_RELAXABLE == 0 =>
             {
                 return Err(pc_relative_error(*s, shared));
@@ -348,7 +353,13 @@ impl RelocScan for Aarch64<'_> {
                                         | bald_resolve_types::Definition::Common { .. }
                                 ) && (!s.cx.has_ifuncs || !resolution.defined_ifunc(self.files, g))
                             }))
-                        || target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())) =>
+                        || target_is_absolute(
+                            s.cx.obj,
+                            s.cx.common.resolution,
+                            s.flags(),
+                            s.gidx(),
+                            s.target().sym,
+                        )) =>
             {
                 return Err(pc_relative_error(*s, shared));
             }
@@ -674,7 +685,7 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
             s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id))
         })
     {
-        out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
+        out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable());
     } else {
         out.tls_descriptor(s);
     }

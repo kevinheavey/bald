@@ -63,6 +63,9 @@ def generate(gs, names, ranks):
 
     # Flatten the byte-1 dispatch, retaining order within each bucket.
     names = names.split("fn small_target(")[0]
+    # Resolve the shared canonical names before reading the prefix and alias arms.
+    outputs = dict(re.findall(r'(\w+): \*(b"[^"]+")', names))
+    names = re.sub(r"&OUTPUT\.(\w+)", lambda m: outputs[m[1]], names)
     dotted = re.findall(r'section_prefix\(name, b"([^"]+)"\)', names)
     aliases = re.findall(r'((?:b"[^"]+"(?: \| )?)+) => b"([^"]+)"', names)
     ordinary = table(f'str "{s}"' for s in dotted[:-1])
@@ -165,10 +168,10 @@ PINS = {
     "traps": "8a32a126fece659a3bc87867",
     "code_fill_for": "f7d1a89315629c1794344c61",
     "section_prefix": "a4538ef43a2dd01b378207de",
-    "output_name": "29e737f864ae8041dcca3d2a",
+    "output_name": "bf15eb8aa76a4e08a3e9c2cd",
     "output_name::{closure#0}": "27170e085eb23eae271a3198",
-    "text_group": "14270b7c1fa9cb6f3d47e3df",
-    "special_text_group": "bd93cebbeea3c176e33c185b",
+    "text_group": "f1790fe1c6deb14d05a128d4",
+    "special_text_group": "c300b856ef7c3fcc2f194f54",
     "incremental_pad_eligible": "4665b56a6d308cffa2255597",
     "default_orphan_name": "b16b561889797553d9bfb977",
     "compatible": "18bb260a73cf2a073b1b166f",
@@ -228,8 +231,9 @@ def main():
         TARGET.write_text(projected)
     count = 0
     for which, before, after in [
-        ("names", 'section_prefix(name, b".text")', 'section_prefix(name, b".tx")'),
-        ("names", 'b"td" => b".tdata"', 'b"td" => b".tbss"'),
+        ("names", 'text: *b".text"', 'text: *b".tx"'),
+        ("names", 'section_prefix(name, &OUTPUT.text)', 'section_prefix(name, &OUTPUT.tbss)'),
+        ("names", 'b"td" => &OUTPUT.tdata', 'b"td" => &OUTPUT.tbss'),
         ("ranks", 'b".text" => 22', 'b".text" => 26'),
         ("ranks", 'b".data" => 36', 'b".data" => 37'),
         ("lay_out", 'SubWithOverflow', 'AddWithOverflow'),

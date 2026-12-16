@@ -33,10 +33,7 @@ pub fn equivalent(
     if left_targets.len() != right_targets.len() {
         return false;
     }
-    if has_plain
-        && unwind[a.object().index()].plain(a.section().index())
-            != unwind[b.object().index()].plain(b.section().index())
-    {
+    if has_plain && unwind[a.object().index()].plain(a.section()) != unwind[b.object().index()].plain(b.section()) {
         return false;
     }
     for (ra, rb) in asec.relocs.iter().zip(&bsec.relocs) {

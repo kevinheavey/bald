@@ -87,11 +87,7 @@ impl Plan {
 }
 
 /// File-backed segment placement, for active data and passive templates.
-pub fn data_position(
-    address: Option<u64>,
-    segments: &[bald_wasm_segments::segments::Output<'_>],
-) -> Option<(u32, u64)> {
-    let address = address?;
+pub fn data_position(address: u64, segments: &[bald_wasm_segments::segments::Output<'_>]) -> Option<(u32, u64)> {
     let at = segments.partition_point(|s| s.runtime.address <= address).checked_sub(1)?;
     let segment = &segments[at];
     let relative = address - segment.runtime.address;

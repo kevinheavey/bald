@@ -76,7 +76,7 @@ pub fn read<'a>(
         }
         files.push((key.to_owned(), object));
     }
-    analyze(par, image, shelf, files, archives, required, default_hooks, None)
+    Ok(analyze(par, image, shelf, files, archives, required, default_hooks, None))
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -89,7 +89,7 @@ fn analyze<'a>(
     required: &FxHashSet<Vec<u8>>,
     default_hooks: DefaultHooks,
     winners: Option<&FxHashMap<&[u8], bald_elf_replace_reach::archive::SelectedOwner>>,
-) -> Result<Option<Population<'a>>, String> {
+) -> Option<Population<'a>> {
     let mut definitions = FxHashMap::default();
     let mut witnesses = Vec::with_capacity(files.len());
     let mut shadowed = Vec::new();
@@ -100,29 +100,29 @@ fn analyze<'a>(
                 || !matches!(symbol.kind(), STT_FUNC | STT_OBJECT | STT_NOTYPE)
                 || symbol.visibility() != 0
             {
-                return Ok(None);
+                return None;
             }
             let name = object.symbol_name(i);
             if name.contains(&b'@') || name.starts_with(b"__start_") || name.starts_with(b"__stop_") {
-                return Ok(None);
+                return None;
             }
             if symbol.shndx == 0 {
                 continue;
             }
             let section = symbol.shndx as usize;
             if !symbol.in_section() || object.ignored_by_patch(section) || name.is_empty() {
-                return Ok(None);
+                return None;
             }
             let winner = winners.and_then(|w| w.get(name));
             if winner.is_some_and(|owner| owner.index() != file) {
                 if symbol.binding() != STB_WEAK {
-                    return Ok(None);
+                    return None;
                 }
                 shadowed.push((file, section, name));
                 continue;
             }
             if definitions.insert(name, (file, section)).is_some() {
-                return Ok(None);
+                return None;
             }
             // A contested name in the old image may describe a different owner.
             if winner.is_none() {
@@ -136,7 +136,7 @@ fn analyze<'a>(
             .enumerate()
             .any(|(i, s)| !object.ignored_by_patch(i) && s.size != 0 && names[i].is_none())
         {
-            return Ok(None);
+            return None;
         }
         witnesses.push(names);
     }
@@ -150,14 +150,14 @@ fn analyze<'a>(
             definitions.get(name).is_some_and(|&(file, _)| next.is_none_or(|&at| shelf.order[&files[file].0] < at))
         };
         if required.iter().any(|name| !settled(name, archives.first())) {
-            return Ok(None);
+            return None;
         }
         for (key, object) in &files {
             let next = archives.get(archives.partition_point(|&at| at < shelf.order[key]));
             if object.symbols.iter().enumerate().any(|(i, symbol)| {
                 symbol.binding() == STB_GLOBAL && symbol.shndx == 0 && !settled(object.symbol_name(i), next)
             }) {
-                return Ok(None);
+                return None;
             }
         }
     }
@@ -180,7 +180,7 @@ fn analyze<'a>(
         .filter_map(|name| definitions.get(name).copied())
         .chain(retained);
     if required.is_empty() || required.iter().any(|name| !definitions.contains_key(name.as_slice())) {
-        return Ok(None);
+        return None;
     }
     let edges = |(file, section): (usize, usize), ask: &mut dyn FnMut((usize, usize))| {
         let object = &files[file].1;
@@ -191,9 +191,7 @@ fn analyze<'a>(
         })
     };
     let mark = |(file, section): (usize, usize)| !std::mem::replace(&mut masks[file][section], true);
-    if walk::walk::<_, Vec<_>>(roots, mark, edges).is_none() {
-        return Ok(None);
-    }
+    walk::walk::<_, Vec<_>>(roots, mark, edges)?;
 
     let old = image.globals(par, &definitions.keys().copied().collect());
     let mut fixed = FxHashSet::default();
@@ -209,7 +207,7 @@ fn analyze<'a>(
                 bald_elf_replace_reach::input::fixed_alias(&files[owner].1, section, name, anchor, &old)
             })
         {
-            return Ok(None);
+            return None;
         }
         fixed.insert(owner);
     }
@@ -225,14 +223,14 @@ fn analyze<'a>(
         for (index, name) in names.into_iter().enumerate() {
             if let Some(name) = name {
                 if old.get(name).is_some_and(Option::is_none) {
-                    return Ok(None);
+                    return None;
                 }
                 adopt |= old.contains_key(name) != live[index];
             }
         }
         inputs.push(Input { key, bytes: object.elf.data, live, adopt, fixed_winner: fixed.contains(&i) });
     }
-    Ok(Some(Population { inputs, dead }))
+    Some(Population { inputs, dead })
 }
 
 impl<'a> Population<'a> {

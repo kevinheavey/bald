@@ -1,6 +1,6 @@
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_names::{NameTable, ObjectNames};
+use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{ARM_NORMALIZED_SCATTERED, CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo};
 use bald_ragged_table::RaggedTable;
@@ -42,23 +42,23 @@ impl Definitions {
         Self { targets }
     }
 
-    fn push(&mut self, name: usize, atom: AtomId, weak: bool) {
-        match self.targets[name] {
-            None => self.targets[name] = Some((atom, weak)),
-            Some((_, true)) if !weak => self.targets[name] = Some((atom, weak)),
+    fn push(&mut self, name: NameId, atom: AtomId, weak: bool) {
+        match self.targets[name.index()] {
+            None => self.targets[name.index()] = Some((atom, weak)),
+            Some((_, true)) if !weak => self.targets[name.index()] = Some((atom, weak)),
             Some(_) => {}
         }
     }
 
-    pub fn get(&self, name: usize) -> Option<&[AtomId]> {
-        Some(match self.targets.get(name)? {
+    pub fn get(&self, name: NameId) -> Option<&[AtomId]> {
+        Some(match self.targets.get(name.index())? {
             None => &[],
             Some((atom, _)) => std::slice::from_ref(atom),
         })
     }
 
-    pub fn is_weak(&self, name: usize) -> bool {
-        matches!(self.targets.get(name), Some(Some((_, true))))
+    pub fn is_weak(&self, name: NameId) -> bool {
+        matches!(self.targets.get(name.index()), Some(Some((_, true))))
     }
 }
 
@@ -73,11 +73,11 @@ pub struct Taken<'a> {
 }
 
 impl Taken<'_> {
-    pub fn take_into(&self, name: usize, dependencies: &mut Vec<AtomId>) {
+    pub fn take_into(&self, name: NameId, dependencies: &mut Vec<AtomId>) {
         use std::sync::atomic::Ordering::Relaxed;
         // As with atoms, a name already taken is only read.
         let first = self.taken.is_none_or(|taken| {
-            taken.get(name).is_some_and(|taken| !taken.load(Relaxed) && !taken.swap(true, Relaxed))
+            taken.get(name.index()).is_some_and(|taken| !taken.load(Relaxed) && !taken.swap(true, Relaxed))
         });
         if first && let Some(atoms) = self.definitions.get(name) {
             dependencies.extend_from_slice(atoms);
@@ -107,7 +107,7 @@ pub fn definitions(objects: &[MachoObject], object_names: &ObjectNames, names: &
                     SymbolId::from_usize_unchecked(symbol_index),
                 ));
                 definitions.push(
-                    name.index(),
+                    name,
                     AtomId::new(ObjectId::from_usize_unchecked(object_index), section),
                     symbol.is_weak_def(),
                 );
@@ -226,7 +226,7 @@ fn add_section_dependencies(
             }
             if symbol.is_ext() {
                 let name = object_names.get(InputSymbolId::new(object_index, symbol_id));
-                definitions.take_into(name.index(), dependencies);
+                definitions.take_into(name, dependencies);
             }
         } else if object.cputype == CPU_TYPE_ARM && reloc.symbolnum() & ARM_NORMALIZED_SCATTERED != 0 {
             // A scattered ARM entry (a SECTDIFF, or the PAIR naming its
@@ -267,7 +267,7 @@ pub(crate) fn add_named_target(
         return;
     }
     let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-    definitions.take_into(name.index(), dependencies);
+    definitions.take_into(name, dependencies);
 }
 
 #[cfg(test)]
@@ -277,26 +277,28 @@ mod tests {
     #[test]
     fn a_name_keeps_the_definition_resolution_chooses_and_is_taken_once() {
         let mut definitions = Definitions { targets: vec![None; 3] };
+        let mut names = NameTable::with_capacity(4);
+        let [empty, strong, weak, missing] = [b"a", b"b", b"c", b"d"].map(|s| names.intern_unchecked(s));
         let a = AtomId::from_indices_unchecked(0, 1);
         let b = AtomId::from_indices_unchecked(1, 0);
         let c = AtomId::from_indices_unchecked(2, 0);
-        definitions.push(1, a, false);
-        definitions.push(1, b, true);
-        assert_eq!(definitions.get(1), Some([a].as_slice()));
+        definitions.push(strong, a, false);
+        definitions.push(strong, b, true);
+        assert_eq!(definitions.get(strong), Some([a].as_slice()));
         // The first weak copy, until a strong definition replaces it.
-        definitions.push(2, b, true);
-        definitions.push(2, a, true);
-        assert_eq!(definitions.get(2), Some([b].as_slice()));
-        definitions.push(2, c, false);
-        definitions.push(2, a, true);
-        assert_eq!(definitions.get(2), Some([c].as_slice()));
-        assert_eq!(definitions.get(0), Some([].as_slice()));
-        assert_eq!(definitions.get(3), None);
+        definitions.push(weak, b, true);
+        definitions.push(weak, a, true);
+        assert_eq!(definitions.get(weak), Some([b].as_slice()));
+        definitions.push(weak, c, false);
+        definitions.push(weak, a, true);
+        assert_eq!(definitions.get(weak), Some([c].as_slice()));
+        assert_eq!(definitions.get(empty), Some([].as_slice()));
+        assert_eq!(definitions.get(missing), None);
 
         let taken: Vec<_> = (0..3).map(|_| std::sync::atomic::AtomicBool::new(false)).collect();
         let taker = Taken { definitions: &definitions, taken: Some(&taken) };
         let mut dependencies = vec![b];
-        for name in [0, 1, 1, 2, 2, 3] {
+        for name in [empty, strong, strong, weak, weak, missing] {
             taker.take_into(name, &mut dependencies);
         }
         assert_eq!(dependencies, [b, a, c]);

@@ -4,6 +4,7 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE};
 use bald_pe_write_prepare::Prepared;
+use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 
 // A native data registry has an ordered-group proof even when several such
@@ -14,15 +15,15 @@ fn ordered_registry(
     prepared: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     name: &[u8],
-    target: usize,
+    target: OutputSectionId,
     owners: &[u32],
 ) -> bool {
     // Callback rows already carry an ordered proof even with one subsection;
     // the target may also hold ordinary data or reserved capacity.
-    let crt = name == b".CRT" && prepared.outsecs[target].name == b".rdata";
+    let crt = name == b".CRT" && prepared.outsecs[target.index()].name == b".rdata";
     if matches!(name, b".idata" | b".didat" | b".edata" | b".00cfg" | b".pdata" | b".tls")
         || name == b".CRT" && !crt
-        || prepared.outsecs[target].chars & IMAGE_SCN_MEM_EXECUTE != 0
+        || prepared.outsecs[target.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0
     {
         return false;
     }
@@ -36,7 +37,7 @@ fn ordered_registry(
             if bald_pe_write_plan::canonical(section) != name {
                 continue;
             }
-            if placement.out.index() != target
+            if placement.out != target
                 || object.sections[si].characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) != 0
                 || if crt {
                     !bald_coff_types::section_family::is_crt_table(section)
@@ -58,7 +59,7 @@ fn ordered_registry(
 
 /// Admit generated directories tracked by image coordinates, native ordered
 /// registries, and special namespaces renamed into empty storage.
-/// Input-owned loader directories stay guarded.
+/// Only merged GNU import members have a fallback when a patch would move them.
 pub fn ordered_renames(
     par: &bald_par::Par,
     prepared: &Prepared<'_>,
@@ -96,7 +97,7 @@ pub fn ordered_renames(
         // GNU CRT shape changes require script-symbol replay; the ordered
         // proof rejects those edits while retaining ordinary body patches.
         if gnu_tables
-            && prepared.outsecs[merged.target.index()].name == b".rdata"
+            && target == b".rdata"
             && (name == b".CRT"
                 || prepared.ctor_list_out.is_some_and(|id| id.index() == source)
                 || prepared.dtor_list_out.is_some_and(|id| id.index() == source))
@@ -118,15 +119,13 @@ pub fn ordered_renames(
         if matches!((name, target), (b".rdata", b".text") | (b".data", b".rdata") | (b".bss", b".rdata")) {
             continue;
         }
-        if names()
-            .get(name)
-            .is_some_and(|owners| ordered_registry(par, prepared, objects, name, merged.target.index(), owners))
+        if names().get(name).is_some_and(|owners| ordered_registry(par, prepared, objects, name, merged.target, owners))
         {
             continue;
         }
         if !matches!(name, b".tls" | b".CRT")
             || prepared.original_size(merged.target) != 0
-            || !targets.insert(merged.target.index())
+            || !targets.insert(merged.target)
         {
             return false;
         }

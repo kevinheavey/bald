@@ -2,7 +2,7 @@
 //! plugin uses GNU ABI numbers independently of the Rust declarations.
 use anyhow::{Result, ensure};
 use bald_lto::{InputFdPolicy, LtoPlugin};
-use bald_lto_abi::{LDPO_EXEC, LDPR_PREVAILING_DEF, LocalHandle, OnloadFailed};
+use bald_lto_abi::{LDPR_PREVAILING_DEF, LocalHandle, OnloadFailed, OutputKind};
 use bald_lto_index::host::Host;
 use std::{fs, path::PathBuf, process::Command, rc::Rc};
 
@@ -14,9 +14,10 @@ fn load<'a>(path: &str, mode: u8, isolated: bool) -> Result<Host<'a>> {
     let opts = [format!("mode={mode}"), OUTPUT.into()];
     if isolated {
         static SESSION: bald_par::Turnstile = bald_par::Turnstile::new();
-        Host::isolated(path, &opts, "out", LDPO_EXEC, &[], Rc::new(SESSION.enter()))
+        Host::isolated(path, &opts, "out", OutputKind::Executable, &[], Rc::new(SESSION.enter()))
     } else {
-        let plugin = LtoPlugin::load(path, &opts, "out", LDPO_EXEC, InputFdPolicy::RetainThroughFinish, &[], None)?;
+        let plugin =
+            LtoPlugin::load(path, &opts, "out", OutputKind::Executable, InputFdPolicy::RetainThroughFinish, &[], None)?;
         Ok(Host::local(path, plugin, false))
     }
 }

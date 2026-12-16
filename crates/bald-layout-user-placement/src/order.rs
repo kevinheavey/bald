@@ -219,7 +219,7 @@ fn place(
                         align: s.align.max(1),
                         nobits: s.is_nobits(),
                         tbss: s.is_nobits() && s.flags & SHF_TLS != 0,
-                        flags: perm(s.perm()),
+                        flags: perm(s.perm().bits()),
                         offset: 0,
                     };
                     push(&mut items, &mut addr, item);

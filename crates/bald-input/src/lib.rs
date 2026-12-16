@@ -617,7 +617,7 @@ fn expand_input_script<'link>(
         input.script_applied,
         context.input.lld(),
         context.dependency_group.1,
-    )?;
+    );
     let after_default = bald_input_script::opening::inherit(&mut scripts, context.after_default, context.input.lld());
     let context = &ExpansionContext {
         after_default,

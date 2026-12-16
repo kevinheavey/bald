@@ -330,6 +330,7 @@ def controls(directory, flags, binder, original, mir):
         ("_21 = Section(copy _2)", "_21 = Section(copy _36)"),
         ("_131 = const false;\n        _131 = const true;", "goto -> bb0;"),
         ("Displaced::Demand(copy _5)", "Displaced::WeakDefinition(copy _5)"),
+        ("_0 = Displaced::WeakDefinition(move _3)", "_0 = Displaced::Demand(move _3)"),
     ]:
         check(mir.read_text().count(before) == 1, before)
         bad.write_text(mir.read_text().replace(before, after))

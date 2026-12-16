@@ -130,7 +130,7 @@ fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Optio
 
     Some(Plan { transplants, route_changes })
 }
-fn branch(section: &Section, old: &[u8], new: &[u8], body: Option<&[u8]>) -> Option<PatchReloc> {
+fn branch(section: &Section, old: &[u8; 24], new: &[u8; 24], body: Option<&[u8]>) -> Option<PatchReloc> {
     if !section.alloc || old != new {
         return None;
     }

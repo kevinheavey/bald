@@ -5,9 +5,9 @@ use bald_elf_abi::Rela;
 use bald_input_types::{InputSectionId, InputSymbolId, SectionFold, SectionId};
 use bald_reloc_records::Relocations;
 
+/// Folding strategy after the driver has decided to run ICF.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IcfMode {
-    None,
     Safe,
     All,
 }

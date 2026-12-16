@@ -105,7 +105,7 @@ impl Aliases {
                 .iter()
                 .all(|o| o.symbols.iter().all(|s| !defines(s)) && o.directive_values(alternate).next().is_none())
         }) {
-            return self.discover_added(objects, &added, imports, cache);
+            return Ok(self.discover_added(objects, &added, imports, cache));
         }
         self.defined = None;
         // Objects extraction gave name IDs are read by ID, not by hashing
@@ -178,12 +178,12 @@ impl Aliases {
         added: &[&ParsedCoff<'_>],
         imports: &[coff_archive::ShortImport],
         cache: &ExtractionCache<'_>,
-    ) -> Result<Option<Vec<Alias>>> {
+    ) -> Option<Vec<Alias>> {
         let names: Vec<&[u8]> = (added.iter().flat_map(|o| references(o)))
             .filter(|name| !name.starts_with(b"__imp_") && !self.seen.contains(*name))
             .collect();
         if names.is_empty() {
-            return Ok(None);
+            return None;
         }
         let wanted: Vec<Vec<u8>> = names.iter().flat_map(|&name| [name.to_vec(), [b"__imp_", name].concat()]).collect();
         let mut found = vec![false; wanted.len()];
@@ -205,7 +205,7 @@ impl Aliases {
         for name in names {
             self.decide((name, None, defined(name)), (true, &defined, &|_| false), &imported, cache, &mut generated);
         }
-        Ok((!generated.is_empty()).then_some(generated))
+        (!generated.is_empty()).then_some(generated)
     }
 
     /// Generate `name`'s alias if it needs one: `defined` and `aliased` say

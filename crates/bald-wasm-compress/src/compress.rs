@@ -2,6 +2,7 @@
 pub mod locations;
 
 use anyhow::{Context, Result, ensure};
+use bald_wasm_binary::binary::RelocEncoding;
 use bald_wasm_binary::binary::{Reader, uint_bytes};
 use bald_wasm_object::object::Reloc;
 
@@ -54,15 +55,16 @@ pub fn rewrite(
 ) -> Result<(Vec<u8>, Location)> {
     let mut edits: Vec<_> = edits.into_iter().map(|(start, end, bytes)| (start, end, Encoding::Bytes(bytes))).collect();
     for r in relocs.into_iter().filter(|_| compress) {
-        if matches!(r.width(), 4 | 8) {
+        let encoding = r.encoding();
+        if matches!(encoding, RelocEncoding::Fixed32 | RelocEncoding::Fixed64) {
             continue;
         }
-        let end = r.offset.checked_add(r.width()).context("invalid compression relocation range")?;
+        let end = r.offset.checked_add(encoding.width()).context("invalid compression relocation range")?;
         let input = bytes.get(r.offset..end).context("invalid compression relocation range")?;
         let mut reader = Reader::new(input);
-        let encoded = if r.width() != 10 && !r.signed() {
+        let encoded = if encoding == RelocEncoding::Leb32 && !r.signed() {
             Encoding::U32(reader.u32()?)
-        } else if r.width() == 10 {
+        } else if encoding == RelocEncoding::Leb64 {
             if r.signed() { Encoding::Signed(reader.i64()?) } else { Encoding::U64(reader.u64()?) }
         } else {
             Encoding::Signed(i64::from(reader.i32()?))

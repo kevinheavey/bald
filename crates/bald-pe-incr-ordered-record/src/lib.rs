@@ -40,7 +40,7 @@ pub fn record(
         .enumerate()
         .fold_par(Capture::default, |par, mut capture, (oi, object)| {
             let placements = &prepared.placements[oi];
-            let mut present = 0;
+            let mut present = ActiveGroups::default();
             for (si, placement) in placements.iter().enumerate() {
                 if placement.dropped() || placement.folded {
                     continue;
@@ -60,7 +60,7 @@ pub fn record(
                 if !bald_coff_types::SyntheticObject::Incremental.is(&object.name)
                     && let Some(id) = tracked_group(name, registries)
                 {
-                    present |= id.bit();
+                    present.insert(id);
                     capture.rows[id.index()].push(Row {
                         owner: oi as u32,
                         ordinal: si as u32,
@@ -83,7 +83,7 @@ pub fn record(
                     ));
                 }
             }
-            if present != 0 {
+            if let Some(mut groups) = NonEmptyGroups::new(present) {
                 // Raw geometry includes discarded siblings too. It excludes file
                 // offsets, code bytes and unrelated sections, so ordinary body
                 // edits preserve these proofs.
@@ -104,12 +104,11 @@ pub fn record(
                     }
                 }
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
-                let mut raw_groups = ActiveGroups::default();
                 let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
                 for (si, header) in object.sections.iter().enumerate() {
                     let name = object.section_name_at(si);
                     if let Some(id) = tracked_group(name, registries) {
-                        raw_groups.insert(id);
+                        groups.insert(id);
                         bald_cache_codec::write_blob(&mut bytes[id.index()], name);
                         let ordinal = if bald_pe_incr_model::keys::numbered(prepared.comdats[oi][si]) {
                             let next = ordinals.entry(name).or_default();
@@ -133,9 +132,7 @@ pub fn record(
                 let shapes = bytes.map(|bytes| {
                     if bytes.is_empty() { [0; 16] } else { twox_hash::XxHash3_128::oneshot(&bytes).to_le_bytes() }
                 });
-                capture
-                    .owners
-                    .push(Owner { id: oi as u32, groups: raw_groups, shapes }.base().expect("tracked group present"));
+                capture.owners.push(Owner { id: oi as u32, groups, shapes });
             }
             capture
         })

@@ -1,7 +1,5 @@
-//! Static and hosted IFUNC uses. An IFUNC symbol names
-//! executable resolver code, but references must reach a distinct IPLT
-//! entry whose IGOT word is initialized and relocated for that resolver.
-//! This does not predict what code a resolver will choose at runtime.
+//! IFUNC symbols name resolver code. Check that references reach a distinct
+//! IPLT entry and its relocated IGOT word, independent of the resolver's result.
 use crate::{Bound, Id};
 use bald_validate_elf::{Elf, ReadError, Rela, Section};
 use object::elf;
@@ -23,12 +21,7 @@ pub(crate) fn bound(image: &Elf<'_>, name: &[u8]) -> Result<Bound, ReadError> {
     }
     let value = s.addr.checked_add(s.size).ok_or("IPLT end overflow")?;
     // The GNU script may attach the end to the next section if adjacent.
-    let alternate = image
-        .sections
-        .iter()
-        .enumerate()
-        .find(|(_, s)| s.flags & 2 != 0 && s.size != 0 && s.addr == value)
-        .map(|(i, _)| i);
+    let alternate = image.sections.iter().position(|s| s.flags & 2 != 0 && s.size != 0 && s.addr == value);
     Ok(Bound { section, value, alternate })
 }
 
@@ -36,14 +29,18 @@ pub fn generated(name: &[u8]) -> bool {
     matches!(name, b".iplt" | b".igot" | b".rela.iplt")
 }
 
-fn section<'a>(
-    image: &Elf<'a>,
-    name: &[u8],
-    kind: u32,
-    flags: u64,
-    align: u64,
-    width: u64,
-) -> Result<Section<'a>, ReadError> {
+enum IpltSection {
+    Plt,
+    Got,
+    Relocations,
+}
+
+fn section<'a>(image: &Elf<'a>, section: IpltSection) -> Result<Section<'a>, ReadError> {
+    let (name, kind, flags, align, width) = match section {
+        IpltSection::Plt => (b".iplt".as_slice(), elf::SHT_PROGBITS, 6, 16, 0),
+        IpltSection::Got => (b".igot".as_slice(), elf::SHT_PROGBITS, 3, 8, 0),
+        IpltSection::Relocations => (b".rela.iplt".as_slice(), elf::SHT_RELA, 2, 8, 24),
+    };
     let mut found = image.sections.iter().filter(|s| s.name == name);
     let s = found.next().ok_or("incomplete static IPLT")?;
     if found.next().is_some()
@@ -144,9 +141,9 @@ impl Table {
         if image.kind != elf::ET_EXEC {
             return Err(ReadError::Unsupported("dynamic IPLT".into()));
         }
-        let plt = section(image, b".iplt", elf::SHT_PROGBITS, 6, 16, 0)?;
-        let got = section(image, b".igot", elf::SHT_PROGBITS, 3, 8, 0)?;
-        let rela = section(image, b".rela.iplt", elf::SHT_RELA, 2, 8, 24)?;
+        let plt = section(image, IpltSection::Plt)?;
+        let got = section(image, IpltSection::Got)?;
+        let rela = section(image, IpltSection::Relocations)?;
         let prefix = got.data.len().checked_mul(3).ok_or("IPLT extent overflow")?;
         if !plt.size.is_multiple_of(16)
             || plt.size / 16 * 8 != got.size

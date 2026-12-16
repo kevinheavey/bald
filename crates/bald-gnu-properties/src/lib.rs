@@ -334,7 +334,7 @@ pub fn merge(
     let mut props: Vec<GnuProperty> = props
         .into_iter()
         .filter(|&(kind, value)| value != 0 || x86 && is_or_and_property(kind))
-        .map(|(kind, value)| GnuProperty::new(kind, value))
+        .filter_map(|(kind, value)| GnuProperty::word(kind, value))
         .collect();
     metadata.append(&mut props, files.iter().find(|file| has_code(file)).is_some_and(|file| file.elf32));
     // ld.lld writes only the x86 feature word. GNU_PROPERTY_1_NEEDED is
@@ -342,7 +342,7 @@ pub fn merge(
     // dropping it loses the inputs' indirect-external-access promise
     // (gold PR 33262).
     if lld && x86 {
-        props.retain(|property| matches!(property.kind, GNU_PROPERTY_X86_FEATURE_1_AND | GNU_PROPERTY_1_NEEDED));
+        props.retain(|property| matches!(property.kind(), GNU_PROPERTY_X86_FEATURE_1_AND | GNU_PROPERTY_1_NEEDED));
     }
     if let Some(core) = pauth_core {
         props.push(core.property());
@@ -512,13 +512,13 @@ fn attribute_features(data: &[u8], big: bool) -> Option<u32> {
 pub fn aarch64_features(properties: &[GnuProperty]) -> u32 {
     properties
         .iter()
-        .find(|property| property.kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
+        .find(|property| property.kind() == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
         .map_or(0, |property| property.first() as u32)
 }
 
 /// The merged PAuth platform and schema, including an explicit invalid (0,0).
 fn aarch64_pauth(properties: &[GnuProperty]) -> Option<(u64, u64)> {
-    properties.iter().filter(|property| property.kind == pauth::PROPERTY).find_map(GnuProperty::words)
+    properties.iter().filter(|property| property.kind() == pauth::PROPERTY).find_map(GnuProperty::words)
 }
 
 /// The merged AArch64 build attributes: BTI, PAC and GCS feature bits.
@@ -751,11 +751,12 @@ fn report_isa_level(report: u8, file: &str, kind: u32, bits: u32) {
 pub fn finish_bindings(properties: &mut [GnuProperty], forced: Option<bool>, local_bindings: bool) {
     if local_bindings && forced != Some(true) {
         for property in properties {
-            if property.kind == GNU_PROPERTY_1_NEEDED {
-                *property = GnuProperty::new(
-                    property.kind,
+            if property.kind() == GNU_PROPERTY_1_NEEDED {
+                *property = GnuProperty::word(
+                    property.kind(),
                     property.first() as u32 & !GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS,
-                );
+                )
+                .expect("GNU_PROPERTY_1_NEEDED has a word payload");
             }
         }
     }
@@ -856,7 +857,7 @@ mod tests {
     }
 
     fn blob(bits: u32) -> Vec<u8> {
-        let property = GnuProperty::new(GNU_PROPERTY_AARCH64_FEATURE_1_AND, bits);
+        let property = GnuProperty::word(GNU_PROPERTY_AARCH64_FEATURE_1_AND, bits).unwrap();
         aarch64_attributes(&[property], false)
     }
 

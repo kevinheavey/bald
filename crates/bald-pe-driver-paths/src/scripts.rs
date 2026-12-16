@@ -124,7 +124,7 @@ impl<'a> Expansion<'_, 'a> {
         }
         script.target_constraints.clear();
         script.output_formats.clear();
-        let mut directives = bald_input_script::directives(&path.display().to_string(), &mut script)?;
+        let mut directives = bald_input_script::directives(&path.display().to_string(), &mut script);
         self.assignments.append(&mut directives.assignments);
         ensure!(
             !directives.has_directives(),

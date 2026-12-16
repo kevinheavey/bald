@@ -27,7 +27,7 @@ pub struct Reader {
 
 impl Reader {
     pub fn open(path: &Path, runtime: &bald_llvm_lto_core::runtime::Runtime) -> Result<Self> {
-        let _operation = bald_llvm_lto_core::runtime::operation()?;
+        let _operation = bald_llvm_lto_core::runtime::operation();
         let llvm_version = runtime.version();
         let library = DynamicLibrary::open(path)?;
         runtime.check_helper(&library)?;
@@ -54,7 +54,7 @@ impl Reader {
 
     /// Ask the compiling LLVM about runtime symbols it may introduce.
     pub fn runtime_libcalls(&self, triple: &[u8], inputs: &[&[u8]]) -> Result<Vec<String>> {
-        let _operation = bald_llvm_lto_core::runtime::operation()?;
+        let _operation = bald_llvm_lto_core::runtime::operation();
         self.runtime.symbols(triple, inputs, &self.producer)
     }
 

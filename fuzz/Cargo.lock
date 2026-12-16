@@ -2247,6 +2247,7 @@ dependencies = [
 name = "bald-input-cache-types"
 version = "11.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-binary-read",
  "bald-elf-types",
  "bald-input-fingerprint",
@@ -2982,6 +2983,7 @@ name = "bald-layout-placement"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-storage",
  "bald-input-types",
@@ -2997,6 +2999,7 @@ dependencies = [
 name = "bald-layout-records"
 version = "5.0.0"
 dependencies = [
+ "bald-address-domains",
  "bald-elf-types",
  "bald-layout-merge-types",
 ]
@@ -6224,6 +6227,7 @@ dependencies = [
  "anyhow",
  "bald-input-archive",
  "bald-ragged-table",
+ "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-definitions",
  "bald-wasm-object",

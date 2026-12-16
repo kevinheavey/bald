@@ -189,7 +189,9 @@ pub fn resolve<'a>(
                     } else {
                         // (Room for one the link made none for is the patch's.)
                         let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
-                        refills.take(made, kind, at, &mut |bytes| area.take(bytes, 8))?
+                        bald_elf_replace_tls::Refill::for_access(kind, at)
+                            .map(|request| refills.take(made, request, |bytes| area.take(bytes, 8)))
+                            .transpose()?
                     };
                     // (One name read two ways has a slot of each kind.)
                     let Some(slot) = slot.filter(|&slot| target.got.is_none_or(|got| got == slot)) else {

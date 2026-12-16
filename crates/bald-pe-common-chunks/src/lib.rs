@@ -1,5 +1,6 @@
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_pe_write_types::CommonAlignment;
 use rayon::iter::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
@@ -10,7 +11,7 @@ pub fn collect<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     placements: &[Vec<bald_pe_write_plan::Placement>],
-    max_align: u64,
+    alignment: CommonAlignment,
     strict_msvc_absolutes: bool,
 ) -> anyhow::Result<Vec<Chunk<'a>>> {
     // Only names some object makes COMMON matter: hashing every strong name
@@ -48,7 +49,7 @@ pub fn collect<'a>(
                 if let Some(old) = active.insert(name, chunks.len()) {
                     chunks[old].3 = false;
                 }
-                chunks.push((name, size, size.next_power_of_two().clamp(1, max_align), true));
+                chunks.push((name, size, alignment.for_size(size), true));
             } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
                 || symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped()
             {
@@ -69,7 +70,11 @@ pub fn collect<'a>(
     Ok(chunks)
 }
 
-pub fn gnu<'a>(objects: &'a [CoffObject<'a>], defined: impl Fn(&[u8]) -> bool, max_align: u64) -> Vec<Chunk<'a>> {
+pub fn gnu<'a>(
+    objects: &'a [CoffObject<'a>],
+    defined: impl Fn(&[u8]) -> bool,
+    alignment: CommonAlignment,
+) -> Vec<Chunk<'a>> {
     let mut commons: Vec<(&[u8], u64, u64, bool)> = Vec::new();
     let mut indices: FxHashMap<&[u8], usize> = FxHashMap::default();
     for object in objects {
@@ -82,7 +87,7 @@ pub fn gnu<'a>(objects: &'a [CoffObject<'a>], defined: impl Fn(&[u8]) -> bool, m
                 continue;
             }
             let size = size as u64;
-            let align = size.next_power_of_two().clamp(1, max_align);
+            let align = alignment.for_size(size);
             match indices.get(name) {
                 Some(&index) => {
                     commons[index].1 = commons[index].1.max(size);

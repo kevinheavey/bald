@@ -173,7 +173,7 @@ pub(crate) fn relocate(
         let _ = bald_dwarf_read::locations::preserve_live_rows(
             source,
             bytes,
-            8,
+            bald_dwarf_read::locations::AddressWidth::Bits64,
             false,
             relocations.iter().filter(|r| r.kind != R_X86_64_NONE).map(|r| r.offset),
         );
@@ -185,15 +185,27 @@ pub(crate) fn relocate(
 /// unit with no attributes and no children.
 pub(crate) const EMPTY_ABBREVIATIONS: [u8; 6] = [1, 0x11, 0, 0, 0, 0];
 
+enum RecordKind {
+    Unit,
+    Ranges,
+    Frame,
+    Names,
+}
+
 /// Visit each DWARF32 record, including its four-byte length field. The
 /// encoded length and `minimum` both exclude that field. Keep the contribution
 /// offset for range sets whose tuples are aligned relative to the section.
 fn edit_records(
     bytes: &mut [u8],
-    minimum: usize,
-    overrun: &str,
+    kind: RecordKind,
     mut edit: impl FnMut(&mut [u8], usize) -> Result<(), String>,
 ) -> Result<(), String> {
+    let (minimum, overrun) = match kind {
+        RecordKind::Unit => (8, "a unit overruns its contribution"),
+        RecordKind::Ranges => (8, "a range set overruns its contribution"),
+        RecordKind::Frame => (4, "a frame entry overruns its contribution"),
+        RecordKind::Names => (10, "a name set overruns its contribution"),
+    };
     let mut at = 0;
     while let Some(length) = u32_at(bytes, at) {
         if length == u32::MAX {
@@ -214,7 +226,7 @@ fn edit_records(
 /// its length and version, names the table at `abbreviations`, and holds
 /// one childless compile-unit entry followed by padding.
 pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), String> {
-    edit_records(info, 8, "a unit overruns its contribution", |unit, _| {
+    edit_records(info, RecordKind::Unit, |unit, _| {
         let version = u16_at(unit, 4).ok_or("a unit is truncated")?;
         let (abbrev_at, entries) = match version {
             2..=4 => (6, 11),
@@ -239,7 +251,7 @@ pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), Str
 /// Empty every address-range set of `aranges`, a contribution to
 /// `.debug_aranges`: each set's first tuple becomes its terminator.
 pub(crate) fn empty_ranges(aranges: &mut [u8]) -> Result<(), String> {
-    edit_records(aranges, 8, "a range set overruns its contribution", |set, at| {
+    edit_records(aranges, RecordKind::Ranges, |set, at| {
         let tuple = 2 * usize::from(set[10]).max(1);
         let first = (at + 12).div_ceil(tuple) * tuple - at;
         let start = first.min(set.len());
@@ -251,7 +263,7 @@ pub(crate) fn empty_ranges(aranges: &mut [u8]) -> Result<(), String> {
 /// Give every frame description of a contribution to `.debug_frame` an
 /// empty address range: the code it described went or moved.
 pub(crate) fn empty_frames(frames: &mut [u8]) -> Result<(), String> {
-    edit_records(frames, 4, "a frame entry overruns its contribution", |frame, _| {
+    edit_records(frames, RecordKind::Frame, |frame, _| {
         // A common information entry's identifier is all ones; a frame
         // description has its entry's offset there, then where its code
         // starts and how long it is.
@@ -266,7 +278,7 @@ pub(crate) fn empty_frames(frames: &mut [u8]) -> Result<(), String> {
 /// kin: what follows a set's header becomes its terminator, so that no
 /// name leads to a unit the patch emptied.
 pub(crate) fn empty_names(names: &mut [u8]) -> Result<(), String> {
-    edit_records(names, 10, "a name set overruns its contribution", |set, _| {
+    edit_records(names, RecordKind::Names, |set, _| {
         set[14..].fill(0);
         Ok(())
     })

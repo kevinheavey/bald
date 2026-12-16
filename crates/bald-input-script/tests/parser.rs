@@ -21,14 +21,14 @@ fn input_script_preserves_syntax_errors() {
 #[test]
 fn directives_without_files_make_a_script() {
     let mut script = parse(b"ENTRY(go) EXTERN(a b) PROVIDE(p = 1); q = a + 1;", None).unwrap().unwrap();
-    let found = directives("s.ld", &mut script).unwrap();
+    let found = directives("s.ld", &mut script);
     assert_eq!(found.entry.as_deref(), Some(b"go".as_slice()));
     assert_eq!(found.externs, ["a", "b"]);
     let names: Vec<_> = (found.assignments.iter()).map(|a| (a.name.as_bytes(), a.provide)).collect();
     assert_eq!(names, [(b"p".as_slice(), true), (b"q".as_slice(), false)]);
     assert!(parse(b"OUTPUT_ARCH(i386:x86-64)", None).unwrap().is_some());
     let mut layout = parse(b"SECTIONS { .text : { *(.text) } }", None).unwrap().unwrap();
-    let found = directives("l.ld", &mut layout).unwrap();
+    let found = directives("l.ld", &mut layout);
     assert!(found.sections.is_some() && found.assignments.is_empty());
 }
 

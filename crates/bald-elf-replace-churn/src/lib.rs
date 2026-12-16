@@ -42,7 +42,7 @@ pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
     let loaded = cache.loaded();
     let certified = loaded
         .and_then(|loaded| loaded.strict_churn.for_command(loaded.recorded_command().strict()))
-        .map(|strict| Record { strict, churn: strict });
+        .map(|strict| Record { strict: strict.get(), churn: strict.get() });
     if let Some(record) = current
         && record.strict != 0
         && record.strict == record.churn
@@ -113,7 +113,7 @@ pub fn churned_paths(
     let previous = previous.ok_or("no record of the cached link's arguments")?;
     if args.churn_args_hash() == 0
         || args.rename_args_hash() == 0
-        || loaded.recorded_command().strict() != Some(previous.strict)
+        || loaded.recorded_command().strict().is_none_or(|strict| strict.get() != previous.strict)
         || previous.churn != args.churn_args_hash()
     {
         return Err("the command line changed in more than its codegen units".into());

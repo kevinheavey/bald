@@ -22,7 +22,7 @@ fn check(shift: u8, offset: u8, removed: u8, natural: u64, cap: Option<u64>, nar
         if cap.is_some() { relr_section::<true>(&output, natural) } else { relr_section::<false>(&output, natural) };
     let mask = if unaligned_dynamic_word(arch, true, 1) { 7 } else { 1 };
     let collected = relr_word_site(arch, kind) && relr_coordinates(eligible, mapped, address, mask);
-    let retained = !relr_word_site(arch, kind) || !relr_input_packable(&output, natural, mapped | address, 8);
+    let retained = !relr_word_site(arch, kind) || !relr_input_packable(&output, natural, mapped | address);
     let expected_offset = u64::from(offset - removed);
     let expected =
         !narrow && cap.unwrap_or(natural) > 1 && expected_offset.is_multiple_of(2) && shift.is_multiple_of(2);
@@ -60,8 +60,8 @@ fn remapped_sites_choose_exactly_one_dynamic_table() {
 #[test]
 fn relr_recount_requires_one_site_row_per_file() {
     let deleted = Deletions::default();
-    assert!(!relr_packability_changed(&[], &[], &deleted, 8).unwrap());
-    assert!(relr_packability_changed(&[], &[vec![]], &deleted, 8).unwrap());
+    assert!(!relr_packability_changed(&[], &[], &deleted).unwrap());
+    assert!(relr_packability_changed(&[], &[vec![]], &deleted).unwrap());
 }
 
 #[cfg(kani)]

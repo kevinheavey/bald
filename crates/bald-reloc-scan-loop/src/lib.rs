@@ -137,8 +137,8 @@ impl<'a> FileCx<'a> {
             && self.common.resolution.defined_ifunc(opts.files, global)
     }
     #[cold]
-    fn symbol_name(&self, si: usize) -> String {
-        self.obj.sym_display_name(si).into_owned()
+    fn symbol_name(&self, symbol: SymbolId) -> String {
+        self.obj.sym_display_name(symbol.index()).into_owned()
     }
 }
 /// One relocation. Its symbol is looked up when asked for, not before: the
@@ -211,18 +211,18 @@ impl Site<'_> {
     pub fn module_tls_offset(&self, rtype: impl FnOnce() -> String) -> anyhow::Result<()> {
         match self.dso() {
             None => Ok(()),
-            Some(_) => Err(Self::unresolvable_tls(self.cx.obj, self.si(), &rtype())),
+            Some(_) => Err(Self::unresolvable_tls(self.cx.obj, self.target().sym, &rtype())),
         }
     }
 
     #[cold]
     #[inline(never)]
-    fn unresolvable_tls(obj: &ObjectFile, si: usize, rtype: &str) -> anyhow::Error {
+    fn unresolvable_tls(obj: &ObjectFile, symbol: SymbolId, rtype: &str) -> anyhow::Error {
         anyhow::anyhow!(
             "{}: unresolvable {rtype} relocation against symbol `{}`, a thread-local \
              another module defines: local-dynamic access needs one of this module's own",
             obj.name,
-            bald_reloc_scan::symbol_name(obj, si)
+            bald_reloc_scan::symbol_name(obj, symbol.index())
         )
     }
 
@@ -241,12 +241,12 @@ impl Site<'_> {
     /// Does the target's address move with the load address?
     #[inline(always)]
     pub fn moves(&self) -> bool {
-        target_moves(self.cx.obj, self.cx.global_flags, self.gidx(), self.si())
+        target_moves(self.cx.obj, self.cx.global_flags, self.gidx(), self.target().sym)
     }
 
     #[inline(always)]
     pub fn symbol_name(&self) -> String {
-        self.cx.symbol_name(self.si())
+        self.cx.symbol_name(self.target().sym)
     }
 
     #[inline(always)]
@@ -297,7 +297,7 @@ impl Site<'_> {
             return Err(absolute_pc_error(name, self.cx.obj, self.rtype(), self.si()));
         }
         if self.shared() && flags & (GF_INTERPOSABLE | bald_reloc_scan::GF_RELAXABLE) == GF_INTERPOSABLE {
-            return Err(preemptible_error(name, self.cx.obj, self.rtype(), self.si()));
+            return Err(preemptible_error(name, self.cx.obj, self.rtype(), self.target().sym));
         }
         if self.cx.common.pic
             && !self.shared()
@@ -329,7 +329,7 @@ impl Site<'_> {
             ));
         }
         match self.dso() {
-            Some(_) => Err(bald_reloc_scan::local_exec_error(name, self.cx.obj, self.rtype(), self.si())),
+            Some(_) => Err(bald_reloc_scan::local_exec_error(name, self.cx.obj, self.rtype(), self.target().sym)),
             None => Ok(()),
         }
     }
@@ -337,8 +337,8 @@ impl Site<'_> {
 
 #[cold]
 #[inline(never)]
-fn preemptible_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
-    pic_error(name, obj, rtype, si, "cannot bind to a preemptible symbol in a shared library")
+fn preemptible_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, symbol: SymbolId) -> anyhow::Error {
+    pic_error(name, obj, rtype, symbol.index(), "cannot bind to a preemptible symbol in a shared library")
 }
 
 /// What a relocation in `.eh_frame` does with its symbol, for
@@ -635,7 +635,7 @@ fn scan_relocations<'a, A: RelocScan, const IFUNCS: bool>(
                 }
                 Ifunc::Refuse(arch_name) => {
                     if ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target()).is_some() {
-                        return Err(bald_reloc_scan::refuse_ifunc(cx.obj, site.si(), arch_name));
+                        return Err(bald_reloc_scan::refuse_ifunc(cx.obj, site.target().sym, arch_name));
                     }
                 }
             }

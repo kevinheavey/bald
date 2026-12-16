@@ -233,15 +233,15 @@ const MAX_LTO_PARTITIONS: u32 = 1024;
 /// 64-bit decimal (`args::getInteger`) kept in 32 bits, so `4294967296` is
 /// 0 and refused, and `-1` is 4294967295. The count to pass on is at most
 /// [`MAX_LTO_PARTITIONS`].
-pub fn lto_partitions(value: &str) -> Result<u32> {
+pub fn lto_partitions(value: &str) -> Result<std::num::NonZeroU32> {
     const NAME: &str = "--lto-partitions";
     let Some(count) = partition_count(value) else {
         bail!("{NAME}={value}: number expected, but got '{value}'");
     };
-    match count {
-        0 => bail!("{NAME}: number of threads must be > 0"),
-        count => Ok(count),
-    }
+    let Some(count) = std::num::NonZeroU32::new(count) else {
+        bail!("{NAME}: number of threads must be > 0");
+    };
+    Ok(count)
 }
 
 fn partition_count(value: &str) -> Option<u32> {

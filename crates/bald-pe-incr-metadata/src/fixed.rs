@@ -11,7 +11,7 @@ pub fn repair(
 ) -> Result<Vec<(usize, Vec<u8>)>, bald_relink_reason::Decline> {
     let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let mut ranges = vec![(headers.directory_at(9), 16)];
-    let tls = super::definition(state, &[if pe32 { b"__tls_used" } else { b"_tls_used" }]);
+    let tls = super::definition(state, if pe32 { b"__tls_used" } else { b"_tls_used" });
     if let Some(rva) = tls {
         let len = if pe32 { 24 } else { 40 };
         let at = state.file_offset(rva, len).ok_or("TLS directory exceeds the image")?;

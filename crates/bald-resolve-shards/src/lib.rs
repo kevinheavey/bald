@@ -328,15 +328,11 @@ pub struct ResolveMid<'link> {
     pub def_sections: Vec<u32>,
 }
 impl ResolveMid<'_> {
-    /// The phase-2 definition of `symbols[first_global + local_idx]` of `file`.
+    /// The global slot and phase-2 definition of `symbols[first_global + local_idx]` of `file`.
     #[inline]
-    pub fn peek_def(&self, file: usize, local_idx: usize) -> &Definition {
-        &self.globals[self.file_globals[file][local_idx].index()].def
-    }
-    /// The global `peek_def` reads.
-    #[inline]
-    pub fn def_slot(&self, file: usize, local_idx: usize) -> usize {
-        self.file_globals[file][local_idx].index()
+    pub fn peek_def(&self, file: FileId, local_idx: usize) -> (usize, &Definition) {
+        let slot = self.file_globals[file.index()][local_idx].index();
+        (slot, &self.globals[slot].def)
     }
 
     /// Phase-2 lookup by name. Section definitions are final; anything else
@@ -707,7 +703,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 // a weak definition must not change its addressing model.
                 // Ordinary definitions keep TLS bookkeeping off this path.
                 if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
-                    record_tls_definition(files, obj, sym_idx, g, gidx.get(), &mut tls_touched);
+                    record_tls_definition(files, obj, sym_idx, g, gidx, &mut tls_touched);
                 }
                 if sym.is_common() {
                     saw_common = true;
@@ -763,7 +759,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         || just_section(obj, sym_idx)
                         || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
                         || same_absolute(files, g.def, obj, sym_idx, lld_duplicates)
-                        || lld_duplicates && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def, obj, sym_idx)
+                        || lld_duplicates && bald_resolve_shard_state::glibc_thunk_duplicate(obj, sym_idx)
                     {
                         continue; // keep the first definition, ignore the rest
                     }
@@ -870,7 +866,7 @@ fn record_tls_definition(
     file: FileRef<'_>,
     symbol: usize,
     global: &mut Global<'_>,
-    index: u32,
+    index: ShardGlobalId,
     touched: &mut Vec<u32>,
 ) {
     // An earlier COMMON is TLS only if it was a TLS COMMON.
@@ -885,12 +881,12 @@ fn record_tls_definition(
         } else {
             global.tls |= TLS_PLAIN_REFERENCE;
         }
-        touched.push(index);
+        touched.push(index.get());
         return;
     }
     if file.symbol_is_tls(symbol) {
         global.tls |= TLS_REFERENCE;
-        touched.push(index);
+        touched.push(index.get());
         let plain = match global.def {
             Definition::Section(previous) => !files[previous.file.index()].symbol_is_tls(previous.sym.index()),
             Definition::Common { .. } => plain_common,

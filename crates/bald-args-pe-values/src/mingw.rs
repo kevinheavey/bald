@@ -35,10 +35,7 @@ pub fn size_pair(text: &str, option: &str, lld: bool) -> Result<(u64, Option<u64
     Ok((reserve, commit))
 }
 
-pub fn version_component(text: &str, option: &str, lld: bool) -> Result<u16> {
-    if lld {
-        return super::version_component(text);
-    }
+pub fn version_component(text: &str, option: &str) -> Result<u16> {
     address(text, false)
         .map(|value| value as u16)
         .map_err(|_| anyhow::anyhow!("{option}: invalid version component `{text}`"))
@@ -187,7 +184,7 @@ impl VersionComponent {
         } else if lld {
             super::version_component(value)?
         } else {
-            version_component(value, self.option(), false)?
+            version_component(value, self.option())?
         };
         if lld && !pe.header.mingw_version_components {
             // A later forwarded COFF option can still replace this.

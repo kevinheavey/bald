@@ -91,29 +91,26 @@ fn push_hex(text: &mut String, bytes: &[u8]) {
 }
 
 /// Convert process arguments only when native bytes require typed transport.
-pub fn text_arguments(arguments: Vec<OsString>) -> Result<(Vec<String>, bool), String> {
+pub fn text_arguments(arguments: Vec<OsString>) -> (Vec<String>, bool) {
     text_with(arguments, transport)
 }
 
-fn text_with(
-    arguments: Vec<OsString>,
-    native: impl FnOnce(Vec<OsString>) -> Result<Vec<String>, String>,
-) -> Result<(Vec<String>, bool), String> {
+fn text_with(arguments: Vec<OsString>, native: impl FnOnce(Vec<OsString>) -> Vec<String>) -> (Vec<String>, bool) {
     if arguments.iter().any(|arg| arg.to_str().is_none()) {
-        native(arguments).map(|text| (text, true))
+        (native(arguments), true)
     } else {
-        Ok((arguments.into_iter().map(|arg| arg.into_string().unwrap()).collect(), false))
+        (arguments.into_iter().map(|arg| arg.into_string().unwrap()).collect(), false)
     }
 }
 
 /// Called only after whole-buffer UTF-8 validation failed. Ordinary invocations
 /// keep their existing single buffer, spans and allocation count.
-pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
+pub fn transport(arguments: Vec<OsString>) -> Vec<String> {
     transport_words(arguments, false)
 }
 
 #[cold]
-fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Result<Vec<String>, String> {
+fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Vec<String> {
     let mut result = Vec::with_capacity(arguments.len() + 1);
     for argument in arguments {
         match argument.into_string() {
@@ -156,7 +153,7 @@ fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Result<V
             _ => 0,
         };
     result.insert(at, HEADER.to_owned());
-    Ok(result)
+    result
 }
 
 /// Quote a transport-looking response token as its original UTF-8 text. The

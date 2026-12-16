@@ -191,7 +191,7 @@ fn geometry(
         let section = bald_input_types::SectionId::from_u32(u32_at(row, 0)?);
         let size = u32_at(row, 4)?;
         let prior = seen.get_mut(section.index())?;
-        if *prior || old.section_size(section.get())? != size {
+        if *prior || old.section_size(section)? != size {
             return None;
         }
         *prior = true;

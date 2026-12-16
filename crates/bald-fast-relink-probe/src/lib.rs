@@ -2,7 +2,7 @@ use bald_args_common::{Input, InputKind};
 use bald_fast_relink_cache::{
     fast_relink, fast_relink_declining, fast_relink_with_routes, foreign_relink, null_relink, replace_relink,
 };
-use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignVerdict};
+use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignVerdict, NullUpdatePlan};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
 use bald_layout_bin_names::is_crt_list_file;
 use bald_script_sections::{Command, InputSpec, SecCommand, Sections};
@@ -51,7 +51,7 @@ pub fn cached_null_relink(
     cache: CacheRead<'_>,
     inputs: &[Input<'_>],
     changed: FastRelinkMiss,
-) -> FastVerdict {
+) -> Result<NullUpdatePlan, FastRelinkMiss> {
     null_relink(par, cache, &|| direct_input_paths(inputs).collect(), changed)
 }
 
@@ -60,9 +60,9 @@ pub fn cached_foreign_relink(
     par: &bald_par::Par,
     cache: CacheRead<'_>,
     inputs: &[Input<'_>],
-    fixed_macho_inputs: Option<&dyn bald_fast_relink_plan::ResizeProof>,
+    fixed_macho_inputs: &dyn bald_fast_relink_plan::ResizeProof,
 ) -> ForeignVerdict {
-    foreign_relink(par, cache, &|| direct_input_paths(inputs).collect(), fixed_macho_inputs)
+    foreign_relink(par, cache, &|| direct_input_paths(inputs).collect(), Some(fixed_macho_inputs))
 }
 
 /// [`cached_foreign_relink`] for the ELF re-placing patch.

@@ -68,3 +68,14 @@ fn count_operands_cross_immediate_and_uleb_boundaries() {
         assert!(stream[3 + expected.len()..].iter().all(|&b| b == 0));
     }
 }
+
+#[test]
+fn four_byte_neighbors_form_one_run_only_for_32_bit_pointers() {
+    use bald_macho_dyld::{PointerWidth, encode_rebase_for_width};
+    let input = vec![entry(0, 4), entry(0, 0)];
+    assert_eq!(
+        encode_rebase_for_width(input.clone(), PointerWidth::Bits32).unwrap(),
+        [0x11, 0x20, 0, 0x52, 0, 0, 0, 0]
+    );
+    assert_eq!(encode_rebase(input).unwrap(), [0x11, 0x20, 0, 0x51, 0x20, 4, 0x51, 0]);
+}

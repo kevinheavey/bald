@@ -511,7 +511,6 @@ fn emulation_and_unknown_flags() {
     assert!(ok(&["-demangle", "o.o"]).macho.demangle);
     // Genuine invariants/tuning hints remain accepted no-ops.
     assert!(p(&["-O2", "--nxcompat", "--no-warn-common", "--android-memtag-note", "-znoexecstack", "o.o"]).is_ok());
-    // The common-symbol options are implemented, not refused.
     assert!(ok(&["--warn-common", "o.o"]).elf.diagnostics.warn_common);
     // GNU ld sorts commons; LLD accepts --sort-common and ignores it.
     assert_eq!(ok_bfd(&["--sort-common", "o.o"]).elf.linking.sort_common, SortCommon::Descending);

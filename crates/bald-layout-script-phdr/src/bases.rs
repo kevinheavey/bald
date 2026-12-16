@@ -73,9 +73,8 @@ pub fn load_addresses(
                         bald_layout_script_phdr_expr::evaluate::<false>(
                             expr,
                             env,
-                            bald_layout_placement::ehdr_size(arch),
-                            Some(sc),
-                            None,
+                            bald_layout_placement::elf_class(arch),
+                            Some(bald_layout_script_phdr_expr::ScriptContext { source: sc, warnings: None }),
                         )
                         .map_err(|error| bald_error::implementation::message(format!("PHDRS AT: {error}")))
                         .map(|address| Physical::evaluated(address, arch, decl.filehdr, decl.phdrs))

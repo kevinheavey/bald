@@ -1,5 +1,6 @@
 use bald_itanium_demangle_ast::{
-    BFLOAT16, CHAR8, DECIMAL32, FLOAT_N, HALF, Id, Kind, NULLPTR, Text, Tree, operator, standard_substitution,
+    BFLOAT16, CHAR8, DECIMAL32, FLOAT_N, HALF, Id, Kind, ListKind, NULLPTR, Numbered, StaticName, Text, Tree, operator,
+    standard_substitution,
 };
 /// Deeper nesting than this is refused rather than risking the stack.
 const MAX_DEPTH: u32 = 256;
@@ -99,12 +100,6 @@ impl<'a> Parser<'a> {
     }
     pub fn name_from(&mut self, start: usize, len: usize) -> Id {
         self.tree.name_from(start, len)
-    }
-    pub fn static_name(&mut self, kind: Kind, text: &'static str) -> Id {
-        self.tree.static_name(kind, text)
-    }
-    pub fn numbered(&mut self, kind: Kind, left: Option<Id>, num: i64) -> Id {
-        self.tree.numbered(kind, left, num)
     }
     pub fn add_substitution(&mut self, id: Id) {
         self.subs.push(id);
@@ -206,7 +201,7 @@ impl<'a> Parser<'a> {
                 let mut scope = None;
                 if self.peek_next() == b't' {
                     self.pos += 2;
-                    scope = Some(self.static_name(Kind::Name, "std"));
+                    scope = Some(self.tree.static_name(StaticName::Name, "std"));
                 }
                 let mut module = None;
                 let mut subst = false;
@@ -454,7 +449,7 @@ impl<'a> Parser<'a> {
         };
         if self.llvm && !matches!(self.tree.kind(ret), Kind::Ctor | Kind::Dtor) {
             self.last_name = Some(if matches!(self.tree.kind(ret), Kind::UnnamedType | Kind::Lambda) {
-                self.static_name(Kind::Name, "")
+                self.tree.static_name(StaticName::Name, "")
             } else {
                 ret
             });
@@ -545,7 +540,7 @@ impl<'a> Parser<'a> {
         let (c1, c2) = (self.bump(), self.bump());
         if c1 == b'v' && c2.is_ascii_digit() {
             let name = self.source_name()?;
-            return Some(self.numbered(Kind::ExtendedOperator, Some(name), i64::from(c2 - b'0')));
+            return Some(self.tree.numbered(Numbered::ExtendedOperator(name), i64::from(c2 - b'0')));
         }
         if c1 == b'c' && c2 == b'v' {
             let was_conversion = self.is_conversion;
@@ -567,8 +562,8 @@ impl<'a> Parser<'a> {
             return None;
         }
         let spelling = if self.llvm && [c1, c2] == *b"cp" { *b"cl" } else { [c1, c2] };
-        let index = operator(&spelling)?;
-        Some(self.numbered(Kind::Operator, None, index))
+        let index = operator(spelling)?;
+        Some(self.tree.numbered(Numbered::Operator, index))
     }
     pub fn parmlist(&mut self) -> R<Id> {
         if self.peek() == b'v'
@@ -596,10 +591,7 @@ impl<'a> Parser<'a> {
         if types.len() == 1 && self.tree.is_void(types[0]) {
             return Some(self.add(Kind::ArgList, None, None));
         }
-        Some(self.list(Kind::ArgList, types))
-    }
-    pub fn list(&mut self, kind: Kind, items: Vec<Id>) -> Id {
-        if items.is_empty() { self.add(kind, None, None) } else { self.tree.list(kind, items) }
+        Some(self.tree.list(ListKind::Arguments, types))
     }
     fn bare_function_type(&mut self, mut has_return_type: bool) -> R<Id> {
         if !self.llvm && self.check(b'J') {
@@ -623,7 +615,7 @@ impl<'a> Parser<'a> {
                     params.push(self.ty()?);
                 }
             }
-            let params = self.list(Kind::ArgList, params);
+            let params = self.tree.list(ListKind::Arguments, params);
             self.add(Kind::FunctionType, Some(result), Some(params))
         } else {
             let result = self.bare_function_type(true);
@@ -673,7 +665,7 @@ impl<'a> Parser<'a> {
             b'a'..=b'j' | b'l'..=b'o' | b's' | b't' | b'v'..=b'z' => {
                 self.pos += 1;
                 can_subst = false;
-                self.numbered(Kind::Builtin, None, i64::from(c - b'a'))
+                self.tree.numbered(Numbered::Builtin, i64::from(c - b'a'))
             }
             b'u' => {
                 self.pos += 1;
@@ -776,7 +768,7 @@ impl<'a> Parser<'a> {
             b'D' => {
                 self.pos += 1;
                 can_subst = false;
-                let builtin = |p: &mut Self, index: i64| p.numbered(Kind::Builtin, None, index);
+                let builtin = |p: &mut Self, index: i64| p.tree.numbered(Numbered::Builtin, index);
                 match self.bump() {
                     b'T' | b't' => {
                         let e = self.expression()?;
@@ -794,11 +786,11 @@ impl<'a> Parser<'a> {
                     b'k' | b'K' if self.llvm => {
                         let suffix = if self.tree.input[self.pos - 1] == b'k' { "auto" } else { "decltype(auto)" };
                         let constraint = self.name()?;
-                        let suffix = self.static_name(Kind::Name, suffix);
+                        let suffix = self.tree.static_name(StaticName::Name, suffix);
                         self.add(Kind::VendorTypeQual, Some(constraint), Some(suffix))
                     }
-                    b'a' => self.static_name(Kind::Name, "auto"),
-                    b'c' => self.static_name(Kind::Name, "decltype(auto)"),
+                    b'a' => self.tree.static_name(StaticName::Name, "auto"),
+                    b'c' => self.tree.static_name(StaticName::Name, "decltype(auto)"),
                     b'f' => builtin(self, DECIMAL32),
                     b'd' => builtin(self, DECIMAL32 + 1),
                     b'e' => builtin(self, DECIMAL32 + 2),
@@ -814,7 +806,7 @@ impl<'a> Parser<'a> {
                         if !self.check(b'_') {
                             return None;
                         }
-                        self.numbered(Kind::BitInt, Some(dim), i64::from(unsigned))
+                        self.tree.numbered(Numbered::BitInt(dim), i64::from(unsigned))
                     }
                     b'F' => {
                         let n = self.number()?;
@@ -830,7 +822,7 @@ impl<'a> Parser<'a> {
                                 b'_' => "",
                                 _ => return None,
                             };
-                            let id = self.numbered(Kind::ExtendedBuiltin, None, n);
+                            let id = self.tree.numbered(Numbered::ExtendedBuiltin, n);
                             self.tree.node_mut(id).text = Text::Static(suffix);
                             let _ = FLOAT_N;
                             id
@@ -884,7 +876,7 @@ impl<'a> Parser<'a> {
             Some(self.expression()?)
         } else {
             let n = self.number()?;
-            Some(self.numbered(Kind::Number, None, n))
+            Some(self.tree.numbered(Numbered::Number, n))
         };
         if !self.check(b'_') {
             return None;
@@ -910,7 +902,7 @@ impl<'a> Parser<'a> {
         if self.llvm {
             return self.context.resolve(&mut self.tree, start, self.pos, level, usize::try_from(index).ok()?);
         }
-        Some(self.numbered(Kind::TemplateParam, None, index))
+        Some(self.tree.numbered(Numbered::TemplateParam, index))
     }
     fn tagged_args(&mut self) -> R<Id> {
         self.enter()?;
@@ -949,7 +941,7 @@ impl<'a> Parser<'a> {
                 self.context.push(&mut self.tree, arg);
             }
         }
-        let mut list = self.list(Kind::TemplateArgList, args);
+        let mut list = self.tree.list(ListKind::TemplateArguments, args);
         if self.peek() == b'Q' {
             list = self.constraints(list)?;
         }
@@ -988,9 +980,9 @@ impl<'a> Parser<'a> {
         let verbose = PREFIX && matches!(self.peek(), b'C' | b'D');
         let (simple, full, last) = standard_substitution(c)?;
         if !last.is_empty() {
-            self.last_name = Some(self.static_name(Kind::SubStd, last));
+            self.last_name = Some(self.tree.static_name(StaticName::StandardSubstitution, last));
         }
-        let mut dc = self.static_name(Kind::SubStd, if verbose { full } else { simple });
+        let mut dc = self.tree.static_name(StaticName::StandardSubstitution, if verbose { full } else { simple });
         if self.peek() == b'B' {
             dc = self.abi_tags(dc)?;
             self.add_substitution(dc);

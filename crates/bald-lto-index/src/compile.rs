@@ -1,7 +1,8 @@
 //! Keep LLVMgold's process-global shutdown out of the linker host.
-use super::{Artifact, MAGIC, Plan, blob, is_thin, number, strings};
+use super::{Artifact, MAGIC, Plan, is_thin};
 use anyhow::{Context, Result};
 use bald_lto::GeneratedInputs;
+use bald_lto_session_wire::{bytes as blob, number, strings, wide, write_output_kind};
 use std::{ffi::c_int, io::Write, path::Path};
 
 pub(super) fn request(
@@ -14,18 +15,18 @@ pub(super) fn request(
     file.write_all(MAGIC)?;
     blob(file, plan.plugin.as_bytes())?;
     blob(file, output.as_bytes())?;
-    number(file, plan.kind as u64)?;
+    write_output_kind(file, plan.kind)?;
     strings(file, options)?;
     strings(file, &plan.wrap)?;
-    number(file, plan.inputs.len() as u64)?;
+    number(file, plan.inputs.len())?;
     for (handle, name, data) in &plan.inputs {
         blob(file, name.as_bytes())?;
         blob(file, data)?;
         let values =
             &resolutions.iter().find(|(index, _)| index == handle).context("missing ThinLTO index resolution")?.1;
-        number(file, values.len() as u64)?;
+        number(file, values.len())?;
         for &value in values {
-            number(file, value as u64)?;
+            wide(file, value as u64)?;
         }
     }
     Ok(())

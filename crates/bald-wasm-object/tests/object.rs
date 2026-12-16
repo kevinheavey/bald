@@ -32,3 +32,18 @@ fn explicit_export_names_keep_the_first_alias_even_for_sparse_indices() {
         assert_eq!(object.export_name(count), None);
     }
 }
+
+#[test]
+fn relocation_storage_width_and_truncation_agree() {
+    for (kind, size, last) in [(5, 4, 0xff), (16, 8, 0xff), (0, 5, 0x0f), (1, 5, 0x7f), (14, 10, 1), (15, 10, 0x7f)] {
+        let r = Reloc { kind, offset: 0, index: 0, addend: 0 };
+        assert_eq!(r.width(), size);
+        let mut field = vec![0; size];
+        assert_eq!(r.write_value(&mut field, u64::MAX).is_ok(), size > 5);
+        let value = r.encoding().truncate(u64::MAX);
+        r.write_value(&mut field, value).unwrap();
+        assert_eq!(field[size - 1], last);
+        assert!(field[..size - 1].iter().all(|&byte| byte == 0xff));
+        assert!(r.write_value(&mut field[..size - 1], value).is_err());
+    }
+}

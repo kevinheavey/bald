@@ -1,13 +1,14 @@
 use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
-use bald_input_types::ObjectFile;
-/// Refuse an absolute field naming local symbol `si` of a section, which
+use bald_input_types::{ObjectFile, SymbolId};
+/// Refuse an absolute field naming a local symbol of a section, which
 /// moves with a PIC image, as lld does.
 #[cold]
 #[inline(never)]
-pub fn absolute_in_pic(arch: Arch, obj: &ObjectFile<'_>, rtype: u32, si: usize) -> Result<()> {
-    let symbol = &obj.symbols[si];
+pub fn absolute_in_pic(arch: Arch, obj: &ObjectFile<'_>, rela: &Rela) -> Result<()> {
+    let si = SymbolId::from_u32(rela.sym());
+    let symbol = &obj.symbols[si.index()];
     if symbol.is_abs() || symbol.is_undef() {
         return Ok(());
     }
@@ -15,8 +16,8 @@ pub fn absolute_in_pic(arch: Arch, obj: &ObjectFile<'_>, rtype: u32, si: usize) 
         "{}: {} against `{}` cannot be used in a position-independent output; recompile \
          with -fPIC",
         obj.name,
-        bald_elf_reloc_names::rtype_name(arch, rtype),
-        obj.sym_display_name(si),
+        bald_elf_reloc_names::rtype_name(arch, rela.rtype()),
+        obj.sym_display_name(si.index()),
     )))
 }
 
@@ -24,8 +25,9 @@ pub fn absolute_in_pic(arch: Arch, obj: &ObjectFile<'_>, rtype: u32, si: usize) 
 /// where it is, as GNU ld's "relocation truncated to fit" does.
 #[cold]
 #[inline(never)]
-pub fn range_error(arch: Arch, obj: &ObjectFile<'_>, rela: &Rela, si: usize) -> anyhow::Error {
-    let target = format!("`{}`", obj.sym_display_name(si));
+pub fn range_error(arch: Arch, obj: &ObjectFile<'_>, rela: &Rela) -> anyhow::Error {
+    let si = SymbolId::from_u32(rela.sym());
+    let target = format!("`{}`", obj.sym_display_name(si.index()));
     bald_error::message(
         bald_error_core::ErrorKind::InvalidInput,
         format!(

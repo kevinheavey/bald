@@ -1,6 +1,10 @@
 //! Length-prefixed binary frames for the private, synchronous plugin session.
 use anyhow::{Context, Result, ensure};
-use std::io::{Read, Write};
+use bald_lto_abi::OutputKind;
+use std::{
+    ffi::c_int,
+    io::{Read, Write},
+};
 
 pub fn number(out: &mut impl Write, value: usize) -> Result<()> {
     wide(out, value as u64)
@@ -20,6 +24,12 @@ pub fn strings(out: &mut impl Write, values: &[String]) -> Result<()> {
         bytes(out, value.as_bytes())?;
     }
     Ok(())
+}
+pub fn write_output_kind(out: &mut impl Write, kind: OutputKind) -> Result<()> {
+    wide(out, kind.plugin_type() as u64)
+}
+pub fn output_kind(value: usize) -> Result<OutputKind> {
+    OutputKind::from_plugin_type(c_int::try_from(value)?).context("invalid plugin output kind")
 }
 pub fn read_number(input: &mut impl Read) -> Result<usize> {
     usize::try_from(read_wide(input)?).context("isolated LTO value is too large")

@@ -313,7 +313,7 @@ fn coff(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     Some(false)
 }
 
-fn codeview_debug(file: &mut (impl Read + Seek), field: Fields, header: &[u8]) -> bool {
+fn codeview_debug(file: &mut (impl Read + Seek), field: Fields, header: &[u8; 40]) -> bool {
     let size = u64::from(field.u32(header, 16).unwrap_or(0));
     // Clang can emit compiler identification alone at -g0. Inspect a
     // bounded prefix for line tables or symbols beyond that identification.

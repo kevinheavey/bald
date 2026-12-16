@@ -6,7 +6,7 @@ use std::num::TryFromIntError;
 /// Write a name into a zero-initialized symbol record, extending the string
 /// table for names that do not fit inline.
 #[inline]
-pub fn write_name(record: &mut [u8], strings: &mut Vec<u8>, name: &[u8]) -> Result<(), TryFromIntError> {
+pub fn write_name(record: &mut [u8; 18], strings: &mut Vec<u8>, name: &[u8]) -> Result<(), TryFromIntError> {
     if name.len() <= 8 {
         record[..name.len()].copy_from_slice(name);
     } else {

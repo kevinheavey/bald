@@ -5,7 +5,7 @@ use bald_layout_records::GnuProperty;
 #[test]
 fn output_attributes_include_required_pauth_without_changing_architectural_features() {
     for big in [false, true] {
-        let features = GnuProperty::new(0xc0000000, 7);
+        let features = GnuProperty::word(0xc0000000, 7).unwrap();
         let ordinary = aarch64_attributes(&[features], big);
         assert_eq!(pauth::attributes(&ordinary, big).unwrap(), None);
         for core in [

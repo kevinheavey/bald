@@ -28,7 +28,7 @@ use bald_elf_loongarch::{
 };
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION, STT_TLS};
 use bald_got_types::{GotEntry, GotTarget};
-use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SymbolId};
+use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 
 use bald_output_apply_routing::tls;
@@ -149,13 +149,13 @@ fn far(la32: bool, target: u64, p: u64, relas: &Relocations<'_>, next: usize, ki
 /// ELF does not require relocation records to be sorted.
 fn pcadd_high<'a>(
     obj: &ObjectFile<'_>,
-    section: usize,
+    section: SectionId,
     relas: &'a Relocations<'a>,
     low: &Rela,
     pairs: &mut Option<std::collections::BTreeMap<u64, usize>>,
 ) -> Result<Rela> {
     let symbol = low.sym() as usize;
-    if symbol >= obj.first_global || obj.sym_real_section(symbol).is_none_or(|s| s.index() != section) {
+    if symbol >= obj.first_global || obj.sym_real_section(symbol) != Some(section) {
         bail!("{}: {} anchor must be local to its section", obj.name, rtype_name(low.rtype()));
     }
     let pairs = pairs.get_or_insert_with(|| {
@@ -255,7 +255,7 @@ pub fn apply_section<'link>(
         let rtype = site.rtype();
         let high;
         let rela = if (R_LARCH_PCADD_LO12..=R_LARCH_TLS_DESC_PCADD_LO12).contains(&rtype) && rtype & 1 != 0 {
-            high = pcadd_high(obj, shndx, relas, site, &mut pcadd_pairs)?;
+            high = pcadd_high(obj, job.section.section(), relas, site, &mut pcadd_pairs)?;
             &high
         } else {
             site
@@ -301,7 +301,7 @@ pub fn apply_section<'link>(
         let lld_got_low = (layout.lld
             && rtype == R_LARCH_GOT_PC_HI20
             && !interposable(sym)
-            && pcrel_linktime_const(layout.files, obj, file, resolution, None, sym))
+            && pcrel_linktime_const(layout.files, obj, file, resolution, None, symbol))
         .then(|| got_load_low_index(relas, i - 1, input))
         .flatten();
         let rebase_got = rebased == Some(RebaseKind::LoongArchGotToAddi) || lld_got_low.is_some();

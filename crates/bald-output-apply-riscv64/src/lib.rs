@@ -29,7 +29,7 @@ use bald_elf_types::{
     R_RISCV_TLSDESC_LOAD_LO12, SHF_ALLOC,
 };
 use bald_got_types::{GotEntry, GotTarget};
-use bald_input_types::{InputSymbolId, ObjectFile, SymbolId, SymbolValue};
+use bald_input_types::{InputSymbolId, ObjectFile, SectionId, SymbolId, SymbolValue};
 use bald_layout_placement::{InputOffset, RebaseKind, RelaxedOffset};
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -48,28 +48,28 @@ use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum UlebPair {
     Empty,
-    Pending { off: usize, value: u64, input: u64 },
-    Paired { off: usize, value: u64 },
+    Pending { off: RelaxedOffset, value: u64, input: InputOffset },
+    Paired { off: RelaxedOffset, value: u64 },
 }
 
 impl UlebPair {
     #[inline]
     fn finish(self) -> Result<(), u64> {
         match self {
-            Self::Pending { input, .. } => Err(input),
+            Self::Pending { input, .. } => Err(input.0),
             Self::Empty | Self::Paired { .. } => Ok(()),
         }
     }
 
     #[inline]
-    fn set(&mut self, off: usize, value: u64, input: u64) -> Result<(), u64> {
+    fn set(&mut self, off: RelaxedOffset, value: u64, input: InputOffset) -> Result<(), u64> {
         self.finish()?;
         *self = Self::Pending { off, value, input };
         Ok(())
     }
 
     #[inline]
-    fn subtract(&mut self, at: usize, current: u64, sub: u64) -> u64 {
+    fn subtract(&mut self, at: RelaxedOffset, current: u64, sub: u64) -> u64 {
         let base = match *self {
             Self::Pending { off, value, .. } if off == at => {
                 *self = Self::Paired { off, value };
@@ -85,16 +85,16 @@ impl UlebPair {
 fn uleb_set_must_be_consumed_at_its_own_offset() {
     assert!(size_of::<UlebPair>() <= size_of::<(usize, u64, bool, u64)>());
     let mut pair = UlebPair::Empty;
-    assert_eq!(pair.subtract(4, 0, 1), u64::MAX);
+    assert_eq!(pair.subtract(RelaxedOffset(4), 0, 1), u64::MAX);
     assert_eq!(pair.finish(), Ok(()));
-    pair.set(4, 300, 0x44).unwrap();
-    assert_eq!(pair.subtract(8, 20, 2), 18);
-    assert_eq!(pair.set(8, 40, 0x48), Err(0x44));
+    pair.set(RelaxedOffset(4), 300, InputOffset(0x44)).unwrap();
+    assert_eq!(pair.subtract(RelaxedOffset(8), 20, 2), 18);
+    assert_eq!(pair.set(RelaxedOffset(8), 40, InputOffset(0x48)), Err(0x44));
     assert_eq!(pair.finish(), Err(0x44));
-    assert_eq!(pair.subtract(4, 44, 270), 30);
-    assert_eq!(pair.subtract(4, 30, 275), 25);
+    assert_eq!(pair.subtract(RelaxedOffset(4), 44, 270), 30);
+    assert_eq!(pair.subtract(RelaxedOffset(4), 30, 275), 25);
     assert_eq!(pair.finish(), Ok(()));
-    pair.set(8, 40, 0x48).unwrap();
+    pair.set(RelaxedOffset(8), 40, InputOffset(0x48)).unwrap();
     assert_eq!(pair.finish(), Err(0x48));
 }
 #[derive(Default)]
@@ -179,13 +179,13 @@ const R_RISCV_RVC_LUI: u32 = 46;
 #[inline(never)]
 fn recover_tlsdesc_bases(
     obj: &ObjectFile<'_>,
-    section: usize,
+    section: SectionId,
     values: &[SymbolValue],
     flags: &[u8],
     bases: &mut FxHashMap<u64, i64>,
     place: impl Fn(u64) -> i64,
 ) -> Result<()> {
-    for rela in obj.relas_for(section)? {
+    for rela in obj.relas_for(section.index())? {
         if rela.rtype() == R_RISCV_TLSDESC_ADD_LO12
             && let Some(label) = values.get(rela.sym() as usize).and_then(|value| value.get(flags[rela.sym() as usize]))
         {
@@ -222,9 +222,9 @@ pub fn apply_section<'link, const BE: bool>(
     input: &'link [u8],
     merged: impl Fn(usize, i64) -> Result<u64>,
 ) -> Result<()> {
-    let shndx = job.section.section().index();
+    let section = job.section.section();
     let debug_tombstones = bald_output_debug_relocs::Tombstones::new(obj, layout, job);
-    let relas = obj.relas_for(shndx)?;
+    let relas = obj.relas_for(section.index())?;
     let values = &layout.values[job.section.file().index()];
     let tp = layout.tp_addr as i64;
     let sec_dels = layout.deletions.section(job.section);
@@ -241,7 +241,7 @@ pub fn apply_section<'link, const BE: bool>(
             && i32::try_from(t.wrapping_add(0x800)).is_ok()
     };
     let symbol_flags = &layout.symbol_flags[job.section.file().index()];
-    let unallocated = obj.sections[shndx].sh_flags & SHF_ALLOC == 0;
+    let unallocated = obj.sections[section.index()].sh_flags & SHF_ALLOC == 0;
     let tls_base = |sym: u32| tls::tls_base(layout, unallocated, symbol_flags[sym as usize]) as i64;
     let sym_val = |idx: u32, addend: i64| -> Result<i64> {
         let i = idx as usize;
@@ -568,7 +568,7 @@ pub fn apply_section<'link, const BE: bool>(
             let label = obj
                 .symbols
                 .get(rela.sym() as usize)
-                .filter(|_| obj.sym_real_section(rela.sym() as usize).is_some_and(|section| section.index() == shndx))
+                .filter(|_| obj.sym_real_section(rela.sym() as usize) == Some(section))
                 .ok_or_else(|| err("has no matching PCREL_HI20 in this section"))?;
             if !layout.lld && rela.r_addend != 0 && label.sym_type() == bald_elf_types::STT_SECTION {
                 return Err(err("dangerous relocation: %pcrel_lo section symbol with an addend"));
@@ -841,10 +841,11 @@ pub fn apply_section<'link, const BE: bool>(
                 let out = if rtype == R_RISCV_SET_ULEB128 {
                     // The psABI pairs every SET with a SUB at its offset; a
                     // lone SET would leave a truncated address behind.
-                    uleb.set(off, v, rela.r_offset).map_err(|input| unpaired_set_uleb128(obj, input))?;
+                    uleb.set(mapped, v, InputOffset(rela.r_offset))
+                        .map_err(|input| unpaired_set_uleb128(obj, input))?;
                     v
                 } else {
-                    uleb.subtract(off, cur, v)
+                    uleb.subtract(mapped, cur, v)
                 };
                 if !bald_binary_write::write_uleb128_fixed(&mut dst[off..off + len], out)
                     && rtype == R_RISCV_SUB_ULEB128
@@ -891,7 +892,7 @@ pub fn apply_section<'link, const BE: bool>(
                         let base = if let Some(&base) = initial_exec_base.get(&label) {
                             base
                         } else {
-                            recover_tlsdesc_bases(obj, shndx, values, symbol_flags, &mut initial_exec_base, |add| {
+                            recover_tlsdesc_bases(obj, section, values, symbol_flags, &mut initial_exec_base, |add| {
                                 (job.addr + sec_dels.map_or(add, |d| d.remap(add.into()).get())) as i64
                             })?;
                             *initial_exec_base.get(&label).ok_or_else(|| err("has no matching TLSDESC_ADD_LO12"))?

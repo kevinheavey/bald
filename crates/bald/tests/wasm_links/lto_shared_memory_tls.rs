@@ -54,18 +54,18 @@ fn lld_partitioned_lto_accepts_an_unused_non_tls_declaration_of_a_tls_variable()
     let pinned_out = dir.join("pinned.wasm");
     let reference = wasm_link(Some(&pinned), &args, &object, &pinned_out);
     assert!(reference.status.success(), "pinned wasm-ld failed: {}", String::from_utf8_lossy(&reference.stderr));
-    // LLVM22's functionless partition explicitly disallows shared memory;
-    // LLVM23 no longer emits that restriction. Compare Bald with Clang's
-    // own linker/backend before isolating the unused TLS-declaration check.
-    let reference = wasm_link(Some(&matching), &args, &object, &dir.join("matching.wasm"));
-    let bald = wasm_link(None, &args, &object, &dir.join("bald-strict.wasm"));
-    assert_eq!(bald.status.success(), reference.status.success(), "{}", String::from_utf8_lossy(&bald.stderr));
-    if !reference.status.success() {
-        for output in [&reference, &bald] {
-            assert!(String::from_utf8_lossy(&output.stderr).contains("--shared-memory is disallowed"), "{output:?}");
-        }
-    }
-    let mut images = vec![pinned_out];
+    // Bald enables atomics and bulk memory for shared-memory LTO.
+    // Give Clang's linker that same backend policy. Otherwise LLVM 22
+    // disallows shared memory in the partition with no functions.
+    let mut matching_args = args.to_vec();
+    matching_args.extend(["-mllvm", "-mattr=+atomics,+bulk-memory"]);
+    let matching_out = dir.join("matching.wasm");
+    let reference = wasm_link(Some(&matching), &matching_args, &object, &matching_out);
+    assert!(reference.status.success(), "matching wasm-ld failed: {}", String::from_utf8_lossy(&reference.stderr));
+    let bald_out = dir.join("bald-strict.wasm");
+    let bald = wasm_link(None, &args, &object, &bald_out);
+    assert!(bald.status.success(), "{}", String::from_utf8_lossy(&bald.stderr));
+    let mut images = vec![pinned_out, matching_out, bald_out];
     for (mode, flags) in
         [("one", vec!["--lto-partitions=1"]), ("two", vec!["--lto-partitions=2", "--no-check-features"])]
     {

@@ -268,7 +268,7 @@ pub fn write_elf_headers(
     let notes = layout
         .note_segments
         .iter()
-        .map(|segment| readonly_phdr(PT_NOTE, segment.offset, segment.address, segment.size, segment.align));
+        .map(|segment| readonly_phdr(PT_NOTE, segment.offset.get(), segment.address, segment.size, segment.align));
     let eh_frame = (layout.eh_hdr_sec)
         .map(|hdr| section_phdr::<PT_GNU_EH_FRAME>(layout.outsecs, hdr, "EH-frame header", 4))
         .transpose()?;

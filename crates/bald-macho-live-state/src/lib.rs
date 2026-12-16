@@ -1,4 +1,5 @@
 use bald_macho_ids::AtomId;
+use bald_macho_names::NameId;
 use bald_ragged_table::RaggedTable;
 pub struct LiveSections {
     pub sections: RaggedTable<bool>,
@@ -28,8 +29,8 @@ impl LiveSections {
     /// Whether anything live refers to this name. A common (tentative)
     /// definition no live code names is stripped, as ld64 strips it.
     #[inline]
-    pub fn name_is_referenced(&self, name: usize) -> bool {
-        self.names.as_ref().is_none_or(|names| names.get(name).copied().unwrap_or(true))
+    pub fn name_is_referenced(&self, name: NameId) -> bool {
+        self.names.as_ref().is_none_or(|names| names.get(name.index()).copied().unwrap_or(true))
     }
 
     #[inline]

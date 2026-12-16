@@ -28,17 +28,17 @@ impl RecordedCommand {
     }
 
     /// The strict command hash, when one was recorded.
-    pub fn strict(self) -> Option<u64> {
+    pub fn strict(self) -> Option<NonZeroU64> {
         match self {
-            Self::Strict(strict) | Self::Renamable { strict, .. } => Some(strict.get()),
+            Self::Strict(strict) | Self::Renamable { strict, .. } => Some(strict),
             Self::Unrecorded | Self::RenameOnly(_) => None,
         }
     }
 
     /// The rename-tolerant command hash, when one was recorded.
-    pub fn rename(self) -> Option<u64> {
+    pub fn rename(self) -> Option<NonZeroU64> {
         match self {
-            Self::Renamable { rename, .. } | Self::RenameOnly(rename) => Some(rename.get()),
+            Self::Renamable { rename, .. } | Self::RenameOnly(rename) => Some(rename),
             Self::Unrecorded | Self::Strict(_) => None,
         }
     }
@@ -54,8 +54,8 @@ impl StrictChurn {
         Self(NonZeroU64::new(strict).filter(|strict| strict.get() == churn))
     }
 
-    pub fn for_command(self, strict: Option<u64>) -> Option<u64> {
-        self.0.map(NonZeroU64::get).filter(|&hash| Some(hash) == strict)
+    pub fn for_command(self, strict: Option<NonZeroU64>) -> Option<NonZeroU64> {
+        self.0.filter(|&hash| Some(hash) == strict)
     }
 
     pub(crate) fn decode(stored: u64) -> Self {
@@ -69,15 +69,15 @@ impl StrictChurn {
 
 #[cfg(test)]
 mod tests {
-    use super::RecordedCommand;
+    use super::{NonZeroU64, RecordedCommand};
 
     #[test]
     fn zero_hashes_decode_as_absent() {
         assert_eq!(RecordedCommand::decode(0, 0), RecordedCommand::Unrecorded);
-        assert_eq!(RecordedCommand::decode(7, 0).strict(), Some(7));
+        assert_eq!(RecordedCommand::decode(7, 0).strict(), NonZeroU64::new(7));
         assert_eq!(RecordedCommand::decode(7, 0).rename(), None);
-        assert_eq!(RecordedCommand::decode(7, 9).rename(), Some(9));
+        assert_eq!(RecordedCommand::decode(7, 9).rename(), NonZeroU64::new(9));
         assert_eq!(RecordedCommand::decode(0, 9).strict(), None);
-        assert_eq!(RecordedCommand::decode(0, 9).rename(), Some(9));
+        assert_eq!(RecordedCommand::decode(0, 9).rename(), NonZeroU64::new(9));
     }
 }

@@ -17,12 +17,12 @@ pub fn prepare(
 ) -> Option<Repair> {
     let Context { surviving, loader, allocated, file, image, tree, headers } = context;
     let (section, ordinal, executable) = coordinate;
-    let (old, new) = rows;
-    if old.len() != 24 || new.len() != 24 || old[..8] != new[..8] {
+    let (old, new): (&[u8; 24], &[u8; 24]) = (rows.0.try_into().ok()?, rows.1.try_into().ok()?);
+    if old[..8] != new[..8] {
         return None;
     }
-    let kind = u32::from_le_bytes(new[8..12].try_into().ok()?);
-    let old_kind = u32::from_le_bytes(old[8..12].try_into().ok()?);
+    let kind = Le::get_at::<u32>(new, 8);
+    let old_kind = Le::get_at::<u32>(old, 8);
     let scalar = Scalar::transition(old_kind, kind)?;
     let width = scalar.width();
     // Position-independent absolute pointers can have a separate dynamic
@@ -45,7 +45,7 @@ pub fn prepare(
         _ => {}
     }
     let (output, size) = *blob.jobs.get(&SectionId::from_u32(section))?;
-    let relative = u64::from_le_bytes(*old.first_chunk()?);
+    let relative = Le::get_at::<u64>(old, 0);
     if relative.checked_add(width as u64)? > size {
         return None;
     }

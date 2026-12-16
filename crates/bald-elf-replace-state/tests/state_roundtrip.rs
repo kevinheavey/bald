@@ -10,9 +10,12 @@ fn restored_areas_have_representable_ends_and_fit_their_reservations() {
     assert_eq!(full.cursor().next(), u64::MAX);
     assert_eq!(full.with_used(9), None);
     assert_eq!(full.used(), 8);
-    assert_eq!(full.with_trailer(4, 4).unwrap().used(), 4);
-    assert_eq!(full.with_trailer(5, 4), None);
-    assert_eq!(full.with_trailer(u64::MAX, 4), None);
+    let mut tail = vec![1; 4];
+    let area = full.with_used(0).unwrap().finish_eh_frame(&mut tail).unwrap();
+    assert_eq!(area.used(), 4);
+    assert_eq!(full.finish_eh_frame(&mut tail), None);
+    assert_eq!(Area::new(0, 0, u64::MAX, u64::MAX).unwrap().finish_eh_frame(&mut tail), None);
+    assert_eq!(tail, [1, 1, 1, 1, 0, 0, 0, 0]);
     let state = State { code: full, ..State::default() };
     let encoded = state.encode();
     assert_eq!(State::decode(&encoded), Some(state));

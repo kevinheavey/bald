@@ -70,13 +70,13 @@ pub fn twins<'link>(
                 }
                 let name = obj.section_name(&obj.sections[m]);
                 let size = obj.section_geometry(m).0;
-                let twin = kept_members.iter().find(|k| {
-                    let k = k.index();
+                let twin = kept_members.iter().find(|candidate| {
+                    let k = candidate.index();
                     k < survivor.sections.len()
                         && !dropped(kf, k)
                         && survivor.section_name(&survivor.sections[k]) == name
                         && survivor.section_geometry(k).0 == size
-                        && (lld || matching_symbols(obj, m, survivor, k))
+                        && (lld || matching_symbols(obj, member, survivor, **candidate))
                 });
                 if let Some(&twin) = twin {
                     found.insert(
@@ -96,15 +96,14 @@ pub fn twins<'link>(
 pub mod placed;
 
 /// BFD follows discarded copies only when their defined symbol names agree.
-fn matching_symbols(a: FileRef<'_>, ai: usize, b: FileRef<'_>, bi: usize) -> bool {
-    fn names(file: FileRef<'_>, section: usize) -> Vec<(&[u8], u8, u8)> {
+fn matching_symbols(a: FileRef<'_>, ai: SectionId, b: FileRef<'_>, bi: SectionId) -> bool {
+    fn names(file: FileRef<'_>, section: SectionId) -> Vec<(&[u8], u8, u8)> {
         let mut names: Vec<_> = file
             .symbols
             .iter()
             .enumerate()
             .filter(|(i, sym)| {
-                sym.sym_type() != bald_elf_types::STT_SECTION
-                    && file.sym_real_section(*i).is_some_and(|s| s.index() == section)
+                sym.sym_type() != bald_elf_types::STT_SECTION && file.sym_real_section(*i) == Some(section)
             })
             .map(|(_, sym)| (file.sym_name(sym), sym.st_info, sym.st_other))
             .collect();

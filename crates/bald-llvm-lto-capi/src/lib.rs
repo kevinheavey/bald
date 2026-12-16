@@ -72,7 +72,7 @@ pub fn compile(
     options: CompileOptions<'_>,
     cache_policy: Option<&str>,
 ) -> Result<Vec<Vec<u8>>> {
-    let _operation = bald_llvm_lto_core::runtime::operation()?;
+    let _operation = bald_llvm_lto_core::runtime::operation();
     let handle = lib.handle();
     set_level(handle, options)?;
     let inspected = modules.iter().map(|module| inspect(lib, module)).collect::<Result<Vec<_>>>()?;

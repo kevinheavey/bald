@@ -53,14 +53,14 @@ fn gnu_discarded_native_tail_is_accounted_without_weakening_operand_validation()
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     let tail = OsString::from_vec(b"-ignored-\xff.o".to_vec());
-    let argv = transport(vec!["input.o".into(), "--".into(), tail]).unwrap();
+    let argv = transport(vec!["input.o".into(), "--".into(), tail]);
     let ControlFlow::Continue(args) = crate::support::driver("ld", argv.iter().map(String::as_str)).unwrap() else {
         panic!()
     };
     assert_eq!(args.common.inputs.len(), 1);
     for option in ["-e", "--library"] {
         let operand = OsString::from_vec(b"invalid-operand-\xff".to_vec());
-        let argv = transport(vec![option.into(), operand, "input.o".into(), "--".into(), "ignored.o".into()]).unwrap();
+        let argv = transport(vec![option.into(), operand, "input.o".into(), "--".into(), "ignored.o".into()]);
         assert!(crate::support::driver("ld", argv.iter().map(String::as_str)).is_err(), "{option}");
     }
 }

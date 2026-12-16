@@ -1,4 +1,4 @@
-use bald_itanium_demangle_ast::{Id, Kind, NULLPTR, operator_info};
+use bald_itanium_demangle_ast::{Id, Kind, ListKind, NULLPTR, Numbered, StaticName, operator_info};
 use bald_itanium_demangle_parse::{Parser, R, UnresolvedSpelling};
 
 use crate::mangled_name;
@@ -27,7 +27,7 @@ fn function_param(p: &mut Parser<'_>, qualified: bool) -> R<Id> {
         }
         p.compact_number()?.checked_add(1)?
     };
-    Some(p.numbered(Kind::FunctionParam, None, index))
+    Some(p.tree.numbered(Numbered::FunctionParam, index))
 }
 
 fn expression_2(p: &mut Parser<'_>) -> R<Id> {
@@ -277,7 +277,7 @@ fn exprlist<const TERMINATOR: u8>(p: &mut Parser<'_>) -> R<Id> {
             break;
         }
     }
-    Some(p.list(Kind::ArgList, items))
+    Some(p.tree.list(ListKind::Arguments, items))
 }
 
 pub(crate) fn expr_primary(p: &mut Parser<'_>) -> R<Id> {
@@ -300,10 +300,10 @@ pub(crate) fn expr_primary(p: &mut Parser<'_>) -> R<Id> {
             if !p.check(b'E') {
                 return None;
             }
-            return Some(p.static_name(Kind::Name, "nullptr"));
+            return Some(p.tree.static_name(StaticName::Name, "nullptr"));
         }
         if node.kind == Kind::Builtin && node.num == NULLPTR && p.check(b'E') {
-            return Some(if p.llvm { p.static_name(Kind::Name, "nullptr") } else { ty });
+            return Some(if p.llvm { p.tree.static_name(StaticName::Name, "nullptr") } else { ty });
         }
         let kind = if p.check(b'n') { Kind::LiteralNeg } else { Kind::Literal };
         let start = p.pos;

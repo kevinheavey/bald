@@ -495,7 +495,7 @@ pub fn write_plt_s390x(
 pub fn write_plt_sparc64(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSection, rp: &OutputSection) {
     use bald_elf_sparc64 as sparc;
     use bald_elf_sparc64_plt as sparc_plt;
-    let count = symbols.symbols.len() as u64;
+    let entries = sparc_plt::entries(symbols.symbols.len());
     let words = |out: &mut [u8], at: u64, words: &[u32]| {
         let at = (plt.offset + at).get() as usize;
         for (i, word) in words.iter().enumerate() {
@@ -503,20 +503,24 @@ pub fn write_plt_sparc64(out: &mut [u8], symbols: PltSymbols<'_>, plt: &OutputSe
         }
     };
     out[plt.offset.get() as usize..(plt.offset + sparc_plt::PLT_HEADER_SIZE).get() as usize].fill(0);
-    for (i, &gidx) in symbols.symbols.iter().enumerate() {
+    for (i, (&gidx, layout)) in symbols.symbols.iter().zip(entries).enumerate() {
         let index = i as u64;
-        let entry = plt.addr + sparc_plt::plt_entry_offset(index);
-        let (r_offset, r_addend) = if index < sparc_plt::NUM_SMALL_PLT {
-            words(out, entry - plt.addr, &sparc::small_plt_entry(plt.addr, entry));
-            (entry, 0)
-        } else {
-            let data = sparc_plt::plt_data_offset(index, count);
-            words(out, entry - plt.addr, &sparc::large_plt_entry(entry, plt.addr + data));
-            // Until the loader binds it, the word leads to `.PLT0`.
-            let call = entry + 4;
-            let at = (plt.offset + data).get() as usize;
-            Be::put_at::<u64>(out, at, plt.addr.wrapping_sub(call));
-            (plt.addr + data, call.wrapping_neg() as i64)
+        let (r_offset, r_addend) = match layout {
+            sparc_plt::Entry::Small(code) => {
+                let entry = plt.addr + code;
+                words(out, code, &sparc::small_plt_entry(plt.addr, entry));
+                (entry, 0)
+            }
+            sparc_plt::Entry::Large(large) => {
+                let entry = plt.addr + large.code_offset();
+                let data = large.data_offset();
+                words(out, large.code_offset(), &sparc::large_plt_entry(entry, plt.addr + data));
+                // Until the loader binds it, the word leads to `.PLT0`.
+                let call = entry + 4;
+                let at = (plt.offset + data).get() as usize;
+                Be::put_at::<u64>(out, at, plt.addr.wrapping_sub(call));
+                (plt.addr + data, call.wrapping_neg() as i64)
+            }
         };
         let r = symbols.jump_slot(Arch::Sparc64, gidx, r_offset, r_addend);
         let off = (rp.offset + index * 24).get() as usize;

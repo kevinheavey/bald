@@ -166,6 +166,36 @@ impl Kind {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum ListKind {
+    Arguments,
+    TemplateArguments,
+}
+
+#[derive(Clone, Copy)]
+pub enum StaticName {
+    Name,
+    StandardSubstitution,
+}
+
+/// The child, when required, is part of the numbered component's kind.
+/// The tree still stores the ordinary node layout used by the printers.
+#[derive(Clone, Copy)]
+pub enum Numbered {
+    BitInt(Id),
+    Builtin,
+    DefaultArg(Id),
+    ExtendedBuiltin,
+    ExtendedOperator(Id),
+    FunctionParam,
+    Lambda(Id),
+    Number,
+    Operator,
+    SyntheticParam,
+    TemplateParam,
+    UnnamedType,
+}
+
 /// Text a component carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
@@ -209,20 +239,49 @@ impl<'a> Tree<'a> {
         })
     }
 
-    pub fn static_name(&mut self, kind: Kind, text: &'static str) -> Id {
+    #[inline]
+    pub fn static_name(&mut self, name: StaticName, text: &'static str) -> Id {
+        let kind = match name {
+            StaticName::Name => Kind::Name,
+            StaticName::StandardSubstitution => Kind::SubStd,
+        };
         self.push(Node { kind, left: None, right: None, num: 0, text: Text::Static(text) })
     }
 
-    pub fn numbered(&mut self, kind: Kind, left: Option<Id>, num: i64) -> Id {
+    #[inline]
+    pub fn numbered(&mut self, component: Numbered, num: i64) -> Id {
+        let (kind, left) = match component {
+            Numbered::BitInt(dimension) => (Kind::BitInt, Some(dimension)),
+            Numbered::Builtin => (Kind::Builtin, None),
+            Numbered::DefaultArg(name) => (Kind::DefaultArg, Some(name)),
+            Numbered::ExtendedBuiltin => (Kind::ExtendedBuiltin, None),
+            Numbered::ExtendedOperator(name) => (Kind::ExtendedOperator, Some(name)),
+            Numbered::FunctionParam => (Kind::FunctionParam, None),
+            Numbered::Lambda(parameters) => (Kind::Lambda, Some(parameters)),
+            Numbered::Number => (Kind::Number, None),
+            Numbered::Operator => (Kind::Operator, None),
+            Numbered::SyntheticParam => (Kind::SyntheticParam, None),
+            Numbered::TemplateParam => (Kind::TemplateParam, None),
+            Numbered::UnnamedType => (Kind::UnnamedType, None),
+        };
         self.push(Node { kind, left, right: None, num, text: Text::None })
     }
 
-    pub fn list(&mut self, kind: Kind, items: Vec<Id>) -> Id {
-        let mut list = None;
-        for item in items.into_iter().rev() {
-            list = Some(self.add(kind, Some(item), list));
+    /// An empty list still needs a node to distinguish it from an absent list.
+    #[inline]
+    pub fn list(&mut self, list_kind: ListKind, mut items: Vec<Id>) -> Id {
+        let kind = match list_kind {
+            ListKind::Arguments => Kind::ArgList,
+            ListKind::TemplateArguments => Kind::TemplateArgList,
+        };
+        let Some(last) = items.pop() else {
+            return self.add(kind, None, None);
+        };
+        let mut list = self.add(kind, Some(last), None);
+        while let Some(item) = items.pop() {
+            list = self.add(kind, Some(item), Some(list));
         }
-        list.expect("a list has an item")
+        list
     }
 
     pub fn is_void(&self, id: Id) -> bool {
@@ -307,9 +366,8 @@ pub const FLOAT_N: i64 = 34;
 pub const BFLOAT16: i64 = 35;
 
 /// The operator spelled by its two-byte ABI code.
-pub fn operator(code: &[u8]) -> Option<i64> {
-    let bytes: [u8; 2] = code.try_into().ok()?;
-    OPERATOR_RECORDS.binary_search_by_key(&u16::from_be_bytes(bytes), |row| row.0).ok().map(|index| index as i64)
+pub fn operator(code: [u8; 2]) -> Option<i64> {
+    OPERATOR_RECORDS.binary_search_by_key(&u16::from_be_bytes(code), |row| row.0).ok().map(|index| index as i64)
 }
 
 /// (ABI code, printed name, operand count) of operator `index`.
@@ -330,4 +388,30 @@ pub fn standard_substitution(code: u8) -> Option<(&'static str, &'static str, &'
 pub struct ExpressionContext {
     pub template: bool,
     pub parentheses: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, ListKind, StaticName, Tree};
+
+    #[test]
+    fn lists_preserve_empty_nodes_and_argument_order() {
+        let mut tree = Tree::new(b"");
+        let first = tree.static_name(StaticName::Name, "auto");
+        let second = tree.static_name(StaticName::StandardSubstitution, "std");
+        assert_eq!(tree.kind(first), Kind::Name);
+        assert_eq!(tree.kind(second), Kind::SubStd);
+        for (list, kind) in [(ListKind::Arguments, Kind::ArgList), (ListKind::TemplateArguments, Kind::TemplateArgList)]
+        {
+            let empty = tree.list(list, vec![]);
+            assert_eq!(tree.kind(empty), kind);
+            assert_eq!((tree.node(empty).left, tree.node(empty).right), (None, None));
+            let head = tree.list(list, vec![first, second]);
+            let tail = tree.node(head).right.unwrap();
+            assert_eq!(tree.kind(head), kind);
+            assert_eq!(tree.node(head).left, Some(first));
+            assert_eq!(tree.kind(tail), kind);
+            assert_eq!((tree.node(tail).left, tree.node(tail).right), (Some(second), None));
+        }
+    }
 }

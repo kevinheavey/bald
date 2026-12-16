@@ -29,7 +29,7 @@ use bald_elf_sparc64::{
     R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, rtype_name,
 };
 use bald_got_types::GotEntry;
-use bald_input_types::{FileId, ObjectFile, SectionRelocationId};
+use bald_input_types::{FileId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
@@ -65,8 +65,10 @@ pub fn gotdata_form(interposable: bool, absolute: bool) -> GotData {
 
 /// The object's own symbol for `__tls_get_addr`, which the assembler adds
 /// beside every general- and local-dynamic call.
-pub fn tls_get_addr_symbol(obj: &ObjectFile) -> Option<usize> {
-    (obj.first_global..obj.symbols.len()).find(|&i| obj.sym_name(&obj.symbols[i]) == b"__tls_get_addr")
+pub fn tls_get_addr_symbol(obj: &ObjectFile) -> Option<SymbolId> {
+    (obj.first_global..obj.symbols.len())
+        .find(|&i| obj.sym_name(&obj.symbols[i]) == b"__tls_get_addr")
+        .map(SymbolId::from_usize_unchecked)
 }
 
 /// Scan one file's allocated relocations. `pie` matters only to refuse
@@ -302,7 +304,7 @@ impl RelocScan for Sparc64 {
     /// `__tls_get_addr`, so ask for that function's PLT entry here.
     fn finish(&mut self, cx: &FileCx<'_>, out: &mut Demands) -> Result<()> {
         if self.calls_tls_get_addr {
-            let Some(g) = tls_get_addr_symbol(cx.obj).and_then(|si| cx.global(si)) else {
+            let Some(g) = tls_get_addr_symbol(cx.obj).and_then(|si| cx.global(si.index())) else {
                 return Err(bald_error::unsupported(format!(
                     "{}: a general- or local-dynamic TLS call needs `__tls_get_addr`, \
                      which the object does not name",

@@ -76,9 +76,9 @@ fn body_alignment_is_not_classified_as_an_unconditional_empty_label() {
     // GNU 2.44 can retain actual padding. A provisional zero size does not
     // license discarding this body's alignment or its eventual allocation.
     assert!(!bald_layout_insert_contract::empty_label(Some(&script), &outputs.secs[table]));
-    assert!(bald_layout_insert_contract::empty_load_permissions(Some(&script), &outputs.secs[table]));
+    assert!(bald_layout_insert_contract::empty_load_permissions(&script, &outputs.secs[table]));
     outputs.secs[table].size = 1;
-    assert!(!bald_layout_insert_contract::empty_load_permissions(Some(&script), &outputs.secs[table]));
+    assert!(!bald_layout_insert_contract::empty_load_permissions(&script, &outputs.secs[table]));
 }
 
 #[test]

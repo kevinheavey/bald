@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use bald_address_domains::FileOffset;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_write::write_sleb128 as sleb;
 use bald_elf_abi::layout::Layout;
@@ -75,8 +76,19 @@ impl Format {
     }
 
     #[inline]
-    fn word(self, bytes: &[u8], index: usize) -> u64 {
-        if self.wide { Le::get_at::<u64>(bytes, index * 8) } else { u64::from(Le::get_at::<u32>(bytes, index * 4)) }
+    fn offset(self, record: &[u8]) -> u64 {
+        if self.wide { Le::get_at::<u64>(record, 0) } else { u64::from(Le::get_at::<u32>(record, 0)) }
+    }
+
+    #[inline]
+    fn info(self, record: &[u8]) -> u64 {
+        if self.wide { Le::get_at::<u64>(record, 8) } else { u64::from(Le::get_at::<u32>(record, 4)) }
+    }
+
+    #[inline]
+    fn addend(self, record: &[u8]) -> Option<i64> {
+        self.rela
+            .then(|| if self.wide { Le::get_at::<i64>(record, 16) } else { i64::from(Le::get_at::<i32>(record, 8)) })
     }
 }
 
@@ -105,13 +117,11 @@ fn fields(raw: &[u8], format: Format, mut emit: impl FnMut(i64)) {
     emit(if rela { 8 } else { 0 });
     let (mut offset, mut addend) = (0u64, 0i64);
     for record in raw.chunks_exact(stride) {
-        let next = format.word(record, 0);
+        let next = format.offset(record);
         emit(next.wrapping_sub(offset) as i64);
         offset = next;
-        emit(format.word(record, 1) as i64);
-        if rela {
-            let next =
-                if format.wide { format.word(record, 2) as i64 } else { format.word(record, 2) as u32 as i32 as i64 };
+        emit(format.info(record) as i64);
+        if let Some(next) = format.addend(record) {
             emit(next.wrapping_sub(addend));
             addend = next;
         }
@@ -187,9 +197,16 @@ fn set_section_size(image: &mut [u8], shoff: usize, index: usize, wide: bool, bi
     Ok(())
 }
 
-pub fn pack_into(image: &mut [u8], offset: u64, reservation: u64, count: u64, wide: bool, rela: bool) -> Result<u64> {
+pub fn pack_into(
+    image: &mut [u8],
+    offset: FileOffset,
+    reservation: u64,
+    count: u64,
+    wide: bool,
+    rela: bool,
+) -> Result<u64> {
     let stride = Format { wide, rela }.stride();
-    let start = offset as usize;
+    let start = offset.get() as usize;
     let end = start + count as usize * stride;
     let packed = encode(&image[start..end], wide, rela)?;
     ensure!(packed.len() as u64 <= reservation, "APS2 reservation exceeded");

@@ -335,7 +335,6 @@ pub fn read<'a>(
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
     let Some(mut population) =
         analyze(par, image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners))
-            .ok()?
     else {
         return (!winners.is_empty())
             .then_some(Outcome::FullLink("a competing symbol has no independent section ownership proof"));

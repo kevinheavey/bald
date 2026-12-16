@@ -66,7 +66,7 @@ impl<'link> LazyRelocations<'link> {
                 bald_reloc_wire::decode_into(wire, machine, bytes, target, &mut rows)?;
                 Relocations::Full(storage.retain(rows).as_slice())
             }
-            LazyEncoding::Profile(bytes, symbols) => crate::decoded::profile(storage, bytes, symbols.get())?,
+            LazyEncoding::Profile(bytes, symbols) => crate::decoded::profile(storage, bytes, symbols)?,
             LazyEncoding::Crel(table) => {
                 crate::decoded::retained(storage, table).context("invalid CREL relocation table")?.0
             }

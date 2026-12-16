@@ -170,7 +170,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
 }
 #[inline(always)]
 fn size(input: ApplyInput<'_, '_>) -> Option<u64> {
-    let section = input.job.section.section().index();
+    let section = input.job.section.section();
     let symbol = InputSymbolId::new(input.job.section.file(), SymbolId::from_usize_unchecked(input.sym_idx));
     (input.layout).size_in_place(input.obj, input.resolution, section, symbol)
 }

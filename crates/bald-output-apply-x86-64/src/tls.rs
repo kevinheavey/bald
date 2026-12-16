@@ -1,8 +1,7 @@
 use crate::ApplyInput;
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_got_types::tls::Addend;
-use bald_got_types::{GotEntry, GotTarget};
+use bald_got_types::GotEntry;
 use bald_input_types::{InputSymbolId, SymbolId};
 use bald_output_apply_util::{check_i32, write32_at_off, write64_at_off};
 use bald_output_apply_x86_64_errors::reloc_err;
@@ -59,23 +58,36 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         }
     }
 }
-#[inline(always)]
-fn got_entry(input: ApplyInput<'_, '_>, kind: fn(GotTarget) -> GotEntry) -> Result<i64> {
-    tls_entry(input, kind, 0, Addend::Ignore)
+enum TlsSlot {
+    Index,
+    Descriptor,
+    TpOff,
+    RelaxedTpOff,
 }
 #[inline(always)]
-fn tls_entry(input: ApplyInput<'_, '_>, kind: fn(GotTarget) -> GotEntry, addend: i64, policy: Addend) -> Result<i64> {
+fn tls_entry(input: ApplyInput<'_, '_>, slot: TlsSlot) -> Result<i64> {
     let target = got_target(
         input.obj,
         input.resolution,
         InputSymbolId::new(input.job.section.file(), SymbolId::from_u32(input.rela.sym())),
     )?;
-    Ok(input.layout.got_addr.wrapping_add(input.layout.got.tls_offset(target, kind, addend, policy)?) as i64)
+    let (entry, bias) = match slot {
+        TlsSlot::Index => (GotEntry::TlsIndex(target), 0),
+        TlsSlot::Descriptor => (GotEntry::TlsDesc(target), 0),
+        TlsSlot::TpOff => (GotEntry::TpOff(target), 0),
+        // Only transitions to initial-exec fold the PC-relative bias into the address.
+        TlsSlot::RelaxedTpOff => (GotEntry::TpOff(target), tls_bias(input)),
+    };
+    let offset = input.layout.got.offset_of(entry)?.wrapping_add_signed(bias);
+    Ok(input.layout.got_addr.wrapping_add(offset) as i64)
+}
+#[inline(always)]
+fn tls_bias(input: ApplyInput<'_, '_>) -> i64 {
+    if input.layout.lld { input.addend.wrapping_add(4) } else { 0 }
 }
 #[inline(always)]
 fn local_offset(input: ApplyInput<'_, '_>) -> i64 {
-    let bias = if input.layout.lld { input.addend.wrapping_add(4) } else { 0 };
-    tls_symbol(input).wrapping_sub(input.thread_pointer).wrapping_add(bias)
+    tls_symbol(input).wrapping_sub(input.thread_pointer).wrapping_add(tls_bias(input))
 }
 #[inline(always)]
 fn tls_symbol(input: ApplyInput<'_, '_>) -> i64 {
@@ -153,7 +165,7 @@ fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
             "initial-exec TLS GOT relocation requires the PC-relative -4 addend",
         ));
     }
-    let slot = got_entry(input, GotEntry::TpOff)?;
+    let slot = tls_entry(input, TlsSlot::TpOff)?;
     put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range")
 }
 #[inline(always)]
@@ -161,7 +173,7 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);
     if layout.shared && !initial_exec {
-        let slot = got_entry(input, GotEntry::TlsIndex)?;
+        let slot = tls_entry(input, TlsSlot::Index)?;
         put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range")?;
         return Ok(false);
     }
@@ -172,12 +184,7 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
         (GdForm::Small, true) => {
             const IE: [u8; 12] = [0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0, 0x48, 0x03, 0x05];
             dst[off - 4..off + 8].copy_from_slice(&IE);
-            let value = tls_entry(
-                input,
-                GotEntry::TpOff,
-                if layout.lld { addend.wrapping_add(4) } else { 0 },
-                Addend::Address,
-            )? - (place + 12);
+            let value = tls_entry(input, TlsSlot::RelaxedTpOff)? - (place + 12);
             if check_i32(value).is_err() {
                 input.range_error::<INSPECT>("GOT TP offset out of range")?;
             }
@@ -200,8 +207,7 @@ fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<
             dst[off + 13..off + 19].copy_from_slice(&NOPW);
             let value = if imported {
                 dst[off + 6..off + 9].copy_from_slice(&[0x48, 0x03, 0x05]);
-                tls_entry(input, GotEntry::TpOff, if layout.lld { addend.wrapping_add(4) } else { 0 }, Addend::Address)?
-                    - (place + 13)
+                tls_entry(input, TlsSlot::RelaxedTpOff)? - (place + 13)
             } else {
                 dst[off + 6..off + 9].copy_from_slice(&[0x48, 0x8d, 0x80]);
                 local_offset(input)
@@ -267,7 +273,7 @@ fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);
     if layout.shared && !initial_exec {
-        let slot = got_entry(input, GotEntry::TlsDesc)?;
+        let slot = tls_entry(input, TlsSlot::Descriptor)?;
         return put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range");
     }
     let apx = rtype == bald_elf_types::R_X86_64_CODE_4_GOTPC32_TLSDESC;
@@ -276,8 +282,7 @@ fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
     }
     if imported(input) || initial_exec {
         dst[off - 2] = 0x8b;
-        let slot =
-            tls_entry(input, GotEntry::TpOff, if layout.lld { addend.wrapping_add(4) } else { 0 }, Addend::Address)?;
+        let slot = tls_entry(input, TlsSlot::RelaxedTpOff)?;
         put_i32::<INSPECT>(dst, input, slot.wrapping_sub(4).wrapping_sub(place), "GOT TP offset out of range")?;
     } else {
         // DESC → LE: rebuild the prefix because the register moves to ModRM.rm.

@@ -113,6 +113,37 @@ impl RangeThunk {
 }
 const _: [(); 16] = [(); std::mem::size_of::<RangeThunk>()];
 
+/// PE common symbols use the same cap when allocated and when repacked.
+#[derive(Clone, Copy)]
+pub enum CommonAlignment {
+    Gnu = 16,
+    Msvc = 32,
+}
+
+impl CommonAlignment {
+    #[inline]
+    pub fn for_size(self, size: u64) -> u64 {
+        size.min(self as u64).next_power_of_two()
+    }
+}
+
+#[test]
+fn common_alignment_caps_before_rounding() {
+    for (kind, cap) in [(CommonAlignment::Gnu, 16), (CommonAlignment::Msvc, 32)] {
+        for size in 0_u64..=64 {
+            assert_eq!(kind.for_size(size), size.next_power_of_two().min(cap));
+        }
+        assert_eq!(kind.for_size(u64::MAX), cap);
+    }
+}
+
+impl StdcallExports {
+    #[inline]
+    pub fn common_alignment(&self) -> CommonAlignment {
+        if self.msvc { CommonAlignment::Msvc } else { CommonAlignment::Gnu }
+    }
+}
+
 /// GNU ld's i386 stdcall export options.
 #[derive(Clone, Copy, Debug)]
 pub struct StdcallExports {

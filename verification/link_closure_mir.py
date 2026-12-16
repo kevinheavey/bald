@@ -31,6 +31,7 @@ def normalized(mir):
     return text.replace("(u64, u32, u32)", "Row")
 
 
+# The rows are the slice view of the sorted index, before the partition search.
 SHAPE = """matching(_1: &SortedIndex<impl AsRef<[Row]>>, _2: u64) -> std::iter::Map<TakeWhile<std::slice::Iter<'_, Row>, c1>, c2> {
 bb0: {
 _4 = &((*_1).0: impl AsRef<[Row]>);
@@ -118,6 +119,7 @@ def check():
         if emit(mir.replace(before, after)) == result:
             raise ValueError(f"ignored search change {after}")
     for before, after in [
+        ("::as_ref(", "::as_mut("),
         ("start: copy _5", "start: const 0_usize"),
         ("::take_while::", "::skip_while::"),
         ("hash: copy _2", "hash: const 0_u64"),
@@ -127,7 +129,7 @@ def check():
         except ValueError:
             continue
         raise ValueError(f"unsupported search change accepted: {after}")
-    print("Verified movement index MIR with six mutation controls", flush=True)
+    print("Verified movement index MIR with seven mutation controls", flush=True)
 
 
 if __name__ == "__main__":

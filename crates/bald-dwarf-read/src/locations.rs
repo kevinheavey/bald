@@ -1,3 +1,12 @@
+use bald_binary_read::endian::Endian;
+
+/// Width of an address in a DWARF location list.
+#[derive(Clone, Copy)]
+pub enum AddressWidth {
+    Bits32 = 4,
+    Bits64 = 8,
+}
+
 /// Repair a GNU zero tombstone only when another row in the same input list
 /// survives. Effective relocations (excluding NONE) distinguish a zero-valued
 /// entry from a real terminator.
@@ -6,37 +15,35 @@
 pub fn preserve_live_rows<I: Clone + Iterator<Item = u64>>(
     source: &[u8],
     output: &mut [u8],
-    word: usize,
+    width: AddressWidth,
     big: bool,
     relocations: I,
 ) -> Option<usize> {
-    if !matches!(word, 4 | 8) || output.len() < source.len() {
+    if output.len() < source.len() {
         return None;
     }
+    let order = if big { Endian::Big } else { Endian::Little };
     if !relocations.clone().is_sorted() {
         let mut offsets: Vec<_> = relocations.collect();
         offsets.sort_unstable();
-        return ordered(source, output, word, big, offsets.into_iter());
+        return ordered(source, output, width, order, offsets.into_iter());
     }
-    ordered(source, output, word, big, relocations)
-}
-
-fn number(bytes: &[u8], at: usize, width: usize, big: bool) -> Option<u64> {
-    let field = bytes.get(at..at.checked_add(width)?)?;
-    Some(if big {
-        field.iter().fold(0, |n, &b| n << 8 | u64::from(b))
-    } else {
-        field.iter().rev().fold(0, |n, &b| n << 8 | u64::from(b))
-    })
+    ordered(source, output, width, order, relocations)
 }
 
 fn ordered(
     source: &[u8],
     output: &mut [u8],
-    word: usize,
-    big: bool,
+    width: AddressWidth,
+    order: Endian,
     relocations: impl Iterator<Item = u64>,
 ) -> Option<usize> {
+    let word = width as usize;
+    let big = order == Endian::Big;
+    let address = |bytes: &[u8], at| match width {
+        AddressWidth::Bits32 => order.read32(bytes, at).map(u64::from),
+        AddressWidth::Bits64 => order.read64(bytes, at),
+    };
     let mut relocations = relocations.peekable();
     let (mut at, mut pending) = (0, None);
     let mut last_terminator = 0;
@@ -48,8 +55,8 @@ fn ordered(
         }
         let low_relocated = relocations.peek().is_some_and(|&offset| offset < (at + word) as u64);
         let relocated = relocations.peek().is_some_and(|&offset| offset < (at + 2 * word) as u64);
-        let low = number(source, at, word, big)?;
-        let high = number(source, at + word, word, big)?;
+        let low = address(source, at)?;
+        let high = address(source, at + word)?;
         if (low, high) == (0, 0) && !relocated {
             pending = None;
             at += 2 * word;
@@ -59,18 +66,18 @@ fn ordered(
         if low == maximum && !low_relocated {
             // Zero may be a discarded base or a valid address zero. Without
             // target ownership, do not misclassify relative rows as survivors.
-            if relocated && number(output, at + word, word, big)? == 0 {
+            if relocated && address(output, at + word)? == 0 {
                 return None;
             }
             at += 2 * word; // Base-address selections have no expression.
             continue;
         }
-        let length = number(source, at + 2 * word, 2, big)? as usize;
+        let length = usize::from(order.read16(source, at + 2 * word)?);
         let end = at.checked_add(2 * word + 2)?.checked_add(length)?;
         if end > source.len() {
             return None;
         }
-        let zero = number(output, at, word, big)? == 0 && number(output, at + word, word, big)? == 0;
+        let zero = address(output, at)? == 0 && address(output, at + word)? == 0;
         if zero && relocated {
             pending.get_or_insert(at);
         } else if let Some(start) = pending.take() {
@@ -84,7 +91,7 @@ fn ordered(
     let mut repaired = 0;
     for (mut start, end) in spans {
         while start < end {
-            let low = number(output, start, word, big)?;
+            let low = address(output, start)?;
             if low == maximum {
                 start += 2 * word;
                 continue;
@@ -94,7 +101,7 @@ fn ordered(
                 output[field + if big { word - 1 } else { 0 }] = 1;
             }
             repaired += 1;
-            start += 2 * word + 2 + number(source, start + 2 * word, 2, big)? as usize;
+            start += 2 * word + 2 + usize::from(order.read16(source, start + 2 * word)?);
         }
     }
     Some(repaired)

@@ -37,7 +37,7 @@ pub fn write_discovered(
                     if !fragment.owned {
                         continue;
                     }
-                    let offset = validated.offset(output_section.offset.get()) + fragment.out_off as usize;
+                    let offset = validated.offset(output_section.offset) + fragment.out_off as usize;
                     let input_start = fragment.in_off as usize;
                     let len = fragment.len as usize;
                     // SAFETY: owned fragments have unique assigned ranges and
@@ -118,9 +118,9 @@ struct ValidatedMergeOutput {
 
 impl ValidatedMergeOutput {
     #[inline]
-    fn offset(&self, offset: u64) -> usize {
-        debug_assert!(offset <= self.len as u64);
-        offset as usize
+    fn offset(&self, offset: FileOffset) -> usize {
+        debug_assert!(offset.get() <= self.len as u64);
+        offset.get() as usize
     }
 }
 

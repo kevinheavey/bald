@@ -2,11 +2,11 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub fn arguments(words: Vec<OsString>) -> Result<(Vec<String>, bool), String> {
+pub fn arguments(words: Vec<OsString>) -> (Vec<String>, bool) {
     super::text_with(words, tokens)
 }
 
-pub fn tokens(words: Vec<OsString>) -> Result<Vec<String>, String> {
+pub fn tokens(words: Vec<OsString>) -> Vec<String> {
     super::transport_words(words, true)
 }
 

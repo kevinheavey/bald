@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-address-domains.workspace = true
 bald-elf-types.workspace = true
 bald-binary-read.workspace = true
 bald-input-fingerprint.workspace = true

@@ -4,7 +4,7 @@ use crate::interface::{self, ExternalKind, Import};
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::binary::Reader;
 use bald_wasm_instructions::skip_expression;
-use bald_wasm_sections::Sections;
+use bald_wasm_sections::{Payload, Sections};
 use bald_wasm_types::types::InputTypes;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -54,9 +54,9 @@ impl Library {
             let section = section?;
             ensure!(section.id() <= 13, "unsupported shared-library section");
             let mut reader = Reader::new(section.data());
-            match section.id() {
-                1 => types.read(section.data())?,
-                2 => interface::imports(&mut reader, |import| {
+            match (section.id(), section.payload()) {
+                (1, _) => types.read(section.data())?,
+                (2, _) => interface::imports(&mut reader, |import| {
                     match import {
                         Import::Func(ty) => functions.push(ty),
                         Import::Global(bytes) => {
@@ -72,37 +72,37 @@ impl Library {
                     }
                     Ok(())
                 })?,
-                3 => {
+                (3, _) => {
                     for _ in 0..reader.u32()? {
                         functions.push(reader.u32()?);
                         defined_functions += 1;
                     }
                 }
-                6 => {
+                (6, _) => {
                     for _ in 0..reader.u32()? {
                         globals.push(bald_wasm_value_types::read_global(&mut reader)?);
                         skip_expression(&mut reader)?;
                     }
                 }
-                13 => {
+                (13, _) => {
                     for _ in 0..reader.u32()? {
                         tags.push(interface::tag(&mut reader)?);
                     }
                 }
-                5 => {
+                (5, _) => {
                     for _ in 0..reader.u32()? {
                         memory64 |= interface::memory(&mut reader)?;
                         memories += 1;
                     }
                 }
-                4 => {
+                (4, _) => {
                     for _ in 0..reader.u32()? {
                         interface::table::<true>(&mut reader)?;
                         tables += 1;
                     }
                 }
-                10 => code_bodies = section.count().unwrap() as usize,
-                7 => {
+                (10, Payload::Vector(n)) => code_bodies = n as usize,
+                (7, _) => {
                     for _ in 0..reader.u32()? {
                         exports.push(interface::Export {
                             name: interface::name(&mut reader)?,
@@ -111,10 +111,10 @@ impl Library {
                         });
                     }
                 }
-                0 if section.custom().is_some_and(|s| s.name() == "dylink.0") => {
+                (0, Payload::Custom(custom)) if custom.name() == "dylink.0" => {
                     ensure!(!found, "duplicate dylink.0 section");
                     found = true;
-                    let mut r = Reader::new(section.custom().unwrap().data());
+                    let mut r = Reader::new(custom.data());
                     let mut seen = BTreeSet::new();
                     while !r.done() {
                         let kind = r.byte()?;

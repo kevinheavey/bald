@@ -368,7 +368,7 @@ fn section_name_or_empty<'a>(view: Elf64View<'a>, section: SectionHeader<'a>) ->
 /// Checked zero-copy section walk. Malformed or unpatchable inputs decline;
 /// the cached architecture is compared before any patch judgment.
 pub fn fingerprint(data: &[u8]) -> Option<Fingerprint> {
-    fingerprint_keeping::<false>(data, true, None, &[], None, None)
+    fingerprint_keeping(data, Mode::Full)
 }
 
 /// A fingerprint for the cache, which needs decoded CREL records only for
@@ -383,13 +383,13 @@ pub fn fingerprint_for_cache(
     opaque: &[SectionId],
 ) -> Option<Fingerprint> {
     let placed = (!incremental).then_some(placed);
-    fingerprint_keeping::<true>(data, incremental, placed, opaque, None, None)
+    fingerprint_keeping(data, Mode::Record { placed, opaque })
 }
 
 /// Skip selected body hashes; callers must compare these bytes with a proved
 /// output. Structural and relocation-window proofs remain complete.
 pub fn fingerprint_for_patch(data: &[u8], output_compared: &dyn Fn(usize) -> bool) -> Option<Fingerprint> {
-    fingerprint_keeping::<false>(data, true, None, &[], Some(output_compared), None)
+    fingerprint_keeping(data, Mode::Patch { output_compared, proofs: None })
 }
 
 /// Reuse checked cache proofs for unchanged tables and protected bytes.
@@ -398,7 +398,7 @@ pub fn fingerprint_for_patch_reusing(
     output_compared: &dyn Fn(usize) -> bool,
     proofs: &WindowProofs<'_>,
 ) -> Option<Fingerprint> {
-    fingerprint_keeping::<false>(data, true, None, &[], Some(output_compared), Some(proofs))
+    fingerprint_keeping(data, Mode::Patch { output_compared, proofs: Some(proofs) })
 }
 
 /// Cross-object size dependencies survive even when an object's patch
@@ -430,331 +430,356 @@ pub fn size_dependencies(data: &[u8]) -> Option<bool> {
     Some(false)
 }
 
-fn fingerprint_keeping<const RECORD_PROOFS: bool>(
-    data: &[u8],
-    keep_decoded: bool,
-    placed: Option<&dyn Fn(usize) -> bool>,
-    opaque: &[SectionId],
-    output_compared: Option<&dyn Fn(usize) -> bool>,
-    cached_windows: Option<&WindowProofs<'_>>,
-) -> Option<Fingerprint> {
-    let view = Elf64View::parse(data).ok()?;
-    let arch = Arch::from_machine(view.machine())?;
-    // A transcoded image keeps some tables in its input's form (`bald_reloc_wire`).
-    let kind = bald_reloc_wire::image_kind(data);
-    let wire_of =
-        |sh: bald_elf64_view::SectionHeader<'_>| bald_reloc_wire::form(kind, sh.section_type(), sh.entry_size());
-    // Transcoded tables retain their target payload bytes. New width/order
-    // paths are checked for same-size edits by the patch planner. PPC64 code
-    // protects relocated instructions; descriptor sections remain opaque.
-    if view.object_type() != ET_REL
-        || !matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64 | Arch::X86 | Arch::Ppc64 | Arch::S390x)
-    {
-        return None;
-    }
-    let shnum = view.section_count();
-    let bytes_of = |span: FileSpan| &data[span.offset..span.offset + span.len];
-    let sec_range = |i: usize| -> Option<SectionView> {
-        let sh = view.section(i)?;
-        let sh_type = sh.section_type();
-        let body = if sh_type == SHT_NOBITS {
-            FileSpan { offset: 0, len: 0 }
-        } else {
-            let range = sh.file_range(data.len())?;
-            FileSpan { offset: range.start, len: range.len() }
+enum Mode<'a> {
+    Full,
+    Record { placed: Option<&'a dyn Fn(usize) -> bool>, opaque: &'a [SectionId] },
+    Patch { output_compared: &'a dyn Fn(usize) -> bool, proofs: Option<&'a WindowProofs<'a>> },
+}
+
+#[inline(always)]
+fn fingerprint_keeping(data: &[u8], mode: Mode<'_>) -> Option<Fingerprint> {
+    // Flatten only at this private call boundary. Both validation modes share
+    // one compiled walk and recording specializes away the proof probes.
+    fn walk<const RECORD_PROOFS: bool>(
+        data: &[u8],
+        placed: Option<&dyn Fn(usize) -> bool>,
+        opaque: &[SectionId],
+        output_compared: Option<&dyn Fn(usize) -> bool>,
+        cached_windows: Option<&WindowProofs<'_>>,
+    ) -> Option<Fingerprint> {
+        let keep_decoded = placed.is_none();
+        let view = Elf64View::parse(data).ok()?;
+        let arch = Arch::from_machine(view.machine())?;
+        // A transcoded image keeps some tables in its input's form (`bald_reloc_wire`).
+        let kind = bald_reloc_wire::image_kind(data);
+        let wire_of =
+            |sh: bald_elf64_view::SectionHeader<'_>| bald_reloc_wire::form(kind, sh.section_type(), sh.entry_size());
+        // Transcoded tables retain their target payload bytes. New width/order
+        // paths are checked for same-size edits by the patch planner. PPC64 code
+        // protects relocated instructions; descriptor sections remain opaque.
+        if view.object_type() != ET_REL
+            || !matches!(arch, Arch::X86_64 | Arch::Aarch64 | Arch::Riscv64 | Arch::X86 | Arch::Ppc64 | Arch::S390x)
+        {
+            return None;
+        }
+        let shnum = view.section_count();
+        let bytes_of = |span: FileSpan| &data[span.offset..span.offset + span.len];
+        let sec_range = |i: usize| -> Option<SectionView> {
+            let sh = view.section(i)?;
+            let sh_type = sh.section_type();
+            let body = if sh_type == SHT_NOBITS {
+                FileSpan { offset: 0, len: 0 }
+            } else {
+                let range = sh.file_range(data.len())?;
+                FileSpan { offset: range.start, len: range.len() }
+            };
+            Some(SectionView { sh_type, flags: sh.flags(), body, wire: wire_of(sh) })
         };
-        Some(SectionView { sh_type, flags: sh.flags(), body, wire: wire_of(sh) })
-    };
-    // The symtab: its strtab's hash, a masked (st_size-zeroed) entry hash,
-    // and the per-symbol sizes for the drift check.
-    let mut strtab_hash = 0u64;
-    let mut masked_symtab_hash = 0u64;
-    let mut symtab_idx = None;
-    let mut sym_sizes: Vec<u32> = Vec::new();
-    let mut branch_target = false;
-    // The symbol table and its strings, for naming jumps' targets.
-    let mut symbols: (&[u8], &[u8]) = (&[], &[]);
-    for i in 0..shnum {
-        let sh = view.section(i)?;
-        if sh.section_type() == SHT_SYMTAB && symtab_idx.is_none() {
-            symtab_idx = Some(SectionId::from_usize_unchecked(i));
-            symbols.0 = bytes_of(sec_range(i)?.body);
-            let link = sh.link() as usize;
-            if link < shnum {
-                symbols.1 = bytes_of(sec_range(link)?.body);
-                strtab_hash = probe_hash(symbols.1);
-            }
-            let extended = std::cell::LazyCell::new(|| {
-                (0..shnum).find_map(|index| {
-                    let section = view.section(index)?;
-                    (section.section_type() == bald_elf_types::SHT_SYMTAB_SHNDX && section.link() as usize == i)
-                        .then(|| Some(bytes_of(sec_range(index)?.body)))
-                        .flatten()
-                })
-            });
-            let mut h = FNV_OFFSET;
-            for (index, e) in bytes_of(sec_range(i)?.body).as_chunks::<24>().0.iter().enumerate() {
-                h = mix_bytes(h, &e[0..16]); // name, info, other, shndx, value
-                let size = rd_u64(e, 16)?;
-                if !branch_target && size <= 8 && matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-                    let section = u16::from_le_bytes([e[6], e[7]]);
-                    let section = if section == bald_elf_types::SHN_XINDEX {
-                        bald_binary_read::read_u32_le((*extended)?, index.checked_mul(4)?)? as usize
-                    } else if section >= bald_elf_types::SHN_LORESERVE {
-                        usize::MAX
-                    } else {
-                        section as usize
-                    };
-                    branch_target = branches::target(view, data, arch, section, e[4] & 15, rd_u64(e, 8)?)?;
-                }
-                // Sizes beyond the compact table stay immutable: saturation
-                // must not hide edits to their full 64-bit values.
-                if size > u64::from(u32::MAX) {
-                    h = mix_bytes(h, &e[16..24]);
-                }
-                sym_sizes.push(size.min(u32::MAX as u64) as u32);
-            }
-            masked_symtab_hash = h;
-            break;
-        }
-    }
-    // Rela targets: rela_for[i] = index of the SHT_RELA/SHT_CREL section whose
-    // sh_info names section i, and the reverse map.
-    let mut rela_for: Vec<Option<SectionId>> = vec![None; shnum];
-    let mut rela_target: Vec<Option<SectionId>> = vec![None; shnum];
-    for (i, target) in rela_target.iter_mut().enumerate() {
-        let sh = view.section(i)?;
-        if matches!(sh.section_type(), SHT_RELA | SHT_CREL) || wire_of(sh).is_some() {
-            let info = sh.info() as usize;
-            if info < shnum {
-                rela_for[info] = Some(SectionId::from_usize_unchecked(i));
-                *target = Some(SectionId::from_usize_unchecked(info));
-            }
-        }
-    }
-    // Members of COMDAT groups, for `SectionCheck::Ignored`.
-    let mut comdat = vec![false; shnum];
-    if placed.is_some() {
+        // The symtab: its strtab's hash, a masked (st_size-zeroed) entry hash,
+        // and the per-symbol sizes for the drift check.
+        let mut strtab_hash = 0u64;
+        let mut masked_symtab_hash = 0u64;
+        let mut symtab_idx = None;
+        let mut sym_sizes: Vec<u32> = Vec::new();
+        let mut branch_target = false;
+        // The symbol table and its strings, for naming jumps' targets.
+        let mut symbols: (&[u8], &[u8]) = (&[], &[]);
         for i in 0..shnum {
-            let section = sec_range(i)?;
-            let words = bytes_of(section.body).as_chunks::<4>().0;
-            let is_comdat = words.first().map(|word| u32::from_le_bytes(*word)) == Some(GRP_COMDAT);
-            if section.sh_type == SHT_GROUP && is_comdat {
-                for word in &words[1..] {
-                    if let Some(member) = comdat.get_mut(u32::from_le_bytes(*word) as usize) {
-                        *member = true;
+            let sh = view.section(i)?;
+            if sh.section_type() == SHT_SYMTAB && symtab_idx.is_none() {
+                symtab_idx = Some(SectionId::from_usize_unchecked(i));
+                symbols.0 = bytes_of(sec_range(i)?.body);
+                let link = sh.link() as usize;
+                if link < shnum {
+                    symbols.1 = bytes_of(sec_range(link)?.body);
+                    strtab_hash = probe_hash(symbols.1);
+                }
+                let extended = std::cell::LazyCell::new(|| {
+                    (0..shnum).find_map(|index| {
+                        let section = view.section(index)?;
+                        (section.section_type() == bald_elf_types::SHT_SYMTAB_SHNDX && section.link() as usize == i)
+                            .then(|| Some(bytes_of(sec_range(index)?.body)))
+                            .flatten()
+                    })
+                });
+                let mut h = FNV_OFFSET;
+                for (index, e) in bytes_of(sec_range(i)?.body).as_chunks::<24>().0.iter().enumerate() {
+                    h = mix_bytes(h, &e[0..16]); // name, info, other, shndx, value
+                    let size = rd_u64(e, 16)?;
+                    if !branch_target && size <= 8 && matches!(arch, Arch::X86_64 | Arch::Aarch64) {
+                        let section = u16::from_le_bytes([e[6], e[7]]);
+                        let section = if section == bald_elf_types::SHN_XINDEX {
+                            bald_binary_read::read_u32_le((*extended)?, index.checked_mul(4)?)? as usize
+                        } else if section >= bald_elf_types::SHN_LORESERVE {
+                            usize::MAX
+                        } else {
+                            section as usize
+                        };
+                        branch_target = branches::target(view, data, arch, section, e[4] & 15, rd_u64(e, 8)?)?;
+                    }
+                    // Sizes beyond the compact table stay immutable: saturation
+                    // must not hide edits to their full 64-bit values.
+                    if size > u64::from(u32::MAX) {
+                        h = mix_bytes(h, &e[16..24]);
+                    }
+                    sym_sizes.push(size.min(u32::MAX as u64) as u32);
+                }
+                masked_symtab_hash = h;
+                break;
+            }
+        }
+        // Rela targets: rela_for[i] = index of the SHT_RELA/SHT_CREL section whose
+        // sh_info names section i, and the reverse map.
+        let mut rela_for: Vec<Option<SectionId>> = vec![None; shnum];
+        let mut rela_target: Vec<Option<SectionId>> = vec![None; shnum];
+        for (i, target) in rela_target.iter_mut().enumerate() {
+            let sh = view.section(i)?;
+            if matches!(sh.section_type(), SHT_RELA | SHT_CREL) || wire_of(sh).is_some() {
+                let info = sh.info() as usize;
+                if info < shnum {
+                    rela_for[info] = Some(SectionId::from_usize_unchecked(i));
+                    *target = Some(SectionId::from_usize_unchecked(info));
+                }
+            }
+        }
+        // Members of COMDAT groups, for `SectionCheck::Ignored`.
+        let mut comdat = vec![false; shnum];
+        if placed.is_some() {
+            for i in 0..shnum {
+                let section = sec_range(i)?;
+                let words = bytes_of(section.body).as_chunks::<4>().0;
+                let is_comdat = words.first().map(|word| u32::from_le_bytes(*word)) == Some(GRP_COMDAT);
+                if section.sh_type == SHT_GROUP && is_comdat {
+                    for word in &words[1..] {
+                        if let Some(member) = comdat.get_mut(u32::from_le_bytes(*word) as usize) {
+                            *member = true;
+                        }
                     }
                 }
             }
         }
-    }
-    let mut window_proof_bytes = Vec::new();
-    let mut size_relocations = false;
-    let mut branch_hash = FNV_OFFSET;
-    let mut eh = None;
-    let mut eh_count = 0;
-    let mut secs = Vec::with_capacity(shnum);
-    let mut patch_windows = output_compared.map(|_| Vec::with_capacity(shnum));
-    // A successful probe has just hashed this table in this immutable input.
-    // Retain one digest for its later section visit, never across invocations.
-    let mut verified_table: Option<(SectionId, u64)> = None;
-    for (i, &rela_idx) in rela_for.iter().enumerate() {
-        let sh = view.section(i)?;
-        let section = sec_range(i)?;
-        let bytes = bytes_of(section.body);
-        let name = section_name_or_empty(view, sh);
-        // Reuse this name/body view instead of walking every section again
-        // after fingerprinting, including on large ordinary patch links.
-        if name == b".eh_frame" {
-            eh_count += 1;
-            if section.sh_type == SHT_PROGBITS
-                && !bytes.is_empty()
-                && let Some(records) = eh_records(bytes)
-            {
-                eh = Some(EhFp {
-                    shndx: SectionId::from_usize_unchecked(i),
-                    struct_hash: records.struct_hash,
-                    fdes: records.fdes,
+        let mut window_proof_bytes = Vec::new();
+        let mut size_relocations = false;
+        let mut branch_hash = FNV_OFFSET;
+        let mut eh = None;
+        let mut eh_count = 0;
+        let mut secs = Vec::with_capacity(shnum);
+        let mut patch_windows = output_compared.map(|_| Vec::with_capacity(shnum));
+        // A successful probe has just hashed this table in this immutable input.
+        // Retain one digest for its later section visit, never across invocations.
+        let mut verified_table: Option<(SectionId, u64)> = None;
+        for (i, &rela_idx) in rela_for.iter().enumerate() {
+            let sh = view.section(i)?;
+            let section = sec_range(i)?;
+            let bytes = bytes_of(section.body);
+            let name = section_name_or_empty(view, sh);
+            // Reuse this name/body view instead of walking every section again
+            // after fingerprinting, including on large ordinary patch links.
+            if name == b".eh_frame" {
+                eh_count += 1;
+                if section.sh_type == SHT_PROGBITS
+                    && !bytes.is_empty()
+                    && let Some(records) = eh_records(bytes)
+                {
+                    eh = Some(EhFp {
+                        shndx: SectionId::from_usize_unchecked(i),
+                        struct_hash: records.struct_hash,
+                        fdes: records.fdes,
+                    });
+                }
+            }
+            let eligible = drift_eligible(section.sh_type, section.flags, name, view.machine())
+                && opaque.binary_search(&SectionId::from_usize_unchecked(i)).is_err()
+                && !(arch == Arch::Ppc64 && name == b".opd");
+            let debug = name.starts_with(b".debug_") || name.starts_with(b".zdebug_");
+            let mut check = match placed {
+                None => SectionCheck::Hashed,
+                Some(placed) if eligible && placed(i) => SectionCheck::Output,
+                Some(_) if eligible && comdat[i] && !debug => SectionCheck::Ignored,
+                Some(_) if !eligible && symtab_idx.is_none_or(|symtab| symtab.index() != i) && name != b".eh_frame" => {
+                    SectionCheck::Aggregate
+                }
+                Some(_) => SectionCheck::Hashed,
+            };
+            if output_compared.is_some_and(|compare| compare(i)) {
+                check = SectionCheck::Output;
+            }
+            let compared = matches!(check, SectionCheck::Output | SectionCheck::Ignored);
+            let sechash = if section.body.len == 0 || compared {
+                0
+            } else if let Some((_, hash)) = verified_table.filter(|(index, _)| index.index() == i) {
+                hash
+            } else {
+                probe_hash(bytes)
+            };
+            let mut rela = None;
+            let (winhash, windows, regular) = if let Some(rela_idx) = rela_idx.filter(|_| section.body.len > 0) {
+                let table = sec_range(rela_idx.index())?;
+                let alloc = section.flags & SHF_ALLOC != 0;
+                let len = section.body.len;
+                let reused = if eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
+                    cached_windows.and_then(|proofs| proofs.probe(i, arch, section.flags, bytes, bytes_of(table.body)))
+                } else {
+                    None
+                };
+                if let Some(reused) = reused {
+                    verified_table = Some((rela_idx, fold_hash(reused.table_hash)));
+                    // Proofs cover non-executable data; the branch walk has no edges.
+                    rela = Some(RelaRecords::File(table.body));
+                    size_relocations |= reused.size_relocations;
+                    (reused.winhash, Vec::new(), Some(reused.windows))
+                } else {
+                    // An input-form table decodes against the bytes it relocates.
+                    let decoded = match table.wire {
+                        Some(wire) => Some(bald_reloc_wire::decode(wire, view.machine(), bytes_of(table.body), bytes)?),
+                        None if table.sh_type == SHT_CREL => {
+                            // Without explicit addends it has REL semantics, which patching does not handle.
+                            bald_elf_crel::has_addends(bytes_of(table.body)).ok()?.then_some(())?;
+                            Some(bald_elf_crel::decode(bytes_of(table.body)).ok()?)
+                        }
+                        None => None,
+                    };
+                    let windows = if let Some(relas) = decoded {
+                        // The cache keeps decoded records only when it snapshots them.
+                        let pairs = relas.iter().map(|r| Some((r.r_offset, r.r_info as u32, r.r_addend as u64)));
+                        let windows = windows_of(arch, pairs, len, alloc, &mut size_relocations)?;
+                        branch_hash = branches::extend(
+                            branch_hash,
+                            arch,
+                            i,
+                            (section.flags, bytes, symbols),
+                            relas.iter().copied(),
+                        );
+                        rela = keep_decoded.then(|| RelaRecords::from_crel(&relas));
+                        windows
+                    } else {
+                        branch_hash = branches::extend(
+                            branch_hash,
+                            arch,
+                            i,
+                            (section.flags, bytes, symbols),
+                            bytes_of(table.body).as_chunks::<24>().0.iter().map(|r| Rela {
+                                r_offset: rd_u64(r, 0).unwrap(),
+                                r_info: rd_u64(r, 8).unwrap(),
+                                r_addend: rd_u64(r, 16).unwrap() as i64,
+                            }),
+                        );
+                        rela = Some(RelaRecords::File(table.body));
+                        relocation_windows_tracking(arch, bytes_of(table.body), len, alloc, &mut size_relocations)?
+                    };
+                    let mut h = FNV_OFFSET;
+                    for &(lo, hi) in &windows {
+                        h = mix_bytes(h ^ (lo as u64), &bytes[lo..hi]);
+                    }
+                    if RECORD_PROOFS && eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
+                        bald_input_window_proof::record(
+                            &mut window_proof_bytes,
+                            ProofInput {
+                                section: i,
+                                arch,
+                                flags: section.flags,
+                                body: bytes,
+                                records: bytes_of(table.body),
+                                windows: &windows,
+                                winhash: h,
+                            },
+                        );
+                    }
+                    (h, windows, None)
+                }
+            } else {
+                (0, Vec::new(), None)
+            };
+            if let Some(retained) = &mut patch_windows {
+                retained.push(match regular {
+                    Some(windows) => WindowUnion::Regular(windows),
+                    None => WindowUnion::from_pairs(windows),
                 });
             }
-        }
-        let eligible = drift_eligible(section.sh_type, section.flags, name, view.machine())
-            && opaque.binary_search(&SectionId::from_usize_unchecked(i)).is_err()
-            && !(arch == Arch::Ppc64 && name == b".opd");
-        let debug = name.starts_with(b".debug_") || name.starts_with(b".zdebug_");
-        let mut check = match placed {
-            None => SectionCheck::Hashed,
-            Some(placed) if eligible && placed(i) => SectionCheck::Output,
-            Some(_) if eligible && comdat[i] && !debug => SectionCheck::Ignored,
-            Some(_) if !eligible && symtab_idx.is_none_or(|symtab| symtab.index() != i) && name != b".eh_frame" => {
-                SectionCheck::Aggregate
-            }
-            Some(_) => SectionCheck::Hashed,
-        };
-        if output_compared.is_some_and(|compare| compare(i)) {
-            check = SectionCheck::Output;
-        }
-        let compared = matches!(check, SectionCheck::Output | SectionCheck::Ignored);
-        let sechash = if section.body.len == 0 || compared {
-            0
-        } else if let Some((_, hash)) = verified_table.filter(|(index, _)| index.index() == i) {
-            hash
-        } else {
-            probe_hash(bytes)
-        };
-        let mut rela = None;
-        let (winhash, windows, regular) = if let Some(rela_idx) = rela_idx.filter(|_| section.body.len > 0) {
-            let table = sec_range(rela_idx.index())?;
-            let alloc = section.flags & SHF_ALLOC != 0;
-            let len = section.body.len;
-            let reused = if eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
-                cached_windows.and_then(|proofs| proofs.probe(i, arch, section.flags, bytes, bytes_of(table.body)))
-            } else {
-                None
-            };
-            if let Some(reused) = reused {
-                verified_table = Some((rela_idx, fold_hash(reused.table_hash)));
-                // Proofs cover non-executable data; the branch walk has no edges.
-                rela = Some(RelaRecords::File(table.body));
-                size_relocations |= reused.size_relocations;
-                (reused.winhash, Vec::new(), Some(reused.windows))
-            } else {
-                // An input-form table decodes against the bytes it relocates.
-                let decoded = match table.wire {
-                    Some(wire) => Some(bald_reloc_wire::decode(wire, view.machine(), bytes_of(table.body), bytes)?),
-                    None if table.sh_type == SHT_CREL => {
-                        // Without explicit addends it has REL semantics, which patching does not handle.
-                        bald_elf_crel::has_addends(bytes_of(table.body)).ok()?.then_some(())?;
-                        Some(bald_elf_crel::decode(bytes_of(table.body)).ok()?)
-                    }
-                    None => None,
-                };
-                let windows = if let Some(relas) = decoded {
-                    // The cache keeps decoded records only when it snapshots them.
-                    let pairs = relas.iter().map(|r| Some((r.r_offset, r.r_info as u32, r.r_addend as u64)));
-                    let windows = windows_of(arch, pairs, len, alloc, &mut size_relocations)?;
-                    branch_hash =
-                        branches::extend(branch_hash, arch, i, (section.flags, bytes, symbols), relas.iter().copied());
-                    rela = keep_decoded.then(|| RelaRecords::from_crel(&relas));
-                    windows
-                } else {
-                    branch_hash = branches::extend(
-                        branch_hash,
-                        arch,
-                        i,
-                        (section.flags, bytes, symbols),
-                        bytes_of(table.body).as_chunks::<24>().0.iter().map(|r| Rela {
-                            r_offset: rd_u64(r, 0).unwrap(),
-                            r_info: rd_u64(r, 8).unwrap(),
-                            r_addend: rd_u64(r, 16).unwrap() as i64,
-                        }),
-                    );
-                    rela = Some(RelaRecords::File(table.body));
-                    relocation_windows_tracking(arch, bytes_of(table.body), len, alloc, &mut size_relocations)?
-                };
-                let mut h = FNV_OFFSET;
-                for &(lo, hi) in &windows {
-                    h = mix_bytes(h ^ (lo as u64), &bytes[lo..hi]);
-                }
-                if RECORD_PROOFS && eligible && table.sh_type == SHT_RELA && table.wire.is_none() {
-                    bald_input_window_proof::record(
-                        &mut window_proof_bytes,
-                        ProofInput {
-                            section: i,
-                            arch,
-                            flags: section.flags,
-                            body: bytes,
-                            records: bytes_of(table.body),
-                            windows: &windows,
-                            winhash: h,
-                        },
-                    );
-                }
-                (h, windows, None)
-            }
-        } else {
-            (0, Vec::new(), None)
-        };
-        if let Some(retained) = &mut patch_windows {
-            retained.push(match regular {
-                Some(windows) => WindowUnion::Regular(windows),
-                None => WindowUnion::from_pairs(windows),
+            secs.push(SecFp {
+                sechash,
+                winhash,
+                eligible,
+                check,
+                // Mirrors the layout's incremental_pad_eligible exactly: the out
+                // name starts with ".text" iff the input name does (output_name
+                // either collapses ".text.*" to ".text" or keeps the input name
+                // verbatim), so this input-side predicate identifies precisely
+                // the sections the layout padded to a slot. Size drift is only
+                // sound where that slack actually exists.
+                pad: section.sh_type == SHT_PROGBITS
+                    && section.flags & SHF_EXECINSTR != 0
+                    && section_name_or_empty(view, sh).starts_with(b".text"),
+                body: section.body,
+                rela,
+                executable: section.flags & SHF_EXECINSTR != 0,
+                alloc: section.flags & SHF_ALLOC != 0,
+                relocated: rela_idx.is_some(),
             });
         }
-        secs.push(SecFp {
-            sechash,
-            winhash,
-            eligible,
-            check,
-            // Mirrors the layout's incremental_pad_eligible exactly: the out
-            // name starts with ".text" iff the input name does (output_name
-            // either collapses ".text.*" to ".text" or keeps the input name
-            // verbatim), so this input-side predicate identifies precisely
-            // the sections the layout padded to a slot. Size drift is only
-            // sound where that slack actually exists.
-            pad: section.sh_type == SHT_PROGBITS
-                && section.flags & SHF_EXECINSTR != 0
-                && section_name_or_empty(view, sh).starts_with(b".text"),
-            body: section.body,
-            rela,
-            executable: section.flags & SHF_EXECINSTR != 0,
-            alloc: section.flags & SHF_ALLOC != 0,
-            relocated: rela_idx.is_some(),
-        });
-    }
-    // Masked section-header hash: EXCLUDES each entry's sh_offset and
-    // sh_size (bytes 24..40) so a size-drifting section — which shifts its
-    // own size and every later section's file offset — doesn't change the
-    // hash. Sizes are compared explicitly per section instead; everything
-    // else (names, types, flags, links, alignments, entsizes, the section
-    // COUNT) must still match exactly. NOBITS sizes have no file body to
-    // compare, so keep their full memory sizes in this structural hash.
-    let mut sh = mix_bytes(FNV_OFFSET, &data[..24]);
-    // Keep e_shstrndx too: selecting another string table changes section
-    // names even when every section header and body stays byte-identical.
-    sh = mix_bytes(sh, &data[48..64]);
-    for e in view.section_table_bytes().as_chunks::<64>().0 {
-        sh = mix_bytes(sh, &e[0..24]);
-        sh = mix_bytes(sh, &e[40..64]);
-        // A discarded group's non-allocated PROGBITS member resolves its
-        // references through the kept copy only while the two sizes match
-        // (`bald-comdat-twins`), so its size is structure even unplaced.
-        let flags = rd_u64(e, 8)? & (SHF_ALLOC | SHF_GROUP);
-        let twin_key = e[4..8] == SHT_PROGBITS.to_le_bytes() && flags == SHF_GROUP;
-        if twin_key || e[4..8] == SHT_NOBITS.to_le_bytes() {
-            sh = mix_bytes(sh, &e[32..40]);
+        // Masked section-header hash: EXCLUDES each entry's sh_offset and
+        // sh_size (bytes 24..40) so a size-drifting section — which shifts its
+        // own size and every later section's file offset — doesn't change the
+        // hash. Sizes are compared explicitly per section instead; everything
+        // else (names, types, flags, links, alignments, entsizes, the section
+        // COUNT) must still match exactly. NOBITS sizes have no file body to
+        // compare, so keep their full memory sizes in this structural hash.
+        let mut sh = mix_bytes(FNV_OFFSET, &data[..24]);
+        // Keep e_shstrndx too: selecting another string table changes section
+        // names even when every section header and body stays byte-identical.
+        sh = mix_bytes(sh, &data[48..64]);
+        for e in view.section_table_bytes().as_chunks::<64>().0 {
+            sh = mix_bytes(sh, &e[0..24]);
+            sh = mix_bytes(sh, &e[40..64]);
+            // A discarded group's non-allocated PROGBITS member resolves its
+            // references through the kept copy only while the two sizes match
+            // (`bald-comdat-twins`), so its size is structure even unplaced.
+            let flags = rd_u64(e, 8)? & (SHF_ALLOC | SHF_GROUP);
+            let twin_key = e[4..8] == SHT_PROGBITS.to_le_bytes() && flags == SHF_GROUP;
+            if twin_key || e[4..8] == SHT_NOBITS.to_le_bytes() {
+                sh = mix_bytes(sh, &e[32..40]);
+            }
         }
+        if eh_count > 1 {
+            eh = None; // multiple .eh_frame sections: treat as opaque
+        }
+        let aggregate_hash = aggregate_hash(&secs, |i| secs[i].check == SectionCheck::Aggregate);
+        let thread_local = (view.section_table_bytes().as_chunks::<64>().0.iter())
+            .filter(|e| rd_u64(&e[..], 8).is_some_and(|flags| flags & bald_elf_types::SHF_TLS != 0))
+            .filter_map(|e| {
+                Some((u32::from_le_bytes([e[4], e[5], e[6], e[7]]), rd_u64(&e[..], 32)?, rd_u64(&e[..], 48)?))
+            });
+        let tls_shape = tls_shape(thread_local);
+        let loaded_notes = (view.section_table_bytes().as_chunks::<64>().0.iter())
+            .filter(|e| e[4..8] == 7u32.to_le_bytes() && e[8] & 2 != 0)
+            .filter_map(|e| {
+                data.get(usize::try_from(rd_u64(&e[..], 24)?).ok()?..)?
+                    .get(..usize::try_from(rd_u64(&e[..], 32)?).ok()?)
+            });
+        let notes = notes(loaded_notes);
+        Some(Fingerprint {
+            tls_shape,
+            notes,
+            size_relocations,
+            branch_hash: mix_bytes(branch_hash, &[u8::from(branch_target)]),
+            aggregate_hash,
+            arch,
+            shdr_hash: sh,
+            strtab_hash,
+            masked_symtab_hash,
+            symtab_idx,
+            sym_sizes,
+            eh,
+            secs,
+            patch_windows,
+            window_proofs: bald_input_window_proof::finish(window_proof_bytes),
+            rela_target,
+        })
     }
-    if eh_count > 1 {
-        eh = None; // multiple .eh_frame sections: treat as opaque
+
+    match mode {
+        Mode::Full => walk::<false>(data, None, &[], None, None),
+        Mode::Record { placed, opaque } => walk::<true>(data, placed, opaque, None, None),
+        Mode::Patch { output_compared, proofs } => walk::<false>(data, None, &[], Some(output_compared), proofs),
     }
-    let aggregate_hash = aggregate_hash(&secs, |i| secs[i].check == SectionCheck::Aggregate);
-    let thread_local = (view.section_table_bytes().as_chunks::<64>().0.iter())
-        .filter(|e| rd_u64(&e[..], 8).is_some_and(|flags| flags & bald_elf_types::SHF_TLS != 0))
-        .filter_map(|e| Some((u32::from_le_bytes([e[4], e[5], e[6], e[7]]), rd_u64(&e[..], 32)?, rd_u64(&e[..], 48)?)));
-    let tls_shape = tls_shape(thread_local);
-    let loaded_notes = (view.section_table_bytes().as_chunks::<64>().0.iter())
-        .filter(|e| e[4..8] == 7u32.to_le_bytes() && e[8] & 2 != 0)
-        .filter_map(|e| {
-            data.get(usize::try_from(rd_u64(&e[..], 24)?).ok()?..)?.get(..usize::try_from(rd_u64(&e[..], 32)?).ok()?)
-        });
-    let notes = notes(loaded_notes);
-    Some(Fingerprint {
-        tls_shape,
-        notes,
-        size_relocations,
-        branch_hash: mix_bytes(branch_hash, &[u8::from(branch_target)]),
-        aggregate_hash,
-        arch,
-        shdr_hash: sh,
-        strtab_hash,
-        masked_symtab_hash,
-        symtab_idx,
-        sym_sizes,
-        eh,
-        secs,
-        patch_windows,
-        window_proofs: bald_input_window_proof::finish(window_proof_bytes),
-        rela_target,
-    })
 }

@@ -176,18 +176,18 @@ pub fn reaches(d: i64, margin: u64, lo: i64, hi: i64) -> bool {
 pub fn fixed_target(
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
-    file: usize,
-    sym: usize,
+    id: bald_input_types::InputSymbolId,
 ) -> bool {
     use bald_resolve_types::Definition;
+    let sym = id.sym.index();
     if sym == 0 {
         return true;
     }
-    let obj = files[file];
+    let obj = files[id.file.index()];
     let Some(index) = sym.checked_sub(obj.first_global) else {
         return obj.symbols.get(sym).is_some_and(|s| s.is_abs());
     };
-    let global = resolution.file_globals[file][index];
+    let global = resolution.file_globals[id.file.index()][index];
     match resolution.globals[global.index()].def {
         Definition::Absolute { .. } => true,
         Definition::Section(r) => files[r.file.index()].symbols[r.sym.index()].is_abs(),

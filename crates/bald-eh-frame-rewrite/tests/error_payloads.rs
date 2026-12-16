@@ -1,8 +1,8 @@
-use bald_eh_frame_rewrite::{cfi, cie};
+use bald_eh_frame_rewrite::{AddressWidth, cfi, cie};
 
 #[test]
 fn missing_fields_and_invalid_instructions_keep_their_original_error_payloads() {
-    let missing = match cie(&[], 8, false) {
+    let missing = match cie(&[], AddressWidth::Bits64, false) {
         Err(error) => error,
         Ok(_) => panic!("truncated CIE accepted"),
     };

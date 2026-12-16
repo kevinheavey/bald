@@ -464,7 +464,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             read_remapped_header(root, path, remap, index)
         } else {
             if later.is_empty() {
-                later = read_headers(root, inputs, pe_definitions, remap);
+                later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
             }
             later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
         };
@@ -619,7 +619,6 @@ fn read_headers(
     pe_definitions: &[PathBuf],
     remap: Option<InputRemap<'_>>,
 ) -> Vec<Option<std::io::Result<Header>>> {
-    let inputs = &inputs[SERIAL_HEADERS..];
     let read = |(index, input): (usize, &Input<'_>)| {
         header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, SERIAL_HEADERS + index))
     };

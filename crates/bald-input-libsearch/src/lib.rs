@@ -80,7 +80,8 @@ pub struct Target([u8; 4]);
 impl Target {
     /// The target an ELF object or shared object header names.
     pub fn of(header: &[u8]) -> Option<Self> {
-        let e_type = header.get(16..18)?;
+        let header = header.first_chunk::<20>()?;
+        let e_type = &header[16..18];
         let elf = header.starts_with(b"\x7fELF") && matches!(e_type, [1 | 3, 0] | [0, 1 | 3]);
         elf.then(|| Self([header[4], header[5], header[18], header[19]]))
     }

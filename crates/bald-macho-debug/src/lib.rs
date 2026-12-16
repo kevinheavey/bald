@@ -165,7 +165,6 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
     if !(2..=5).contains(&version) {
         return None;
     }
-    let offset_size = if WIDE { 8 } else { 4 };
     let (abbrev_off, addr_size) = if version == 5 {
         let unit_type = p.read_u8()?;
         let addr_size = p.read_u8()?;
@@ -254,14 +253,14 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
                     // Step over other forms so the next attribute reads from its own offset.
                     // DW_FORM_implicit_const occupies no bytes in the DIE.
                     if implicit.is_none() {
-                        skip_form(&mut p, form, offset_size, addr_size, version)?;
+                        skip_form::<WIDE>(&mut p, form, addr_size, version)?;
                     }
                     *value = None;
                 }
             }
         } else {
             if implicit.is_none() {
-                skip_form(&mut p, form, offset_size, addr_size, version)?;
+                skip_form::<WIDE>(&mut p, form, addr_size, version)?;
             }
             continue;
         }
@@ -342,7 +341,7 @@ fn read_string<'a>(p: &mut Cursor<'a>) -> Option<&'a str> {
 
 /// Advance past one attribute value. Returns None for any form whose size
 /// cannot be determined, which aborts the whole read rather than desynchronise.
-fn skip_form(p: &mut Cursor<'_>, form: u64, offset_size: usize, addr_size: u8, version: u16) -> Option<()> {
+fn skip_form<const WIDE: bool>(p: &mut Cursor<'_>, form: u64, addr_size: u8, version: u16) -> Option<()> {
     let n = match form {
         0x01 => usize::from(addr_size),                   // addr (64-bit targets only, as here)
         0x0b | 0x0c | 0x11 | 0x25 | 0x29 => 1,            // data1, flag, ref1, strx1, addrx1
@@ -361,11 +360,17 @@ fn skip_form(p: &mut Cursor<'_>, form: u64, offset_size: usize, addr_size: u8, v
         // udata, ref_udata, strx, addrx, loclistx, rnglistx
         0x0f | 0x15 | 0x1a | 0x1b | 0x22 | 0x23 => return p.read_uleb128().ok().map(|_| ()),
         0x10 if version == 2 => usize::from(addr_size), // DWARF 2 ref_addr
-        0x0e | 0x10 | 0x17 | 0x1f => offset_size,       // strp, ref_addr, sec_offset, line_strp
+        0x0e | 0x10 | 0x17 | 0x1f => {
+            if WIDE {
+                8
+            } else {
+                4
+            }
+        } // strp, ref_addr, sec_offset, line_strp
         0x16 => {
             // indirect: the form itself is in the data
             let f = p.read_uleb128().ok()?;
-            return skip_form(p, f, offset_size, addr_size, version);
+            return skip_form::<WIDE>(p, f, addr_size, version);
         }
         _ => return None,
     };
@@ -377,15 +382,32 @@ mod leb_tests {
     use super::Cursor;
 
     #[test]
+    fn indirect_ref_addr_uses_address_size_only_in_dwarf_two() {
+        // DW_FORM_indirect carries the actual form in the data. Give each
+        // width a different following byte so a wrong skip cannot pass.
+        let bytes = [0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        for (version, narrow, wide) in [(2, 9, 5), (3, 5, 9), (5, 5, 9)] {
+            let mut p = Cursor::new(&bytes);
+            super::skip_form::<false>(&mut p, 0x16, 8, version).unwrap();
+            assert_eq!(p.read_u8(), Some(narrow));
+            let mut p = Cursor::new(&bytes);
+            super::skip_form::<true>(&mut p, 0x16, 4, version).unwrap();
+            assert_eq!(p.read_u8(), Some(wide));
+        }
+        let mut p = Cursor::new(&bytes[..8]);
+        assert!(super::skip_form::<true>(&mut p, 0x16, 4, 3).is_none());
+    }
+
+    #[test]
     fn sized_blocks_skip_their_contents() {
         // block2: length 3, three bytes, then the next value.
         let block2 = [3, 0, 0xaa, 0xbb, 0xcc, 0x42];
         let mut p = Cursor::new(&block2);
-        super::skip_form(&mut p, 0x03, 4, 8, 4).unwrap();
+        super::skip_form::<false>(&mut p, 0x03, 8, 4).unwrap();
         assert_eq!(p.read_u8(), Some(0x42));
         let block4 = [2, 0, 0, 0, 0xaa, 0xbb, 0x42];
         let mut p = Cursor::new(&block4);
-        super::skip_form(&mut p, 0x04, 4, 8, 4).unwrap();
+        super::skip_form::<false>(&mut p, 0x04, 8, 4).unwrap();
         assert_eq!(p.read_u8(), Some(0x42));
     }
 }

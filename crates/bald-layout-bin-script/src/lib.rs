@@ -328,9 +328,7 @@ pub fn apply_script_order(
         let file = |c: &Contrib<'_>| (file_sort != FileSort::None).then(|| files[c.section.file().index()]);
         let order = |a: &Contrib<'_>, b: &Contrib<'_>| {
             bald_layout_script_input_order::compare_contributions(
-                None,
                 file_sort,
-                false,
                 kind,
                 (file(a), a.name, a.align, source_key(a)),
                 (file(b), b.name, b.align, source_key(b)),
@@ -580,7 +578,7 @@ pub fn apply_script_order(
         // `: ALIGN(n)` raises section alignment; `.name ALIGN(n) :` sets
         // only its address, which INSERT replay evaluates against the cursor.
         if let Some(header) = class_header {
-            sec_align = sec_align.max(header_align(header.align, subalign, lld));
+            sec_align = sec_align.max(header_align(header.align, subalign));
         }
         if let Some(e) = &os.align
             && let Ok(a) = bald_script_expr::eval(e, &cenv)
@@ -639,7 +637,7 @@ pub fn apply_script_order(
                     let run = &contribs[spec_range(rank)];
                     kept_inputs |= spec.keep && !run.is_empty();
                     for c in run {
-                        sec_align = sec_align.max(header_align(c.align, subalign, lld));
+                        sec_align = sec_align.max(header_align(c.align, subalign));
                         items.push(ScriptItem::Input {
                             section: c.section,
                             scripted: true,
@@ -740,7 +738,7 @@ pub fn apply_script_order(
             });
             let osec = &mut outsecs.secs[osec_i];
             let subalign = if lld { None } else { plan.subalign };
-            osec.align = osec.align.max(header_align(c.align, subalign, lld));
+            osec.align = osec.align.max(header_align(c.align, subalign));
         }
         plan.order_groups.push(ScriptOrderGroup::Unsorted(begin..plan.items.len()));
     }
@@ -907,11 +905,8 @@ pub fn apply_backend_inputs(
             && let Some(input) = linker_made.iter().find(|m| m.name == *name)
         {
             let host = &mut outsecs[plan.out_sec];
-            host.align = host.align.max(if input.size == 0 {
-                input.align
-            } else {
-                header_align(input.align, plan.subalign, lld)
-            });
+            host.align =
+                host.align.max(if input.size == 0 { input.align } else { header_align(input.align, plan.subalign) });
             host.flags |= input.flags;
             if lld
                 && input.sh_type == bald_elf_types::SHT_NOTE

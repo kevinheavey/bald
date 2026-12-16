@@ -79,6 +79,8 @@ fn indexed_missing_children_and_overlapping_intervals_fail_closed() {
     let tree = Tree::new(&s, root).unwrap();
     assert!(tree.get(17).is_none());
     assert!(tree.range(17, 20).is_none());
+    assert!(tree.range(17, 17).unwrap().is_empty());
+    assert!(tree.range(20, 17).unwrap().is_empty());
     assert!(tree.get(20).unwrap().is_none());
     assert!(tree.first_at_or_after(17).is_none());
     assert!(tree.first_at_or_after(20).unwrap().is_none());

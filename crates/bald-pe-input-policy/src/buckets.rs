@@ -23,7 +23,8 @@ pub(super) fn find(bucket: &mut Bucket, input: usize, data: &[&[u8]], next: &mut
         Bucket::One(first) if same(data[*first], data[input]) => Some(*first),
         Bucket::One(first) => {
             let first = *first;
-            upgrade_word(bucket, first, input, data)
+            upgrade_word(bucket, first, input, data);
+            None
         }
         Bucket::Word(word) => find_word::<true>(word, input, data, next),
         Bucket::Hashed(hashes) => hashed(hashes, input, data, next),
@@ -39,7 +40,7 @@ fn word(bytes: &[u8], offset: usize) -> u64 {
     u64::from_ne_bytes(value)
 }
 #[cold]
-fn upgrade_word(bucket: &mut Bucket, first: usize, input: usize, data: &[&[u8]]) -> Option<usize> {
+fn upgrade_word(bucket: &mut Bucket, first: usize, input: usize, data: &[&[u8]]) {
     let different = data[first].iter().zip(data[input]).position(|(a, b)| a != b).unwrap();
     let offset = different.min(data[input].len().saturating_sub(8));
     let buckets = FxHashMap::from_iter([
@@ -47,7 +48,6 @@ fn upgrade_word(bucket: &mut Bucket, first: usize, input: usize, data: &[&[u8]])
         (word(data[input], offset), Bucket::One(input)),
     ]);
     *bucket = Bucket::Word(Box::new(Word { offset, buckets }));
-    None
 }
 #[inline(never)]
 fn find_word<const REFINE: bool>(
@@ -68,7 +68,12 @@ fn find_word<const REFINE: bool>(
         Bucket::One(first) if same(data[*first], data[input]) => Some(*first),
         Bucket::One(first) => {
             let first = *first;
-            if REFINE { upgrade_word(leaf, first, input, data) } else { upgrade(leaf, first, input, data, next) }
+            if REFINE {
+                upgrade_word(leaf, first, input, data);
+                None
+            } else {
+                upgrade(leaf, first, input, data, next)
+            }
         }
         Bucket::Hashed(hashes) => hashed(hashes, input, data, next),
         Bucket::Word(word) => {

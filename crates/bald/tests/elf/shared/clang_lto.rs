@@ -548,7 +548,7 @@ fn bitcode_from_a_newer_llvm_links_with_that_llvms_plugin() {
                 stderr.contains(&format!(
                     "LLVM {0} wrote this bitcode, which needs LLVMgold.so from LLVM {0} or newer",
                     llvm.major
-                )) && stderr.contains("-plugin <LLVMgold.so>"),
+                )) && stderr.contains("set BALD_LLVM_PLUGIN"),
                 "{stderr}"
             );
         }

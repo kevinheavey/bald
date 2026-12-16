@@ -46,7 +46,8 @@ impl ObjcEncoding {
             Self::Arm => bald_macho_arm::OBJC_STUB_SIZE,
         }
     }
-    const fn align(self) -> u32 {
+    /// Alignment exponent of the encoded stub in its output section.
+    pub const fn align_pow2(self) -> u32 {
         match self {
             Self::X86 => 0,
             Self::Arm64Small | Self::Arm => 2,
@@ -64,7 +65,7 @@ fn selector_encoding_matches_reservation() {
         (Arch::Arm64, false, 32, 5),
     ] {
         let mode = ObjcEncoding::select(arch, small);
-        assert_eq!((mode.stride(), mode.align()), (stride, align));
+        assert_eq!((mode.stride(), mode.align_pow2()), (stride, align));
     }
 }
 
@@ -337,7 +338,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
                     &routing,
                     "__TEXT",
                     "__objc_stubs",
-                    objc_encoding.align(),
+                    objc_encoding.align_pow2(),
                     table_size(objc_stub_names.len(), objc_encoding.stride(), "Objective-C stub section")?,
                 )?,
                 append_objc::<{ S_LITERAL_POINTERS | S_ATTR_NO_DEAD_STRIP }>(

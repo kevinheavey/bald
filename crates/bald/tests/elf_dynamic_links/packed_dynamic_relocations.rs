@@ -284,6 +284,9 @@ fn aarch64_relr_includes_the_got_slot_for_a_symbol_plus_an_addend() {
             assert!(has_relr(&path));
             assert_eq!(packed, expected.len());
             assert!(image.has(".relr.dyn"));
+            let mut places = bald_test_support_elf::elf_debug::relr_places(&path);
+            places.sort_unstable();
+            assert_eq!(places, expected);
             let value = u64::from_le_bytes(image.contents(got)[8..16].try_into().unwrap());
             assert_eq!(value, x + 8);
         } else {
@@ -315,6 +318,11 @@ fn ppc64_relr_applies_only_to_whole_words() {
             let base = entries[0].0;
             assert_eq!(entries, [(base, 1), (base + 8, 22), (base + 16, 22), (base + 24, 22)], "{triple} {pack}");
             assert_eq!(packed, if pack == "pack-relative-relocs" { 3 } else { 0 });
+            if packed > 0 {
+                let mut places = bald_test_support_elf::elf_debug::relr_places(&image);
+                places.sort_unstable();
+                assert_eq!(places, [base + 8, base + 16, base + 24]);
+            }
             let data = readelf(&["-x", ".data"], &image);
             assert!(data.contains(&format!("00000000 {sentinel}")), "{triple} {pack}: {data}");
         }

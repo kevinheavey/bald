@@ -57,15 +57,15 @@ pub fn observe<'link, T: ExtractionInput<'link>>(
     live: &[bool],
     requested: &[String],
     roots: &bald_resolve_extract_types::Roots<'_>,
-    ir: Option<&[bool]>,
+    ir: &[bool],
     pending: Option<&mut Deferred>,
 ) {
     if let Some(pending) = pending {
         let mut lines = Vec::new();
-        visit(par, units, live, requested, roots, ir, |line| lines.push(line.to_string()));
+        visit(par, units, live, requested, roots, Some(ir), |line| lines.push(line.to_string()));
         pending.set(lines, roots.ld_lld);
     } else {
-        report(par, units, live, requested, roots, ir);
+        report(par, units, live, requested, roots, Some(ir));
     }
 }
 

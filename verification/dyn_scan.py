@@ -16,7 +16,7 @@ METHODS = {
 }
 PINS = {
     "scan_sections": "71236e0927c41b836aa5fb3c",
-    "scan_relocations": "2e65e6fd9667a95d34ea1436",
+    "scan_relocations": "ca99275c7237382ca53ce927",
     "direct_ifunc_word": "286495ebfa27db476cf99af8",
     "note_consumed": "42e6a6d5d3eafd95bf93a049",
     "scan_file": "f177b80e4a766a2ab3244898",

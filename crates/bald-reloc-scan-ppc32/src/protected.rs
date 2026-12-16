@@ -24,7 +24,7 @@ pub fn mark(par: &bald_par::Par, dsos: &[SharedObject<'_>], resolution: &Resolut
             && dso.definition(global.name()).is_some_and(|symbol| {
                 symbol.protected
                     || symbol.weak
-                        && aliases.find(par, dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected)
+                        && aliases.find(par, dsos, provider, symbol).is_some_and(|(_, strong)| strong.protected)
             })
         {
             *flag |= GF_DYNAMIC | GF_RELAXABLE;
@@ -40,7 +40,7 @@ pub fn needed(par: &bald_par::Par, dsos: &[SharedObject<'_>], resolution: &Resol
             matches!(global.def, Definition::Dynamic { source, sym_type: STT_OBJECT, .. }
             if source.dso().is_some_and(|provider| dsos.get(provider.index())
                 .and_then(|dso| dso.definition(global.name())).is_some_and(|symbol| symbol.protected
-                    || symbol.weak && aliases.find(par, dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected))))
+                    || symbol.weak && aliases.find(par, dsos, provider, symbol).is_some_and(|(_, strong)| strong.protected))))
         })
         }
 }

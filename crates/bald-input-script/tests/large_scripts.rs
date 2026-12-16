@@ -72,7 +72,7 @@ fn output_bytes_survive_implicit_directive_extraction() {
             text.extend_from_slice(b"\")");
             let mut script = parse_for(&text, None, lld).unwrap().unwrap();
             assert_eq!(script.output.as_ref().unwrap().as_os_str().as_bytes(), name);
-            let directives = bald_input_script::directives("script.ld", &mut script).unwrap();
+            let directives = bald_input_script::directives("script.ld", &mut script);
             assert_eq!(directives.output.unwrap().as_os_str().as_bytes(), name);
             assert!(script.output.is_none());
         }

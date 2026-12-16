@@ -6,7 +6,7 @@ fn returned_emission_publishes_once_and_disarms_the_exit_hook() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("out");
     let mut options = vec!["bald-lld-emit-asm".to_owned(), "save-temps".to_owned()];
-    let mut plan = Plan::take("unused", &mut options, &output, 0, &[]).unwrap();
+    let mut plan = Plan::take("unused", &mut options, &output, bald_lto_abi::OutputKind::Relocatable, &[]).unwrap();
     let staged = plan.prepare_assembly().unwrap().unwrap();
     std::fs::write(&staged, b"new assembly").unwrap();
     std::fs::write(staged.with_extension("0.0.preopt.bc"), b"saved bitcode").unwrap();
@@ -24,7 +24,7 @@ fn failed_returned_publication_disarms_the_exit_hook_and_preserves_old_output() 
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("out");
     let mut options = vec!["bald-lld-emit-asm".to_owned()];
-    let mut plan = Plan::take("unused", &mut options, &output, 0, &[]).unwrap();
+    let mut plan = Plan::take("unused", &mut options, &output, bald_lto_abi::OutputKind::Relocatable, &[]).unwrap();
     let staged = plan.prepare_assembly().unwrap().unwrap();
     std::fs::write(&staged, b"new assembly").unwrap();
     let target = directory.path().join("out.lto.s");
@@ -44,7 +44,7 @@ fn saved_index_only_does_not_reuse_a_stale_regular_partition() {
     std::fs::write(output.with_extension("0.4.opt.bc"), b"stale stage").unwrap();
     let mut options =
         ["bald-lld-emit-llvm", "emit-llvm", "thinlto-index-only", "save-temps"].map(String::from).to_vec();
-    let mut plan = Plan::take("unused", &mut options, &output, 0, &[]).unwrap();
+    let mut plan = Plan::take("unused", &mut options, &output, bald_lto_abi::OutputKind::Relocatable, &[]).unwrap();
     let staged = plan.prepare_assembly().unwrap().unwrap();
     std::fs::write(staged.with_extension("0.0.preopt.bc"), b"preopt").unwrap();
     assert!(!plan.emit(&[]).unwrap());

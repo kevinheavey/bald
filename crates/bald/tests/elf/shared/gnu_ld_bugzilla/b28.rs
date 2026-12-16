@@ -46,7 +46,14 @@ fn pr_24156_omagic_program_headers_are_loaded_or_refused() {
     if out.status.success() {
         b28_assert_phdr_covered(&pie);
     } else {
-        assert!(stderr.contains("PHDR"), "{stderr}");
+        // Bald can reject the flags before layout. GNU ld diagnoses the
+        // uncovered program header after attempting placement.
+        assert!(
+            stderr.contains("PHDR segment not covered by LOAD segment")
+                || stderr.contains("-pie and -n or -N may not be used together"),
+            "{stderr}"
+        );
+        assert!(!pie.exists(), "failed link left a PIE behind");
     }
     let exe = driver_link(&t, "gcc", &["-no-pie", "-fno-pie", "-N", "-nostdlib", source], "t-exe");
     b28_assert_phdr_covered(&exe);

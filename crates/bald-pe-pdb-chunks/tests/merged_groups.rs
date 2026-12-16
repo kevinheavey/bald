@@ -34,3 +34,33 @@ fn merged_chunks_keep_intrinsic_group_flags_and_output_contribution_flags() {
     );
     assert_eq!((groups[1].name.as_slice(), groups[1].characteristics), (b".idata$2".as_slice(), 0xc000_0040));
 }
+
+#[test]
+fn import_names_are_emitted_once_from_the_table_that_owns_them() {
+    for (directory, lookup) in [(1, 0x1050u32), (1, 0), (13, 0x1050)] {
+        let mut bytes = merged_image();
+        Le::put_at(&mut bytes, 196, 16u32);
+        Le::put_at(&mut bytes, 200 + directory * 8, 0x1000u32);
+        Le::put_at(&mut bytes, 204 + directory * 8, 64u32);
+        if directory == 1 {
+            Le::put_at(&mut bytes, 512, lookup);
+            Le::put_at(&mut bytes, 512 + 16, 0x1080u32);
+        } else {
+            Le::put_at(&mut bytes, 512, 1u32);
+            Le::put_at(&mut bytes, 512 + 12, 0x1080u32);
+            Le::put_at(&mut bytes, 512 + 16, lookup);
+        }
+        for offset in [0x50, 0x80] {
+            Le::put_at(&mut bytes, 512 + offset, 0x10b0u64);
+        }
+        bytes[512 + 0xb2..512 + 0xb5].copy_from_slice(b"abc");
+        let image = bytes.as_slice();
+        let chunks = Image::parse(&image).unwrap().table_chunks(directory);
+        let names: Vec<_> = chunks.iter().filter(|c| c.rva == 0x10b0).collect();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].size, 6);
+        assert_eq!(names[0].group, (directory == 1).then_some(Group::ImportHintName));
+        assert!(chunks.iter().any(|c| c.rva == 0x1080 && c.group == (directory == 1).then_some(Group::ImportAddress)));
+        assert_eq!(chunks.iter().any(|c| c.rva == 0x1050), lookup != 0);
+    }
+}

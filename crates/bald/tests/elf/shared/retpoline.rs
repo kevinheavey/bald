@@ -84,8 +84,10 @@ fn retpoline_plts_match_lld() {
 fn retpolineplt_refuses_forced_ibt_and_mark_plt() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", ".globl _start\n_start:\n ret\n");
-    for other in ["force-ibt", "ibt", "mark-plt"] {
-        for args in [["-z", other, "-z", "retpolineplt"], ["-z", "retpolineplt", "-z", other]] {
+    // Each driver rejects only conflicts between options it implements.
+    for (flavor, other) in [("ld.lld", "force-ibt"), ("ld.bfd", "ibt"), ("ld.bfd", "mark-plt")] {
+        for (first, second) in [(other, "retpolineplt"), ("retpolineplt", other)] {
+            let args = ["-flavor", flavor, "-z", first, "-z", second];
             let (_, out) = t.link(&args);
             assert!(!out.status.success(), "{args:?}");
             let stderr = String::from_utf8_lossy(&out.stderr);

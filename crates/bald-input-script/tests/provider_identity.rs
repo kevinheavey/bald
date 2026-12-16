@@ -15,7 +15,7 @@ fn later_implicit_provider_keeps_its_identity_after_an_explicit_same_name_and_cl
         let source = ImplicitScript {
             position: 2.into(),
             load_position: bald_input_script::UnitBoundary(2),
-            ..directives("later.ld", &mut parsed).unwrap()
+            ..directives("later.ld", &mut parsed)
         };
         let mut capture = Capture::default();
         capture.pending(0, &source);
@@ -50,7 +50,7 @@ fn earlier_implicit_provider_precedes_the_explicit_script_in_the_replayed_progra
     let source = ImplicitScript {
         position: 0.into(),
         load_position: bald_input_script::UnitBoundary(0),
-        ..directives("earlier.ld", &mut parsed).unwrap()
+        ..directives("earlier.ld", &mut parsed)
     };
     let mut capture = Capture::default();
     capture.pending(0, &source);
@@ -68,7 +68,7 @@ fn earlier_implicit_provider_precedes_the_explicit_script_in_the_replayed_progra
 fn earlier_implicit_provider_survives_a_full_script_without_position_metadata() {
     let initial = sections("SECTIONS { .text : { *(.text) } other = 1; }");
     let mut parsed = parse(b"PROVIDE(target = 78);", None).unwrap().unwrap();
-    let source = directives("earlier.ld", &mut parsed).unwrap();
+    let source = directives("earlier.ld", &mut parsed);
     let mut capture = Capture::default();
     capture.pending(0, &source);
     capture.before_append(Some(&initial));

@@ -1,5 +1,5 @@
 //! Eager definitions and references become visible at their actual input read.
-use crate::providers::Providers;
+use crate::providers::{LoadOrder, Providers};
 use bald_archive_providers::Symbols;
 use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, ParsedCoff};
 use std::sync::Arc;
@@ -25,7 +25,7 @@ impl Reads {
                 // A restart also replays members earlier passes loaded,
                 // which `slots` does not list: their rank is their archive.
                 let slot = slots.get(index).copied().unwrap_or(objects[index].origin.rank() as usize);
-                providers.load_event(slot, objects[index].origin.load_order())?
+                providers.load_event(slot, LoadOrder::from_raw(objects[index].origin.load_order()))?
             };
             definitions.extend(symbols.defined.iter().map(|&id| (event, id)));
         }

@@ -294,7 +294,7 @@ where
         &mut prepared,
         &opts.section_layout,
         objects,
-        if opts.stdcall.msvc { 32 } else { 16 },
+        opts.stdcall.common_alignment(),
     )?;
     if opts.gnu_default_layout() {
         bald_pe_write_prepare::synthetics::order_gnu_sections(&prepared.outsecs, &mut prepared.order);

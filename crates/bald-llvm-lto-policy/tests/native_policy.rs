@@ -2,7 +2,7 @@ use bald_lto_request::decode::SymbolPolicy;
 // Exercise policy without LLVM so winner and visibility rules stay reviewable.
 use bald_llvm_lto_policy::{native, resolution};
 use bald_lto_request::decode::{DecodedModule, Symbols};
-use native::{File, Group, Symbol, plan};
+use native::{File, Group, Mode, Symbol, plan};
 use std::collections::BTreeMap;
 
 fn symbol(name: &'static [u8], flags: u32, size: u64, comdat: i64) -> Symbol<'static> {
@@ -26,7 +26,7 @@ fn resolutions(
 ) -> anyhow::Result<Vec<Vec<u8>>> {
     let mut result = vec![vec![]; files.len()];
     plan(
-        if probe { 2 } else { 1 },
+        if probe { Mode::Probe } else { Mode::Coff },
         files,
         SymbolPolicy { native, visible, interposable },
         false,
@@ -53,13 +53,13 @@ fn strong_weak_common_and_undefined_winners() {
 fn force_multiple_warns_and_keeps_the_first_strong_definition() {
     let files =
         [file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)])];
-    for mode in [1, 2] {
+    for mode in [Mode::Coff, Mode::Probe] {
         let mut events = Vec::new();
         plan(mode, &files, SymbolPolicy::default(), true, |kind, module, bytes| {
             events.push((kind, module, bytes.to_vec()));
         })
         .unwrap();
-        let (winner, loser) = if mode == 1 { (5, 4) } else { (11, 10) };
+        let (winner, loser) = if mode == Mode::Coff { (5, 4) } else { (11, 10) };
         assert_eq!(
             events,
             vec![
@@ -89,7 +89,7 @@ fn dependent_groups_are_probed_and_any_groups_keep_first() {
     let make = || File { groups: vec![group(b"any", 0), group(b"largest", 1), group(b"native", 0)], symbols: vec![] };
     let mut events = vec![];
     plan(
-        0,
+        Mode::SelectComdats,
         &[make(), make()],
         SymbolPolicy { native: &[b"native"], ..Default::default() },
         false,

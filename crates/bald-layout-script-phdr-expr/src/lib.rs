@@ -1,38 +1,43 @@
 //! PHDR options are evaluated in frontend-specific phases, not at segment VMA.
+use bald_elf_abi::layout::ElfClass;
 use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
 use bald_script_sections::Sections;
 use std::cell::{Cell, RefCell};
 
+/// A script owns the deduplication state for its missing-region warnings.
+#[derive(Clone, Copy)]
+pub struct ScriptContext<'a> {
+    pub source: &'a Sections,
+    pub warnings: Option<&'a RefCell<Vec<String>>>,
+}
+
 /// Evaluate an AT/FLAGS expression in the selected frontend phase.
 pub fn evaluate<const FLAGS: bool>(
     expression: &Expr,
     layout: &dyn Env,
-    elf_header_size: u64,
-    source: Option<&Sections>,
-    warnings: Option<&RefCell<Vec<String>>>,
+    class: ElfClass,
+    script: Option<ScriptContext<'_>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for::<false, FLAGS>(expression, layout, elf_header_size, source, warnings)
+    evaluate_for::<false, FLAGS>(expression, layout, class, script)
 }
 
 /// Check FLAGS even when a partial link emits no program-header table.
 pub fn evaluate_partial_flags(
     expression: &Expr,
     layout: &dyn Env,
-    elf_header_size: u64,
-    source: Option<&Sections>,
-    warnings: Option<&RefCell<Vec<String>>>,
+    class: ElfClass,
+    script: Option<ScriptContext<'_>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for::<true, true>(expression, layout, elf_header_size, source, warnings)
+    evaluate_for::<true, true>(expression, layout, class, script)
 }
 
 fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
     expression: &Expr,
     layout: &dyn Env,
-    elf_header_size: u64,
-    source: Option<&Sections>,
-    warnings: Option<&RefCell<Vec<String>>>,
+    class: ElfClass,
+    script: Option<ScriptContext<'_>>,
 ) -> bald_error_core::Result<u64> {
     const { assert!(!PARTIAL || FLAGS) }
     let phase = Phase {
@@ -44,12 +49,10 @@ fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
         } else {
             Evaluation::Address
         },
-        warnings,
-        elf_header_size,
+        class,
         unresolved: Cell::new(false),
         dot_used: Cell::new(false),
-        warned_regions: RefCell::new(Vec::new()),
-        source,
+        script,
         region_depth: Cell::new(0),
         region_error: RefCell::new(None),
     };
@@ -75,7 +78,7 @@ fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
         return Ok(0);
     }
     // Both reference writers narrow PHDR physical addresses to ELF32 width.
-    result.map(|value| if !FLAGS && elf_header_size == 52 { u64::from(value as u32) } else { value })
+    result.map(|value| if !FLAGS && class == ElfClass::Elf32 { u64::from(value as u32) } else { value })
 }
 
 // ALIGN(n) uses the phase's zero cursor implicitly. Keep explicit Dot nodes so
@@ -118,19 +121,17 @@ enum Evaluation {
 struct Phase<'a> {
     layout: &'a dyn Env,
     evaluation: Evaluation,
-    warnings: Option<&'a RefCell<Vec<String>>>,
-    elf_header_size: u64,
+    class: ElfClass,
     unresolved: Cell<bool>,
     dot_used: Cell<bool>,
-    warned_regions: RefCell<Vec<Vec<u8>>>,
-    source: Option<&'a Sections>,
+    script: Option<ScriptContext<'a>>,
     region_depth: Cell<usize>,
     region_error: RefCell<Option<bald_error_core::Error>>,
 }
 impl Phase<'_> {
     fn early_region<const LENGTH: bool>(&self, name: &[u8]) -> Option<u64> {
         let length = LENGTH;
-        let source = self.source?;
+        let source = self.script?.source;
         let canonical =
             source.aliases().iter().find(|(alias, _)| alias == name).map_or(name, |(_, target)| target.as_bytes());
         let region = source.regions().iter().find(|region| region.name == canonical)?;
@@ -222,46 +223,35 @@ impl Env for Phase<'_> {
             .or_else(|| self.lld().then_some(1))
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        if self.lld() && self.evaluation != Evaluation::Address && self.source.is_some() {
+        if self.lld() && self.evaluation != Evaluation::Address && self.script.is_some() {
             self.early_region::<false>(name)
         } else {
             self.region(name).map(|(origin, _)| origin)
         }
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        if self.lld() && self.evaluation != Evaluation::Address && self.source.is_some() {
+        if self.lld() && self.evaluation != Evaluation::Address && self.script.is_some() {
             self.early_region::<true>(name)
         } else {
             self.region(name).map(|(_, length)| length)
         }
     }
     fn region(&self, name: &[u8]) -> Option<(u64, u64)> {
-        let name = self.source.map_or(name, |source| source.region_of(name));
+        let name = self.script.map_or(name, |script| script.source.region_of(name));
         // PHDR callers own these diagnostics; intercept defaults before the
         // layout hook queues a second lazy warning.
-        let missing =
-            !self.lld() && self.source.is_some_and(|source| !source.regions().iter().any(|region| region.name == name));
+        let missing = !self.lld()
+            && self.script.is_some_and(|script| !script.source.regions().iter().any(|region| region.name == name));
         if !missing && let Some(region) = self.layout.region(name) {
             return Some(region);
         }
         if self.lld() {
             return None;
         }
-        if let Some(warnings) = self.warnings {
-            let fresh = self.source.map_or_else(
-                || {
-                    let mut names = self.warned_regions.borrow_mut();
-                    if names.iter().any(|old| old == name) {
-                        return false;
-                    }
-                    names.push(name.to_vec());
-                    true
-                },
-                |source| source.lazy_warnings.claim_missing_region(name),
-            );
-            if fresh {
-                warnings.borrow_mut().push(format!("memory region `{}` not declared", String::from_utf8_lossy(name)));
-            }
+        if let Some(ScriptContext { source, warnings: Some(warnings) }) = self.script
+            && source.lazy_warnings.claim_missing_region(name)
+        {
+            warnings.borrow_mut().push(format!("memory region `{}` not declared", String::from_utf8_lossy(name)));
         }
         Some((0, u64::MAX))
     }
@@ -269,7 +259,7 @@ impl Env for Phase<'_> {
         if self.evaluation == Evaluation::PartialFlags && !self.lld() {
             self.unresolved.set(true);
         }
-        if self.lld() { self.elf_header_size } else { 0 }
+        if self.lld() { self.class.header_size() } else { 0 }
     }
     fn max_page_size(&self) -> u64 {
         self.layout.max_page_size()
@@ -363,7 +353,12 @@ mod tests {
         }
     }
     fn value<const FLAGS: bool>(text: &str, lld: bool) -> bald_error_core::Result<u64> {
-        evaluate::<FLAGS>(&bald_script_parse::parse_expression_for(text, lld).unwrap(), &Inputs(lld), 64, None, None)
+        evaluate::<FLAGS>(
+            &bald_script_parse::parse_expression_for(text, lld).unwrap(),
+            &Inputs(lld),
+            ElfClass::Elf64,
+            None,
+        )
     }
     #[test]
     fn permissions_observe_input_definitions_and_frontend_phase() {
@@ -417,10 +412,10 @@ mod tests {
         assert_eq!(value::<false>("LENGTH(missing)", false).unwrap(), u64::MAX);
         assert!(value::<true>("ORIGIN(missing)", true).is_err());
         let length = bald_script_parse::parse_expression("LENGTH(missing)").unwrap();
-        assert_eq!(evaluate::<true>(&length, &Inputs(false), 52, None, None).unwrap(), u64::MAX);
+        assert_eq!(evaluate::<true>(&length, &Inputs(false), ElfClass::Elf32, None).unwrap(), u64::MAX);
         let shifted = bald_script_parse::parse_expression("LENGTH(missing) >> 32").unwrap();
-        assert_eq!(evaluate::<false>(&shifted, &Inputs(false), 52, None, None).unwrap(), u64::from(u32::MAX));
-        assert_eq!(evaluate::<false>(&length, &Inputs(false), 52, None, None).unwrap(), u64::from(u32::MAX));
+        assert_eq!(evaluate::<false>(&shifted, &Inputs(false), ElfClass::Elf32, None).unwrap(), u64::from(u32::MAX));
+        assert_eq!(evaluate::<false>(&length, &Inputs(false), ElfClass::Elf32, None).unwrap(), u64::from(u32::MAX));
     }
     #[test]
     fn implicit_align_preserves_lazy_explicit_dot_and_symbol_phases() {
@@ -437,17 +432,17 @@ mod tests {
             ("ALIGN(chosen - 1)", Some(0), None),
             ("1 ? 5 : ALIGN(1 / 0)", Some(5), Some(5)),
         ] {
-            for width in [52, 64] {
+            for class in [ElfClass::Elf32, ElfClass::Elf64] {
                 let expression = bald_script_parse::parse_expression_for(text, true).unwrap();
                 assert_eq!(
-                    evaluate::<false>(&expression, &Inputs(true), width, None, None).ok(),
+                    evaluate::<false>(&expression, &Inputs(true), class, None).ok(),
                     at,
-                    "AT {text}, header={width}"
+                    "AT {text}, class={class:?}"
                 );
                 assert_eq!(
-                    evaluate::<true>(&expression, &Inputs(true), width, None, None).ok(),
+                    evaluate::<true>(&expression, &Inputs(true), class, None).ok(),
                     flags,
-                    "FLAGS {text}, header={width}"
+                    "FLAGS {text}, class={class:?}"
                 );
             }
         }
@@ -457,8 +452,32 @@ mod tests {
         ).unwrap().sections.unwrap();
         for (text, expected) in [("ORIGIN(FLASH)", 0), ("LENGTH(FLASH)", 64)] {
             let expression = bald_script_parse::parse_expression_for(text, true).unwrap();
-            assert_eq!(evaluate::<true>(&expression, &Inputs(true), 64, Some(&source), None).unwrap(), expected);
+            assert_eq!(
+                evaluate::<true>(
+                    &expression,
+                    &Inputs(true),
+                    ElfClass::Elf64,
+                    Some(ScriptContext { source: &source, warnings: None })
+                )
+                .unwrap(),
+                expected
+            );
         }
+    }
+    #[test]
+    fn missing_region_warnings_belong_to_the_script() {
+        let expression = bald_script_parse::parse_expression("LENGTH(missing)").unwrap();
+        let warnings = RefCell::new(Vec::new());
+        for _ in 0..2 {
+            let source = bald_script_parse::parse_linking_for("SECTIONS { .text : { BYTE(1) } }", None, false, false)
+                .unwrap()
+                .sections
+                .unwrap();
+            let script = Some(ScriptContext { source: &source, warnings: Some(&warnings) });
+            assert_eq!(evaluate::<true>(&expression, &Inputs(false), ElfClass::Elf64, script).unwrap(), u64::MAX);
+            assert_eq!(evaluate_partial_flags(&expression, &Inputs(false), ElfClass::Elf64, script).unwrap(), u64::MAX);
+        }
+        assert_eq!(*warnings.borrow(), ["memory region `missing` not declared"; 2]);
     }
     #[test]
     fn lld_flags_region_fields_use_early_values_independently() {
@@ -467,12 +486,25 @@ mod tests {
             None, false, true,
         ).unwrap().sections.unwrap();
         let expression = |text| bald_script_parse::parse_expression_for(text, true).unwrap();
-        let evaluate_flags = |text| evaluate::<true>(&expression(text), &Inputs(true), 64, Some(&source), None);
+        let evaluate_flags = |text| {
+            evaluate::<true>(
+                &expression(text),
+                &Inputs(true),
+                ElfClass::Elf64,
+                Some(ScriptContext { source: &source, warnings: None }),
+            )
+        };
         assert!(evaluate_flags("ORIGIN(FLASH)").unwrap_err().to_string().contains("chosen"));
         assert_eq!(evaluate_flags("LENGTH(FLASH)").unwrap(), 65536);
         assert_eq!(evaluate_flags("0 ? ORIGIN(FLASH) : 5").unwrap(), 5);
         assert_eq!(
-            evaluate::<false>(&expression("ORIGIN(FLASH)"), &Inputs(true), 64, Some(&source), None,).unwrap(),
+            evaluate::<false>(
+                &expression("ORIGIN(FLASH)"),
+                &Inputs(true),
+                ElfClass::Elf64,
+                Some(ScriptContext { source: &source, warnings: None }),
+            )
+            .unwrap(),
             0x800000
         );
     }
@@ -528,7 +560,7 @@ mod partial_tests {
             for (personality, expected) in [(false, gnu), (true, lld)] {
                 let expression = bald_script_parse::parse_expression_for(text, personality).unwrap();
                 assert_eq!(
-                    evaluate_partial_flags(&expression, &Inputs(personality), 64, None, None).ok(),
+                    evaluate_partial_flags(&expression, &Inputs(personality), ElfClass::Elf64, None).ok(),
                     expected,
                     "lld={personality} {text}"
                 );
@@ -549,12 +581,10 @@ mod member_decisions {
         let phase = Phase {
             layout: &probe,
             evaluation: super::Evaluation::Address,
-            warnings: None,
-            elf_header_size: 64,
+            class: ElfClass::Elf64,
             unresolved: Cell::new(false),
             dot_used: Cell::new(false),
-            warned_regions: RefCell::new(Vec::new()),
-            source: None,
+            script: None,
             region_depth: Cell::new(0),
             region_error: RefCell::new(None),
         };

@@ -36,7 +36,7 @@ pub fn select_archive_ir<'link>(
                 &vec![true; raw.len()],
                 trace,
                 &roots,
-                Some(&ir),
+                &ir,
                 trace_output,
             );
         }
@@ -78,7 +78,7 @@ pub fn select_archive_ir<'link>(
     }
     if !trace.is_empty() {
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-        bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, Some(&ir), trace_output);
+        bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, &ir, trace_output);
     }
     let mut extracted = vec![0; raw.len()];
     for (order, &member) in selection.order.iter().enumerate() {

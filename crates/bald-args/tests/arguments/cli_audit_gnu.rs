@@ -55,6 +55,7 @@ fn equals_signs_split_values_where_the_reference_splits_them() {
     for rule in ["a=b=zlib", ".debug*=zlib:+3", ".debug*=", ".debug*=zlib:", ".debug*=zlib:00009"] {
         assert!(parsed("ld.lld", &[&format!("--compress-sections={rule}"), "a.o"]).is_err(), "{rule}");
     }
+    assert!(parsed("ld.lld", &["--compress-sections=.debug*=zlib", "a.o"]).is_ok());
     assert!(parsed("ld.lld", &["--compress-sections=.debug*=zlib:0x3", "a.o"]).is_ok());
 }
 

@@ -1,3 +1,4 @@
+use crate::Ledger;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_pe_incr_model::Resolved;
@@ -59,22 +60,20 @@ pub fn prepare(
     prior_absolute: &[(usize, u128)],
     absolute_values: &[(u128, Resolved)],
 ) -> Result<Definitions, Decline> {
-    if state.pseudo.is_none() {
+    let Some(ledger) = Ledger::take(state) else {
         return Ok(Definitions::default());
-    }
-    prepare_present(state, objects, prior_absolute, absolute_values)
+    };
+    prepare_present(ledger, objects, prior_absolute, absolute_values)
 }
 
 #[inline(never)]
 fn prepare_present(
-    state: &mut State<'_>,
+    mut ledger: Ledger<'_, '_>,
     objects: &[(usize, CoffObject<'_>)],
     prior_absolute: &[(usize, u128)],
     absolute_values: &[(u128, Resolved)],
 ) -> Result<Definitions, Decline> {
-    let Some(bytes) = &state.pseudo else {
-        return Ok(Definitions::default());
-    };
+    let Ledger { state, bytes } = &mut ledger;
     let view = View::parse(bytes).ok_or("unreadable runtime pseudo-relocation ledger")?;
     let aliases = view.aliases();
     if aliases.rows().len() == 0 {
@@ -185,7 +184,7 @@ fn prepare_present(
     for &key in definitions.keys() {
         state.add(key, Resolved::Gone);
     }
-    state.pseudo = Some(next);
+    *bytes = next;
     Ok(Definitions { targets })
 }
 
@@ -195,17 +194,15 @@ fn prepare_present(
 // needlessly faults in its code and stack on ordinary warm links.
 #[inline(always)]
 pub fn propagate(state: &mut State<'_>, bases: impl Iterator<Item = u128>) -> Result<Vec<u128>, Decline> {
-    if state.pseudo.is_none() {
+    let Some(ledger) = Ledger::take(state) else {
         return Ok(Vec::new());
-    }
-    propagate_present(state, bases)
+    };
+    propagate_present(ledger, bases)
 }
 
 #[inline(never)]
-fn propagate_present(state: &mut State<'_>, bases: impl Iterator<Item = u128>) -> Result<Vec<u128>, Decline> {
-    let Some(bytes) = &state.pseudo else {
-        return Ok(Vec::new());
-    };
+fn propagate_present(mut ledger: Ledger<'_, '_>, bases: impl Iterator<Item = u128>) -> Result<Vec<u128>, Decline> {
+    let Ledger { state, bytes } = &mut ledger;
     let view = View::parse(bytes).ok_or("unreadable runtime pseudo-relocation ledger")?;
     let aliases = view.aliases();
     let mut changes = BTreeMap::new();

@@ -199,7 +199,7 @@ impl RelocScan for Arm {
                     && s.dso().is_none()
                     && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id)))
                 {
-                    out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
+                    out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable());
                 } else {
                     out.tls_descriptor(s);
                 }

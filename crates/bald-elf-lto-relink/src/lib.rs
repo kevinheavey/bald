@@ -186,7 +186,7 @@ fn runtime(context: &InputContext<'_>, binary: &Path, data: &[u8], wanted: impl 
     let origin = binary.parent()?.as_os_str().as_bytes();
     let mut runpath = Vec::new();
     for entry in &dynamic.runpath {
-        let entry = replace(&replace(entry, b"${ORIGIN}", origin), b"$ORIGIN", origin);
+        let entry = expand_origin(entry, origin);
         if entry.contains(&b'$') {
             return None;
         }
@@ -228,16 +228,27 @@ fn runtime(context: &InputContext<'_>, binary: &Path, data: &[u8], wanted: impl 
     Some(())
 }
 
-fn replace(text: &[u8], token: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.windows(token.len()).position(|window| window == token) {
-        out.extend_from_slice(&rest[..at]);
-        out.extend_from_slice(value);
-        rest = &rest[at + token.len()..];
+fn expand_origin(text: &[u8], value: &[u8]) -> Vec<u8> {
+    enum Origin {
+        Braced,
+        Bare,
     }
-    out.extend_from_slice(rest);
-    out
+    let replace = |text: &[u8], form| {
+        let token: &[u8] = match form {
+            Origin::Braced => b"${ORIGIN}",
+            Origin::Bare => b"$ORIGIN",
+        };
+        let mut out = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.windows(token.len()).position(|window| window == token) {
+            out.extend_from_slice(&rest[..at]);
+            out.extend_from_slice(value);
+            rest = &rest[at + token.len()..];
+        }
+        out.extend_from_slice(rest);
+        out
+    };
+    replace(&replace(text, Origin::Braced), Origin::Bare)
 }
 
 /// What plugin discovery (`bald_gcc_lto_discovery::default_llvm_plugin`)
@@ -288,4 +299,11 @@ mod tests {
         assert!(bald_input_cache_notes::null_only::is_reserved(&stored));
         assert_eq!(bald_input_cache_notes::null_only::tool(&stored).as_deref(), Some(&b"/usr/bin/clang"[..]));
     }
+}
+
+#[test]
+fn origin_tokens_expand_braced_before_bare() {
+    assert_eq!(expand_origin(b"${ORIGIN}/lib:$ORIGIN:$ORIGIN", b"/bin"), b"/bin/lib:/bin:/bin");
+    assert_eq!(expand_origin(b"${ORIGIN}", b"$ORIGIN/lib"), b"$ORIGIN/lib/lib");
+    assert_eq!(expand_origin(b"$ORIGIN:${ORIGIN}", b""), b":");
 }

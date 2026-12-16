@@ -47,13 +47,8 @@ pub fn patch(output: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'
             }
             let id = InputSectionId::new(FileId::from_usize_unchecked(fi), site.section());
             let offset = layout.relocations.deletions.remap(id, relocation.r_offset.into()).get();
-            let offset = bald_layout_placement::legacy::offset(
-                file,
-                site.section().index(),
-                section,
-                offset,
-                layout.target.lld,
-            )?;
+            let offset =
+                bald_layout_placement::legacy::offset(file, site.section(), section, offset, layout.target.lld)?;
             write(output, section.offset.get() + placed.offset + offset, relocation.r_addend, size)?;
         }
     }

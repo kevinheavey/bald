@@ -10,8 +10,7 @@ fn raw(bytes: &[u8]) -> OsString {
 fn native_inputs_and_literal_decoys_survive_utf8_handoffs() {
     let decoy = "--bald-internal-native-file=ff";
     let args =
-        transport(vec!["-o".into(), "out".into(), raw(b"raw\xff.o"), "--".into(), decoy.into(), raw(b"-raw\xc3.o")])
-            .unwrap();
+        transport(vec!["-o".into(), "out".into(), raw(b"raw\xff.o"), "--".into(), decoy.into(), raw(b"-raw\xc3.o")]);
     // A loader's existing NUL-delimited UTF-8 snapshot preserves the canonical
     // typed stream; no raw path is mistaken for a string-only filename.
     let snapshot = args.join("\0");
@@ -28,19 +27,19 @@ fn native_inputs_and_literal_decoys_survive_utf8_handoffs() {
 #[test]
 fn flavor_prefixes_stay_ahead_of_the_native_transport_header() {
     for flavor in ["--flavor", "-flavor"] {
-        let args = transport(vec![flavor.into(), "ld.bfd".into(), raw(b"raw\xff.o")]).unwrap();
+        let args = transport(vec![flavor.into(), "ld.bfd".into(), raw(b"raw\xff.o")]);
         assert_eq!(args, [flavor, "ld.bfd", HEADER, "--bald-internal-native-file=726177ff2e6f"]);
     }
 }
 
 #[test]
 fn option_operands_cannot_silently_become_surrogate_paths() {
-    let args = transport(vec!["-e".into(), raw(b"raw\xff"), "entry.o".into()]).unwrap();
+    let args = transport(vec!["-e".into(), raw(b"raw\xff"), "entry.o".into()]);
     let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
     let parse = Parse::prepare(&mut argv);
     assert!(parse.finish().is_err());
     for word in [b"--bad\xff".as_slice(), b"@raw\xff.rsp"] {
-        let args = transport(vec![raw(word)]).unwrap();
+        let args = transport(vec![raw(word)]);
         let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
         let mut parse = Parse::prepare(&mut argv);
         assert!(parse.finish().is_err());
@@ -48,7 +47,12 @@ fn option_operands_cannot_silently_become_surrogate_paths() {
         assert_eq!(bald_input_file_name::decode(&name).as_ref(), word);
         parse.finish().unwrap();
     }
-    assert!(transport(vec!["--".into(), raw(b"--bad\xff")]).is_ok());
+    let args = transport(vec!["--".into(), raw(b"--bad\xff")]);
+    let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
+    let mut parse = Parse::prepare(&mut argv);
+    assert_eq!(argv[0], "--");
+    assert_eq!(parse.file(argv[1]).unwrap().unwrap().as_os_str().as_bytes(), b"--bad\xff");
+    parse.finish().unwrap();
 }
 
 #[test]
@@ -62,8 +66,7 @@ fn primary_output_operands_keep_native_bytes() {
         raw(b"/OUT:out\xff"),
         raw(b"-Out:out\xff"),
         decoy.into(),
-    ])
-    .unwrap();
+    ]);
     let snapshot = args.join("\0");
     let escaped = escape_response(decoy).unwrap();
     let mut argv: Vec<_> = snapshot.split('\0').chain([escaped.as_str()]).collect();
@@ -112,8 +115,7 @@ fn native_path_options_keep_handoff_bytes_free_of_nuls() {
         raw(b"lib\xff"),
         raw(b"--rpath-link=other\xc3"),
         raw(b"/DEFAULTLIB:x\xff.lib"),
-    ])
-    .unwrap();
+    ]);
     assert!(args.iter().all(|arg| !arg.contains('\0')));
     let snapshot = args.join("\0");
     let mut argv: Vec<_> = snapshot.split('\0').collect();
@@ -131,7 +133,7 @@ fn native_path_options_keep_handoff_bytes_free_of_nuls() {
 
 #[test]
 fn path_options_after_double_dash_are_inputs() {
-    let args = transport(vec!["--".into(), "-rpath".into(), raw(b"lib\xff")]).unwrap();
+    let args = transport(vec!["--".into(), "-rpath".into(), raw(b"lib\xff")]);
     let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
     let mut parse = Parse::prepare(&mut argv);
     assert_eq!(argv[..2], ["--", "-rpath"]);
@@ -142,7 +144,7 @@ fn path_options_after_double_dash_are_inputs() {
 #[test]
 fn quoted_option_markers_cannot_claim_native_bytes_from_another_word() {
     for decoy in ["--bald-internal-native-option=2dff", "--rpath=--bald-internal-native-file=ff"] {
-        let words = transport(vec![decoy.into(), raw(b"-\xff")]).unwrap();
+        let words = transport(vec![decoy.into(), raw(b"-\xff")]);
         let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
         let mut parse = Parse::prepare(&mut argv);
         assert_eq!(argv[0], decoy);
@@ -159,7 +161,7 @@ fn quoted_option_markers_cannot_claim_native_bytes_from_another_word() {
 fn short_output_exposes_the_option_prefix_and_preserves_every_filename_byte() {
     for name in [b"\xff".as_slice(), b"x\xfe", b"=x\xff", b"ut:test\xff", b"meta--bald-internal-native-file=00\xfe"] {
         let raw_word = [b"-o".as_slice(), name].concat();
-        let words = transport(vec![raw(&raw_word)]).unwrap();
+        let words = transport(vec![raw(&raw_word)]);
         let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
         let mut native = Parse::prepare(&mut argv);
         let suffix = argv[0].strip_prefix("-o").unwrap();

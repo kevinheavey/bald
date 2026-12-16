@@ -65,21 +65,21 @@ use bald_pe_write_types::{OutputSectionId, RelocTarget as Target};
 #[derive(Clone, Copy)]
 struct SymbolRvas<'a> {
     layout: &'a Layout,
-    index: usize,
+    symbol: SymbolId,
 }
 impl<'a> SymbolRvas<'a> {
     #[inline]
-    fn at(layout: &'a Layout, index: usize) -> Self {
-        Self { layout, index }
+    fn at(layout: &'a Layout, symbol: SymbolId) -> Self {
+        Self { layout, symbol }
     }
     // Most relocations need only one column. Keep its lookup lazy.
     #[inline]
     fn body(self) -> u64 {
-        self.layout.actual[self.index]
+        self.layout.actual[self.symbol.index()]
     }
     #[inline]
     fn public(self) -> u64 {
-        self.layout.public[self.index]
+        self.layout.public[self.symbol.index()]
     }
     #[inline]
     fn direct(self) -> bool {
@@ -96,13 +96,15 @@ fn resolve(
     state: &State,
     object: &CoffObject<'_>,
     layout: &Layout,
-    index: usize,
+    id: SymbolId,
     unwind: bool,
 ) -> Result<Target, String> {
-    let symbol =
-        object.symbols.get(index).ok_or_else(|| format!("{}: a relocation names a missing symbol", object.name))?;
+    let symbol = object
+        .symbols
+        .get(id.index())
+        .ok_or_else(|| format!("{}: a relocation names a missing symbol", object.name))?;
     if symbol.section_number > 0 {
-        let symbol_rvas = SymbolRvas::at(layout, index);
+        let symbol_rvas = SymbolRvas::at(layout, id);
         let rva = if unwind { symbol_rvas.body() } else { symbol_rvas.public() };
         if rva != NO_RVA {
             let si = symbol.section_number as usize - 1;
@@ -118,7 +120,7 @@ fn resolve(
         return Ok(Target::absolute_value(u64::from(symbol.value)));
     }
     let mut name = object.symbol_name(symbol);
-    let mut fallback = object.weak_fallback_index(SymbolId::from_usize_unchecked(index));
+    let mut fallback = object.weak_fallback_index(id);
     loop {
         match state.resolve(name) {
             Some(Resolved::Defined { rva, out }) => {
@@ -159,9 +161,9 @@ pub fn debug_target(
     state: &State,
     object: &CoffObject<'_>,
     layout: &Layout,
-    index: usize,
+    symbol: SymbolId,
 ) -> Option<bald_pe_write_plan::RelocTarget> {
-    resolve(state, object, layout, index, true).ok()
+    resolve(state, object, layout, symbol, true).ok()
 }
 
 // An unchanged contribution still containing this named entry has no jump
@@ -203,7 +205,7 @@ fn relocate(
         let mut target = match named.get(index).copied().flatten() {
             Some(target) => target,
             None => {
-                let target = resolve(state, object, layout, index, unwind)?;
+                let target = resolve(state, object, layout, r.symbol, unwind)?;
                 if object.symbols[index].section_number <= 0
                     && let Some(slot) = named.get_mut(index)
                 {
@@ -218,7 +220,7 @@ fn relocate(
             && r.rtype == 6
             && !layout.thunks.is_empty()
             && !unwind
-            && object.symbols[r.symbol.index()].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
         {
             let at = r.virtual_address as usize;
             if let Some(field) = bytes.get(at..at + 4) {
@@ -230,8 +232,7 @@ fn relocate(
             }
         }
         if bald_pe_incr_refs::is_address(state.machine, r.rtype) {
-            let index = r.symbol.index();
-            let symbol_rvas = SymbolRvas::at(layout, index);
+            let symbol_rvas = SymbolRvas::at(layout, r.symbol);
             let own = symbol_rvas.body() != NO_RVA;
             let private = object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
             if own && private && !unwind && layout.shared[si] {
@@ -390,7 +391,7 @@ pub fn emit(
             && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             && symbol.value == 0
         {
-            resolve(state, object, layout, index, false)?;
+            resolve(state, object, layout, SymbolId::from_usize_unchecked(index), false)?;
         }
     }
     let mut emitted = Emitted::default();
@@ -496,18 +497,18 @@ fn direct_entry_requires_a_real_undisplaced_body() {
         gone_names: vec![],
         comdats: (0, 0),
     };
-    assert!(SymbolRvas::at(&layout, 0).direct());
-    assert!(!SymbolRvas::at(&layout, 1).direct());
-    assert!(!SymbolRvas::at(&layout, 2).direct());
+    assert!(SymbolRvas::at(&layout, SymbolId::from_u32(0)).direct());
+    assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(1)).direct());
+    assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(2)).direct());
     assert!(SymbolRvas::contains_direct(&layout, 12));
     assert!(!SymbolRvas::contains_direct(&layout, 18));
     assert!(!SymbolRvas::contains_direct(&layout, NO_RVA));
     layout.public.clear();
-    assert_eq!(SymbolRvas::at(&layout, 1).body(), 18);
-    assert!(!SymbolRvas::at(&layout, 2).direct());
+    assert_eq!(SymbolRvas::at(&layout, SymbolId::from_u32(1)).body(), 18);
+    assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(2)).direct());
     layout.actual.clear();
     layout.public.push(12);
-    assert_eq!(SymbolRvas::at(&layout, 0).public(), 12);
+    assert_eq!(SymbolRvas::at(&layout, SymbolId::from_u32(0)).public(), 12);
 }
 #[test]
 fn named_target_cache_preserves_target_kinds() {

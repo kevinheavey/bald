@@ -105,7 +105,7 @@ pub fn compute_rooted(
     for name in commons {
         // A tentative public definition can have a hidden section override.
         // Marking the name taken must also enqueue that selected definition.
-        if let Some(atoms) = definitions.get(name.index()) {
+        if let Some(atoms) = definitions.get(name) {
             roots.extend_from_slice(atoms);
         }
         taken[name.index()].store(true, Ordering::Relaxed);
@@ -137,7 +137,7 @@ pub fn compute_rooted(
                         return false;
                     }
                     let name = object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
-                    referenced[name.index()] && definitions.get(name.index()) == definitions.get(dispatcher.index())
+                    referenced[name.index()] && definitions.get(name) == definitions.get(dispatcher)
                 })
             })
         {

@@ -1,4 +1,9 @@
 pub mod cache;
+use std::num::NonZeroUsize;
+
+fn count(n: usize) -> NonZeroUsize {
+    NonZeroUsize::new(n).unwrap_or(NonZeroUsize::MIN)
+}
 
 /// What happened when performance-core placement was considered.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,9 +26,9 @@ pub enum PerformancePlacement {
 /// count with a post-placement core classification.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TopologySnapshot {
-    logical_cpus: usize,
-    logical_per_core: usize,
-    performance_cores: Option<usize>,
+    logical_cpus: NonZeroUsize,
+    logical_per_core: NonZeroUsize,
+    performance_cores: Option<NonZeroUsize>,
     placement: PerformancePlacement,
 }
 
@@ -42,9 +47,10 @@ impl TopologySnapshot {
     /// allows: a cgroup quota (`docker --cpus=2`, systemd `CPUQuota=`) grants
     /// less CPU time than the mask has CPUs, and the extra workers would only
     /// be throttled.
-    fn capped(mut self, cpus: usize) -> Self {
-        self.logical_cpus = bald_execution::limit(self.logical_cpus.min(cpus).max(1));
-        self.performance_cores = self.performance_cores.map(|cores| bald_execution::limit(cores.min(cpus).max(1)));
+    fn capped(mut self, cpus: NonZeroUsize) -> Self {
+        let cap = bald_execution::maximum().map_or(cpus, |limit| cpus.min(limit));
+        self.logical_cpus = self.logical_cpus.min(cap);
+        self.performance_cores = self.performance_cores.map(|cores| cores.min(cap));
         self
     }
 
@@ -66,7 +72,7 @@ impl TopologySnapshot {
             let Some(current) = CpuMask::current() else {
                 return;
             };
-            if logical_per_core(&current) <= 1 {
+            if logical_per_core(&current) == NonZeroUsize::MIN {
                 return;
             }
             let Some(desired) = distinct_core_mask(&current, cores.clamp(16, 32), thread_siblings) else {
@@ -100,7 +106,7 @@ impl TopologySnapshot {
             let Some(current) = CpuMask::current() else {
                 return;
             };
-            if logical_per_core(&current) <= 1 {
+            if logical_per_core(&current) == NonZeroUsize::MIN {
                 return;
             }
             // Both selections take each core's first CPU in ascending order,
@@ -138,7 +144,7 @@ impl TopologySnapshot {
     /// performance cores, let the pools created from now on run on every CPU
     /// the process started with, one worker per core. Returns that worker
     /// count; `None` elsewhere, and when nothing was narrowed.
-    pub fn reopen_efficiency_cores() -> Option<usize> {
+    pub fn reopen_efficiency_cores() -> Option<NonZeroUsize> {
         #[cfg(target_os = "linux")]
         if !bald_execution::embedded() && performance_cpu_mask().is_some() {
             let mut mask = CpuMask::empty();
@@ -199,15 +205,15 @@ impl TopologySnapshot {
     }
 
     pub fn logical_cpus(self) -> usize {
-        self.logical_cpus
+        self.logical_cpus.get()
     }
 
     pub fn logical_per_core(self) -> usize {
-        self.logical_per_core
+        self.logical_per_core.get()
     }
 
     pub fn performance_cores(self) -> Option<usize> {
-        self.performance_cores
+        self.performance_cores.map(NonZeroUsize::get)
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -216,20 +222,18 @@ impl TopologySnapshot {
     }
 
     /// Physical cores suitable for the default non-SMT pool.
-    pub fn physical_cores(self) -> usize {
+    pub fn physical_cores(self) -> NonZeroUsize {
         self.performance_cores
             .unwrap_or_else(|| self.logical_cpus.div_ceil(self.logical_per_core))
             .min(self.logical_cpus)
-            .max(1)
     }
 
     /// Logical workers that can run under the captured affinity.
-    pub fn worker_capacity(self) -> usize {
+    pub fn worker_capacity(self) -> NonZeroUsize {
         self.performance_cores
             .map(|cores| cores.saturating_mul(self.logical_per_core))
             .unwrap_or(self.logical_cpus)
             .min(self.logical_cpus)
-            .max(1)
     }
 
     fn new(
@@ -239,40 +243,40 @@ impl TopologySnapshot {
         placement: PerformancePlacement,
     ) -> Self {
         Self {
-            logical_cpus: logical_cpus.max(1),
-            logical_per_core: logical_per_core.max(1),
-            performance_cores,
+            logical_cpus: count(logical_cpus),
+            logical_per_core: count(logical_per_core),
+            performance_cores: performance_cores.map(count),
             placement,
         }
     }
 }
 
-fn available_parallelism() -> usize {
-    std::thread::available_parallelism().map_or(1, |value| value.get())
+fn available_parallelism() -> NonZeroUsize {
+    std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
 }
 
 /// The CPUs this process may use, cgroup CPU quota included, read once: std
 /// reads the quota from the cgroup files on every call.
-fn cpu_budget() -> usize {
-    static BUDGET: bald_par::Once<usize> = bald_par::Once::new();
+fn cpu_budget() -> NonZeroUsize {
+    static BUDGET: bald_par::Once<NonZeroUsize> = bald_par::Once::new();
     *BUDGET.get_or_init(available_parallelism)
 }
 
 /// CPUs this process may use now: the current affinity mask, capped by the
 /// CPU quota read once per process (re-reading the cgroup files costs five
 /// opens a call).
-pub fn usable_cpus() -> usize {
+pub fn usable_cpus() -> NonZeroUsize {
     #[cfg(target_os = "linux")]
     if let Some(mask) = CpuMask::current() {
-        return mask.count().min(cpu_budget()).max(1);
+        return count(mask.count()).min(cpu_budget());
     }
-    bald_execution::allowed_cpus().min(cpu_budget()).max(1)
+    count(bald_execution::allowed_cpus()).min(cpu_budget())
 }
 
 #[cfg(target_os = "macos")]
 fn current_topology() -> TopologySnapshot {
     TopologySnapshot::new(
-        available_parallelism(),
+        available_parallelism().get(),
         1,
         bald_macos_perflevels::performance_cores(),
         PerformancePlacement::NotAttempted,
@@ -574,8 +578,10 @@ fn thread_siblings(cpu: usize) -> Option<CpuMask> {
 }
 
 #[cfg(target_os = "linux")]
-fn logical_per_core(mask: &CpuMask) -> usize {
-    mask.first().and_then(thread_siblings).map_or(1, |siblings| siblings.intersection(mask).count().max(1))
+fn logical_per_core(mask: &CpuMask) -> NonZeroUsize {
+    mask.first()
+        .and_then(thread_siblings)
+        .map_or(NonZeroUsize::MIN, |siblings| count(siblings.intersection(mask).count()))
 }
 
 #[cfg(target_os = "linux")]
@@ -642,10 +648,10 @@ fn resolve_performance_placement(
 
 #[cfg(target_os = "linux")]
 fn snapshot_from_resolution(resolution: PlacementResolution) -> TopologySnapshot {
-    let logical_cpus = resolution.actual.count().max(1);
+    let logical_cpus = count(resolution.actual.count());
     let logical_per_core = logical_per_core(&resolution.actual);
     let performance_cores = resolution.performance_only.then_some(logical_cpus.div_ceil(logical_per_core));
-    TopologySnapshot::new(logical_cpus, logical_per_core, performance_cores, resolution.placement)
+    TopologySnapshot { logical_cpus, logical_per_core, performance_cores, placement: resolution.placement }
 }
 
 #[cfg(target_os = "linux")]
@@ -656,10 +662,10 @@ fn current_topology() -> TopologySnapshot {
         && let Some(cores) =
             CpuMask::current().and_then(|current| distinct_core_mask(&current, usize::MAX, thread_siblings))
     {
-        return TopologySnapshot::new(cores.count().max(1), 1, None, PerformancePlacement::NotAttempted);
+        return TopologySnapshot::new(cores.count(), 1, None, PerformancePlacement::NotAttempted);
     }
     let Some(current) = CpuMask::current() else {
-        return TopologySnapshot::new(available_parallelism(), 1, None, PerformancePlacement::NotAttempted);
+        return TopologySnapshot::new(available_parallelism().get(), 1, None, PerformancePlacement::NotAttempted);
     };
     let performance_only = performance_cpu_mask().as_ref().is_some_and(|preferred| current.is_subset_of(preferred));
     let placement =
@@ -677,7 +683,7 @@ fn placed_topology() -> TopologySnapshot {
         return current_topology();
     }
     let Some(current) = CpuMask::current() else {
-        return TopologySnapshot::new(available_parallelism(), 1, None, PerformancePlacement::Failed);
+        return TopologySnapshot::new(available_parallelism().get(), 1, None, PerformancePlacement::Failed);
     };
     let resolution = resolve_performance_placement(current, performance_cpu_mask(), |desired| {
         if !desired.set_current() {
@@ -694,20 +700,19 @@ mod tests {
     #[test]
     fn a_cpu_quota_caps_the_worker_counts() {
         let snapshot = TopologySnapshot::new(32, 2, Some(16), PerformancePlacement::NotAttempted);
-        let capped = snapshot.capped(2);
+        let capped = snapshot.capped(count(2));
         assert_eq!(capped.logical_cpus(), 2);
         assert_eq!(capped.performance_cores(), Some(2));
-        assert_eq!(snapshot.capped(64).logical_cpus(), 32);
+        assert_eq!(snapshot.capped(count(64)).logical_cpus(), 32);
     }
-    #[cfg(target_os = "linux")]
     #[test]
-    fn affinity_shape_preserves_wide_and_partly_paired_masks() {
-        let snapshot = TopologySnapshot::new(96, 2, None, PerformancePlacement::NotAttempted);
-        assert_eq!(snapshot.capped(32).logical_cpus(), 32);
-        for (cpus, expected) in [("0-95", (96, 48)), ("0-31", (32, 16)), ("0-23,32,34,36,38,40,42,44,46", (32, 20))] {
-            let current = parse_cpu_list(cpus).unwrap();
-            let shape = mask_topology(&current, |cpu| parse_cpu_list(&format!("{}-{}", cpu & !1, (cpu & !1) + 1)));
-            assert_eq!(shape, Some(expected));
+    fn missing_counts_still_provide_one_worker() {
+        for cores in [None, Some(0)] {
+            let topology = TopologySnapshot::new(0, 0, cores, PerformancePlacement::Unavailable).capped(count(0));
+            assert_eq!(topology.logical_cpus(), 1);
+            assert_eq!(topology.logical_per_core(), 1);
+            assert_eq!(topology.physical_cores(), NonZeroUsize::MIN);
+            assert_eq!(topology.worker_capacity(), NonZeroUsize::MIN);
         }
     }
     #[cfg(target_os = "linux")]
@@ -774,11 +779,11 @@ mod tests {
     #[test]
     fn capacity_uses_the_captured_affinity() {
         let topology = TopologySnapshot::new(16, 2, Some(8), PerformancePlacement::Applied);
-        assert_eq!(topology.physical_cores(), 8);
-        assert_eq!(topology.worker_capacity(), 16);
+        assert_eq!(topology.physical_cores().get(), 8);
+        assert_eq!(topology.worker_capacity().get(), 16);
         let fallback = TopologySnapshot::new(32, 2, None, PerformancePlacement::Failed);
-        assert_eq!(fallback.physical_cores(), 16);
-        assert_eq!(fallback.worker_capacity(), 32);
+        assert_eq!(fallback.physical_cores().get(), 16);
+        assert_eq!(fallback.worker_capacity().get(), 32);
     }
     #[cfg(target_os = "linux")]
     include!("../tests/unit/affinity.rs");
@@ -789,7 +794,7 @@ mod tests {
             resolve_performance_placement(mask(&[0, 1, 2, 3]), Some(mask(&[0, 1])), |_| AffinityInstall::Rejected);
         let topology = snapshot_from_resolution(resolution);
         assert_eq!(topology.logical_cpus(), 4);
-        assert_eq!(topology.worker_capacity(), 4);
+        assert_eq!(topology.worker_capacity().get(), 4);
         assert_eq!(topology.performance_cores(), None);
         assert_eq!(topology.placement(), PerformancePlacement::Failed);
     }
@@ -818,7 +823,7 @@ mod tests {
         };
         assert_eq!(
             TopologySnapshot::current().logical_cpus(),
-            bald_execution::limit(current.count().min(cpu_budget()).max(1))
+            bald_execution::limit(current.count().min(cpu_budget().get()).max(1))
         );
     }
 }

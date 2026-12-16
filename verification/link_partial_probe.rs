@@ -6,6 +6,7 @@ use bald_fast_relink_plan::NullUpdatePlan;
 use bald_input_cache_format::CacheHeader;
 use bald_input_cache_state::{CacheHandles, open_for_output};
 use bald_input_storage::LinkStorage;
+use std::num::NonZeroU64;
 use std::path::Path;
 
 fn session<T>(run: impl FnOnce(CacheHandles<'_>) -> T) -> T {
@@ -63,8 +64,8 @@ fn main() {
         print!(
             "{} {} {} {}",
             u8::from(ok),
-            command.strict().unwrap_or(0),
-            command.rename().unwrap_or(0),
+            command.strict().map_or(0, NonZeroU64::get),
+            command.rename().map_or(0, NonZeroU64::get),
             u8::from(matches)
         );
         for byte in request {

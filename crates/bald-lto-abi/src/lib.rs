@@ -60,6 +60,39 @@ pub const LDPO_EXEC: c_int = 1;
 pub const LDPO_DYN: c_int = 2;
 pub const LDPO_PIE: c_int = 3;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OutputKind {
+    Executable,
+    Pie,
+    Shared,
+    Relocatable,
+}
+impl OutputKind {
+    pub fn plugin_type(self) -> c_int {
+        match self {
+            Self::Executable => LDPO_EXEC,
+            Self::Pie => LDPO_PIE,
+            Self::Shared => LDPO_DYN,
+            Self::Relocatable => LDPO_REL,
+        }
+    }
+    pub fn from_plugin_type(kind: c_int) -> Option<Self> {
+        match kind {
+            LDPO_EXEC => Some(Self::Executable),
+            LDPO_PIE => Some(Self::Pie),
+            LDPO_DYN => Some(Self::Shared),
+            LDPO_REL => Some(Self::Relocatable),
+            _ => None,
+        }
+    }
+    pub fn is_relocatable(self) -> bool {
+        matches!(self, Self::Relocatable)
+    }
+    pub fn is_final_executable(self) -> bool {
+        matches!(self, Self::Executable | Self::Pie)
+    }
+}
+
 /// ld_plugin_level: the severity of a plugin message. An error fails the
 /// link once the plugin returns; a fatal message ends it on the spot, because
 /// the plugin does not expect control back.
@@ -138,6 +171,18 @@ impl std::error::Error for OnloadFailed {}
 mod tests {
     use super::{LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF};
 
+    #[test]
+    fn gnu_output_kinds_round_trip() {
+        use super::OutputKind;
+        for (value, kind) in
+            [(0, OutputKind::Relocatable), (1, OutputKind::Executable), (2, OutputKind::Shared), (3, OutputKind::Pie)]
+        {
+            assert_eq!(kind.plugin_type(), value);
+            assert_eq!(OutputKind::from_plugin_type(value), Some(kind));
+        }
+        assert_eq!(OutputKind::from_plugin_type(-1), None);
+        assert_eq!(OutputKind::from_plugin_type(4), None);
+    }
     #[test]
     fn plugin_symbol_kind_values_match_the_gnu_abi() {
         assert_eq!([LDPK_DEF, LDPK_WEAKDEF, LDPK_UNDEF, LDPK_WEAKUNDEF, LDPK_COMMON,], [0, 1, 2, 3, 4]);

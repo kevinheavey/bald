@@ -271,7 +271,7 @@ pub fn apply_section<'link>(
                 patch::<0x001f_ffc1>(dst, off, field);
             }
             R_PPC_PLTREL32 => {
-                let callee = calls.callee(file.index(), obj, rela, sym, s as u64);
+                let callee = calls.callee(file, obj, rela, s as u64);
                 Be::put_at::<u32>(dst, off, (callee.unwrap_or(0) as i64 + a - p) as u32);
             }
             R_PPC_DTPREL32 => {
@@ -301,7 +301,7 @@ pub fn apply_section<'link>(
                 branch14(dst, off, rtype, v, s + a - p < 0);
             }
             R_PPC_REL14 | R_PPC_REL14_BRTAKEN | R_PPC_REL14_BRNTAKEN => {
-                let target = calls.callee(file.index(), obj, rela, sym, s as u64);
+                let target = calls.callee(file, obj, rela, s as u64);
                 let mut distance = target.map_or(0, |target| target as i64 + a - p);
                 if target.is_some()
                     && !fits16(i64::from(distance as i32))
@@ -319,7 +319,7 @@ pub fn apply_section<'link>(
                 let a = branch_addend(rela).unwrap_or(a);
                 // A weak function nobody defined has no destination: the
                 // call is guarded and never runs, so it branches to itself.
-                let target = calls.callee(file.index(), obj, rela, sym, s as u64);
+                let target = calls.callee(file, obj, rela, s as u64);
                 let mut v = target.map_or(0, |target| target as i64 + a - p);
                 if !(-BRANCH_RANGE..BRANCH_RANGE).contains(&v)
                     && let Some(thunk) = (layout.veneer_route).get_at(p as u64, || (job.output.start() + off) as u64)

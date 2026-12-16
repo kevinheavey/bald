@@ -143,8 +143,7 @@ pub fn link<'link>(
     } = prepare(par, opts, &explicit_alias_roots, objects, dylibs, dylib_uses, phase)?;
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
-        aliases
-            .retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name.index())));
+        aliases.retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name)));
     }
     let opts = &MachoOpts { aliases: &aliases, ..effective };
     // As ld64, which names the first in its own order.

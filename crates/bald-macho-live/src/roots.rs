@@ -52,7 +52,7 @@ pub(crate) fn collect(
                                     || globals.exported.is_some_and(|exported| exported(object.sym_name(symbol))))))
                     {
                         let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                        if definitions.get(name.index()).is_none_or(|atoms| atoms.is_empty()) {
+                        if definitions.get(name).is_none_or(|atoms| atoms.is_empty()) {
                             commons.push(name);
                         }
                     }
@@ -64,7 +64,7 @@ pub(crate) fn collect(
                     let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
                     let losing = symbol.is_ext()
                         && symbol.is_weak_def()
-                        && definitions.get(name.index()).is_some_and(|selected| !selected.contains(&atom));
+                        && definitions.get(name).is_some_and(|selected| !selected.contains(&atom));
                     if losing
                         || symbol.is_ext()
                         || !object.sym_name(symbol).starts_with(b"l")
@@ -87,8 +87,8 @@ pub(crate) fn collect(
                     // A keep annotation on a losing copy also keeps the winner.
                     let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
                     // A strong override keeps its own retention policy.
-                    let keep = exported || definitions.is_weak(name.index());
-                    if keep && let Some(atoms) = definitions.get(name.index()) {
+                    let keep = exported || definitions.is_weak(name);
+                    if keep && let Some(atoms) = definitions.get(name) {
                         roots.extend_from_slice(atoms);
                     }
                 }
@@ -118,7 +118,7 @@ pub(crate) fn collect(
     }
     for candidate in candidates {
         if let Some(name) = names.find(candidate)
-            && let Some(atoms) = definitions.get(name.index())
+            && let Some(atoms) = definitions.get(name)
         {
             roots.extend_from_slice(atoms);
         }

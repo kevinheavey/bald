@@ -23,6 +23,13 @@ use bald_script_sections::Sections;
 use bald_script_type_choices::native::{Native, NativeTypes};
 use rustc_hash::FxHashMap;
 
+enum Typing<'a> {
+    Gnu,
+    Lld,
+    // Assignment IDs are needed only when replaying the choices LLVM made.
+    LldWithChoices { choices: &'a bald_script_type_choices::Choices, ids: Vec<bald_script_expr::AssignId> },
+}
+
 /// Assignments with inherited metadata, ascending by global.
 pub fn script_symbols(
     script: &Sections,
@@ -30,10 +37,13 @@ pub fn script_symbols(
     resolution: &mut Resolution<'_>,
     ld_lld: bool,
 ) -> Vec<ScriptSymbol> {
-    if ld_lld {
+    let typing = if ld_lld {
         bald_script_type_choices::prime(script, files, resolution);
-    }
-    script_symbols_observed(script, files, resolution, ld_lld, None)
+        Typing::Lld
+    } else {
+        Typing::Gnu
+    };
+    script_symbols_observed(script, files, resolution, typing)
 }
 
 pub fn apply_choices(
@@ -42,7 +52,8 @@ pub fn apply_choices(
     resolution: &mut Resolution<'_>,
     choices: &bald_script_type_choices::Choices,
 ) {
-    let observed = script_symbols_observed(script, files, resolution, true, Some(choices));
+    let typing = Typing::LldWithChoices { choices, ids: Vec::new() };
+    let observed = script_symbols_observed(script, files, resolution, typing);
     for symbol in observed {
         match resolution.script_symbols.binary_search_by_key(&symbol.global, |symbol| symbol.global) {
             Ok(index) => resolution.script_symbols[index] = symbol,
@@ -56,27 +67,25 @@ fn script_symbols_observed(
     script: &Sections,
     files: &[FileRef<'_>],
     resolution: &mut Resolution<'_>,
-    ld_lld: bool,
-    choices: Option<&bald_script_type_choices::Choices>,
+    mut typing: Typing<'_>,
 ) -> Vec<ScriptSymbol> {
     // The last assignment to a name is the one that counts, in order: a
     // type copied from an earlier one carries on.
     let effective = bald_script_type_choices::active_provides(script, resolution);
     let mut assigned: Vec<(&[u8], &Expr)> = Vec::new();
-    let mut ids = choices.map(|_| Vec::new());
+    let ld_lld = !matches!(typing, Typing::Gnu);
     let mut last: FxHashMap<&[u8], usize> = FxHashMap::default();
     for assign in script.symbol_assignments() {
         if !assign.provide || effective.contains(&assign.id) {
             last.insert(&assign.name, assigned.len());
             assigned.push((&assign.name, &assign.expr));
-            if let Some(ids) = &mut ids {
+            if let Typing::LldWithChoices { ids, .. } = &mut typing {
                 ids.push(assign.id);
             }
         }
     }
-    let types = assignment_types(&assigned, &last, files, resolution, ld_lld, choices.zip(ids.as_deref()), &|name| {
-        script.overrides().segment(name)
-    });
+    let types =
+        assignment_types(&assigned, &last, files, resolution, &typing, &|name| script.overrides().segment(name));
     let mut symbols = Vec::new();
     let alias_values = std::cell::OnceCell::new();
     for (index, &(name, expr)) in assigned.iter().enumerate() {
@@ -106,7 +115,7 @@ fn script_symbols_observed(
         if last[name] == index
             && (sym_type != STT_NOTYPE
                 || section != ScriptSection::Evaluated
-                || choices.is_some()
+                || matches!(typing, Typing::LldWithChoices { .. })
                 || matches!(expr, Expr::Sym(target) if target != name))
         {
             // Both modes retain a bare alias's definition identity, including
@@ -174,10 +183,14 @@ fn assignment_types(
     last: &FxHashMap<&[u8], usize>,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    ld_lld: bool,
-    choices: Option<(&bald_script_type_choices::Choices, &[bald_script_expr::AssignId])>,
+    typing: &Typing<'_>,
     segment: &dyn Fn(&str) -> Option<u64>,
 ) -> Vec<(u8, u8, bool)> {
+    let (ld_lld, choices) = match typing {
+        Typing::Gnu => (false, None),
+        Typing::Lld => (true, None),
+        Typing::LldWithChoices { choices, ids } => (true, Some((*choices, ids.as_slice()))),
+    };
     let condition_values = std::cell::OnceCell::new();
     let mut previous = (assigned.len() != last.len()).then(FxHashMap::default);
     let mut nondefault_history = false;

@@ -485,7 +485,7 @@ pub fn select_comdats(
     mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(par, objects, info, mingw, force_multiple, None, None)
+    select_comdats_policy(par, objects, info, force_multiple, SelectionPolicy::Standard { mingw })
 }
 /// GNU ld keeps the first copy and warns on size/content mismatches.
 pub fn select_comdats_gnu(
@@ -495,7 +495,7 @@ pub fn select_comdats_gnu(
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<Vec<Vec<bool>>> {
-    select_comdats_policy(par, objects, info, true, force_multiple, Some(warnings), None)
+    select_comdats_policy(par, objects, info, force_multiple, SelectionPolicy::Gnu(warnings))
 }
 /// LLD preserves local identities of contributions that won when read and
 /// were displaced later. Their external definitions still bind the final winner.
@@ -507,7 +507,8 @@ pub fn select_with_displaced<'a>(
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
     let mut displaced = Vec::new();
-    let mut kept = select_comdats_policy(par, objects, info, mingw, force_multiple, None, Some(&mut displaced))?;
+    let policy = SelectionPolicy::TrackDisplaced { mingw, displaced: &mut displaced };
+    let mut kept = select_comdats_policy(par, objects, info, force_multiple, policy)?;
     if displaced.is_empty() {
         return Ok((kept, displaced));
     }
@@ -552,15 +553,24 @@ pub fn select_with_displaced<'a>(
     Ok((kept, displaced))
 }
 
+enum SelectionPolicy<'a> {
+    Standard { mingw: bool },
+    Gnu(&'a mut Vec<bald_pe_warning::Warning>),
+    TrackDisplaced { mingw: bool, displaced: &'a mut Vec<InputSectionRef> },
+}
+
 fn select_comdats_policy(
     par: &Par,
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
-    mingw: bool,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
-    gnu: Option<&mut Vec<bald_pe_warning::Warning>>,
-    displaced: Option<&mut Vec<InputSectionRef>>,
+    policy: SelectionPolicy<'_>,
 ) -> Result<Vec<Vec<bool>>> {
+    let (mingw, gnu, displaced) = match policy {
+        SelectionPolicy::Standard { mingw } => (mingw, None, None),
+        SelectionPolicy::Gnu(warnings) => (true, Some(warnings), None),
+        SelectionPolicy::TrackDisplaced { mingw, displaced } => (mingw, None, Some(displaced)),
+    };
     // Reject NEWEST outside GNU mode even without duplicates.
     let mut groups = vec![Vec::new(); info.len()];
     let mut kept: Vec<Vec<bool>> = par

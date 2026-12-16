@@ -156,7 +156,7 @@ fn native_paths_after_the_separator_preserve_bytes_order_and_input_modes() {
                 ["-o", "out.wasm", "first.o"].into_iter().chain(scope.iter().copied()).map(Into::into).collect();
             args.push("--".into());
             args.extend_from_slice(&paths);
-            let (encoded, transported) = bald_native_argv::text_arguments(args).unwrap();
+            let (encoded, transported) = bald_native_argv::text_arguments(args);
             assert!(transported);
             let argv: Vec<_> = encoded.iter().map(String::as_str).collect();
             let opts = bald_wasm_args::parse(&argv, false).unwrap().unwrap().0;

@@ -113,7 +113,7 @@ pub fn tokens(bytes: &[u8], windows: bool, gnu: bool) -> Result<Vec<String>> {
             tokens.push(std::ffi::OsString::from(String::from_utf8(token)?));
         }
     }
-    bald_native_argv::response::tokens(tokens).map_err(anyhow::Error::msg)
+    Ok(bald_native_argv::response::tokens(tokens))
 }
 
 #[cfg(all(test, unix))]

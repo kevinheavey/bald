@@ -63,9 +63,6 @@ pub fn compute(
     arch: Arch,
     policy: &AddressPolicy<'_>,
 ) -> Result<Folds> {
-    if mode == IcfMode::None {
-        return Ok(Vec::new());
-    }
     let candidate_bound = files.iter().try_fold(0usize, |total, file| total.checked_add(file.sections.len()));
     let candidate_bound = candidate_bound.context("ICF candidate bound overflows usize")?;
     validate_candidate_capacity(candidate_bound)?;

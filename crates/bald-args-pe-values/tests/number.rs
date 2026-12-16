@@ -24,7 +24,7 @@ fn gnu_numeric_prefixes_keep_reserve_validation() {
     use bald_args_pe_values::mingw::{address, alignment, size_pair, version_component};
     for tail in [" ", ",", "junk", ".1"] {
         assert_eq!(address(&format!("0x10000000{tail}"), false).unwrap(), 0x10000000);
-        assert_eq!(version_component(&format!("7{tail}"), "version", false).unwrap(), 7);
+        assert_eq!(version_component(&format!("7{tail}"), "version").unwrap(), 7);
         assert_eq!(alignment(&format!("0x2000{tail}"), "alignment", false).unwrap(), 0x2000);
     }
     assert_eq!(size_pair("0x200000,0x2000junk", "stack", false).unwrap(), (0x200000, Some(0x2000)));

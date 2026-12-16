@@ -203,7 +203,7 @@ fn search<'link>(
                 // under its soname: the file may be a dev symlink (`libA.so`)
                 // that names neither the library nor what runs.
                 let hit = match set_aside {
-                    Some(path) => search.try_in(par, Path::new(""), &path, true)?.map(|hit| match hit {
+                    Some(path) => search.try_in(par, Path::new(""), &path, true).map(|hit| match hit {
                         Hit::New(mut library, compatible, path) => {
                             library.soname = name.to_vec();
                             Hit::New(library, compatible, path)
@@ -288,7 +288,7 @@ impl<'link> Search<'_, 'link> {
         force: bool,
     ) -> Result<Option<Hit<'link>>> {
         if name.as_os_str().as_encoded_bytes().first() == Some(&b'/') {
-            return self.try_in(par, Path::new(""), name, force);
+            return Ok(self.try_in(par, Path::new(""), name, force));
         }
         if list.is_empty() {
             return Ok(None);
@@ -317,31 +317,31 @@ impl<'link> Search<'_, 'link> {
             },
             self.lib,
         )?;
-        self.try_in(par, file.parent().unwrap_or(Path::new("")), &file, force)
+        Ok(self.try_in(par, file.parent().unwrap_or(Path::new("")), &file, force))
     }
     /// `ldelf_try_needed`: a shared library for the output's target, which
     /// the first pass takes only if `compatible`.
-    fn try_in(&mut self, par: &bald_par::Par, dir: &Path, file: &Path, force: bool) -> Result<Option<Hit<'link>>> {
+    fn try_in(&mut self, par: &bald_par::Par, dir: &Path, file: &Path, force: bool) -> Option<Hit<'link>> {
         match self.probes.remove(file) {
             Some(Probe::Unusable) => {
                 self.probes.insert(file.to_owned(), Probe::Unusable);
-                return Ok(None);
+                return None;
             }
             Some(Probe::Loaded(index, compatible)) => {
                 self.probes.insert(file.to_owned(), Probe::Loaded(index, compatible));
-                return Ok((force || compatible).then_some(Hit::Loaded(index)));
+                return (force || compatible).then_some(Hit::Loaded(index));
             }
             Some(Probe::Deferred(library)) if force => {
-                return Ok(Some(Hit::New(self.accept(library, file), false, file.to_owned())));
+                return Some(Hit::New(self.accept(library, file), false, file.to_owned()));
             }
             Some(deferred) => {
                 self.probes.insert(file.to_owned(), deferred);
-                return Ok(None);
+                return None;
             }
             None => {}
         }
         if self.dirs.get(dir) == Some(&false) {
-            return Ok(None);
+            return None;
         }
         let context = self.input_context;
         bald_elf_needed_paths::note_native(context, file);
@@ -356,7 +356,7 @@ impl<'link> Search<'_, 'link> {
                 self.dirs.insert(dir.to_owned(), exists);
             }
             self.probes.insert(file.to_owned(), Probe::Unusable);
-            return Ok(None);
+            return None;
         };
         // Another target's library is unusable whether or not it parses;
         // its header says so without transcoding or reading its tables.
@@ -366,13 +366,13 @@ impl<'link> Search<'_, 'link> {
             let big_endian = order == bald_elf_types::ELFDATA2MSB;
             let machine = if big_endian { u16::from_be_bytes(machine) } else { u16::from_le_bytes(machine) };
             if (machine, class == bald_elf_types::ELFCLASS32, big_endian) != self.target {
-                return Ok(self.unusable(file));
+                return self.unusable(file);
             }
         }
         let data = if bald_input_elf32::needs_transcoding(data) {
             match bald_input_elf32::transcode(par, context.storage(), &file.to_string_lossy(), data) {
                 Ok(data) => data,
-                Err(_) => return Ok(self.unusable(file)),
+                Err(_) => return self.unusable(file),
             }
         } else {
             data
@@ -397,13 +397,13 @@ impl<'link> Search<'_, 'link> {
             ),
         };
         let Ok(mut library) = parsed else {
-            return Ok(self.unusable(file));
+            return self.unusable(file);
         };
         if fresh {
             context.wrap_shared_references(&mut library);
         }
         if (library.e_machine, library.elf32, library.big_endian) != self.target {
-            return Ok(self.unusable(file));
+            return self.unusable(file);
         }
         if file.to_str().is_none() {
             context.native_sources().note(library.source_identity(), &library.name, file);
@@ -411,9 +411,9 @@ impl<'link> Search<'_, 'link> {
         let compatible = self.compatible(&library);
         if !force && !compatible {
             self.probes.insert(file.to_owned(), Probe::Deferred(Box::new(library)));
-            return Ok(None);
+            return None;
         }
-        Ok(Some(Hit::New(self.accept(Box::new(library), file), compatible, file.to_owned())))
+        Some(Hit::New(self.accept(Box::new(library), file), compatible, file.to_owned()))
     }
     /// A library on the line found again through DT_NEEDED parses to the
     /// same tables: reuse them, with the fields its line position set reset

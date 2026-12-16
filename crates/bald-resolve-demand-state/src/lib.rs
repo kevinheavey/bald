@@ -224,8 +224,8 @@ pub struct PluginRescan {
 }
 impl PluginRescan {
     #[inline]
-    pub fn bind(&mut self, slots: &rustc_hash::FxHashMap<(u64, usize), usize>) {
-        self.original = self.names.iter().filter_map(|name| slots.get(name).copied()).collect();
+    pub fn bind(&mut self, catalog: &catalog::Names) {
+        self.original = self.names.iter().filter_map(|name| catalog.slot(name)).collect();
     }
 }
 

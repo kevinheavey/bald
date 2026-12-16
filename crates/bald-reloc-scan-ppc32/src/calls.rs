@@ -6,7 +6,7 @@ use bald_elf_ppc32::{
     PLT_ENTRY_SIZE, R_PPC_LOCAL24PC, R_PPC_PLTREL24, R_PPC_REL14, R_PPC_REL14_BRNTAKEN, R_PPC_REL14_BRTAKEN,
     R_PPC_REL24,
 };
-use bald_input_types::{GlobalId, ObjectFile};
+use bald_input_types::{FileId, GlobalId, ObjectFile, SymbolId};
 use bald_layout_types::{GlobalSet, Layout, PltSlotId};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
@@ -58,11 +58,12 @@ impl<'a, 'link> Calls<'a, 'link> {
     /// weak function nobody defined has no destination: the call is guarded
     /// and branches to itself.
     #[inline]
-    pub fn callee(&self, file: usize, obj: &ObjectFile, rela: &Rela, sym: usize, value: u64) -> Option<u64> {
-        if sym < obj.first_global || rela.rtype() == R_PPC_LOCAL24PC {
+    pub fn callee(&self, file: FileId, obj: &ObjectFile, rela: &Rela, value: u64) -> Option<u64> {
+        let sym = SymbolId::from_u32(rela.sym());
+        if sym.index() < obj.first_global || rela.rtype() == R_PPC_LOCAL24PC {
             return Some(value);
         }
-        let global = self.resolution.file_globals[file][sym - obj.first_global];
+        let global = self.resolution.file_globals[file.index()][sym.index() - obj.first_global];
         let definition = &self.resolution.globals[global.index()];
         let weak = definition.is_unbound_weak(self.resolution.values.get(global));
         // Noncanonical imports have value zero. Their call destination still

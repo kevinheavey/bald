@@ -289,9 +289,9 @@ fn apply_unresolved_relative(file: &mut [u8], input: RelocInput) -> Result<bool>
 
 /// Add an ARM64 instruction relocation value to an existing imm12 field. `range_limit` removes high encoded bits that would extend beyond the
 /// relocation's byte range after a load/store scale is applied.
-fn apply_arm64_imm12(mut output: Field<'_, 4>, imm: u64, range_limit: u32) {
+fn apply_arm64_imm12(mut output: Field<'_, 4>, imm: u64) {
     let orig = output.read_le();
-    output.write_le(imm12_word(orig, imm, range_limit));
+    output.write_le(imm12_word(orig, imm, 0));
 }
 #[inline(always)]
 fn imm12_word(orig: u32, imm: u64, range_limit: u32) -> u32 {
@@ -562,7 +562,7 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
             }
         }
         IMAGE_REL_ARM64_PAGEOFFSET_12A => {
-            apply_arm64_imm12(output_field::<4>(file, field)?, value & 0xfff, 0);
+            apply_arm64_imm12(output_field::<4>(file, field)?, value & 0xfff);
         }
         IMAGE_REL_ARM64_PAGEOFFSET_12L => apply_arm64_ldr_offset(file, field, value & 0xfff)?,
         IMAGE_REL_ARM64_BRANCH26 => apply_arm64_branch::<28, 0>(file, field, value, site, "BRANCH26")?,
@@ -641,7 +641,7 @@ fn apply_reloc_arm64(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(
         }
         // ADD/SUB imm12 — the low 12 bits of the target, into bits 21:10.
         IMAGE_REL_ARM64_PAGEOFFSET_12A => {
-            apply_arm64_imm12(output_field::<4>(file, field)?, target_rva & 0xfff, 0);
+            apply_arm64_imm12(output_field::<4>(file, field)?, target_rva & 0xfff);
         }
         // LDR/STR imm12 — low 12 bits scaled by the access size (bits 31:30).
         IMAGE_REL_ARM64_PAGEOFFSET_12L => {
@@ -668,7 +668,7 @@ fn apply_reloc_arm64(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(
         // its output section are inserted into instruction bits 21:10.
         IMAGE_REL_ARM64_SECREL_LOW12A => {
             let offset = target_section_offset.context("ARM64 split SECREL relocation targets a non-section symbol")?;
-            apply_arm64_imm12(output_field::<4>(file, field)?, offset & 0xfff, 0);
+            apply_arm64_imm12(output_field::<4>(file, field)?, offset & 0xfff);
         }
         IMAGE_REL_ARM64_SECREL_HIGH12A => {
             let offset = target_section_offset.context("ARM64 split SECREL relocation targets a non-section symbol")?;

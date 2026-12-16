@@ -137,6 +137,21 @@ fn section_units<'link>(
     }
 }
 
+#[derive(Clone, Copy)]
+enum UnitFormat {
+    Dwarf32 = 4,
+    Dwarf64 = 8,
+}
+
+impl UnitFormat {
+    fn read(self, bytes: &[u8], at: usize) -> Result<u64> {
+        let field = bytes.get(at..at + self as usize).context("malformed DWARF: truncated pubnames unit header")?;
+        let mut raw = [0u8; 8];
+        raw[..field.len()].copy_from_slice(field);
+        Ok(u64::from_le_bytes(raw))
+    }
+}
+
 fn read_units<'link, const SORTED: bool>(
     obj: &ObjectFile<'link>,
     bytes: &'link [u8],
@@ -149,18 +164,12 @@ fn read_units<'link, const SORTED: bool>(
     let mut first = 0;
     let mut start = 0usize;
     while bytes.len().saturating_sub(start) >= 14 {
-        let word = |at: usize, width: usize| -> Result<u64> {
-            let field = bytes.get(at..at + width).context("malformed DWARF: truncated pubnames unit header")?;
-            let mut raw = [0u8; 8];
-            raw[..width].copy_from_slice(field);
-            Ok(u64::from_le_bytes(raw))
-        };
-        let (length, header, width) = match word(start, 4)? {
-            0xffff_ffff => (word(start + 4, 8)?, 12, 8),
+        let (length, header, format) = match UnitFormat::Dwarf32.read(bytes, start)? {
+            0xffff_ffff => (UnitFormat::Dwarf64.read(bytes, start + 4)?, 12, UnitFormat::Dwarf64),
             length if length >= 0xffff_fff0 => {
                 bail!("malformed DWARF: reserved pubnames unit length")
             }
-            length => (length, 4, 4),
+            length => (length, 4, UnitFormat::Dwarf32),
         };
         if length == 0 {
             break;
@@ -172,9 +181,9 @@ fn read_units<'link, const SORTED: bool>(
             .context("malformed DWARF: pubnames unit extends past the end of its section")?;
         // The version precedes the `.debug_info` offset.
         let field = start + header + 2;
-        let raw = word(field, width)?;
+        let raw = format.read(&bytes[..end], field)?;
         let unit_offset = match find(relas, SORTED, &mut first, field as u64) {
-            Some(rela) => relocated(obj, &rela, values, flags, arch, width)?,
+            Some(rela) => relocated(obj, &rela, values, flags, arch, format)?,
             None => raw,
         };
         out.push(PubUnit { bytes: &bytes[start..end], unit_offset });
@@ -230,17 +239,17 @@ fn relocated(
     values: &[SymbolValue],
     flags: &[u8],
     arch: Arch,
-    width: usize,
+    format: UnitFormat,
 ) -> Result<u64> {
-    let expected = match (arch, width) {
-        (Arch::X86_64, 4) => R_X86_64_32,
-        (Arch::X86_64, 8) => R_X86_64_64,
-        (Arch::Aarch64, 4) => R_AARCH64_ABS32,
-        (Arch::Aarch64, 8) => R_AARCH64_ABS64,
-        (Arch::Riscv64, 4) => R_RISCV_32,
-        (Arch::Riscv64, 8) => R_RISCV_64,
-        (Arch::LoongArch64 | Arch::LoongArch32, 4) => bald_elf_loongarch::R_LARCH_32,
-        (Arch::LoongArch64, 8) => bald_elf_loongarch::R_LARCH_64,
+    let expected = match (arch, format) {
+        (Arch::X86_64, UnitFormat::Dwarf32) => R_X86_64_32,
+        (Arch::X86_64, UnitFormat::Dwarf64) => R_X86_64_64,
+        (Arch::Aarch64, UnitFormat::Dwarf32) => R_AARCH64_ABS32,
+        (Arch::Aarch64, UnitFormat::Dwarf64) => R_AARCH64_ABS64,
+        (Arch::Riscv64, UnitFormat::Dwarf32) => R_RISCV_32,
+        (Arch::Riscv64, UnitFormat::Dwarf64) => R_RISCV_64,
+        (Arch::LoongArch64 | Arch::LoongArch32, UnitFormat::Dwarf32) => bald_elf_loongarch::R_LARCH_32,
+        (Arch::LoongArch64, UnitFormat::Dwarf64) => bald_elf_loongarch::R_LARCH_64,
         _ => bail!("{}: unsupported .debug_gnu_pubnames target", obj.name),
     };
     if rela.rtype() != expected {
@@ -256,7 +265,7 @@ fn relocated(
         .and_then(|value| value.get(*flags.get(symbol)?))
         .ok_or_else(|| bald_error::resolution(format!("{}: undefined symbol in .debug_gnu_pubnames", obj.name)))?
         .wrapping_add_signed(rela.r_addend);
-    if width == 4 {
+    if matches!(format, UnitFormat::Dwarf32) {
         u32::try_from(value)
             .map(u64::from)
             .with_context(|| format!("{}: .debug_gnu_pubnames offset out of range", obj.name))

@@ -721,6 +721,26 @@ fn source_path(base: &str, path: &str) -> String {
     bald_pe_write_types::pdb_absolute_path(base, path)
 }
 
+#[derive(Clone, Copy)]
+enum TlsDirectory {
+    Pe32,
+    Pe32Plus,
+}
+impl TlsDirectory {
+    fn symbol(self) -> &'static [u8] {
+        match self {
+            Self::Pe32 => b"__tls_used",
+            Self::Pe32Plus => b"_tls_used",
+        }
+    }
+    fn size(self) -> u64 {
+        match self {
+            Self::Pe32 => 24,
+            Self::Pe32Plus => 40,
+        }
+    }
+}
+
 type TlsMetadata = ([u64; 2], Vec<(u32, u16)>);
 
 pub fn tls(
@@ -732,15 +752,15 @@ pub fn tls(
     i386: bool,
     record: bool,
 ) -> Result<TlsMetadata> {
-    let (name, size): (&[u8], u64) = if i386 { (b"__tls_used", 24) } else { (b"_tls_used", 40) };
-    let Some(definition) = symbols.definitions.get(name) else {
+    let format = if i386 { TlsDirectory::Pe32 } else { TlsDirectory::Pe32Plus };
+    let Some(definition) = symbols.definitions.get(format.symbol()) else {
         return Ok(([0, 0], Vec::new()));
     };
-    let directory = tls_directory(objects, prepared, definition, size)?;
+    let directory = tls_directory(objects, prepared, definition, format)?;
     let alignments = if prepared.gnu_ld {
         Vec::new()
     } else {
-        set_tls_alignment(par, file, objects, prepared, definition, i386, record)
+        set_tls_alignment(par, file, objects, prepared, definition, format, record)
     };
     Ok((directory, alignments))
 }
@@ -751,8 +771,9 @@ fn tls_directory(
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
     definition: &bald_pe_write_plan::Def,
-    size: u64,
+    format: TlsDirectory,
 ) -> Result<[u64; 2]> {
+    let size = format.size();
     let section = &prepared.outsecs[definition.out.index()];
     ensure!(
         section.has_raw
@@ -784,7 +805,7 @@ fn set_tls_alignment(
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
     directory: &bald_pe_write_plan::Def,
-    i386: bool,
+    format: TlsDirectory,
     record: bool,
 ) -> Vec<(u32, u16)> {
     let mut providers = Vec::new();
@@ -817,7 +838,7 @@ fn set_tls_alignment(
     let section = &prepared.outsecs[directory.out.index()];
     // `tls_directory` has already bounded the directory by the section's
     // initialized bytes; never patch beyond them into a neighbour.
-    let Some(at) = (directory.rva + if i386 { 20 } else { 36 })
+    let Some(at) = (directory.rva + (format.size() - 4))
         .checked_sub(section.rva)
         .filter(|&offset| offset + 4 <= section.raw_size())
         .and_then(|offset| usize::try_from(section.file_off + offset).ok())

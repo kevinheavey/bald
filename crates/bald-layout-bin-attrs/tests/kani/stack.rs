@@ -38,13 +38,13 @@ fn stack_option_reaches_the_encoded_note_without_input_properties() {
     // The maximum summarizes all preceding requests. Check one step
     // from any such value beside an existing memory seal, even in ELF32.
     let prior: u64 = kani::any();
-    let seal = GnuProperty::empty(3);
+    let seal = GnuProperty::MEMORY_SEAL;
     let mut merged = vec![GnuProperty::stack(prior, narrow), seal];
     super::finish_stack(&mut merged, size, arch, narrow, lld, true);
     let raised = if lld || size <= prior { prior } else { size };
     assert!(merged.len() == 2 && merged[1] == seal);
     let stack = merged[0];
-    assert!(stack.kind == 1 && stack.first() == raised);
+    assert!(stack.kind() == 1 && stack.first() == raised);
     assert!(stack.payload_size() == if narrow { 4 } else { 8 });
     kani::cover!(!lld && size > 0 && size < prior, "smaller request keeps existing stack before seal");
     kani::cover!(!lld && size > prior && narrow && size > u32::MAX as u64, "ELF32 merges the full size");

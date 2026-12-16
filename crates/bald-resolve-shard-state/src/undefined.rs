@@ -1,4 +1,5 @@
 //! Undefined declaration metadata in each frontend's native input order.
+use super::ShardGlobalId;
 use bald_elf_types::STT_NOTYPE;
 use bald_input_types::FileId;
 use bald_resolve_types::{Global, StrongReference};
@@ -17,7 +18,7 @@ pub struct UndefinedTypes {
 }
 impl UndefinedTypes {
     #[inline(always)]
-    pub fn observe(&mut self, lld: bool, index: usize, global: &mut Global<'_>, declaration: Declaration) {
+    pub fn observe(&mut self, lld: bool, id: ShardGlobalId, global: &mut Global<'_>, declaration: Declaration) {
         let had_strong = global.strong_ref().is_some();
         if !declaration.weak && !had_strong {
             global.set_strong_ref(Some(StrongReference::File(declaration.file)));
@@ -34,7 +35,7 @@ impl UndefinedTypes {
         if had_strong || global.unresolved_type() != STT_NOTYPE {
             return;
         }
-        let (word, mask) = (index / 64, 1u64 << (index % 64));
+        let (word, mask) = (id.index() / 64, 1u64 << (id.index() % 64));
         if self.weak_untyped.get(word).is_some_and(|seen| seen & mask != 0) {
             return;
         }

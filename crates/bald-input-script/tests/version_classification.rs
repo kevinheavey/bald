@@ -29,7 +29,7 @@ fn implicit_version_cache_moves_with_directives_and_keeps_original_bytes() {
     let mut script = parse_for(source, None, false).unwrap().unwrap();
     let expected = script.version.join(&b'\n');
     assert_eq!(script.implicit_version.as_ref().unwrap().text(), expected);
-    let directives = bald_input_script::directives("input.ld", &mut script).unwrap();
+    let directives = bald_input_script::directives("input.ld", &mut script);
     assert!(script.implicit_version.is_none());
     let checked = directives.implicit_version.unwrap();
     let (text, tokens) = checked.into_parts_for(false).unwrap();

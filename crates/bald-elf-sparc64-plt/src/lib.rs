@@ -24,24 +24,68 @@ const fn plt_size(count: u64) -> u64 {
     PLT_HEADER_SIZE + count * PLT_ENTRY_SIZE
 }
 
-/// Offset in `.plt` of entry `index`'s code: what its canonical address and
-/// its lazy `JMP_SLOT` name.
+/// An entry in a complete PLT. Only large entries have a data word.
+pub enum Entry {
+    Small(u64),
+    Large(LargeEntry),
+}
+
+// A large stub's position depends only on its index. The start of the
+// data words additionally depends on the number of stubs in this block.
+#[derive(Clone, Copy)]
+struct LargeSlot(u64);
+
+impl LargeSlot {
+    const fn block(self) -> u64 {
+        self.0 / LARGE_BLOCK
+    }
+
+    const fn within_block(self) -> u64 {
+        self.0 % LARGE_BLOCK
+    }
+
+    const fn start(self) -> u64 {
+        0x10_0000 + self.block() * LARGE_BLOCK * PLT_ENTRY_SIZE
+    }
+
+    const fn code_offset(self) -> u64 {
+        self.start() + self.within_block() * 24
+    }
+}
+
+pub struct LargeEntry {
+    slot: LargeSlot,
+    stubs: u64,
+}
+
+impl LargeEntry {
+    pub const fn code_offset(&self) -> u64 {
+        self.slot.code_offset()
+    }
+    pub const fn data_offset(&self) -> u64 {
+        self.slot.start() + self.stubs * 24 + self.slot.within_block() * 8
+    }
+}
+
+/// Enumerating the complete table gives the actual number of stubs in
+/// the last block, which can be shorter than the preceding ones.
+pub fn entries(count: usize) -> impl Iterator<Item = Entry> {
+    (0..count as u64).map(move |index| {
+        if index < NUM_SMALL_PLT {
+            return Entry::Small(plt_entry_offset(index));
+        }
+        let slot = LargeSlot(index - NUM_SMALL_PLT);
+        let stubs = (count as u64 - NUM_SMALL_PLT - slot.block() * LARGE_BLOCK).min(LARGE_BLOCK);
+        Entry::Large(LargeEntry { slot, stubs })
+    })
+}
+
+/// Code addresses are independent of the number of stubs in the last block.
 pub const fn plt_entry_offset(index: u64) -> u64 {
     if index < NUM_SMALL_PLT {
         return PLT_HEADER_SIZE + index * PLT_ENTRY_SIZE;
     }
-    let i = index - NUM_SMALL_PLT;
-    0x10_0000 + (i / LARGE_BLOCK) * LARGE_BLOCK * 32 + (i % LARGE_BLOCK) * 24
-}
-
-/// Offset in `.plt` of large entry `index`'s data word, in a `.plt` of
-/// `count` entries (the last block may be short, which moves its words).
-pub const fn plt_data_offset(index: u64, count: u64) -> u64 {
-    let i = index - NUM_SMALL_PLT;
-    let block = i / LARGE_BLOCK;
-    let rest = count - NUM_SMALL_PLT - block * LARGE_BLOCK;
-    let stubs = if rest < LARGE_BLOCK { rest } else { LARGE_BLOCK };
-    0x10_0000 + block * LARGE_BLOCK * 32 + stubs * 24 + (i % LARGE_BLOCK) * 8
+    LargeSlot(index - NUM_SMALL_PLT).code_offset()
 }
 
 #[cfg(test)]
@@ -57,12 +101,29 @@ mod tests {
         assert_eq!(plt_entry_offset(NUM_SMALL_PLT + 161), 0x10_0000 + 5120 + 24);
         // A full block: 160 stubs, then their words.
         let count = NUM_SMALL_PLT + 200;
-        assert_eq!(plt_data_offset(NUM_SMALL_PLT, count), 0x10_0000 + 160 * 24);
+        let data = |index| {
+            let Entry::Large(large) = entries(count as usize).nth(index as usize).unwrap() else { panic!() };
+            assert_eq!(large.code_offset(), plt_entry_offset(index));
+            large.data_offset()
+        };
+        assert_eq!(data(NUM_SMALL_PLT), 0x10_0000 + 160 * 24);
         // The short last block of 40.
-        assert_eq!(plt_data_offset(NUM_SMALL_PLT + 161, count), 0x10_0000 + 5120 + 40 * 24 + 8);
+        assert_eq!(data(NUM_SMALL_PLT + 161), 0x10_0000 + 5120 + 40 * 24 + 8);
         assert_eq!(plt_size(count), 0x10_0000 + 200 * 32);
         // The ldx reach: the first stub of a full block to its word.
-        let reach = plt_data_offset(NUM_SMALL_PLT, count) - (0x10_0000 + 4);
+        let reach = data(NUM_SMALL_PLT) - (0x10_0000 + 4);
         assert!(reach < 0x1000);
+        for count in [NUM_SMALL_PLT, NUM_SMALL_PLT + 1, NUM_SMALL_PLT + 160, NUM_SMALL_PLT + 161] {
+            for (i, entry) in entries(count as usize).enumerate() {
+                let code = match entry {
+                    Entry::Small(code) => code,
+                    Entry::Large(large) => {
+                        assert!(large.data_offset() + 8 <= plt_size(count));
+                        large.code_offset()
+                    }
+                };
+                assert_eq!(code, plt_entry_offset(i as u64));
+            }
+        }
     }
 }

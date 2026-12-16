@@ -271,7 +271,7 @@ impl<'view, 'a> Patcher<'view, 'a> {
         if matches!(rel.kind, 23 | 27) {
             value = value.wrapping_sub(place);
         }
-        Ok(if rel.width() <= 5 { value & u64::from(u32::MAX) } else { value })
+        Ok(rel.encoding().truncate(value))
     }
 }
 

@@ -132,11 +132,11 @@ impl Demands {
             self.import(global, kind);
         }
     }
-    /// A GOT slot, loader-bound as `kind` when `bound` names a global.
+    /// A GOT slot, loader-bound according to its entry when `bound` names a global.
     #[inline(always)]
-    pub fn slot(&mut self, entry: GotEntry, bound: Option<GlobalId>, kind: ImportKind) {
+    pub fn slot(&mut self, entry: GotEntry, bound: Option<GlobalId>) {
         self.got.push(entry);
-        self.import_if(bound, kind);
+        self.import_if(bound, bald_reloc_scan::slot_import(entry));
     }
     /// A symbol's GOT address slot: loader-bound when interposable.
     #[inline(always)]
@@ -150,17 +150,17 @@ impl Demands {
                     && matches!(site.cx.obj.e_machine, bald_elf_types::EM_ARM | bald_elf_types::EM_S390 | bald_elf_types::EM_SPARCV9 | bald_elf_types::EM_LOONGARCH)
                     && site.cx.common.resolution.globals[id.index()].visibility() == 3
         });
-        self.slot(GotEntry::Addr(site.got_target()), bound, ImportKind::Got);
+        self.slot(GotEntry::Addr(site.got_target()), bound);
     }
     /// A tls_index pair, for a general-dynamic access kept as compiled.
     #[inline(always)]
     pub fn tls_index(&mut self, site: &Site<'_>) {
-        self.slot(GotEntry::TlsIndex(site.got_target()), site.interposable(), ImportKind::Tls);
+        self.slot(GotEntry::TlsIndex(site.got_target()), site.interposable());
     }
     /// A GOT slot holding the thread-pointer offset (initial-exec).
     #[inline(always)]
     pub fn tp_offset(&mut self, site: &Site<'_>) {
-        self.slot(GotEntry::TpOff(site.got_target()), site.interposable(), ImportKind::Tls);
+        self.slot(GotEntry::TpOff(site.got_target()), site.interposable());
     }
     /// A data address: base-relative in PIC, symbolic when interposable.
     #[inline(always)]

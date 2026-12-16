@@ -52,8 +52,8 @@ pub fn packing_alignment(sc: Option<&Sections>, section: &bald_layout_merge_type
 /// An unfed, zero-size body owns no LOAD permissions while INSERT replay
 /// evaluates its dot statements. A later nonzero size restores its permissions.
 #[inline]
-pub fn empty_load_permissions(sc: Option<&Sections>, section: &bald_layout_merge_types::OutputSection) -> bool {
-    empty_label(sc, section) || !section.inputs.any() && empty_marker(sc, section)
+pub fn empty_load_permissions(sc: &Sections, section: &bald_layout_merge_types::OutputSection) -> bool {
+    empty_label(Some(sc), section) || !section.inputs.any() && empty_marker(Some(sc), section)
 }
 
 /// GNU evaluates an aligned, symbol-bearing empty description's address

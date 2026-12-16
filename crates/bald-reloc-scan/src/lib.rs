@@ -91,10 +91,10 @@ fn dedup<T: Copy + Eq + std::hash::Hash>(items: &mut Vec<T>) {
 /// Whether a relocation target's address moves with the load address: a
 /// global the image relocates or imports, or a local defined in a section.
 #[inline(always)]
-pub fn target_moves(obj: &ObjectFile, global_flags: &[u8], gidx: Option<GlobalId>, si: usize) -> bool {
+pub fn target_moves(obj: &ObjectFile, global_flags: &[u8], gidx: Option<GlobalId>, symbol: SymbolId) -> bool {
     match gidx {
         Some(g) => global_flags[g.index()] & (GF_BASE_REL | GF_DYNAMIC) != 0,
-        None => obj.symbols.get(si).is_some_and(|s| !s.is_abs() && !s.is_undef()),
+        None => obj.symbols.get(symbol.index()).is_some_and(|s| !s.is_abs() && !s.is_undef()),
     }
 }
 
@@ -106,14 +106,14 @@ pub fn target_is_absolute(
     resolution: &Resolution,
     flags: u8,
     gidx: Option<GlobalId>,
-    si: usize,
+    symbol: SymbolId,
 ) -> bool {
     match gidx {
         Some(g) => {
             flags & (GF_BASE_REL | GF_DYNAMIC) == 0
                 && matches!(resolution.globals[g.index()].def, Definition::Section(_))
         }
-        None => obj.symbols.get(si).is_some_and(|s| s.is_abs()),
+        None => obj.symbols.get(symbol.index()).is_some_and(|s| s.is_abs()),
     }
 }
 
@@ -324,6 +324,18 @@ pub fn notext_protected_words(arch: Arch, notext: bool, lld: bool, pic: bool) ->
         && (arch.is_riscv() || arch.is_arm() || arch.is_ppc64() || matches!(arch, Arch::S390x | Arch::Ppc32))
 }
 
+/// Address slots import a GOT address. The remaining slots hold TLS data.
+#[inline(always)]
+pub fn slot_import(entry: GotEntry) -> ImportKind {
+    use GotEntry::{
+        Addr, AddrAt, AuthAddr, AuthTlsDesc, DtpOff, DtpOffAt, NegTpOff, TlsDesc, TlsIndex, TlsLdIndex, TpOff, TpOffAt,
+    };
+    match entry {
+        Addr(_) | AddrAt(..) | AuthAddr(_) => ImportKind::Got,
+        AuthTlsDesc(_) | DtpOff(_) | DtpOffAt(..) | NegTpOff(_) | TlsDesc(_) | TlsIndex(_) | TlsLdIndex | TpOff(_)
+        | TpOffAt(..) => ImportKind::Tls,
+    }
+}
 /// What an executable's read-only absolute word asks of the shared library
 /// symbol it names: a copy or canonical PLT entry ([`notext_protected_words`]).
 #[inline(always)]
@@ -777,13 +789,13 @@ pub fn dynamic_function(resolution: &Resolution, global: GlobalId) -> bool {
 
 #[cold]
 #[inline(never)]
-pub fn local_exec_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
+pub fn local_exec_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, symbol: SymbolId) -> anyhow::Error {
     bald_error::unsupported(format!(
         "{}: relocation {} cannot be used against symbol '{}', which a shared library \
          defines; recompile with -fPIC",
         obj.name,
         name(rtype),
-        symbol_name(obj, si),
+        symbol_name(obj, symbol.index()),
     ))
 }
 
@@ -794,11 +806,11 @@ pub fn canonical_ifunc_address(machine: u16, kind: u32) -> bool {
 }
 
 #[cold]
-pub fn refuse_ifunc(object: &ObjectFile<'_>, symbol: usize, arch: &str) -> anyhow::Error {
+pub fn refuse_ifunc(object: &ObjectFile<'_>, symbol: SymbolId, arch: &str) -> anyhow::Error {
     bald_error::unsupported(format!(
         "{}: GNU ifunc symbol `{}` is not supported on {arch}",
         object.name,
-        object.sym_display_name(symbol)
+        object.sym_display_name(symbol.index())
     ))
 }
 pub mod import_filter;

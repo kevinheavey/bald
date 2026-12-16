@@ -7,7 +7,7 @@ pub fn before(
     root: Option<&Path>,
     seed: Option<&Memory>,
     pages: (Option<u64>, Option<u64>),
-    load: Option<&bald_script_types::IncludeLoader<'_>>,
+    load: &bald_script_types::IncludeLoader<'_>,
     remap: crate::opening::Remap<'_>,
 ) -> (Option<Memory>, Vec<(PathBuf, Vec<u8>)>) {
     let mut memory = seed.cloned();
@@ -29,7 +29,7 @@ pub fn before(
         files.push((path, bytes));
         let bytes = &files.last().unwrap().1;
         // Normal loading still diagnoses invalid scripts, in input order.
-        if let Ok(Some(script)) = bald_input_script::parse_with_memory(bytes, load, true, pages, memory.as_ref())
+        if let Ok(Some(script)) = bald_input_script::parse_with_memory(bytes, Some(load), true, pages, memory.as_ref())
             && let Some(sections) = script.sections
         {
             memory.get_or_insert_default().observe(&sections);

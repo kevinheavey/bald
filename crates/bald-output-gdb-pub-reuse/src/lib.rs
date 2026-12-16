@@ -9,13 +9,13 @@ pub struct ReusingUnits<'ctx, 'units, 'data> {
     pub encoded: EncodedUnits<'units, 'data>,
     pub reuse: Option<&'ctx Session>,
 }
-fn span<'a>(bytes: &'a [u8], entry: &[u8]) -> Option<Pub<'a>> {
-    let at = Le::read::<u32>(entry, 0)? as usize;
-    let len = Le::read::<u32>(entry, 4)? as usize;
+fn span<'a>(bytes: &'a [u8], entry: &[u8; 9]) -> Option<Pub<'a>> {
+    let at = Le::get_at::<u32>(entry, 0) as usize;
+    let len = Le::get_at::<u32>(entry, 4) as usize;
     if len == 0 {
         return None;
     }
-    Some(Pub { name: bytes.get(at..at.checked_add(len)?)?, flags: *entry.get(8)?, unit_offset: 0 })
+    Some(Pub { name: bytes.get(at..at.checked_add(len)?)?, flags: entry[8], unit_offset: 0 })
 }
 /// All spans must refer to the same input before the first symbol is
 /// emitted. A late failure would otherwise duplicate symbols on fallback.

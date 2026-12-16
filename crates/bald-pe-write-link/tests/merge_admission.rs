@@ -54,24 +54,31 @@ fn ordinary_merge_aliases_and_proved_callbacks_keep_incremental_records() {
 }
 
 #[test]
-fn input_owned_loader_data_and_untracked_crt_merges_remain_guarded() {
+fn gnu_import_members_can_only_merge_into_read_only_data() {
+    let target = "x86_64-pc-windows-msvc";
+    let body = ".rva lookup\n.long 0,0\n.rva dllname,iat\n.section .idata$3,\"dw\"\n.space 20\n\
+             .section .idata$4,\"dw\"\nlookup:.rva hint\n.long 0\n.quad 0\n\
+             .section .idata$5,\"dw\"\niat:.rva hint\n.long 0\n.quad 0\n\
+             .section .idata$6,\"dr\"\nhint:.short 0\n.asciz \"ExitProcess\"\n\
+             .section .idata$7,\"dr\"\ndllname:.asciz \"KERNEL32.dll\"";
+    let source = format!(".section .rdata,\"dr\"\n.long 1\n.section .idata$2,\"dr\"\n{body}");
+    // Replaying these members later requires a full link, but unrelated
+    // body edits can reuse the recorded import directory in .rdata.
+    assert!(recorded(&source, Some(".idata=.rdata"), target, 0x8664));
+    // Native directives follow the default .idata to .rdata merge.
+    assert!(!recorded(&source, Some(".rdata=.text"), target, 0x8664));
+}
+
+#[test]
+fn untracked_loader_and_crt_merges_remain_guarded() {
     let target = "x86_64-pc-windows-msvc";
     for (section, merge) in [
-        (".idata$2", ".idata=.rdata"),
+        (".didat$2", ".didat=.rdata"),
         (".tls$A", ".tls=.rdata"),
         (".CRT$Q", ".CRT=.rdata"),
         (".CRT$XCU", ".CRT=.text"),
     ] {
-        let body = if section == ".idata$2" {
-            ".rva lookup\n.long 0,0\n.rva dllname,iat\n.section .idata$3,\"dw\"\n.space 20\n\
-             .section .idata$4,\"dw\"\nlookup:.rva hint\n.long 0\n.quad 0\n\
-             .section .idata$5,\"dw\"\niat:.rva hint\n.long 0\n.quad 0\n\
-             .section .idata$6,\"dr\"\nhint:.short 0\n.asciz \"ExitProcess\"\n\
-             .section .idata$7,\"dr\"\ndllname:.asciz \"KERNEL32.dll\""
-        } else {
-            ".quad entry"
-        };
-        let source = format!(".section .rdata,\"dr\"\n.long 1\n.section {section},\"dr\"\n{body}");
+        let source = format!(".section .rdata,\"dr\"\n.long 1\n.section {section},\"dr\"\n.quad entry");
         assert!(!recorded(&source, Some(merge), target, 0x8664), "unguarded merge: {section} {merge}");
     }
 }

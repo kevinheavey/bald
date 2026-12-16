@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_write_plan::Placement;
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use bald_test_support_pe_prepared::{MergeShape, merge_fixture};
 
 fn native_idata_object() -> Vec<u8> {
@@ -54,8 +54,10 @@ fn native_merge_preserves_traditional_directory_coordinates_and_reserved_null() 
             iat_off: 96,
             iat_size: 16,
         });
-        bald_test_support_par::par(|par| bald_pe_directory_merge::apply_objects(par, &mut p, &[], &objects, 32))
-            .unwrap();
+        bald_test_support_par::par(|par| {
+            bald_pe_directory_merge::apply_objects(par, &mut p, &[], &objects, CommonAlignment::Msvc)
+        })
+        .unwrap();
         if !reserved {
             // Plain native chunks still use their individual alignments.
             assert_eq!(p.merged[0].unwrap().offset, 0);

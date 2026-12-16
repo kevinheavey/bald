@@ -240,11 +240,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
         }
         if matches!(name, b"__end__" | b"__BSS_END__") {
-            return Ok(bald_layout_symbol_range::end_value(
-                self.prep.image_end,
-                self.prep.arch.word_size(),
-                self.prep.gnu_end,
-            ));
+            return Ok(bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch, self.prep.gnu_end));
         }
         if name == b"__SDATA_BEGIN__" && !self.symbols.by_name.contains_key(b".sdata".as_slice()) {
             return Ok(self.prep.file_backed_end);
@@ -270,7 +266,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             b"__bss_start" if self.lld => self.bounds::<false>(self.prep.bss_section(&self.symbols.by_name)).0,
             b"__bss_start" => self.prep.bss_start,
             b"_end" | b"end" => {
-                bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch.word_size(), self.prep.gnu_end)
+                bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch, self.prep.gnu_end)
             }
             b"_GLOBAL_OFFSET_TABLE_" => self.layout.synthetic.got_base,
             b"_PROCEDURE_LINKAGE_TABLE_" => self.bounds::<false>(b".plt").0,
@@ -394,7 +390,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         array_lookup_name(name, &self.layout.sections.outsecs),
                         value,
                         self.prep.image_end,
-                        self.prep.arch.word_size(),
+                        self.prep.arch,
                         self.prep.gnu_end,
                         !self.symbols.script_syms.contains_key(name),
                     ))

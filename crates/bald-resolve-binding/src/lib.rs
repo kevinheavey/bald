@@ -147,7 +147,7 @@ pub fn observe_reference(
     } else {
         global.tls |= TLS_PLAIN_REFERENCE;
     }
-    undefined_types.observe(lld, index.index(), global, declaration);
+    undefined_types.observe(lld, index, global, declaration);
 }
 
 #[test]

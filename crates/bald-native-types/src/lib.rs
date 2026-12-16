@@ -2,11 +2,12 @@ use bald_elf_estimate::{InputEstimate, PrimedSizes};
 use bald_error_core::ErrorKind;
 use bald_input_format::InputFormat;
 use bald_pool_policy::AutomaticRoute;
+use std::num::NonZeroU8;
 
 /// A failed link: the error to report and the status to exit with.
 pub struct CliFailure {
     error: bald_error_core::Error,
-    exit_code: i32,
+    exit_code: NonZeroU8,
     color: Option<bool>,
     /// A line printed after the error, once.
     note: Option<&'static str>,
@@ -14,14 +15,14 @@ pub struct CliFailure {
 
 impl CliFailure {
     pub fn new(error: bald_error_core::Error) -> Self {
-        Self { error, exit_code: 1, color: None, note: None }
+        Self { error, exit_code: NonZeroU8::MIN, color: None, note: None }
     }
 
-    pub fn categorized(kind: ErrorKind, error: impl Into<anyhow::Error>, exit_code: i32) -> Self {
-        Self::new(bald_error::categorize(kind, error)).with_exit_code(exit_code)
+    pub fn categorized(kind: ErrorKind, error: impl Into<anyhow::Error>) -> Self {
+        Self::new(bald_error::categorize(kind, error))
     }
 
-    fn with_exit_code(self, exit_code: i32) -> Self {
+    pub fn with_exit_code(self, exit_code: NonZeroU8) -> Self {
         Self { exit_code, ..self }
     }
 
@@ -33,7 +34,7 @@ impl CliFailure {
         &self.error
     }
 
-    pub fn exit_code(&self) -> i32 {
+    pub fn exit_code(&self) -> NonZeroU8 {
         self.exit_code
     }
 
@@ -309,7 +310,6 @@ pub fn print_reply(
         CliFailure::categorized(
             ErrorKind::Environment,
             anyhow::Error::new(error).context("cannot write command output"),
-            1,
         )
     })?;
     Ok(Completion::default())

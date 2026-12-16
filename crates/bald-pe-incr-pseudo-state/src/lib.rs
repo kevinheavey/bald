@@ -79,7 +79,7 @@ impl Site {
             out.extend_from_slice(&word.to_le_bytes());
         }
     }
-    fn decode(bytes: &[u8]) -> Option<Self> {
+    fn decode(bytes: &[u8; ROW]) -> Option<Self> {
         let key = |at| Some(u128::from_le_bytes(bytes.get(at..at + 16)?.try_into().ok()?));
         let site = Self {
             import: IatKey(key(0)?),
@@ -245,7 +245,7 @@ impl<'a> View<'a> {
         if checksum(bytes) != row.get(24..40)? {
             return None;
         }
-        bytes.as_chunks::<ROW>().0.iter().map(|row| Site::decode(row)).collect()
+        bytes.as_chunks::<ROW>().0.iter().map(Site::decode).collect()
     }
     pub fn valid_indices(self, objects: usize, outputs: usize) -> bool {
         (self.table.output as usize) < outputs && self.owners().last().is_none_or(|owner| (owner as usize) < objects)

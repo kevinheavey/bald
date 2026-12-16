@@ -81,10 +81,10 @@ impl From<Vec<(u128, Resolved)>> for Names<'static> {
 fn number(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().unwrap())
 }
-fn key(row: &[u8]) -> u128 {
+fn key(row: &[u8; 32]) -> u128 {
     u128::from_le_bytes(row[..16].try_into().unwrap())
 }
-fn entry(row: &[u8]) -> (u128, Resolved) {
+fn entry(row: &[u8; 32]) -> (u128, Resolved) {
     let tag = number(&row[16..24]);
     let value = number(&row[24..32]);
     let resolved = match tag & 3 {
@@ -129,7 +129,7 @@ impl<'a> Names<'a> {
         self.bytes().is_empty()
     }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (u128, Resolved)> + DoubleEndedIterator + '_ {
-        self.bytes().as_chunks::<32>().0.iter().map(|row| entry(row))
+        self.bytes().as_chunks::<32>().0.iter().map(entry)
     }
     pub fn get(&self, index: usize) -> Option<(u128, Resolved)> {
         Some(entry(self.bytes().as_chunks::<32>().0.get(index)?))
@@ -138,7 +138,7 @@ impl<'a> Names<'a> {
         self.get(index).expect("PE name index in range")
     }
     pub fn search(&self, wanted: u128) -> Result<usize, usize> {
-        self.bytes().as_chunks::<32>().0.binary_search_by_key(&wanted, |row| key(row))
+        self.bytes().as_chunks::<32>().0.binary_search_by_key(&wanted, key)
     }
     pub fn owner(&self, index: usize) -> Option<u32> {
         let row = self.bytes().as_chunks::<32>().0.get(index)?;

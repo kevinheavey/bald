@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lto-session-wire.workspace = true
 bald-lto-input-fd.workspace = true
 bald-par.workspace = true
 bald-env.workspace = true
@@ -28,7 +29,6 @@ workspace = true
 
 [target.'cfg(unix)'.dependencies]
 bald-lto-process.workspace = true
-bald-lto-session-wire.workspace = true
 
 [[test]]
 name = "plugin_hosts"

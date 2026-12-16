@@ -68,8 +68,7 @@ fn native_response_transport_preserves_the_option_and_marks_its_operand_for_expa
     let which: bool = kani::any();
     let operand = if which { vec![b'@', 0xfe] } else { vec![b'@', 0xff] };
     let expected = if which { OPEN } else { MISSING };
-    let words = bald_native_argv::response::tokens(vec![OsString::from("-rpath"), OsString::from_vec(operand)])
-        .unwrap_or_else(|_| panic!("native response transport rejected a valid operand"));
+    let words = bald_native_argv::response::tokens(vec![OsString::from("-rpath"), OsString::from_vec(operand)]);
     assert!(words.len() == 3, "an option cannot consume a response reference during transport");
     let index = usize::from(kani::any::<u8>());
     for (actual, reference) in words.iter().zip([bald_native_argv::HEADER, "-rpath", expected]) {

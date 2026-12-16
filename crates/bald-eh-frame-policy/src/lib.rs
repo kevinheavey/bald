@@ -352,7 +352,7 @@ impl<'a> ConvertedFields<'a> {
         if fields.is_none() {
             *fields = Some(bald_eh_frame_rewrite::fields(
                 object.section_bytes(*section)?,
-                if object.elf32 { 4 } else { 8 },
+                bald_eh_frame_rewrite::AddressWidth::from_elf32(object.elf32),
                 object.big_endian,
             )?);
         }

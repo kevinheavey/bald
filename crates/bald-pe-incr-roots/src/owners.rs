@@ -2,10 +2,10 @@ use crate::{Root, Roots};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::Cursor;
 
-pub(super) fn owner(row: &[u8]) -> u32 {
+pub(super) fn owner(row: &[u8; 40]) -> u32 {
     Le::get_at::<u32>(row, 17)
 }
-pub(super) fn symbol(row: &[u8]) -> Option<u32> {
+pub(super) fn symbol(row: &[u8; 40]) -> Option<u32> {
     u32::from_le_bytes([row[21], row[22], row[23], 0]).checked_sub(1)
 }
 fn is_owner_kind<const KIND: u8>(tag: u8) -> bool {

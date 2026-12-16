@@ -56,7 +56,7 @@ fn row_index(rows: &[Row], offset: u64, next: &mut usize) -> Option<usize> {
 #[inline(never)]
 pub(super) fn stage(
     out: &[u8],
-    pad: &[u8],
+    pad: &[u8; 4],
     hard: &[usize],
     sources: &mut [Source<'_>],
     session: &Session,

@@ -21,7 +21,7 @@ impl<'pass, 'link> Generation<'pass, 'link> {
         let relr = layout.dynamic.info.as_ref().and_then(|info| info.layout.relr_dyn_sec);
         let table = match relr {
             Some(id) => {
-                let words = bald_reloc::relr_words(par, files, resolution, layout, size.bytes())?;
+                let words = bald_reloc::relr_words(par, files, resolution, layout, size)?;
                 Some(ReservedTable { bytes: layout.sections.outsecs[id].size, words })
             }
             None => None,

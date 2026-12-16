@@ -1,5 +1,5 @@
 use bald_elf_abi::Sym;
-use bald_elf_types::{STB_LOCAL, STT_FUNC};
+use bald_elf_types::{Arch, STB_LOCAL, STT_FUNC};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -135,13 +135,14 @@ pub fn section_index(
 
 /// GNU aligns its default end symbol even when no BSS bytes are present.
 #[inline]
-pub fn end_value(value: u64, word: u64, gnu: bool) -> u64 {
-    if gnu { value.wrapping_add(word - 1) & !(word - 1) } else { value }
+pub fn end_value(value: u64, arch: Arch, gnu: bool) -> u64 {
+    let mask = arch.word_size() - 1;
+    if gnu { value.wrapping_add(mask) & !mask } else { value }
 }
 
 /// Alignment outside an output section keeps the preceding section's identity.
 #[inline]
-pub fn lookup_address(name: &[u8], value: u64, image_end: u64, word: u64, gnu: bool, automatic: bool) -> u64 {
+pub fn lookup_address(name: &[u8], value: u64, image_end: u64, arch: Arch, gnu: bool, automatic: bool) -> u64 {
     let end = automatic
         && (matches!(
             name,
@@ -152,7 +153,7 @@ pub fn lookup_address(name: &[u8], value: u64, image_end: u64, word: u64, gnu: b
             name,
             b"_end" | b"end" | b"__bss_start" | b"__bss_end__" | b"_bss_end__" | b"__end__" | b"__BSS_END__"
         )
-        && value == end_value(image_end, word, gnu)
+        && value == end_value(image_end, arch, gnu)
     {
         image_end
     } else {

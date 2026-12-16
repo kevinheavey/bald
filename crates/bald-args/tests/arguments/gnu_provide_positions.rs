@@ -31,7 +31,7 @@ fn explicit_provides_keep_positions_without_an_implicit_script_input() {
         assert!(positions.iter().all(|&position| position == 1));
         if !insert {
             let mut parsed = bald_input_script::parse_for(b"late = 3;", None, false).unwrap().unwrap();
-            let mut implicit = bald_input_script::directives("later.ld", &mut parsed).unwrap();
+            let mut implicit = bald_input_script::directives("later.ld", &mut parsed);
             implicit.position = 2.into();
             bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, vec![implicit]).unwrap();
             let sections = args.elf.script.script_sections.as_ref().unwrap();
@@ -142,7 +142,7 @@ fn implicit_assignments_stay_between_explicit_script_and_defsym_events() {
         }
         let ControlFlow::Continue(mut args) = parse(inputs.into_iter()).unwrap() else { panic!() };
         let mut parsed = bald_input_script::parse_for(b"handler = default_handler;", None, false).unwrap().unwrap();
-        let mut implicit = bald_input_script::directives("defaults.ld", &mut parsed).unwrap();
+        let mut implicit = bald_input_script::directives("defaults.ld", &mut parsed);
         implicit.position = 1.into();
         bald_args_script::apply_implicit_scripts(&mut args.common, &mut args.elf, vec![implicit]).unwrap();
         let sections = args.elf.script.script_sections.as_ref().unwrap();

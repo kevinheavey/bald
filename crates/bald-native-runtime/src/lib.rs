@@ -44,7 +44,7 @@ pub fn link(
         bald_env::check_always().map_err(invalid_environment)?;
         Some(
             bald_execution::Scope::enter(invocation.max_threads())
-                .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e, 1))?,
+                .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e))?,
         )
     };
     let color = bald_args_diagnostics::color_from(bald_driver_options::scan::controls_for_program(
@@ -54,7 +54,7 @@ pub fn link(
         bald_args_diagnostics::is_color_option,
     ));
     bald_execution::install(|par| run(par, argv, invocation, color, target, backend))
-        .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e, 1))?
+        .map_err(|e| CliFailure::categorized(ErrorKind::Environment, e))?
         .map_err(|failure| failure.with_default_color(color))
 }
 
@@ -138,7 +138,6 @@ fn run(
             Err(CliFailure::categorized(
                 ErrorKind::InvalidInvocation,
                 anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
-                1,
             ))
         });
     }
@@ -160,7 +159,7 @@ fn run(
     if (parsed.macho.ld64_syntax || parsed.elf.linking.ld_lld || llvm_elf_driver)
         && let Some(error) = parsed.elf.linking.lld_bracket_error.as_ref()
     {
-        return Err(CliFailure::categorized(ErrorKind::InvalidInvocation, anyhow::anyhow!("{error}"), 1));
+        return Err(CliFailure::categorized(ErrorKind::InvalidInvocation, anyhow::anyhow!("{error}")));
     }
     if parsed.elf.linking.ld_lld {
         // ld.lld needs a different cache key for the same arguments.
@@ -201,14 +200,13 @@ fn run(
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
             bald_special_output::OutputFile::error(&input),
-            1,
         ));
     }
     // GNU ld writes through an output's symbolic link to no file (ld.lld and
     // lld-link replace it); a link to a regular file all of them replace.
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
     let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
-        .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
+        .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error))?;
     let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
     parsed.common.threads = threads;
@@ -227,7 +225,7 @@ fn run(
             .map_or(bald_env::CacheMode::Disabled, bald_env::CacheMode::Path);
     }
     let cache_paths = bald_cache_path_policy::native(&parsed, &cache_mode)
-        .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1))?;
+        .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, error))?;
     // Selecting a foreign backend from its object header does not select GNU ld's
     // stale-output cleanup policy.
     let mut failure_cleanup = bald_cache_path_policy::FailedOutput::new(
@@ -362,7 +360,6 @@ fn run(
                         "cannot infer the target object format of raw LLVM bitcode {}; select a format-specific binary, pass --flavor ld.lld|ld64.lld|lld-link|wasm-ld, or specify the target backend's plugin or architecture option",
                         path.display()
                     ),
-                    1,
                 ));
             }
         }
@@ -375,7 +372,6 @@ fn run(
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
             anyhow::anyhow!(bald_input_format::wrong_format(par, &parsed.common.inputs, target, input_format)),
-            1,
         ));
     }
     if let Err(error) = bald_driver_reports::validate_format_options(&parsed, input_format) {
@@ -389,7 +385,6 @@ fn run(
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
             anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
-            1,
         ));
     };
     let elf_input = input_format == InputFormat::Elf;
@@ -604,7 +599,6 @@ fn run(
             CliFailure::categorized(
                 ErrorKind::Environment,
                 anyhow::Error::new(error).context("cannot create worker pool"),
-                1,
             )
         })?;
         let pe_or_macho = matches!(input_format, InputFormat::Coff | InputFormat::Macho);

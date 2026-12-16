@@ -26,7 +26,7 @@ PINS = {
     "thread_offset_mut": "1cbb8afd5108b0e013cb53ef",
     "got_target_value": "fa8e401a6c755865a9502ed3",
     "write_imports_and_ifuncs::{closure#0}": "72c4a7857c46ab59d74f58ac",
-    "unaligned_type": "dde807d5c208c1507ac44858",
+    "unaligned_type": "b5c48b7d277ab278a758c6d4",
     "write_plt": "004ae199c0e5639e7bfcd731",
     "write_plt::{closure#0}": "0cfdf6d3f2075bffed58926a",
     "checked": "932319942a7ce399e9f7d477",

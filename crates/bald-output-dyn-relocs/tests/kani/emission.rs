@@ -6,7 +6,7 @@ use super::RelrSlots;
 fn arbitrary_relr_slot_partitions_the_reserved_output() {
     let (offset, have, limit, count): (u64, u64, usize, usize) = kani::any();
     let size = if kani::any() { 4_usize } else { 8 };
-    let plan = RelrSlots::checked(offset, have, size, count, limit);
+    let plan = RelrSlots::checked(bald_address_domains::FileOffset::new(offset), have, size, count, limit);
     let end = u128::from(offset) + u128::from(have);
     let needed = count as u128 * size as u128;
     let aligned = have & (size as u64 - 1) == 0;
@@ -48,7 +48,8 @@ fn arbitrary_relr_slot_recovers_the_current_word_or_padding() {
     let (count, slots, index): (usize, usize, usize) = kani::any();
     kani::assume(count <= slots && slots <= isize::MAX as usize / size && index < slots);
     let length = slots * size;
-    let table = RelrSlots::checked(0, length as u64, size, count, length).unwrap();
+    let table =
+        RelrSlots::checked(bald_address_domains::FileOffset::new(0), length as u64, size, count, length).unwrap();
     let value = if elf32 { u64::from(kani::any::<u32>()) } else { kani::any() };
     let before: [u8; 10] = kani::any();
     let mut bytes = before;
@@ -87,7 +88,9 @@ fn the_writer_sets_each_reserved_byte_exactly_once() {
     let (offset, length, limit, count): (usize, usize, usize, usize) = kani::any();
     let (i, watch): (usize, usize) = kani::any();
     kani::assume(watch < limit && limit <= isize::MAX as usize);
-    let Some(table) = RelrSlots::checked(offset as u64, length as u64, size, count, limit) else {
+    let Some(table) =
+        RelrSlots::checked(bald_address_domains::FileOffset::new(offset as u64), length as u64, size, count, limit)
+    else {
         return;
     };
     kani::assume(i <= table.slots);
@@ -189,7 +192,9 @@ fn the_production_loop_writes_the_entire_reservation() {
     let (offset, length, limit, count, watch): (usize, usize, usize, usize, usize) = kani::any();
     let size = if kani::any() { 4_usize } else { 8 };
     kani::assume(watch <= limit && limit <= isize::MAX as usize);
-    let Some(table) = RelrSlots::checked(offset as u64, length as u64, size, count, limit) else {
+    let Some(table) =
+        RelrSlots::checked(bald_address_domains::FileOffset::new(offset as u64), length as u64, size, count, limit)
+    else {
         return;
     };
     let inside = (offset..offset + length).contains(&watch);
@@ -227,7 +232,7 @@ fn the_written_reservation_preserves_loader_effects() {
     let size = if kani::any() { 4_usize } else { 8 };
     kani::assume(count <= slots && slots <= isize::MAX as usize / size && i < slots);
     let limit = slots * size;
-    let table = RelrSlots::checked(0, limit as u64, size, count, limit).unwrap();
+    let table = RelrSlots::checked(bald_address_domains::FileOffset::new(0), limit as u64, size, count, limit).unwrap();
     let (data, query, addend, bias): (u64, u64, u64, u64) = kani::any();
     let big: bool = kani::any();
     let mask = if size == 4 { u64::from(u32::MAX) } else { u64::MAX };

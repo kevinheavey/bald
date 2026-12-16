@@ -5,6 +5,7 @@ use anyhow::Result;
 use bald_aarch64_auth_relr::{Hints, State};
 use bald_aarch64_pauth::SHT_AARCH64_AUTH_RELR;
 use bald_aarch64_pauth_got::{DynamicGot, write_dynamic};
+use bald_address_domains::FileOffset;
 use bald_elf_abi::Rela;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::FileRef;
@@ -186,12 +187,23 @@ fn write_word(output: &mut [u8], at: u64, value: u64, big: bool) -> Result<()> {
     Ok(())
 }
 
-fn write_table(output: &mut [u8], offset: u64, size: u64, words: &[u64], big: bool) -> Result<()> {
-    if words.len() as u64 * 8 > size {
+fn write_table(output: &mut [u8], offset: FileOffset, size: u64, words: &[u64], big: bool) -> Result<()> {
+    let slots = size / 8;
+    if words.len() as u64 > slots {
         return Err(bald_error::implementation::literal("AUTH RELR exceeds its section"));
     }
-    for index in 0..size / 8 {
-        write_word(output, offset + index * 8, words.get(index as usize).copied().unwrap_or(1), big)?;
+    if slots == 0 {
+        return Ok(());
+    }
+    let end = offset
+        .checked_add(slots * 8)
+        .ok_or_else(|| bald_error::implementation::missing("AUTH output word overflows"))?;
+    let table = output
+        .get_mut(usize::try_from(offset)?..usize::try_from(end)?)
+        .ok_or_else(|| bald_error::implementation::missing("AUTH output word exceeds the image"))?;
+    for (index, slot) in table.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        let word = words.get(index).copied().unwrap_or(1);
+        slot.copy_from_slice(&if big { word.to_be_bytes() } else { word.to_le_bytes() });
     }
     Ok(())
 }
@@ -234,7 +246,7 @@ pub fn patch_and_write<'link>(
     let big = layout.target.arch.big_endian();
     let section = &layout.sections.outsecs[section];
     let words = state.words.as_ref().ok_or_else(|| bald_error::implementation::missing("AUTH RELR was not settled"))?;
-    write_table(output, section.offset.get(), section.size, words, big)?;
+    write_table(output, section.offset, section.size, words, big)?;
     if state.fallback {
         return Ok(());
     }

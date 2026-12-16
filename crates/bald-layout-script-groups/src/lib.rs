@@ -15,7 +15,7 @@ use bald_layout_merge_types::OutputSection;
 pub fn backwards_pages(
     groups: &mut Vec<Vec<(usize, usize)>>,
     outputs: &[OutputSection],
-    page: u64,
+    pages: bald_arithmetic::Pow2Alignment,
     placed: &dyn Fn(usize) -> bool,
 ) -> bool {
     let mut ordered: Vec<(usize, Vec<(usize, usize)>)> = std::mem::take(groups).into_iter().enumerate().collect();
@@ -49,7 +49,7 @@ pub fn backwards_pages(
         let group_end = group.iter().map(|&(_, s)| outputs[s].addr.saturating_add(outputs[s].size)).max().unwrap();
         if let Some(previous) = merged.last_mut() {
             let lead = &outputs[previous[0].1];
-            let same_page = end.saturating_sub(1) / page >= first.addr / page;
+            let same_page = pages.align_down(end.saturating_sub(1)) >= pages.align_down(first.addr);
             let own = members.last().unwrap();
             let ((low, high), (from, to)) = (span(previous), span(&group));
             let (low, high) = (low.min(from), high.max(to));

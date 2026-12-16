@@ -290,10 +290,11 @@ fn a34_dynrunarch_04_protected_ifunc_got_slot_is_relocated() {
         let gnu = case.dynamic_relocations("gnu.so");
         // A protected IFUNC binds locally (GNU ld PR 33260 applied to every
         // target): the slot may also take the resolver's result directly
-        // through an IRELATIVE record (sparc64's has no name in readelf).
+        // through an IRELATIVE record. LLVM 18 has no name for SPARC's.
         let relocated = gnu.lines().any(|line| {
             line.contains(symbolic) && line.contains(" g + 0")
                 || line.contains("_RELATIVE ")
+                || line.contains("00000000000000f9 R_SPARC_IRELATIVE")
                 || line.contains("00000000000000f9 Unknown")
         });
         assert!(

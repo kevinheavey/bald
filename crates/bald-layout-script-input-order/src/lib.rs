@@ -656,39 +656,16 @@ pub fn sort_pattern_contributions<'link, T>(
     }
 }
 
-/// Compare script contributors while preserving each frontend's pattern policy.
+/// Compare contributors within a bucket whose pattern ordering is already settled.
 #[inline(always)]
 pub fn compare_contributions(
-    spec: Option<&bald_script_sections::InputSpec>,
     file_sort: FileSort,
-    pattern_order: bool,
     kind: SortKind,
     a: (Option<FileRef<'_>>, &[u8], u64, (usize, usize)),
     b: (Option<FileRef<'_>>, &[u8], u64, (usize, usize)),
 ) -> std::cmp::Ordering {
     compare_file_sources(file_sort, a.0, b.0)
-        .then_with(|| {
-            if !pattern_order {
-                return std::cmp::Ordering::Equal;
-            }
-            let spec = spec.unwrap();
-            let pattern = |file: Option<FileRef<'_>>, name: &[u8]| {
-                let file = file.expect("script contribution owner");
-                bald_script_pattern_order::index(spec, file.origin.source(file.name), name)
-            };
-            pattern(a.0, a.1).cmp(&pattern(b.0, b.1))
-        })
-        .then_with(|| {
-            let kind = spec.map_or(kind, |spec| {
-                let file = a.0.expect("script contribution owner");
-                if pattern_order {
-                    bald_script_pattern_order::kind(spec, file.origin.source(file.name), a.1)
-                } else {
-                    bald_script_pattern_order::gnu_kind(spec, file.origin.source(file.name), a.1)
-                }
-            });
-            compare_source_sections(kind, (a.1, a.2), (b.1, b.2), a.3, b.3)
-        })
+        .then_with(|| compare_source_sections(kind, (a.1, a.2), (b.1, b.2), a.3, b.3))
 }
 
 /// Put a script section's SHF_LINK_ORDER inputs in the order of the sections

@@ -392,7 +392,7 @@ fn apply_relocations_loop<
     let unallocated = obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0;
     let arm_debug = matches!(T::FAMILY, Arch::Arm) && unallocated;
     let tombstone = if unallocated {
-        bald_output_apply_routing::discarded::tombstone(obj, shndx, layout.dead_reloc, layout.lld)
+        bald_output_apply_routing::discarded::tombstone(obj, job.section.section(), layout.dead_reloc, layout.lld)
             .map(|value| value as i64)
     } else {
         None
@@ -403,7 +403,7 @@ fn apply_relocations_loop<
     let mut twins = bald_output_apply_routing::KeptTwinCache::new(obj, layout, job);
     let mut discarded_location = false;
     let (mut i, end) = (part.first, relas.len().min(part.end));
-    let mut aarch64_plt = (usize::MAX, None);
+    let mut aarch64_plt = None;
     let mut decoded = std::mem::MaybeUninit::uninit();
     // Most relocations of an x86-64 debug link are absolute 64-bit words in
     // debug sections against ordinary symbols (Chrome debug: 90M of 122M).
@@ -485,7 +485,8 @@ fn apply_relocations_loop<
         if matches!(T::FAMILY, Arch::S390x) && !layout.shared && bald_output_apply_s390x::relaxed_call(relas, i - 1) {
             continue;
         }
-        let sym_idx = bald_input_types::SymbolId::from_u32(rela.sym()).index();
+        let symbol_id = bald_input_types::SymbolId::from_u32(rela.sym());
+        let sym_idx = symbol_id.index();
         if sym_idx >= values.len() {
             bail!("{}: relocation references bad symbol index {sym_idx}", obj.name);
         }
@@ -499,7 +500,7 @@ fn apply_relocations_loop<
             (0, true)
         } else {
             // SAFETY: the shared symbol-index guard above bounds all three tables.
-            unsafe { merge::symbol_value::<MERGE_FIRST>(obj, values, symbol_flags, sym_idx)? }
+            unsafe { merge::symbol_value::<MERGE_FIRST>(obj, values, symbol_flags, symbol_id)? }
         };
         let mut a = rela.r_addend;
         if matches!(T::FAMILY, Arch::X86_64)
@@ -528,7 +529,7 @@ fn apply_relocations_loop<
                 discarded_location = true;
                 if unallocated {
                     if let Some(tombstone) = tombstone {
-                        match twins.find(sym_idx, rela.r_offset)? {
+                        match twins.find(symbol_id, rela.r_offset)? {
                             Some(twin) => value = twin,
                             None if dtp_relocs.write_tombstone(rtype, dst, off, tombstone) => {
                                 continue;
@@ -554,7 +555,7 @@ fn apply_relocations_loop<
                         discarded::DiscardedRelocationAction::KeepAddend => {}
                     }
                 }
-            } else if bald_output_apply_routing::forced_import_field(obj, resolution, layout, job, sym_idx, rtype) {
+            } else if bald_output_apply_routing::forced_import_field(obj, resolution, layout, job, symbol_id, rtype) {
                 continue;
             }
         }
@@ -571,7 +572,7 @@ fn apply_relocations_loop<
             && !is_merge
             && sym_idx >= obj.first_global
             && let Some(address) =
-                bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, sym_idx, rtype)
+                bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, symbol_id, rtype)
         {
             s = address;
         }
@@ -661,7 +662,7 @@ fn apply_relocations_loop<
             continue;
         }
         if matches!(T::FAMILY, Arch::Aarch64)
-            && shared_dyn.is_some()
+            && let Some(dynamic) = shared_dyn
             && sym_idx >= obj.first_global
             && matches!(
                 rtype,
@@ -671,8 +672,10 @@ fn apply_relocations_loop<
                     | bald_elf_types::R_AARCH64_CONDBR19
                     | bald_elf_types::R_AARCH64_TSTBR14
             )
-            && let Some(address) =
-                bald_output_apply_routing::aarch64_call_plt(obj, resolution, layout, job, sym_idx, &mut aarch64_plt)
+            && let Some(address) = bald_output_apply_routing::aarch64_call_plt(symbol_id, &mut aarch64_plt, |symbol| {
+                let global = resolution.file_globals[job.section.file().index()][symbol.index() - obj.first_global];
+                dynamic.plt_addr(layout.outsecs, global)
+            })
         {
             s = address;
         }

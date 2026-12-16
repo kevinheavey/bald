@@ -8,6 +8,7 @@ use bald_elf_types::{
     GNU_PROPERTY_X86_OR_AND_LO, GNU_PROPERTY_X86_OR_HI, GNU_PROPERTY_X86_OR_LO,
 };
 use bald_input_types::{FileRef, InputSectionId};
+use bald_riscv_isa_implications::Xlen;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,20 +132,6 @@ struct IsaVersion {
 enum BaseIsa {
     Integer(IsaVersion),
     Embedded(IsaVersion),
-}
-/// A RISC-V architecture string's base register width.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Xlen {
-    Rv32,
-    Rv64,
-}
-impl Xlen {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Rv32 => "rv32",
-            Self::Rv64 => "rv64",
-        }
-    }
 }
 struct ParsedArch {
     xlen: Xlen,
@@ -277,9 +264,8 @@ fn lld_output_arch(arch: &[u8]) -> Result<Vec<u8>> {
         BaseIsa::Embedded(version) => ("e", version),
     };
     all.insert(base.to_owned(), (version.major, version.minor));
-    let bits = if xlen == Xlen::Rv32 { 32 } else { 64 };
-    bald_riscv_isa_implications::apply_lld_implications(bits, &mut all);
-    bald_riscv_isa_implications::check_lld_dependencies(bits, &all)
+    bald_riscv_isa_implications::apply_lld_implications(xlen, &mut all);
+    bald_riscv_isa_implications::check_lld_dependencies(xlen, &all)
         .map_err(|error| msg(format!("{}: {error}", String::from_utf8_lossy(arch))))?;
     // An implied `e` (from `xcheriot`) replaces an `i` base.
     let base = if all.contains_key("e") { "e" } else { base };
@@ -580,10 +566,10 @@ pub fn is_or_and_property(pr_type: u32) -> bool {
 /// GNU ld raises the stack property when it already has a property note.
 /// GNU memory sealing is a zero-payload property, sorted before target features.
 pub fn memory_seal(properties: &mut Vec<bald_layout_records::GnuProperty>, seal: bool) {
-    properties.retain(|property| property.kind != 3);
+    properties.retain(|property| property.kind() != 3);
     if seal {
-        let at = properties.partition_point(|property| property.kind < 3);
-        properties.insert(at, bald_layout_records::GnuProperty::empty(3));
+        let at = properties.partition_point(|property| property.kind() < 3);
+        properties.insert(at, bald_layout_records::GnuProperty::MEMORY_SEAL);
     }
 }
 
@@ -591,10 +577,10 @@ pub fn stack_size(properties: &mut Vec<bald_layout_records::GnuProperty>, size: 
     if size == 0 || properties.is_empty() && !input_note {
         return;
     }
-    if let Some(property) = properties.iter_mut().find(|property| property.kind == 1) {
+    if let Some(property) = properties.iter_mut().find(|property| property.kind() == 1) {
         *property = bald_layout_records::GnuProperty::stack(property.first().max(size), property.payload_size() == 4);
     } else {
-        let index = properties.partition_point(|property| property.kind < 1);
+        let index = properties.partition_point(|property| property.kind() < 1);
         properties.insert(index, bald_layout_records::GnuProperty::stack(size, elf32));
     }
 }

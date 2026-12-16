@@ -5,6 +5,7 @@ use bald_coff_types::{
 };
 use bald_pe_incr_refs::{CodeReferences, InteriorTargets, RelocationOptions};
 use bald_pe_write_plan::NO_RVA;
+use bald_pe_write_types::InputSectionRef;
 use bald_test_support_pe::coff_proof::{ProofMode, bytes, roles};
 
 #[test]
@@ -32,7 +33,7 @@ fn mixed_references_preserve_private_code_data_and_external_obligations() {
                     data_crcs: None,
                     interiors: Some(&targets),
                 };
-                let mut proof = options.proof(&object, 1, 0, &roles).unwrap();
+                let mut proof = options.proof(&object, InputSectionRef::from_indices_unchecked(1, 0), &roles).unwrap();
                 let private = Reloc { virtual_address: 0, symbol: SymbolId::from_u32(0), rtype: kind };
                 let external = Reloc { symbol: SymbolId::from_u32(1), ..private };
                 let mut expected = CodeReferences::default();
@@ -81,7 +82,7 @@ fn each_section_proof_classifies_its_own_role() {
     };
     let private = Reloc { virtual_address: 0, symbol: SymbolId::from_u32(0), rtype: IMAGE_REL_AMD64_ADDR64 };
     for section in [0, 4, 0, 4] {
-        let mut proof = options.proof(&object, 0, section, &roles).unwrap();
+        let mut proof = options.proof(&object, InputSectionRef::from_indices_unchecked(0, section), &roles).unwrap();
         for _ in 0..16 {
             proof.record(private, 0, 0x4000, true);
         }

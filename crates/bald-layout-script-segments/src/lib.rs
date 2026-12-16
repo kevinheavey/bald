@@ -442,7 +442,7 @@ fn layout_retained(
         && policy.script.lld
         && !declared
         && policy.rules.paging == Paging::Demand
-        && !backwards_pages(&mut groups, outsecs, page, &|s| {
+        && !backwards_pages(&mut groups, outsecs, pages, &|s| {
             let command = outsecs[s].script_index().and_then(|i| policy.script.commands().get(i));
             command.and_then(|c| c.output()).is_some_and(|o| o.at.is_some() || o.lma_region.is_some())
         })
@@ -518,7 +518,7 @@ fn layout_retained(
         && !headers_in_first
         && policy.rules.lld.is_some()
         && policy.rules.paging == Paging::Demand
-        && first.is_some_and(|o| o.perm() != PF_R && (headers_off_code || o.flags & SHF_WRITE != 0))
+        && first.is_some_and(|o| o.perm().bits() != PF_R && (headers_off_code || o.flags & SHF_WRITE != 0))
     {
         let (reserved, width) = policy.header_reserve;
         if reserved != 0 {

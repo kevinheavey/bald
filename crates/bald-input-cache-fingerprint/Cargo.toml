@@ -17,5 +17,8 @@ bald-binary-read.workspace = true
 bald-input-cache-types.workspace = true
 bald-input-types.workspace = true
 
+[dev-dependencies]
+bald-address-domains.workspace = true
+
 [lints]
 workspace = true

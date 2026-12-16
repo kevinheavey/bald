@@ -2,6 +2,7 @@
 use bald_macho_core::Arch;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
+use bald_macho_link_synthetics::ObjcEncoding;
 use bald_macho_names::NameId;
 use rustc_hash::FxHashMap;
 pub mod emit;
@@ -81,14 +82,40 @@ pub fn prepare(mini: &mut Mini, state: &StateView<'_>, new: &FxHashMap<String, i
     Ok(())
 }
 
-fn take(mini: &mut Mini, index: usize, size: u64, align: u64) -> Result<u64, String> {
-    let at = mini.cursors[index].next_multiple_of(align);
-    if at.checked_add(size).is_none_or(|end| end > mini.out_secs[index].extent.allocated()) {
-        return Err("synthetic section reserve is exhausted".into());
+fn retained_stub(arch: Arch) -> Result<ObjcEncoding, String> {
+    match arch {
+        Arch::Arm64 => Ok(ObjcEncoding::Arm64Full),
+        Arch::X86_64 => Ok(ObjcEncoding::X86),
+        Arch::Arm => Err("armv7 has no retained selector stubs".into()),
     }
-    mini.cursors[index] = at + size;
-    Ok(mini.out_secs[index].addr + at)
 }
+
+enum Slot<'a> {
+    Stub(ObjcEncoding),
+    Method(&'a [u8]),
+}
+
+impl Slot<'_> {
+    fn range(self, cursor: u64) -> Option<std::ops::Range<u64>> {
+        let (start, size) = match self {
+            Self::Stub(stub) => (cursor.checked_next_multiple_of(1 << stub.align_pow2())?, stub.stride() as u64),
+            Self::Method(bytes) => (cursor, bytes.len() as u64 + 1),
+        };
+        Some(start..start.checked_add(size)?)
+    }
+}
+
+fn take(mini: &mut Mini, index: usize, slot: Slot<'_>) -> Result<u64, String> {
+    let section = &mini.out_secs[index];
+    let range = slot
+        .range(mini.cursors[index])
+        .filter(|r| r.end <= section.extent.allocated())
+        .ok_or("synthetic section reserve is exhausted")?;
+    let address = section.addr.checked_add(range.start).ok_or("synthetic section address overflows")?;
+    mini.cursors[index] = range.end;
+    Ok(address)
+}
+
 fn section(mini: &Mini, seg: &str, name: &str) -> Result<usize, String> {
     mini.out_secs
         .iter()
@@ -149,19 +176,29 @@ pub fn allocate(mini: &mut Mini, names: &[NameId]) -> Result<Vec<Added>, String>
     let strings = section(mini, "__TEXT", "__cstring")?;
     let root = mini.names.find(b"_objc_msgSend").ok_or("missing _objc_msgSend name")?;
     let got = *mini.imports.got.get(&root).ok_or("missing _objc_msgSend GOT cell")?;
-    let width = match mini.arch {
-        Arch::Arm64 => bald_macho_link_synthetics::OBJC_STUB_SIZE,
-        Arch::X86_64 => bald_macho_link_synthetics::OBJC_STUB_SIZE_X86_64,
-        Arch::Arm => return Err("armv7 has no retained selector stubs".into()),
-    } as u64;
+    let encoding = retained_stub(mini.arch)?;
     let mut added = Vec::with_capacity(names.len());
     for &name in names {
         let method = mini.names.get(name).strip_prefix(b"_objc_msgSend$").ok_or("invalid selector stub name")?.to_vec();
-        let stub = take(mini, text, width, if mini.arch == Arch::Arm64 { 32 } else { 1 })?;
-        let string = take(mini, strings, method.len() as u64 + 1, 1)?;
+        let stub = take(mini, text, Slot::Stub(encoding))?;
+        let string = take(mini, strings, Slot::Method(&method))?;
         let (selref, span) = selector(mini)?;
         mini.imports.objc_stub.insert(name, stub);
         added.push(Added { name: mini.names.get(name).to_vec(), stub, selref, string, method, got, span });
     }
     Ok(added)
+}
+
+#[test]
+fn retained_slots_use_the_emitted_encoding_and_count_the_terminator() {
+    let stub = |arch| Slot::Stub(retained_stub(arch).unwrap());
+    assert_eq!(stub(Arch::Arm64).range(3), Some(32..64));
+    assert_eq!(stub(Arch::Arm64).range(32), Some(32..64));
+    assert_eq!(stub(Arch::X86_64).range(3), Some(3..16));
+    assert_eq!(Slot::Method(b"go").range(3), Some(3..6));
+    assert_eq!(Slot::Method(b"").range(0), Some(0..1));
+    assert!(retained_stub(Arch::Arm).is_err());
+    assert!(stub(Arch::Arm64).range(u64::MAX).is_none());
+    assert!(stub(Arch::X86_64).range(u64::MAX - 12).is_none());
+    assert!(Slot::Method(b"").range(u64::MAX).is_none());
 }

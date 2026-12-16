@@ -95,7 +95,7 @@ pub struct LoadTracking {
     pub previous: Option<(Option<usize>, Option<usize>)>,
     /// Permissions of the preceding nonempty allocated output. LLD starts a
     /// new implicit LOAD at permission changes, including within one AT> region.
-    pub previous_permissions: Option<u32>,
+    pub previous_permissions: Option<bald_layout_merge_types::LoadPermissions>,
 }
 
 impl LoadTracking {

@@ -8,7 +8,7 @@ struct Names<'a> {
 fn word<const AT: usize>(bytes: &[u8]) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?) as usize)
 }
-fn key(row: &[u8]) -> u128 {
+fn key(row: &[u8; ROW]) -> u128 {
     u128::from_le_bytes(row[..16].try_into().unwrap())
 }
 impl<'a> Names<'a> {
@@ -43,7 +43,7 @@ impl<'a> Names<'a> {
         }
         let count = word::<0>(self.bytes)?;
         let rows = self.bytes.get(4..4usize.checked_add(count.checked_mul(ROW)?)?)?.as_chunks::<ROW>().0;
-        let row = rows.get(rows.binary_search_by_key(&wanted, |row| key(row)).ok()?)?;
+        let row = rows.get(rows.binary_search_by_key(&wanted, key).ok()?)?;
         let start = word::<16>(row)?;
         self.bytes.get(start..start.checked_add(word::<20>(row)?)?)
     }

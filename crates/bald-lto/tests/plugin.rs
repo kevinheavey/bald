@@ -27,7 +27,7 @@ fn independent_plugin_abi_descriptors_and_failure_cleanup() {
             library.to_str().unwrap(),
             &options,
             "out",
-            0,
+            bald_lto_abi::OutputKind::Relocatable,
             InputFdPolicy::RetainThroughFinish,
             &[],
             None,

@@ -19,6 +19,29 @@ pub mod imports;
 pub mod lifecycle;
 pub mod scope;
 
+// The ledger is borrowed exclusively for the duration of an update. Moving
+// the Vec leaves its allocation in place and lets the update also use State's
+// symbol methods. Restore it on every exit, including a declined update.
+struct Ledger<'s, 'a> {
+    state: &'s mut State<'a>,
+    bytes: Vec<u8>,
+}
+
+impl<'s, 'a> Ledger<'s, 'a> {
+    #[inline(always)]
+    fn take(state: &'s mut State<'a>) -> Option<Self> {
+        let bytes = std::mem::take(state.pseudo.as_mut()?);
+        Some(Self { state, bytes })
+    }
+}
+
+impl Drop for Ledger<'_, '_> {
+    #[inline]
+    fn drop(&mut self) {
+        self.state.pseudo = Some(std::mem::take(&mut self.bytes));
+    }
+}
+
 use bald_pe_incr_pseudo_state::Width;
 fn bits(machine: u16, rtype: u16) -> Result<Option<Width>, Decline> {
     let bits = match (machine, rtype) {

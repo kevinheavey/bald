@@ -392,10 +392,10 @@ pub enum GccWrapperError {
 }
 
 impl GccWrapperError {
-    pub fn exit_code(&self) -> i32 {
+    pub fn exit_code(&self) -> std::num::NonZeroU8 {
         match self {
-            Self::MissingRealMake | Self::ReadConfig { .. } => 126,
-            Self::Exec { .. } => 127,
+            Self::MissingRealMake | Self::ReadConfig { .. } => std::num::NonZeroU8::new(126).unwrap(),
+            Self::Exec { .. } => std::num::NonZeroU8::new(127).unwrap(),
         }
     }
 }

@@ -62,23 +62,30 @@ trait MinLen: Sized {
 }
 impl<T> MinLen for std::slice::Iter<'_, T> {}
 
-// Every iterator collected by this fixture has two to four elements.
-// Padding repeats the first element and is never exposed by Deref.
+// Three or four input records always form two chunks. Collect into
+// fixed slots so CBMC needn't model symbolic writes to nested count
+// arrays. Check both lengths and hide padding from the partition.
 struct Bounded<T>([T; 4], usize);
-impl<T: Copy> FromIterator<T> for Bounded<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(source: I) -> Self {
+impl FromIterator<Category> for Bounded<Category> {
+    fn from_iter<I: IntoIterator<Item = Category>>(source: I) -> Self {
         let mut items = source.into_iter();
-        // Both maps have exact lengths. Check the hint against the iterator
-        // so CBMC can use concrete slice bounds throughout the partition.
-        let len = items.size_hint().0;
-        let mut data = [items.next().unwrap(); 4];
-        let mut n = 1;
-        for x in items {
-            data[n] = x;
-            n += 1;
-        }
-        assert_eq!(n, len);
-        Self(data, len)
+        let a = items.next().unwrap();
+        let b = items.next().unwrap();
+        let c = items.next().unwrap();
+        let Some(d) = items.next() else {
+            return Self([a, b, c, a], 3);
+        };
+        assert!(items.next().is_none());
+        Self([a, b, c, d], 4)
+    }
+}
+impl FromIterator<[usize; 4]> for Bounded<[usize; 4]> {
+    fn from_iter<I: IntoIterator<Item = [usize; 4]>>(source: I) -> Self {
+        let mut items = source.into_iter();
+        let first = items.next().unwrap();
+        let last = items.next().unwrap();
+        assert!(items.next().is_none());
+        Self([first, last, first, first], 2)
     }
 }
 impl<T> std::ops::Deref for Bounded<T> {

@@ -98,7 +98,7 @@ pub struct Compiler {
 }
 impl Compiler {
     pub fn open(path: &Path, runtime: &bald_llvm_lto_core::runtime::Runtime) -> Result<Self> {
-        let _operation = bald_llvm_lto_core::runtime::operation()?;
+        let _operation = bald_llvm_lto_core::runtime::operation();
         let version = runtime.version();
         let library = DynamicLibrary::open(path)?;
         type Version = unsafe extern "C" fn() -> *const c_char;
@@ -159,17 +159,10 @@ impl Compiler {
     }
     /// LLVM must already be configured through the same Session/libLTO runtime.
     pub fn run(&self, request: EncodedRequest<'_>) -> Result<Vec<Vec<u8>>> {
-        self.run_selected(request, None)
-    }
-    pub fn run_selected<'a>(
-        &self,
-        request: EncodedRequest<'_>,
-        select: Option<&'a mut Select<'a>>,
-    ) -> Result<Vec<Vec<u8>>> {
-        Ok(self.run_tasks(request, select)?.into_values().collect())
+        Ok(self.run_tasks(request, None)?.into_values().collect())
     }
     pub fn run_tasks<'a>(&self, request: EncodedRequest<'_>, select: Option<&'a mut Select<'a>>) -> Result<Tasks> {
-        let _operation = bald_llvm_lto_core::runtime::operation()?;
+        let _operation = bald_llvm_lto_core::runtime::operation();
         let decoded = bald_lto_request::decode::decode(&request.payload)?;
         orchestration::Batch::new(&decoded, request.modules)?.compile(self, select)
     }

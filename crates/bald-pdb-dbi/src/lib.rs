@@ -112,7 +112,7 @@ impl Recipe for Stripped {
     }
 }
 
-fn write_module_stream(record: &mut [u8], stream: Option<&ModuleStream>, stripped: bool) {
+fn write_module_stream(record: &mut [u8; 64], stream: Option<&ModuleStream>, stripped: bool) {
     let stream = if stripped { None } else { stream };
     Le::put_at::<u16>(record, 34, stream.map_or(u16::MAX, |s| s.index.get()));
     Le::put_at::<u32>(record, 36, stream.map_or(0, |s| s.symbols_size));

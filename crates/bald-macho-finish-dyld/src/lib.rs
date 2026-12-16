@@ -284,7 +284,9 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                     auth: bind.auth,
                 }));
             }
-            rebase_blob = macho_dyld::encode_rebase_with_stride(rebases, arch.ptr_size())?;
+            use macho_dyld::PointerWidth;
+            let width = if arch.is_64() { PointerWidth::Bits64 } else { PointerWidth::Bits32 };
+            rebase_blob = macho_dyld::encode_rebase_for_width(rebases, width)?;
         }
         // Classic dyld keeps the provider bind and additionally coalesces
         // each weak location, without rebasing its initial zero.

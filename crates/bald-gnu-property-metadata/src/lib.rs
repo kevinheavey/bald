@@ -24,7 +24,7 @@ impl Metadata {
             properties.push(GnuProperty::stack(stack, elf32));
         }
         if self.no_copy {
-            properties.push(GnuProperty::empty(2));
+            properties.push(GnuProperty::NO_COPY_ON_PROTECTED);
         }
     }
 }
@@ -153,7 +153,7 @@ mod tests {
                 assert_eq!(props.len(), 2);
                 assert_eq!(props[0].first(), large);
                 assert_eq!(props[0].payload_size(), if elf32 { 4 } else { 8 });
-                assert_eq!((props[1].kind, props[1].payload_size(), props[1].encoded_size(elf32)), (2, 0, 8));
+                assert_eq!((props[1].kind(), props[1].payload_size(), props[1].encoded_size(elf32)), (2, 0, 8));
             }
         }
     }

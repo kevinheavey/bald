@@ -92,7 +92,11 @@ impl<K> Payload<K> {
         Self { offset, size, kind: core::marker::PhantomData }
     }
 
-    fn write_command(&self, out: &mut [u8], offset: &mut usize, cmd: u32) {
+    fn write_command(&self, out: &mut [u8], offset: &mut usize)
+    where
+        K: LinkeditCommand,
+    {
+        let cmd = K::COMMAND;
         // These commands retain the planned file offset even for an empty payload.
         let dataoff = match cmd {
             LC_DATA_IN_CODE | LC_CODE_SIGNATURE => self.offset,
@@ -110,6 +114,26 @@ pub enum Chained {}
 pub enum FuncStarts {}
 pub enum DataInCode {}
 pub enum CodeSig {}
+// Rebase and bind payloads are fields of LC_DYLD_INFO_ONLY, never standalone commands.
+trait LinkeditCommand {
+    const COMMAND: u32;
+}
+impl LinkeditCommand for Export {
+    const COMMAND: u32 = LC_DYLD_EXPORTS_TRIE;
+}
+impl LinkeditCommand for Chained {
+    const COMMAND: u32 = LC_DYLD_CHAINED_FIXUPS;
+}
+impl LinkeditCommand for FuncStarts {
+    const COMMAND: u32 = LC_FUNCTION_STARTS;
+}
+impl LinkeditCommand for DataInCode {
+    const COMMAND: u32 = LC_DATA_IN_CODE;
+}
+impl LinkeditCommand for CodeSig {
+    const COMMAND: u32 = LC_CODE_SIGNATURE;
+}
+
 pub struct CommandLinkedit {
     pub rebase: Payload<Rebase>,
     pub bind: Payload<Bind>,
@@ -204,10 +228,10 @@ pub fn write_header_and_commands(
     }
 
     if !header.options.no_function_starts {
-        linkedit.func_starts.write_command(out, &mut offset, LC_FUNCTION_STARTS);
+        linkedit.func_starts.write_command(out, &mut offset);
     }
     if !header.options.no_data_in_code {
-        linkedit.data_in_code.write_command(out, &mut offset, LC_DATA_IN_CODE);
+        linkedit.data_in_code.write_command(out, &mut offset);
     }
     if header.options.encryptable {
         let cryptoff = text_out
@@ -239,7 +263,7 @@ pub fn write_header_and_commands(
     }
 
     if !header.options.no_code_signature {
-        linkedit.code_sig.write_command(out, &mut offset, LC_CODE_SIGNATURE);
+        linkedit.code_sig.write_command(out, &mut offset);
     }
     if offset != commands_end {
         anyhow::bail!(
@@ -449,8 +473,8 @@ fn write_dyld_commands(out: &mut [u8], offset: &mut usize, header: &CommandHeade
         return;
     }
     if header.chained {
-        linkedit.chained.write_command(out, offset, LC_DYLD_CHAINED_FIXUPS);
-        linkedit.export.write_command(out, offset, LC_DYLD_EXPORTS_TRIE);
+        linkedit.chained.write_command(out, offset);
+        linkedit.export.write_command(out, offset);
         return;
     }
 

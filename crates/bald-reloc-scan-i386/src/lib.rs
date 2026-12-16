@@ -10,7 +10,7 @@ use bald_elf_types::{
 use bald_got_types::{GotEntry, GotTarget};
 use rustc_hash::FxHashSet;
 pub mod tls_models;
-use bald_input_types::{FileId, FileRef, GlobalId, ObjectFile};
+use bald_input_types::{FileId, FileRef, GlobalId, ObjectFile, SymbolId};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
@@ -66,8 +66,8 @@ impl I386<'_, '_> {
 /// provide; -fPIC would not help, the operand has to name a GOT base register.
 #[cold]
 #[inline(never)]
-fn got32_without_base_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
-    let name = bald_reloc_scan::symbol_name(obj, si);
+fn got32_without_base_error(obj: &ObjectFile, rtype: u32, symbol: SymbolId) -> anyhow::Error {
+    let name = bald_reloc_scan::symbol_name(obj, symbol.index());
     bald_error::unsupported(format!(
         "{}: {} against `{name}` without a base register needs the GOT's absolute address, \
          which position-independent output cannot provide; address the slot through the GOT \
@@ -81,25 +81,30 @@ fn got32_without_base_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::
 /// the scan loop keeps its `Site` in registers.
 #[cold]
 #[inline(never)]
-fn narrow_pic_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
+fn narrow_pic_error(obj: &ObjectFile, rtype: u32, symbol: SymbolId) -> anyhow::Error {
     bald_reloc_scan::pic_error(
         bald_elf_i386::rtype_name,
         obj,
         rtype,
-        si,
+        symbol.index(),
         "cannot be used in a position-independent output",
     )
 }
 
 #[cold]
 #[inline(never)]
-fn narrow_pic_warning(diagnostics: &bald_args_diagnostics::Diagnostics, obj: &ObjectFile, rtype: u32, si: usize) {
+fn narrow_pic_warning(
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    obj: &ObjectFile,
+    rtype: u32,
+    symbol: SymbolId,
+) {
     diagnostics.warn(format_args!(
         "{}: {} against `{}` in a position-independent output holds its link-time address; \
          the output is wrong if it is loaded at another address",
         obj.name,
         bald_elf_i386::rtype_name(rtype),
-        bald_reloc_scan::symbol_name(obj, si),
+        bald_reloc_scan::symbol_name(obj, symbol.index()),
     ));
 }
 
@@ -306,7 +311,7 @@ impl RelocScan for I386<'_, '_> {
                 }
             }
             R_386_GOTOFF if shared && !s.cx.common.lld && s.flags() & GF_UNDEFINED_WEAK != 0 => {
-                return Err(narrow_pic_error(s.cx.obj, rtype, s.si()));
+                return Err(narrow_pic_error(s.cx.obj, rtype, s.target().sym));
             }
             R_386_GOTOFF
                 if !s.cx.common.lld
@@ -394,10 +399,10 @@ impl RelocScan for I386<'_, '_> {
                     // address, such as boot code (syslinux). Follow it, but
                     // say so; lld refuses.
                     if s.cx.common.lld || s.interposable().is_some() || s.dso().is_some() {
-                        return Err(narrow_pic_error(s.cx.obj, rtype, s.si()));
+                        return Err(narrow_pic_error(s.cx.obj, rtype, s.target().sym));
                     }
                     if let Some(diagnostics) = self.4.take() {
-                        narrow_pic_warning(diagnostics, s.cx.obj, rtype, s.si());
+                        narrow_pic_warning(diagnostics, s.cx.obj, rtype, s.target().sym);
                     }
                 }
                 if let Some(g) = s.dso() {
@@ -419,7 +424,7 @@ impl RelocScan for I386<'_, '_> {
             // the slot's absolute address, which a PIC image does not have.
             R_386_GOT32 | R_386_GOT32X => {
                 if s.cx.common.pic && !bald_elf_i386::got32_has_base(s.section_bytes()?, s.rela.r_offset) {
-                    return Err(got32_without_base_error(s.cx.obj, rtype, s.si()));
+                    return Err(got32_without_base_error(s.cx.obj, rtype, s.target().sym));
                 }
                 // This image's GNU PIC IFUNC uses its existing resolver slot,
                 // even when its data-word binding remains interposable.
@@ -431,7 +436,10 @@ impl RelocScan for I386<'_, '_> {
                     && bald_elf_i386::got32_use(
                         s.section_bytes()?,
                         s.rela.r_offset,
-                        (s.cx.common.pic, bald_reloc_scan::target_moves(s.cx.obj, s.cx.global_flags, s.gidx(), s.si())),
+                        (
+                            s.cx.common.pic,
+                            bald_reloc_scan::target_moves(s.cx.obj, s.cx.global_flags, s.gidx(), s.target().sym),
+                        ),
                         rtype,
                         s.rela.r_addend,
                     ) != bald_elf_i386::Got32Use::Slot
@@ -479,7 +487,7 @@ impl RelocScan for I386<'_, '_> {
                     && !s.cx.common.lld
                     && s.interposable().is_none()
                     && bald_elf_i386::ie_relaxable(s.section_bytes()?, s.rela.r_offset, rtype) => {}
-            R_386_TLS_IE_32 => out.slot(GotEntry::NegTpOff(s.got_target()), s.interposable(), ImportKind::Tls),
+            R_386_TLS_IE_32 => out.slot(GotEntry::NegTpOff(s.got_target()), s.interposable()),
             // General dynamic: a two-word tls_index the loader fills,
             // read by __tls_get_addr.
             // An executable relaxes a local thread-local's sequence (and
@@ -502,7 +510,7 @@ impl RelocScan for I386<'_, '_> {
                         out.tp_offset(s);
                     } else {
                         self.3 |= 2;
-                        out.slot(GotEntry::NegTpOff(s.got_target()), s.interposable(), ImportKind::Tls);
+                        out.slot(GotEntry::NegTpOff(s.got_target()), s.interposable());
                     }
                 }
                 return Ok(1);
@@ -532,7 +540,7 @@ impl RelocScan for I386<'_, '_> {
             R_386_TLS_GOTDESC if shared && self.initial_exec(s) => out.tp_offset(s),
             R_386_TLS_GOTDESC if shared => {
                 self.3 |= 2;
-                out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls)
+                out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable())
             }
             R_386_TLS_GOTDESC if s.interposable().is_some() => out.tp_offset(s),
             R_386_TLS_GOTDESC => {}

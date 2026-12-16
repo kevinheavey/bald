@@ -3,6 +3,7 @@
 use bald_input_fingerprint::probe_hash;
 use bald_input_note::Note;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub struct HashMemo<'notes, 'link, const LIMIT: usize> {
@@ -67,14 +68,14 @@ impl<'notes, 'link, const LIMIT: usize> HashMemo<'notes, 'link, LIMIT> {
     }
     pub fn get_or_else(&self, note: &Note<'_>, current: impl FnOnce() -> bool, fallback: impl FnOnce() -> u64) -> u64 {
         let deferred = note.content_hash.is_some() && note.content_hash.plan().is_some();
-        let hash = note.content_hash.unwrap_or_else(|| self.cached(&note.path).unwrap_or_else(fallback));
+        let hash = note.content_hash.unwrap_or_else(|| self.cached(&note.path).map_or_else(fallback, NonZeroU64::get));
         // A deferred mapped digest can read the body after the output writer.
         // Only a private generation may omit the final source identity check.
         if hash != 0 && deferred && !note.stable && !current() { 0 } else { hash }
     }
-    fn cached(&self, path: &str) -> Option<u64> {
+    fn cached(&self, path: &str) -> Option<NonZeroU64> {
         let hash = self.hashes[*self.index.get(path)?].load(Ordering::Relaxed);
-        (hash != 0).then_some(hash)
+        NonZeroU64::new(hash)
     }
 }
 
@@ -177,7 +178,10 @@ mod tests {
         let pending = memo.prepare("input.o", bytes, bytes.len() as u64, (2, !3));
         assert!(memo.stable(pending));
         assert!(memo.validate(pending, (2, !3), None, || panic!("no path observation required")));
-        assert_eq!(memo.cached("input.o"), Some(bald_input_fingerprint::probe_hash(bytes)));
+        assert_eq!(
+            memo.cached("input.o").map(std::num::NonZeroU64::get),
+            Some(bald_input_fingerprint::probe_hash(bytes))
+        );
         let foreign = bytes.to_vec();
         assert!(memo.prepare("input.o", &foreign, bytes.len() as u64, (2, !3)).is_none());
         assert!(memo.prepare("input.o", bytes, bytes.len() as u64, (3, !3)).is_none());
@@ -210,7 +214,10 @@ mod tests {
         assert!(memo.validate(pending, (2, 3), Some(NoteTime { mtime_ns: 2, stamp: 3 }), || panic!(
             "identity already verified"
         )));
-        assert_eq!(memo.cached("input.o"), Some(bald_input_fingerprint::probe_hash(bytes)));
+        assert_eq!(
+            memo.cached("input.o").map(std::num::NonZeroU64::get),
+            Some(bald_input_fingerprint::probe_hash(bytes))
+        );
         assert!(HashMemo::<1>::new(&notes).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
     }
 }

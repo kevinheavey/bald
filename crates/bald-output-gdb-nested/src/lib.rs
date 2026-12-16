@@ -131,9 +131,8 @@ enum Spec {
 
 struct Node<'a> {
     offset: UnitOffset,
-    /// `None` only for the unit's root DIE.
-    role: Option<Role>,
-    parent: Option<usize>,
+    /// Only the root DIE lacks a role and parent.
+    child: Option<(Role, usize)>,
     name: Option<&'a [u8]>,
     spec: Spec,
     declaration: bool,
@@ -173,14 +172,8 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
     {
         return Ok(None);
     }
-    let mut nodes = vec![Node {
-        offset: entry.offset(),
-        role: None,
-        parent: None,
-        name: None,
-        spec: Spec::None,
-        declaration: false,
-    }];
+    let mut nodes =
+        vec![Node { offset: entry.offset(), child: None, name: None, spec: Spec::None, declaration: false }];
     let mut offsets = FxHashMap::default();
     let root_offset = entry.offset();
     drop(tree);
@@ -191,20 +184,17 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
     resolver.states.resize_with(nodes.len(), || State::Unknown);
     let mut qualified = Vec::new();
     for (index, node) in nodes.iter().enumerate().skip(1) {
-        let flags = match node.role {
-            Some(Role::Class | Role::Enumeration) => 0x10,
-            Some(Role::StaticType) => 0x90,
-            Some(Role::Enumerator) => 0x20,
-            Some(Role::Namespace) | None => continue,
+        let Some((role, parent)) = node.child else { continue };
+        let flags = match role {
+            Role::Class | Role::Enumeration => 0x10,
+            Role::StaticType => 0x90,
+            Role::Enumerator => 0x20,
+            Role::Namespace => continue,
         };
         if node.declaration {
             continue;
         }
-        let resolved = if node.role == Some(Role::Enumerator) {
-            node.parent.map(|parent| (node.name, parent))
-        } else {
-            resolver.resolve(index)
-        };
+        let resolved = if role == Role::Enumerator { Some((node.name, parent)) } else { resolver.resolve(index) };
         let Some((Some(name), parent)) = resolved else { continue };
         if name.is_empty() || !resolver.scope(parent, 0) {
             continue;
@@ -272,8 +262,7 @@ fn collect<'a>(
             }
             continue;
         };
-        let mut node =
-            Node { offset, role: Some(role), parent: Some(parent), name: None, spec: Spec::None, declaration: false };
+        let mut node = Node { offset, child: Some((role, parent)), name: None, spec: Spec::None, declaration: false };
         for spec in specs {
             match spec.name() {
                 gimli::DW_AT_name => {
@@ -388,7 +377,7 @@ impl<'a> Resolver<'_, 'a> {
             let node = &self.nodes[at];
             name = name.or(node.name);
             match node.spec {
-                Spec::None => return Some((name, node.parent?)),
+                Spec::None => return Some((name, node.child?.1)),
                 Spec::Local(offset) => at = *self.offsets.get(&offset)?,
                 Spec::Foreign => return None,
             }
@@ -412,8 +401,7 @@ impl<'a> Resolver<'_, 'a> {
     }
 
     fn compute(&mut self, index: usize, depth: usize) -> Option<(Vec<u8>, bool)> {
-        let role = self.nodes[index].role;
-        let Some(role) = role else { return Some((Vec::new(), false)) };
+        let Some((role, _)) = self.nodes[index].child else { return Some((Vec::new(), false)) };
         if depth > 4 * MAX_DEPTH {
             return None;
         }

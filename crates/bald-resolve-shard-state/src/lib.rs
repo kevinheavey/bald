@@ -141,11 +141,6 @@ pub fn unique_sources<'a>(
 }
 
 /// LLD exempts this glibc thunk name from duplicate checks on every target.
-pub fn glibc_thunk_duplicate(
-    _files: &[FileRef<'_>],
-    _previous: bald_resolve_types::Definition,
-    current: &FileRef<'_>,
-    symbol: usize,
-) -> bool {
+pub fn glibc_thunk_duplicate(current: &FileRef<'_>, symbol: usize) -> bool {
     current.sym_name(&current.symbols[symbol]) == b"__x86.get_pc_thunk.bx"
 }

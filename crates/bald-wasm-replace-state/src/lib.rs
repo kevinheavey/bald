@@ -8,7 +8,7 @@
 //! output notes so in `<cache>.wasm-replace-moved`, tied to the state by its
 //! checksum, rather than rewrite the state.
 
-use bald_cache_codec::{Cursor, write_blob, write_u64 as word, write_usize};
+use bald_cache_codec::{Cursor, write_u64 as word, write_usize};
 
 /// A defined function: its name, whether it is local, and its body's
 /// position among CODE's bodies.
@@ -145,6 +145,7 @@ pub struct Facts {
 
 const MAGIC: &[u8; 8] = b"BWAREPLA";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
+type Checksum = bald_cache_codec::Checksum<0>;
 
 impl State {
     /// Which object left out each definition its `dead` names; None when
@@ -163,54 +164,55 @@ impl State {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        word(&mut out, self.output.0);
-        word(&mut out, self.output.1);
-        word(&mut out, self.memory.occupied());
-        word(&mut out, self.memory.reserved());
-        word(&mut out, u64::from(self.replaced));
-        write_usize(&mut out, self.strings.len());
-        self.strings.iter().for_each(|&(at, len)| [at, len].into_iter().for_each(|w| word(&mut out, w)));
-        write_usize(&mut out, self.objects.len());
+        let mut out = Checksum::new(&[]);
+        out.bytes(MAGIC);
+        out.word(self.output.0);
+        out.word(self.output.1);
+        out.word(self.memory.occupied());
+        out.word(self.memory.reserved());
+        out.word(u64::from(self.replaced));
+        out.num(self.strings.len());
+        self.strings.iter().for_each(|&(at, len)| [at, len].into_iter().for_each(|w| out.word(w)));
+        out.num(self.objects.len());
         for object in &self.objects {
-            write_blob(&mut out, object.name.as_bytes());
-            write_usize(&mut out, object.functions.len());
+            out.blob(object.name.as_bytes());
+            out.num(object.functions.len());
             for f in &object.functions {
-                write_blob(&mut out, f.name.as_bytes());
-                word(&mut out, u64::from(f.local) | u64::from(f.weak) << 1 | u64::from(f.body) << 2);
+                out.blob(f.name.as_bytes());
+                out.word(u64::from(f.local) | u64::from(f.weak) << 1 | u64::from(f.body) << 2);
             }
-            write_usize(&mut out, object.data.len());
+            out.num(object.data.len());
             for d in &object.data {
-                write_blob(&mut out, d.name.as_bytes());
-                word(&mut out, u64::from(d.local) | u64::from(d.read_only) << 1 | u64::from(d.weak) << 2);
-                word(&mut out, d.address);
-                word(&mut out, d.size);
+                out.blob(d.name.as_bytes());
+                out.word(u64::from(d.local) | u64::from(d.read_only) << 1 | u64::from(d.weak) << 2);
+                out.word(d.address);
+                out.word(d.size);
             }
-            write_usize(&mut out, object.customs.len());
+            out.num(object.customs.len());
             for c in &object.customs {
-                write_blob(&mut out, c.section.as_bytes());
-                word(&mut out, c.offset);
-                word(&mut out, c.len);
+                out.blob(c.section.as_bytes());
+                out.word(c.offset);
+                out.word(c.len);
             }
-            write_usize(&mut out, object.dead.len());
+            out.num(object.dead.len());
             for name in &object.dead {
-                write_blob(&mut out, name.as_bytes());
+                out.blob(name.as_bytes());
             }
             for chunks in [&object.unplaced.0, &object.unplaced.1] {
-                write_usize(&mut out, chunks.len());
-                chunks.iter().for_each(|&c| word(&mut out, u64::from(c)));
+                out.num(chunks.len());
+                chunks.iter().for_each(|&c| out.word(u64::from(c)));
             }
-            write_usize(&mut out, object.interface.len());
-            object.interface.iter().for_each(|&item| word(&mut out, item));
-            write_usize(&mut out, object.uses.len());
-            object.uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
-            write_usize(&mut out, object.weak_uses.len());
-            object.weak_uses.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
-            word(&mut out, object.content);
-            write_usize(&mut out, object.bound.len());
-            object.bound.iter().for_each(|name| write_blob(&mut out, name.as_bytes()));
+            out.num(object.interface.len());
+            object.interface.iter().for_each(|&item| out.word(item));
+            out.num(object.uses.len());
+            object.uses.iter().for_each(|name| out.blob(name.as_bytes()));
+            out.num(object.weak_uses.len());
+            object.weak_uses.iter().for_each(|name| out.blob(name.as_bytes()));
+            out.word(object.content);
+            out.num(object.bound.len());
+            object.bound.iter().for_each(|name| out.blob(name.as_bytes()));
         }
-        word(&mut out, u64::from(self.witnesses.is_some()));
+        out.word(u64::from(self.witnesses.is_some()));
         // Chains share their units' and symbols' long names: each is kept
         // once, and the chains name them by their place in that table.
         let witnesses = self.witnesses.as_deref().unwrap_or_default();
@@ -239,15 +241,15 @@ impl State {
             write_usize(&mut body, w.broken.len());
             w.broken.iter().for_each(|unit| text(&mut body, unit));
         }
-        write_usize(&mut out, table.len());
-        table.iter().for_each(|t| write_blob(&mut out, t.as_bytes()));
-        out.extend(body);
-        bald_cache_codec::seal(out, 0)
+        out.num(table.len());
+        table.iter().for_each(|t| out.blob(t.as_bytes()));
+        out.bytes(&body);
+        out.seal()
     }
 
     /// `None` for anything but a complete state of this version.
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = Cursor::new(bald_cache_codec::unseal(bytes, 0)?.strip_prefix(MAGIC.as_slice())?);
+        let mut input = Cursor::new(Checksum::unseal(bytes)?.strip_prefix(MAGIC.as_slice())?);
         let output = (input.word()?, input.word()?);
         let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
         let replaced = input.word()? != 0;
@@ -349,7 +351,7 @@ const MOVED: &[u8; 8] = b"BWAMOVE1";
 /// is `sum`, if the note is that state's.
 fn moved(cache: &std::path::Path, sum: [u8; 8]) -> Option<(u64, u64)> {
     let note = bald_input_cache_io::read_regular(&moved_path(cache)).ok()?;
-    let mut input = Cursor::new(bald_cache_codec::unseal(&note, 0)?.strip_prefix(MOVED.as_slice())?);
+    let mut input = Cursor::new(Checksum::unseal(&note)?.strip_prefix(MOVED.as_slice())?);
     (input.word()? == u64::from_le_bytes(sum)).then_some(())?;
     let output = (input.word()?, input.word()?);
     input.is_done().then_some(output)
@@ -383,9 +385,12 @@ pub fn follow(cache: &std::path::Path, before: (u64, u64), output: &std::path::P
         return;
     }
     let noted = bald_input_cache_io::stat_path(output).and_then(|(_, identity)| {
-        let mut note = MOVED.to_vec();
-        [u64::from_le_bytes(sum), identity.size, identity.mtime_ns].into_iter().for_each(|w| word(&mut note, w));
-        bald_atomic_write::replace(&moved_path(cache), &bald_cache_codec::seal(note, 0)).ok()
+        let mut note = Checksum::new(&[]);
+        note.bytes(MOVED);
+        note.word(u64::from_le_bytes(sum));
+        note.word(identity.size);
+        note.word(identity.mtime_ns);
+        bald_atomic_write::replace(&moved_path(cache), &note.seal()).ok()
     });
     if noted.is_none() {
         let _ = std::fs::remove_file(State::path(cache));
@@ -482,7 +487,9 @@ mod tests {
         assert_eq!(&bytes[32..40], &(3u64 << 20).to_le_bytes());
         let mut inverted = bytes[..bytes.len() - 8].to_vec();
         inverted[24..40].rotate_left(8);
-        assert!(State::decode(&bald_cache_codec::seal(inverted, 0)).is_none());
+        let mut invalid = super::Checksum::new(&[]);
+        invalid.bytes(&inverted);
+        assert!(State::decode(&invalid.seal()).is_none());
         // A recorded address off by one bit is never trusted.
         for at in 0..bytes.len() {
             let mut flipped = bytes.clone();

@@ -44,15 +44,15 @@ PINS = {'absolute34': '1f67d232e72138ee7208d1ea',
  'loader_type_site': 'e1393c6cc50c226deb9fe8eb',
  'loader_type_word': 'f9aeb194d40628c8e989662b',
  'module_tls_word': '83c02f976df6d4c3e5570165',
- 'non_pie_file_symbolic': '394cf8c1e7dd4c362be3f2b8',
+ 'non_pie_file_symbolic': '1b1a49e47a683c827d5da283',
  'nopie_weak_words': 'bb8a3e56a2e0f4cf5f581d3d',
  'own_module_dynamic': 'cfc744a9f94f22281e504f3c',
- 'pie_file_relocations': '939a0a679065e50c88b8c336',
+ 'pie_file_relocations': '9127fbfe8e2ced6d7ec96373',
  'r_type': '2c2e1769319825aae00568d0',
- 'relative_record': 'cdb92b69c5cddc5f69ba7fab',
+ 'relative_record': '11c4984469424d1692cb160a',
  'relr_input_alignment': '4f2c4d07b0534ee4d684a2ff',
- 'relr_input_packable': '98e2ff4b42cd7b24f33a653f',
- 'relr_packable': '0f05b732d45e3eaba30d8814',
+ 'relr_input_packable': 'e3d5465ea96de8928e1a4586',
+ 'relr_packable': '19767fa4f6b705ee6b93860f',
  'relr_word_site': 'd2a650adaa67610b2d143dad',
  'size_site': 'd23b666c361cd83ef90388b3',
  'symbolic_type': '890db1f6ebf6fa17ca5b1243',
@@ -61,7 +61,7 @@ PINS = {'absolute34': '1f67d232e72138ee7208d1ea',
  'typed_relative_site': '6d8993ac7f6cc9bc59fbd4bb',
  'unaligned_dynamic_word': 'd722186e5a4ae61dcd113ac5',
  'unaligned_type': 'b5c48b7d277ab278a758c6d4',
- 'write_dynamic_impl': '36d6ce781ab17dba7728f789',
+ 'write_dynamic_impl': '820799c2c8aea193adc24e78',
  'write_ifunc_records': '34921b4f905b689e16757be8',
  'write_impl': 'ba8e06480c70a860417a02eb',
  'write_imports_and_ifuncs': 'ab1e344da97a3216407f8060'}
@@ -260,7 +260,7 @@ inductive Action where
     fixed = "non_pie_file_symbolic"
     families = ["(is_arm a)","(is_aarch64 a)","(is_riscv a)","(is_ppc64 a)","a"]
     emit("def resolverArch (a : Arch) : Bool",bools(base,8,dict(zip([8,10,12,14,16],families)),[15,18],[17]))
-    emit("def eligible (a : Arch) : Bool",bools(pie,186,dict(zip([186,188,190,192,193],families)),[197,195],[194]))
+    emit("def eligible (a : Arch) : Bool",bools(pie,187,dict(zip([187,189,191,193,194],families)),[198,196],[195]))
     emit("def rejectGlobal (a : Arch) (both canonical noninterpose relax resolver zero extra : Bool) : Bool",
          bools(base,26,{26:"both",28:"(a == .Ppc64V1)",30:"canonical",31:"noninterpose",32:"a",
                         35:"true",36:"relax",37:"resolver",38:"zero",40:"extra"},[41],[42,33]))
@@ -285,12 +285,12 @@ inductive Action where
                  22:"weakWords",25:("4","weak"),28:"true",31:"interpose",34:"writable"},
                 {3:"false",21:"true",26:"false",33:"false",35:"true",36:"noText"}))
     emit(names["relative_record"],branch(gs["relative_record"],1,
-         {1:"typed",4:"unaligned",6:"packing",8:"wide",11:"aligned"},
-         {i:"."+gs["relative_record"][i][0].split("::")[-1].lower() for i in [2,5,12,13]}))
-    emit(names[pie],branch(gs[pie],81,{81:"base",160:"localTLS",170:"symbolic",177:"tp",198:"resolver"},
-         {82:".base",161:".localTLS",171:".symbolic",178:".tp",185:"(if eligible && resolver then .irel else .skip)",11:".skip"}))
-    emit(names[fixed],branch(gs[fixed],35,{35:"v1",36:"x64",38:"abs64",39:"zero",41:"resolver",75:"symbolic",78:"base"},
-         {42:".irel",14:".skip",79:".symbolic"}))
+         {1:"typed",4:"unaligned",6:"packing",8:"wide",10:"aligned"},
+         {i:"."+gs["relative_record"][i][0].split("::")[-1].lower() for i in [2,5,11,12]}))
+    emit(names[pie],branch(gs[pie],82,{82:"base",161:"localTLS",171:"symbolic",178:"tp",199:"resolver"},
+         {83:".base",162:".localTLS",172:".symbolic",179:".tp",186:"(if eligible && resolver then .irel else .skip)",11:".skip"}))
+    emit(names[fixed],branch(gs[fixed],35,{35:"v1",36:"x64",38:"abs64",39:"zero",41:"resolver",76:"symbolic",79:"base"},
+         {42:".irel",14:".skip",80:".symbolic"}))
     emit("def tpSlot (dynamic shared : Bool) : Bool",
          bools("write_impl",49,{49:"dynamic",56:"shared"},[50,57],[18]))
     emit("def dtpSlot (dynamic : Bool) : Bool",
@@ -334,8 +334,8 @@ def verify(tmp):
         "typed_relative_site":[1,8], "base_relative_site":[3,26,44],
         "symbolic_word_gidx":[10,18], "irelative_site":[15,26],
         "loader_type_site":[1], "unaligned_dynamic_word":[0,2],
-        "unaligned_type":[0,11,14,16], "relative_record":[1,4,6,11],
-        "pie_file_relocations":[81,160,177],"non_pie_file_symbolic":[38,39,78],
+        "unaligned_type":[0,11,14,16], "relative_record":[1,4,6,10],
+        "pie_file_relocations":[82,161,178],"non_pie_file_symbolic":[38,39,79],
         "write_impl":[56,98,100,118],
     }.items():
         for n in blocks:

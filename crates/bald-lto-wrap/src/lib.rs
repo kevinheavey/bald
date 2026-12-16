@@ -30,8 +30,24 @@ struct Layout {
     wide: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Field {
+    U16,
+    U32,
+    Class,
+}
+
 impl Layout {
-    fn get(self, data: &[u8], offset: usize, size: usize) -> Option<u64> {
+    fn width(self, field: Field) -> usize {
+        match field {
+            Field::U16 => 2,
+            Field::U32 => 4,
+            Field::Class => self.word(),
+        }
+    }
+
+    fn get(self, data: &[u8], offset: usize, field: Field) -> Option<u64> {
+        let size = self.width(field);
         let bytes = data.get(offset..offset.checked_add(size)?)?;
         let mut value = 0u64;
         for index in 0..size {
@@ -41,7 +57,8 @@ impl Layout {
         Some(value)
     }
 
-    fn put(self, data: &mut [u8], offset: usize, size: usize, value: u64) {
+    fn put(self, data: &mut [u8], offset: usize, field: Field, value: u64) {
+        let size = self.width(field);
         for index in 0..size {
             let shift = if self.big { size - 1 - index } else { index } * 8;
             data[offset + index] = (value >> shift) as u8;
@@ -49,7 +66,7 @@ impl Layout {
     }
 
     fn symbol_name<'a>(self, data: &[u8], symbol: usize, strings: &'a [u8]) -> Option<&'a [u8]> {
-        let name = strings.get(self.get(data, symbol, 4)? as usize..)?;
+        let name = strings.get(self.get(data, symbol, Field::U32)? as usize..)?;
         name.get(..memchr::memchr(0, name)?)
     }
 
@@ -93,13 +110,12 @@ fn section_headers(data: &[u8]) -> Option<(Layout, usize, usize, usize)> {
     }
     let layout = Layout { wide: *data.get(4)? == 2, big: *data.get(5)? == 2 };
     let (offset_at, size_at) = if layout.wide { (0x28, 0x3a) } else { (0x20, 0x2e) };
-    let offset = usize::try_from(layout.get(data, offset_at, layout.word())?).ok()?;
-    let size = layout.get(data, size_at, 2)? as usize;
-    let mut count = layout.get(data, size_at + 2, 2)? as usize;
+    let offset = usize::try_from(layout.get(data, offset_at, Field::Class)?).ok()?;
+    let size = layout.get(data, size_at, Field::U16)? as usize;
+    let mut count = layout.get(data, size_at + 2, Field::U16)? as usize;
     if count == 0 {
         // Extended numbering keeps the count in section 0's size.
-        count =
-            usize::try_from(layout.get(data, offset.checked_add(header_fields(layout)[1])?, layout.word())?).ok()?;
+        count = usize::try_from(layout.get(data, offset.checked_add(header_fields(layout)[1])?, Field::Class)?).ok()?;
     }
     Some((layout, offset, size, count))
 }
@@ -108,20 +124,19 @@ fn section_headers(data: &[u8]) -> Option<(Layout, usize, usize, usize)> {
 /// else, and for MIPS64, which packs relocation info differently.
 fn read_sections(data: &[u8]) -> Option<Table> {
     let (layout, section_offset, entry_size, count) = section_headers(data)?;
-    if layout.get(data, 18, 2)? == u64::from(EM_MIPS) {
+    if layout.get(data, 18, Field::U16)? == u64::from(EM_MIPS) {
         return None;
     }
-    let word = layout.word();
     let [offset_field, size_field, link_field, info_field] = header_fields(layout);
     let mut sections = Vec::with_capacity(count);
     for index in 0..count {
         let header = section_offset.checked_add(index.checked_mul(entry_size)?)?;
         sections.push(Section {
-            kind: layout.get(data, header + 4, 4)? as u32,
-            offset: usize::try_from(layout.get(data, header + offset_field, word)?).ok()?,
-            size: usize::try_from(layout.get(data, header + size_field, word)?).ok()?,
-            link: layout.get(data, header + link_field, 4)? as usize,
-            info: layout.get(data, header + info_field, 4)? as usize,
+            kind: layout.get(data, header + 4, Field::U32)? as u32,
+            offset: usize::try_from(layout.get(data, header + offset_field, Field::Class)?).ok()?,
+            size: usize::try_from(layout.get(data, header + size_field, Field::Class)?).ok()?,
+            link: layout.get(data, header + link_field, Field::U32)? as usize,
+            info: layout.get(data, header + info_field, Field::U32)? as usize,
         });
     }
     Some(Table { layout, section_offset, entry_size, sections })
@@ -153,7 +168,7 @@ fn strengthen<const DEFINED: bool>(data: &[u8], strong: impl Fn(&[u8]) -> bool) 
     for index in symtab.info..symtab.size / symbol_size {
         let symbol = symtab.offset.checked_add(index * symbol_size)?;
         let info = *data.get(symbol + info_at)?;
-        if info >> 4 != STB_WEAK || (layout.get(data, symbol + shndx_at, 2)? != 0) != DEFINED {
+        if info >> 4 != STB_WEAK || (layout.get(data, symbol + shndx_at, Field::U16)? != 0) != DEFINED {
             continue;
         }
         if strong(layout.symbol_name(data, symbol, strings)?) {
@@ -186,15 +201,15 @@ pub fn suppress_definitions_and_groups(
         let symbol = symtab.offset.checked_add(index * size)?;
         // Keep COMMON declarations so generated COMMON merges size and alignment.
         // A generated strong definition still overrides them during native resolution.
-        if matches!(layout.get(data, symbol + shndx_at, 2)?, 0 | 0xfff2) {
+        if matches!(layout.get(data, symbol + shndx_at, Field::U16)?, 0 | 0xfff2) {
             continue;
         }
         let name = layout.symbol_name(data, symbol, strings)?;
         if losing(name, *data.get(symbol + info_at)? >> 4) {
             let bytes = out.get_or_insert_with(|| data.to_vec());
-            layout.put(bytes, symbol + shndx_at, 2, 0);
-            layout.put(bytes, symbol + value_at, layout.word(), 0);
-            layout.put(bytes, symbol + value_at + layout.word(), layout.word(), 0);
+            layout.put(bytes, symbol + shndx_at, Field::U16, 0);
+            layout.put(bytes, symbol + value_at, Field::Class, 0);
+            layout.put(bytes, symbol + value_at + layout.word(), Field::Class, 0);
         }
     }
     out
@@ -230,7 +245,7 @@ fn signature_mask(data: &[u8], table: &Table, losing: impl Fn(&[u8]) -> bool) ->
     let Table { layout, sections, .. } = table;
     let mut discarded = None;
     for group in sections.iter().filter(|section| section.kind == 17 && section.size >= 4) {
-        if layout.get(data, group.offset, 4)? & 1 == 0 {
+        if layout.get(data, group.offset, Field::U32)? & 1 == 0 {
             continue;
         }
         let symbols = sections.get(group.link)?;
@@ -244,7 +259,7 @@ fn signature_mask(data: &[u8], table: &Table, losing: impl Fn(&[u8]) -> bool) ->
         let mask = discarded.get_or_insert_with(|| vec![false; sections.len()]);
         let members = data.get(group.offset + 4..group.offset.checked_add(group.size)?)?;
         for member in members.as_chunks::<4>().0 {
-            *mask.get_mut(layout.get(member, 0, 4)? as usize)? = true;
+            *mask.get_mut(layout.get(member, 0, Field::U32)? as usize)? = true;
         }
     }
     discarded
@@ -265,7 +280,7 @@ fn discard_in_table(data: &[u8], table: &Table, mut discarded: Cow<'_, [bool]>) 
     let mut dependents = None;
     for (index, section) in sections.iter().enumerate() {
         let header = section_offset.checked_add(index.checked_mul(entry_size)?)?;
-        if layout.get(data, header + 8, layout.word())? & 0x80 != 0 && section.link < sections.len() {
+        if layout.get(data, header + 8, Field::Class)? & 0x80 != 0 && section.link < sections.len() {
             let edges = dependents.get_or_insert_with(|| vec![Vec::new(); sections.len()]);
             edges[section.link].push(index);
         }
@@ -287,20 +302,20 @@ fn discard_in_table(data: &[u8], table: &Table, mut discarded: Cow<'_, [bool]>) 
     for (index, section) in sections.iter().enumerate() {
         let header = section_offset.checked_add(index.checked_mul(entry_size)?)?;
         if discarded.get(index).copied().unwrap_or(false) {
-            let flags = layout.get(data, header + 8, layout.word())?;
+            let flags = layout.get(data, header + 8, Field::Class)?;
             // This association was valid before COMDAT selection. Remove it
             // from the suppressed member rather than presenting an invalid
             // link-order edge to the native classifier after reparsing.
-            layout.put(&mut out, header + 8, layout.word(), (flags & !0x80) | 0x8000_0000);
+            layout.put(&mut out, header + 8, Field::Class, (flags & !0x80) | 0x8000_0000);
         }
         if section.kind == 17 && section.size >= 4 {
             let members = data.get(section.offset + 4..section.offset + section.size)?;
             let lost = members.as_chunks::<4>().0.iter().any(|member| {
-                let index = layout.get(member, 0, 4).unwrap() as usize;
+                let index = layout.get(member, 0, Field::U32).unwrap() as usize;
                 discarded.get(index).copied().unwrap_or(false)
             });
             if lost {
-                layout.put(&mut out, section.offset, 4, 0);
+                layout.put(&mut out, section.offset, Field::U32, 0);
             }
         }
     }
@@ -311,14 +326,14 @@ fn discard_in_table(data: &[u8], table: &Table, mut discarded: Cow<'_, [bool]>) 
         let extended = sections.iter().find(|section| section.kind == SHT_SYMTAB_SHNDX && section.link == table_index);
         for index in table.info..table.size / size {
             let symbol = table.offset.checked_add(index.checked_mul(size)?)?;
-            let mut section = layout.get(data, symbol + shndx_at, 2)?;
+            let mut section = layout.get(data, symbol + shndx_at, Field::U16)?;
             if section == 0xffff {
-                section = layout.get(data, extended?.offset.checked_add(index.checked_mul(4)?)?, 4)?;
+                section = layout.get(data, extended?.offset.checked_add(index.checked_mul(4)?)?, Field::U32)?;
             }
             if discarded.get(section as usize).copied().unwrap_or(false) {
-                layout.put(&mut out, symbol + shndx_at, 2, 0);
-                layout.put(&mut out, symbol + value_at, layout.word(), 0);
-                layout.put(&mut out, symbol + value_at + layout.word(), layout.word(), 0);
+                layout.put(&mut out, symbol + shndx_at, Field::U16, 0);
+                layout.put(&mut out, symbol + value_at, Field::Class, 0);
+                layout.put(&mut out, symbol + value_at + layout.word(), Field::Class, 0);
             }
         }
     }
@@ -372,7 +387,7 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     let mut names = Vec::new();
     for index in symtab.info..symbol_count {
         let symbol = symtab.offset + index * symbol_size;
-        if layout.get(data, symbol + shndx_at, 2)? == 0 {
+        if layout.get(data, symbol + shndx_at, Field::U16)? == 0 {
             continue;
         }
         let name = layout.symbol_name(data, symbol, strings)?;
@@ -400,11 +415,11 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
             if start + entry > data.len() {
                 return None;
             }
-            let info = layout.get(&out, start + word, word)?;
+            let info = layout.get(&out, start + word, Field::Class)?;
             let (symbol, kind) = if layout.wide { (info >> 32, info & 0xffff_ffff) } else { (info >> 8, info & 0xff) };
             if let Some(&replacement) = redirect.get(&symbol) {
                 let info = if layout.wide { replacement << 32 | kind } else { replacement << 8 | kind };
-                layout.put(out.to_mut(), start + word, word, info);
+                layout.put(out.to_mut(), start + word, Field::Class, info);
             }
         }
     }
@@ -417,8 +432,8 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     let mut append_table = |out: &mut Vec<u8>, index: usize, original: &[u8], extra: usize| {
         align(out);
         let header = index * entry_size;
-        layout.put(&mut headers, header + offset_field, word, out.len() as u64);
-        layout.put(&mut headers, header + size_field, word, (original.len() + extra) as u64);
+        layout.put(&mut headers, header + offset_field, Field::Class, out.len() as u64);
+        layout.put(&mut headers, header + size_field, Field::Class, (original.len() + extra) as u64);
         out.extend_from_slice(original);
     };
     let symbols = data.get(symtab.offset..symtab.offset + symbol_count * symbol_size)?;
@@ -427,7 +442,7 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     for &(prefix, name) in &names {
         let symbol = out.len();
         out.resize(symbol + symbol_size, 0);
-        layout.put(&mut out, symbol, 4, string_size as u64);
+        layout.put(&mut out, symbol, Field::U32, string_size as u64);
         // STB_GLOBAL, STT_NOTYPE; undefined.
         out[symbol + if layout.wide { 4 } else { 12 }] = 0x10;
         string_size += prefix.len() + name.len() + 1;
@@ -447,13 +462,13 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     align(&mut out);
     let new_section_offset = out.len() as u64;
     out.extend_from_slice(&headers);
-    layout.put(&mut out, shoff_at, word, new_section_offset);
+    layout.put(&mut out, shoff_at, Field::Class, new_section_offset);
     Some(out)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Layout, constrain_visibility, has_groups, redirect_wrapped_references, strengthen_references};
+    use super::{Field, Layout, constrain_visibility, has_groups, redirect_wrapped_references, strengthen_references};
 
     const LE64: Layout = Layout { big: false, wide: true };
 
@@ -470,16 +485,16 @@ mod tests {
                     bytes[..4].copy_from_slice(b"\x7fELF");
                     bytes[4] = if wide { 2 } else { 1 };
                     bytes[5] = if big { 2 } else { 1 };
-                    layout.put(&mut bytes, offset_at, layout.word(), 64);
-                    layout.put(&mut bytes, size_at, 2, size as u64);
+                    layout.put(&mut bytes, offset_at, Field::Class, 64);
+                    layout.put(&mut bytes, size_at, Field::U16, size as u64);
                     if extended {
                         let count_field = class.sh_size;
-                        layout.put(&mut bytes, 64 + count_field, layout.word(), 2);
+                        layout.put(&mut bytes, 64 + count_field, Field::Class, 2);
                     } else {
-                        layout.put(&mut bytes, count_at, 2, 2);
+                        layout.put(&mut bytes, count_at, Field::U16, 2);
                     }
                     assert_eq!(has_groups(&bytes), Some(false));
-                    layout.put(&mut bytes, 64 + size + 4, 4, 17);
+                    layout.put(&mut bytes, 64 + size + 4, Field::U32, 17);
                     assert_eq!(has_groups(&bytes), Some(true));
                     bytes.truncate(64 + size + 6);
                     assert_eq!(has_groups(&bytes), None);
@@ -493,11 +508,11 @@ mod tests {
     fn object() -> Vec<u8> {
         let strings = b"\0f\0".to_vec();
         let mut symbols = vec![0u8; 48];
-        LE64.put(&mut symbols, 24, 4, 1);
+        LE64.put(&mut symbols, 24, Field::U32, 1);
         symbols[24 + 4] = 0x12; // STB_GLOBAL, STT_FUNC
-        LE64.put(&mut symbols, 24 + 6, 2, 1);
+        LE64.put(&mut symbols, 24 + 6, Field::U16, 1);
         let mut rela = vec![0u8; 24];
-        LE64.put(&mut rela, 8, 8, 1 << 32 | 4);
+        LE64.put(&mut rela, 8, Field::Class, 1 << 32 | 4);
         let mut data = vec![0u8; 64];
         data[..6].copy_from_slice(b"\x7fELF\x02\x01");
         let place = |data: &mut Vec<u8>, bytes: &[u8]| {
@@ -518,21 +533,24 @@ mod tests {
         ];
         for (index, (kind, offset, size, link, info)) in sections.into_iter().enumerate() {
             let header = header_offset + (index + 1) * 64;
-            LE64.put(&mut data, header + 4, 4, kind);
-            LE64.put(&mut data, header + 24, 8, offset as u64);
-            LE64.put(&mut data, header + 32, 8, size as u64);
-            LE64.put(&mut data, header + 40, 4, link);
-            LE64.put(&mut data, header + 44, 4, info);
+            LE64.put(&mut data, header + 4, Field::U32, kind);
+            LE64.put(&mut data, header + 24, Field::Class, offset as u64);
+            LE64.put(&mut data, header + 32, Field::Class, size as u64);
+            LE64.put(&mut data, header + 40, Field::U32, link);
+            LE64.put(&mut data, header + 44, Field::U32, info);
         }
-        LE64.put(&mut data, 0x28, 8, header_offset as u64);
-        LE64.put(&mut data, 0x3a, 2, 64);
-        LE64.put(&mut data, 0x3c, 2, 4);
+        LE64.put(&mut data, 0x28, Field::Class, header_offset as u64);
+        LE64.put(&mut data, 0x3a, Field::U16, 64);
+        LE64.put(&mut data, 0x3c, Field::U16, 4);
         data
     }
 
     fn section(data: &[u8], index: usize) -> (usize, usize) {
-        let header = LE64.get(data, 0x28, 8).unwrap() as usize + index * 64;
-        (LE64.get(data, header + 24, 8).unwrap() as usize, LE64.get(data, header + 32, 8).unwrap() as usize)
+        let header = LE64.get(data, 0x28, Field::Class).unwrap() as usize + index * 64;
+        (
+            LE64.get(data, header + 24, Field::Class).unwrap() as usize,
+            LE64.get(data, header + 32, Field::Class).unwrap() as usize,
+        )
     }
 
     #[test]
@@ -544,12 +562,12 @@ mod tests {
         let (symbols, symbols_size) = section(&data, 2);
         let (rela, _) = section(&data, 3);
         assert_eq!(symbols_size, 72);
-        assert_eq!(LE64.get(&data, rela + 8, 8).unwrap(), 2 << 32 | 4);
-        let name = LE64.get(&data, symbols + 48, 4).unwrap() as usize;
+        assert_eq!(LE64.get(&data, rela + 8, Field::Class).unwrap(), 2 << 32 | 4);
+        let name = LE64.get(&data, symbols + 48, Field::U32).unwrap() as usize;
         assert_eq!(&data[strings + name..strings + name + 8], b"__wrap_f");
-        assert_eq!(LE64.get(&data, symbols + 48 + 6, 2).unwrap(), 0);
+        assert_eq!(LE64.get(&data, symbols + 48 + 6, Field::U16).unwrap(), 0);
         // The definition keeps its name.
-        assert_eq!(LE64.get(&data, symbols + 24, 4).unwrap(), 1);
+        assert_eq!(LE64.get(&data, symbols + 24, Field::U32).unwrap(), 1);
     }
 
     #[test]
@@ -557,7 +575,7 @@ mod tests {
         let mut original = object();
         let (symbols, _) = section(&original, 2);
         original[symbols + 24 + 4] = 0x22; // STB_WEAK, STT_FUNC
-        LE64.put(&mut original, symbols + 24 + 6, 2, 0);
+        LE64.put(&mut original, symbols + 24 + 6, Field::U16, 0);
         assert!(strengthen_references(&original, |name| name == b"g").is_none());
         let data = strengthen_references(&original, |name| name == b"f").unwrap();
         assert_eq!(data[symbols + 24 + 4], 0x12);

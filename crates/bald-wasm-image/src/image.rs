@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
+use bald_wasm_binary::binary::RelocEncoding;
 use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
@@ -447,7 +448,7 @@ pub fn image(
                     && (opts.pic() || dynamic_got.contains_key(&target))
                 {
                     ensure!(
-                        rel.width() == if memory64 { 8 } else { 4 },
+                        rel.encoding() == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
                         "dynamic data relocation width does not match memory width"
                     );
                     tls_stores
@@ -570,7 +571,7 @@ pub fn image(
                         && let Some(target) = store_target(oi, &rel)
                     {
                         ensure!(
-                            rel.width() == if memory64 { 8 } else { 4 },
+                            rel.encoding() == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
                             "dynamic data relocation width does not match memory width"
                         );
                         stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
@@ -609,7 +610,8 @@ pub fn image(
                             && dynamic_got.contains_key(&target)
                         {
                             ensure!(
-                                rel.width() == if memory64 { 8 } else { 4 },
+                                rel.encoding()
+                                    == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
                                 "dynamic data relocation width does not match memory width"
                             );
                             stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
@@ -819,7 +821,7 @@ pub fn image(
                     return Spot::Fixed;
                 }
                 if opts.shared_memory() || (object.data[di].tls && (!opts.pic() || pic_templates)) {
-                    return bald_wasm_incr_state::segments::data_position(Some(address), &output_segments)
+                    return bald_wasm_incr_state::segments::data_position(address, &output_segments)
                         .map_or(Spot::Fixed, Spot::Segment);
                 }
                 Spot::Address(address)

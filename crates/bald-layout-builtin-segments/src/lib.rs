@@ -6,7 +6,7 @@ use bald_error::implementation::missing;
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_insert_contract as insert_contract;
 use bald_layout_insert_contract::{DATA_START_ORDER, default_order, output_position as insert_position};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_merge_types::{LoadPermissions, OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_user_placement as user_placement;
 #[cold]
@@ -929,18 +929,18 @@ fn insert_data_base(
         current
     }
 }
-pub fn insert_perm(rank: u16, after: bool) -> u32 {
+pub fn insert_perm(rank: u16, after: bool) -> LoadPermissions {
     if !after && rank == default_order(b".rodata", 0, 0) {
-        return PF_R | PF_X;
+        return LoadPermissions::READ_EXECUTE;
     }
     if rank >= DATA_START_ORDER {
-        PF_R | PF_W
+        LoadPermissions::READ_WRITE
     } else if rank >= default_order(b".rodata", 0, 0) {
-        PF_R
+        LoadPermissions::READ
     } else if rank >= default_order(b".init", 0, 0) {
-        PF_R | PF_X
+        LoadPermissions::READ_EXECUTE
     } else {
-        PF_R
+        LoadPermissions::READ
     }
 }
 pub fn has_ld_relro(outsecs: &[OutputSection], now: bool) -> bool {

@@ -11,24 +11,45 @@ from dyn_abi import object_file
 HERE = Path(__file__).resolve().parent
 CRATES = HERE.parent / "crates"
 DEST = HERE / "DynHeadersRust.lean"
-PINS = {'layout-placement': '54784a2f4aaf4affa3d7d956',
-        'layout-segments': '06369115aadfbe440ef11b14',
+PINS = {'elf-abi': 'c7a42f5e7dc92c8ad1bf4aac',
+        'elf-layout': 'e48e507e2c2288c8268fc232',
+        'layout-placement': '31459719908d60d0a3824d95',
+        'layout-segments': '2e9a3fa264d56c9f6fdd1b42',
         'layout-assign-sections': 'e738d0c32f55e76d77666f97',
         'layout-unloaded': '156ced1c362db87e60d6cc95',
-        'output-patch': 'd6dfe4681c6b58f76893ee35',
+        'output-patch': '35d103f966310db8d59e44c0',
         'output-tail': '2e35bae38cd6dc3f0c24a2bf',
         'output': '9b4a9a31020930938baa4c3b'}
 
 
 def source():
-    return {x: (CRATES / ("bald-"+x) / "src/lib.rs").read_text() for x in [
-        "layout-placement", "layout-segments", "layout-assign-sections", "layout-unloaded",
-        "output-patch", "output-tail", "output"]}
+    src = {x: (CRATES / ("bald-"+x) / "src/lib.rs").read_text() for x in PINS if x != "elf-layout"}
+    src["elf-layout"] = (CRATES / "bald-elf-abi/src/layout.rs").read_text()
+    return src
 
 
 def require(cond, msg):
     if not cond:
         raise ValueError(msg)
+
+
+def header_sizes(src):
+    """Follow the class selection to the packed records used by size_of."""
+    place, layout = src["layout-placement"], src["elf-layout"]
+    require("if arch.is_32bit() { ElfClass::Elf32 } else { ElfClass::Elf64 }" in place, "ELF class")
+    require("fn ehdr_size(arch: Arch) -> u64 {\n    elf_class(arch).header_size()\n}" in place,
+            "header size selection")
+    require("ehdr_size: size_of::<$ehdr>()" in layout, "header record size")
+    sizes = []
+    for bits in (32, 64):
+        require(f"Self::Elf{bits} => ELF{bits}.ehdr_size as u64," in layout, "class layout")
+        record = re.search(rf"const ELF{bits}: Layout = layout!\(\d+, (\w+),", layout)[1]
+        fields = re.search(rf"#\[repr\(C, packed\)\]\npub struct {record} \{{\n(.*?)\n\}}",
+                           src["elf-abi"], re.S)
+        require(fields, "packed ELF header")
+        widths = {"[u8; 16]": 16, "u16": 2, "u32": 4, "u64": 8}
+        sizes.append(sum(widths[field.split(": ")[1].removesuffix(",")] for field in fields[1].splitlines()))
+    return sizes
 
 
 def project(src):
@@ -78,8 +99,9 @@ def project(src):
     require("e_phoff: if phnum == 0 { 0 } else { ehdr_len }" in output, "table origin")
     require("let total_size = if no_shdrs { symtab_off } else { shoff + shnum * shdr_size" in alloc,
             "allocation extent")
-    widths = []
-    for k in ["ehdr", "phdr", "shdr", "sym"]:
+    small, wide = header_sizes(src)
+    widths = [f"def ehdr (small : Bool) : Nat := if small then {small} else {wide}"]
+    for k in ["phdr", "shdr", "sym"]:
         a, b = re.search(rf"const fn {k}_size.*?is_32bit\(\) \{{ (\d+) \}} else \{{ (\w+) \}}", place, re.S).groups()
         if not b.isdigit():
             b = re.search(rf"const {b}: u64 = (\d+);", place)[1]
@@ -186,7 +208,9 @@ def check():
     changes = [
         ("output-patch", ".chain(notes).chain(tls)", ".chain(tls).chain(notes)"),
         ("output-patch", "tls.into_iter().chain(dynamic)", "dynamic.into_iter().chain(tls)"),
-        ("layout-placement", "is_32bit() { 52 }", "is_32bit() { 53 }"),
+        ("layout-placement", "is_32bit() { ElfClass::Elf32 }", "is_32bit() { ElfClass::Elf64 }"),
+        ("elf-layout", "Elf32 => ELF32.ehdr_size", "Elf32 => ELF64.ehdr_size"),
+        ("elf-abi", "e_entry: u32,", "e_entry: u64,"),
         ("output", "align_up(layout.image.file_data_end, 8)", "align_up(layout.image.file_data_end, 4)"),
         ("output-tail", "size: symbols * 4", "size: symbols * 8"),
         ("output-tail", "self.bytes.len() as u64).next_multiple_of(8)",

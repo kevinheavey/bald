@@ -1,9 +1,16 @@
 use bald_coff::CoffObject;
+use bald_pe_write_types::InputSectionId;
 use bald_relink_reuse::{Key, Session};
-pub fn seed(session: Option<&Session>, object: &CoffObject<'_>, si: usize, build: impl FnOnce() -> u64) -> u64 {
+pub fn seed(
+    session: Option<&Session>,
+    object: &CoffObject<'_>,
+    section: InputSectionId,
+    build: impl FnOnce() -> u64,
+) -> u64 {
     let Some(session) = session else {
         return build();
     };
+    let si = section.index();
     let header = &object.sections[si];
     let mut key = Key::default();
     key.bytes(b"pe-icf-candidate");

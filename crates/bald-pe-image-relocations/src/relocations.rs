@@ -209,7 +209,7 @@ fn apply_section(
     // SAFETY: section_job used the same object's section_data length.
     unsafe { bald_output_bytes::copy_bytes_unchecked(file, source) };
     if let Some(crcs) = opts.data_crcs {
-        crcs.record(objects, oi, si);
+        crcs.record(objects, job.input);
     }
     let relocs = object.relocs(si);
     if relocs.len() == 0 {
@@ -235,7 +235,7 @@ fn apply_section(
         .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, oi))?;
     let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
     let roles = &prepared.comdats[oi];
-    let mut proof = opts.proof(object, oi, si, roles);
+    let mut proof = opts.proof(object, job.input, roles);
     // Everything up to the field write depends only on the relocation's
     // symbol and type, not its site, so each section decides each pair once.
     // DWARF names a few section symbols tens of thousands of times, and code

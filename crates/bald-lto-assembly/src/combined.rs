@@ -6,7 +6,7 @@ use bald_llvm_lto_bridge::Compiler;
 use bald_llvm_lto_core::Lib;
 use bald_llvm_lto_types::{Module, Resolutions, TaskId, temporary_path};
 use bald_lto_abi::{
-    LDPO_EXEC, LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP, LDPR_RESOLVED_DYN,
+    LDPR_PREVAILING_DEF, LDPR_PREVAILING_DEF_IRONLY, LDPR_PREVAILING_DEF_IRONLY_EXP, LDPR_RESOLVED_DYN, OutputKind,
 };
 use std::{
     ffi::c_int,
@@ -29,7 +29,7 @@ pub fn emit(
     plugin: &str,
     args: &[String],
     output: &str,
-    kind: c_int,
+    kind: OutputKind,
     inputs: &[(usize, String, &[u8])],
     resolutions: &[(usize, Vec<c_int>)],
 ) -> Result<bool> {
@@ -64,7 +64,7 @@ pub fn emit(
                 LDPR_RESOLVED_DYN => EXPORTED,
                 _ => 0,
             })
-            .map(|bits| if kind == LDPO_EXEC && bits & PREVAILING != 0 { bits | FINAL } else { bits })
+            .map(|bits| if kind == OutputKind::Executable && bits & PREVAILING != 0 { bits | FINAL } else { bits })
             .collect();
         modules.push(Module { identifier: name, bytes, resolutions: Resolutions::Ordered(bits) });
     }
@@ -79,7 +79,7 @@ pub fn emit(
             output: &prefix,
             optimize,
             threads: 0,
-            pic: kind != LDPO_EXEC,
+            pic: kind != OutputKind::Executable,
             cache: None,
             llvm_args: &[],
         },

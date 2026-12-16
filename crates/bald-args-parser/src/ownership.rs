@@ -130,7 +130,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
 fn transported_native_options_reach_the_driver_validator() {
     use std::os::unix::ffi::OsStringExt;
     let parse = |driver, bytes: Vec<u8>| {
-        let text = bald_native_argv::transport(vec![std::ffi::OsString::from_vec(bytes)]).unwrap();
+        let text = bald_native_argv::transport(vec![std::ffi::OsString::from_vec(bytes)]);
         let mut words: Vec<_> = text.iter().map(String::as_str).collect();
         let mut state = bald_args_state::ParseState::default();
         state.input.native_argv = bald_native_argv::Parse::prepare(&mut words);

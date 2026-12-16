@@ -339,3 +339,18 @@ fn extended_symbol_and_string_indices_require_their_escape_records() {
     bytes.copy_within(at(5)..at(6), at(6));
     assert!(parse(&bytes).is_err());
 }
+
+#[test]
+fn only_the_debug_companion_accepts_compressed_nonallocated_debug_sections() {
+    let mut bytes = object();
+    bytes[16] = 2;
+    bytes[60] = 3;
+    bytes[STR + 1..STR + 9].copy_from_slice(b".debug_x");
+    bytes[STR + 9] = 0;
+    bytes[TEXT + 8..TEXT + 16].copy_from_slice(&0x800u64.to_le_bytes());
+    assert!(bald_validate_elf::parse_companion(&bytes).is_ok());
+    assert!(parse(&bytes).is_err());
+    assert!(bald_validate_elf::parse_dynamic_exec(&bytes).is_err());
+    bytes[TEXT + 8] = 2;
+    assert!(bald_validate_elf::parse_companion(&bytes).is_err());
+}

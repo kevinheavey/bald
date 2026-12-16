@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-address-domains.workspace = true
 bald-par.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-output-dyn-records.workspace = true
@@ -42,7 +43,6 @@ bald-elf-byteorder.workspace = true
 bald-elf-replace-relr.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-spans.workspace = true
-bald-address-domains.workspace = true
 bald-elf-relr.workspace = true
 bald-layout-merge-types.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }

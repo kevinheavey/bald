@@ -42,9 +42,9 @@ fn backlog(meminfo: &str, (bytes, ratio): (Option<u64>, Option<u64>)) -> bool {
 
 /// More tasks runnable host-wide (`/proc/loadavg`'s fourth field) than
 /// `cpus` and this link: other links, compilers and tests besides it.
-fn crowded(loadavg: &str, cpus: usize) -> bool {
+fn crowded(loadavg: &str, cpus: std::num::NonZeroUsize) -> bool {
     let running = loadavg.split_whitespace().nth(3).and_then(|field| field.split_once('/')?.0.parse::<usize>().ok());
-    running.is_some_and(|running| running > cpus + 1)
+    running.is_some_and(|running| running > cpus.get().saturating_add(1))
 }
 
 #[cfg(test)]
@@ -72,8 +72,9 @@ mod tests {
 
     #[test]
     fn crowded_is_more_runnable_than_cpus_and_this_link() {
-        assert!(!crowded("0.50 0.40 0.30 9/1234 5678\n", 8));
-        assert!(crowded("0.50 0.40 0.30 10/1234 5678\n", 8));
-        assert!(!crowded("garbage", 8));
+        let cpus = std::num::NonZeroUsize::new(8).unwrap();
+        assert!(!crowded("0.50 0.40 0.30 9/1234 5678\n", cpus));
+        assert!(crowded("0.50 0.40 0.30 10/1234 5678\n", cpus));
+        assert!(!crowded("garbage", cpus));
     }
 }

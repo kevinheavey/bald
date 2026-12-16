@@ -209,21 +209,21 @@ private theorem maximum (ns : List Nat) (start n : Nat) :
   | nil => simp
   | cons x xs ih => simp [ih,Nat.max_le,and_assoc]
 
-/-- For an LLD script, use file offsets of allocated initialized sections
+/-- For an LLD script, use file offsets of nonempty allocated initialized sections
 through the last TLS section. Clip any contribution at the memory end. -/
 theorem scripted (lo hi start n : Nat) (throughLast : List Section) :
     scriptSize lo hi start throughLast ≤ n ↔
-      ∀ s ∈ throughLast, s.nobits = false → s.flags &&& 2 ≠ 0 → lo ≤ s.addr →
+      ∀ s ∈ throughLast, s.nobits = false → s.size ≠ 0 → s.flags &&& 2 ≠ 0 → lo ≤ s.addr →
         s.addr < hi → s.offset+min s.size (hi-s.addr) ≤ start+n := by
   unfold scriptSize
   rw [Nat.sub_le_iff_le_add,Nat.add_comm n,maximum]
   simp only [Nat.le_add_right,true_and,List.forall_mem_map,List.mem_filter]
   constructor
-  · intro h s mem store alloc left right
-    exact h s ⟨mem,by simp [includeFile,store,alloc,left,right]⟩
+  · intro h s mem store nonempty alloc left right
+    exact h s ⟨mem,by simp [includeFile,store,nonempty,alloc,left,right]⟩
   · rintro h s ⟨mem,cond⟩
     cases e : s.nobits <;> simp [includeFile,e] at cond
-    exact h _ mem e cond.1 cond.2.1 cond.2.2
+    exact h _ mem e cond.1 cond.2.1 cond.2.2.1 cond.2.2.2
 
 theorem dispatch (lld shared executable : Bool) (tp base : Nat) :
     widths = [4,8,4,8] ∧ dtpBase lld shared executable tp base =

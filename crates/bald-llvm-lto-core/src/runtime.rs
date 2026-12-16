@@ -15,8 +15,8 @@ static PINNED: bald_par::Mutex<BTreeSet<PathBuf>> = bald_par::Mutex::new(BTreeSe
 /// LLVM's own parallel code-generation tasks remain enabled within a link:
 /// they run on LLVM's threads, not on a Rayon pool, and only another link's
 /// LTO waits for the turn (see `bald_par::Turnstile`).
-pub fn operation() -> Result<bald_par::Turn<'static>> {
-    Ok(OPERATIONS.enter())
+pub fn operation() -> bald_par::Turn<'static> {
+    OPERATIONS.enter()
 }
 
 /// LLVM command-line registries retain addresses in loaded libraries. Keep one
@@ -73,7 +73,7 @@ impl Runtime {
         Ok(())
     }
     pub(crate) fn configure(&self, library: &DynamicLibrary, path: &Path, args: &[String]) -> Result<()> {
-        let _operation = operation()?;
+        let _operation = operation();
         // Per-link LTO settings must not mutate LLVM's global option parser.
         let values = args
             .iter()

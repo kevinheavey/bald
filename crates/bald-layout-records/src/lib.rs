@@ -81,7 +81,7 @@ fn origins_track_both_symbol_lists() {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GnuProperty {
-    pub kind: u32,
+    kind: u32,
     value: u32,
     upper: u32,
     payload: Payload,
@@ -101,28 +101,33 @@ enum Payload {
 }
 
 impl GnuProperty {
-    #[inline]
-    pub const fn empty(kind: u32) -> Self {
-        Self { kind, value: 0, upper: 0, payload: Payload::Empty, tail: 0 }
-    }
+    pub const NO_COPY_ON_PROTECTED: Self = Self { kind: 2, value: 0, upper: 0, payload: Payload::Empty, tail: 0 };
+    pub const MEMORY_SEAL: Self = Self { kind: 3, ..Self::NO_COPY_ON_PROTECTED };
+    pub const AARCH64_PAUTH: u32 = 0xc000_0001;
 
-    #[inline]
-    pub const fn wide(kind: u32, value: u64) -> Self {
-        Self { kind, value: value as u32, upper: (value >> 32) as u32, payload: Payload::Wide, tail: 0 }
+    pub const fn kind(&self) -> u32 {
+        self.kind
     }
 
     /// Keep the full maximum during merging, even when writing ELF32.
     pub const fn stack(value: u64, elf32: bool) -> Self {
-        let mut property = Self::wide(1, value);
-        if elf32 {
-            property.payload = Payload::Word;
+        Self {
+            kind: 1,
+            value: value as u32,
+            upper: (value >> 32) as u32,
+            payload: if elf32 { Payload::Word } else { Payload::Wide },
+            tail: 0,
         }
-        property
     }
 
-    #[inline]
-    pub const fn pair(kind: u32, first: u64, second: u64) -> Self {
-        Self { payload: Payload::Pair, tail: second, ..Self::wide(kind, first) }
+    pub const fn aarch64_pauth(platform: u64, version: u64) -> Self {
+        Self {
+            kind: Self::AARCH64_PAUTH,
+            value: platform as u32,
+            upper: (platform >> 32) as u32,
+            payload: Payload::Pair,
+            tail: version,
+        }
     }
 
     #[inline]
@@ -141,8 +146,13 @@ impl GnuProperty {
     }
 
     #[inline]
-    pub const fn new(kind: u32, value: u32) -> Self {
-        Self { kind, value, upper: 0, payload: Payload::Word, tail: 0 }
+    pub const fn word(kind: u32, value: u32) -> Option<Self> {
+        // Processor-specific numbers can have different payloads. The
+        // legacy x86 ISA_1_NEEDED shares its number with AArch64 PAuth.
+        if kind <= Self::MEMORY_SEAL.kind {
+            return None;
+        }
+        Some(Self { kind, value, upper: 0, payload: Payload::Word, tail: 0 })
     }
 
     /// Encode the record into its class-aligned, zero-padded output slice.
@@ -214,7 +224,7 @@ const _: [(); 24] = [(); std::mem::size_of::<Veneer>()];
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoteSegment {
-    pub offset: u64,
+    pub offset: bald_address_domains::FileOffset,
     pub address: u64,
     pub size: u64,
     pub align: u64,
@@ -222,7 +232,7 @@ pub struct NoteSegment {
 
 impl NoteSegment {
     #[inline]
-    pub const fn new(offset: u64, address: u64, size: u64, align: u64) -> Self {
+    pub const fn new(offset: bald_address_domains::FileOffset, address: u64, size: u64, align: u64) -> Self {
         Self { offset, address, size, align }
     }
 }

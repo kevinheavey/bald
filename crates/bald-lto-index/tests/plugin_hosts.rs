@@ -9,7 +9,7 @@ fn main() {}
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn main() -> anyhow::Result<()> {
     use bald_lto::{InputFdPolicy, LtoPlugin};
-    use bald_lto_abi::{LDPK_DEF, LDPK_WEAKDEF, LDPO_EXEC, LDPR_PREVAILING_DEF, LocalHandle};
+    use bald_lto_abi::{LDPK_DEF, LDPK_WEAKDEF, LDPR_PREVAILING_DEF, LocalHandle, OutputKind};
     use bald_lto_index::host::Host;
     use std::{fs, path::PathBuf, process::Command, rc::Rc};
 
@@ -87,9 +87,11 @@ fn main() -> anyhow::Result<()> {
     }
     // There is one session at a time in this single-threaded driver.
     static SESSION: bald_par::Turnstile = bald_par::Turnstile::new();
-    let isolated = |opts: &[String]| Host::isolated(plugin, opts, output, LDPO_EXEC, &[], Rc::new(SESSION.enter()));
+    let isolated =
+        |opts: &[String]| Host::isolated(plugin, opts, output, OutputKind::Executable, &[], Rc::new(SESSION.enter()));
     let remote = compile(isolated(&[])?, &inputs)?;
-    let local = LtoPlugin::load(plugin, &[], output, LDPO_EXEC, InputFdPolicy::RetainThroughFinish, &[], None)?;
+    let local =
+        LtoPlugin::load(plugin, &[], output, OutputKind::Executable, InputFdPolicy::RetainThroughFinish, &[], None)?;
     assert!(compile(Host::local(plugin, local, false), &inputs)? == remote, "host code generation differs");
     // Equality alone would miss the same wrong code from both hosts.
     let caller = dir.path().join("caller.c");

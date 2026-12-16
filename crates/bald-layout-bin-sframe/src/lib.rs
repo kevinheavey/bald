@@ -15,7 +15,6 @@ use rayon::prelude::*;
 /// scripted links), or an error for inputs that cannot be merged safely.
 pub fn merge(
     par: &bald_par::Par,
-    _diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     placements: &mut [&mut [Placement]],
     outsecs: &mut OutSecs,

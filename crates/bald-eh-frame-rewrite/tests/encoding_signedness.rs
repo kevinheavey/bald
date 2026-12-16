@@ -1,8 +1,9 @@
-use bald_eh_frame_rewrite::{cie, fde};
+use bald_eh_frame_rewrite::{AddressWidth, cie, fde};
 
 #[test]
 fn rewritten_cie_and_fde_preserve_explicit_numeric_formats() {
-    for word in [4, 8] {
+    for address in [AddressWidth::Bits32, AddressWidth::Bits64] {
+        let word = address as usize;
         for big in [false, true] {
             for (input, expected, width, signed) in [
                 (0, if word == 8 { 0x1c } else { 0x1b }, word, true),
@@ -22,7 +23,7 @@ fn rewritten_cie_and_fde_preserve_explicit_numeric_formats() {
                 let size = body.len() as u32;
                 let mut record = if big { size.to_be_bytes() } else { size.to_le_bytes() }.to_vec();
                 record.extend(body);
-                let plan = cie(&record, word, big).unwrap().unwrap();
+                let plan = cie(&record, address, big).unwrap().unwrap();
                 assert_eq!(plan.encoding, expected);
                 assert_eq!(plan.record.signed, signed);
                 assert_eq!(plan.width, width);
@@ -37,9 +38,10 @@ fn rewritten_cie_and_fde_preserve_explicit_numeric_formats() {
 
 #[test]
 fn version_four_inserts_zr_after_the_return_register() {
-    for (word, encoding) in [(4, 0x1b), (8, 0x1c)] {
+    for (address, encoding) in [(AddressWidth::Bits32, 0x1b), (AddressWidth::Bits64, 0x1c)] {
+        let word = address as u8;
         let mut original = [14, 0, 0, 0, 0, 0, 0, 0, 4, 0, word, 0, 1, 0x78, 16, 0x0c, 7, 8];
-        let parse = |bytes: &[u8]| cie(bytes, usize::from(word), false);
+        let parse = |bytes: &[u8]| cie(bytes, address, false);
         let plan = parse(&original).unwrap().unwrap();
         assert_eq!(&plan.record.bytes[8..12], b"\x04zR\0");
         assert_eq!(&plan.record.bytes[12..19], &[word, 0, 1, 0x78, 16, 1, encoding]);
@@ -66,14 +68,14 @@ fn data_alignment_accepts_signed_padding_and_rejects_overflow() {
         }
         raw.extend_from_slice(&[16, 1, 0]);
         raw.resize(28, 0);
-        let plan = cie(&raw, 8, false).unwrap().unwrap();
+        let plan = cie(&raw, AddressWidth::Bits64, false).unwrap().unwrap();
         raw[17 + width] = 0x1c;
         assert_eq!(plan.record.bytes, raw);
         if width == 10 {
-            assert!(cie(&raw[..24], 8, false).is_err());
+            assert!(cie(&raw[..24], AddressWidth::Bits64, false).is_err());
             for last in 0..=255 {
                 raw[24] = last;
-                assert_eq!(cie(&raw, 8, false).is_ok(), matches!(last, 0 | 0x7f));
+                assert_eq!(cie(&raw, AddressWidth::Bits64, false).is_ok(), matches!(last, 0 | 0x7f));
             }
         }
     }

@@ -138,53 +138,52 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
         }
     }
 
-    fn global_id(&self, sym: usize) -> Option<GlobalId> {
-        let slot = sym.checked_sub(self.obj.first_global)?;
+    fn global_id(&self, sym: SymbolId) -> Option<GlobalId> {
+        let slot = sym.index().checked_sub(self.obj.first_global)?;
         Some(self.inputs.resolution.file_globals[self.file.index()][slot])
     }
 
     /// Symbol `sym`'s value and flags, as assignment would have stored them.
     /// A layout that left an eligible input unvalued answers from its
     /// tables, as `bald_veneer_calls::symbol_value` does.
-    fn value(&self, sym: usize) -> Option<(SymbolValue, u8)> {
+    fn value(&self, sym: SymbolId) -> Option<(SymbolValue, u8)> {
         use bald_input_types::symbol_flags::{DEFERRED, MERGE};
         let Some(&locals) = self.locals else {
-            return Some((*self.values.get(sym)?, *self.symbol_flags.get(sym)?));
+            return Some((*self.values.get(sym.index())?, *self.symbol_flags.get(sym.index())?));
         };
-        let merged = |file: usize, sym: usize| {
+        let merged = |file: usize, sym: SymbolId| {
             let object = &self.inputs.files[file];
-            object.symbols.get(sym).is_some_and(|symbol| symbol.sym_type() == bald_elf_types::STT_SECTION)
-                && object.sym_real_section(sym).is_some_and(|section| {
+            object.symbols.get(sym.index()).is_some_and(|symbol| symbol.sym_type() == bald_elf_types::STT_SECTION)
+                && object.sym_real_section(sym.index()).is_some_and(|section| {
                     self.inputs.placements[file].get(section.index()).is_some_and(|p| p.out_sec == MERGE_SEC)
                 })
         };
-        if sym < self.obj.first_global {
-            self.obj.symbols.get(sym)?;
-            let value = bald_layout_local_value::value(locals, self.file.index(), self.obj, sym);
+        if sym.index() < self.obj.first_global {
+            self.obj.symbols.get(sym.index())?;
+            let value = bald_layout_local_value::value(locals, self.file.index(), self.obj, sym.index());
             return Some((SymbolValue::resolved(value), u8::from(merged(self.file.index(), sym)) * MERGE));
         }
         let id = self.global_id(sym)?;
         let (global, value) = (&self.inputs.resolution.globals[id.index()], self.inputs.resolution.values.get(id));
         let deferred = value.resolved_value() == 0 && matches!(global.def, Definition::DeferredUndef);
-        let merge = matches!(global.def, Definition::Section(r) if merged(r.file.index(), r.sym.index()));
+        let merge = matches!(global.def, Definition::Section(r) if merged(r.file.index(), r.sym));
         Some((value, (u8::from(deferred) * DEFERRED) | (u8::from(merge) * MERGE)))
     }
 
-    fn global(&self, sym: usize) -> Option<Definition> {
+    fn global(&self, sym: SymbolId) -> Option<Definition> {
         self.global_id(sym).map(|g| self.inputs.resolution.globals[g.index()].def)
     }
 
-    fn interposable(&self, sym: usize) -> bool {
+    fn interposable(&self, sym: SymbolId) -> bool {
         self.global_id(sym).is_some_and(|g| {
             matches!(self.inputs.resolution.globals[g.index()].def, Definition::Dynamic { .. })
                 || self.inputs.preemptible.is_some_and(|p| p.contains(&g))
         })
     }
 
-    fn descriptor_form(&self, sym: usize) -> TlsDescForm {
+    fn descriptor_form(&self, sym: SymbolId) -> TlsDescForm {
         let global = self.global_id(sym);
-        let target =
-            bald_reloc_scan::target_of(global, InputSymbolId::new(self.file, SymbolId::from_usize_unchecked(sym)));
+        let target = bald_reloc_scan::target_of(global, InputSymbolId::new(self.file, sym));
         // Match scan/apply for undefined weak TLS supplied by the loader too.
         let loader_bound =
             global.is_some_and(|g| self.inputs.global_flags[g.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0);
@@ -196,8 +195,8 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
     /// counts, in an executable), not absolute — shrinking text moves code
     /// relative to an absolute address — and not linker-defined, whose value
     /// the layout finalizes after this plan.
-    fn address(&self, sym: usize) -> Option<u64> {
-        let s = self.obj.symbols.get(sym)?;
+    fn address(&self, sym: SymbolId) -> Option<u64> {
+        let s = self.obj.symbols.get(sym.index())?;
         let (value, flags) = self.value(sym)?;
         if flags & bald_input_types::symbol_flags::MERGE != 0 {
             return None;
@@ -207,7 +206,7 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
         if s.sym_type() == bald_elf_types::STT_SECTION
             && self
                 .obj
-                .sym_real_section(sym)
+                .sym_real_section(sym.index())
                 .and_then(|section| self.obj.sections.get(section.index()))
                 .is_some_and(|shdr| shdr.sh_flags & SHF_EXECINSTR != 0)
         {
@@ -226,7 +225,7 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
         value.get(flags)
     }
 
-    fn tp_offset(&self, sym: usize, addend: i64) -> Option<i64> {
+    fn tp_offset(&self, sym: SymbolId, addend: i64) -> Option<i64> {
         let (value, flags) = self.value(sym)?;
         let v = value.get(flags)?;
         Some(v.wrapping_add_signed(addend).wrapping_sub(self.inputs.tp_addr) as i64)
@@ -318,7 +317,7 @@ fn plan_section(
         if !inputs.relax || off > u64::from(u32::MAX) || !relaxable(relas, i) {
             continue;
         }
-        let sym = SymbolId::from_u32(r.sym()).index();
+        let sym = SymbolId::from_u32(r.sym());
         // The distance to `target` on the unrelaxed layout — both ends
         // where it has them, since the target has not moved back by the
         // bytes deleted before it either — and how much it may grow by.
@@ -364,10 +363,7 @@ fn plan_section(
             }
             R_LARCH_TLS_DESC_PC_HI20 => match cx.descriptor_form(sym) {
                 TlsDescForm::Descriptor => {
-                    let target = bald_reloc_scan::target_of(
-                        cx.global_id(sym),
-                        InputSymbolId::new(cx.file, SymbolId::from_usize_unchecked(sym)),
-                    );
+                    let target = bald_reloc_scan::target_of(cx.global_id(sym), InputSymbolId::new(cx.file, sym));
                     let slot = inputs.got_addr + inputs.got.offset_of(GotEntry::TlsDesc(target))?;
                     if measure(slot.wrapping_add_signed(addend))
                         .is_some_and(|(d, m)| reaches(d, m, -(1 << 21), 1 << 21))

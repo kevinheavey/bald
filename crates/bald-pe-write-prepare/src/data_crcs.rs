@@ -1,4 +1,5 @@
 use bald_coff::CoffObject;
+use bald_pe_write_types::InputSectionRef;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct DataCrcs {
@@ -25,7 +26,8 @@ impl DataCrcs {
     }
 
     /// Compute and keep the CRC of `object`'s section `section`.
-    pub fn record(&self, objects: &[CoffObject<'_>], object: usize, section: usize) {
+    pub fn record(&self, objects: &[CoffObject<'_>], input: InputSectionRef) {
+        let (object, section) = (input.object().index(), input.section().index());
         let header = &objects[object].sections[section];
         let crc = bald_pdb_model::data_crc(objects[object].data, header.pointer_to_raw_data, header.size_of_raw_data);
         self.crcs[self.starts[object] + section].store(crc, Ordering::Relaxed);

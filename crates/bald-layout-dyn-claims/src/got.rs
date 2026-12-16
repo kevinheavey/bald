@@ -59,9 +59,8 @@ pub(super) fn configure(
             outsecs.secs[id].entsize = stride;
             outsecs.secs[id].set_generated_alignment(align);
             outsecs.secs[id].combine_with::<false>(plan.out_sec);
-            outsecs.secs[plan.out_sec].align = outsecs.secs[plan.out_sec]
-                .align
-                .max(bald_layout_script_types::header_align(align, plan.subalign, false));
+            outsecs.secs[plan.out_sec].align =
+                outsecs.secs[plan.out_sec].align.max(bald_layout_script_types::header_align(align, plan.subalign));
             replacements.entry(rank).or_default().push(ScriptItem::DynamicRelocations {
                 section: id,
                 size: count * stride,

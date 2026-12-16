@@ -5,9 +5,7 @@ fn sorted(outer: SectionOrder, inner: Option<SectionOrder>) -> Vec<&'static [u8]
     let mut inputs = vec![(b".b".as_slice(), 16, 0), (b".a".as_slice(), 1, 1), (b".c".as_slice(), 4, 2)];
     inputs.sort_by(|a, b| {
         compare_contributions(
-            None,
             FileSort::None,
-            false,
             SortKind::Lld { outer, inner },
             (None, a.0, a.1, (0, a.2)),
             (None, b.0, b.1, (0, b.2)),
@@ -37,9 +35,7 @@ fn lld_priority_retains_zero_large_suffixes_and_ctor_inversion() {
     ];
     inputs.sort_by(|a, b| {
         compare_contributions(
-            None,
             FileSort::None,
-            false,
             SortKind::Lld { outer: SectionOrder::Priority, inner: None },
             (None, a.0, 1, (0, a.1)),
             (None, b.0, 1, (0, b.1)),

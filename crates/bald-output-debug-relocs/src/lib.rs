@@ -13,11 +13,11 @@ pub struct Tombstones {
 impl Tombstones {
     #[inline(always)]
     pub fn new(obj: &ObjectFile<'_>, layout: &RelocationLayout<'_, '_>, job: &Job) -> Option<Self> {
-        let section = job.section.section().index();
-        if !layout.lld || obj.sections[section].sh_flags & SHF_ALLOC != 0 {
+        let section = job.section.section();
+        if !layout.lld || obj.sections[section.index()].sh_flags & SHF_ALLOC != 0 {
             return None;
         }
-        let name = obj.section_name(&obj.sections[section]);
+        let name = obj.section_name(&obj.sections[section.index()]);
         Some(Self {
             value: bald_output_apply_routing::discarded::tombstone(obj, section, layout.dead_reloc, true)?,
             folded: !layout.icf_folded.is_empty() && !matches!(name, b".debug_line" | b".zdebug_line"),
@@ -167,6 +167,7 @@ pub fn preserve_locations(
     if layout.dead_reloc.iter().any(|(pattern, _)| bald_symbol_pattern::matches_glob(pattern, b".debug_loc")) {
         return;
     }
-    let word = if layout.arch.is_32bit() { 4 } else { 8 };
-    let _ = bald_dwarf_read::locations::preserve_live_rows(source, output, word, layout.arch.big_endian(), relocations);
+    use bald_dwarf_read::locations::{AddressWidth, preserve_live_rows};
+    let width = if layout.arch.is_32bit() { AddressWidth::Bits32 } else { AddressWidth::Bits64 };
+    let _ = preserve_live_rows(source, output, width, layout.arch.big_endian(), relocations);
 }

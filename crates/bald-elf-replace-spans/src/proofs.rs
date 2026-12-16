@@ -50,7 +50,7 @@ fn splitting_accepts_exactly_the_padding_and_size_that_fit() {
 fn any_valid_remainder_advances_to_the_nearest_multiple() {
     let (align, rem): (u64, u64) = kani::any();
     kani::assume(rem < align);
-    let padding = super::padding_from_remainder(rem, align);
+    let padding = super::padding_needed(rem, std::num::NonZeroU64::new(align).unwrap());
     assert!(padding < align);
     let offset = u128::from(rem) + u128::from(padding);
     assert_eq!(offset, if rem == 0 { 0 } else { u128::from(align) });

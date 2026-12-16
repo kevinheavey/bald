@@ -45,3 +45,51 @@ fn full_relocations_keep_wide_offsets_and_addends() {
         assert_eq!(find(&relas, true, &mut first, offset).map(fields), expected.map(fields));
     }
 }
+
+#[test]
+fn pubnames_offsets_must_fit_in_their_own_unit() {
+    use bald_elf_types::Arch;
+    use bald_input_storage::LinkStorage;
+
+    // An empty ELF64 object. These units have no relocations.
+    let mut elf = [0u8; 193];
+    elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    for (at, value) in [
+        (16, 1),
+        (18, 62),
+        (20, 1),
+        (40, 64),
+        (52, 64),
+        (58, 64),
+        (60, 2),
+        (62, 1),
+        (128 + 4, 3),
+        (128 + 24, 192),
+        (128 + 32, 1),
+    ] {
+        elf[at] = value;
+    }
+    let storage = LinkStorage::new();
+    let object =
+        bald_test_support_par::par(|par| bald_input_parse::parse_object(par, &storage, "empty.o", &elf)).unwrap();
+    for (header, width) in [(4, 4), (12, 8)] {
+        let mut data = [0u8; 64];
+        let length = header - width;
+        data[..length].fill(0xff);
+        data[length] = (2 + 2 * width) as u8;
+        data[header] = 2;
+        data[header + 2] = 42;
+        let mut units = Vec::new();
+        super::read_units::<true>(object, &data, &Relocations::Full(&[]), &[], &[], Arch::X86_64, &mut units).unwrap();
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].unit_offset, 42);
+        // The last offset byte exists in the section but belongs to the next unit.
+        data[length] = (2 + width - 1) as u8;
+        let mut units = Vec::new();
+        assert!(
+            super::read_units::<true>(object, &data, &Relocations::Full(&[]), &[], &[], Arch::X86_64, &mut units)
+                .is_err()
+        );
+        assert!(units.is_empty());
+    }
+}

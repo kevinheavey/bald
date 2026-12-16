@@ -249,7 +249,7 @@ pub fn extract<'a>(
         gnu.restore_events(gnu_member_events);
         for (index, (loc, object)) in retained_native_members.iter().enumerate() {
             let slot = loc.location().0;
-            let arrival = gnu.load_event(slot, object.origin.load_order())?;
+            let arrival = gnu.load_event(slot, gnu::LoadOrder::from_raw(object.origin.load_order()))?;
             gnu.references_at(&summaries[eager_count + index], slot, arrival);
         }
     }

@@ -111,7 +111,7 @@ pub fn build_reusing<'a>(
         .map(|(i, node)| {
             let input = node.input;
             let object = &objects[input.object().index()];
-            retained::seed(reuse, object, input.section().index(), || {
+            retained::seed(reuse, object, input.section(), || {
                 let mut h = FxHasher::default();
                 base(i).hash(&mut h);
                 for r in relocs(i) {

@@ -156,7 +156,7 @@ fn verify_sources<const SELECTED: bool>(
     }
     // Resolution can clear this promise for COPY/canonical PLT bindings;
     // their new membership needs the full binding and property pipeline.
-    if merged.iter().any(|p| p.kind == bald_elf_types::GNU_PROPERTY_1_NEEDED) {
+    if merged.iter().any(|p| p.kind() == bald_elf_types::GNU_PROPERTY_1_NEEDED) {
         return Err("indirect-external-access properties need a full link".into());
     }
     let payloads: Vec<_> = merged
@@ -164,7 +164,7 @@ fn verify_sources<const SELECTED: bool>(
         .map(|property| {
             let mut bytes = vec![0; property.encoded_size(false) as usize];
             property.encode_into(&mut bytes, false);
-            (property.kind, bytes[8..8 + property.payload_size() as usize].to_vec())
+            (property.kind(), bytes[8..8 + property.payload_size() as usize].to_vec())
         })
         .collect();
     match owners {

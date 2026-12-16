@@ -7,7 +7,7 @@ pub mod hash;
 pub mod properties;
 pub mod storage;
 
-use bald_validate_elf_tables::{extended, name, strings};
+use bald_validate_elf_tables::{Profile, extended, name, strings};
 use object::LittleEndian as Le;
 use object::elf;
 use object::read::elf::{FileHeader, ProgramHeader, SectionHeader};
@@ -214,46 +214,41 @@ fn segments(header: &elf::FileHeader64<Le>, data: &[u8]) -> Result<Vec<Segment>,
 /// Read all records in the ordinary, single-static-symbol-table ELF64 profile.
 /// Unsupported features and incomplete records both prevent a successful read.
 pub fn parse(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, None, false)
+    read(data, Profile::StaticX86_64)
 }
 
 /// Read ET_DYN. Loader tables remain section bytes, independently of optional retained RELAs.
 pub fn parse_pie(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, Some(elf::ET_DYN), false)
+    read(data, Profile::Pie)
 }
 
 /// Fixed-address executables also carry dynamic records when linked
 /// against shared objects. Keep this explicit to preserve the static reader.
 pub fn parse_dynamic_exec(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, Some(elf::ET_EXEC), false)
+    read(data, Profile::DynamicExec)
 }
 
 /// Static little-endian AArch64 inputs for the separate direct-object profile.
 pub fn parse_aarch64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_AARCH64, None, false)
+    read(data, Profile::StaticAarch64)
 }
 
 /// Static little-endian RISC-V LP64, integer calling convention.
 pub fn parse_riscv64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_RISCV, None, false)
+    read(data, Profile::StaticRiscv64)
 }
 
 /// Read a separate debug file, leaving compressed DWARF payloads and
 /// their compression headers intact for validation by the caller.
 pub fn parse_companion(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, elf::EM_X86_64, None, true)
+    read(data, Profile::Companion)
 }
 
-fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Result<Elf<'_>, ReadError> {
+fn read(data: &[u8], profile: Profile) -> Result<Elf<'_>, ReadError> {
     let header = elf::FileHeader64::<Le>::parse(data).map_err(|e| e.to_string())?;
     let kind = header.e_type(Le);
-    if !header.is_little_endian()
-        || header.e_machine(Le) != machine
-        || machine == elf::EM_AARCH64 && (header.e_flags(Le) != 0 || data[7..9] != [0, 0])
-        || machine == elf::EM_RISCV && (header.e_flags(Le) & !elf::EF_RISCV_RVC != 0 || data[7..9] != [0, 0])
-        || !matches!(kind, elf::ET_REL | elf::ET_EXEC | elf::ET_DYN)
-        || dynamic.map_or(kind == elf::ET_DYN, |expected| expected != kind)
-    {
+    let machine = header.e_machine(Le);
+    if !profile.accepts(header) {
         return Err(ReadError::Unsupported("ELF target or type".into()));
     }
     if machine == elf::EM_X86_64 {
@@ -326,7 +321,7 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
             return Err(format!("invalid section {index} metadata").into());
         }
         if section.flags & u64::from(elf::SHF_COMPRESSED) != 0
-            && !(companion
+            && !(matches!(profile, Profile::Companion)
                 && kind == elf::ET_EXEC
                 && section.kind == elf::SHT_PROGBITS
                 && section.flags & 2 == 0
@@ -345,7 +340,7 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
             {
                 return Err(ReadError::Unsupported("expected explicit x86-64 object CREL".into()));
             }
-            elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if dynamic.is_some() => {
+            elf::SHT_RELA | elf::SHT_DYNSYM | elf::SHT_RELR if profile.is_dynamic() => {
                 let width = if section.kind == elf::SHT_RELR { 8 } else { 24 };
                 if section.entsize != width || !section.size.is_multiple_of(width) {
                     return Err(format!("invalid dynamic table width in section {index}").into());
@@ -381,7 +376,7 @@ fn read(data: &[u8], machine: u16, dynamic: Option<u16>, companion: bool) -> Res
         Some(i) => symbols(headers, &sections[i], side, data)?,
         None => Vec::new(),
     };
-    let relas = if dynamic.is_some() { Vec::new() } else { relocations(kind, &sections, symbols.len())? };
+    let relas = if profile.is_dynamic() { Vec::new() } else { relocations(kind, &sections, symbols.len())? };
     if shnum == 0 && relas.iter().any(|r| symbols[r.symbol].kind == elf::STT_FILE) {
         return Err("extended relocation references a file symbol".into());
     }

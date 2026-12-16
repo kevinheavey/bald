@@ -176,14 +176,14 @@ fn distribute_relocations(source: &MachoSection, pieces: &[(u64, u64, usize)], s
 ///
 /// Runs for dead stripping or full ICF.
 pub fn split_atoms(par: &bald_par::Par, objects: &mut [MachoObject]) {
-    par.iter_mut(objects).for_each(|object| split_object::<false>(object, None, None));
+    par.iter_mut(objects).for_each(|object| split_object::<false>(object, None));
 }
 
 /// Full code folding needs code atoms, but can borrow intact exception
 /// tables. Avoid their data fragments when no stripping, ordering or patch
 /// slots require them; weak table definitions still receive normal atoms.
 pub fn split_icf_atoms(par: &bald_par::Par, objects: &mut [MachoObject]) {
-    par.iter_mut(objects).for_each(|object| split_object::<true>(object, None, None));
+    par.iter_mut(objects).for_each(|object| split_object::<true>(object, None));
 }
 
 /// Cut only around weak functions: each weak definition in a code section
@@ -193,8 +193,9 @@ pub fn split_icf_atoms(par: &bald_par::Par, objects: &mut [MachoObject]) {
 /// With `unexported`, local and hidden functions get atoms too, for
 /// deduplication, which folds whatever no other image can see.
 pub fn split_weak_functions<const LITERALS: bool>(par: &bald_par::Par, objects: &mut [MachoObject], unexported: bool) {
-    let mode = Narrow { unexported, literals: LITERALS };
-    par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode), None));
+    let mode =
+        if LITERALS { Narrow::WithLiterals { unexported, shared: None } } else { Narrow::Functions { unexported } };
+    par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode)));
 }
 
 /// `split_weak_functions` with every C string, for a link that neither
@@ -211,11 +212,10 @@ pub fn split_weak_functions_and_shared_strings(
     objects: &mut [MachoObject],
     unexported: bool,
 ) -> Vec<Vec<u32>> {
-    let mode = Narrow { unexported, literals: true };
     let shared = shared_strings(par, objects);
     (par.iter_mut(objects).zip(&shared))
         .map(|(object, shared)| {
-            split_object::<false>(object, Some(mode), Some(shared));
+            split_object::<false>(object, Some(Narrow::WithLiterals { unexported, shared: Some(shared) }));
             may_fold(object, shared)
         })
         .collect()
@@ -306,17 +306,23 @@ fn string_ranges(bytes: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     })
 }
 
-/// Which functions a narrow split gives atoms of their own.
+/// A narrow split always cuts functions. Shared-string marks apply only
+/// when splitting literals as well.
 #[derive(Clone, Copy)]
-struct Narrow {
-    unexported: bool,
-    literals: bool,
+enum Narrow<'a> {
+    Functions { unexported: bool },
+    WithLiterals { unexported: bool, shared: Option<&'a [Vec<bool>]> },
 }
 
-impl Narrow {
+impl Narrow<'_> {
+    fn split_literals(self) -> bool {
+        matches!(self, Self::WithLiterals { .. })
+    }
+
     fn wants(self, obj: &MachoObject, symbol: &bald_macho_types::Nlist64) -> bool {
         let weak = symbol.is_ext() && symbol.is_weak_def();
-        match self.unexported {
+        let (Self::Functions { unexported } | Self::WithLiterals { unexported, .. }) = self;
+        match unexported {
             false => weak,
             true => {
                 let exported =
@@ -327,7 +333,7 @@ impl Narrow {
     }
 }
 
-fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Narrow>, shared: Option<&[Vec<bool>]>) {
+fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Narrow<'_>>) {
     let subsections = obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS != 0;
     // ld64 allocates large zero-fill symbols individually even without
     // subsections_via_symbols, so small data stays within RIP-relative reach.
@@ -343,7 +349,7 @@ fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Nar
     // have its relocations scanned.
     if let Some(narrow) = narrow
         && !large_bss
-        && !(narrow.literals
+        && !(narrow.split_literals()
             && obj.sections.iter().any(|section| section.sect_type() == 0x2 || section.sectname == "__cfstring"))
         && !(obj.symbols.iter().enumerate()).any(|(index, symbol)| {
             narrow.wants(obj, symbol)
@@ -389,13 +395,12 @@ fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Nar
         }
     }
 
-    split_prepared_sections(obj, narrow, shared, old, keep_whole, large_bss);
+    split_prepared_sections(obj, narrow, old, keep_whole, large_bss);
 }
 
 fn split_prepared_sections(
     obj: &mut MachoObject,
-    narrow: Option<Narrow>,
-    shared: Option<&[Vec<bool>]>,
+    narrow: Option<Narrow<'_>>,
     mut old: Vec<MachoSection>,
     keep_whole: Vec<bool>,
     large_bss: bool,
@@ -421,15 +426,17 @@ fn split_prepared_sections(
             }
             continue;
         }
-        if sec.sectname == "__cfstring" && !keep_whole[si] && narrow.is_none_or(|n| n.literals) {
+        if sec.sectname == "__cfstring" && !keep_whole[si] && narrow.is_none_or(Narrow::split_literals) {
             cuts[si].extend((32..sec.size).step_by(32));
             continue;
         }
-        if narrow.is_some_and(|mode| !mode.literals) || sec.sect_type() != 0x2 || keep_whole[si] {
+        if narrow.is_some_and(|mode| !mode.split_literals()) || sec.sect_type() != 0x2 || keep_whole[si] {
             continue;
         }
         let bytes = &obj.data[sec.offset as usize..sec.offset as usize + sec.size as usize];
-        if let Some(shared) = shared.and_then(|shared| shared.get(si)).filter(|_| runs_of_strings(sec)) {
+        if let Some(Narrow::WithLiterals { shared: Some(shared), .. }) = narrow
+            && let Some(shared) = shared.get(si).filter(|_| runs_of_strings(sec))
+        {
             // Around each string that may fold; the section's ends need no cut.
             for ((start, end), _) in string_ranges(bytes).zip(shared).filter(|(_, shared)| **shared) {
                 cuts[si]
@@ -677,7 +684,7 @@ fn with_symbolnum(r_info: u32, value: u32) -> u32 {
 /// Cuts around weak definitions: at their start and at the next atom.
 fn weak_function_cuts(
     obj: &MachoObject,
-    narrow: Narrow,
+    narrow: Narrow<'_>,
     old: &[MachoSection],
     keep_whole: &[bool],
     cuts: &mut [Vec<u64>],

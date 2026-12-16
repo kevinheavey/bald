@@ -3,6 +3,20 @@ use bald_elf_types::Arch;
 use bald_input_libsearch::Target;
 
 #[test]
+fn elf_probe_requires_the_machine_but_accepts_a_longer_file() {
+    let mut bytes = [0; 21];
+    bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    Le::put_at(&mut bytes, 16, 1u16);
+    Le::put_at(&mut bytes, 18, 62u16);
+    for end in 0..20 {
+        assert_eq!(Target::of(&bytes[..end]), None);
+    }
+    let target = Target::of(&bytes[..20]).unwrap();
+    assert_eq!(target.arch(), Some(Arch::X86_64));
+    assert_eq!(Target::of(&bytes), Some(target));
+}
+
+#[test]
 fn existing_header_probe_retains_class_endian_and_machine_for_defaults() {
     for (arch, machine, class, endian) in [
         (Arch::X86_64, 62u16, 2, 1),

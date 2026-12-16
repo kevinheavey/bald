@@ -21,9 +21,10 @@ fn current_snapshot_counts_the_process_affinity_mask() {
     let narrow = first | rest.isolate_lowest_one();
     // SAFETY: `narrow` is a subset of this process's own mask.
     assert_ne!(unsafe { SetProcessAffinityMask(GetCurrentProcess(), narrow) }, 0);
-    let narrowed = (bald_pool_topology::TopologySnapshot::current().logical_cpus(), bald_pool_topology::usable_cpus());
+    let narrowed =
+        (bald_pool_topology::TopologySnapshot::current().logical_cpus(), bald_pool_topology::usable_cpus().get());
     // SAFETY: restores this process's own mask.
     assert_ne!(unsafe { SetProcessAffinityMask(GetCurrentProcess(), process) }, 0);
     assert_eq!(narrowed, (2, 2));
-    assert_eq!(bald_pool_topology::usable_cpus(), process.count_ones() as usize);
+    assert_eq!(bald_pool_topology::usable_cpus().get(), process.count_ones() as usize);
 }

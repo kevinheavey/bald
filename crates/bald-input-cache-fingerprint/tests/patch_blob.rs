@@ -76,7 +76,7 @@ fn fde_placement_matches_fresh_encoding_and_first_slot_lookup() {
     let slots: Vec<_> = [1, 1, 3, 5, 6, 8, 9, 12, 14, 15, 16, 18]
         .into_iter()
         .enumerate()
-        .map(|(i, at)| FdeOutputSlot::new(at, 100 + i as u64))
+        .map(|(i, at)| FdeOutputSlot::new(at, bald_address_domains::FileOffset::new(100 + i as u64)))
         .collect();
     let mut reversed = slots.clone();
     reversed.reverse();
@@ -131,7 +131,7 @@ fn fde_placement_matches_fresh_encoding_and_first_slot_lookup() {
                 for (f, original) in decoded.fdes.iter().zip(&fp.eh.as_ref().unwrap().fdes) {
                     assert_eq!((f.in_off, f.len), (original.in_off, original.len));
                     let expected = fde_slots.iter().find(|s| s.input_offset == original.in_off);
-                    assert_eq!(f.out_off, expected.map(|s| s.output_offset));
+                    assert_eq!(f.out_off, expected.map(|s| s.output_offset.get()));
                 }
             }
         }

@@ -34,7 +34,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     (global_flags, iplt): (&[u8], &bald_layout_types::IpltTable),
     abs64_sites: &[Vec<SectionRelocationId>],
     pic: bool,
-    relr_word: Option<u64>,
+    pack_relr: bool,
     placed: (&[OutputSection], &[&mut [Placement]]),
     (arch, lld): (bald_elf_types::Arch, bool),
     deletions: &Deletions,
@@ -74,7 +74,7 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                     let dependent = (unaligned_mask != 0
                         && bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign)
                             < arch.word_size())
-                        || (relr_word.is_some() && (SCRIPTED || output.align < 2));
+                        || (pack_relr && (SCRIPTED || output.align < 2));
                     let deleted =
                         deletions.section(InputSectionId::new(FileId::from_usize_unchecked(file_idx), section));
                     let pack =
@@ -126,12 +126,12 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                             } else {
                                 counts.relative += 1;
                             }
-                            if let Some(word) = relr_word.filter(|_| !unaligned) {
+                            if pack_relr && !unaligned {
                                 counts.relative_unpackable += u64::from(
                                     TAGGED && tags.size(files, resolution, target).is_some()
                                         || !bald_reloc::relr_word_site(arch, rela.rtype())
                                         || !pack
-                                        || !bald_reloc::relr_packable(2, offset | address, word),
+                                        || !bald_reloc::relr_packable(2, offset | address),
                                 );
                             }
                             true
@@ -208,7 +208,7 @@ pub fn without_textrel(
     binding: (&[u8], &bald_layout_types::IpltTable),
     abs64_sites: &mut [Vec<SectionRelocationId>],
     pic: bool,
-    relr_word: Option<u64>,
+    pack_relr: bool,
     placed: (&[OutputSection], &[&mut [Placement]]),
     deletions: &Deletions,
     scripted: bool,
@@ -230,7 +230,7 @@ pub fn without_textrel(
         binding,
         abs64_sites,
         pic,
-        relr_word,
+        pack_relr,
         placed,
         (bald_elf_types::Arch::X86_64, true),
         deletions,

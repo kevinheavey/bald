@@ -200,13 +200,13 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
-        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged).into()
     } else if args.elf.dynamic.version_exports_section.is_some() {
         // Discarded .exports bytes determine visibility and version metadata.
         // Reject both byte patches and re-placement when their input changes.
-        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed)
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed).into()
     } else if args.elf.diagnostics.debug_names {
-        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed)
+        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed).into()
     } else if bald_elf_replace_relink::active(cache) {
         // After a re-placing patch few edits are patched in place
         // (`unmoved`): the proof of one is made only of the few bytes such
@@ -218,7 +218,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
-            ) => cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),
+            ) => cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed).into(),
             verdict => verdict,
         }
     } else {

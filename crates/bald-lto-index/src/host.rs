@@ -3,7 +3,7 @@
 use crate::remote::Remote;
 use anyhow::Result;
 use bald_lto::{GeneratedInputs, LtoPlugin};
-use bald_lto_abi::{LocalHandle, PluginSym};
+use bald_lto_abi::{LocalHandle, OutputKind, PluginSym};
 use bald_lto_input_fd::module::Module;
 use std::{ffi::c_int, rc::Rc};
 
@@ -29,7 +29,7 @@ impl<'a> Host<'a> {
         path: &str,
         options: &[String],
         output: &str,
-        kind: c_int,
+        kind: OutputKind,
         wrap: &[String],
         session: Rc<bald_par::Turn<'static>>,
     ) -> Result<Self> {

@@ -79,11 +79,11 @@ def innerLabels : Labels := ⟨
    (31, " = fast_relink(", .fast),
    (33, "_0 = move _48;", .propagate),
    (51, "FastRelinkCheck::AlreadyCompleted", .completed),
-   (77, "::from_residual(", .failure),
-   (86, "::from_residual(", .failure),
-   (93, "_0 = Par::install", .singleStage),
-   (97, "::call_mut(", .singleStage),
-   (98, "_0 = Par::scope", .singleStage)],
+   (83, "::from_residual(", .failure),
+   (92, "::from_residual(", .failure),
+   (99, "_0 = Par::install", .singleStage),
+   (103, "::call_mut(", .singleStage),
+   (104, "_0 = Par::scope", .singleStage)],
   [(32, "0", .none),
    (32, "1", .some)]⟩
 

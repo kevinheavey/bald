@@ -1,4 +1,4 @@
-use bald_dwarf_read::locations::preserve_live_rows;
+use bald_dwarf_read::locations::{AddressWidth, preserve_live_rows};
 
 fn integer(bytes: &mut Vec<u8>, value: u64, width: usize, big: bool) {
     let encoded = if big { value.to_be_bytes() } else { value.to_le_bytes() };
@@ -18,7 +18,8 @@ fn end(bytes: &mut Vec<u8>, word: usize) {
 
 #[test]
 fn dead_prefix_preserves_the_following_live_expression_on_both_word_sizes_and_byte_orders() {
-    for word in [4, 8] {
+    for width in [AddressWidth::Bits32, AddressWidth::Bits64] {
+        let word = width as usize;
         for big in [false, true] {
             let mut source = Vec::new();
             row(&mut source, word, big, 0, 1, &[0x50]);
@@ -32,7 +33,7 @@ fn dead_prefix_preserves_the_following_live_expression_on_both_word_sizes_and_by
             row(&mut expected, word, big, 1, 1, &[0x50]);
             row(&mut expected, word, big, 0, 1, &[0x51, 0x9f]);
             end(&mut expected, word);
-            assert_eq!(preserve_live_rows(&source, &mut output, word, big, offsets.into_iter()), Some(1));
+            assert_eq!(preserve_live_rows(&source, &mut output, width, big, offsets.into_iter()), Some(1));
             assert_eq!(output, expected);
         }
     }
@@ -49,7 +50,10 @@ fn wholly_dead_list_keeps_gnu_termination_even_when_another_list_is_live() {
     let mut output = source.clone();
     output[..16].fill(0);
     let original = output.clone();
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, [0, 8, live as u64].into_iter()), Some(0));
+    assert_eq!(
+        preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, [0, 8, live as u64].into_iter()),
+        Some(0)
+    );
     assert_eq!(output, original);
 }
 
@@ -63,7 +67,10 @@ fn dead_suffix_can_terminate_without_erasing_a_preceding_live_row() {
     let mut output = source.clone();
     output[dead..dead + 16].fill(0);
     let original = output.clone();
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, [0, 8, dead as u64].into_iter()), Some(0));
+    assert_eq!(
+        preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, [0, 8, dead as u64].into_iter()),
+        Some(0)
+    );
     assert_eq!(output, original);
 }
 
@@ -80,7 +87,13 @@ fn base_selection_is_not_an_expression_or_a_live_row() {
     let mut output = source.clone();
     output[..16].fill(0);
     assert_eq!(
-        preserve_live_rows(&source, &mut output, 8, false, [0, 8, (base + 8) as u64, live as u64].into_iter()),
+        preserve_live_rows(
+            &source,
+            &mut output,
+            AddressWidth::Bits64,
+            false,
+            [0, 8, (base + 8) as u64, live as u64].into_iter()
+        ),
         Some(1)
     );
     assert_eq!(&output[base..live], &source[base..live]);
@@ -97,12 +110,12 @@ fn unsorted_relocations_work_and_malformed_suffix_cannot_partially_rewrite() {
     let offsets = [live as u64, 8, 0];
     let mut output = source.clone();
     output[..16].fill(0);
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, offsets.into_iter()), Some(1));
+    assert_eq!(preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, offsets.into_iter()), Some(1));
     source.push(7);
     output = source.clone();
     output[..16].fill(0);
     let original = output.clone();
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, offsets.into_iter()), None);
+    assert_eq!(preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, offsets.into_iter()), None);
     assert_eq!(output, original);
 }
 
@@ -118,7 +131,10 @@ fn a_zero_relocated_base_does_not_make_dead_relative_rows_look_live() {
     let mut output = source.clone();
     output[..16].fill(0);
     let original = output.clone();
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, [0, 8, (base + 8) as u64].into_iter()), None);
+    assert_eq!(
+        preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, [0, 8, (base + 8) as u64].into_iter()),
+        None
+    );
     assert_eq!(output, original);
 }
 
@@ -136,7 +152,7 @@ fn unterminated_complete_rows_are_not_rewritten() {
         let mut output = source.clone();
         output[..16].fill(0);
         let original = output.clone();
-        assert_eq!(preserve_live_rows(&source, &mut output, 8, false, offsets.into_iter()), None);
+        assert_eq!(preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, offsets.into_iter()), None);
         assert_eq!(output, original);
     }
 }
@@ -151,6 +167,9 @@ fn a_real_terminator_allows_short_zero_alignment_padding() {
     source.extend([0, 0, 0]);
     let mut output = source.clone();
     output[..16].fill(0);
-    assert_eq!(preserve_live_rows(&source, &mut output, 8, false, [0, 8, live, live + 8].into_iter()), Some(1));
+    assert_eq!(
+        preserve_live_rows(&source, &mut output, AddressWidth::Bits64, false, [0, 8, live, live + 8].into_iter()),
+        Some(1)
+    );
     assert_eq!(&output[output.len() - 19..], &[0; 19]);
 }

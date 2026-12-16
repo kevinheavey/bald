@@ -27,17 +27,25 @@ impl Symbol<'_> {
         self.flags & 4 != 0
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    SelectComdats,
+    Coff,
+    Probe,
+    NativePrevailing,
+}
+
 pub fn plan(
-    mode: u32,
+    mode: Mode,
     files: &[File<'_>],
     policy: bald_lto_request::decode::SymbolPolicy<'_>,
     force_multiple: bool,
     mut emit: impl FnMut(u32, usize, &[u8]),
 ) -> Result<()> {
-    ensure!(mode <= 3, "invalid native LTO policy mode");
     let bald_lto_request::decode::SymbolPolicy { native, visible, interposable } = policy;
     let native: BTreeSet<_> = native.iter().copied().collect();
-    if mode == 0 {
+    if mode == Mode::SelectComdats {
         let mut groups = BTreeMap::new();
         for file in files {
             for group in &file.groups {
@@ -79,7 +87,7 @@ pub fn plan(
         }
         return Ok(());
     }
-    let probe = mode == 2;
+    let probe = mode == Mode::Probe;
     let visible: BTreeSet<_> = visible.iter().copied().collect();
     let interposable: BTreeSet<_> = interposable.iter().copied().collect();
     let mut winners: BTreeMap<&[u8], (usize, usize)> = BTreeMap::new();
@@ -126,8 +134,9 @@ pub fn plan(
                 let in_native = native.contains(symbol.name.as_ref());
                 // Mach-O selects native weak winners before invoking LLVM. This
                 // also covers weak IR aliases emitted as strong private externs.
-                let prevailing =
-                    !symbol.undefined() && winner == Some(&(i, j)) && !(mode == 3 && symbol.weak() && in_native);
+                let prevailing = !symbol.undefined()
+                    && winner == Some(&(i, j))
+                    && !(mode == Mode::NativePrevailing && symbol.weak() && in_native);
                 let selected_group = symbol.comdat >= 0 && file.groups[symbol.comdat as usize].flags & 6 == 4;
                 let visible = probe
                     || visible.contains(symbol.name.as_ref())
@@ -148,7 +157,7 @@ pub fn plan(
                     && winner.is_some()
                     // COFF's dllimport spelling resolves through an IAT slot.
                     // dso_local on the IR declaration drops that indirection.
-                    && !(mode == 1 && symbol.undefined() && symbol.name.starts_with(b"__imp_"));
+                    && !(mode == Mode::Coff && symbol.undefined() && symbol.name.starts_with(b"__imp_"));
                 u8::from(prevailing)
                     | (u8::from(visible) << 1)
                     | (u8::from(final_definition) << 2)

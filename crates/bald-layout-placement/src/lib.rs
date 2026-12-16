@@ -1,29 +1,32 @@
-use bald_elf_types::{PF_W, PF_X};
+use bald_elf_abi::layout::ElfClass;
+use bald_elf_types::{Arch, PF_W, PF_X};
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{MergeMapId, OutputSectionId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod legacy;
 pub mod merge;
-
 pub const BASE_ADDR: u64 = 0x40_0000;
 /// aarch64 variant-1 TLS reserves a two-word thread control block between
 /// the thread pointer and the first static TLS block.
 pub const TCB_SIZE_AARCH64: u64 = 16;
-pub const EHDR_SIZE: u64 = 64;
+pub const EHDR_SIZE: u64 = ElfClass::Elf64.header_size();
 const PHDR_SIZE: u64 = 56;
 const SHDR_SIZE: u64 = 64;
-
-pub const fn ehdr_size(arch: bald_elf_types::Arch) -> u64 {
-    if arch.is_32bit() { 52 } else { EHDR_SIZE }
+#[inline]
+pub const fn elf_class(arch: Arch) -> ElfClass {
+    if arch.is_32bit() { ElfClass::Elf32 } else { ElfClass::Elf64 }
 }
-pub const fn phdr_size(arch: bald_elf_types::Arch) -> u64 {
+pub const fn ehdr_size(arch: Arch) -> u64 {
+    elf_class(arch).header_size()
+}
+pub const fn phdr_size(arch: Arch) -> u64 {
     if arch.is_32bit() { 32 } else { PHDR_SIZE }
 }
-pub const fn shdr_size(arch: bald_elf_types::Arch) -> u64 {
+pub const fn shdr_size(arch: Arch) -> u64 {
     if arch.is_32bit() { 40 } else { SHDR_SIZE }
 }
-pub const fn sym_size(arch: bald_elf_types::Arch) -> u64 {
+pub const fn sym_size(arch: Arch) -> u64 {
     if arch.is_32bit() { 16 } else { 24 }
 }
 

@@ -9,7 +9,7 @@ use bald_coff_types::{
 use bald_pe_names::names::NameMap;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
-use bald_pe_write_types::OutputSectionId;
+use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct SymbolPlan<'a> {
     pub defined: NameMap<'a, ()>,
@@ -91,7 +91,7 @@ pub fn plan<'a>(
     let mut directive_aliases = bald_coff::alternate_names(objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, opts.msvc_weak);
     if kinds.weak {
-        choices.add_objects::<true>(par, objects, prefer_nonzero_weak, Some(imports))?;
+        choices.add_objects::<true>(par, objects, prefer_nonzero_weak, imports)?;
     }
     let width = if i386 { 4 } else { 8 };
     // MinGW's lists precede libgcc's .bss fallbacks. With a custom GNU
@@ -99,7 +99,7 @@ pub fn plan<'a>(
     let default_lists = !gnu_ld || opts.gnu_default_layout();
     let mut runtime_list = |section, name, scripted: bool, referenced: bool| {
         if opts.mingw_symbols() && !scripted && (default_lists || referenced) {
-            synthesize_runtime_list(sections, &mut defined, section, name, width)
+            Some(synthesize_runtime_list(sections, &mut defined, section, name, width))
         } else {
             None
         }
@@ -113,7 +113,7 @@ pub fn plan<'a>(
             sections,
             &mut defined,
             script.and_then(bald_script_sections::Sections::common_place),
-            if stdcall.msvc { 32 } else { 16 },
+            stdcall.common_alignment(),
             !gnu_ld,
             opts.strict_msvc_absolutes,
         )?
@@ -212,7 +212,7 @@ fn synthesize_runtime_list<'a>(
     section_name: &'static [u8],
     symbol_name: &'static [u8],
     width: u64,
-) -> Option<OutputSectionId> {
+) -> OutputSectionId {
     // As in GNU ld's script, the linker's list takes precedence over an
     // input's definition (libgcc's `_ctors.o` defines one in `.bss`).
     let index = output_section::<true>(sections, section_name, width);
@@ -259,7 +259,7 @@ fn synthesize_runtime_list<'a>(
     output.has_raw = true;
     output.initialized_size = None;
     defined.insert(symbol_name, ());
-    Some(index)
+    index
 }
 
 /// Each common symbol's `.bss` offset, that section when any exist, and
@@ -273,7 +273,7 @@ fn allocate_commons<'a>(
     sections: &mut SectionPlan<'a>,
     defined: &mut NameMap<'a, ()>,
     common_place: Option<bald_script_sections::Place<'a>>,
-    max_align: u64,
+    alignment: CommonAlignment,
     keep_history: bool,
     strict_msvc_absolutes: bool,
 ) -> Result<CommonLayout<'a>> {
@@ -285,9 +285,9 @@ fn allocate_commons<'a>(
         _ => b".bss",
     };
     let mut commons = if keep_history {
-        bald_pe_common_chunks::collect(par, objects, &sections.placements, max_align, strict_msvc_absolutes)?
+        bald_pe_common_chunks::collect(par, objects, &sections.placements, alignment, strict_msvc_absolutes)?
     } else {
-        bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), max_align)
+        bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), alignment)
     };
     if commons.is_empty() {
         return Ok((FxHashMap::default(), None, Vec::new()));

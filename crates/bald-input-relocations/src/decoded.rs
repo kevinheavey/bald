@@ -4,6 +4,7 @@ use bald_elf_abi::Rela;
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::{CompactRela, Relocations};
 use std::mem::MaybeUninit;
+use std::num::NonZeroU32;
 /// Successful compact decode initialized every compact row. A non-fitting row
 /// falls back to a COMPLETE original decode, including all trailing validation.
 pub(crate) fn retained<'link>(
@@ -31,11 +32,11 @@ pub(crate) fn retained32<'link>(storage: &'link LinkStorage, bytes: &[u8]) -> Re
 }
 /// Profiles use REL symbol pairs even on ELF64 RELA targets. Keep a checked
 /// normalized view for partial links; final ordering still reads the wire table.
-pub(crate) fn profile<'link>(storage: &'link LinkStorage, bytes: &[u8], symbols: u32) -> Result<Relocations<'link>> {
+pub(crate) fn profile<'a>(storage: &'a LinkStorage, bytes: &[u8], symbols: NonZeroU32) -> Result<Relocations<'a>> {
     anyhow::ensure!(bytes.len().is_multiple_of(16), "truncated REL record");
     let records = storage.with_arena(|arena| arena.slice_uninit::<Rela>(bytes.len() / 16));
     for (record, bytes) in records.iter_mut().zip(bytes.as_chunks::<16>().0) {
-        let row = profile_row(bytes, symbols)?;
+        let row = profile_row(bytes, symbols.get())?;
         record.write(row);
     }
     // SAFETY: every row was initialized only after validating its symbol.
@@ -167,11 +168,11 @@ mod tests {
     #[test]
     fn profile_pairs_validate_records_and_symbol_indices() {
         let storage = LinkStorage::new();
-        assert!(super::profile(&storage, &[0; 15], 1).is_err());
+        assert!(super::profile(&storage, &[0; 15], std::num::NonZeroU32::MIN).is_err());
         let mut bytes = [0; 16];
         bytes[12] = 1;
-        assert!(super::profile(&storage, &bytes, 1).is_err());
-        let records = super::profile(&storage, &bytes, 2).unwrap();
+        assert!(super::profile(&storage, &bytes, std::num::NonZeroU32::MIN).is_err());
+        let records = super::profile(&storage, &bytes, std::num::NonZeroU32::new(2).unwrap()).unwrap();
         assert_eq!(records.iter().next().unwrap().sym(), 1);
     }
     #[test]

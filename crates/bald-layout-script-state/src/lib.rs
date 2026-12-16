@@ -738,9 +738,10 @@ impl PassInputs<'_> {
         id.zip(self.layout.early_defined)
     }
     #[inline]
-    pub fn resumes_counter(&self, index: usize, outputs: &[OutputSection]) -> bool {
-        (outputs[index].flags & bald_elf_types::SHF_ALLOC == 0 || (!self.lld && outputs[index].inputs.binary_only()))
-            && (self.lld || !outputs[index].allocated_script_inputs())
+    pub fn resumes_counter(&self, section: OutputSectionId, outputs: &[OutputSection]) -> bool {
+        (outputs[section].flags & bald_elf_types::SHF_ALLOC == 0
+            || (!self.lld && outputs[section].inputs.binary_only()))
+            && (self.lld || !outputs[section].allocated_script_inputs())
     }
     #[inline]
     pub fn unused_provide(&self, assignment: &bald_script_expr::Assign) -> bool {
@@ -842,9 +843,8 @@ impl PassInputs<'_> {
     }
     /// Removed addressed descriptions affect sizing but not following assignments.
     #[inline]
-    fn ignored_empty_address(&self, output: &OutputSection, stripped: bool) -> bool {
+    fn ignored_empty_address(&self, output: &OutputSection) -> bool {
         !self.lld
-            && stripped
             && output.size == 0
             && bald_layout_script_types::output_description(self.layout.sections, output)
                 .is_some_and(|description| description.addr.is_some() && !self.body_symbols(description))
@@ -860,7 +860,7 @@ impl PassInputs<'_> {
     ) -> (u64, Option<u64>, Option<u64>) {
         if (prior.1.is_some() || prior.2.is_some()) && self.empty_backend_orphan(output) {
             prior
-        } else if stripped && self.ignored_empty_address(output, stripped) {
+        } else if stripped && self.ignored_empty_address(output) {
             let ignored = ignored.or(Some(before));
             (current.0, ignored, ignored)
         } else {

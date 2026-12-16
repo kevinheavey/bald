@@ -3,7 +3,10 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan, decode_patch_blob};
 use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_WINDOW_PROOFS};
-use bald_input_fingerprint::{Fingerprint, fingerprint, fingerprint_for_cache, fingerprint_for_patch_reusing};
+use bald_input_fingerprint::{
+    Fingerprint, RelaRecords, SectionCheck, fingerprint, fingerprint_for_cache, fingerprint_for_patch,
+    fingerprint_for_patch_reusing,
+};
 use bald_input_types::SectionId;
 use std::process::Command;
 
@@ -95,6 +98,40 @@ fn reordered(mut bytes: Vec<u8>, order: u8) -> Vec<u8> {
 }
 
 #[test]
+fn only_ordinary_cache_builds_discard_decoded_crel_records() {
+    // Re-encode the one absolute relocation without requiring a particular
+    // version of clang's experimental CREL assembler flags.
+    let mut bytes = assemble(".data\n.quad target\n.space 8\n");
+    let table = Le::get_at::<u64>(&bytes, 40) as usize;
+    let count = usize::from(Le::get_at::<u16>(&bytes, 60));
+    let rela = (0..count).map(|i| table + 64 * i).find(|&at| Le::get_at::<u32>(&bytes, at + 4) == 4).unwrap();
+    let target = Le::get_at::<u32>(&bytes, rela + 44) as usize;
+    let offset = Le::get_at::<u64>(&bytes, rela + 24) as usize;
+    let expected = bytes[offset..offset + 24].to_vec();
+    let symbol = Le::get_at::<u32>(&expected, 12);
+    assert!(symbol < 64);
+    Le::put_at(&mut bytes, rela + 4, 0x4000_0014u32); // SHT_CREL
+    Le::put_at(&mut bytes, rela + 32, 4u64);
+    Le::put_at(&mut bytes, rela + 48, 1u64);
+    Le::put_at(&mut bytes, rela + 56, 1u64);
+    // One explicit-addend record at offset zero. Symbol and type both change.
+    bytes[offset..offset + 4].copy_from_slice(&[0x0f, 3, symbol as u8, 1]);
+
+    let ordinary = fingerprint_for_cache(&bytes, false, &|i| i == target, &[]).unwrap();
+    assert!(ordinary.secs[target].rela.is_none());
+    assert_eq!(ordinary.secs[target].check, SectionCheck::Output);
+    let incremental = fingerprint_for_cache(&bytes, true, &|_| panic!("unexpected placement query"), &[]).unwrap();
+    assert_eq!(incremental.secs[target].check, SectionCheck::Hashed);
+    let patch = fingerprint_for_patch(&bytes, &|i| i == target).unwrap();
+    assert!(patch.patch_windows.is_some());
+    for fp in [incremental, patch, fingerprint(&bytes).unwrap()] {
+        let Some(RelaRecords::Decoded(records)) = &fp.secs[target].rela else { panic!("missing decoded CREL") };
+        assert_eq!(records, &expected);
+        assert_eq!(fp.secs[target].winhash, ordinary.secs[target].winhash);
+    }
+}
+
+#[test]
 fn verified_table_digests_keep_every_section_hash_for_arbitrary_section_orders() {
     for width in [4, 8] {
         let field = if width == 4 { ".long target+7 - ." } else { ".quad target+7" };
@@ -146,7 +183,7 @@ fn cached_table_proofs_keep_exact_hashes_and_immutable_original_window_values() 
             let pb = decode_patch_blob(&blob).unwrap();
             if !incremental {
                 let geometry = bald_input_cache_fingerprint::geometry::Ordinary::decode(&blob).unwrap();
-                assert_eq!(geometry.section_size(section as u32), Some(body.len as u32));
+                assert_eq!(geometry.section_size(SectionId::try_from_usize(section).unwrap()), Some(body.len as u32));
                 assert!(bald_input_cache_fingerprint::geometry::Ordinary::decode(&blob[..blob.len() - 1]).is_none());
             }
             let reference = fingerprint(&bytes).unwrap();

@@ -100,9 +100,16 @@ pub fn relr_places(image: &Path) -> Vec<u64> {
     let hex = |i: usize| u64::from_str_radix(columns[name + i], 16).unwrap() as usize;
     let (offset, size) = (hex(3), hex(4));
     let file = std::fs::read(image).unwrap();
+    assert_eq!(file[4], 2, "expected ELF64");
+    let (words, tail) = file[offset..offset + size].as_chunks::<8>();
+    assert!(tail.is_empty(), "partial RELR word");
     let (mut places, mut next) = (Vec::new(), 0);
-    for &word in file[offset..offset + size].as_chunks::<8>().0 {
-        let word = u64::from_le_bytes(word);
+    for &word in words {
+        let word = match file[5] {
+            1 => u64::from_le_bytes(word),
+            2 => u64::from_be_bytes(word),
+            other => panic!("invalid ELF byte order {other}"),
+        };
         if word & 1 == 0 {
             places.push(word);
             next = word + 8;

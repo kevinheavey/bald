@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 type Map = FxHashMap<InputSectionId, InputSectionId>;
 // The outer index already identifies the source file.
 type FileMap = FxHashMap<SectionId, InputSectionId>;
-type SymbolNames<'link> = FxHashMap<usize, Vec<(&'link [u8], u8, u8)>>;
+type SymbolNames<'link> = FxHashMap<SectionId, Vec<(&'link [u8], u8, u8)>>;
 
 // The parsed keyed hash supplies the table hash as well as signature identity.
 // Retain the direct member slice so file-map construction needs no extra lookup.
@@ -105,7 +105,7 @@ impl<'link> TwinIndex<'link> {
     /// group members are asked about, so symbols elsewhere (the bulk of an
     /// object's local labels, which LoongArch keeps for relaxation and for
     /// its debug line tables) are not collected.
-    fn names(&self, file: usize, section: usize) -> &[(&'link [u8], u8, u8)] {
+    fn names(&self, file: usize, section: SectionId) -> &[(&'link [u8], u8, u8)] {
         let map = self.symbol_names[file].get_or_init(|| {
             let object = self.files[file];
             let mut member = vec![false; object.sections.len()];
@@ -122,11 +122,7 @@ impl<'link> TwinIndex<'link> {
                     && let Some(section) = object.sym_real_section(index)
                     && member[section.index()]
                 {
-                    map.entry(section.index()).or_default().push((
-                        object.sym_name(symbol),
-                        symbol.st_info,
-                        symbol.st_other,
-                    ));
+                    map.entry(section).or_default().push((object.sym_name(symbol), symbol.st_info, symbol.st_other));
                 }
             }
             for names in map.values_mut() {
@@ -169,7 +165,7 @@ impl<'link> TwinIndex<'link> {
                         && !self.is_dropped(kf, section)
                         && survivor.section_name(&survivor.sections[section]) == name
                         && survivor.section_geometry(section).0 == size
-                        && (self.lld || self.names(fi, member.index()) == self.names(kf, section))
+                        && (self.lld || self.names(fi, member) == self.names(kf, **candidate))
                 }) {
                     found.insert(member, InputSectionId::new(FileId::from_usize_unchecked(kf), twin));
                 }

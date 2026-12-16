@@ -47,7 +47,7 @@ fn an_original_ir_definition_between_native_weak_defaults_prevents_a_false_dupli
     let mut first = CoffObject::parse("first.obj", &bytes[0]).unwrap();
     let second = CoffObject::parse("second.obj", &bytes[1]).unwrap();
     let mut selection = Selection::default();
-    assert!(selection.select(&[&first, &second], &bindings(3), &[0, 4]).unwrap().is_empty());
+    assert!(selection.select(&[&first, &second], &bindings(3), &[0, 4]).is_empty());
     assert!(selection.duplicates.is_empty());
     selection.apply(&mut first);
     assert_eq!(first.symbols[2].storage_class, IMAGE_SYM_CLASS_EXTERNAL);
@@ -62,14 +62,14 @@ fn two_different_native_defaults_before_ir_still_report_the_duplicate() {
     let objects =
         [CoffObject::parse("first.obj", &bytes[0]).unwrap(), CoffObject::parse("second.obj", &bytes[1]).unwrap()];
     let mut selection = Selection::default();
-    selection.select(&[&objects[0], &objects[1]], &bindings(9), &[0, 4]).unwrap();
+    selection.select(&[&objects[0], &objects[1]], &bindings(9), &[0, 4]);
     assert_eq!(
         selection.duplicates,
         [bald_pe_warning::Warning::DuplicateWeak { symbol: "hook".into(), file: "second.obj".into() }]
     );
     let shared = weak_object(b"first");
     let shared = CoffObject::parse("shared.obj", &shared).unwrap();
-    selection.select(&[&objects[0], &shared], &bindings(9), &[0, 4]).unwrap();
+    selection.select(&[&objects[0], &shared], &bindings(9), &[0, 4]);
     assert!(selection.duplicates.is_empty(), "aliases of the same external fallback are compatible");
 }
 
@@ -86,7 +86,7 @@ fn real_ir_weak_definition_replaces_native_tentative_storage() {
     for position in [0, 2] {
         let mut object = CoffObject::parse("common.obj", &bytes).unwrap();
         let mut selection = Selection::default();
-        selection.select(&[&object], &bindings(1), &[position]).unwrap();
+        selection.select(&[&object], &bindings(1), &[position]);
         selection.apply(&mut object);
         assert_eq!(object.symbols[0].common_size(), None);
         assert_eq!((object.symbols[0].section_number, object.symbols[0].value), (0, 0));
@@ -97,7 +97,7 @@ fn real_ir_weak_definition_replaces_native_tentative_storage() {
     let mut absent = bindings(1);
     absent.weak[0].clear();
     absent.weak_winners.clear();
-    selection.select(&[&object], &absent, &[0]).unwrap();
+    selection.select(&[&object], &absent, &[0]);
     selection.apply(&mut object);
     assert_eq!(object.symbols[0].common_size(), Some(4));
 }

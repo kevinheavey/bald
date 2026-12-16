@@ -55,9 +55,15 @@ fn section_at_keeps_its_own_load_address_independent_of_header_at() {
         LldLoadLmas::new(&script, &outputs, &[OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)], false)
             .unwrap()
             .unwrap();
-    assert_eq!(policy.place(0, LoadAnchor { vma: 0x400000, lma: Lma::new(0x700000) }), Lma::new(0x700000));
+    assert_eq!(
+        policy.place(OutputSectionId::from_u32(0), LoadAnchor { vma: 0x400000, lma: Lma::new(0x700000) }),
+        Lma::new(0x700000)
+    );
     // `.probe`'s own AT holds inside the segment, as in GNU ld (LLD #222593).
-    assert_eq!(policy.place(1, LoadAnchor { vma: 0x500000, lma: Lma::new(0x900000) }), Lma::new(0x900000));
+    assert_eq!(
+        policy.place(OutputSectionId::from_u32(1), LoadAnchor { vma: 0x500000, lma: Lma::new(0x900000) }),
+        Lma::new(0x900000)
+    );
 }
 
 #[test]
@@ -77,8 +83,8 @@ fn segment_adjustment_leaves_the_proposed_overlay_history_intact() {
     let mut policy = LldLoadLmas::new(&script, &outputs, &order, false).unwrap().unwrap();
     let first = LoadAnchor { vma: 0x400000, lma: Lma::new(0x1000) };
     let next = LoadAnchor { vma: 0x400040, lma: Lma::new(0x8000) };
-    assert_eq!(policy.place(0, first), first.lma);
-    assert_eq!(policy.place(1, next), Lma::new(0x1040));
+    assert_eq!(policy.place(OutputSectionId::from_u32(0), first), first.lma);
+    assert_eq!(policy.place(OutputSectionId::from_u32(1), next), Lma::new(0x1040));
     let mut overlay = bald_script_symbol_types::snapshots::Overlay::default();
     let mut dot = 0;
     bald_layout_script_output::advance_cursor(&mut overlay, &mut dot, Some(9), (next, 8), true).unwrap();

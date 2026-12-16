@@ -15,7 +15,7 @@ fn parsed<'a>(program: &str, options: &'a [&'a str]) -> Args<'a> {
 
 fn script(position: usize, text: &[u8]) -> ImplicitScript {
     let mut parsed = bald_input_script::parse_for(text, None, true).unwrap().unwrap();
-    let mut script = bald_input_script::directives(&format!("positional-{position}.ld"), &mut parsed).unwrap();
+    let mut script = bald_input_script::directives(&format!("positional-{position}.ld"), &mut parsed);
     script.position = position.into();
     script
 }
@@ -297,7 +297,7 @@ fn gnu_positional_layout_keeps_default_with_interleaved_assignments() {
                 let text: &[u8] = if *name == "pm.ld" { b"SECTIONS { .mine : { *(.tag) } }" } else { b"yy = 4;" };
                 // GNU parsing carries the default-layout policy into replay.
                 let mut parsed = bald_input_script::parse_for(text, None, false).unwrap().unwrap();
-                let mut input = bald_input_script::directives(name, &mut parsed).unwrap();
+                let mut input = bald_input_script::directives(name, &mut parsed);
                 input.position = position.into();
                 input
             })

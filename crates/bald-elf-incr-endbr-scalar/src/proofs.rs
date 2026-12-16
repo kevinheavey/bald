@@ -1,6 +1,7 @@
 use super::{
     BoundTarget, FieldTarget, Member, PatchMode, Reference, Repair, Scalar, SectionId, Targets, Writes, nonallocated,
 };
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_incr_endbr_codec::Binding;
 pub type Headers = (bald_elf_image_headers::Header, Vec<bald_elf_abi::Shdr>);
 // One placed section, no other patches or recorded landing pads. These

@@ -1,3 +1,4 @@
+use crate::Ledger;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_incr_state::state::State;
 use bald_relink_reason::Decline;
@@ -5,16 +6,17 @@ use std::collections::BTreeMap;
 
 #[inline(always)]
 pub fn activate(state: &mut State<'_>, requests: &[u128]) -> Result<Vec<u128>, Decline> {
-    if requests.is_empty() || state.pseudo.is_none() {
+    if requests.is_empty() {
         return Ok(Vec::new());
     }
-    activate_present(state, requests)
-}
-#[inline(never)]
-fn activate_present(state: &mut State<'_>, requests: &[u128]) -> Result<Vec<u128>, Decline> {
-    let Some(bytes) = &state.pseudo else {
+    let Some(ledger) = Ledger::take(state) else {
         return Ok(Vec::new());
     };
+    activate_present(ledger, requests)
+}
+#[inline(never)]
+fn activate_present(mut ledger: Ledger<'_, '_>, requests: &[u128]) -> Result<Vec<u128>, Decline> {
+    let Ledger { state, bytes } = &mut ledger;
     let view = View::parse(bytes).ok_or("unreadable runtime pseudo-relocation ledger")?;
     let mut activated = BTreeMap::new();
     for &key in requests {
@@ -46,6 +48,6 @@ fn activate_present(state: &mut State<'_>, requests: &[u128]) -> Result<Vec<u128
     for (key, value) in activated {
         state.add(key, value);
     }
-    state.pseudo = Some(next);
+    *bytes = next;
     Ok(keys)
 }

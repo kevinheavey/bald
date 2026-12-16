@@ -1,6 +1,7 @@
 use bald_dso_definitions::DsoSym;
 use bald_dynamic::SharedObject;
 use bald_elf_types::STT_OBJECT;
+use bald_input_types::DsoId;
 use bald_par::{Once, Par};
 use rustc_hash::FxHashMap;
 
@@ -19,16 +20,16 @@ impl<'link> StrongAliases<'link> {
         &self,
         par: &Par,
         dsos: &[SharedObject<'link>],
-        provider: usize,
+        provider: DsoId,
         symbol: &DsoSym<'link>,
     ) -> Option<Alias<'link>> {
         if !symbol.weak || symbol.sym_type != STT_OBJECT || symbol.is_absolute() || symbol.is_common() {
             return None;
         }
-        let source = dsos.get(provider)?;
+        let source = dsos.get(provider.index())?;
         let count = dsos.len();
         let libraries = self.libraries.get_or_init(|| (0..count).map(|_| Once::new()).collect());
-        let cell = libraries.get(provider)?;
+        let cell = libraries.get(provider.index())?;
         if cell.get().is_none() {
             // A walk first fills the library's records, in parallel: here,
             // since the cell's initializer (which others wait on) cannot.

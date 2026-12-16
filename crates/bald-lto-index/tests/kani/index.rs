@@ -27,7 +27,13 @@ mod proofs {
         };
         let a = [u8::from(first)];
         let b = [u8::from(second)];
-        let mut request = std::mem::ManuallyDrop::new(Plan::take("p", &mut options, Path::new("o"), 0, &[]));
+        let mut request = std::mem::ManuallyDrop::new(Plan::take(
+            "p",
+            &mut options,
+            Path::new("o"),
+            bald_lto_abi::OutputKind::Relocatable,
+            &[],
+        ));
         let plan = request.as_mut().unwrap();
         plan.inputs.push((0, "a".into(), &a));
         plan.inputs.push((1, "b".into(), &b));

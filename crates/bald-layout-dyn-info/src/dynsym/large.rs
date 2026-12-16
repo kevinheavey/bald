@@ -17,7 +17,7 @@
             }
             // SAFETY: prefix sums give distinct reserved ranges; runs partition hash slots.
             unsafe {
-                write_name(base, offset.index(), name);
+                write_name(base, offset, name);
                 hashes_out.write(run * RUN + index, dynamic_symbol_hashes(name, policy.hash_style).into());
             }
         }

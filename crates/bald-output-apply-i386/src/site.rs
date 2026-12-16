@@ -265,7 +265,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         resolver as i64
     } else if rtype == R_386_SIZE32 {
         // A SIZE relocation's S is the symbol's size.
-        let section = job.section.section().index();
+        let section = job.section.section();
         layout.size_in_place(obj, resolution, section, target).unwrap_or(0) as i64
     } else if rtype == R_386_PC32 && (layout.pie || layout.shared) && loader_pc32(&site, target) {
         // The loader adds S - P to the addend kept in place.

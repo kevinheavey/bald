@@ -566,8 +566,7 @@ pub fn bin_finish<'link>(
         osec.size = 16 + size;
         Some(MetadataSection::new(s, gnu_properties))
     };
-    let sframe =
-        bald_layout_bin_sframe::merge(par, diagnostics, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
+    let sframe = bald_layout_bin_sframe::merge(par, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
     let discarded = |name: &[u8]| {
         opts.script.and_then(|sc| sc.claim_linker_made(name)) == Some(bald_script_sections::Place::Discard)
     };
@@ -633,7 +632,7 @@ pub fn bin_finish<'link>(
             } else {
                 return false;
             };
-            note.value.iter().any(|property| property.kind == kind && property.first() as u32 & bit != 0)
+            note.value.iter().any(|property| property.kind() == kind && property.first() as u32 & bit != 0)
         }),
         gnu_property,
         riscv_attributes,

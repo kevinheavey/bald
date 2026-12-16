@@ -13,6 +13,7 @@ use bald_coff_types::{
     IMAGE_REL_ARM64_SECREL, IMAGE_REL_ARM64_SECREL_HIGH12A, IMAGE_REL_ARM64_SECREL_LOW12A,
     IMAGE_REL_ARM64_SECREL_LOW12L, IMAGE_REL_ARM64_SECTION, Reloc,
 };
+use bald_pe_write_types::InputSectionRef;
 
 /// Optional proofs collected by the full image's existing relocation pass.
 #[derive(Clone, Copy)]
@@ -66,18 +67,17 @@ impl<'a> RelocationOptions<'a> {
     pub fn proof<'s>(
         &self,
         object: &'s bald_coff::CoffObject<'_>,
-        oi: usize,
-        si: usize,
+        input: InputSectionRef,
         roles: &'s [Option<bald_pe_comdat::Comdat<'s>>],
     ) -> Option<SectionProof<'a, 's>> {
+        let si = input.section().index();
         Some(SectionProof {
             targets: self.interiors?,
             machine: self.machine,
             source: object.section_data(&object.sections[si]),
             symbols: &object.symbols,
             roles,
-            oi,
-            si,
+            input,
             unwind: unwind(object.section_name_at(si)),
             shared: None,
             entry: Vec::new(),
@@ -92,8 +92,7 @@ pub struct SectionProof<'a, 's> {
     source: &'s [u8],
     symbols: &'s [bald_coff_types::Symbol],
     roles: &'s [Option<bald_pe_comdat::Comdat<'s>>],
-    oi: usize,
-    si: usize,
+    input: InputSectionRef,
     unwind: bool,
     shared: Option<bool>,
     /// What the section adds to its object's targets: they take its lock
@@ -106,7 +105,7 @@ impl Drop for SectionProof<'_, '_> {
     fn drop(&mut self) {
         for (found, targets) in [(&mut self.entry, &self.targets.entry), (&mut self.retained, &self.targets.retained)] {
             if !found.is_empty() {
-                targets[self.oi].with(|targets| targets.append(found));
+                targets[self.input.object().index()].with(|targets| targets.append(found));
             }
         }
     }
@@ -126,19 +125,19 @@ impl SectionProof<'_, '_> {
         if private {
             // One data dependency proves the object must not retain a shared
             // contribution. Avoid recording every relocation to the same pool.
-            if !code && self.targets.data[self.oi].load(std::sync::atomic::Ordering::Relaxed) {
+            if !code && self.targets.data[self.input.object().index()].load(std::sync::atomic::Ordering::Relaxed) {
                 return;
             }
             let shared = self.shared.get_or_insert_with(|| {
                 // Both eligibility and classification are immutable for this section.
                 // Leader classification already proves an external definition;
                 // only associative sections need a symbol-table search.
-                shareable(self.roles, self.si)
-                    && (matches!(self.roles[self.si], Some(bald_pe_comdat::Comdat::Leader { .. }))
+                shareable(self.roles, self.input.section().index())
+                    && (matches!(self.roles[self.input.section().index()], Some(bald_pe_comdat::Comdat::Leader { .. }))
                         || self.symbols.iter().any(|symbol| {
                             symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                                 && symbol.section_number > 0
-                                && symbol.section_number as usize - 1 == self.si
+                                && symbol.section_number as usize - 1 == self.input.section().index()
                         }))
             });
             if *shared {
@@ -148,7 +147,7 @@ impl SectionProof<'_, '_> {
                         self.retained.push(target);
                     }
                 } else {
-                    self.targets.data[self.oi].store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.targets.data[self.input.object().index()].store(true, std::sync::atomic::Ordering::Relaxed);
                 }
             }
         } else if code && has_addend(self.machine, relocation, self.source) {

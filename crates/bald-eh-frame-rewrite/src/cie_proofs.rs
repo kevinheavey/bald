@@ -52,7 +52,8 @@ fn cie_rewrite_changes_exactly_the_fde_encoding() {
     let mut raw: [u8; 20] = kani::any();
     let version = raw[8];
     kani::assume(matches!(version, 1 | 3 | 4));
-    let word = if kani::any() { 4 } else { 8 };
+    let address = super::AddressWidth::from_elf32(kani::any());
+    let word = address as usize;
     let big = kani::any::<bool>();
     raw[..4].copy_from_slice(&if big { 16u32.to_be_bytes() } else { 16u32.to_le_bytes() });
     raw[4..8].fill(0);
@@ -74,7 +75,7 @@ fn cie_rewrite_changes_exactly_the_fde_encoding() {
         4 | 12 => 8,
         _ => 0,
     };
-    let Ok(result) = super::cie(&raw, word, big) else { panic!("unexpected rejection") };
+    let Ok(result) = super::cie(&raw, address, big) else { panic!("unexpected rejection") };
     let convert = layout_ok && width > 0;
     assert!(result.is_some() == convert);
     kani::cover!(!layout_ok && width != 0, "unsupported v4 layout skips conversion");
@@ -124,7 +125,9 @@ fn conversion_preserves_signed_data_alignment() {
     }
     full[24] = if kani::any() { 0x7f } else { 0 };
     full[25..].copy_from_slice(&[16, 1, 0]);
-    let Ok(Some(plan)) = super::cie(&full, 8, false) else { panic!("valid data alignment rejected") };
+    let Ok(Some(plan)) = super::cie(&full, super::AddressWidth::Bits64, false) else {
+        panic!("valid data alignment rejected")
+    };
     full[27] = 0x1c;
     let probe = kani::any_where(|p: &usize| *p < full.len());
     assert!(plan.encoding == 0x1c && plan.record.bytes.len() == full.len());

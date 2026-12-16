@@ -2,7 +2,7 @@
 fn requested_layout_stands_for_the_options() {
     let incremental = |flags: &[&str], requested: Option<bool>, allowed: bool| {
         let args: Vec<_> = ["-o", "test.wasm"].into_iter().chain(flags.iter().copied()).chain(["a.o"]).collect();
-        super::parse_with(&args, false, requested, allowed, None, None).unwrap().unwrap().0.incremental
+        super::parse_with(&args, false, requested, allowed, None).unwrap().unwrap().0.incremental
     };
     for allowed in [true, false] {
         assert!(incremental(&["-O2"], Some(true), allowed));
@@ -15,7 +15,8 @@ fn requested_layout_stands_for_the_options() {
 fn objects_decide_when_nothing_else_does() {
     let incremental = |flags: &[&str], probe: super::DebugProbe| {
         let args: Vec<_> = ["-o", "test.wasm"].into_iter().chain(flags.iter().copied()).chain(["a.o"]).collect();
-        super::parse_with(&args, false, None, true, Some(probe), None).unwrap().unwrap().0.incremental
+        let probes = super::Probes { debug: probe, detect: None };
+        super::parse_with(&args, false, None, true, Some(probes)).unwrap().unwrap().0.incremental
     };
     let debug: super::DebugProbe = |_| Some(true);
     let release: super::DebugProbe = |_| Some(false);

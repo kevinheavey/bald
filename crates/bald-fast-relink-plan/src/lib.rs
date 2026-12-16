@@ -13,6 +13,12 @@ pub enum FastVerdict {
     Patch(FastPatchPlan),
 }
 
+impl From<Result<NullUpdatePlan, FastRelinkMiss>> for FastVerdict {
+    fn from(proof: Result<NullUpdatePlan, FastRelinkMiss>) -> Self {
+        proof.map_or_else(Self::Full, Self::Null)
+    }
+}
+
 /// Why the read-only fast-relink proof declined. These are compact stage
 /// outcomes rather than allocated diagnostics, so retaining the reason adds
 /// no filesystem work and no strings to the hot proof.

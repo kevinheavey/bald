@@ -4,6 +4,31 @@
 use crate::{Dyn, Dyn32, Ehdr, Ehdr32, Phdr, Phdr32, Rel32, Rela, Rela32, Shdr, Shdr32, Sym, Sym32};
 use core::mem::{offset_of, size_of};
 
+/// The two ELF file classes. Select sizes from the ABI records used to
+/// read and write the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElfClass {
+    Elf32,
+    Elf64,
+}
+impl ElfClass {
+    #[inline]
+    pub const fn header_size(self) -> u64 {
+        match self {
+            Self::Elf32 => ELF32.ehdr_size as u64,
+            Self::Elf64 => ELF64.ehdr_size as u64,
+        }
+    }
+
+    #[inline]
+    pub const fn word_size(self) -> u64 {
+        match self {
+            Self::Elf32 => ELF32.word as u64,
+            Self::Elf64 => ELF64.word as u64,
+        }
+    }
+}
+
 /// Byte offsets (`e_*`, `p_*`, `sh_*`, `st_*`) and record sizes of one ELF
 /// class.
 #[derive(Debug, Eq, PartialEq)]
@@ -101,10 +126,12 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::{ELF32, ELF64};
+    use super::{ELF32, ELF64, ElfClass};
 
     #[test]
     fn layouts_match_the_elf_specification() {
+        assert_eq!((ElfClass::Elf32.header_size(), ElfClass::Elf32.word_size()), (52, 4));
+        assert_eq!((ElfClass::Elf64.header_size(), ElfClass::Elf64.word_size()), (64, 8));
         assert_eq!(
             (ELF64.ehdr_size, ELF64.e_shoff, ELF64.e_shentsize, ELF64.e_shnum, ELF64.e_shstrndx),
             (64, 40, 58, 60, 62)

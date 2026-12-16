@@ -28,7 +28,7 @@ impl Selection {
         bindings: &bald_pe_lto_support::symbols::Bindings,
         positions: &[usize],
     ) -> Result<Vec<(usize, Vec<u8>)>> {
-        let rejected = self.weak.select(native, bindings, positions)?;
+        let rejected = self.weak.select(native, bindings, positions);
         if self.duplicate_weak {
             if !self.force_multiple
                 && let Some(first) = self.weak.duplicates.first()

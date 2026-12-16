@@ -1,4 +1,4 @@
-use bald_elf_abi::{Phdr, Rela, Sym};
+use bald_elf_abi::{Phdr, Rela, Sym, layout::ElfClass};
 use bald_elf_types::Arch;
 use bald_got_types::{GotOffset, GotTable, GotTarget};
 use bald_input_types::{DynamicSymbolId, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolValue};
@@ -184,11 +184,11 @@ const _: [(); 48] = [(); std::mem::size_of::<PltSections>()];
 impl PltSections {
     /// Only SPARC's `.plt` is its own `.got.plt`, and its entries past the 1 MiB
     /// reach of a branch to the loader's resolver change shape.
-    fn entry_offset(&self, index: u64) -> u64 {
+    fn entry_offset(&self, slot: PltSlotId) -> u64 {
         if self.got == self.code {
-            return bald_elf_sparc64_plt::plt_entry_offset(index);
+            return bald_elf_sparc64_plt::plt_entry_offset(u64::from(slot.get()));
         }
-        self.header_size + index * self.entry_size
+        self.header_size + u64::from(slot.get()) * self.entry_size
     }
 }
 
@@ -597,7 +597,7 @@ impl DynInfo {
     fn plt_entry(&self, gidx: GlobalId) -> Option<(OutputSectionId, u64)> {
         let sections = self.layout.plt.entries()?;
         let entry = *self.metadata.plt_map.get(&gidx)?;
-        Some((sections.code, sections.entry_offset(entry.get() as u64)))
+        Some((sections.code, sections.entry_offset(entry)))
     }
 
     /// The storage that defines an import in this image, section-relative:
@@ -987,8 +987,8 @@ pub const BUILD_ID_LEN: usize = 20;
 pub const SHA256_BUILD_ID_LEN: usize = 32;
 
 /// Address of the ELF header when an actual LOAD covers its file bytes.
-pub fn loaded_header_address(headers: Option<&[Phdr]>, segments: &[Segment], word_size: u64) -> Option<u64> {
-    let size = if word_size == 8 { 64 } else { 52 };
+pub fn loaded_header_address(headers: Option<&[Phdr]>, segments: &[Segment], class: ElfClass) -> Option<u64> {
+    let size = class.header_size();
     if let Some(headers) = headers {
         headers
             .iter()

@@ -5,7 +5,7 @@
 
 mod expr;
 
-use bald_itanium_demangle_ast::{Id, Kind, Tree};
+use bald_itanium_demangle_ast::{Id, Kind, Numbered, StaticName, Tree};
 use bald_itanium_demangle_parse::{Hooks, Parser, R, UnresolvedSpelling};
 
 use expr::{expr_primary, expression};
@@ -172,7 +172,7 @@ fn local_name_with<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
     let name = if p.peek() == b's' {
         p.pos += 1;
         p.discriminator()?;
-        p.static_name(Kind::Name, "string literal")
+        p.tree.static_name(StaticName::Name, "string literal")
     } else {
         let mut default_arg = None;
         if p.check(b'd') {
@@ -183,7 +183,7 @@ fn local_name_with<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
             p.discriminator()?;
         }
         match default_arg {
-            Some(num) if !LLVM => p.numbered(Kind::DefaultArg, Some(name), num),
+            Some(num) if !LLVM => p.tree.numbered(Numbered::DefaultArg(name), num),
             _ => name,
         }
     };
@@ -286,7 +286,7 @@ fn special_name(p: &mut Parser<'_>) -> R<Id> {
         (b'G', b'R') => {
             let name = p.name()?;
             let n = p.number()?;
-            let number = p.numbered(Kind::Number, None, n);
+            let number = p.tree.numbered(Numbered::Number, n);
             Some(p.add(Kind::Reftemp, Some(name), Some(number)))
         }
         (b'G', b'I') => {

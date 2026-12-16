@@ -3,7 +3,7 @@ pub mod inputs;
 pub mod unwind;
 use bald_elf_abi::Phdr;
 use bald_elf_types::{Arch, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_PROGBITS};
-use bald_layout_merge_types::{OutputSection, OutputSectionId, segment_perm};
+use bald_layout_merge_types::{LoadPermissions, OutputSection, OutputSectionId, segment_perm};
 use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_state::Replayed;
 use bald_layout_script_types::MemoryRegionUsage;
@@ -65,7 +65,7 @@ impl OrderKey {
 struct ScriptSection<'a> {
     command: i64,
     rank: u32,
-    permissions: u32,
+    permissions: LoadPermissions,
     name: &'a [u8],
     nobits: bool,
 }
@@ -101,19 +101,30 @@ pub fn fed_sections(outsecs: &[OutputSection], placements: &[&mut [Placement]]) 
 }
 
 /// Resolve explicit input ownership before implicit same-name hosting.
-fn absorbed_into(sc: &Sections, outsecs: &[OutputSection], fed: &[bool], section: usize) -> Option<usize> {
+fn absorbed_into(
+    sc: &Sections,
+    outsecs: &[OutputSection],
+    fed: &[bool],
+    section: OutputSectionId,
+) -> Option<OutputSectionId> {
     let o = &outsecs[section];
-    if let Some(host) = outsecs[section].combined_host() {
-        return Some(host.index());
+    if let Some(host) = o.combined_host() {
+        return Some(host);
     }
     if (!sc.lld && o.script_index().is_some())
         || (sc.lld && !o.backend_metadata.produced())
-        || fed.get(section).copied().unwrap_or(false)
+        || fed.get(section.index()).copied().unwrap_or(false)
     {
         return None;
     }
+    let named_host = |name: &[u8]| {
+        outsecs
+            .iter()
+            .position(|x| x.name.as_ref() == name && x.script_index().is_some())
+            .map(OutputSectionId::from_usize_unchecked)
+    };
     if sc.lld && o.name.as_ref() == b".dynbss" && sc.place(sc.linker_file(), &o.name, o.flags).is_none() {
-        return outsecs.iter().position(|x| x.name.as_ref() == b".bss" && x.script_index().is_some());
+        return named_host(b".bss");
     }
     let claim = sc.claim_linker_made(&o.name).or_else(|| {
         sc.place(sc.linker_file(), &o.name, o.flags).filter(|p| {
@@ -127,17 +138,17 @@ fn absorbed_into(sc: &Sections, outsecs: &[OutputSection], fed: &[bool], section
         && sc.insert().is_none()
         && o.backend_metadata.produced()
         && o.script_index().is_none()
-        && let Some(host) = outsecs.iter().position(|host| host.name == o.name && host.script_index().is_some())
+        && let Some(host) = named_host(&o.name)
     {
         return Some(host);
     }
     if sc.lld && claim.is_none() && !sc.default_precedes {
-        return outsecs.iter().position(|x| x.name == o.name && x.script_index().is_some());
+        return named_host(&o.name);
     }
     match claim? {
         bald_script_sections::Place::Into { rank, .. } => {
             let command = sc.commands().iter().position(|c| matches!(c, Command::Output(o) if o.body.iter().any(|c| matches!(c, bald_script_sections::SecCommand::Input(i) if i.rank == rank))))?;
-            outsecs.iter().position(|x| x.script_index() == Some(command))
+            outsecs.iter().position(|x| x.script_index() == Some(command)).map(OutputSectionId::from_usize_unchecked)
         }
         bald_script_sections::Place::Discard => None,
     }
@@ -154,7 +165,7 @@ pub fn drop_absorbed(sc: &Sections, outsecs: &[OutputSection], fed: &[bool], ord
                     bald_elf_types::SHT_REL | bald_elf_types::SHT_RELA | bald_elf_types::SHT_RELR
                 )
             || sc.claim_linker_made(&outsecs[*s].name) != Some(bald_script_sections::Place::Discard))
-            && absorbed_into(sc, outsecs, fed, s.index()).is_none_or(|host| host == s.index())
+            && absorbed_into(sc, outsecs, fed, *s).is_none_or(|host| host == *s)
     });
 }
 
@@ -257,9 +268,9 @@ pub fn order_keys(
                         None
                     } else if o.flags & SHF_TLS != 0 {
                         Some(if o.is_nobits() { b".tbss" } else { b".tdata" })
-                    } else if perm & PF_X != 0 {
+                    } else if perm.bits() & PF_X != 0 {
                         Some(b".text")
-                    } else if perm & PF_W != 0 {
+                    } else if perm.bits() & PF_W != 0 {
                         Some(if o.is_nobits() { b".bss" } else { b".data" })
                     } else {
                         Some(b".rodata")

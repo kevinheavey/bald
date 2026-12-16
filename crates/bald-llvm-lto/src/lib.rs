@@ -191,7 +191,7 @@ impl Session {
     }
 
     pub fn has_objc(&self, data: &[u8]) -> Result<bool> {
-        match self.lib.has_objc_category(data)? {
+        match self.lib.has_objc_category(data) {
             Some(true) => Ok(true),
             Some(false) | None => bald_llvm_irsymtab::bitstream::has_objc_or_swift(data),
         }

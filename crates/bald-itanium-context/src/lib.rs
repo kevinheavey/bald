@@ -1,5 +1,5 @@
 //! LLVM template levels, synthetic parameters, and constraint identities.
-use bald_itanium_demangle_ast::{Id, Kind, Text, Tree};
+use bald_itanium_demangle_ast::{Id, Kind, Numbered, StaticName, Text, Tree};
 #[derive(Default)]
 pub struct Context {
     pub levels: Vec<Option<Vec<Id>>>,
@@ -31,7 +31,7 @@ impl Context {
         };
         let index = self.synthetic[slot];
         self.synthetic[slot] += 1;
-        let id = tree.numbered(Kind::SyntheticParam, None, i64::from(index));
+        let id = tree.numbered(Numbered::SyntheticParam, i64::from(index));
         tree.node_mut(id).text = Text::Static(prefix);
         if register && let Some(Some(params)) = self.levels.last_mut() {
             params.push(id);
@@ -54,7 +54,7 @@ impl Context {
             return Some(tree.name_from(start, end - start - 1));
         }
         if self.forward && level == 0 {
-            let id = tree.numbered(Kind::TemplateParam, None, index as i64);
+            let id = tree.numbered(Numbered::TemplateParam, index as i64);
             self.forward_refs.push(id);
             return Some(id);
         }
@@ -67,7 +67,7 @@ impl Context {
             if level == self.levels.len() {
                 self.levels.push(None);
             }
-            return Some(tree.static_name(Kind::Name, "auto"));
+            return Some(tree.static_name(StaticName::Name, "auto"));
         }
         None
     }
@@ -162,7 +162,7 @@ pub fn identifier(tree: &mut Tree<'_>, pos: &mut usize, len: usize) -> Option<Id
     };
     *pos += len;
     if len >= 10 && name.starts_with(b"_GLOBAL_") && matches!(name[8], b'.' | b'_' | b'$') && name[9] == b'N' {
-        return Some(tree.static_name(Kind::Name, "(anonymous namespace)"));
+        return Some(tree.static_name(StaticName::Name, "(anonymous namespace)"));
     }
     Some(tree.name_from(start, len))
 }

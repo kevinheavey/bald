@@ -61,25 +61,22 @@ pub struct Replacing<'a> {
     /// read them at, and their new bytes.
     pub servers: Vec<(&'a str, &'a [u8])>,
 }
-/// `sections` is the image's new section table, when the patch changed it.
 /// `pdb` is the PDB's bytes, and the file they map, if any: large streams
 /// are read from it rather than through the map.
-#[expect(clippy::too_many_arguments, reason = "a patch's PDB, its changes and a `Par`")]
 pub fn prepare(
     par: &bald_par::Par,
     pdb: (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
-    sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
     page_size: Option<u32>,
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    prepare_with_aliases(par, pdb, guid, changes, sections, page_size, replacing, None, phase)
+    prepare_with_aliases(par, pdb, guid, changes, None, page_size, replacing, None, phase)
         .map_err(|error| format!("{error:#}"))
 }
 
-/// As `prepare`, resolving aliases against the same public records the patch edits.
+/// As `prepare`, with an optional updated section table and public alias bindings.
 #[expect(clippy::too_many_arguments, reason = "prepare with public alias bindings")]
 pub fn prepare_with_aliases(
     par: &bald_par::Par,

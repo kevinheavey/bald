@@ -11,8 +11,6 @@ fn update_exact_extent(
         return if cursor == 0 { Ok(()) } else { Err("a changed object adds to a linker-made section") };
     }
     *changed |= cursor != previous;
-    let size = extent.allocated();
-    let tail = size.checked_sub(cursor).ok_or("custom section overflow")?;
-    *extent = bald_macho_core::SectionExtent::checked(size, tail).unwrap();
+    *extent = extent.with_used(cursor).ok_or("custom section overflow")?;
     Ok(())
 }

@@ -1,3 +1,28 @@
+// The parallel layout cache uses the address of the canonical spelling.
+// Keep common outputs together so an unrelated change to string placement
+// cannot make them evict one another. bald-layout-bin-core checks the spacing.
+#[repr(C)]
+struct OutputNames {
+    text: [u8; 5],
+    rodata: [u8; 7],
+    data: [u8; 5],
+    bss: [u8; 4],
+    tdata: [u8; 6],
+    tbss: [u8; 5],
+    data_rel_ro: [u8; 12],
+    gcc_except_table: [u8; 17],
+}
+static OUTPUT: OutputNames = OutputNames {
+    text: *b".text",
+    rodata: *b".rodata",
+    data: *b".data",
+    bss: *b".bss",
+    tdata: *b".tdata",
+    tbss: *b".tbss",
+    data_rel_ro: *b".data.rel.ro",
+    gcc_except_table: *b".gcc_except_table",
+};
+
 #[inline(always)]
 fn section_prefix(name: &[u8], prefix: &[u8]) -> bool {
     name == prefix || name.starts_with(prefix) && name.get(prefix.len()) == Some(&b'.')
@@ -10,31 +35,31 @@ pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
     // Dispatch on the first byte after '.'. Within a bucket order matters: `.data.rel.ro` must precede `.data` because both match `.data.rel.ro.*`.
     let canonical: Option<&'link [u8]> = match name.get(1) {
         Some(b't') => {
-            if section_prefix(name, b".text") {
-                Some(b".text")
-            } else if section_prefix(name, b".tbss") || name == b".tcommon" {
-                Some(b".tbss")
-            } else if section_prefix(name, b".tdata") {
-                Some(b".tdata")
+            if section_prefix(name, &OUTPUT.text) {
+                Some(&OUTPUT.text)
+            } else if section_prefix(name, &OUTPUT.tbss) || name == b".tcommon" {
+                Some(&OUTPUT.tbss)
+            } else if section_prefix(name, &OUTPUT.tdata) {
+                Some(&OUTPUT.tdata)
             } else {
                 None
             }
         }
         Some(b'd') => {
-            if section_prefix(name, b".data.rel.ro") {
-                Some(b".data.rel.ro")
-            } else if section_prefix(name, b".data") {
-                Some(b".data")
+            if section_prefix(name, &OUTPUT.data_rel_ro) {
+                Some(&OUTPUT.data_rel_ro)
+            } else if section_prefix(name, &OUTPUT.data) {
+                Some(&OUTPUT.data)
             } else {
                 None
             }
         }
-        Some(b'r') if section_prefix(name, b".rodata") => Some(b".rodata"),
+        Some(b'r') if section_prefix(name, &OUTPUT.rodata) => Some(&OUTPUT.rodata),
         Some(b's') if section_prefix(name, b".srodata") => Some(b".srodata"),
-        Some(b'b') if section_prefix(name, b".bss") => Some(b".bss"),
+        Some(b'b') if section_prefix(name, &OUTPUT.bss) => Some(&OUTPUT.bss),
         Some(b'i') if section_prefix(name, b".init_array") => Some(b".init_array"),
         Some(b'f') if section_prefix(name, b".fini_array") => Some(b".fini_array"),
-        Some(b'g') if section_prefix(name, b".gcc_except_table") => Some(b".gcc_except_table"),
+        Some(b'g') if section_prefix(name, &OUTPUT.gcc_except_table) => Some(&OUTPUT.gcc_except_table),
         Some(b'p') if name == b".preinit_array" => Some(b".preinit_array"),
         // 32-bit ARM's unwind tables, one index and one table per function, even with no dot after the prefix: clang names a function's in
         // `section("farcode")` `.ARM.exidxfarcode`, and the unwinder only searches the one table (GNU ld's `*(.ARM.exidx*)`, lld's type).
@@ -67,18 +92,18 @@ pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
     // default script collects each into the ordinary section for its kind, and a `.gnu.linkonce.t.*` left standing on its own would be a separate
     // one-function output section per definition.
     if section_prefix(name, b".gnu.linkonce.d.rel.ro") {
-        return b".data.rel.ro";
+        return &OUTPUT.data_rel_ro;
     }
     if let Some(rest) = name.strip_prefix(b".gnu.linkonce.".as_slice())
         && let Some(kind) = rest.split(|&b| b == b'.').next()
     {
         return match kind {
-            b"t" => b".text",
-            b"td" => b".tdata",
-            b"tb" => b".tbss",
-            b"r" => b".rodata",
-            b"d" | b"s" => b".data",
-            b"b" | b"sb" => b".bss",
+            b"t" => &OUTPUT.text,
+            b"td" => &OUTPUT.tdata,
+            b"tb" => &OUTPUT.tbss,
+            b"r" => &OUTPUT.rodata,
+            b"d" | b"s" => &OUTPUT.data,
+            b"b" | b"sb" => &OUTPUT.bss,
             b"l" => b".ldata",
             b"lr" => b".lrodata",
             b"lb" => b".lbss",
@@ -444,7 +469,7 @@ pub fn named_by_relocatable_script(name: &[u8], machine: u16) -> bool {
 /// Additional GNU default-script wildcards that do not use dot-prefix naming.
 pub fn gnu_extra_output_name(name: &[u8]) -> &[u8] {
     if name == b".stub" {
-        b".text"
+        &OUTPUT.text
     } else if name.starts_with(b".debug_line.") || name == b".debug_line_end" {
         b".debug_line"
     } else if name.starts_with(b".gnu_extab") {
@@ -486,20 +511,20 @@ pub fn emulation_named(name: &[u8], machine: u16) -> bool {
 
 #[inline]
 pub fn text_group(name: &[u8]) -> u8 {
-    if name.len() < 9 {
+    let [_, b't', _, _, _, _, group, _, .., last] = *name else {
+        return 5;
+    };
+    if !matches!(group, b'u' | b'e' | b's' | b'h') && last != b'y' {
         return 5;
     }
-    if name[1] != b't' || (!matches!(name[6], b'u' | b'e' | b's' | b'h') && name[name.len() - 1] != b'y') {
-        return 5;
-    }
-    special_text_group(name)
+    special_text_group(name, group, last)
 }
 #[cold]
-fn special_text_group(name: &[u8]) -> u8 {
-    if name[name.len() - 1] == b'y' && name.ends_with(b"_unlikely") && name.starts_with(b".text.") {
+fn special_text_group(name: &[u8], group: u8, last: u8) -> u8 {
+    if last == b'y' && name.ends_with(b"_unlikely") && name.starts_with(b".text.") {
         return 0;
     }
-    match name[6] {
+    match group {
         b'u' if name == b".text.unlikely" || name.starts_with(b".text.unlikely.") => 0,
         b'e' if name == b".text.exit" || name.starts_with(b".text.exit.") => 1,
         b's' if name == b".text.startup" || name.starts_with(b".text.startup.") => 2,

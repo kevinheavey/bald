@@ -43,13 +43,8 @@ pub fn write(out: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'_>,
                 .deletions
                 .remap(InputSectionId::new(file_id, site.section()), relocation.r_offset.into())
                 .get();
-            let input_offset = bald_layout_placement::legacy::offset(
-                object,
-                site.section().index(),
-                output,
-                input_offset,
-                layout.target.lld,
-            )?;
+            let input_offset =
+                bald_layout_placement::legacy::offset(object, site.section(), output, input_offset, layout.target.lld)?;
             let address = output.addr + placement.offset + input_offset;
             for value in [address, R_X86_64_IRELATIVE as u64, layout.synthetic.iplt_resolvers[slot.index()]] {
                 Le::put_at::<u64>(out, offset, value);

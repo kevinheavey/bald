@@ -29,8 +29,8 @@ impl<'a, 'link> MergeLayout<'a, 'link> {
         obj: &ObjectFile<'link>,
         resolution: &'a bald_resolve_types::Resolution<'_>,
     ) -> Self {
-        let section = job.section.section().index();
-        let tombstone = if obj.sections[section].sh_flags & bald_elf_types::SHF_ALLOC == 0 {
+        let section = job.section.section();
+        let tombstone = if obj.sections[section.index()].sh_flags & bald_elf_types::SHF_ALLOC == 0 {
             bald_output_apply_routing::discarded::tombstone(obj, section, layout.dead_reloc, layout.lld)
         } else {
             None
@@ -51,11 +51,11 @@ impl<'a, 'link> MergeLayout<'a, 'link> {
 /// loop variants with no runtime branch.
 ///
 /// # Safety
-/// `sym_idx` must index `obj.symbols`, `values`, and `symbol_flags`.
+/// `symbol` must index `obj.symbols`, `values`, and `symbol_flags`.
 /// ```compile_fail,E0133
-/// use bald_input_types::{ObjectFile, SymbolValue};
+/// use bald_input_types::{ObjectFile, SymbolId, SymbolValue};
 /// fn unchecked(obj: &ObjectFile, values: &[SymbolValue], merge: &[u8]) {
-///     let _ = bald_output_apply_merge::symbol_value::<true>(obj, values, merge, usize::MAX);
+///     let _ = bald_output_apply_merge::symbol_value::<true>(obj, values, merge, SymbolId::from_u32(0));
 /// }
 /// ```
 #[inline(always)]
@@ -63,8 +63,9 @@ pub unsafe fn symbol_value<const MERGE_FIRST: bool>(
     obj: &ObjectFile,
     values: &[SymbolValue],
     symbol_flags: &[u8],
-    sym_idx: usize,
+    symbol: SymbolId,
 ) -> Result<(u64, bool)> {
+    let sym_idx = symbol.index();
     let (value, flags) = if MERGE_FIRST {
         // SAFETY: the caller's shared symbol-index guard bounds both tables.
         let flags = unsafe { *symbol_flags.get_unchecked(sym_idx) };

@@ -99,6 +99,13 @@ fn u32_of(bytes: &[u8], at: usize) -> u32 {
     Le::get_at::<u32>(bytes, at)
 }
 
+enum LookupTable {
+    Import,
+    // Without a separate lookup table the address entries also supply the names.
+    Address { read_names: bool },
+    DelayImport,
+}
+
 impl<'a> Image<'a> {
     pub fn parse(bytes: &'a dyn Bytes) -> Option<Image<'a>> {
         let pe = u32_of(&bytes.bytes(0x3c, 4)?, 0) as usize;
@@ -275,15 +282,16 @@ impl<'a> Image<'a> {
         Some(())
     }
 
-    /// A lookup table's entries up to its null one, each an entry chunk in
-    /// `group`, and their hint/name entries in `names`.
-    fn lookups(
-        &self,
-        table: u64,
-        group: Option<Group>,
-        names: Option<Option<Group>>,
-        out: &mut Vec<Chunk>,
-    ) -> Option<u64> {
+    /// Emit entries through the null terminator, including hint/name chunks
+    /// only for the table that owns them.
+    fn lookups(&self, table: u64, kind: LookupTable, out: &mut Vec<Chunk>) -> Option<u64> {
+        let (group, read_names, name_group) = match kind {
+            LookupTable::Import => (Some(Group::ImportLookup), true, Some(Group::ImportHintName)),
+            LookupTable::Address { read_names } => {
+                (Some(Group::ImportAddress), read_names, Some(Group::ImportHintName))
+            }
+            LookupTable::DelayImport => (None, true, None),
+        };
         let word = self.word_size();
         let ordinal = 1u64 << (word * 8 - 1);
         for i in 0..LIMIT as u64 {
@@ -292,12 +300,10 @@ impl<'a> Image<'a> {
             if entry == 0 {
                 return Some(i);
             }
-            if let Some(names) = names
-                && entry & ordinal == 0
-            {
+            if read_names && entry & ordinal == 0 {
                 let at = entry & 0x7fff_ffff;
                 let len = self.string(at + 2)? + 2;
-                out.push(Chunk { rva: at, size: len.next_multiple_of(2), group: names });
+                out.push(Chunk { rva: at, size: len.next_multiple_of(2), group: name_group });
             }
         }
         None
@@ -318,11 +324,10 @@ impl<'a> Image<'a> {
                 u64::from(u32_of(&descriptor, 16)),
             );
             if lookup != 0 {
-                self.lookups(lookup, Some(Group::ImportLookup), Some(Some(Group::ImportHintName)), out)?;
+                self.lookups(lookup, LookupTable::Import, out)?;
             }
             if address != 0 {
-                let names = (lookup == 0).then_some(Some(Group::ImportHintName));
-                self.lookups(address, Some(Group::ImportAddress), names, out)?;
+                self.lookups(address, LookupTable::Address { read_names: lookup == 0 }, out)?;
             }
             if name != 0 {
                 out.push(Chunk { rva: name, size: self.string(name)?, group: Some(Group::ImportDllName) });
@@ -347,7 +352,7 @@ impl<'a> Image<'a> {
             if module != 0 {
                 out.push(Chunk::new(module, self.word_size()));
             }
-            let count = if lookup != 0 { self.lookups(lookup, None, Some(None), out)? } else { 0 };
+            let count = if lookup != 0 { self.lookups(lookup, LookupTable::DelayImport, out)? } else { 0 };
             if address != 0 {
                 for j in 0..=count {
                     out.push(Chunk::new(address + j * self.word_size(), self.word_size()));
