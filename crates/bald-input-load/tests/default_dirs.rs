@@ -55,5 +55,8 @@ fn script_sysroot_markers_follow_personality() {
             assert_eq!(context.expand_search_dir(Path::new(marker)), expected);
             assert_eq!(context.script_input_path(Path::new("a.ld"), Path::new(marker), &OnceCell::new()), expected);
         }
+        // SEARCH_DIR("=lib"): lld appends a path component, GNU ld the bytes.
+        let expected = if lld { Path::new("/sdk/lib") } else { Path::new("/sdklib") };
+        assert_eq!(context.expand_search_dir(Path::new("=lib")), expected);
     }
 }

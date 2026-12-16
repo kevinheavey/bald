@@ -243,3 +243,65 @@ fn empty_sysroot_keeps_equals_paths_absolute() {
         }
     }
 }
+
+/// Without a sysroot both references only drop the `=` of a relative script
+/// INPUT (GNU ld also with `--sysroot=/`, which it trims to none), and GNU ld
+/// also drops it from `-l=foo` (it prefixes the sysroot to every input name).
+#[test]
+fn equals_without_sysroot_keeps_relative_names() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    archive(&t, "libraries/libfoo.a", 42);
+    t.write("relative.ld", "INPUT(=libraries/libfoo.a)\n");
+    let script: &[&str] = &[main.as_str(), "relative.ld"];
+    let root: &[&str] = &[main.as_str(), "--sysroot=/", "relative.ld"];
+    let library: &[&str] = &[main.as_str(), "-Llibraries", "-l=foo"];
+    for (mode, args) in [("bald", script), ("ld.lld", script), ("bald", root), ("bald", library)] {
+        reference(&t, mode, args, true);
+        compare(&t, mode, args, true);
+        assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(42), Some(42)), "{mode} {args:?}");
+    }
+}
+
+/// LLD appends a script `SEARCH_DIR("=x")` to the sysroot as a path
+/// component, as it does `-L=x`; GNU ld concatenates the bytes, so its
+/// `<sysroot>x` directory wins there.
+#[test]
+fn script_search_dir_without_slash_after_equals() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    archive(&t, "sdk/x/libfoo.a", 42);
+    archive(&t, "sdkx/libfoo.a", 43);
+    t.write("search.ld", "SEARCH_DIR(\"=x\")\nINPUT(-lfoo)\n");
+    let sysroot = format!("--sysroot={}", t.path("sdk").display());
+    let args = [main.as_str(), sysroot.as_str(), "search.ld"];
+    for (mode, expected) in [("bald", 43), ("ld.lld", 42)] {
+        reference(&t, mode, &args, true);
+        compare(&t, mode, &args, true);
+        assert_eq!((t.exit_code("reference"), t.exit_code("out")), (Some(expected), Some(expected)), "{mode}");
+    }
+}
+
+/// GNU ld finds `-l:blob` under `-L dir/` as `dir//blob` (it concatenates the
+/// directory, `/` and the name), which names a `-b binary` input's symbols
+/// and shows in `-t`; LLD appends a path component, giving `dir/blob`.
+#[test]
+fn trailing_slash_search_directory_spelling() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let main = start(&t, false);
+    std::fs::create_dir_all(t.path("data")).unwrap();
+    t.write("data/blob", "payload");
+    let args = [main.as_str(), "-L", "data/", "-b", "binary", "-l:blob", "-t"];
+    for (mode, name) in [("bald", "_binary_data__blob_start"), ("ld.lld", "_binary_data_blob_start")] {
+        let linker = if mode == "bald" { gnu_ld() } else { reference_lld_path(Flavor::LdLld) };
+        let bald = t.bald(if mode == "bald" { "ld.bfd" } else { mode });
+        for linker in [linker, bald] {
+            let output = t.link_to(&linker, "out", &args, false);
+            assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
+            assert!(t.has_symbol(name), "{linker:?} lacks {name}:\n{}", t.readelf("-sW"));
+            if mode == "bald" {
+                assert!(String::from_utf8_lossy(&output.stdout).lines().any(|line| line == "data//blob"), "{linker:?}");
+            }
+        }
+    }
+}

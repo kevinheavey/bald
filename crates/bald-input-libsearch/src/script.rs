@@ -42,9 +42,12 @@ impl LibrarySearch<'_> {
         let mut searched = false;
         let path = probe(local).or_else(|_| probe(direct.clone())).unwrap_or_else(|_| {
             searched = true;
-            (self.all_dirs(context).map(|dir| dir.join(name)))
-                .find_map(|candidate| probe(candidate).ok())
-                .unwrap_or(direct)
+            (self.all_dirs(context).map(|dir| match context.lld() {
+                true => dir.join(name),
+                false => crate::gnu_candidate_path(dir, name.as_os_str()),
+            }))
+            .find_map(|candidate| probe(candidate).ok())
+            .unwrap_or(direct)
         });
         (path, searched)
     }

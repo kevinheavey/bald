@@ -177,11 +177,18 @@ impl<'a> InputContext<'a> {
         &self.native_sources
     }
     pub fn expand_search_dir(&self, path: &Path) -> PathBuf {
-        if self.lld && !path.as_os_str().as_encoded_bytes().starts_with(b"=") {
-            path.to_path_buf()
-        } else {
-            bald_args_values::expand_sysroot_path(path, self.sysroot.as_deref())
+        if self.lld {
+            // LLD's findFile appends `=dir`'s tail to the sysroot as a path
+            // component (`=lib` is `<sysroot>/lib`), as for `-L=dir`; GNU ld
+            // concatenates the bytes.
+            if !path.as_os_str().as_encoded_bytes().starts_with(b"=") {
+                return path.to_path_buf();
+            }
+            if let Some(tail) = path.to_str().and_then(|text| text.strip_prefix('=')) {
+                return bald_args_common::lld_directory(tail, self.sysroot.as_deref());
+            }
         }
+        bald_args_values::expand_sysroot_path(path, self.sysroot.as_deref())
     }
     pub fn note_search_dirs(&self, rank: u32, position: usize, dirs: &[PathBuf]) {
         if dirs.is_empty() || self.no_standard_libraries {
@@ -366,7 +373,12 @@ impl<'a> InputContext<'a> {
         {
             // LLD concatenates a separator even when the requested path starts
             // with one. This spelling is observable in a DSO's DT_NEEDED.
-            let mut path = self.sysroot.as_deref().unwrap_or(Path::new("")).as_os_str().to_os_string();
+            // Without a sysroot it only drops the marker.
+            let Some(root) = self.sysroot.as_deref() else {
+                // SAFETY: stripping the ASCII marker preserves native encoding.
+                return PathBuf::from(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(tail) });
+            };
+            let mut path = root.as_os_str().to_os_string();
             path.push("/");
             // SAFETY: stripping the ASCII marker preserves native encoding.
             path.push(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(tail) });
