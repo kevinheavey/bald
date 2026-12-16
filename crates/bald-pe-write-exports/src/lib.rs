@@ -53,6 +53,9 @@ pub fn collect(
         requests.extend_from_slice(opts.requests);
         requests
     };
+    if !opts.stdcall.msvc {
+        gnu_forwarders(&mut requests, objects, i386);
+    }
     // GNU ld numbers a NONAME export without an ordinal; lld-link refuses it.
     if opts.stdcall.msvc
         && let Some(request) = requests.iter().find(|r| r.numbering == ExportNumbering::GnuAutoNoname)
@@ -92,6 +95,51 @@ pub fn collect(
         }
     }
     Ok(requests)
+}
+
+/// GNU ld (pe-dll.c `process_def_file_and_drectve`) exports a defined
+/// symbol locally whatever its spelling, and forwards an undefined dotted
+/// name (`DLL.symbol`). The parsers decide by spelling alone, as lld-link
+/// does: re-decide only the dotted targets, which few links have.
+fn gnu_forwarders(requests: &mut [ExportRequest], objects: &[CoffObject<'_>], i386: bool) {
+    if !requests.iter().any(|request| request.target_name().contains(&b'.')) {
+        return;
+    }
+    let defined: rustc_hash::FxHashSet<&[u8]> = objects
+        .iter()
+        .flat_map(|object| {
+            object
+                .symbols
+                .iter()
+                .filter(|s| {
+                    s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && (s.section_number > 0
+                            || s.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
+                            || s.common_size().is_some())
+                })
+                .map(|s| object.symbol_name(s))
+        })
+        .collect();
+    for request in requests {
+        let target = request.target_name();
+        if !target.contains(&b'.') {
+            continue;
+        }
+        // GNU ld looks the C name up: i386 adds `_` unless `@` starts it.
+        let is_defined = if i386 && !target.starts_with(b"@") {
+            defined.contains([b"_".as_slice(), target.as_slice()].concat().as_slice())
+        } else {
+            defined.contains(target.as_slice())
+        };
+        if request.is_forwarder() {
+            if is_defined {
+                let target = target.clone();
+                request.set_local_target(target);
+            }
+        } else if !is_defined && !target.starts_with(b".") && !target.ends_with(b".") {
+            request.set_forwarder();
+        }
+    }
 }
 
 pub fn plan(

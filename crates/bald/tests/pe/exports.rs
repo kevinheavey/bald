@@ -2164,3 +2164,36 @@ fn gnu_absolute_exports_preserve_the_target_address_contract() {
         assert_eq!(tables[0], tables[1]);
     }
 }
+
+/// GNU ld exports a defined symbol locally whatever its spelling, and
+/// forwards only an undefined dotted name: `e = fa.x` names the local
+/// `fa.x`, and `g.h` with no `g.h` defined forwards to `g.h`.
+#[test]
+fn gnu_style_dotted_exports_forward_only_when_undefined() {
+    let Some(t) = P::with_tools() else { return };
+    let Some(reference) = reference_mingw_ld() else {
+        eprintln!("skipping: x86_64-w64-mingw32-ld unavailable");
+        return;
+    };
+    let source = t.path("dotted.s");
+    fs::write(&source, "  .text\n  .globl \"fa.x\"\n\"fa.x\": ret\n  .globl fb\nfb: ret\n").unwrap();
+    let object = t.path("dotted.obj");
+    run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
+    let definition = "LIBRARY t.dll\nEXPORTS\n e = fa.x\n g.h\n fa.x\n k = kernel32.Sleep\n fb\n";
+    let def = write_fixture(t.path("dotted.def"), definition);
+    let table = |tag: &str, mut command: Command| {
+        let out = t.path(&format!("dotted_{tag}.dll"));
+        run(command.args(["--shared", "-e", "0", "-o"]).arg(&out).arg(&object).arg(&def));
+        let exports = readobj(&["--coff-exports"], &out);
+        (exports.lines().map(str::trim))
+            .filter(|line| ["Name:", "RVA:", "ForwardedTo:"].iter().any(|p| line.starts_with(p)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut bald = Command::new(bald_executable());
+    bald.args(["--no-fork", "-m", "i386pep"]);
+    let ld = table("ld", Command::new(reference));
+    assert!(ld.contains("Name: e\nRVA: 0x1000"), "{ld}");
+    assert!(ld.contains("Name: g.h\nForwardedTo: g.h"), "{ld}");
+    assert_eq!(table("bald", bald), ld);
+}

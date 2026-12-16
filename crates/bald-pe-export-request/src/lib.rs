@@ -81,6 +81,10 @@ impl ExportRequest {
         self.target = name;
         self.destination = Destination::Local;
     }
+    /// Forward the export to its own target, `DLL.symbol`.
+    pub fn set_forwarder(&mut self) {
+        self.destination = Destination::Forwarder;
+    }
     pub fn into_names(self) -> (BString, BString) {
         (self.name, self.target)
     }
@@ -107,7 +111,8 @@ impl ExportRequest {
     }
 
     /// The COFF symbol rooted by this export. A dotted unaliased spelling
-    /// is still local, so use the parser's decision instead of re-parsing.
+    /// is still local, so use the decision made (by the parser, or for GNU
+    /// ld by whether the target is defined) instead of re-parsing.
     pub fn local_target(&self) -> Option<&[u8]> {
         (!self.is_forwarder()).then_some(self.target_name().as_slice())
     }
