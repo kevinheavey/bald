@@ -11,9 +11,9 @@ on:
       - 'scripts/upstream-elf/**'
       - '.github/actions/pinned-ubuntu/**'
       - '.github/workflows/upstream-elf.yml'
-  push:
-    branches: [main]
-    paths: *paths
+  # Main is pushed to often: check it nightly, not per push.
+  schedule:
+    - cron: '7 1 * * *' # 05:07 in Asia/Dubai
   workflow_dispatch:
     inputs:
       full:
