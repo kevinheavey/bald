@@ -66,3 +66,22 @@ fn expression_types_keep_llvm_substitution_numbers() {
         Some("decltype(new int, new[] int [2], (int*)(nullptr)) newexpr<int>(int)")
     );
 }
+
+/// An ABI-tagged constructor, destructor or conversion with template
+/// arguments has no return type, and an empty pack leaves no separator: as
+/// in llvm-cxxfilt 22, which libc++'s `std::string(const char*)` meets.
+#[test]
+fn tagged_constructors_and_empty_packs_follow_llvm() {
+    for (symbol, expected) in [
+        (
+            "_ZNSt3__16vectorIiNS_9allocatorIiEEEC2B8nn190105ILi0EEEmRKi",
+            "std::__1::vector<int, std::__1::allocator<int>>::vector[abi:nn190105]<0>(unsigned long, int const&)",
+        ),
+        ("_ZN1AcvT_B3fooIiEEv", "A::operator int[abi:foo]<int>()"),
+        ("_ZN1AC1B3fooB3barILi1EEEv", "A::A[abi:foo][abi:bar]<1>()"),
+        ("_Z1fIJEEviDpT_i", "void f<>(int, int)"),
+        ("_Z1fIJEEvDpT_i", "void f<>(int)"),
+    ] {
+        assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
+    }
+}

@@ -352,10 +352,14 @@ impl<'t, 'a> Printer<'t, 'a> {
                 self.modifiers = self.mods[m].next;
             }
             Kind::ArgList | Kind::TemplateArgList => {
+                let start = self.out.len();
                 if node.left.is_some() {
                     self.comp(node.left);
                 }
-                if node.right.is_some() {
+                if node.right.is_some() && self.llvm && self.out.len() == start {
+                    // LLVM drops the separator after an empty pack.
+                    self.comp(node.right);
+                } else if node.right.is_some() {
                     self.s(", ");
                     let len = self.out.len();
                     self.comp(node.right);

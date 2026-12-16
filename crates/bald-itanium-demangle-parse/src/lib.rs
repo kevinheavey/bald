@@ -185,10 +185,11 @@ impl<'a> Parser<'a> {
     }
     #[expect(clippy::wildcard_enum_match_arm)]
     fn is_ctor_dtor_or_conversion(&self, id: Id) -> bool {
+        let named = |n: Option<Id>| n.is_some_and(|n| self.is_ctor_dtor_or_conversion(n));
         match self.tree.kind(id) {
-            Kind::QualName | Kind::LocalName => self.tree.right(id).is_some_and(|r| self.is_ctor_dtor_or_conversion(r)),
-            Kind::Ctor | Kind::Dtor | Kind::Conversion => true,
-            _ => false,
+            Kind::QualName | Kind::LocalName => named(self.tree.right(id)),
+            Kind::TaggedName | Kind::ModuleEntity if self.llvm => named(self.tree.left(id)),
+            kind => matches!(kind, Kind::Ctor | Kind::Dtor | Kind::Conversion),
         }
     }
     pub fn name(&mut self) -> R<Id> {
