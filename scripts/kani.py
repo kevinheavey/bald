@@ -284,7 +284,8 @@ def verify_pe_options(command, env, expected, parallel):
                    "--arrays-uf-never", "--unwindset", ",".join(bounds)], ROOT, env, expected)
 
 
-def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False) -> int:
+def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False,
+                            workers=2) -> int:
     found = discover_loops(command, env, expected)
     if not found:
         return 1
@@ -293,7 +294,7 @@ def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected
         required = {name: expected[name] for name in harnesses if name in expected}
         args = [*command, "--exact"]
         if parallel and (not required or len(harnesses) > 1):
-            args.extend(["--jobs", "2", "--output-format=terse"])
+            args.extend(["--jobs", str(workers), "--output-format=terse"])
         for harness in harnesses:
             args.extend(["--harness", harness])
         args.extend(options)
@@ -408,8 +409,9 @@ def main() -> int:
                                          cbmc_args=("--arrays-uf-never",))
         elif crate == "bald-gc-mark":
             # Variable elimination dominates solving the activation scan.
+            # Four concurrent proofs peaked above 11 GiB locally.
             rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
-                                         cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
+                                         workers=3, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate == "bald-pdb-msf":
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
         elif crate == "bald-elf-stack-policy":

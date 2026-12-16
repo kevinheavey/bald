@@ -3,7 +3,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 
 // Determine which preceding sections need their last byte left writable
 // or executable. TLS zero fill occupies no process bytes here.
-fn predecessor(limit: u64, addr: u64, shift: u8) -> (OutputSection, bool) {
+fn predecessor(limit: u64, addr: u64, page: u64) -> (OutputSection, bool) {
     let (start, len, flags, kind): (u64, u64, u64, u32) = kani::any();
     kani::assume(start <= limit && len <= limit - start);
     let prior = OutputSection {
@@ -25,7 +25,8 @@ fn predecessor(limit: u64, addr: u64, shift: u8) -> (OutputSection, bool) {
         script_input_policy: Default::default(),
     };
     let process_bytes = flags & SHF_ALLOC != 0 && !(kind == SHT_NOBITS && flags & SHF_TLS != 0);
-    let same = len != 0 && (start + len - 1) >> shift == addr >> shift;
+    // On a power-of-two page, only the offset bits may differ.
+    let same = len != 0 && ((start + len - 1) ^ addr) < page;
     let preserve = same && process_bytes && flags & (SHF_WRITE | SHF_EXECINSTR) != 0;
     (prior, preserve)
 }
@@ -37,17 +38,18 @@ fn shared_relro_does_not_revoke_neighbor_permissions() {
     kani::assume(size <= u64::MAX - addr && size <= u64::MAX - offset);
     let shift = kani::any::<u8>() & 63;
     let page = 1u64 << shift;
-    let (near, second) = predecessor(addr, addr, shift);
-    let (far, first) = predecessor(near.addr, addr, shift);
+    let (near, second) = predecessor(addr, addr, page);
+    let (far, first) = predecessor(near.addr, addr, page);
     let flags = near.flags;
     let tls = flags == SHF_ALLOC | SHF_WRITE | SHF_TLS
         && near.sh_type == SHT_NOBITS
         && near.size != 0
-        && (near.addr + near.size - 1) >> shift == addr >> shift;
+        && ((near.addr + near.size - 1) ^ addr) < page;
     let region = relro_off_shared_page(&[far, near], RelroSegment { addr, offset, size }, page);
     let preserve = first || second;
     let end = addr + size;
-    let next = ((u128::from(addr) >> shift) + 1) << shift;
+    // Step past the last byte in this page, even for the top page.
+    let next = u128::from(addr | (page - 1)) + 1;
     let expected = if preserve { next.min(u128::from(end)) as u64 } else { addr };
     assert!(region.addr == expected);
     assert_eq!(region.addr + region.size, end);

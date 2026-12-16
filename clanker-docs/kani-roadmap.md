@@ -257,6 +257,26 @@ worker runs all edits sharing that baseline. Response expansion, PDB MSF,
 GNU lookup, Wasm type and PE exclusion replays run alone to limit peak
 memory. Local replay remains serial unless requested.
 
+The scheduler underestimated X25 and overestimated several short groups
+that share a baseline. We updated 38 estimates using the median group
+time from runs 49653928728, 49661498055 and 49670538548. Replaying the
+three-worker queue with those recorded durations reduced the simulated
+slowest mutation shard from 1,610, 1,460 and 1,706 seconds to 1,457,
+1,321 and 1,481. On a separate run (49746684828), it fell from 1,779
+to 1,460 seconds. Both plans used eight mutation jobs and ten
+proof jobs. This comparison holds case durations fixed, including X159,
+and excludes runner setup.
+
+X159 compares the last byte of a predecessor with the start of RELRO.
+Two addresses share a power-of-two page exactly when their XOR is less
+than the page size. Setting the offset bits and adding one in 128 bits
+gives the next boundary even on the highest page. A separate Kani check
+proved both expressions equivalent to the original shifts for arbitrary
+64-bit addresses and all 64 shifts. The local clean and faulty replay
+took 145 and 124 seconds in two trials, down from 343 and 255. All four
+witnesses remained reachable and the fault still failed at the expected
+address. The disjoint preview still dominated the full patch suite.
+
 On two sets of four local CPUs, going from two to three workers reduced
 replay time for the same 14 mutations from 276 to 247 seconds and from
 362 to 286 seconds. All 14 failed at the same assertions in every run.
@@ -275,17 +295,24 @@ largest individual process peaked at 3.56 GiB, down from 4.38 GiB.
 A parallel replay of 14 mutations took 355 seconds, down from 409,
 and caught all 14 at the same assertions.
 
-After loop discovery, `--parallel` can run two compatible harnesses at
-a time. Each binary must retain its own loop bounds, including defaults.
+After loop discovery, `--parallel` runs up to three compatible harnesses
+for GC and two for the other suites. Each binary must retain its own
+loop bounds, including defaults.
 Harnesses with required witnesses run in separate groups from ordinary
 checks. The runner matches each result to its worker and checks the
 required count for each fully qualified harness name.
 
 With four local CPUs and TCMalloc, the GC, GNU lookup, PE suffix and
 PDB MSF suites took 340, 269, 218 and 92 seconds, down from 548, 394,
-276 and 102. All 25 assertion and cover reports matched. Keep the
-two-worker limit. The largest observed sum of resident memory across
-the verifier processes rose from 5.0 to 7.1 GiB on the GC suite.
+276 and 102. All 25 assertion and cover reports matched. The largest
+observed sum of resident memory across the verifier processes rose from
+5.0 to 7.1 GiB on the GC suite.
+
+In a later paired run on four CPUs per checkout, three GC workers
+reduced the suite from 376 to 261 seconds. All five proofs reported
+the same 12,470 checks and 17 witnesses. Sampled peak memory rose
+from 7.7 to 9.6 GiB. Four workers reached 11.1 GiB, so we kept three.
+Mutation replays still check one harness per invocation.
 
 On Linux with Kani 0.68, MiniSat without SAT preprocessing reduced
 verification time for X196 from 333 to 251 seconds and X213 from 259
