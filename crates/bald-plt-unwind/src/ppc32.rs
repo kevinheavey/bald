@@ -3,39 +3,25 @@
 use anyhow::Result;
 use bald_binary_read::endian::{Be, ByteOrder};
 use bald_error::implementation::missing;
-use bald_layout_merge_types::OutputSection;
 use bald_layout_script_types::EhFrames;
 use bald_layout_types::PltSections;
 use bald_plt_unwind_types::Plan;
 
-pub(super) fn attach(eh: &mut EhFrames, plt: PltSections, sections: &[OutputSection]) -> Result<()> {
-    if eh.input != bald_eh_frame_policy::Input::Gnu || sections[plt.code].size == 0 {
-        return Ok(());
-    }
+pub(super) fn attach(eh: &mut EhFrames, plt: PltSections, size: u64) -> Result<()> {
     let mut offset = 0;
     let cie = eh.size.saturating_sub(4);
-    while offset < sections[plt.code].size {
+    while offset < size {
         let first = offset == 0;
         let span = if first { plt.header_size } else { plt.entry_size };
         if span == 0 {
             return Err(missing("PPC32 glink entry has zero size"));
         }
         let mut plan = Box::new(Plan {
-            next: None,
-            offset: eh.size.saturating_sub(4),
-            section: plt.code,
-            span: span.min(sections[plt.code].size - offset),
             code_offset: offset,
-            bytes: [0; 128],
-            len: 0,
-            wide: false,
-            x64: false,
             big: true,
             cie,
             fde: if first { 20 } else { 0 },
-            phase: 0,
-            mask: 0,
-            bias: None,
+            ..super::empty_plan(eh, plt.code, span.min(size - offset))
         });
         if first {
             plan.bytes[..20]

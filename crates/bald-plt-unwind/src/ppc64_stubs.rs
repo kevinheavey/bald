@@ -1,4 +1,5 @@
 //! Unwind state for ELFv2 call stubs that acquire their PC through LR.
+use super::ppc64::{program_start, put32, write_cie};
 use anyhow::Result;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::EhFrames;
@@ -102,7 +103,7 @@ pub fn bind(layout: &mut Layout<'_>, reserved: usize, exact_count: Option<usize>
         plan.section = stub.section;
         plan.code_offset = stub.offset;
         plan.span = stub.size;
-        let at = plan.pc_offset() + 2 * if plan.wide { 8 } else { 4 } + 1;
+        let at = program_start(plan);
         plan.bytes[at..usize::from(plan.len)].fill(0);
         program(plan, stub);
         current = plan.next.as_deref_mut();
@@ -140,61 +141,27 @@ pub fn append(eh: &mut EhFrames, stub: Stub, big: bool, hints: Hints) -> Result<
     if eh.input != bald_eh_frame_policy::Input::Gnu {
         return Ok(());
     }
+    let shared = eh.generated.as_deref().filter(|p| p.wide == hints.wide && p.big == big);
     let mut plan = Box::new(Plan {
-        next: None,
-        offset: eh.size.saturating_sub(4),
-        section: stub.section,
-        span: stub.size,
         code_offset: stub.offset,
-        bytes: [0; 128],
-        len: 0,
         wide: hints.wide,
         x64: true,
         big,
-        cie: 0,
-        fde: 24,
-        phase: 0,
-        mask: 0,
-        bias: None,
+        fde: if shared.is_some() { 0 } else { 24 },
+        ..super::empty_plan(eh, stub.section, stub.size)
     });
-    let shared = eh.generated.as_deref().filter(|p| p.wide == hints.wide && p.big == big);
-    plan.cie = shared.map_or(plan.offset, |p| p.cie);
-    plan.fde = if shared.is_some() { 0 } else { 24 };
-    plan.bytes[..20].copy_from_slice(&[
-        16,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        b'z',
-        b'R',
-        0,
-        4,
-        0x78,
-        65,
-        1,
-        if hints.wide { 0x1c } else { 0x1b },
-        0x0c,
-        1,
-        0,
-    ]);
-    let put = |dst: &mut [u8], v: u32| dst.copy_from_slice(&if big { v.to_be_bytes() } else { v.to_le_bytes() });
-    if plan.fde == 0 {
-        plan.bytes.fill(0);
+    if let Some(previous) = shared {
+        plan.cie = previous.cie;
     } else {
-        put(&mut plan.bytes[..4], 20);
+        write_cie(&mut plan);
     }
     let fde = usize::from(plan.fde);
     let distance = u32::try_from(plan.offset + fde as u64 + 4 - plan.cie)
         .map_err(|_| bald_error::internal("PPC64 stub CIE distance overflows"))?;
-    put(&mut plan.bytes[fde + 4..fde + 8], distance);
+    put32(&mut plan.bytes[fde + 4..fde + 8], distance, big);
     let at = program(&mut plan, stub);
     let len = at.next_multiple_of(8);
-    put(&mut plan.bytes[fde..fde + 4], (len - fde - 4) as u32);
+    put32(&mut plan.bytes[fde..fde + 4], (len - fde - 4) as u32, big);
     plan.len = len as u8;
     eh.size = plan
         .offset
@@ -207,7 +174,7 @@ pub fn append(eh: &mut EhFrames, stub: Stub, big: bool, hints: Hints) -> Result<
 }
 
 fn program(plan: &mut Plan, stub: Stub) -> usize {
-    let mut at = plan.pc_offset() + 2 * if plan.wide { 8 } else { 4 } + 1;
+    let mut at = program_start(plan);
     if let Some(saved) = stub.saved {
         if saved != 0 {
             plan.bytes[at] = 0x40 + saved / 4;

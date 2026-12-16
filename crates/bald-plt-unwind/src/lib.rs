@@ -6,12 +6,34 @@ use anyhow::Result;
 use bald_elf_types::Arch;
 use bald_error::implementation::{integer_context as integer, missing};
 use bald_input_types::FileRef;
-use bald_layout_merge_types::OutputSection;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{EhFrames, FragKind};
 use bald_layout_types::{DynInfo, PltSections};
 use bald_plt_unwind_types::{Bias, Hints, Plan};
 
 const CIE_SIZE: usize = 24;
+
+/// Reserve a record before the terminator. By default it owns its CIE.
+fn empty_plan(eh: &EhFrames, section: OutputSectionId, span: u64) -> Plan {
+    let offset = eh.size.saturating_sub(4);
+    Plan {
+        next: None,
+        offset,
+        section,
+        span,
+        code_offset: 0,
+        bytes: [0; 128],
+        len: 0,
+        wide: false,
+        x64: false,
+        big: false,
+        cie: offset,
+        fde: 0,
+        phase: 0,
+        mask: 0,
+        bias: None,
+    }
+}
 
 /// Select the actual PLT only for the enabled GNU unwind feature.
 #[cold]
@@ -41,11 +63,15 @@ pub fn attach(
     sections: &[OutputSection],
     (arch, files, hints): (Arch, &[FileRef<'_>], Hints),
 ) -> Result<()> {
-    if arch == Arch::Ppc32 {
-        return ppc32::attach(eh, plt, sections);
-    }
-    if arch.is_ppc64() {
-        return ppc64::attach(eh, plt, sections, arch, hints);
+    if arch == Arch::Ppc32 || arch.is_ppc64() {
+        if eh.input != bald_eh_frame_policy::Input::Gnu || sections[plt.code].size == 0 {
+            return Ok(());
+        }
+        return if arch == Arch::Ppc32 {
+            ppc32::attach(eh, plt, sections[plt.code].size)
+        } else {
+            ppc64::attach(eh, plt, arch, hints)
+        };
     }
     if let Some(lazy) = plt.lazy {
         let resolver = PltSections { code: lazy, header_size: 16, entry_size: 16, ..plt };
@@ -75,21 +101,11 @@ fn attach_one(
     let word = if x64 { 8 } else { 4 };
     let (sp, ip) = if x64 { (7, 16) } else { (4, 8) };
     let mut plan = Box::new(Plan {
-        next: None,
-        offset: eh.size.saturating_sub(4),
-        section: plt.code,
-        span,
-        code_offset: 0,
-        bytes: [0; 128],
-        len: 0,
         wide,
         x64,
-        big: false,
-        cie: 0,
         fde: CIE_SIZE as u8,
         phase: plt.header_size as u8,
-        mask: 0,
-        bias: None,
+        ..empty_plan(eh, plt.code, span)
     });
     plan.bytes[..CIE_SIZE].copy_from_slice(&[
         20,
