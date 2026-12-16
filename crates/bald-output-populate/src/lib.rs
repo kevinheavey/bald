@@ -104,7 +104,10 @@ pub fn start(
         // Preserve the original rate clock for ordinary preparation. A
         // deferred worker's throughput excludes its intentional startup wait.
         let started = if deferred { std::time::Instant::now() } else { started };
-        const CHUNK: usize = 2 << 20;
+        // The write stops a reused output's population when it starts and
+        // waits for the chunks in flight: 2 MiB ones held ruff's write
+        // 0.15-0.35 ms longer than 256 KiB ones.
+        let chunk_bytes = if reused { 256 << 10 } else { 2 << 20 };
         let len = map.len();
         // What a reused output does not store (an `--incremental` link's
         // room after its debug sections) is not prepared: the next image
@@ -156,12 +159,12 @@ pub fn start(
                             control.wait_for_progress(off, reused);
                             continue;
                         }
-                        if next.compare_exchange_weak(off, off + CHUNK, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+                        if next.compare_exchange_weak(off, off + chunk_bytes, Ordering::Relaxed, Ordering::Relaxed).is_err() {
                             continue;
                         }
                         // Never past the file: a chunk claimed below its end
                         // stops there, rather than at a page it does not back.
-                        let end = (off + CHUNK).min(len).min(control.end.load(Ordering::Acquire));
+                        let end = (off + chunk_bytes).min(len).min(control.end.load(Ordering::Acquire));
                         // Nor is what it stores as zeros: room an earlier
                         // link cleared, or that something read since.
                         // SAFETY: inside the mapping, which nothing writes
