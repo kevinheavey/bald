@@ -32,7 +32,7 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
         // ld64.lld takes the last of -pie and -no_pie.
         "-pie" | "--pic-executable" => {
             state.common.mode.select(OutputKind::Pie, macho)?;
-            state.macho.no_pie &= !macho;
+            (state.macho.no_pie, state.macho.pie) = (state.macho.no_pie && !macho, true);
         }
         "-no-pie" | "--no-pie" | "-nopie" | "--nopie" => state.common.mode.select(OutputKind::Executable, macho)?,
         "-shared" | "--shared" | "-Bshareable" | "--dll" => {

@@ -106,6 +106,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 state.common.mode.select(bald_args_elf::OutputKind::Executable, true).map_err(anyhow::Error::msg)?;
             }
             macho.no_pie = true;
+            macho.pie = false;
             state.macho.output_option = Some("-no_pie");
         }
         "--keep-icf-stabs" => macho.keep_icf_stabs = true,

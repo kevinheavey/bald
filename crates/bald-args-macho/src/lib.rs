@@ -183,6 +183,8 @@ pub struct MachoArgs {
     pub ld64_syntax: bool,
     /// `-no_pie`: an x86-64 executable loaded where it was linked.
     pub no_pie: bool,
+    /// `-pie` was the last of `-pie` and `-no_pie`.
+    pub pie: bool,
     /// A Mach-O output switch that must agree with the detected input format.
     pub output_option: Option<&'static str>,
     /// `-data_const` / `-no_data_const`, when given.

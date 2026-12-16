@@ -85,6 +85,14 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
     if let Some(message) = conflict {
         return Err(bald_error::message(ErrorKind::InvalidInvocation, message));
     }
+    // ld64 slides a static PIE through local relocations, which bald does
+    // not write; refuse rather than drop -pie and write a fixed image.
+    if static_output && args.pie {
+        return Err(bald_error::message(
+            ErrorKind::UnsupportedFeature,
+            "-pie with -static is not supported by bald: a static PIE needs local relocations",
+        ));
+    }
     if relocatable {
         if common.map_file.is_some() {
             return Err(bald_error::message(ErrorKind::UnsupportedFeature, "-map is not supported with Mach-O -r"));
