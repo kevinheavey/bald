@@ -1,5 +1,5 @@
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_order::lay_out;
+use bald_layout_bin_order::lay_out_reordered;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::OutSecs;
 
@@ -35,11 +35,5 @@ pub fn sort(
         let (ga, gb) = (group(na), group(nb));
         ga.cmp(&gb).then_with(|| if ga == 4 { na.cmp(nb) } else { std::cmp::Ordering::Equal })
     });
-    outsecs.secs[output].size = lay_out(
-        files,
-        deletions,
-        placements,
-        list.into_iter().map(|(_, section)| section),
-        incremental.then_some(outsecs.secs[output].name.as_ref()),
-    );
+    lay_out_reordered(files, deletions, placements, &mut outsecs.secs[output], &list, incremental);
 }

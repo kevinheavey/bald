@@ -4,7 +4,9 @@ use bald_call_graph_sort as cgsort;
 use bald_call_graph_types::{CallGraphProfileSort, NamedCallGraphEdge};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_names::{InitPriority, init_priority};
-use bald_layout_bin_order::{collect_call_graph, lay_out, place_first, slot_advance, write_symbol_order};
+use bald_layout_bin_order::{
+    collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, write_symbol_order,
+};
 use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
@@ -356,17 +358,9 @@ pub fn apply_section_order(
                 )
             };
             let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> = FxHashMap::default();
-            for (fi, file) in placements.iter().enumerate() {
-                for (shndx, p) in file.iter().enumerate() {
-                    if let Some(output_section) = p.out_sec.output_section()
-                        && !fixed(&outsecs.secs[output_section].name)
-                        && (!sort || outsecs.secs[output_section].script_index().is_none())
-                    {
-                        members
-                            .entry(output_section)
-                            .or_default()
-                            .push((p.offset, InputSectionId::from_usize_unchecked(fi, shndx)));
-                    }
+            for (output, offset, input) in bald_layout_bin_order::placed_inputs(placements) {
+                if !fixed(&outsecs.secs[output].name) && (!sort || outsecs.secs[output].script_index().is_none()) {
+                    members.entry(output).or_default().push((offset, input));
                 }
             }
             let mut secs: Vec<OutputSectionId> = members.keys().copied().collect();
@@ -425,15 +419,7 @@ pub fn apply_section_order(
                     }),
                     bald_args_elf::SectionOrder::Input => {}
                 }
-                let output = &outsecs.secs[output_section];
-                let size = lay_out(
-                    files,
-                    deletions,
-                    placements,
-                    list.iter().map(|&(_, section)| section),
-                    incremental.then_some(&output.name[..]),
-                );
-                outsecs.secs[output_section].size = size;
+                lay_out_reordered(files, deletions, placements, &mut outsecs.secs[output_section], &list, incremental);
             }
         }
     }
@@ -524,15 +510,8 @@ pub fn apply_link_order(
         for out_idx in outs {
             let mut contribs = by_out.remove(&out_idx).unwrap();
             if total[&out_idx] != contribs.len() {
-                contribs = placements
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(fi, rows)| {
-                        rows.iter().enumerate().filter_map(move |(si, row)| {
-                            (row.out_sec.output_section() == Some(out_idx))
-                                .then_some(InputSectionId::from_usize_unchecked(fi, si))
-                        })
-                    })
+                contribs = bald_layout_bin_order::placed_inputs(placements)
+                    .filter_map(|(output, _, input)| (output == out_idx).then_some(input))
                     .collect();
             }
             let target_of = |section: InputSectionId| -> Option<(OutputSectionId, u64)> {

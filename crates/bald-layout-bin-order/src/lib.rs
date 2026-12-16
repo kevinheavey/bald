@@ -38,6 +38,17 @@ pub fn place_first(
     place(wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
 }
 
+/// Ordinary placements in file and section order. The caller chooses
+/// which output sections to collect and whether offsets affect their order.
+#[inline]
+pub fn placed_inputs(placements: &[&mut [Placement]]) -> impl Iterator<Item = (OutputSectionId, u64, InputSectionId)> {
+    placements.iter().enumerate().flat_map(|(file, rows)| {
+        rows.iter().enumerate().filter_map(move |(section, row)| {
+            Some((row.out_sec.output_section()?, row.offset, InputSectionId::from_usize_unchecked(file, section)))
+        })
+    })
+}
+
 /// Script replay places planned outputs. Preserve the requested rank only
 /// for inputs that still need ordinary placement.
 pub fn ranked_orphans(
@@ -117,13 +128,9 @@ fn place(
     // pass over the placements, taken only for a link that asked for this.
     let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> =
         touched.iter().map(|&s| (s, Vec::new())).collect();
-    for (fi, file) in placements.iter().enumerate() {
-        for (shndx, p) in file.iter().enumerate() {
-            if let Some(output_section) = p.out_sec.output_section()
-                && let Some(list) = members.get_mut(&output_section)
-            {
-                list.push((p.offset, InputSectionId::from_usize_unchecked(fi, shndx)));
-            }
+    for (output, offset, input) in placed_inputs(placements) {
+        if let Some(list) = members.get_mut(&output) {
+            list.push((offset, input));
         }
     }
     for out_idx in touched {
@@ -144,16 +151,27 @@ fn place(
                 )
             });
         }
-        let output = &outsecs[out_idx];
-        let size = lay_out(
-            files,
-            deletions,
-            placements,
-            list.iter().map(|&(_, section)| section),
-            incremental.then_some(&output.name[..]),
-        );
-        outsecs[out_idx].size = size;
+        lay_out_reordered(files, deletions, placements, &mut outsecs[out_idx], &list, incremental);
     }
+}
+
+/// Apply a sorted list of (old offset, input) pairs. Preserve the original
+/// slot policy when recomputing both the input offsets and the output size.
+pub fn lay_out_reordered(
+    files: &[FileRef],
+    deletions: &Deletions,
+    placements: &mut [&mut [Placement]],
+    output: &mut OutputSection,
+    inputs: &[(u64, InputSectionId)],
+    incremental: bool,
+) {
+    output.size = lay_out(
+        files,
+        deletions,
+        placements,
+        inputs.iter().map(|&(_, section)| section),
+        incremental.then_some(&output.name),
+    );
 }
 
 /// Lay `sections` out back to back in this order, returning the total size.
