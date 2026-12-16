@@ -151,12 +151,10 @@ fn link_inner(
         // warns that it is ignored, which a retained link replays.
         && (macho_args.why_live.is_empty() || !macho_args.dead_strip)
     {
-        // An attempt counts from here (`Record::refused_as`), and its patch reads the
-        // old link-edit and unwind tables: have the system fetch them meanwhile.
+        // An attempt counts from here (`Record::refused_as`).
         #[cfg(unix)]
         if incremental {
             let _ = bald_elf_replace_spaced::begin();
-            bald_macho_incr::patch::read_tables_ahead(output);
         }
         // Read before this link's record of its arguments replaces it.
         #[cfg(unix)]
