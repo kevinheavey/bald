@@ -11614,6 +11614,7 @@ dependencies = [
  "bald-macho-incr-slots",
  "bald-macho-incr-slots-state",
  "bald-macho-incr-state",
+ "bald-macho-live",
  "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
  "rustc-hash",
@@ -11653,6 +11654,7 @@ dependencies = [
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-live",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-section-name",
@@ -11692,6 +11694,7 @@ dependencies = [
  "bald-macho-incr-live",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-live",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
  "bald-macho-types",
@@ -12061,6 +12064,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]

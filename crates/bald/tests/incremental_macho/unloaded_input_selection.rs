@@ -292,3 +292,25 @@ fn unused_archive_members_can_start_defining_required_names() {
         }
     }
 }
+
+/// A weak copy that loses to an earlier object's may share its atom with
+/// other names: an alt_entry, or anything in a section without
+/// `.subsections_via_symbols`. The full link keeps such an atom; a patch
+/// dropped it with every name in it, and references to them became zero.
+#[test]
+fn losing_weak_copies_keep_atoms_other_names_share() {
+    skip_unless!(have_arm64_clang());
+    let weak = ".text\n.globl _f\n.weak_definition _f\n.p2align 2\n_f:\n  mov w0, #1\n  ret\n";
+    for (subsections, alt) in [("", ""), (".subsections_via_symbols\n", ".alt_entry _g\n")] {
+        let t = Project::new();
+        t.compile("first", "arm64", &format!("{weak}.subsections_via_symbols\n"));
+        for extra in ["", ".globl _k\n_k:\n  bl _g\n  ret\n.data\n.globl _p\n_p: .quad _g\n"] {
+            t.compile(
+                "second",
+                "arm64",
+                &format!("{weak}.globl _g\n{alt}_g:\n  mov w0, #3\n  ret\n{extra}{subsections}"),
+            );
+            t.agrees(&["first.o", "second.o"], true);
+        }
+    }
+}

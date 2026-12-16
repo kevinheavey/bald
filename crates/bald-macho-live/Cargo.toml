@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-macho-read.workspace = true
 bald-macho-unwind-graph.workspace = true
 bald-macho-reloc-target.workspace = true

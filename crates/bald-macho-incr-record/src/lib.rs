@@ -136,7 +136,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             refs,
             weak_refs,
             dead_refs,
-            weak_copies: (bald_macho_incr_live::weak::weak_copies(object))
+            weak_copies: (bald_macho_live::roots::weak_copies(object))
                 .map(|(symbol_index, hidden)| {
                     let name = link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
                     (name_string(link, name), hidden)
