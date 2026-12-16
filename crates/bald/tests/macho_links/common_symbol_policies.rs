@@ -1,24 +1,34 @@
-//! Mach-O common symbols: an archive's strong definition is not extracted
-//! for a common, as in ld64.lld, and `-commons` chooses between a common
-//! and a dylib export, the last option winning.
+//! Mach-O common symbols: an archive's data definition is extracted for a
+//! common, as in ld64, and `-commons` chooses between a common and a dylib
+//! export, the last option winning.
 
 use crate::support::macho_tools;
 use bald_test_support_host_tools::asm_links::AsmLinks;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 
 const MACOS: [&str; 6] = ["-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0"];
 const TARGET: &str = "x86_64-apple-macos";
 
+/// Once undefined names are resolved, ld64 searches archives for every name
+/// still only a common (rdar://5894163) and loads the first member defining
+/// it as data, which overrides the common. A definition in code, or another
+/// common, loads nothing. ld64.lld keeps the common, so an initialized
+/// definition in a static library read as zero.
 #[test]
-fn a_common_does_not_extract_an_archive_definition() {
+fn a_common_extracts_an_archive_data_definition() {
     let Some(t) = macho_tools().then(AsmLinks::new) else { return };
     let common = t.obj_for("common", TARGET, &[], ".comm _value,8,3\n");
-    let strong = t.obj_for("strong", TARGET, &[], ".data\n.globl _value\n_value: .quad 123\n");
-    t.tool("llvm-ar", &["rcs", "strong.a", &strong]);
-    for linker in [reference_lld_path(Flavor::Ld64Lld), t.bald("bald")] {
-        t.link_ok(&linker, &[&MACOS[..], &["-dylib", &common, "strong.a"]].concat());
+    for (name, definition, extracted) in [
+        ("data", ".data\n.globl _value\n_value: .quad 123\n", true),
+        ("code", ".text\n.globl _value\n_value: ret\n", false),
+        ("tentative", ".comm _value,16,3\n", false),
+    ] {
+        let member = t.obj_for(name, TARGET, &[], &format!("{definition}.globl _{name}_other\n_{name}_other = 1\n"));
+        let archive = format!("{name}.a");
+        t.tool("llvm-ar", &["rcs", &archive, &member]);
+        t.link_ok(&t.bald("bald"), &[&MACOS[..], &["-dylib", &common, &archive]].concat());
         let symbols = t.tool("llvm-readobj", &["--symbols", "out"]);
-        assert!(symbols.contains("Section: __common"), "{linker:?}: {symbols}");
+        assert_eq!(symbols.contains("Section: __data"), extracted, "{name}: {symbols}");
+        assert_eq!(symbols.contains(&format!("_{name}_other")), extracted, "{name}: {symbols}");
     }
 }
 

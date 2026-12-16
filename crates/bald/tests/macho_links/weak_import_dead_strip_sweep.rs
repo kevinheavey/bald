@@ -272,32 +272,37 @@ fn ld64_incremental(dir: &Path, cache: &str, out: &Path, inputs: &[&Path]) -> St
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// Same on arm64 and for executables.
+/// A data definition in an archive overrides a common (ld64's
+/// rdar://5894163): a fresh link loads libm.a(m2.o) for m1.o's new common
+/// `g`, whether or not a reference to `g` loaded it before. A patch must
+/// agree. Same on arm64 and for executables.
 #[test]
-fn macho_patch_lets_a_new_common_definition_preempt_an_archive_member() {
+fn macho_patch_lets_an_archive_data_definition_override_a_new_common() {
     bald_test_support_host_tools::skip_unless!(
         available("clang") && available("llvm-ar"),
         "skipping: needs clang and llvm-ar"
     );
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
-    let m0 = clang_macho_common(dir, "m0", "extern int g;\nint run(void) { return g; }\n");
-    let m1 = clang_macho_common(dir, "m1", "int unrelated(int x) { return x; }\n");
-    let m2 = clang_macho_common(dir, "m2", "int g = 77;\nint f(int x) { return x * 79 + 4989; }\n");
-    let archive = dir.join("libm.a");
-    Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).checked_output();
-    let image = dir.join("out.dylib");
-    let cache = dir.join("app.cache");
-    let cache = cache.to_str().unwrap();
-    let inputs = [m0.as_path(), m1.as_path(), archive.as_path()];
-    ld64_incremental(dir, cache, &image, &inputs);
-    clang_macho_common(dir, "m1", "int unrelated(int x) { return x; }\nint g;\n");
-    let stats = ld64_incremental(dir, cache, &image, &inputs);
-    let fresh_dir = dir.join("fresh");
-    std::fs::create_dir(&fresh_dir).unwrap();
-    let fresh = fresh_dir.join("out.dylib");
-    ld64_incremental(dir, "0", &fresh, &inputs);
-    let has_f = |path: &Path| symbol_table(&std::fs::read(path).unwrap()).iter().any(|s| s.name == "_f");
-    assert!(!has_f(&fresh), "a fresh link leaves libm.a(m2.o) out once m1.o has a common g");
-    assert!(!has_f(&image), "the relinked dylib must not keep libm.a(m2.o) (its _f) like a fresh link\n{stats}");
+    for reference in ["extern int g;\nint run(void) { return g; }\n", "int run(void) { return 1; }\n"] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let m0 = clang_macho_common(dir, "m0", reference);
+        let m1 = clang_macho_common(dir, "m1", "int unrelated(int x) { return x; }\n");
+        let m2 = clang_macho_common(dir, "m2", "int g = 77;\nint f(int x) { return x * 79 + 4989; }\n");
+        let archive = dir.join("libm.a");
+        Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&m2).checked_output();
+        let image = dir.join("out.dylib");
+        let cache = dir.join("app.cache");
+        let cache = cache.to_str().unwrap();
+        let inputs = [m0.as_path(), m1.as_path(), archive.as_path()];
+        ld64_incremental(dir, cache, &image, &inputs);
+        clang_macho_common(dir, "m1", "int unrelated(int x) { return x; }\nint g;\n");
+        let stats = ld64_incremental(dir, cache, &image, &inputs);
+        let fresh_dir = dir.join("fresh");
+        std::fs::create_dir(&fresh_dir).unwrap();
+        let fresh = fresh_dir.join("out.dylib");
+        ld64_incremental(dir, "0", &fresh, &inputs);
+        let has_f = |path: &Path| symbol_table(&std::fs::read(path).unwrap()).iter().any(|s| s.name == "_f");
+        assert!(has_f(&fresh), "a fresh link loads libm.a(m2.o) for m1.o's common g");
+        assert!(has_f(&image), "the relinked dylib must load libm.a(m2.o) like a fresh link\n{stats}");
+    }
 }

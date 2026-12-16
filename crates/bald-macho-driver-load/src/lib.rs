@@ -209,19 +209,24 @@ pub fn load<'link>(
                 || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
                     .is_some_and(|&dylib| before.is_some_and(|n| dylib < n))
         };
-        extract_archive_members_in(
-            par,
-            objects,
-            state.archive_members,
-            request.options.why_load,
-            request.options.demangle,
-            &roots,
-            (
-                (preceding.is_some() || !loader_names.is_empty())
-                    .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
-                state.input_order.as_deref(),
-            ),
-        )?;
+        let order = state.input_order.as_deref();
+        let mut extract = |objects: &mut Vec<_>, members| {
+            extract_archive_members_in(
+                par,
+                objects,
+                members,
+                request.options.why_load,
+                request.options.demangle,
+                &roots,
+                (
+                    (preceding.is_some() || !loader_names.is_empty())
+                        .then_some(bald_macho_driver_archive::Shadow { prepare: &prepare, shadowed: &shadowed }),
+                    order,
+                ),
+            )
+        };
+        let remaining = extract(objects, state.archive_members)?;
+        bald_macho_archive_tentative::load_overrides(objects, remaining, &mut extract)?;
     }
     phase("extract");
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);

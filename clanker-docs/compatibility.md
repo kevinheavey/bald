@@ -746,6 +746,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
     objects may go into an x86_64h image.
   - Bitcode archive members for another architecture are skipped like
     native ones.
+  - A name still only a common after undefined names are resolved loads
+    each archive's first member defining it, if that definition is data
+    (rdar://5894163); ld64.lld keeps the common.
+  - Under flat lookup, selector stubs import `_objc_msgSend` even when no
+    input names it.
   - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
     in slidable images, since no fixup can slide it; link with `-no_pie`.
     ld64 refuses it in dylibs and turns PIE off in executables with a warning.
@@ -766,6 +771,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `-deduplicate`, not by default as in ld64.
 - Not done: an executable's own references to a symbol a dylib exports weak
   are not weak-bound (ld64 weak-binds them).
+- Not done: a dylib does not re-export the linked dylibs whose
+  `LC_SUB_FRAMEWORK` or tbd `parent-umbrella` names it (ld64's
+  `markSubDylibsReexported`); pass `-reexport_library` instead.
+- `$ld$...$os<version>$` symbols of binary dylibs match the target version
+  exactly, as for text stubs; ld64 compares a binary dylib's as
+  `major.minor` text.
 - Under `-flat_namespace` a stub's slot is bound at load time rather than
   lazily.
 - arm64 branches in images of 128 MiB or more go through thunks (with no
