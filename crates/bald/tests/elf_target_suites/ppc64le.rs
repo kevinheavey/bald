@@ -776,8 +776,15 @@ fn power10_calls_through_the_plt_bind_to_the_global_entry() {
          int main(void) { int r = p10_entry(1); printf(\"library %d\\n\", r); \
          return r == 42 ? 0 : 1; }\n",
     );
-    for bind in ["-Wl,-z,lazy", "-Wl,-z,now"] {
-        let lib = p.build("libmt.so", GCC, &["-shared", bind], &[&p10, &toc]);
+    // `-mlongcall` makes the same call an inline PLT sequence
+    // (`pld r12,toc_export@plt@pcrel; mtctr; bctrl`), still with no r2.
+    let longcall = compile(
+        "mt_p10l.c",
+        "int toc_export(int);\nint p10_entry(int x) { return toc_export(x) + 1; }\n",
+        &["-mcpu=power10", "-mlongcall"],
+    );
+    for (caller, bind) in [(&p10, "-Wl,-z,lazy"), (&p10, "-Wl,-z,now"), (&longcall, "-Wl,-z,now")] {
+        let lib = p.build("libmt.so", GCC, &["-shared", bind], &[caller, &toc]);
         assert_eq!(dynamic_tag(&lib, "PPC64_OPT"), Some(2), "{bind}");
         let exe = p.build("mt_exe", GCC, &[bind, "-lmt"], &[&main]);
         p.expect(&exe, "library 42");

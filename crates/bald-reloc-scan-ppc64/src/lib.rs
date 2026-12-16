@@ -706,6 +706,9 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             _ if inline_plt(rtype) => {
                 if let Some(global) = s.interposable() {
                     out.import(global, ImportKind::PltCall);
+                    // A PC-relative inline PLT call runs without a valid r2,
+                    // so the slot must hold the global entry, as for REL24_NOTOC.
+                    out.notoc_plt |= matches!(rtype, R_PPC64_PLT_PCREL34 | R_PPC64_PLT_PCREL34_NOTOC);
                 } else {
                     out.got_address(s);
                     if s.cx.common.has_ifuncs
