@@ -84,6 +84,11 @@ impl TestDir {
         self.dir.path().join(name)
     }
 
+    /// The directory holding output `name`'s default relink cache.
+    pub fn cache_dir(&self, name: &str) -> PathBuf {
+        default_cache_dir(&self.path(name))
+    }
+
     #[track_caller]
     pub fn write(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
         let path = self.path(name);
@@ -163,4 +168,18 @@ impl TestDir {
 
 pub fn run(exe: &Path) -> Output {
     Command::new(exe).output().expect("run linked executable")
+}
+
+/// The directory holding `output`'s default relink cache: in the user's
+/// cache directory, or beside an output in a `CACHEDIR.TAG` directory.
+pub fn default_cache_dir(output: &Path) -> PathBuf {
+    bald_default_cache::default_cache_directory(output).expect("a default cache directory")
+}
+
+/// Mark `dir` as a cache directory, as Cargo marks `target/`, so outputs
+/// under it keep their default relink cache beside them. Call it before
+/// asking [`default_cache_dir`] about anything in `dir`.
+pub fn tag_cache_directory(dir: &Path) {
+    std::fs::write(dir.join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n")
+        .expect("write CACHEDIR.TAG");
 }

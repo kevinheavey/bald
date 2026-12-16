@@ -71,10 +71,15 @@ pub fn run_impl(
 /// the lock. A forked child inherits it and keeps it until it exits (or execs
 /// the LTO plugin host, which takes it again); the waiting parent drops its
 /// copy so that host does not wait for its own parent.
+/// It is in the directory of the output's default cache, made if missing:
+/// nothing beside the output.
 fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
-    let mut path = output.as_os_str().to_owned();
-    path.push(".bald-cache.lock");
-    let file = std::fs::File::options().create(true).truncate(false).write(true).open(path).ok()?;
+    let directory = bald_default_cache::default_cache_directory(output)?;
+    let mut name = output.file_name()?.to_owned();
+    name.push(".bald-cache");
+    bald_default_cache::prepare_cache_directory(&directory.join(&name), output);
+    name.push(".lock");
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(directory.join(name)).ok()?;
     file.lock().ok()?;
     Some(file)
 }

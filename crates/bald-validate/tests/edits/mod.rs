@@ -203,7 +203,7 @@ fn interrupted_and_missing_commits() {
     let args = publication_args(dir, false, &["left.o", "right.o"]);
     let cold = publish(dir, &args, "startup");
     let mut history = HostedHistory::start(&cold).unwrap();
-    let cache = dir.join(".libdemo.so.bald-cache.d/libdemo.so.bald-cache");
+    let cache = bald_default_cache::default_cache_path(&dir.join("libdemo.so")).unwrap();
     let stale = fs::read(&cache).unwrap();
     let run = client_at(&cold);
     for (step, n) in [4, 9, 14, 18, 24].into_iter().enumerate() {
@@ -423,7 +423,7 @@ fn failed_write_with_foreign_cache() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let dir = a.path();
-    let cache = ".libdemo.so.bald-cache.d/libdemo.so.bald-cache";
+    let cache = |dir: &Path| bald_default_cache::default_cache_path(&dir.join("libdemo.so")).unwrap();
     let build = |path: &Path, n| {
         compile(path, n, Some(ORIGINAL));
         let args = publication_args(path, false, &["left.o", "right.o"]);
@@ -436,7 +436,8 @@ fn failed_write_with_foreign_cache() {
         let here = build(dir, 0);
         let (_, foreign, _) = other.join().unwrap();
         assert!(here.1.image != foreign.image);
-        fs::copy(b.path().join(cache), dir.join(cache)).unwrap();
+        fs::create_dir_all(cache(dir).parent().unwrap()).unwrap();
+        fs::copy(cache(b.path()), cache(dir)).unwrap();
         here
     });
     let run = client_at(&cold);
@@ -445,6 +446,7 @@ fn failed_write_with_foreign_cache() {
         .current_dir(dir)
         .env_clear()
         .env(EDIT_SPACING, "0")
+        .envs(user_cache())
         .args(["--fsize=1024:1024", "./ld.bfd"])
         .args(&args)
         .output()

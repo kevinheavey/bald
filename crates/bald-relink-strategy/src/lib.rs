@@ -415,6 +415,11 @@ impl<'link> Strategy<'link> {
             mark(path, output);
         }
         input.run_deferred(par);
+        // Now and then, once the build is released, the user cache drops
+        // what no link has used for long.
+        if let Some(path) = self.cache.cache_path() {
+            bald_default_cache::sweep_user_cache(path);
+        }
         result?;
         if let Some((before, after)) = self.rebound.take() {
             self.rebind_null(before, after);

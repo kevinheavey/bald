@@ -27,6 +27,7 @@ are warm in the page cache.
 from __future__ import annotations
 
 import dataclasses
+from bald_cache_dir import default_cache_dir
 import datetime as dt
 import glob
 import hashlib
@@ -579,7 +580,7 @@ def resolved_input_manifest(wl: Workload) -> dict:
         trace = OUTD / f"manifest.{wl.name}.{linker}.strace"
         for path in (out, cache, trace):
             path.unlink(missing_ok=True)
-        shutil.rmtree(out.with_name(f".{out.name}.bald-cache.d"), ignore_errors=True)
+        shutil.rmtree(default_cache_dir(out), ignore_errors=True)
         traced_argv = command(linker, wl, out, None)
         try:
             returncode, stderr, paths = bench_manifest.trace_command_inputs(
@@ -612,7 +613,7 @@ def resolved_input_manifest(wl: Workload) -> dict:
         }
         for path in (out, cache, trace):
             path.unlink(missing_ok=True)
-        shutil.rmtree(out.with_name(f".{out.name}.bald-cache.d"), ignore_errors=True)
+        shutil.rmtree(default_cache_dir(out), ignore_errors=True)
     combined = hashlib.sha256()
     combined.update(b"bald.scorecard-input-arms\0")
     for linker in LINKERS:

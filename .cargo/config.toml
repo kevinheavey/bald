@@ -5,6 +5,9 @@ BALD_INTERNAL_REPLACE_SPACING = "0"
 # Links take the incremental layout by default; most tests compare layouts
 # with GNU ld's and LLD's, which have none. Tests of the default remove this.
 BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL = "0"
+# Default relink caches of outputs outside a CACHEDIR.TAG directory go to
+# the user's cache directory; tests keep theirs in target/.
+BALD_INTERNAL_USER_CACHE = { value = "target/test-user-cache", relative = true }
 
 # See scripts/link-ordered.sh.
 [target.x86_64-unknown-linux-gnu]

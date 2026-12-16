@@ -1369,7 +1369,7 @@ fn gnu_build_id_guid_after_replacing_patches_matches_a_fresh_link() {
     let Some(t) = P::with_tools() else { return };
     let a = t.cc_target("x86_64-w64-mingw32", "a.c", "int a(void){ return 1; }\n");
     for style in ["--build-id", "--build-id=0x1234"] {
-        let _ = fs::remove_file(t.path(".q.exe.bald-cache.d/q.exe.bald-cache"));
+        let _ = fs::remove_file(t.cache_dir("q.exe").join("q.exe.bald-cache"));
         for n in 1..=3 {
             // Each edit adds a function, so the patch re-places the object.
             let pads: String = (0..n).map(|i| format!("int p{i}(void){{ return {i}; }}\n")).collect();

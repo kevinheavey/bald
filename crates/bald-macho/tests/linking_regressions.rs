@@ -1,6 +1,7 @@
 //! SDK-independent regressions for final links and archive selection.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_macho::image::{read_at_vmaddr, section};
 use bald_test_support_macho::macho::{Md, assert_success, objdump, sym_addr};
 use std::path::{Path, PathBuf};
@@ -263,7 +264,7 @@ fn cached_x86_liveness_follows_implicit_addend_edits() {
         let object = t.cc_for("x86_64-apple-macos11", "edit.s", &format!(".text\n.globl _main\n_main: movq _ptr(%rip),%rax\nret\n.data\n.globl _ptr\n_ptr: .quad l_base+{addend}\n.cstring\nl_base: .asciz \"abc\"\n.asciz \"XYZ\"\n.asciz \"def\"\n.subsections_via_symbols\n"));
         for name in ["cached", "scratch"] {
             if name == "scratch" {
-                let _ = std::fs::remove_dir_all(t.path(".scratch.bald-cache.d"));
+                let _ = std::fs::remove_dir_all(default_cache_dir(&t.path("scratch")));
             }
             let image =
                 linked(&t, name, "x86_64", &[&object], &["-static", "-e", "_main", "--incremental", "-dead_strip"]);

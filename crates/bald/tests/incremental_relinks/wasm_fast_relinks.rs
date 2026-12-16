@@ -434,9 +434,9 @@ fn incremental_bodies_grow_and_shrink_in_place() {
 }
 
 /// A plain link of objects with debug information is incremental by
-/// default and keeps a cache beside its output; one of objects without, or
+/// default and keeps a cache (in the user cache); one of objects without, or
 /// with `--no-incremental`, keeps none, so a one-off link pays nothing and
-/// leaves nothing beside its output.
+/// leaves no cache.
 #[test]
 fn only_incremental_links_keep_a_cache() {
     if skip() {
@@ -474,12 +474,16 @@ fn only_incremental_links_keep_a_cache() {
         assert_eq!(kept, ["full.wasm"]);
         let (verdicts, kept) = names("default", &[]);
         assert_eq!(verdicts[0], Verdict::Full);
+        // Nothing beside the output either way: the cache is in the user's.
+        assert_eq!(kept, ["default.wasm"]);
+        let cache = bald_test_support_base::elf_core::default_cache_dir(&t.path("default.wasm"))
+            .join("default.wasm.bald-cache");
         if debug {
             assert_ne!(verdicts[1], Verdict::Full, "an unchanged default relink reuses its cache");
-            assert!(kept.len() > 1, "{kept:?}");
+            assert!(cache.is_file(), "{}", cache.display());
         } else {
             assert_eq!(verdicts[1], Verdict::Full);
-            assert_eq!(kept, ["default.wasm"]);
+            assert!(!cache.exists(), "{}", cache.display());
         }
     }
 }
@@ -2945,6 +2949,8 @@ fn swapped_export_names_export_the_functions_they_name() {
 #[test]
 fn re_places_after_a_stopped_link_do_not_reuse_its_room() {
     let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    // Rust outputs are in Cargo's target/, where the cache is beside them.
+    bald_test_support_base::elf_core::tag_cache_directory(t.dir.path());
     let a = "int g(int); int k(int);\n\
              __attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + k(2); }\n";
     let b1 = "static int tb[4] = {1, 2, 3, 4};\nint g(int x) { tb[x] += 10; return tb[x] + tb[0]; }\n";

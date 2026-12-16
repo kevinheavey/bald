@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check GNU recovery and archive replacement histories with the test-time Rust validator."""
 import argparse
+from bald_cache_dir import default_cache_dir
 from collections import Counter
 import os
 from pathlib import Path
@@ -107,7 +108,7 @@ def implicit_cache(work, driver, validator):
     env = dict(os.environ)
     for key in ("BALD_CACHE", "BALD_INCREMENTAL", "BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"):
         env.pop(key, None)
-    cache = work / ".out.bald-cache.d/out.bald-cache"
+    cache = default_cache_dir(work / "out") / "out.bald-cache"
     args = ["--stats", "-static", "--gc-sections", "--no-fork", "--threads=1", "--build-id=none",
             "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o"]
     out = work / "out"

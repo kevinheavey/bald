@@ -10,6 +10,7 @@
 # fails the script.
 set -u
 cd "$(dirname "$0")/.."
+REPO=$PWD
 
 BALD=${BALD:-$PWD/target/release/bald}
 BENCH=${BENCH:-/home/user/reference/bench}
@@ -262,7 +263,7 @@ if [ "${1:-}" = "--slow" ]; then
         mkdir -p "$T/cpy" && tar xzf "$CORPUS/Python-3.12.4.tgz" -C "$T/cpy" --strip-components=1
         (cd "$T/cpy" && ./configure --quiet LDFLAGS="-B$stage" >/dev/null 2>&1 \
             && make -j8 >/dev/null 2>&1 \
-            && [ -f .python.bald-cache.d/python.bald-cache ] \
+            && [ -f "$(python3 "$REPO/scripts/bald_cache_dir.py" python)/python.bald-cache" ] \
             && ./python -c 'import json, hashlib, zlib, math, struct, ctypes; \
 assert json.loads(json.dumps({"a": [1, 2.5, None]})) == {"a": [1, 2.5, None]}; \
 assert len(hashlib.sha256(b"bald").hexdigest()) == 64; \

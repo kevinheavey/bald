@@ -107,7 +107,7 @@ fn pdb_len(t: &P) -> u64 {
 }
 
 fn drop_cache(t: &P) {
-    fs::remove_file(t.path(".app.exe.bald-cache.d/app.exe.bald-cache")).unwrap();
+    fs::remove_file(t.cache_dir("app.exe").join("app.exe.bald-cache")).unwrap();
 }
 
 fn set_mtime(path: &Path, time: SystemTime) {
@@ -158,13 +158,14 @@ fn null_touch_changed_input_and_side_output_recovery() {
     assert!(null(&link(&t, &o, &[])));
     set_mtime(&o, SystemTime::now());
     assert!(null(&link(&t, &o, &[])));
-    for name in [
-        "app.pdb",
-        "app.exe",
-        ".app.exe.bald-cache.d/app.exe.bald-cache",
-        ".app.exe.bald-cache.d/app.exe.bald-cache.pe-outputs",
+    for path in [
+        t.path("app.pdb"),
+        t.path("app.exe"),
+        t.cache_dir("app.exe").join("app.exe.bald-cache"),
+        t.cache_dir("app.exe").join("app.exe.bald-cache.pe-outputs"),
     ] {
-        fs::remove_file(t.path(name)).unwrap();
+        fs::remove_file(&path).unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
         // Windows restores a deleted image or PDB from the copy kept beside
         // the cache (see deleted_outputs_are_restored_from_the_kept_copies).
         let restored = name.ends_with(".pdb") || (cfg!(windows) && name.ends_with(".exe"));
@@ -248,7 +249,7 @@ fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
         run_link(&mut command)
     };
     for (cargo, value) in [(false, 7), (true, 9)] {
-        let _ = fs::remove_dir_all(t.path(".app.exe.bald-cache.d"));
+        let _ = fs::remove_dir_all(t.cache_dir("app.exe"));
         let _ = fs::remove_file(t.path("app.exe"));
         let first = t.cc("entry.c", "int entry(void){return 42;}");
         assert!(!null(&link(&first, cargo)));
@@ -387,7 +388,7 @@ fn fifos_beside_the_cache_hold_no_relink_state() {
     for suffix in [".pe-churn", ".pe-incr", ".pe-outputs", ".pe-patch", ".pe-hot", ".pe-warnings"] {
         let o = t.cc("entry.c", &format!("int entry(void){{return {value};}}"));
         link(&t, &o, &[]);
-        let fifo = t.path(&format!(".app.exe.bald-cache.d/app.exe.bald-cache{suffix}"));
+        let fifo = t.cache_dir("app.exe").join(format!("app.exe.bald-cache{suffix}"));
         let _ = fs::remove_file(&fifo);
         if !Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()) {
             return;
@@ -457,7 +458,7 @@ fn corrupted_patch_and_replaced_pdb_force_safe_full_link() {
     set_mtime(&path, mtime);
     assert!(!null(&link(&t, &o, &[])));
     for broken in [vec![], b"notstate".to_vec(), vec![0xff; 300]] {
-        fs::write(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-patch"), broken).unwrap();
+        fs::write(t.cache_dir("app.exe").join("app.exe.bald-cache.pe-patch"), broken).unwrap();
         t.cc("entry.c", "int entry(void){return 43;}");
         assert!(!patched(&link(&t, &o, &[])));
         drop_cache(&t);
@@ -2040,10 +2041,8 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
     link_replacing(&t, &o, &[]);
-    for name in
-        [".app.exe.bald-cache.d/app.exe.bald-cache.pe-patch", ".app.exe.bald-cache.d/app.exe.bald-cache.pe-incr"]
-    {
-        fs::write(t.path(name), [0xff; 64]).unwrap();
+    for name in ["app.exe.bald-cache.pe-patch", "app.exe.bald-cache.pe-incr"] {
+        fs::write(t.cache_dir("app.exe").join(name), [0xff; 64]).unwrap();
     }
     cv(&t, "entry.c", "int entry(void){static const char s[]=\"new\";return 40+sizeof s;}");
     assert_full(&link_replacing(&t, &o, &[]), "damaged state");
@@ -2667,7 +2666,7 @@ fn reserves_that_run_out_grow() {
         "reserve run out",
         "the reserve of .text is full",
     );
-    let scales = fs::read_to_string(t.path(".app.exe.bald-cache.d/app.exe.bald-cache.pe-reserve")).unwrap();
+    let scales = fs::read_to_string(t.cache_dir("app.exe").join("app.exe.bald-cache.pe-reserve")).unwrap();
     assert!(scales.contains(".text 2"), "{scales}");
     let text_size = |exe: &Path| {
         let sections = readobj(&["--sections"], exe);
@@ -3264,7 +3263,7 @@ fn link_maps_patch_only_with_fixed_contribution_and_symbol_geometry() {
         assert!(null(&link_replacing(&t, &object, &flags)));
         scratch();
         assert_full(&link_replacing(&t, &object, &flags), "scratch replaced PDB");
-        let cache = t.path(".app.exe.bald-cache.d/app.exe.bald-cache");
+        let cache = t.cache_dir("app.exe").join("app.exe.bald-cache");
         let retained = PathBuf::from(format!("{}.relink-map", cache.display()));
         let original = fs::read(&retained).unwrap();
         let mut broken = original.clone();
@@ -3297,7 +3296,7 @@ fn map_recovery_preserves_other_side_guards_and_binds_destination_paths() {
     fs::write(t.path("app.pdb"), pdb).unwrap();
     fs::remove_file(t.path("first.map")).unwrap();
     assert_full(&link_replacing(&t, &object, &[&first, "/export:entry"]), "PDB edit alongside missing map");
-    let artifact = t.path(".app.exe.bald-cache.d/app.exe.bald-cache.relink-map");
+    let artifact = t.cache_dir("app.exe").join("app.exe.bald-cache.relink-map");
     let old_destination = fs::read(&artifact).unwrap();
     let image = read(&t, "app.exe");
     assert_full(&link_replacing(&t, &object, &[&second, "/export:entry"]), "new map destination");

@@ -11,6 +11,7 @@ are written to a durable JSON report.
 from __future__ import annotations
 
 import argparse
+from bald_cache_dir import default_cache_dir
 import concurrent.futures
 import ctypes
 import hashlib
@@ -475,7 +476,7 @@ def remove_outputs(executable: Path) -> None:
     targets = [
         executable,
         Path(f"{executable}.bald-cache"),
-        executable.with_name(f".{executable.name}.bald-cache.d"),
+        default_cache_dir(executable),
         *(
             executable.with_suffix(suffix)
             for suffix in (".pdb", ".ilk", ".lib", ".exp", ".rdi")

@@ -98,6 +98,8 @@ fn sweep_directories(cache_directory: &Path, stem: &str, hash: &str, now: System
 #[test]
 fn default_caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     let directory = tempfile::tempdir().unwrap();
+    // Cargo's target/ is a cache directory: the caches are beside the binaries.
+    std::fs::write(directory.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
     let at = |name: &str| directory.path().join(name);
     let now = SystemTime::now();
     let hash = |n: u32| format!("{n:016x}");

@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+from bald_cache_dir import default_cache_dir
 import os
 import shutil
 import statistics
@@ -243,7 +244,7 @@ def main() -> int:
             for p in outs.values():
                 Path(p).unlink(missing_ok=True)
                 Path(f"{p}.bald-cache").unlink(missing_ok=True)
-                shutil.rmtree(Path(p).with_name(f".{Path(p).name}.bald-cache.d"), ignore_errors=True)
+                shutil.rmtree(default_cache_dir(p), ignore_errors=True)
     return 0
 
 

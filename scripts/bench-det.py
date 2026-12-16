@@ -23,6 +23,7 @@ fallback; everything runs at --threads=1.
 import os, re, shutil, subprocess, sys, glob, statistics, tempfile
 
 import bench_env
+from bald_cache_dir import default_cache_dir
 import bench_exec
 
 BENCH = os.environ.get("BENCH", "/home/user/reference/bench")
@@ -67,7 +68,7 @@ def sim(binary, wl, threads):
     for f in (out, out + ".bald-cache", cg):
         if os.path.exists(f):
             os.unlink(f)
-    shutil.rmtree(os.path.join(os.path.dirname(out), f".{os.path.basename(out)}.bald-cache.d"), ignore_errors=True)
+    shutil.rmtree(default_cache_dir(out), ignore_errors=True)
     env = controlled_env(threads)
     r = subprocess.run(
         ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--branch-sim=yes",

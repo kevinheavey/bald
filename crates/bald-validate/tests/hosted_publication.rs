@@ -124,7 +124,7 @@ fn publish(dir: &Path, args: &[String], route: &str) -> Replay {
     let record =
         Record { cwd: dir.into(), argv: args.to_vec(), environment: [(EDIT_SPACING.into(), "0".into())].into() };
     let mut cmd = Command::new(&driver);
-    cmd.current_dir(dir).args(&record.argv).env_clear().envs(&record.environment);
+    cmd.current_dir(dir).args(&record.argv).env_clear().envs(&record.environment).envs(user_cache());
     let prepared = record.prepare(&driver).unwrap();
     if route == "abort" {
         cmd.env("BALD_INTERNAL_TEST_COMMIT_CRASH", "1");
@@ -149,6 +149,13 @@ fn publish(dir: &Path, args: &[String], route: &str) -> Replay {
     let out = args.iter().position(|a| a == "-o").unwrap();
     assert_eq!(saved.image, fs::read(dir.join(&args[out + 1])).unwrap());
     saved
+}
+
+/// What locates the user's cache directory, which holds the default relink
+/// cache of an output outside a build tool's cache directory.
+fn user_cache() -> impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)> {
+    std::env::vars_os()
+        .filter(|(name, _)| name == "HOME" || name == "XDG_CACHE_HOME" || name == "BALD_INTERNAL_USER_CACHE")
 }
 
 const CLIENT: &str = r#"

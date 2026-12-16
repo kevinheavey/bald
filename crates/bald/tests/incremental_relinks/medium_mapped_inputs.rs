@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_incremental::{checked, x86_64_asm};
 
 #[test]
@@ -60,7 +61,7 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
         }
         fresh_equal(3);
         if default_cache {
-            std::fs::write(dir.join(".out.bald-cache.d/out.bald-cache"), b"invalid cache").unwrap();
+            std::fs::write(default_cache_dir(&dir.join("out")).join("out.bald-cache"), b"invalid cache").unwrap();
         } else {
             // Keep the cache magic. An explicit path containing unrelated bytes must be refused.
             let cache = std::fs::OpenOptions::new().write(true).open(dir.join("cache")).unwrap();

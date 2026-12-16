@@ -469,14 +469,33 @@ output are separate controls. Use `--cache=0` when you need a link to run
 without reusing saved state. With caching enabled, an unchanged ELF, Mach-O,
 or Wasm link can reuse the previous output even with `--no-incremental`.
 
-An output `out` keeps its cache in `.out.bald-cache.d/` beside it, unless
-`--cache=PATH` or `BALD_CACHE` names another file. The leading dot keeps it
-out of a build's `out.*`: Chromium's `reorder-imports.py` copies every
-`chrome.exe.*` beside it and could not copy a directory. A link of an output
-whose cache was in `out.bald-cache.d/` (before 2026-12-12) removes that
-directory and links in full once. For Cargo outputs in
-`build/<package>/<unit-hash>/out/`, the cache directory lives one level above
-`out/` so it survives Cargo recreating that directory.
+An output keeps its cache in the user's cache directory, unless
+`--cache=PATH` or `BALD_CACHE` names another file:
+`$XDG_CACHE_HOME/bald/links/` (else `~/.cache/bald/links/`, or
+`%LOCALAPPDATA%\bald\links\` on Windows), one directory per output, named
+by a hash of the output's absolute path and the start of its name. With no
+such directory the link keeps no cache. A build directory then holds only
+the files a link was asked for: elfutils' tests remove the directory they
+linked in with `rmdir`, and configure scripts clean up with `rm -f
+conftest*` (found by the Gentoo corpus's test-suite runs, 2026-12-16). Other
+linkers keep no state or keep it where the user names it, except MSVC's
+`.ilk` beside the output in debug builds. A link that makes a new entry
+looks over the others at most once an hour: entries whose output has been
+gone for a day go, then the least recently used beyond 10 GiB, but none
+used within the hour. A C or C++ program's cache is tens of megabytes.
+
+An output in a directory marked with `CACHEDIR.TAG` within seven levels
+(Cargo's `target/`) keeps its cache beside it instead, in
+`.out.bald-cache.d/`: the build tool owns that directory and removes it
+whole, and rustc deletes its output before every link, so Bald restores it
+from a copy kept beside the cache by a rename or clone, which needs the same
+file system (a 1.25 GB cache with that copy for one Rust binary). The
+leading dot keeps the directory out of a build's `out.*`: Chromium's
+`reorder-imports.py` copies every `chrome.exe.*` beside it and could not
+copy a directory. For Cargo outputs in `build/<package>/<unit-hash>/out/`,
+the cache directory lives one level above `out/` so it survives Cargo
+recreating that directory. A link whose cache moved removes the one an
+earlier Bald kept beside its output and links in full once.
 
 A relink takes an input whose recorded size and times still match as
 unchanged, without reading it. On Linux the times include the ctime, which
@@ -486,7 +505,7 @@ through a memory mapping (checked 2026-12-13: not after a flush, unmap,
 close or a minute). An input rewritten in place that way, at the same size,
 relinks to the old output. Deleting the output does not help, as the cache
 restores it: rustc deletes its output before every link, so a missing output
-cannot mean "rebuild". Delete `.out.bald-cache.d/`, or link once with
+cannot mean "rebuild". Delete the output's cache directory, or link once with
 `--cache=0` or `BALD_CACHE=0`. Build tools that go by last-write time,
 Cargo's among them, miss such an edit as well.
 

@@ -57,8 +57,8 @@ fn debug_and_optimized_links_choose_the_expected_layout() {
 #[ignore = "run by the Linux production-default CI step"]
 fn edits_and_backoff_match_fresh_links() {
     let mut t = fixture();
-    let cache = t.path(".app.bald-cache.d/app.bald-cache");
-    let history = t.path(".app.bald-cache.d/app.bald-cache.elf-refused");
+    let cache = t.cache_dir("app").join("app.bald-cache");
+    let history = t.cache_dir("app").join("app.bald-cache.elf-refused");
     let first = link(&t, "app", &[]);
     assert!(first.contains("cache preparation deferred (first link)") && !cache.exists(), "{first}");
     let second = link(&t, "app", &[]);

@@ -941,7 +941,7 @@ pub fn open_for_output<'link>(
     };
     // Where a default cache goes (or one named after it, beside the name a
     // build uses for a linked output), first made here.
-    bald_default_cache::prepare_cache_directory(&path);
+    bald_default_cache::prepare_cache_directory(&path, output);
     let arguments =
         namespace::bind(&path, ArgumentIdentity::new(args_hash.max(1), rename_args_hash.max(1), churn_args_hash))?;
     let loaded = load(storage, &path);

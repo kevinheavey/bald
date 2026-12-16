@@ -78,7 +78,7 @@ fn fast_relink_null_and_touch() {
     let (exe, out) = t.link(&["--no-fork", "--stats"]);
     assert_verdict(&out, Verdict::Full);
     assert_eq!(run(&exe).status.code(), Some(0x2a));
-    let cache = t.path(".out.bald-cache.d/out.bald-cache");
+    let cache = t.cache_dir("out").join("out.bald-cache");
     assert_eq!(std::fs::read(&cache).unwrap()[102], 0, "full link armed hint");
 
     // Unchanged relink: null.
@@ -162,7 +162,7 @@ fn an_input_rewritten_while_the_cache_is_written_still_relinks() {
     link();
     set_marker(2);
     // Let the teardown child finish writing the cache.
-    let cache = t.path(".out.bald-cache.d/out.bald-cache");
+    let cache = t.cache_dir("out").join("out.bald-cache");
     for _ in 0..100 {
         if cache.exists() {
             break;
@@ -211,11 +211,11 @@ fn a_loaded_shared_library_is_relinked_not_patched_in_place() {
     set_value(0x2c);
     assert_verdict(&link(), Verdict::Patch);
     assert_eq!(std::fs::metadata(&library).unwrap().ino(), inode);
-    assert!(t.path(".lib.so.bald-cache.d").is_dir());
+    assert!(t.cache_dir("lib.so").is_dir());
     let leftovers = std::fs::read_dir(t.path(""))
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with('.') && name.contains(".bald-") && name != ".lib.so.bald-cache.d")
+        .filter(|name| name.contains(".bald-"))
         .collect::<Vec<_>>();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -598,7 +598,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
         assert_eq!(run(&exe).status.code(), Some(value));
     }
     // An output no link found deleted keeps no copy beside its cache.
-    assert!(t.path(".out.bald-cache.d").is_dir() && !t.path(".out.bald-cache.d/out.bald-cache.output").exists());
+    assert!(t.cache_dir("out").is_dir() && !t.cache_dir("out").join("out.bald-cache.output").exists());
     let image = std::fs::read(t.path("out")).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
@@ -881,7 +881,7 @@ msg: .byte 1
     assert_eq!(run(&exe).status.code(), Some(0x2a));
     assert_fresh_image(&t, &exe, &["--no-fork", "--incremental"]);
     // A full link over the patched output writes the same bytes again.
-    std::fs::remove_file(t.path(".out.bald-cache.d/out.bald-cache")).unwrap();
+    std::fs::remove_file(t.cache_dir("out").join("out.bald-cache")).unwrap();
     let exe = expect_link(t.link(&args), Verdict::Full);
     assert_fresh_image(&t, &exe, &["--no-fork", "--incremental"]);
 }
@@ -1037,7 +1037,7 @@ fn corrupted_cache_never_changes_output() {
     let exe = t.link_ok(&args);
     let reference = std::fs::read(&exe).unwrap();
     assert_eq!(run(&exe).status.code(), Some(46));
-    let cache_path = t.path(".out.bald-cache.d/out.bald-cache");
+    let cache_path = t.cache_dir("out").join("out.bald-cache");
     // The cache is written by a detached teardown pass; force it into
     // existence by relinking until it appears (bounded).
     for _ in 0..50 {

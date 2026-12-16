@@ -242,7 +242,7 @@ measure() { # side binary name workdir [-flavor NAME] args...
     local side=$1 bin=$2 name=$3 wd=$4
     shift 4
     local out="$T/$side/out" cg="$T/$side/$name.cg" err="$T/$side/$name.stderr"
-    rm -rf "$out" "$out.exe" "$out.pdb" "$out.bald-cache" "$(dirname "$out")/.$(basename "$out").bald-cache.d" "$cg" "$err"
+    rm -rf "$out" "$out.exe" "$out.pdb" "$out.bald-cache" "$(python3 scripts/bald_cache_dir.py "$out")" "$cg" "$err"
     # -flavor comes first; lld-link's flavor names its output with /out:.
     local flavor=() output=(-o "$out")
     if [ "${1:-}" = -flavor ]; then
@@ -267,7 +267,7 @@ measure_null() { # side binary
     local side=$1 bin=$2
     local out="$T/$side/null" cg="$T/$side/w6null.cg"
     local prime_err="$T/$side/w6null-prime.stderr" err="$T/$side/w6null.stderr"
-    rm -rf "$out" "$out.bald-cache" "$(dirname "$out")/.$(basename "$out").bald-cache.d" "$cg" "$prime_err" "$err"
+    rm -rf "$out" "$out.bald-cache" "$(python3 scripts/bald_cache_dir.py "$out")" "$cg" "$prime_err" "$err"
     # Prime under the same instrumented invocation. Native and Valgrind
     # invocations can have different argument identities; priming natively
     # silently measured a full fallback rather than the intended null path.

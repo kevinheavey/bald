@@ -475,7 +475,7 @@ fn damaged_caches_are_ignored() {
     // nor change its output, whether that link reads the cached tables (a
     // full link) or the patch blobs (an edited input).
     let t = fast_objects();
-    let cache = t.path(".out.bald-cache.d/out.bald-cache");
+    let cache = t.cache_dir("out").join("out.bald-cache");
     let fresh = |name: &str, args: &[&str]| link_image(&t, name, args, UNCACHED);
     edit_value(&t, 0x2a, 0x2a);
     let base = fresh("base", &[]);
@@ -520,7 +520,7 @@ fn damaged_caches_are_ignored() {
 fn damaged_input_notes_never_hide_an_edit() {
     skip_unless!(x86_64_host());
     let t = fast_objects();
-    let cache = t.path(".out.bald-cache.d/out.bald-cache");
+    let cache = t.cache_dir("out").join("out.bald-cache");
     let link = || t.link(&["--no-fork", "--stats"]);
     edit_value(&t, 0x2a, 0x2b);
     expect_link(link(), Verdict::Full);

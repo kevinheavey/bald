@@ -1,3 +1,4 @@
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_lto::{helper::native_helper, llvm_toolchain};
 use std::{path::Path, process::Command};
@@ -39,6 +40,7 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let path = |name: &str| tmp.path().join(name);
+        let cache = |name: &str| default_cache_dir(&path(name)).join(format!("{name}.bald-cache.thinlto"));
         let export = if output.ends_with("dll") { "__declspec(dllexport)" } else { "" };
         let mut objects = Vec::new();
         for (name, source) in [
@@ -65,13 +67,10 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
                 .arg(out));
         };
         link(output, &["--incremental"]);
-        let chosen = path(&format!(".{output}.bald-cache.d/{output}.bald-cache.thinlto"));
+        let chosen = cache(output);
         assert!(entries(&chosen) >= 2, "{output}: both modules are cached");
         link(&format!("plain-{output}"), &[]);
-        assert!(
-            !path(&format!(".plain-{output}.bald-cache.d/plain-{output}.bald-cache.thinlto")).exists(),
-            "only --incremental keeps one"
-        );
+        assert!(!cache(&format!("plain-{output}")).exists(), "only --incremental keeps one");
         std::fs::create_dir(path("named")).unwrap();
         let extra: &[&str] = match output {
             "out.dll" => &["--incremental", "/lldltocache:named"],
@@ -80,10 +79,7 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
         };
         link(&format!("named-{output}"), extra);
         assert!(entries(&path("named")) >= 2, "{output}: the named cache is used");
-        assert!(
-            !path(&format!(".named-{output}.bald-cache.d/named-{output}.bald-cache.thinlto")).exists(),
-            "{output}: and no other"
-        );
+        assert!(!cache(&format!("named-{output}")).exists(), "{output}: and no other");
     }
 }
 

@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use bald_test_support_base::bald_as;
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_drivers::{CheckedCommand, scratch_dir, uncached_in};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,7 +40,7 @@ fn lld_strip_all_with_an_init_array_end_reference_links_and_runs() {
     let mut failures = Vec::new();
     for mode in [&["-s"][..], &["-pie", "-s"], &["--strip-all", "-static"]] {
         let out = uncached_in(&lld, &dir).args(mode).args(["a.o", "-o", "a.out"]).output().unwrap();
-        let _ = std::fs::remove_file(dir.join(".a.out.bald-cache.d/a.out.bald-cache"));
+        let _ = std::fs::remove_file(default_cache_dir(&dir.join("a.out")).join("a.out.bald-cache"));
         if !out.status.success() {
             failures.push(format!(
                 "{mode:?}: {}",

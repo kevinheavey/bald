@@ -17,7 +17,6 @@ test-hooks = []
 mapped-crash-test = []
 
 [dependencies]
-bald-default-cache.workspace = true
 bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]

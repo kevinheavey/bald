@@ -220,8 +220,8 @@ fn run(
     let record_dependencies = bald_driver_reports::protection::needed(&parsed);
     // Skip expensive command-line hashing when the cache is off.
     let mut cache_mode = bald_env::cache(parsed.common.cache.as_deref(), redirect.is_some());
-    // An output reached through a symbolic link keeps its cache beside the
-    // name the build uses, not beside wherever the link points today.
+    // An output reached through a symbolic link keeps its cache under the
+    // name the build uses, not wherever the link points today.
     if matches!(cache_mode, bald_env::CacheMode::Default) && parsed.common.output != parsed.common.output_name {
         cache_mode = bald_default_cache::default_cache_path(&parsed.common.output_name)
             .map_or(bald_env::CacheMode::Disabled, bald_env::CacheMode::Path);

@@ -5,7 +5,7 @@
 //! `--chroot`, output redirect, section-GC policy, staged outputs or reuse
 //! policy.
 
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::elf_core::{TestDir, default_cache_dir};
 use bald_test_support_drivers::CheckedCommand;
 use std::os::unix::fs::FileTypeExt as _;
 use std::path::PathBuf;
@@ -92,18 +92,17 @@ fn assert_same_outputs(inputs: &Inputs, tag: &str, expected: &[Option<Vec<u8>>])
     }
     assert!(std::fs::metadata("/dev/null").unwrap().file_type().is_char_device(), "/dev/null was replaced");
     let mut dirs = vec![inputs.dir.join(tag), inputs.root.join("out").join(tag)];
+    // An output's default relink cache, in the user's cache directory,
+    // stays, as after a separate process; what is inside it is checked too.
+    dirs.extend(inputs.links(tag).into_iter().filter_map(|(_, output)| Some(default_cache_dir(&output?))));
+    dirs.retain(|dir| dir.is_dir());
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
             let entry = entry.unwrap();
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            // An output's default relink cache, `.<name>.bald-cache.d`, stays,
-            // as after a separate process; what is inside it is checked too.
-            if name.starts_with('.') && name.ends_with(".bald-cache.d") && entry.file_type().unwrap().is_dir() {
-                dirs.push(entry.path());
-                continue;
-            }
-            // Working files and moved-aside outputs: `.<name>.bald-<pid>[-<n>]`.
+            // Working files and moved-aside outputs, `.<name>.bald-<pid>[-<n>]`,
+            // and, beside the output, a cache directory `.<name>.bald-cache.d`.
             let working = name.starts_with('.') && name.contains(".bald-");
             assert!(!working, "{name} left in {}", dir.display());
         }

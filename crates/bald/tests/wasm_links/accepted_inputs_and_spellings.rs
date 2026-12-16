@@ -1,5 +1,6 @@
 //! WebAssembly links that wasm-ld accepts: unusual inputs and spellings.
 use bald_test_support_base::bald_executable;
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
@@ -369,10 +370,9 @@ fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     let collision = run(&["--dependency-file=./out file.wasm", "-o", "out file.wasm"]);
     assert!(!collision.status.success());
     assert!(std::fs::read(dir.join("out file.wasm")).unwrap().starts_with(b"\0asm"));
-    let cache_collision = run_with_cache(
-        None,
-        &["--dependency-file=.default.wasm.bald-cache.d/default.wasm.bald-cache.d", "-o", "default.wasm"],
-    );
+    let cache_side = default_cache_dir(&dir.join("default.wasm")).join("default.wasm.bald-cache.d");
+    let cache_collision =
+        run_with_cache(None, &[&format!("--dependency-file={}", cache_side.display()), "-o", "default.wasm"]);
     assert!(!cache_collision.status.success());
     assert!(String::from_utf8_lossy(&cache_collision.stderr).contains("BALD_CACHE namespace conflicts"));
 

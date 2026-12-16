@@ -318,9 +318,9 @@ fn outputs_that_are_not_regular_files_are_written_through() {
     assert_eq!(received, expected);
 }
 
-/// A FIFO where the relink cache would go beside the output, named directly
-/// or through a symbolic link to it, holds no cache: the link runs without
-/// one and leaves the FIFO alone. Opening it for the cache waited forever
+/// A FIFO where the relink cache's directory would go, for an output named
+/// directly or through a symbolic link to it, holds no cache: the link runs
+/// without one and leaves the FIFO alone. Opening it for the cache waited forever
 /// for a writer. ld.lld and GNU ld keep no cache, so they finish too.
 #[test]
 fn a_fifo_beside_the_output_holds_no_relink_cache() {
@@ -331,8 +331,12 @@ fn a_fifo_beside_the_output_holds_no_relink_cache() {
         &["-ffreestanding", "-fno-pic"],
     );
     bald_test_support_lld::stage_elf_linker("target.bin", t.path("link")).unwrap();
-    for (output, fifo) in [("out", ".out.bald-cache.d"), ("link", ".link.bald-cache.d")] {
-        let made = Command::new("mkfifo").arg(t.path(fifo)).status().is_ok_and(|status| status.success());
+    for output in ["out", "link"] {
+        let fifo = t.cache_dir(output);
+        std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
+        let made = Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success());
+        // Out of the user's cache whatever the link did.
+        let _remove = Remove(&fifo);
         if !made {
             eprintln!("skipping: mkfifo unavailable");
             return;
@@ -347,9 +351,18 @@ fn a_fifo_beside_the_output_holds_no_relink_cache() {
             .spawn()
             .unwrap();
         let status = bald_test_support_drivers::wait_child(&mut child, std::time::Duration::from_secs(60));
-        assert!(status.is_some_and(|status| status.success()), "-o {output} with a FIFO at {fifo}: {status:?}");
-        let file_type = std::fs::symlink_metadata(t.path(fifo)).unwrap().file_type();
-        assert!(file_type.is_fifo(), "{fifo} was replaced");
+        assert!(status.is_some_and(|status| status.success()), "-o {output} with a FIFO at {fifo:?}: {status:?}");
+        let file_type = std::fs::symlink_metadata(&fifo).unwrap().file_type();
+        assert!(file_type.is_fifo(), "{fifo:?} was replaced");
+    }
+}
+
+/// Removes a file when dropped.
+struct Remove<'path>(&'path Path);
+
+impl Drop for Remove<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
     }
 }
 
@@ -374,13 +387,13 @@ fn cache_option_matches_the_variable_and_wins_over_it() {
         command.output().unwrap()
     };
     assert_success(&link("joined", &["--cache=joined.cache"], None));
-    assert!(t.path("joined.cache").exists() && !t.path(".joined.bald-cache.d").exists());
+    assert!(t.path("joined.cache").exists() && !t.cache_dir("joined").exists());
     assert_success(&link("separate", &["--cache", "separate.cache"], None));
     assert!(t.path("separate.cache").exists());
     assert_success(&link("both", &["--cache=option.cache"], Some("variable.cache")));
     assert!(t.path("option.cache").exists() && !t.path("variable.cache").exists());
     assert_success(&link("off", &["--cache=0"], Some("variable.cache")));
-    assert!(!t.path(".off.bald-cache.d").exists() && !t.path("variable.cache").exists());
+    assert!(!t.cache_dir("off").exists() && !t.path("variable.cache").exists());
     for refused in ["on", "1", "OFF", ""] {
         let output = link("refused", &[&format!("--cache={refused}")], None);
         assert!(!output.status.success(), "--cache={refused:?} accepted");
@@ -531,7 +544,7 @@ fn symbolic_link_outputs_keep_their_name() {
     let rule = std::fs::read_to_string(t.path("dep.d")).unwrap();
     assert!(rule.starts_with("link.out:"), "{rule}");
     assert!(t.path("real/target.out").is_file());
-    assert!(!t.path("real/.target.out.bald-cache.d").exists());
+    assert!(!t.cache_dir("real/target.out").exists());
 }
 
 /// An input that is the output file itself is refused, as GNU ld refuses it ("input file

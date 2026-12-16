@@ -21,6 +21,7 @@ each step, outside the timer.
 from __future__ import annotations
 
 import argparse
+from bald_cache_dir import default_cache_dir
 import hashlib
 from datetime import datetime, timezone
 import json
@@ -244,7 +245,7 @@ def deep_check(executable: Path, llvm: Path, source: Path, directory: Path) -> s
 
 def sizes(executable: Path) -> dict:
     files = {'image': executable, 'pdb': executable.with_suffix('.pdb'),
-             'state': executable.with_name(f'.{executable.name}.bald-cache.d') / f'{executable.name}.bald-cache.pe-incr'}
+             'state': default_cache_dir(executable) / f'{executable.name}.bald-cache.pe-incr'}
     return {name: path.stat().st_size for name, path in files.items() if path.exists()}
 
 

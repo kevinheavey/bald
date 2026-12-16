@@ -39,6 +39,7 @@ bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-provider = { path = "../bald-validate-provider" }
 
 [dev-dependencies]
+bald-default-cache.workspace = true
 bald-validate-application = { path = "../bald-validate-application" }
 anyhow.workspace = true
 iced-x86 = { version = "1.21", default-features = false, features = ["decoder", "std"] }

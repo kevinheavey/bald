@@ -15,6 +15,7 @@ libraries, linker scripts, plugins, and thin-archive members remain auditable.
 from __future__ import annotations
 
 import argparse
+from bald_cache_dir import default_cache_dir
 import json
 import os
 from pathlib import Path
@@ -682,7 +683,7 @@ def probe_invocation(
         try:
             input_paths = bench_manifest.parse_strace_inputs(
                 trace,
-                excluded=(output, Path(f"{output}.bald-cache"), output.with_name(f".{output.name}.bald-cache.d") / f"{output.name}.bald-cache", trace),
+                excluded=(output, Path(f"{output}.bald-cache"), default_cache_dir(output) / f"{output.name}.bald-cache", trace),
             )
             input_files = bench_manifest.file_identities(input_paths)
         except OSError as error:

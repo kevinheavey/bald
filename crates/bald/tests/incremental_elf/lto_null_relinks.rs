@@ -3,6 +3,7 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_base::{bald_executable, elf_core::TestDir};
 use bald_test_support_drivers::{CheckedCommand, command_in};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn compile(t: &TestDir, name: &str, source: &str, options: &[&str]) {
@@ -127,15 +128,15 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
             .checked_as("link fixture");
         assert_eq!(Command::new(t.path(out)).status().unwrap().code(), Some(2));
     };
-    let entries = |dir: &str| std::fs::read_dir(t.path(dir)).map_or(0, |entries| entries.count());
+    let entries = |dir: PathBuf| std::fs::read_dir(dir).map_or(0, |entries| entries.count());
     link("auto", &["-Wl,--incremental"]);
-    assert!(entries(".auto.bald-cache.d/auto.bald-cache.thinlto") >= 2, "both modules are cached");
+    assert!(entries(t.cache_dir("auto").join("auto.bald-cache.thinlto")) >= 2, "both modules are cached");
     link("plain", &[]);
-    assert!(!t.path(".plain.bald-cache.d/plain.bald-cache.thinlto").exists(), "only --incremental keeps one");
+    assert!(!t.cache_dir("plain").join("plain.bald-cache.thinlto").exists(), "only --incremental keeps one");
     std::fs::create_dir(t.path("own")).unwrap();
     link("named", &["-Wl,--incremental", "-Wl,--thinlto-cache-dir=own"]);
     assert!(
-        entries("own") >= 2 && !t.path(".named.bald-cache.d/named.bald-cache.thinlto").exists(),
+        entries(t.path("own")) >= 2 && !t.cache_dir("named").join("named.bald-cache.thinlto").exists(),
         "a named cache is used instead"
     );
 }
@@ -160,7 +161,7 @@ fn an_incremental_save_temps_link_writes_every_modules_temporaries_again() {
                 .checked_as("link fixture");
             assert!(temp.is_file(), "{option}: every link writes each module's temporaries");
         }
-        assert!(!t.path(".out.bald-cache.d/out.bald-cache.thinlto").exists(), "{option}");
+        assert!(!t.cache_dir("out").join("out.bald-cache.thinlto").exists(), "{option}");
     }
 }
 
@@ -243,7 +244,7 @@ fn an_incremental_gcc_15_lto_link_keeps_gcc_s_partition_cache() {
         Command::new(t.path("out")).status().unwrap().code().unwrap()
     };
     assert_eq!(link(&[]), 12);
-    let cache = t.path(".out.bald-cache.d/out.bald-cache.gcc-lto");
+    let cache = t.cache_dir("out").join("out.bald-cache.gcc-lto");
     let partitions =
         || std::fs::read_dir(&cache).unwrap().flatten().filter(|entry| entry.file_name() != ".bald-links").count();
     assert!(partitions() > 0, "GCC's cache holds the partitions");

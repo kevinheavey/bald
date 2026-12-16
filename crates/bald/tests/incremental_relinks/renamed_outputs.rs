@@ -2,6 +2,7 @@
 // mv $@.tmp $@`): the next link patches the renamed file, copied or moved back
 // (see bald_output_renamed).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use bald_test_support_base::elf_core::default_cache_dir;
 use bald_test_support_incremental::x86_64_asm;
 use std::path::Path;
 use std::process::Command;
@@ -61,7 +62,7 @@ fn a_renamed_output_rewritten_in_place_with_its_time_restored_is_not_patched() {
         link(dir, &objects);
         rename(dir);
     }
-    assert!(dir.join(".app.tmp.bald-cache.d/app.tmp.bald-cache").exists());
+    assert!(default_cache_dir(&dir.join("app.tmp")).join("app.tmp.bald-cache").exists());
     assert_eq!(status(&dir.join("app")), Some(33));
     // Rewrite w's `mov $22,%eax` in place, the same size, and restore the time.
     let path = dir.join("app");
@@ -97,7 +98,7 @@ fn interrupted_relink(trace_args: &[&str], expected_rename: &str) {
         link(dir, &objects);
         rename(dir);
     }
-    assert!(dir.join(".app.tmp.bald-cache.d/app.tmp.bald-cache").exists());
+    assert!(default_cache_dir(&dir.join("app.tmp")).join("app.tmp.bald-cache").exists());
     let before = std::fs::read(dir.join("app")).unwrap();
     value(dir, "v", 44);
     let link = command(dir, &objects);

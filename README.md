@@ -152,7 +152,10 @@ ones, such as those using `-O1` or LTO. To choose, pass `--incremental` or
 `--no-incremental`. With `--cache=0`, Bald reuses nothing from earlier
 links, not even the output of an unchanged one. Unless asked for with
 `--incremental`, a link's cache is first written on its output's second
-link. See the
+link. The cache goes in your cache directory (`~/.cache/bald/links`, or
+`%LOCALAPPDATA%\bald\links` on Windows; Bald trims it to 10 GiB), or
+beside the output when the output is in a directory marked as a cache, such
+as Cargo's `target/`. See the
 [incremental linking settings](clanker-docs/compatibility.md#incremental-layout)
 for details.
 

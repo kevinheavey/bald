@@ -1728,6 +1728,10 @@ dependencies = [
 [[package]]
 name = "bald-default-cache"
 version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-par",
+]
 
 [[package]]
 name = "bald-demangle"
@@ -4899,7 +4903,6 @@ dependencies = [
 name = "bald-env"
 version = "2.11.0"
 dependencies = [
- "bald-default-cache",
  "bald-par",
  "windows-sys",
 ]
@@ -10603,6 +10606,7 @@ dependencies = [
  "bald-macho-frontend",
  "bald-native-process",
  "bald-par",
+ "bald-test-support-base",
  "bald-test-support-macho",
 ]
 
@@ -19502,6 +19506,7 @@ dependencies = [
  "bald-atomic-write",
  "bald-cache-metadata-types",
  "bald-cache-path-policy",
+ "bald-default-cache",
  "bald-env",
  "bald-fast-relink-probe",
  "bald-input-cache-format",
@@ -21913,6 +21918,7 @@ dependencies = [
 name = "bald-test-support-base"
 version = "1.0.0"
 dependencies = [
+ "bald-default-cache",
  "bald-par",
  "bald-test-support-lld",
  "tempfile",
@@ -22454,6 +22460,7 @@ name = "bald-validate"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bald-default-cache",
  "bald-validate-application",
  "bald-validate-archive",
  "bald-validate-bindings",
@@ -23481,6 +23488,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-default-cache",
  "bald-env",
  "bald-error",
  "bald-error-core",

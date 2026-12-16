@@ -273,6 +273,10 @@ impl P {
     pub fn path(&self, n: &str) -> PathBuf {
         self.dir.path().join(n)
     }
+    /// The directory holding output `name`'s default relink cache.
+    pub fn cache_dir(&self, name: &str) -> PathBuf {
+        bald_test_support_base::elf_core::default_cache_dir(&self.path(name))
+    }
     pub fn as_lld_link(&self) -> Command {
         bald_as_lld_link(self.dir.path())
     }

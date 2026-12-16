@@ -179,6 +179,8 @@ vars! {
     InternalTestPeResume = "BALD_INTERNAL_TEST_PE_RESUME",
     /// ld64.lld: any value acts as `--print-dylib-search`.
     RcTraceDylibSearching = "RC_TRACE_DYLIB_SEARCHING",
+    /// A directory standing for the user's cache directory, for tests.
+    InternalUserCache = "BALD_INTERNAL_USER_CACHE",
 }
 
 impl Var {
@@ -343,8 +345,7 @@ fn hook_switch(var: Var) -> Parsed<Option<bool>> {
     switch_value(var, hook(var))
 }
 
-/// A decimal count in `range`: ASCII digits only, without a sign, spaces or
-/// leading zeros.
+/// A decimal count in `range`: ASCII digits only, without a sign, spaces or leading zeros.
 fn count(
     var: Var,
     value: Option<OsString>,
@@ -363,8 +364,7 @@ fn count(
 }
 
 /// Windows: `BALD_LARGE_PAGES=0` disables large pages. Read without
-/// allocating, since the allocator asks; [`check`] refuses any other value
-/// but `1`.
+/// allocating, since the allocator asks; [`check`] refuses any other value but `1`.
 #[cfg(windows)]
 pub fn large_pages_disabled() -> bool {
     use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
@@ -398,8 +398,7 @@ pub enum CacheMode {
 /// The relink cache mode for a link: `--cache`'s value when the command line
 /// gave one, else `BALD_CACHE`'s; `unprovable` turns it off. The cache
 /// proves inputs through the current link's path namespace. A redirected special
-/// output (`-o /dev/null`) links into a fresh temporary file each time:
-/// there is nothing to reuse.
+/// output (`-o /dev/null`) links into a fresh temporary file each time: there is nothing to reuse.
 pub fn cache(option: Option<&str>, unprovable: bool) -> CacheMode {
     if unprovable {
         return CacheMode::Disabled;
@@ -448,8 +447,7 @@ fn cache_mode_value(value: Option<OsString>) -> Parsed<CacheMode> {
 }
 
 /// `0` turns the cache off and anything else names it, except an empty
-/// value or a word that reads as a switch: `on` would otherwise make a
-/// cache file named `on`.
+/// value or a word that reads as a switch: `on` would otherwise make a cache file named `on`.
 fn cache_word(value: &OsStr) -> Option<CacheMode> {
     let switch = ["1", "on", "off", "true", "false", "yes", "no"];
     Some(match value {
@@ -458,7 +456,7 @@ fn cache_word(value: &OsStr) -> Option<CacheMode> {
         value if switch.iter().any(|word| value.as_encoded_bytes().eq_ignore_ascii_case(word.as_bytes())) => {
             return None;
         }
-        value if !bald_default_cache::holds_cache(Path::new(value)) => CacheMode::Disabled,
+        value if std::fs::metadata(value).is_ok_and(|m| !m.is_file() && !m.is_dir()) => CacheMode::Disabled,
         value => CacheMode::Path(PathBuf::from(value)),
     })
 }
@@ -603,8 +601,7 @@ fn replace_spacing_value() -> Parsed<ReplaceSpacing> {
     Ok(words_value(var, get(var), &allowed, "0 or eager")?.unwrap_or(ReplaceSpacing::Spaced))
 }
 
-/// `BALD_INTERNAL_DEFS_TRACE=1`: report where shared-library definition maps
-/// are first built.
+/// `BALD_INTERNAL_DEFS_TRACE=1`: report where shared-library definition maps are first built.
 pub fn defs_trace() -> bool {
     checked(defs_trace_value())
 }
@@ -635,8 +632,7 @@ fn equiv_explain_value() -> Parsed<Option<OsString>> {
     present(Var::InternalEquivExplain, get(Var::InternalEquivExplain), "a section name")
 }
 
-/// The highest incremental code-reserve level; `bald-input-types` has one
-/// level more than this.
+/// The highest incremental code-reserve level; `bald-input-types` has one level more than this.
 pub const MAX_INCREMENTAL_CODE_LEVEL: u8 = 3;
 
 /// `BALD_INCREMENTAL`: the incremental layout on or off, as
@@ -659,6 +655,10 @@ pub fn check_incremental(explicit: bool) -> Result<(), EnvError> {
 pub fn default_incremental() -> bool {
     checked(switch(Var::InternalTestDefaultIncremental)).unwrap_or(true)
 }
+/// `BALD_INTERNAL_USER_CACHE`: the user cache directory tests give Bald.
+pub fn internal_user_cache() -> Option<PathBuf> {
+    get(Var::InternalUserCache).filter(|root| !root.is_empty()).map(PathBuf::from)
+}
 
 /// A forced incremental code-reserve level, for tests of small images.
 pub fn incremental_code_level() -> Option<u8> {
@@ -671,8 +671,7 @@ fn incremental_code_level_value() -> Parsed<Option<u8>> {
     Ok(level.map(|level| level as u8))
 }
 
-/// ld64's reproducible debug-map timestamps; only the exact value `0` opts
-/// out, as with ld64.lld.
+/// ld64's reproducible debug-map timestamps; only the exact value `0` opts out, as with ld64.lld.
 pub fn macho_zero_ar_date() -> bool {
     get(Var::ZeroArDate).is_none_or(|value| value != "0")
 }
