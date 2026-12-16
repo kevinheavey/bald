@@ -3540,3 +3540,26 @@ instead of 177 ms). Wait for the previous run's processes to exit
 Also measured for Chrome release: reading files up to 256 KiB instead of
 mapping those over 16 KiB (the narrow pool's cutoff) is 28 ms slower,
 though mapping 43K files costs ~550 CPU-ms of mmap_lock spinning.
+
+Chrome release after cd7c0667f1 (2026-12-16; Bald 772 against Wild 846,
+Mold 1151): what limits it.
+
+- Bald uses half of Wild's CPU (10.6 against 21.1 CPU-s; Wild spends
+  ~7 CPU-s spinning on locks). Wild's per-phase lead in the front end
+  and layout comes from running 32 threads.
+- Bald gains nothing from SMT here: 32 workers give the same phase
+  times as 16. From 4 to 16 workers each phase's CPU doubles (extract
+  934 -> 1853 CPU-ms, layout 1167 -> 2449, write 927 -> 2373), and the
+  real work, not idle time, grows: the relocation scan 146 -> 320 ms,
+  `.eh_frame` parsing 46 -> 138, string-table gathering 43 -> 130.
+- The link moves 27-29 GB through DRAM (umc CAS counts; 21 GB of reads
+  for 2.5 GB of inputs), ~30 GB/s on average at 16 workers. Demand DRAM
+  fills are spread over ~20 components at 0.1-0.4 GB each, page zeroing
+  (0.9 GB) and memmove (0.6 GB) first; no one structure dominates.
+- Fresh pages (2.6 GB) are about the peak footprint: recycling freed
+  memory has little to win.
+- Checked and not on the critical path: parse-time version-script
+  classification (~190 CPU-ms; skipping it entirely left the wall at
+  787 against 793 ms), clock reads (the host's clocksource is HPET;
+  ~60 CPU-ms, mostly idle waits). CREL decoding is ~240 CPU-ms, once at
+  parse, branch-bound.
