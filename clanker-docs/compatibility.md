@@ -773,9 +773,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
   relocations); bald refuses it rather than writing a fixed image.
 - References to a symbol a dylib exports weak are weak-bound in every output
   kind (weak-lookup chained imports, or a bind plus a weak bind), as ld64 does.
-- Not done: a dylib does not re-export the linked dylibs whose
-  `LC_SUB_FRAMEWORK` or tbd `parent-umbrella` names it (ld64's
-  `markSubDylibsReexported`); pass `-reexport_library` instead.
+- A dylib re-exports each linked library whose `LC_SUB_FRAMEWORK` or tbd
+  `parent-umbrella` is the leaf of its own install name, as ld64's
+  `markSubDylibsReexported` does. Not done: ld64's older rule, for an input
+  umbrella with no `LC_REEXPORT_DYLIB` at all, that republishes the
+  dependents naming it as their umbrella.
 - `$ld$...$os<version>$` symbols of text stubs match the target version
   exactly; those of binary dylibs match as ld64 compares them, as the text
   `<major>.<minor>` of a macOS target (`0.0` on other platforms).

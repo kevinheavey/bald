@@ -314,3 +314,48 @@ fn binary_dylib_os_directives_match_major_minor() {
         assert_eq!(!out.status.success() && log.contains("_gone"), hidden, "{version}: {log}");
     }
 }
+
+/// Each dylib load command's kind and install name.
+fn dylib_loads(path: &Path) -> Vec<(String, String)> {
+    let text = bald_test_support_macho::macho::objdump(&["--macho", "--private-headers"], path);
+    let mut loads = Vec::new();
+    let mut command = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(cmd) = line.strip_prefix("cmd ") {
+            command = Some(cmd.trim().to_owned());
+        } else if let (Some(name), Some(cmd)) = (line.strip_prefix("name "), &command) {
+            loads.push((cmd.clone(), name.split(" (offset").next().unwrap().to_owned()));
+        }
+    }
+    loads
+}
+
+/// ld64 re-exports a linked library whose parent umbrella (`LC_SUB_FRAMEWORK`,
+/// or a stub's `parent-umbrella`) is the leaf of the dylib being built.
+#[test]
+fn an_umbrella_reexports_its_sub_frameworks() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let sub = t.compile(&["clang", "-target", &tgt], "subfw.c", "int sub(void) { return 1; }\n", &[]);
+    let flags = ["-dylib", "-install_name", "/Fw/Sub.framework/Sub", "-umbrella", "Umb"];
+    let (binary, out) = link_with_puts(&t, "Sub", "arm64", &[&sub], &flags, "1");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stub = t.path("Stub.tbd");
+    std::fs::write(
+        &stub,
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /Fw/Stub.framework/Stub\n\
+         parent-umbrella:\n  - targets: [ arm64-macos ]\n    umbrella: Umb\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ _stubbed ]\n...\n",
+    )
+    .unwrap();
+    let main = t.compile(&["clang", "-target", &tgt], "umb.c", "int umb(void) { return 0; }\n", &[]);
+    for (install, reexported) in [("/Fw/Umb.framework/Umb", true), ("/Fw/Other.framework/Other", false)] {
+        let flags = ["-dylib", "-install_name", install];
+        let (path, out) = link_with_puts(&t, "Umb", "arm64", &[&main, &binary, &stub], &flags, "1");
+        assert!(out.status.success(), "{install}: {}", String::from_utf8_lossy(&out.stderr));
+        let loads = dylib_loads(&path);
+        for library in ["/Fw/Sub.framework/Sub", "/Fw/Stub.framework/Stub"] {
+            let reexport = loads.iter().any(|(cmd, name)| cmd == "LC_REEXPORT_DYLIB" && name == library);
+            assert_eq!(reexport, reexported, "{install} {library}: {loads:?}");
+        }
+    }
+}

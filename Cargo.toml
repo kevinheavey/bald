@@ -697,6 +697,7 @@ bald-macho-discover = { path = "crates/bald-macho-discover", version = "3.0.0" }
 bald-macho-driver = { path = "crates/bald-macho-driver", version = "1.0.0" }
 bald-macho-archive-tentative = { path = "crates/bald-macho-archive-tentative", version = "1.0.0" }
 bald-macho-flat-imports = { path = "crates/bald-macho-flat-imports", version = "1.0.0" }
+bald-macho-parent-umbrella = { path = "crates/bald-macho-parent-umbrella", version = "1.0.0" }
 bald-macho-driver-archive = { path = "crates/bald-macho-driver-archive", version = "3.0.0" }
 bald-macho-driver-dylibs = { path = "crates/bald-macho-driver-dylibs", version = "3.0.0" }
 bald-macho-driver-ld64 = { path = "crates/bald-macho-driver-ld64", version = "4.0.0" }

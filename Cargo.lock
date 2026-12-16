@@ -10841,6 +10841,7 @@ dependencies = [
  "bald-macho-link",
  "bald-macho-load-types",
  "bald-macho-map",
+ "bald-macho-parent-umbrella",
  "bald-macho-patch",
  "bald-macho-patch-proof",
  "bald-macho-read",
@@ -12192,6 +12193,14 @@ dependencies = [
  "bald-macho-input",
  "bald-symbol-pattern",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-parent-umbrella"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-fat",
+ "bald-macho-types",
 ]
 
 [[package]]

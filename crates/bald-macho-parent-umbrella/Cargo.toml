@@ -1,0 +1,16 @@
+[package]
+name = "bald-macho-parent-umbrella"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-macho-fat.workspace = true
+bald-macho-types.workspace = true
+
+[lints]
+workspace = true
