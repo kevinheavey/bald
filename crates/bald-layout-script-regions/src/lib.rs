@@ -99,7 +99,19 @@ fn orphan_region(
         return Ok(if script.lld && script.insert().is_some() { current.or(implicit) } else { implicit.or(current) });
     };
     let Ok(anchor) = usize::try_from(anchor) else {
-        return Ok(implicit);
+        // GNU groups a loaded note orphan ahead of a first note statement
+        // it sorts before, and the orphan takes that statement's region.
+        // Any other orphan with no anchor goes by its attributes.
+        let first = (script.commands().iter().enumerate()).find_map(|(index, command)| match command {
+            bald_script_sections::Command::Output(output) if !script.lld && !script.dropped(index) => Some(output),
+            bald_script_sections::Command::Assign(_)
+            | bald_script_sections::Command::Output(_)
+            | bald_script_sections::Command::Discard(_)
+            | bald_script_sections::Command::Assert(..) => None,
+        });
+        let first = first.filter(|output| output.name.as_bytes().starts_with(b".note"));
+        let first = first.map(|output| bald_layout_script_state::declared_region(script, regions, output));
+        return Ok(first.transpose()?.flatten().or(implicit));
     };
     let declared = script.commands()[..=anchor.min(script.commands().len() - 1)].iter().enumerate().rev().find_map(
         |(index, command)| match command {
@@ -706,7 +718,10 @@ pub fn absent_load(
         .or_else(|| inherited.map(|index| bald_arithmetic::align_up_pow2(regions[index].cursor, align.max(1)))))
 }
 
-/// GNU propagates AT> only through an explicitly declared VMA region.
+/// GNU's lang_propagate_lma_regions: a section with no AT, AT> or address
+/// takes the previous one's AT> region when both declare the same `>`
+/// region, no region at all included. The caller passes no declared region
+/// for a default-script statement an INSERT keeps: GNU propagates none there.
 pub fn load_region(
     output: Option<&bald_script_sections::OutputSection>,
     script: &bald_script_sections::Sections,
@@ -715,13 +730,13 @@ pub fn load_region(
     (declared, vma): (Option<usize>, Option<usize>),
     (_allocated, in_overlay): (bool, bool),
 ) -> anyhow::Result<(Option<usize>, Option<usize>)> {
-    let effective = vma;
+    let effective = if script.lld { vma } else { declared };
     let load = {
         match output.and_then(|o| o.lma_region.as_deref()) {
             Some(name) => Some(bald_layout_script_state::region_index(script, regions, name)?),
-            None if !in_overlay && output.is_none_or(|o| o.at.is_none() && o.addr.is_none()) => previous
-                .filter(|&(region, _)| !script.lld && declared.is_some() && region == declared)
-                .and_then(|(_, load)| load),
+            None if !in_overlay && output.is_none_or(|o| o.at.is_none() && o.addr.is_none()) => {
+                previous.filter(|&(region, _)| !script.lld && region == declared).and_then(|(_, load)| load)
+            }
             None => None,
         }
     };

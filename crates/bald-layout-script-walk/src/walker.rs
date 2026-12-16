@@ -800,12 +800,13 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             Some(output) => declared_in(inputs, &self.regions, output)?,
             None => orphan_in(inputs, &self.regions, (section.index(), self.current_region, None))?,
         };
+        let stated = inputs.lld || output.is_some() || inputs.anchors.get(section.index()).is_some();
         let (tracking_region, lma_region) = bald_layout_script_regions::load_region(
             output.filter(|_| !inputs.relocatable || !inputs.lld),
             script,
             &self.regions,
             self.loads.previous,
-            (declared, vma_region),
+            (declared.filter(|_| stated), vma_region),
             (allocated, in_overlay),
         )?;
         let last = bald_layout_script_regions::load_history(
@@ -834,8 +835,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.outsecs[section].lma = proposed.lma;
             return Ok(());
         }
-        // A raw image keeps load addresses too, as GNU ld lays it out: LLD
-        // used addresses there (LLD #62728, #114141).
+        // A raw image keeps load addresses too, as GNU ld lays it out: LLD used addresses there (LLD #62728, #114141).
         let groups = self.load_lmas.as_mut().filter(|_| size != 0);
         self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section, proposed));
         let outsec = &self.outsecs[section];

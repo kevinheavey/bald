@@ -6560,6 +6560,62 @@ fn lld_tls_file_size_ignores_empty_sections() {
     assert_eq!((fields[4], fields[5]), ("0x000004", "0x000004"), "{tls}");
 }
 
+const REGIONS: &str = "MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 32K\n\
+     ROM (rx) : ORIGIN = 0x10000000, LENGTH = 64K }\n";
+
+/// GNU's lang_propagate_lma_regions: a section with no address, AT or AT>
+/// takes the previous AT> region when both name the same `>` region, none
+/// included. One that names another region keeps LMA = VMA.
+#[test]
+fn gnu_propagates_lma_regions_between_unregioned_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("lma.s", ".globl _start\n.text\n_start: ret\n.section .a,\"aw\"\n.quad 1\n.section .b,\"aw\"\n.quad 2\n.section .c,\"aw\"\n.quad 3\n");
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text) }} > ROM .a 0x20000400 : {{ *(.a) }} AT> ROM\n\
+         .b : {{ *(.b) }} .c : {{ *(.c) }} > RAM la = LOADADDR(.a); lb = LOADADDR(.b); lc = LOADADDR(.c); }}\n"
+    );
+    let exe = link_ok(&t, "lma", &script, &[]);
+    assert_eq!(sym(&exe, "lb"), sym(&exe, "la") + 8);
+    let c = section_table(&exe).into_iter().find(|s| s.0 == ".c").unwrap();
+    assert_eq!(sym(&exe, "lc"), c.1);
+}
+
+/// GNU ld sorts a more aligned note orphan ahead of the script's first
+/// statement, a note, and gives it that statement's region rather than the
+/// first region its attributes match.
+#[test]
+fn gnu_orphan_before_the_first_statement_takes_its_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "note.s",
+        ".globl _start\n.text\n_start: ret\n.section .note.ABI-tag,\"a\",@note\n.p2align 2\n.long 4,4,1\n.ascii \"GNU\\0\"\n.long 0\n\
+         .section .note.wide,\"a\",@note\n.p2align 3\n.long 4,8,5\n.ascii \"GNU\\0\"\n.quad 0\n.data\n.quad 7\n",
+    );
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .note.ABI-tag : {{ *(.note.ABI-tag) }} > ROM .text : {{ *(.text) }} > ROM\n\
+         .data : {{ *(.data) }} > RAM AT> ROM }}\n"
+    );
+    let exe = link_ok(&t, "note", &script, &[]);
+    let sections = section_table(&exe);
+    let addr = |name: &str| sections.iter().find(|s| s.0 == name).unwrap().1;
+    assert!((0x10000000..0x10010000).contains(&addr(".note.wide")), "{sections:x?}");
+    assert_eq!(addr(".data"), 0x20000000);
+}
+
+/// A default-script section after an INSERTed `> RAM AT> ROM` statement
+/// names no region, so GNU ld gives it no AT> region: LMA stays its VMA.
+#[test]
+fn gnu_insert_leaves_default_sections_load_addresses_alone() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("ins.s", ".globl _start\n.text\n_start: ret\n.section .d1,\"aw\"\n.quad 1\n.data\n.quad 2\n");
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text*) }} > ROM .d1 : {{ *(.d1) }} > RAM AT> ROM\n\
+         dl = LOADADDR(.data); da = ADDR(.data); }} INSERT BEFORE .data;\n"
+    );
+    let exe = link_ok(&t, "ins", &script, &["-e", "_start"]);
+    assert_eq!(sym(&exe, "dl"), sym(&exe, "da"));
+}
+
 /// An INSERT script that discards a dynamic table the output needs fails as
 /// a full script does, as in GNU ld, instead of writing a broken image.
 #[test]
