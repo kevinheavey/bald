@@ -22652,8 +22652,10 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-dispatch",
  "bald-validate-elf",
+ "bald-validate-got",
  "bald-validate-pie",
  "bald-validate-tls",
+ "bald-validate-version-script",
  "object",
  "tempfile",
 ]
@@ -22970,6 +22972,15 @@ dependencies = [
 name = "bald-validate-tls-slots"
 version = "0.1.0"
 dependencies = [
+ "bald-validate-elf",
+ "object",
+]
+
+[[package]]
+name = "bald-validate-version-script"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-dispatch",
  "bald-validate-elf",
  "object",
 ]

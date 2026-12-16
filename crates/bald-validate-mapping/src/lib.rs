@@ -101,7 +101,11 @@ pub fn check_static(
         Profile { frames: frame_header, ..Profile::default() },
         if clone_table { Padding::CloneTable(None) } else { Padding::Plain },
     )?;
-    if let Some(image) = replaced {
+    // An assembly-only link can request a search table with no FDEs.
+    // Only a current or prior table can leave inactive rows to check.
+    if let Some(image) = replaced
+        && (frame_header || previous.is_some_and(|(old, _)| old.sections.iter().any(|s| s.name == b".eh_frame_hdr")))
+    {
         unwind::frame_spare(elf, image, previous)?;
     }
     Ok(())

@@ -213,15 +213,15 @@ impl Invocation {
         }
         let executable = !self.shared && !self.relocatable;
         let hosted = executable && self.interpreter.is_some() && self.uses_dsos();
-        if !self.shared
-            && self.version_script.is_some()
-            && !(hosted && self.no_incremental && self.export_dynamic() && self.driver == Driver::Lld)
-        {
+        let scripted = hosted && self.no_incremental && self.export_dynamic() && self.driver == Driver::Lld;
+        if !self.shared && self.version_script.is_some() && !scripted {
             return Err("expected a hosted LLD executable with --export-dynamic".into());
         }
         // Static mapping checks the protected prefix and PT_GNU_RELRO even with reserved space.
         let relro_only = self.unchecked.iter().all(|flag| flag == "-z relro");
+        let standalone = executable && !self.uses_dsos() && (self.incremental || self.no_incremental);
         if self.unchecked.is_empty()
+            || standalone && self.unchecked.iter().all(|s| matches!(s.as_str(), "--relax" | "--no-relax"))
             || relro_only && !self.relocatable && self.incremental_crt()
             || (self.no_incremental || self.incremental_client())
                 && (!self.shared || (self.soname.is_some() || self.plugin()) && self.uses_dsos())

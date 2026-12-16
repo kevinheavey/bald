@@ -150,7 +150,7 @@ impl Coverage {
         if last == Some("--no-relax") {
             for (&kind, uses) in &self.checked {
                 if bald_validate_got::is_got(kind)
-                    && kind != bald_validate_got::GOTTPOFF
+                    && !bald_validate_got::is_gottpoff(kind)
                     && (uses.contains_key("direct") || uses.contains_key("immediate"))
                 {
                     return Err(format!("relaxed GOT relocation type {kind} under --no-relax"));

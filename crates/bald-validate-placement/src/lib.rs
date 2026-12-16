@@ -79,6 +79,7 @@ impl Output {
         previous: Option<(&Elf<'_>, &Forwarders)>,
         forwarding: &mut Forwarders,
         allow_jumps: bool,
+        gnu_slots: bool,
     ) -> Result<(), Error> {
         // The LLD driver can propagate SHF_GNU_RETAIN. Only a live
         // nonempty input placed in this same output can justify the bit.
@@ -88,10 +89,7 @@ impl Output {
         self.ranges.sort_unstable();
         self.ranges.push((s.size, s.size, 1));
         let code = self.family == b".text";
-        // Retiring or shrinking a contribution can leave its data in the
-        // old slot. They can explain a hole, never a current contribution.
-        // The entire hole must be zero or identical to that range of the
-        // checked predecessor. Never search for similar bytes elsewhere.
+        // Retired data must match the exact prior range or be zero.
         let prior = Slot::find(s, previous.map(|(image, _)| image.sections.as_slice()));
         let mut cursor = 0;
         for &(start, stop, align) in &self.ranges {
@@ -104,7 +102,9 @@ impl Output {
                 let range = cursor as usize..start as usize;
                 if code {
                     let gap = &s.data[range];
-                    if !code_padding(s.addr + cursor, gap, align) {
+                    // GNU fills the tail of a 64-byte incremental slot with canonical NOPs.
+                    let slot = gnu_slots && cursor != 0 && start.is_multiple_of(64) && s.name == b".text";
+                    if !code_padding(s.addr + cursor, gap, if slot { align.max(64) } else { align }) {
                         if !allow_jumps || s.name != b".text" || matches!(prior, Slot::Moved) {
                             return Err(Error::Contradiction("unexplained bytes in re-placed code".into()));
                         }
@@ -238,7 +238,7 @@ pub fn locate_accounted(
     let mut forwarding =
         if allow_jumps { Forwarders::collect(objects, image, &locations)? } else { Forwarders::default() };
     for (idx, mut out) in outputs {
-        out.check(&image.sections[idx], previous, &mut forwarding, allow_jumps)?;
+        out.check(&image.sections[idx], previous, &mut forwarding, allow_jumps, !lld && image.kind == 2)?;
     }
     Ok((locations, forwarding))
 }

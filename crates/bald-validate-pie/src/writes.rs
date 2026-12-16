@@ -17,7 +17,9 @@ fn size(kind: u32, symbol: usize, symbols: &[[u8; 24]]) -> Result<u64, ReadError
     match kind {
         elf::R_X86_64_COPY => Ok(word(&symbols.get(symbol).ok_or("invalid COPY symbol")?[16..])),
         elf::R_X86_64_TLSDESC => Ok(16),
-        elf::R_X86_64_64
+        elf::R_X86_64_SIZE32 => Ok(4),
+        elf::R_X86_64_SIZE64
+        | elf::R_X86_64_64
         | elf::R_X86_64_GLOB_DAT
         | elf::R_X86_64_JUMP_SLOT
         | elf::R_X86_64_RELATIVE
@@ -118,6 +120,36 @@ pub fn check(image: &Elf<'_>, view: &Tables<'_>, now: bool) -> Result<usize, Rea
     }
     writes.finish()?;
     Ok(count)
+}
+
+/// Bind the exact width, relocation type and addend of each requested
+/// dynamic data write. Only pointer cells require natural alignment.
+pub fn import(
+    cells: &mut std::collections::BTreeMap<u64, (usize, i64, u32)>,
+    source: &bald_validate_elf::Section<'_>,
+    symbol: &bald_validate_elf::Symbol<'_>,
+    base: u64,
+    r: &bald_validate_elf::Rela,
+    row: usize,
+) -> Result<(), ReadError> {
+    let name =
+        source.name.strip_prefix(b".data.rel.local.DW.ref.").or_else(|| source.name.strip_prefix(b".data.DW.ref."));
+    if name.is_some_and(|n| n != symbol.name || source.data != [0; 8] || r.addend != 0 || r.kind != elf::R_X86_64_64) {
+        return Err("invalid imported DW.ref cell".into());
+    }
+    let place = base.checked_add(r.offset).ok_or("imported pointer address overflow")?;
+    let width = match r.kind {
+        elf::R_X86_64_SIZE32 => 4,
+        elf::R_X86_64_SIZE64 => 8,
+        elf::R_X86_64_64 if place.is_multiple_of(8) => 8,
+        _ => return Err("invalid imported pointer".into()),
+    };
+    if r.offset.checked_add(width).is_none_or(|end| end > source.size)
+        || cells.insert(place, (row, r.addend, r.kind)).is_some()
+    {
+        return Err("invalid or duplicate imported pointer".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -157,45 +157,29 @@ pub fn field_target(
     if let Some(target) = client.tls.target(file, r) {
         return Ok(Some(target));
     }
-    if (paired || bald_validate_got::is_got(r.kind))
+    if (paired || bald_validate_got::is_got(r.kind) || bald_validate_got::fields::slot_offset(r.kind))
         && let Some(slot) = client.got(file, r.symbol)
     {
         return Ok(Some(slot));
     }
     if !(paired
-        || matches!(r.kind, 1 | 2 | 4 | 21 | 24)
+        || matches!(r.kind, 1..=4 | 13 | 15 | 17 | 21 | 24..=33)
         || bald_validate_tls::is_tpoff(r.kind)
-        || fixed && matches!(r.kind, 10 | 11)
+        || fixed && matches!(r.kind, 10 | 11 | 12 | 14)
         || bald_validate_got::is_got(r.kind))
     {
         return Err(Unsupported("non-PC-relative client field".into()));
     }
     let address = match r.kind {
         1 => client.pointer(file, r).or_else(|| client.direct(file, r.symbol)),
-        4 => client.target(file, r.symbol),
-        2 | 10 | 11 => client.direct(file, r.symbol),
+        // The loader applies Z+A from RELA. The on-disk seed is zero,
+        // so invert the ordinary field check's addition of A.
+        32 | 33 => client.pointer(file, r).map(|_| 0u64.wrapping_sub_signed(r.addend)),
+        4 | 31 => client.target(file, r.symbol),
+        2 | 10..=15 => client.direct(file, r.symbol),
         _ => None,
     };
     Ok(address)
-}
-
-/// A preemptible GOT load must reach its checked slot, with all bytes
-/// outside the displacement unchanged. Keep the source type in the audit.
-pub fn fields(
-    file: usize,
-    rows: &mut Vec<bald_validate_elf::Rela>,
-    got: &mut bald_validate_got::Table<'_>,
-    tls: &bald_validate_tls::shared::Plan,
-    through_got: impl Fn(usize) -> bool,
-) -> usize {
-    let markers = tls.fields(file, rows, |a, b| got.normalized(a, b, "dynamic_tls"));
-    for r in rows {
-        if bald_validate_got::is_got(r.kind) && through_got(r.symbol) {
-            got.normalized(r.kind, 2, "dynamic_got");
-            r.kind = 2; // R_X86_64_PC32
-        }
-    }
-    markers
 }
 
 /// Choose packed layout from the selected startup objects, never the output.

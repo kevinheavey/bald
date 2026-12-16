@@ -11,6 +11,9 @@ use std::ops::Range;
 
 pub type Error = instruction::Error;
 pub const GOTTPOFF: u32 = instruction::GOTTPOFF;
+pub fn is_gottpoff(kind: u32) -> bool {
+    instruction::is_gottpoff(kind)
+}
 pub fn is_got(kind: u32) -> bool {
     instruction::is_got(kind)
 }
@@ -72,7 +75,10 @@ impl<'a> Table<'a> {
         Ok(std::mem::take(&mut self.checked))
     }
 
-    pub fn driver(mut self, gnu: bool) -> Self {
+    /// The dispatch validator has checked the loader header and every
+    /// imported slot. Retain the actual GOT base for large-model offsets.
+    pub fn dispatch(mut self, image: &Elf<'_>, gnu: bool) -> Self {
+        self.anchor = image.sections.iter().find(|s| s.name == b".got.plt").map(|s| s.addr);
         self.gnu = gnu;
         self
     }
@@ -216,24 +222,16 @@ impl<'a> Table<'a> {
         let observed = match reference {
             // The thread displacement is invariant under load bias. A
             // PIE-local slot, on the other hand, has a RELATIVE write.
-            instruction::Reference::Slot(_) if self.pie && r.kind == GOTTPOFF => {
+            instruction::Reference::Slot(_) if self.pie && is_gottpoff(r.kind) => {
                 return Err(Error::Contradiction("rebased GOT slot for a TLS displacement".into()));
             }
             // Equal unbiased bits do not make a register immediate
             // equivalent to a pointer adjusted by the PIE's load bias.
-            instruction::Reference::Immediate(_) if self.pie && r.kind != GOTTPOFF => {
+            instruction::Reference::Immediate(_) if self.pie && !is_gottpoff(r.kind) => {
                 return Err(Error::Contradiction("absolute GOT relaxation in PIE".into()));
             }
             instruction::Reference::Direct(value) | instruction::Reference::Immediate(value) => value,
-            instruction::Reference::Slot(address) if self.dynamic => {
-                let (word, used) = self
-                    .local
-                    .get_mut(&address)
-                    .ok_or_else(|| Error::Contradiction(format!("not a local GOT slot at {address:#x}")))?;
-                *used = true;
-                *word
-            }
-            instruction::Reference::Slot(address) => self.static_slot(address)?,
+            instruction::Reference::Slot(address) => self.slot(address)?,
         };
         if observed != target {
             return Err(Error::Contradiction(format!(
@@ -249,7 +247,15 @@ impl<'a> Table<'a> {
         self.anchor
     }
 
-    fn static_slot(&mut self, address: u64) -> Result<u64, Error> {
+    fn slot(&mut self, address: u64) -> Result<u64, Error> {
+        if self.dynamic {
+            let (word, used) = self
+                .local
+                .get_mut(&address)
+                .ok_or_else(|| Error::Contradiction(format!("not a local GOT slot at {address:#x}")))?;
+            *used = true;
+            return Ok(*word);
+        }
         let Some(got) = self.got else {
             return Err(Error::Contradiction("missing .got for indirect reference".into()));
         };
@@ -279,7 +285,7 @@ impl<'a> Table<'a> {
         if self.local.values().any(|&(_, used)| !used) {
             return Err(Error::Contradiction("unreferenced local client GOT slot".into()));
         }
-        if self.anchor.is_some() && !self.referenced {
+        if !self.dynamic && self.anchor.is_some() && !self.referenced {
             return Err(Error::Contradiction("unrequested static GOT".into()));
         }
         if self.helper_reservation {

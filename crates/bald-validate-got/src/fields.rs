@@ -29,6 +29,10 @@ const PLTOFF64: u32 = 31;
 pub const SIZE32: u32 = 32;
 pub const SIZE64: u32 = 33;
 
+pub fn slot_offset(kind: u32) -> bool {
+    matches!(kind, GOT32 | GOT64 | GOTPLT64 | GOTPCREL64)
+}
+
 pub fn got_offset(kind: u32) -> bool {
     matches!(kind, GOT32 | GOTOFF64..=PLTOFF64)
 }
@@ -148,7 +152,7 @@ pub fn check_tls<E: From<Error>>(
             return Err(E::from(Error::Unsupported(format!("overlapping or out-of-bounds relocation at {offset:#x}"))));
         };
         unchanged(original, actual, run)?;
-        if got.dynamic && got_offset(kind) {
+        if got.dynamic && got.anchor.is_none() && got_offset(kind) {
             return Err(E::from(Error::Unsupported(format!("dynamic relocation type {kind}"))));
         }
         let address = resolve(r)?;
@@ -183,11 +187,7 @@ pub fn check_tls<E: From<Error>>(
                 let origin = if matches!(kind, GOTPC32 | GOTPC64 | GOTPCREL64) { place } else { anchor };
                 let pc = if size == 4 { PC32 } else { PC64 };
                 let value = decode(pc, origin, addend, bytes);
-                if matches!(kind, GOT32 | GOT64 | GOTPLT64 | GOTPCREL64) {
-                    value.map(|slot| got.static_slot(slot)).transpose()?
-                } else {
-                    value
-                }
+                if slot_offset(kind) && !imported(r) { value.map(|slot| got.slot(slot)).transpose()? } else { value }
             }
             _ => decode(encoding, place, addend, bytes),
         };

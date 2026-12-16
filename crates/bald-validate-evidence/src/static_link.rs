@@ -10,6 +10,7 @@ pub struct StaticProfile {
     driver: Driver,
     plugin: Option<GccPlugin>,
     stripped: bool,
+    relax: bool,
     interpreter: Option<String>,
     gc: bool,
     icf: Option<Icf>,
@@ -43,6 +44,8 @@ impl StaticProfile {
             driver: cmd.driver,
             plugin: cmd.gcc_plugin.clone(),
             stripped: cmd.stripped,
+            relax: cmd.unchecked.iter().map(String::as_str).rfind(|s| matches!(*s, "--relax" | "--no-relax"))
+                != Some("--no-relax"),
             interpreter: cmd.interpreter.clone(),
             gc: cmd.gc_sections,
             icf: cmd.icf,

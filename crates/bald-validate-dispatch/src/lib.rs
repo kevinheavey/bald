@@ -118,12 +118,12 @@ pub fn local_slots(
     Ok(local)
 }
 
-/// Match every imported pointer by site, symbol and addend. GNU packs
+/// Match every imported write by site, kind, symbol and addend. GNU packs
 /// these into a suffix before IRELATIVE. LLD can interleave them with
 /// GLOB_DAT and COPY. IRELATIVE layouts keep the suffix path.
 pub fn pointers(
     rows: &[[u8; 24]],
-    mut expected: BTreeMap<u64, (usize, i64)>,
+    mut expected: BTreeMap<u64, (usize, i64, u32)>,
     tail: usize,
     lld: bool,
 ) -> Result<bool, ReadError> {
@@ -133,20 +133,21 @@ pub fn pointers(
     // writes. COPY rows are checked independently by the storage proof.
     let mixed = lld
         && tail == 0
-        && (rows[start..].iter().any(|r| word(&r[8..]) != elf::R_X86_64_64)
+        && (rows[start..].iter().any(|r| !matches!(word(&r[8..]), 1 | 32 | 33))
             || rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY));
     if mixed && rows.iter().any(|r| word(&r[8..]) == elf::R_X86_64_COPY && expected.contains_key(&long(r))) {
         return Err("COPY and imported pointer share a location".into());
     }
     for row in &rows[if mixed { 0 } else { start }..end] {
-        let pointer = word(&row[8..]) == elf::R_X86_64_64;
+        let kind = word(&row[8..]);
+        let pointer = matches!(kind, 1 | 32 | 33);
         if mixed && !pointer {
             continue;
         }
         let place = long(row);
         let index = word(&row[12..]) as usize;
         let addend = i64::from_le_bytes(row[16..].try_into().unwrap());
-        if !pointer || expected.remove(&place) != Some((index, addend)) {
+        if !pointer || expected.remove(&place) != Some((index, addend, kind)) {
             return Err(format!("wrong imported pointer relocation at {place:#x}").into());
         }
     }
@@ -234,7 +235,7 @@ pub fn check(
         kept = rows
             .iter()
             .copied()
-            .filter(|r| !matches!(word(&r[8..]), elf::R_X86_64_64 | elf::R_X86_64_COPY))
+            .filter(|r| !matches!(word(&r[8..]), 1 | 32 | 33 | elf::R_X86_64_COPY))
             .collect::<Vec<_>>();
         if kept.len() != globals.len() {
             return Err("wrong interleaved pointer count".into());
@@ -592,7 +593,7 @@ fn absolute_pointer_batches_have_exact_members() {
     let g = row(elf::R_X86_64_GLOB_DAT);
     let c = row(elf::R_X86_64_COPY);
     let i = row(elf::R_X86_64_IRELATIVE);
-    let check = |rows: &[[u8; 24]], tail, lld| pointers(rows, BTreeMap::from([(0x1000, (7, 0))]), tail, lld);
+    let check = |rows: &[[u8; 24]], tail, lld| pointers(rows, BTreeMap::from([(0x1000, (7, 0, 1))]), tail, lld);
     assert!(check(&[p, g], 0, true).unwrap());
     assert!(!check(&[g, c, p, i], 1, false).unwrap());
     assert!(check(&[p, g], 0, false).is_err());

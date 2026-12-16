@@ -1549,3 +1549,206 @@ fn definition_sizes_and_module_offsets_follow_the_winner() {
         }
     });
 }
+
+#[test]
+fn large_offsets_use_the_selected_dynamic_slot() {
+    both(|f| {
+        f.assemble("foo.o", ".data\n.globl foo\n.type foo,@object\nfoo: .quad 42\n.size foo,8");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        let src = ".globl _start\n.type _start,@function\n_start: ret\n.long foo@GOT\n.quad foo@GOT+1\n.quad foo@GOTPCREL-3\n.quad foo@GOTPLT\n.size _start,.-_start";
+        f.assemble("ref.o", src);
+        f.assemble("shared.o", &src.replace("_start", "reference"));
+        for words in [
+            "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both ref.o libfoo.so",
+            "-shared --hash-style=both -soname libref.so shared.o libfoo.so",
+            "-shared --hash-style=both -soname libref.so shared.o foo.o",
+        ] {
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let offset = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+            for at in [1, 5, 13, 21].map(|i| offset(b".text") + i).into_iter().chain([offset(b".rela.dyn") + 12]) {
+                let mut wrong = image.clone();
+                wrong[at] ^= 1;
+                f.contradiction(words, &wrong);
+            }
+        }
+    });
+}
+
+// GNU as releases before APX lack the relocation names. Change only
+// r_type, keeping the assembler's offset, symbol and signed addend.
+#[test]
+fn extended_got_and_descriptor_fields_preserve_instruction_boundaries() {
+    both(|f| {
+        for kind in 44u32..=51 {
+            let descriptor = matches!(kind, 45 | 48 | 51);
+            let pointer = matches!(kind, 46 | 49);
+            let prefix = match kind {
+                44 => "0xd5,0x48",
+                45 => "0xd5,8",
+                46..=48 => "0x66,0x66,0x48",
+                _ => "0x62,0xf4,0xfc,0x08",
+            };
+            let opcode = if descriptor { 0x8d } else { 0x8b };
+            let end = if descriptor { ".reloc .,R_X86_64_TLSDESC_CALL,x\n.byte 0xff,0x10" } else { "" };
+            let definition = if pointer {
+                ".data\n.type x,@object"
+            } else {
+                ".section .tdata,\"awT\",@progbits\n.type x,@tls_object"
+            };
+            let entry = if matches!(kind, 47 | 48 | 50 | 51) { "entry" } else { "_start" };
+            let src = format!(
+                ".globl _GLOBAL_OFFSET_TABLE_\n.globl {entry}\n.type {entry},@function\n{entry}: .byte {prefix},{opcode},5\n.long x-. -4\n{end}\nret\n.size {entry},.-{entry}\n{definition}\n.globl x\nx: .quad 1\n.size x,8\n"
+            );
+            f.assemble("ext.o", &src);
+            let path = f.temp.path().join("ext.o");
+            let mut bytes = fs::read(&path).unwrap();
+            let elf = bald_validate_elf::parse(&bytes).unwrap();
+            let at = elf.sections.iter().find(|s| s.name == b".rela.text").unwrap().offset as usize + 8;
+            bytes[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            fs::write(path, bytes).unwrap();
+            let words =
+                if entry == "entry" { "-shared --hash-style=both -soname libext.so ext.o" } else { "-static ext.o" };
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse(&image).or_else(|_| bald_validate_elf::parse_pie(&image)).unwrap();
+            let text = out.sections.iter().find(|s| s.name == b".text").unwrap();
+            for at in 0..text.size as usize {
+                let mut wrong = image.clone();
+                wrong[text.offset as usize + at] ^= 1;
+                f.contradiction(words, &wrong);
+            }
+        }
+    });
+}
+
+#[test]
+fn shared_local_offsets_sizes_and_rebases_use_the_definition() {
+    both(|f| {
+        f.assemble(
+            "ref.o",
+            r#"
+.globl reference
+.type reference,@function
+reference: ret
+.long _GLOBAL_OFFSET_TABLE_ - .
+.quad _GLOBAL_OFFSET_TABLE_ - . + 5
+.quad target@GOTOFF-1
+.quad target@PLTOFF+2
+.long target@GOT
+.quad target@GOT+1
+.quad target@GOTPLT-1
+.quad target@GOTPCREL+3
+.long target@SIZE+1
+.quad target@SIZE-1
+.byte target-.
+.word target-.
+.size reference,.-reference
+.hidden target
+.type target,@function
+target: ret
+.size target,.-target"#,
+        );
+        let words = "-shared --hash-style=both -soname libref.so ref.o";
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let offset = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+        for at in [1, 5, 13, 21, 29, 33, 41, 49, 57, 61, 69, 70]
+            .map(|i| offset(b".text") + i)
+            .into_iter()
+            .chain([offset(b".got"), offset(b".rela.dyn") + 16])
+        {
+            let mut wrong = image.clone();
+            wrong[at] ^= 1;
+            f.contradiction(words, &wrong);
+        }
+    });
+}
+
+#[test]
+fn imported_sizes_keep_the_loader_width_symbol_and_addend() {
+    both(|f| {
+        f.assemble("foo.o", ".data\n.globl foo\n.type foo,@object\nfoo: .quad 42\n.size foo,8");
+        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        f.assemble("ref.o", ".globl _start\n_start: ret\n.data\n.long foo@SIZE+1\n.quad foo@SIZE-1");
+        f.assemble("dso.o", ".globl reference\n.type reference,@function\nreference: ret\n.size reference,.-reference\n.data\n.long foo@SIZE+1\n.quad foo@SIZE-1");
+        for words in [
+            "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both ref.o libfoo.so",
+            "-shared --hash-style=both -soname libref.so dso.o libfoo.so",
+            "-shared --hash-style=both -soname libref.so dso.o foo.o",
+        ] {
+            let image = f.verified(words);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let offset = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+            for at in [0, 8, 12, 16, 24, 32, 36, 40]
+                .map(|i| offset(b".rela.dyn") + i)
+                .into_iter()
+                .chain([offset(b".data"), offset(b".data") + 11])
+            {
+                let mut wrong = image.clone();
+                wrong[at] ^= 1;
+                f.contradiction(words, &wrong);
+            }
+        }
+    });
+}
+
+#[test]
+fn standalone_pie_relaxation_requires_a_live_rebased_slot_when_disabled() {
+    both(|f| {
+        f.assemble("load.o", ".globl _start\n_start: mov target@GOTPCREL(%rip),%r13\nret");
+        f.assemble("definition.o", ".globl target\ntarget: ret");
+        let keep = "-pie --relax --no-relax load.o definition.o";
+        let relax = "-pie --no-relax --relax load.o definition.o";
+        let unrelaxed = f.verified(keep);
+        let relaxed = f.verified(relax);
+        assert_ne!(unrelaxed, relaxed);
+        f.contradiction(keep, &relaxed);
+    });
+}
+
+#[test]
+fn text_only_script_with_empty_writable_sections_has_an_rx_load() {
+    both(|f| {
+        fs::write(f.temp.path().join("text.ld"), "SECTIONS { . = 0x400000; .text : { *(.text) } }").unwrap();
+        f.assemble("main.o", ".globl _start\n_start: ret\ncall target");
+        f.assemble("target.o", ".globl target\ntarget: ret");
+        let image = f.verified("-static -T text.ld main.o target.o");
+        let out = bald_validate_elf::parse(&image).unwrap();
+        let load = out.segments.iter().find(|p| p.kind == 1 && p.flags & 1 != 0).unwrap();
+        assert_eq!(load.flags, 5);
+    });
+}
+
+#[test]
+fn shared_dtpoff64_is_relative_to_the_template() {
+    both(|f| {
+        f.assemble("local.o", ".section .tdata,\"awT\",@progbits\n.quad 0\n.type x,@tls_object\nx: .quad 7\n.size x,8\n.text\n.globl read\n.type read,@function\nread: ret\n.quad x@DTPOFF+5\n.size read,.-read");
+        let words = "-shared --hash-style=both -soname liblocal.so local.o";
+        let mut image = f.verified(words);
+        let out = bald_validate_elf::parse_pie(&image).unwrap();
+        let at = out.sections.iter().find(|s| s.name == b".text").unwrap().offset as usize + 1;
+        assert_eq!(image[at..at + 8], 13u64.to_le_bytes());
+        image[at] ^= 1;
+        f.contradiction(words, &image);
+    });
+}
+
+#[test]
+fn incremental_no_relax_without_unwind_inputs_checks_slots_and_padding() {
+    both(|f| {
+        f.assemble("load.o", ".globl _start\n_start: ret\nmov target@GOTPCREL(%rip),%rax");
+        f.assemble("target.o", ".globl target\n.type target,@function\ntarget: ret\n.size target,.-target");
+        let words = "-static --incremental --no-relax --eh-frame-hdr load.o target.o";
+        let image = f.verified(words);
+        let out = bald_validate_elf::parse(&image).unwrap();
+        assert!(!out.sections.iter().any(|s| s.name == b".eh_frame_hdr"));
+        let offset = |name: &[u8]| out.sections.iter().find(|s| s.name == name).unwrap().offset as usize;
+        for at in [offset(b".got"), offset(b".text") + 8, offset(b".text") + 65] {
+            let mut wrong = image.clone();
+            wrong[at] ^= 1;
+            f.contradiction(words, &wrong);
+        }
+    });
+}

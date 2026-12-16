@@ -14,7 +14,7 @@ const PLT32: u32 = 4;
 const GOTPCRELX: u32 = 41;
 
 pub fn paired(kind: u32) -> bool {
-    matches!(kind, TLSGD | TLSLD | GOTPC32_TLSDESC)
+    matches!(kind, TLSGD | TLSLD | GOTPC32_TLSDESC | 45 | 48 | 51)
 }
 
 fn follows(first: &Rela, call: &Rela) -> bool {
@@ -32,7 +32,7 @@ fn follows(first: &Rela, call: &Rela) -> bool {
                     && matches!(call.kind, PLT32 | GOTPCRELX)
                     && call.addend == -4
             }
-            GOTPC32_TLSDESC => {
+            GOTPC32_TLSDESC | 45 | 48 | 51 => {
                 first.offset.checked_add(4).is_some_and(|end| end <= call.offset)
                     && call.kind == TLSDESC_CALL
                     && call.symbol == first.symbol
@@ -150,6 +150,12 @@ pub(super) fn check(
             return Err(Error::Unsupported("unexpected TLSLD pair".into()));
         }
         return local_dynamic(original, actual, first.offset, call.kind == GOTPCRELX, target);
+    }
+    if matches!(first.kind, 45 | 48 | 51) {
+        if first.kind != 45 || !follows(first, call) || first.offset.checked_add(4) != Some(call.offset) {
+            return Err(Error::Unsupported("unrelaxable extended TLSDESC pair".into()));
+        }
+        return crate::instruction::descriptor(original, actual, base, first, dynamic, target);
     }
     let gd = first.kind == TLSGD;
     let bad = || Error::Unsupported(format!("unexpected TLS sequence at {:#x}", first.offset));

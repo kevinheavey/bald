@@ -134,8 +134,8 @@ impl<'a> Prefix<'a> {
         for r in objects.iter().flat_map(|o| &o.relas) {
             let next = match r.kind {
                 elf::R_X86_64_TLSGD | elf::R_X86_64_TLSLD => Model::Module,
-                elf::R_X86_64_GOTPC32_TLSDESC => Model::Descriptor,
-                elf::R_X86_64_GOTTPOFF => Model::Initial,
+                elf::R_X86_64_GOTPC32_TLSDESC | 45 | 48 | 51 => Model::Descriptor,
+                elf::R_X86_64_GOTTPOFF | 44 | 47 | 50 => Model::Initial,
                 _ => continue,
             };
             if model.replace(next).is_some_and(|prior| prior != next) {

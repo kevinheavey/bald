@@ -174,8 +174,8 @@ pub fn verify<'a>(
     )?;
     coverage.checks.dynamic = true;
     coverage.checks.versions = true;
-    coverage.checked =
-        check(&objects, out, &locations, &exports, &counts, &pool).map_err(classify!(bald_validate_got))?;
+    coverage.checked = check(&objects, out, &locations, &exports, &counts, &pool, request.version_symbols)
+        .map_err(classify!(bald_validate_got))?;
     coverage.checks.contributions = true;
     coverage.frames = bald_validate_frames::check_header(&objects, out, address, false, header)
         .map_err(classify!(bald_validate_frames))?;
@@ -195,6 +195,7 @@ fn check(
     exports: &bald_validate_dynsym::Library<'_>,
     counts: &Coverage,
     pool: &bald_validate_merge::Pool,
+    gnu: bool,
 ) -> Result<bald_validate_got::Inventory, Error> {
     let mut relas = BTreeMap::<_, Vec<_>>::new();
     for (file, object) in objects.iter().enumerate() {
@@ -206,7 +207,7 @@ fn check(
     }
     let mut fields = 0;
     let mut checked = pool.sections;
-    let mut got = bald_validate_got::Table::client_with_locals(true, &BTreeMap::new());
+    let mut got = bald_validate_got::Table::client_with_locals(true, &exports.local_got).dispatch(out, gnu);
     for (&(file, idx), loc) in locations {
         let s = objects[file].sections[idx];
         if s.size == 0 {
@@ -222,14 +223,21 @@ fn check(
                 .ok_or_else(|| Error::Contradiction("truncated library contribution".into()))?;
             let mut rows = relas.remove(&(file, idx)).unwrap_or_default();
             rows.sort_by_key(|r| r.offset);
-            fields +=
-                crate::hosted::fields(file, &mut rows, &mut got, exports.tls(), |sym| exports.through_got(file, sym));
-            fields += fields::check::<Error>(s.data, data, loc.address, &rows, &mut got, |r| {
-                pool.field(file, r, loc.address, data)
-                    .or_else(|| exports.tls().target(file, r))
-                    .or_else(|| exports.target(file, r.symbol))
-                    .ok_or_else(|| Error::Unsupported("unknown shared target".into()))
-            })
+            fields += exports.tls().fields(file, &mut rows, |a, b| got.normalized(a, b, "dynamic_tls"));
+            fields += fields::check_tls::<Error>(
+                (s.data, data),
+                loc.address,
+                &rows,
+                &mut got,
+                |r| exports.through_got(file, r.symbol),
+                |_| String::new(),
+                |r| {
+                    pool.field(file, r, loc.address, data)
+                        .or_else(|| exports.tls().target(file, r))
+                        .or_else(|| exports.field(file, r))
+                        .ok_or_else(|| Error::Unsupported("unknown shared target".into()))
+                },
+            )
             .map_err(|e| {
                 let context = |msg| format!("library input {file}, section {idx}: changed contribution: {msg}");
                 match e {
@@ -243,5 +251,7 @@ fn check(
     if counts.sections != checked || fields != counts.fields || !relas.is_empty() {
         return Err(Error::Contradiction("missing library contribution or field".into()));
     }
-    got.inventory(fields)
+    let proof = got.inventory(fields)?;
+    got.finish()?;
+    Ok(proof)
 }

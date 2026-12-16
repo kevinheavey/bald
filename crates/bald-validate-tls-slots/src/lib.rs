@@ -115,6 +115,71 @@ pub fn read(got: Section<'_>, rows: &[[u8; 24]], local_extent: u64) -> Result<Mo
     Ok(modules)
 }
 
+/// The unrelaxed descriptor address must feed the call through RAX.
+/// The field pass checks all bytes except the displacement unchanged.
+pub fn descriptor(code: &[u8], r: &bald_validate_elf::Rela) -> bool {
+    let Some(prefix) = usize::try_from(r.offset).ok().and_then(|at| code.get(..at)) else {
+        return false;
+    };
+    match r.kind {
+        34 => prefix.ends_with(&[0x48, 0x8d, 5]),
+        45 => prefix.ends_with(&[0xd5, 8, 0x8d, 5]),
+        48 | 51 => prefix.len() >= if r.kind == 48 { 5 } else { 6 } && prefix.ends_with(&[0x8d, 5]),
+        _ => false,
+    }
+}
+
+/// Verify the loader tags and table shape for a single-word offset or
+/// a two-word descriptor before binding individual symbol rows.
+pub fn singles<'a>(
+    view: &mut bald_validate_elf::dynamic::Tables<'a>,
+    header: Section<'a>,
+    got: Section<'a>,
+    limit: u64,
+    lld: bool,
+) -> Result<(u32, Section<'a>, u64, u64), ReadError> {
+    if header.data[24..].iter().any(|&b| b != 0) {
+        return Err("nonzero initial TLS descriptor".into());
+    }
+    let descriptor = view.section(b".rela.plt").is_some();
+    let (kind, reloc, start, stride) = if descriptor {
+        let plt = view.section(b".plt").ok_or("missing TLSDESC resolver")?;
+        let rel = view.section(b".rela.plt").unwrap();
+        if view.section(b".rela.dyn").is_some()
+            || got.size != 8
+            || header.addr + 24 != limit
+            || header.size != 24 + rel.size / 24 * 16
+            || !resolver(plt, header.addr, got.addr)
+        {
+            return Err("invalid TLSDESC resolver or table".into());
+        }
+        view.tags.require(elf::DT_TLSDESC_PLT, plt.addr + 16)?;
+        view.tags.require(elf::DT_TLSDESC_GOT, got.addr)?;
+        view.tags.require(elf::DT_PLTGOT, header.addr)?;
+        view.tags.require(elf::DT_JMPREL, rel.addr)?;
+        view.tags.require(elf::DT_PLTRELSZ, rel.size)?;
+        view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
+        (elf::R_X86_64_TLSDESC, rel, header.addr + 24, 16)
+    } else {
+        let rel = view.section(b".rela.dyn").ok_or("missing TLS slot records")?;
+        // LLD places descriptors directly in the protected GOT with
+        // eager .rela.dyn writes and no lazy resolver or PLT tags.
+        let eager = lld && rel.data.get(8..12) == Some(&elf::R_X86_64_TLSDESC.to_le_bytes());
+        let stride = if eager { 16 } else { 8 };
+        if view.section(b".plt").is_some() || header.size != 24 || got.size != rel.size / 24 * stride {
+            return Err("invalid initial-exec TLS table".into());
+        }
+        if !eager {
+            view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_STATIC_TLS))?;
+        }
+        view.tags.require(elf::DT_RELA, rel.addr)?;
+        view.tags.require(elf::DT_RELASZ, rel.size)?;
+        view.tags.require(elf::DT_RELAENT, 24)?;
+        (if eager { elf::R_X86_64_TLSDESC } else { elf::R_X86_64_TPOFF64 }, rel, got.addr, stride)
+    };
+    Ok((kind, reloc, start, stride))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Section, read};

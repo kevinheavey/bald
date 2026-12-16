@@ -171,7 +171,8 @@ or prove it received the correct files.
   instruction, its direct rewrite or indirect slot, exact effective target
   and every unaffected byte. Account for all generated slots including
   incremental spare capacity. Other rewrites are unsupported.
-  Captured nonincremental executable links honor the final `--relax` or
+  Captured full executable links and standalone incremental static links
+  honor the final `--relax` or
   `--no-relax` setting. When disabled, GOTPCREL(X) loads and indirect
   branches must keep their slots. TLS model transitions are checked separately.
 
@@ -408,8 +409,8 @@ external symbols, fixed bases or re-placement. For a fixed-slot incremental
 image combine `--reserved` with `--pie` or `--pie-relr`. Check the unused
 capacity following each dynamic relocation table as zero bytes, including
 the tail of a load segment. The checker verifies
-the dynamic tables and pairs each relative write with one retained input
-pointer. It checks both the pre-bias field and the RELA addend or expanded
+the dynamic tables and pairs each relative write with a retained input
+pointer or a live, independently checked local GOT slot. It checks both the pre-bias field and the RELA addend or expanded
 RELR site. The dynamic count reports these same pointers separately.
 For captured invocations, writable pointers to undefined weak names
 may also bind to zero or require symbolic loader writes. The checker
@@ -417,7 +418,34 @@ derives that choice from the driver and explicit weak policy, and verifies
 the symbol and each relocation addend. Absolute constants require no
 rebasing. Tests model aligned load bases across 32-bit boundaries and near the top of the lower canonical range. The checker does not run a loader.
 
+## Large-model fields and dynamic sizes
+
+For shared objects and hosted executables, check GOT32, GOT64, GOTPLT64
+and GOTPCREL64 against the slot selected by the input reference. A local
+slot must contain the address of the selected definition and receive a
+matching rebase in a position-independent image. Imported and preemptible
+references must reach the checked dispatch slot for the correct dynamic
+symbol. GOTPC32 and GOTPC64 require the assembler's GOT marker. GOTOFF64
+and PLTOFF64 consume offsets from the same anchor. The shared-object
+profile also checks local PC8 and PC16 displacements.
+
+A local SIZE field uses the winning definition's size. For supported
+writable SIZE32 and SIZE64 imports and preemptible definitions, require
+zero file bytes and a RELA write with the input's exact width, destination,
+symbol and signed addend. Account for the actual four or eight bytes in
+the overlap check. Dynamic writes into executable code and mixed layouts
+outside the supported dispatch and TLS profiles remain unsupported.
+
 ## Static dispatch and TLS
+
+The [extended-field tests](tests/command_options.rs) cover AMD64 types
+44 through 51. Check REX2 initial-exec MOV rewrites, the RAX descriptor
+address and its paired call, including the exact replacement prefixes,
+destination and call padding. CODE_5 and CODE_6 fields are checked in
+unrelaxed forms. Check their displacement against the verified slot and
+preserve the surrounding instruction bytes. The checker does not assign
+semantics to arbitrary extended instruction prefixes. Shared descriptors
+use the GNU lazy resolver or LLD's eager pair of protected GOT words.
 
 For the supported GNU layout, check each live IFUNC reference against
 the stub, the writable slot and the IRELATIVE record for the input-derived
@@ -976,10 +1004,11 @@ For hosted DSOs, a local-dynamic reference can name a hidden definition
 in another input. Resolve it against the sole live matching TLS definition
 and check its module offset including any in-object addend. Multiple
 instruction paths can compute the same module base and branch to a
-common offset use, including by a backward jump. Each section needs
-a DTPOFF32 or DTPOFF64 field after its first TLSLD pair. Direct DTPOFF64
-also works without a pair. GNU executable code uses the thread pointer.
-LLD code and non-code fields use the TLS template base. Check every live pair
+common offset use, including by a backward jump. In executables a
+TLSLD pair requires a following DTPOFF32 or DTPOFF64 field. A direct
+DTPOFF64 can also stand alone. GNU executable code uses the thread pointer.
+LLD code, data and local DSO fields use the TLS template base.
+Check every live pair
 against the verified resolver or its exact executable relaxation.
 A GOT may interleave TLS pairs with ordinary dispatch words. Each
 imported global-dynamic pair needs adjacent module and offset writes

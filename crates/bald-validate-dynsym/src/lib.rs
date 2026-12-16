@@ -4,11 +4,14 @@
 #![forbid(unsafe_code)]
 
 mod dependencies;
-pub mod script;
+pub mod script {
+    pub type Script<'a> = bald_validate_version_script::Script<'a>;
+}
 mod tables;
 
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Symbol, hash, storage};
+use bald_validate_got::fields;
 use object::elf;
 use script::Script;
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,6 +79,8 @@ pub struct Library<'a> {
     versym: Option<&'a [u8]>,
     targets: BTreeMap<(usize, usize), u64>,
     preemptible: BTreeSet<usize>,
+    pub local_got: BTreeMap<u64, u64>,
+    sizes: BTreeMap<(usize, usize), Option<u64>>,
     pub relative_fields: usize,
     got: BTreeSet<(usize, usize)>,
     tls: bald_validate_tls::shared::Plan,
@@ -110,6 +115,8 @@ impl<'a> Library<'a> {
             targets: BTreeMap::new(),
             preemptible: BTreeSet::new(),
             relative_fields: 0,
+            sizes: BTreeMap::new(),
+            local_got: BTreeMap::new(),
             got: BTreeSet::new(),
             tls: Default::default(),
         }
@@ -143,6 +150,17 @@ impl<'a> Library<'a> {
     /// Unbiased call or data target, possibly the checked PLT stub.
     pub fn target(&self, file: usize, row: usize) -> Option<u64> {
         self.targets.get(&(file, row)).copied()
+    }
+
+    pub fn field(&self, file: usize, r: &bald_validate_elf::Rela) -> Option<u64> {
+        if matches!(r.kind, fields::SIZE32 | fields::SIZE64) {
+            // RELA writes Z+A at load time. Check the unbiased file seed is zero.
+            return self
+                .sizes
+                .get(&(file, r.symbol))
+                .map(|size| size.unwrap_or_else(|| 0u64.wrapping_sub_signed(r.addend)));
+        }
+        self.target(file, r.symbol)
     }
 
     pub fn through_got(&self, file: usize, symbol: usize) -> bool {
@@ -268,7 +286,7 @@ fn definitions<'a>(
         }
     }
     if version_symbols {
-        for (i, &name) in script.nodes.iter().enumerate() {
+        for (i, &name) in script.nodes().iter().enumerate() {
             if !defaults.insert(name) {
                 return Err(Unsupported("version node shadows default export".into()));
             }
@@ -321,11 +339,13 @@ pub fn check_with_dependencies<'a>(
     let script = Script::for_output(request.version_script, request.version_symbols)?;
     let tls_base = image.segments.iter().find(|p| p.kind == elf::PT_TLS).map(|p| p.vaddr);
     let mut expected = definitions(objects, &location, &script, request.version_symbols, tls_base, &demands)?;
-    let got = |kind| matches!(kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
-    let got_input = objects
-        .iter()
-        .enumerate()
-        .any(|(file, o)| o.relas.iter().any(|r| got(r.kind) && location(file, r.section).is_some()));
+    let got = |kind| fields::slot_offset(kind) || bald_validate_got::is_got(kind);
+    let got_input = objects.iter().enumerate().any(|(file, o)| {
+        o.relas.iter().any(|r| {
+            (r.kind == elf::R_X86_64_DTPOFF64 || got(r.kind) || fields::got_offset(r.kind))
+                && location(file, r.section).is_some()
+        })
+    });
     // An absolute local pointer must have one loader rebase. The field
     // checker independently proves its pre-bias word against the definition.
     let mut rebases = bald_validate_pie::Rebases::new(bald_validate_pie::Mode::Rela);
@@ -419,7 +439,9 @@ pub fn check_with_dependencies<'a>(
     }
     let mut library = Library::external_image(tables.soname, exports, image);
     library.imports = imports;
-    library.relative_fields = relative_fields;
+    library.relative_fields = relative_fields + tables.local.len();
+    let mut writes = BTreeMap::new();
+    library.local_got = tables.local;
     library.needed = tables.needed;
     demands.bind(&tables.slots, &mut library)?;
     if let Some(tls) = tables.tls {
@@ -441,16 +463,72 @@ pub fn check_with_dependencies<'a>(
                 continue;
             }
             if !got(r.kind)
-                && !matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PC32 | elf::R_X86_64_PC64 | elf::R_X86_64_64)
+                && !fields::got_offset(r.kind)
+                && !matches!(r.kind, 1 | 2 | 4 | 13 | 15 | 17 | 24 | fields::SIZE32 | fields::SIZE64)
             {
                 return Err(Unsupported("unsupported shared field".into()));
             }
             let s = object.symbols.get(r.symbol).ok_or("missing shared relocation symbol")?;
-            if s.section == 0 && library.targets.contains_key(&(file, r.symbol)) {
+            if fields::uses_anchor(r.kind) {
+                if !bald_validate_tls::shared::marker(s) || s.name != b"_GLOBAL_OFFSET_TABLE_" {
+                    return Err(Unsupported("shared GOTPC without marker".into()));
+                }
+                let base = image.sections.iter().find(|s| s.name == b".got.plt").ok_or("missing shared GOT header")?;
+                library.targets.insert((file, r.symbol), base.addr);
                 continue;
             }
+            let import = demands.references.get(&(file, r.symbol));
             let (owner, row) = demands.internal.get(&(file, r.symbol)).copied().unwrap_or((file, r.symbol));
             let s = &objects[owner].symbols[row];
+            let local = s.bind == elf::STB_LOCAL
+                || s.vis != elf::STV_DEFAULT
+                || binding == Binding::Symbolic
+                || binding == Binding::SymbolicFunctions && s.kind == elf::STT_FUNC;
+            if matches!(r.kind, fields::SIZE32 | fields::SIZE64) {
+                let dynamic = if let Some(name) = import {
+                    Some(library.imports.iter().find(|i| i.name == *name).ok_or("missing SIZE import")?.row)
+                } else if !local {
+                    library.lookup(s.name, None).map(|export| export.row)
+                } else {
+                    None
+                };
+                if let Some(index) = dynamic {
+                    let source = &object.sections[r.section];
+                    if source.flags & 7 != 3 || source.kind != elf::SHT_PROGBITS {
+                        return Err(Unsupported("dynamic SIZE outside writable data".into()));
+                    }
+                    let (_, base) = location(file, r.section).ok_or("missing SIZE field location")?;
+                    bald_validate_pie::writes::import(&mut writes, source, s, base, r, index)?;
+                    library.sizes.insert((file, r.symbol), None);
+                } else {
+                    if location(owner, s.section).is_none() || !matches!(s.kind, 0..=2 | 6) {
+                        return Err(Unsupported("unplaced shared SIZE".into()));
+                    }
+                    library.sizes.insert((file, r.symbol), Some(s.size));
+                }
+                continue;
+            }
+            if import.is_some() {
+                continue;
+            }
+            if r.kind == elf::R_X86_64_DTPOFF64 {
+                if !local
+                    || s.kind != elf::STT_TLS
+                    || objects[owner]
+                        .sections
+                        .get(s.section)
+                        .is_none_or(|t| !bald_validate_tls::is_tls(t) || s.value >= t.size)
+                {
+                    return Err(Unsupported("nonlocal shared DTPOFF64".into()));
+                }
+                let (_, base) = location(owner, s.section).ok_or("unplaced TLS target")?;
+                let offset = base
+                    .checked_sub(tls_base.ok_or("missing TLS module")?)
+                    .and_then(|v| v.checked_add(s.value))
+                    .ok_or("invalid module offset")?;
+                library.targets.insert((file, r.symbol), offset);
+                continue;
+            }
             // A local mergeable reference is resolved per field by
             // the caller's independent pool checker, never via a GOT.
             if s.bind == 0
@@ -469,10 +547,6 @@ pub fn check_with_dependencies<'a>(
             {
                 return Err(Unsupported("special shared reference".into()));
             }
-            let local = s.bind == elf::STB_LOCAL
-                || s.vis != elf::STV_DEFAULT
-                || binding == Binding::Symbolic
-                || binding == Binding::SymbolicFunctions && s.kind == elf::STT_FUNC;
             let name = if let Some(at) = s.name.iter().position(|&c| c == b'@') {
                 if !s.name[at..].starts_with(b"@@") {
                     return Err(Unsupported("reference to nondefault alias".into()));
@@ -486,9 +560,12 @@ pub fn check_with_dependencies<'a>(
                 // verified .dynsym row, including its checked version.
                 let slot = tables.slots.get(export.row - 1).ok_or("missing preemptible dispatch")?;
                 library.preemptible.insert(export.row);
-                if r.kind == elf::R_X86_64_PLT32 && s.kind == elf::STT_FUNC {
+                if matches!(r.kind, 4 | 31) && s.kind == elf::STT_FUNC {
                     slot.plt.ok_or("missing preemptible PLT entry")?
-                } else if got(r.kind) && r.addend == -4 && matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC) {
+                } else if got(r.kind)
+                    && (r.addend == -4 || fields::slot_offset(r.kind))
+                    && matches!(s.kind, elf::STT_OBJECT | elf::STT_FUNC)
+                {
                     library.got.insert((file, r.symbol));
                     slot.got.ok_or("missing preemptible GOT entry")?
                 } else {
@@ -502,8 +579,13 @@ pub fn check_with_dependencies<'a>(
             }
         }
     }
+    if writes.len() != tables.sizes.len() {
+        return Err("unmatched dynamic SIZE relocations".into());
+    }
+    library.relative_fields += writes.len();
+    bald_validate_dispatch::pointers(tables.sizes, writes, 0, false)?;
     if tables.slots.iter().map(|s| usize::from(s.plt.is_some()) + usize::from(s.got.is_some())).sum::<usize>()
-        != library.preemptible.len() + library.imports.len()
+        != library.preemptible.len() + demands.dispatch.len()
     {
         return Err("unexpected shared dispatch entry".into());
     }

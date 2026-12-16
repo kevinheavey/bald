@@ -462,7 +462,7 @@ fn check<'a>(
             options.text,
             options.data,
             (options.replaced || packed_history).then_some(image),
-            options.replaced || options.eh_frame_hdr && has_frame,
+            table_requested && has_frame,
             clone_table,
             predecessor,
         )?;
@@ -629,7 +629,7 @@ fn check<'a>(
         client
             .as_ref()
             .map_or_else(bald_validate_got::Table::client, bald_validate_client::Client::local_got)
-            .driver(gnu)
+            .dispatch(&out, gnu)
     } else {
         bald_validate_got::Table::executable(&out, options.replaced || options.reserved, gnu, dynamic)?
     };
@@ -724,7 +724,7 @@ fn check<'a>(
                             .local_dynamic(address()?, lld || shared || s.flags & 4 == 0, r)
                             .map_err(Error::from);
                     }
-                    let indirect_tls = paired || r.kind == bald_validate_got::GOTTPOFF;
+                    let indirect_tls = paired || bald_validate_got::is_gottpoff(r.kind);
                     if bald_validate_tls::is_tpoff(r.kind) || indirect_tls {
                         if indirect_tls && s.flags & 4 == 0 {
                             return Err(Error::Unsupported("expected static TLS code".into()));

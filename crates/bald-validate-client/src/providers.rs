@@ -100,7 +100,7 @@ fn demands<'a>(
         }
         let helper = bald_validate_got::tls::resolver(obj).map_err(|s| Unsupported(s.into()))?;
         for r in &obj.relas {
-            if !live(file, r.section) || r.kind == elf::R_X86_64_TLSDESC_CALL {
+            if !live(file, r.section) || matches!(r.kind, 26 | 29 | 35) {
                 continue;
             }
             if helper == Some(r.symbol) {
@@ -128,13 +128,12 @@ fn demands<'a>(
                 absolute_weak.insert(s.name);
                 continue;
             }
-            let tls = r.kind == elf::R_X86_64_GOTTPOFF || bald_validate_got::tls::paired(r.kind);
-            let got =
-                tls || matches!(r.kind, elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX);
+            let tls = bald_validate_got::is_gottpoff(r.kind) || bald_validate_got::tls::paired(r.kind);
+            let got = tls || bald_validate_got::is_got(r.kind) || bald_validate_got::fields::slot_offset(r.kind);
             let section = obj.sections[r.section];
             let access = if got {
                 Access::Got
-            } else if r.kind == elf::R_X86_64_PLT32 {
+            } else if matches!(r.kind, elf::R_X86_64_PLT32 | elf::R_X86_64_PLTOFF64) {
                 Access::Plt
             } else if r.kind == elf::R_X86_64_PC32
                 && (r.addend >= -4 || matches!(r.addend, -5 | -6 | -8)) // An immediate can follow disp32.
@@ -152,7 +151,7 @@ fn demands<'a>(
             {
                 Access::Direct
             } else if !fixed
-                && r.kind == elf::R_X86_64_64
+                && matches!(r.kind, 1 | 32 | 33)
                 && section.kind == elf::SHT_PROGBITS
                 && section.flags & !u64::from(elf::SHF_GROUP) == 3
                 && (section.name == b".data" || section.name.starts_with(b".data."))

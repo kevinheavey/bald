@@ -23,7 +23,7 @@ pub(super) fn check(
     let mut cells = BTreeMap::new();
     let mut pointers = Rebases::new(mode);
     for (file, obj) in objects.iter().enumerate() {
-        for r in obj.relas.iter().filter(|r| r.kind == elf::R_X86_64_64) {
+        for r in obj.relas.iter().filter(|r| matches!(r.kind, 1 | 32 | 33)) {
             let Some(base) = address(file, r.section) else { continue };
             let source = obj.sections.get(r.section).ok_or("missing client relocation source")?;
             // Each proved fold class has one loader write per pointer.
@@ -34,21 +34,8 @@ pub(super) fn check(
             }
             let published = client.published_pointers.get(&(file, r.section, r.offset)).map(|(row, _)| row);
             if let Some(&row) = client.imported_pointers.get(&(file, r.symbol)).or(published) {
-                let name = source
-                    .name
-                    .strip_prefix(b".data.rel.local.DW.ref.")
-                    .or_else(|| source.name.strip_prefix(b".data.DW.ref."));
-                if name.is_some_and(|n| n != obj.symbols[r.symbol].name || source.data != [0; 8] || r.addend != 0) {
-                    return Err("invalid imported DW.ref cell".into());
-                }
-                let place = base.checked_add(r.offset).ok_or("imported pointer address overflow")?;
-                if !place.is_multiple_of(8)
-                    || r.offset.checked_add(8).is_none_or(|end| end > source.size)
-                    || cells.insert(place, (row, r.addend)).is_some()
-                {
-                    return Err("invalid or duplicate imported pointer".into());
-                }
-            } else {
+                bald_validate_pie::writes::import(&mut cells, source, &obj.symbols[r.symbol], base, r, row)?;
+            } else if r.kind == elf::R_X86_64_64 {
                 pointers.insert(source, base, r, image)?;
             }
         }

@@ -10,7 +10,11 @@ pub enum Error {
 pub const GOTTPOFF: u32 = 22;
 
 pub fn is_got(kind: u32) -> bool {
-    matches!(kind, 9 | GOTTPOFF | 41 | 42 | CODE_4_GOTPCRELX)
+    matches!(kind, 9 | 41 | 42 | CODE_4_GOTPCRELX | 46 | 49) || is_gottpoff(kind)
+}
+
+pub fn is_gottpoff(kind: u32) -> bool {
+    matches!(kind, GOTTPOFF | 44 | 47 | 50)
 }
 
 use bald_validate_elf::Rela;
@@ -49,12 +53,14 @@ impl<'a> Code<'a> {
 
 fn input(code: &mut Code<'_>, at: usize, kind: u32) -> Option<(usize, u8, u8, u8)> {
     let (prefix, &[op, mode]) = code.bytes.get(..at)?.split_last_chunk::<2>()?;
-    // Canonical REX2 RIP-relative operands with registers 16..31.
-    // R4 is set. M0, X4, B4, X3 and B3 must all be clear.
-    let (rex, before) = if kind == CODE_4_GOTPCRELX {
-        let (rest, &[0xd5, payload @ (0x40 | 0x44 | 0x48 | 0x4c)]) = prefix.split_last_chunk::<2>()? else {
+    // RIP-relative REX2. M0, X4, B4, X3 and B3 must all be clear.
+    let (rex, before) = if matches!(kind, CODE_4_GOTPCRELX | 44) {
+        let (rest, &[0xd5, payload @ (8 | 12 | 0x40 | 0x44 | 0x48 | 0x4c)]) = prefix.split_last_chunk::<2>()? else {
             return None;
         };
+        if kind == CODE_4_GOTPCRELX && payload < 0x40 {
+            return None;
+        }
         code.boundary(rest.len()).then_some((payload, rest))?
     } else {
         match prefix.split_last() {
@@ -84,7 +90,7 @@ fn relative(base: u64, next: usize, field: &[u8]) -> Result<u64, Error> {
 // so an extended register moves its high bit from REX.R to REX.B.
 fn immediate(header: &[u8], rex: u8, op: u8, mode: u8, apx: bool) -> bool {
     // In REX2, R4 becomes B4 in addition to R3 becoming B3.
-    let prefix = if apx { 0x10 | (rex & 8) } else { rex & 0x48 } | ((rex >> 2) & 1);
+    let prefix = if apx { ((rex & 0x40) >> 2) | (rex & 8) } else { rex & 0x48 } | ((rex >> 2) & 1);
     let (opcode, extension) = match op {
         0x8b => (0xc7, 0),
         0x85 => (0xf7, 0),
@@ -107,6 +113,20 @@ pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<
         .checked_add(4)
         .filter(|&end| end <= original.len())
         .ok_or_else(|| Error::Unsupported("GOT field outside input".into()))?;
+    // CODE_5 and CODE_6 have no permitted rewrite. The input supplies
+    // the instruction length. Check the displacement and preserve every
+    // other byte without interpreting reserved prefix bits.
+    if matches!(r.kind, 46 | 47 | 49 | 50) {
+        let header = if r.kind < 49 { 5 } else { 6 };
+        let start = at.checked_sub(header).ok_or_else(|| Error::Unsupported("short GOT prefix".into()))?;
+        if original[at - 1] & 0xc7 != 5 {
+            return Err(Error::Unsupported("expected RIP-relative GOT field".into()));
+        }
+        if actual[start..at] != original[start..at] {
+            return Err(Error::Contradiction("changed extended GOT operand".into()));
+        }
+        return Ok((start..end, Reference::Slot(relative(base, end, &actual[at..end])?)));
+    }
     // CMP, TESTB and PINSRQ include a trailing byte in the RIP bias.
     let indirect = match (&original[..at], r.addend) {
         ([p @ .., 0xff, 0x35], -4) | ([p @ .., 0x48, 0x83, 0x3d] | [p @ .., 0xf6, 0x05], -5) => Some(p.len()),
@@ -133,7 +153,7 @@ pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<
     }
     let (start, rex, op, mode) =
         input(code, at, r.kind).ok_or_else(|| Error::Unsupported(format!("GOT instruction at offset {at:#x}")))?;
-    let apx = r.kind == CODE_4_GOTPCRELX;
+    let apx = matches!(r.kind, CODE_4_GOTPCRELX | 44);
     if apx {
         if actual[start] != 0xd5 {
             return Err(Error::Contradiction("changed REX2 prefix".into()));
@@ -147,12 +167,14 @@ pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<
     let field = &actual[at..end];
     // Initial-exec MOV becomes a constant. ADD may become LEA with
     // matching registers, never a RIP-relative address.
-    if r.kind == crate::GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || !matches!(op, 0x8b | 0x03)) {
+    if r.kind == 44 && (!matches!(rex, 8 | 12 | 0x48 | 0x4c) || op != 0x8b)
+        || r.kind == GOTTPOFF && (!matches!(rex, 0x48 | 0x4c) || !matches!(op, 0x8b | 0x03))
+    {
         return Err(Error::Unsupported("unexpected GOTTPOFF instruction".into()));
     }
     let reference = if header == &original[prefix..at] {
         Reference::Slot(relative(base, end, field)?)
-    } else if r.kind == crate::GOTTPOFF {
+    } else if is_gottpoff(r.kind) {
         let reg = (mode >> 3) & 7;
         // The RSP/R12 encoding would need an extra SIB byte.
         let same_base = op == 0x03 && reg != 4 && header == [rex | ((rex >> 2) & 1), 0x8d, 0x80 | (reg << 3) | reg];
@@ -193,4 +215,36 @@ fn resuming_at_a_proved_boundary_agrees_with_a_fresh_decode() {
             }
         }
     }
+}
+
+/// A REX2 descriptor address in RAX followed by call *(%rax).
+/// The call becomes a two-byte NOP in both executable transitions.
+pub fn descriptor(
+    code: &mut Code<'_>,
+    actual: &[u8],
+    base: u64,
+    r: &Rela,
+    dynamic: bool,
+    target: u64,
+) -> Result<Range<usize>, Error> {
+    let bad = || Error::Unsupported("unexpected REX2 TLSDESC sequence".into());
+    let at = usize::try_from(r.offset).map_err(|_| bad())?;
+    let start = at.checked_sub(4).ok_or_else(bad)?;
+    let end = at.checked_add(6).ok_or_else(bad)?;
+    let input = code.bytes.get(start..end).ok_or_else(bad)?;
+    if input[..4] != [0xd5, 8, 0x8d, 5] || input[8..] != [0xff, 0x10] || !code.boundary(start) {
+        return Err(bad());
+    }
+    let output = actual.get(start..end).ok_or_else(bad)?;
+    let header = if dynamic { [0xd5, 8, 0x8b, 5] } else { [0xd5, 8, 0xc7, 0xc0] };
+    let observed = if dynamic {
+        relative(base, at + 4, &output[4..8])?
+    } else {
+        i64::from(i32::from_le_bytes(output[4..8].try_into().unwrap())) as u64
+    };
+    if output[..4] != header || output[8..] != [0x66, 0x90] || target != observed {
+        return Err(Error::Contradiction("invalid REX2 TLSDESC rewrite".into()));
+    }
+    code.verified = end;
+    Ok(start..end)
 }

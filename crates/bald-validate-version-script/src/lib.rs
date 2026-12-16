@@ -1,16 +1,18 @@
 //! Named GNU nodes with at most one previously declared parent.
 //! Local rules accept exact names, zlib's `_*` and one `*` fallback.
-use bald_validate_elf::ReadError;
+#![forbid(unsafe_code)]
+use bald_validate_dispatch as dispatch;
 use bald_validate_elf::ReadError::Unsupported;
+use bald_validate_elf::{ReadError, dynamic};
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct Script<'a> {
-    pub(crate) nodes: Vec<&'a [u8]>,
+    nodes: Vec<&'a [u8]>,
     indices: BTreeMap<&'a [u8], u16>,
     global: BTreeMap<&'a [u8], BTreeSet<u16>>,
-    pub(crate) parents: Vec<Option<&'a [u8]>>,
+    parents: Vec<Option<&'a [u8]>>,
     local: BTreeSet<&'a [u8]>,
     local_underscore: bool,
     local_rest: bool,
@@ -179,5 +181,13 @@ impl<'a> Script<'a> {
             return Err(Unsupported("ambiguous .symver assignment".into()));
         }
         Ok(Some((base, node | flags)))
+    }
+}
+
+impl Script<'_> {
+    /// Check the loader view against the captured script. Return only names
+    /// backed by the verified output string table.
+    pub fn verify_nodes<'a>(&self, view: &mut dynamic::Tables<'a>, soname: &[u8]) -> Result<Vec<&'a [u8]>, ReadError> {
+        dispatch::versions::verify_nodes(view, soname, &self.nodes, &self.parents)
     }
 }

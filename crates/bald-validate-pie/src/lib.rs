@@ -96,7 +96,17 @@ pub fn check_with_got(
             }
             if matches!(symbol, Target::ThreadOffset) {
                 // The enclosing field check established S - TP. Both shift by the load bias.
-                if matches!(r.kind, elf::R_X86_64_DTPOFF64 | elf::R_X86_64_TPOFF32 | elf::R_X86_64_TPOFF64) {
+                if matches!(
+                    r.kind,
+                    19..=22
+                        | 34
+                        | 35
+                        | 44
+                        | 45
+                        | elf::R_X86_64_DTPOFF64
+                        | elf::R_X86_64_TPOFF32
+                        | elf::R_X86_64_TPOFF64
+                ) {
                     continue;
                 }
                 return Err(Unsupported("PIE TLS requires local-exec fields".into()));
@@ -116,7 +126,7 @@ pub fn check_with_got(
                 elf::R_X86_64_PC32 | elf::R_X86_64_PLT32 | elf::R_X86_64_PC64 => continue,
                 // The field pass checked each displacement and any relaxation.
                 // A surviving slot also needs a separate loader write above.
-                3 | 9 | 13 | 15 | 25..=31 | 41..=43 => continue,
+                3 | 9 | 13 | 15 | 25..=31 | 41..=43 | 46 | 49 => continue,
                 elf::R_X86_64_64 => {}
                 _ => return Err(Unsupported(format!("PIE relocation type {}", r.kind))),
             }

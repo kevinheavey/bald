@@ -3,7 +3,7 @@
 //! or holds a module-relative offset with symbol index zero (local).
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Rela, Section, Symbol, dynamic};
-use bald_validate_tls_slots::resolver;
+
 use object::elf;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -82,7 +82,12 @@ fn long(bytes: &[u8]) -> u64 {
 }
 
 /// Called after the load map and dynamic section metadata checks.
-pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>) -> Result<Slots, ReadError> {
+pub fn read(
+    image: &Elf<'_>,
+    view: &mut dynamic::Tables<'_>,
+    helper: Option<u64>,
+    lld: bool,
+) -> Result<Slots, ReadError> {
     let dynamic = view.section(b".dynamic").ok_or("missing .dynamic")?;
     let header = view.section(b".got.plt").ok_or("missing TLS PLT GOT")?;
     let got = view.section(b".got").ok_or("missing TLS GOT")?;
@@ -95,46 +100,14 @@ pub fn read(image: &Elf<'_>, view: &mut dynamic::Tables<'_>, helper: Option<u64>
         || long(header.data) != dynamic.addr
         || header.data[8..24].iter().any(|&b| b != 0)
         || header.addr < relro.vaddr
-        || header.addr + 24 > limit
+        || header.addr + 24 > limit && !(lld && header.addr == limit && header.size == 24)
     {
         return Err("wrong TLS GOT or protection".into());
     }
     if let Some(plt) = helper {
         return module_slots(view, header, got, limit, plt);
     }
-    if header.data[24..].iter().any(|&b| b != 0) {
-        return Err("nonzero initial TLS descriptor".into());
-    }
-    let descriptor = view.section(b".rela.plt").is_some();
-    let (kind, reloc, start, stride) = if descriptor {
-        let plt = view.section(b".plt").ok_or("missing TLSDESC resolver")?;
-        let rel = view.section(b".rela.plt").unwrap();
-        if view.section(b".rela.dyn").is_some()
-            || got.size != 8
-            || header.addr + 24 != limit
-            || header.size != 24 + rel.size / 24 * 16
-            || !resolver(plt, header.addr, got.addr)
-        {
-            return Err("invalid TLSDESC resolver or table".into());
-        }
-        view.tags.require(elf::DT_TLSDESC_PLT, plt.addr + 16)?;
-        view.tags.require(elf::DT_TLSDESC_GOT, got.addr)?;
-        view.tags.require(elf::DT_PLTGOT, header.addr)?;
-        view.tags.require(elf::DT_JMPREL, rel.addr)?;
-        view.tags.require(elf::DT_PLTRELSZ, rel.size)?;
-        view.tags.require(elf::DT_PLTREL, u64::from(elf::DT_RELA))?;
-        (elf::R_X86_64_TLSDESC, rel, header.addr + 24, 16)
-    } else {
-        let rel = view.section(b".rela.dyn").ok_or("missing TLS slot records")?;
-        if view.section(b".plt").is_some() || header.size != 24 || got.size != rel.size / 24 * 8 {
-            return Err("invalid initial-exec TLS table".into());
-        }
-        view.tags.require(elf::DT_FLAGS, u64::from(elf::DF_STATIC_TLS))?;
-        view.tags.require(elf::DT_RELA, rel.addr)?;
-        view.tags.require(elf::DT_RELASZ, rel.size)?;
-        view.tags.require(elf::DT_RELAENT, 24)?;
-        (elf::R_X86_64_TPOFF64, rel, got.addr, 8)
-    };
+    let (kind, reloc, start, stride) = bald_validate_tls_slots::singles(view, header, got, limit, lld)?;
     singles(reloc, kind, start, stride)
 }
 
@@ -223,12 +196,14 @@ impl Slots {
                     return Err(Unsupported("overlapping descriptor call".into()));
                 }
                 let s = obj.symbols[r.symbol];
-                let indirect = if self.descriptor { elf::R_X86_64_GOTPC32_TLSDESC } else { elf::R_X86_64_GOTTPOFF };
+                let indirect = if self.descriptor {
+                    matches!(r.kind, 34 | 45 | 48 | 51)
+                } else {
+                    matches!(r.kind, 22 | 44 | 47 | 50)
+                };
                 let gd = r.kind == elf::R_X86_64_TLSGD;
                 let ld = r.kind == elf::R_X86_64_TLSLD;
-                if !(if self.calls_helper() { gd || ld } else { r.kind == indirect })
-                    && r.kind != elf::R_X86_64_DTPOFF32
-                {
+                if !(if self.calls_helper() { gd || ld } else { indirect }) && r.kind != elf::R_X86_64_DTPOFF32 {
                     continue;
                 }
                 let code = obj.sections[r.section];
@@ -334,10 +309,7 @@ impl Slots {
                             local_base.insert(r.section);
                         }
                         let call = iter.next().ok_or("missing TLSDESC_CALL")?;
-                        let before = usize::try_from(r.offset)
-                            .ok()
-                            .and_then(|at| at.checked_sub(3))
-                            .ok_or("invalid TLSDESC site")?;
+
                         // The compiler can schedule instructions here. No
                         // other relocation may intervene. Every byte between
                         // the LEA field and the call is checked unchanged.
@@ -348,7 +320,7 @@ impl Slots {
                         if (call.kind, call.symbol, call.section, call.addend)
                             != (elf::R_X86_64_TLSDESC_CALL, r.symbol, r.section, 0)
                             || r.offset.checked_add(4).is_none_or(|end| call.offset < end)
-                            || !code.data.get(before..).is_some_and(|s| s.starts_with(&[0x48, 0x8d, 5]))
+                            || !bald_validate_tls_slots::descriptor(code.data, r)
                             || opcode != Some(&[0xff, 0x10][..])
                         {
                             return Err(Unsupported("unexpected shared TLSDESC pair".into()));

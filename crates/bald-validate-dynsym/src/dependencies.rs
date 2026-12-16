@@ -18,6 +18,7 @@ pub(super) struct Interface<'a> {
 pub(super) struct Expected<'a> {
     pub symbols: BTreeMap<&'a [u8], Interface<'a>>,
     pub internal: BTreeMap<(usize, usize), (usize, usize)>,
+    pub dispatch: BTreeSet<&'a [u8]>,
     pub references: BTreeMap<(usize, usize), &'a [u8]>,
     needed: Vec<&'a [u8]>,
     runpath: Option<&'a [u8]>,
@@ -50,6 +51,7 @@ pub(super) fn derive<'a>(
         }
     }
     let mut internal = BTreeMap::new();
+    let mut dispatch = BTreeSet::new();
     let mut references = BTreeMap::new();
     let mut demands = BTreeMap::new();
     for (file, object) in objects.iter().enumerate() {
@@ -62,15 +64,26 @@ pub(super) fn derive<'a>(
             {
                 continue;
             }
+            if matches!(r.kind, 13 | 15 | 17 | 25 | 32 | 33)
+                && let Some(&id) = defined.get(s.name)
+            {
+                if s.name.contains(&b'@') || s.bind == 0 || s.vis != 0 && s.vis != objects[id.0].symbols[id.1].vis {
+                    return Err(Unsupported("incompatible local shared field".into()));
+                }
+                internal.insert((file, r.symbol), id);
+                continue;
+            }
             let kind = match r.kind {
-                elf::R_X86_64_PLT32 => elf::STT_FUNC,
-                elf::R_X86_64_GOTPCREL | elf::R_X86_64_GOTPCRELX | elf::R_X86_64_REX_GOTPCRELX => elf::STT_OBJECT,
+                32 | 33 if s.kind == elf::STT_FUNC => elf::STT_FUNC,
+                32 | 33 => elf::STT_OBJECT,
+                4 | 31 => elf::STT_FUNC,
+                3 | 9 | 27 | 28 | 30 | 41..=43 | 46 | 49 => elf::STT_OBJECT,
                 _ => return Err(Unsupported("shared import outside PLT or GOT".into())),
             };
             let mut parts = s.name.split(|&b| b == b'@');
             let name = parts.next().unwrap();
             let version = parts.next();
-            if r.addend != -4
+            if r.addend != -4 && !matches!(r.kind, 3 | 27 | 28 | 30..=33)
                 || name.is_empty()
                 || version == Some(&[])
                 || parts.next().is_some()
@@ -94,6 +107,9 @@ pub(super) fn derive<'a>(
             }
             if demands.insert(name, (kind, version)).is_some_and(|old| old != (kind, version)) {
                 return Err(Unsupported("conflicting shared import".into()));
+            }
+            if !matches!(r.kind, 32 | 33) {
+                dispatch.insert(name);
             }
             references.insert((file, r.symbol), name);
         }
@@ -126,7 +142,7 @@ pub(super) fn derive<'a>(
     if symbols.len() != demands.len() {
         return Err(Unsupported("unresolved shared object import".into()));
     }
-    Ok(Expected { symbols, references, internal, needed, runpath: deps.runpath })
+    Ok(Expected { symbols, dispatch, references, internal, needed, runpath: deps.runpath })
 }
 
 impl Expected<'_> {
@@ -168,6 +184,9 @@ impl Expected<'_> {
     pub fn bind(&self, slots: &[Slots], library: &mut crate::Library<'_>) -> Result<(), ReadError> {
         let by_name: BTreeMap<_, _> = library.imports.iter().map(|i| (i.name, i)).collect();
         for (&reference, &name) in &self.references {
+            if !self.dispatch.contains(name) {
+                continue;
+            }
             let i = by_name.get(name).ok_or("missing shared import")?;
             let slot = slots.get(i.row - 1).ok_or("missing shared import dispatch")?;
             let target = if i.kind == elf::STT_FUNC {
