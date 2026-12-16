@@ -1347,9 +1347,11 @@ refused.
 - **TLS**: variant 2; executables relax GD and LD with mold's rewrites.
 - **Layout.** 8 KiB alignment (GNU ld uses 1 MiB: `-z max-page-size=0x100000`).
   Mixing UltraSPARC and HAL is refused.
-- **Not done**: static PIE (no sparc64 `rcrt1.o`). Unaligned `R_SPARC_64` in
-  PIC gets `R_SPARC_64` or `R_SPARC_RELATIVE` (mold), not `R_SPARC_UA64` (GNU
-  ld).
+- **Unaligned words**: a misaligned `R_SPARC_64` in PIC output gets
+  `R_SPARC_UA64` in both modes, as GNU ld writes it. glibc stores `R_SPARC_64`
+  and `R_SPARC_RELATIVE` with one aligned store, which traps (SIGBUS) on an odd
+  address; LLD refuses such a word instead.
+- **Not done**: static PIE (no sparc64 `rcrt1.o`).
 
 ## Big-endian forms of the little-endian targets
 
