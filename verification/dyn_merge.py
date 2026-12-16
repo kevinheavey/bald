@@ -13,7 +13,7 @@ TARGET = Path(__file__).with_name("DynMergeRust.lean")
 CRATES = {
     "elf-code-fill": "traps code_fill_for",
     "layout-default-names": "section_prefix output_name text_group special_text_group",
-    "layout-bin-names": "incremental_pad_eligible default_orphan_name folded_legacy_type classify parts",
+    "layout-bin-names": "incremental_pad_eligible default_orphan_name classify parts",
     "layout-section-init": "compatible compatibility default_statement",
     "layout-bin-classify": "pack_section",
     "layout-bin-core": "serial::bin",
@@ -171,8 +171,7 @@ PINS = {
     "compatible": "18bb260a73cf2a073b1b166f",
     "compatibility": "32d1c11b59b701da30ebbe30",
     "default_statement": "e8b2d81e67b892437bbd786b",
-    "folded_legacy_type": "f413153f36ebefccbbe11844",
-    "classify": "1741f2f8d03680fc376eede2",
+    "classify": "a624a0cf3b1487b3f01928d8",
     "parts": "7a3f798dc36f9dfefabe9652",
     "pack_section": "e319f90c288f1d621b6875ff",
     "pack_section::{closure#0}": "e099a350efdf7fd8c3c25817",
