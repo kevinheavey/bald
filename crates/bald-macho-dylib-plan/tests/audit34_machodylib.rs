@@ -28,7 +28,8 @@ fn earlier_library_reexport_wins_over_later_direct_export() {
         ..MachoDylib::default()
     };
     let mut names = NameTable::default();
-    let result = plan(vec![reexporter, direct], &[DylibUse::default(), DylibUse::default()], (&[], &[]), &mut names);
+    let result =
+        plan(vec![reexporter, direct], &[DylibUse::default(), DylibUse::default()], (&[], &[], &[]), &mut names);
     let x = names.find(b"_x").unwrap();
     assert_eq!(result.import_ordinal[&x].raw(), 1, "`_x` comes from the first library, libA, through its re-export");
 }
@@ -59,7 +60,7 @@ fn implicit_precedence_survives_deduplication_without_changing_load_order() {
             DylibUse { reexport_parent: Some(0), autolinked: true, ..DylibUse::default() },
         ];
         let mut names = NameTable::default();
-        let result = plan(libraries, &uses, (&[], &[]), &mut names);
+        let result = plan(libraries, &uses, (&[], &[], &[]), &mut names);
         assert_eq!(
             result.dylibs.iter().map(|library| library.install_name.as_str()).collect::<Vec<_>>(),
             ["/opt/libA.dylib", "/opt/libB.dylib", "/usr/lib/libC.dylib"]

@@ -31,7 +31,7 @@ fn previous_provider_fulfils_only_a_referenced_explicit_input_after_deduplicatio
                     DylibUse::default(),
                     DylibUse { autolinked: true, reexport_parent: Some(0), ..Default::default() },
                 ],
-                (&[], &[]),
+                (&[], &[], &[]),
                 &mut names,
                 &[PreviousDylib { provider: 2, parent: 1, symbols: vec![b"_x".to_vec()] }],
             );
@@ -56,7 +56,7 @@ fn unrelated_import_from_the_same_install_name_keeps_original_explicit_library()
     let mut plan = plan_with_previous(
         vec![library("/original", &[]), library("/prior", &[b"_other"]), library("/prior", &[b"_moved"])],
         &[DylibUse::default(), DylibUse::default(), DylibUse { autolinked: true, ..Default::default() }],
-        (&[], &[]),
+        (&[], &[], &[]),
         &mut names,
         &[PreviousDylib { provider: 2, parent: 0, symbols: vec![b"_moved".to_vec()] }],
     );
@@ -83,7 +83,7 @@ fn direct_export_with_the_same_name_can_win_over_a_previous_provider() {
                 DylibUse::default(),
                 DylibUse { autolinked: true, reexport_parent: Some(parent), ..Default::default() },
             ],
-            (&[], &[]),
+            (&[], &[], &[]),
             &mut names,
             &[PreviousDylib { provider: 2, parent, symbols: vec![b"_value".to_vec()] }],
         );
@@ -115,7 +115,7 @@ fn duplicate_compaction_preserves_the_winning_parent_and_transitive_weak_uses() 
                 inherited(3),
                 inherited(2),
             ],
-            (&[], &[]),
+            (&[], &[], &[]),
             &mut names,
             &[PreviousDylib { provider: 5, parent: 2, symbols: vec![b"_value".to_vec()] }],
         );

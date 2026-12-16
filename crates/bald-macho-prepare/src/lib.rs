@@ -165,7 +165,7 @@ pub fn prepare<'link>(
     let mut dylib_plan = bald_macho_dylib_plan::plan_with_previous(
         dylibs,
         dylib_uses,
-        (opts.loader_exports, &args.dynamic_lookup),
+        (opts.loader_exports, opts.loader_weak_exports, &args.dynamic_lookup),
         &mut names,
         opts.previous_dylibs,
     );

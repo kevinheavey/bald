@@ -154,3 +154,31 @@ fn bundle_loader_weak_definitions_bind_and_refresh() {
         }
     }
 }
+
+/// A loader's weak export, like a dylib's, leaves the archive search open and
+/// loses to a strong dylib export (ld64 keeps searching past a weak hit). The
+/// loader shadowed every archive member and dylib for any name it exported.
+#[test]
+fn bundle_loader_weak_exports_leave_archives_and_dylibs_searched() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar", "llvm-objdump"], false) else { return };
+    let [lld, _] = t.lld_pair(Flavor::Ld64Lld);
+    let platform = ["-arch", "arm64", "-platform_version", "macos", "11", "11", "-no_uuid"];
+    let provider =
+        arm64(&t, "loader", ".text\n.globl _main\n_main: ret\n.globl _foo\n.weak_definition _foo\n_foo: ret\n");
+    t.link_to_ok(&lld, "loader", &[&platform[..], &["-export_dynamic", provider.as_str()]].concat(), false);
+    let loader = t.path("loader").display().to_string();
+    let bundle = arm64(&t, "bundle", ".data\n.globl _pointer\n_pointer: .quad _foo\n");
+    let member = arm64(&t, "member", ".text\n.globl _foo\n_foo: ret\n");
+    t.tool("llvm-ar", &["rcs", "liba.a", &member]);
+    let strong = stub(&t, "strong.tbd", "/strong", &["_foo"], &[], "");
+    let start = [&platform[..], &["-bundle", "-bundle_loader", loader.as_str(), bundle.as_str()]].concat();
+    for image in both(&t, &[&start[..], &["liba.a"]].concat()) {
+        assert!(defines(&image, "_foo"), "{}: the archive member must be loaded", image.display());
+    }
+    for image in both(&t, &[&start[..], &[strong.as_str()]].concat()) {
+        let path = image.display().to_string();
+        let binds = t.tool("llvm-objdump", &["--macho", "--bind", "--dyld-info", &path]);
+        let bound = binds.lines().any(|line| line.contains(" /strong ") && line.trim_end().ends_with("_foo"));
+        assert!(bound, "{path}:\n{binds}");
+    }
+}
