@@ -187,8 +187,9 @@ pub struct PeArgs {
     pub pdb_alt_path: Option<String>,
     pub pdb_source_path: Option<PathBuf>,
     pub natvis: Vec<PathBuf>,
-    /// The subset covered by the relink argument digest for this link.
-    pub hashed_natvis: Vec<PathBuf>,
+    /// The Natvis and module-definition files (rustc's per-link copies) the
+    /// relink argument digest covers by their contents for this link.
+    pub hashed_files: Vec<PathBuf>,
     pub delay_load: Vec<String>,
     /// `/DELAY:UNLOAD`: write unload copies of the delay IATs.
     pub delay_unload: bool,

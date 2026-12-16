@@ -513,6 +513,7 @@ fn rustc_link(
     symbols: &std::path::Path,
     temp: &str,
     delete: bool,
+    extra: &[&str],
     verdict: Verdict,
 ) -> std::path::PathBuf {
     let dir = t.path(temp);
@@ -525,7 +526,7 @@ fn rustc_link(
     if delete {
         let _ = std::fs::remove_file(t.path("out"));
     }
-    let out = t.link(&["--no-fork", "--incremental", "--stats", &search]);
+    let out = t.link(&[&["--no-fork", "--incremental", "--stats", &search][..], extra].concat());
     std::fs::remove_dir_all(dir).unwrap();
     expect_link(out, verdict)
 }
@@ -541,7 +542,7 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
     t.add_source("a.s", &assembly);
     t.add_source("start.s", FAST_START_ASM);
     let symbols = t.object("symbols.s", "");
-    let link = |t: &mut TestDir, temp: &str, verdict| rustc_link(t, &symbols, temp, true, verdict);
+    let link = |t: &mut TestDir, temp: &str, verdict| rustc_link(t, &symbols, temp, true, &[], verdict);
     link(&mut t, "rustcAAAAAA", Verdict::Full);
     // No copy is kept of an output no link has found deleted (rustc leaves
     // test binaries in place): the first deletion links in full, and from
@@ -585,7 +586,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
     // clean: its stamp is recorded as zero, so the next link proves its
     // bytes, and the 66 MiB object then exceeds the inspection budget.
     std::thread::sleep(std::time::Duration::from_millis(50));
-    rustc_link(&mut t, &symbols, "rustcAAAAAA", false, Verdict::Full);
+    rustc_link(&mut t, &symbols, "rustcAAAAAA", false, &[], Verdict::Full);
     let mut value = 0x2a;
     for (temp, edit) in [("rustcBBBBBB", 0x4d), ("rustcCCCCCC", 0), ("rustcDDDDDD", 0), ("rustcEEEEEE", 0x31)] {
         if edit != 0 {
@@ -593,7 +594,7 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
             value = edit;
         }
         let verdict = if edit != 0 { Verdict::Patch } else { Verdict::Null };
-        let exe = rustc_link(&mut t, &symbols, temp, false, verdict);
+        let exe = rustc_link(&mut t, &symbols, temp, false, &[], verdict);
         assert_eq!(run(&exe).status.code(), Some(value));
     }
     // An output no link found deleted keeps no copy beside its cache.
@@ -602,6 +603,32 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
     assert_eq!(image, link_image(&t, "scratch", &["--no-fork", "--incremental"], UNCACHED));
+}
+
+#[test]
+fn rustc_export_lists_keep_relinks_incremental() {
+    // rustc writes a cdylib's version script to its fresh `rustcXXXXXX`
+    // directory too, so the argument naming it changed on every link and
+    // every edit linked in full. The list counts by its contents.
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", FAST_A_ASM);
+    t.add_source("start.s", FAST_START_ASM);
+    let symbols = t.object("symbols.s", "");
+    let link = |t: &mut TestDir, temp: &str, list: &str, verdict| {
+        let path = t.path(temp).join("list");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, list).unwrap();
+        let script = format!("--version-script={}", path.display());
+        rustc_link(t, &symbols, temp, false, &[&script], verdict)
+    };
+    let list = "{ global: value; local: *; };";
+    link(&mut t, "rustcAAAAAA", list, Verdict::Full);
+    link(&mut t, "rustcBBBBBB", list, Verdict::Null);
+    t.object("a.s", &FAST_A_ASM.replace("$0x2a", "$0x4d"));
+    let exe = link(&mut t, "rustcCCCCCC", list, Verdict::Patch);
+    assert_eq!(run(&exe).status.code(), Some(0x4d));
+    // A changed list still links in full.
+    link(&mut t, "rustcDDDDDD", "{ global: value; _start; local: *; };", Verdict::Full);
 }
 
 #[test]

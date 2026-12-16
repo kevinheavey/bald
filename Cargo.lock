@@ -844,6 +844,7 @@ dependencies = [
  "bald-chroot",
  "bald-error",
  "bald-error-core",
+ "bald-input-name",
  "bald-input-script",
  "bald-layout-control",
  "bald-native-argv",
@@ -23778,6 +23779,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-parse",
+ "bald-wasm-replace-state",
  "bald-wasm-room",
 ]
 

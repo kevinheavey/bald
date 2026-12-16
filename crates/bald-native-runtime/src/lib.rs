@@ -614,7 +614,7 @@ fn run(
                 exe_arg_identity,
                 parsed.elf.dynamic.aux_hash,
                 pe_or_macho || parsed.elf.linking.incremental,
-                &mut parsed.pe.hashed_natvis,
+                &mut parsed.pe.hashed_files,
             )
         } else {
             bald_relink_args::ArgumentHashes::default()

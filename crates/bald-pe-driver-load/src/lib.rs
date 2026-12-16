@@ -148,8 +148,14 @@ pub fn load<'link>(
                     {
                         bail!("{}: unknown file type", path.display());
                     }
-                    let data = mmap_input(par, input_context, &path)
-                        .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
+                    // rustc's per-link copy is in the arguments' identity by
+                    // its contents, and gone before the next link: no note.
+                    let data = if !gnu && overlay.is_none() && pe_args.hashed_files.contains(&path) {
+                        bald_input_load::mmap_host_input(par, input_context, &path)
+                    } else {
+                        mmap_input(par, input_context, &path)
+                    }
+                    .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
                     warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
                     if gnu {
@@ -188,7 +194,7 @@ pub fn load<'link>(
         for path in pe_args.manifest_inputs.iter().chain(&pe_args.stub).chain(&pe_args.section_layout) {
             mmap_input(par, input_context, path)?;
         }
-        let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_natvis);
+        let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_files);
         for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(noted) {
             let _ = mmap_input(par, input_context, path);
         }

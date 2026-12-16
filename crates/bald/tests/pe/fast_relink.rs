@@ -3814,3 +3814,41 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
     assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
     assert!(matches_fresh("--incremental"));
 }
+
+/// rustc writes a cdylib's module-definition file to a fresh `rustcXXXXXX`
+/// directory each link and deletes it after, so `/DEF:` named a new path on
+/// every link and no edit relinked incrementally. The file counts by its
+/// contents: an unchanged one keeps relinks incremental, a changed one
+/// links in full.
+#[test]
+fn rustc_definition_files_in_fresh_directories_keep_relinks_incremental() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object =
+        |value: u32| t.cc("lib.c", &format!("int value(void){{return {value};}}\nint other(void){{return 1;}}"));
+    let link = |temporary: &str, definitions: &str, object: &Path| {
+        let path = t.path(temporary).join("lib.def");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, definitions).unwrap();
+        let out = run_link(
+            Command::new(bald_executable())
+                .args(["--no-fork", "--stats", "/incremental", "/dll", "/noentry", "/nodefaultlib"])
+                .arg(format!("/out:{}", t.path("lib.dll").display()))
+                .arg(format!("/def:{}", path.display()))
+                .arg(object)
+                .env_remove("BALD_CACHE"),
+        );
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        out
+    };
+    let definitions = "EXPORTS\n    value\n";
+    let first = object(1);
+    assert_full(&link("rustcAAAAAA", definitions, &first), "first link");
+    let again = link("rustcBBBBBB", definitions, &first);
+    assert!(null(&again), "an unchanged relink: {}", stderr(&again));
+    let edited = object(2);
+    assert_patched(&link("rustcCCCCCC", definitions, &edited), "an edit");
+    let exports = || readobj(&["--coff-exports"], &t.path("lib.dll"));
+    assert!(exports().contains("value") && !exports().contains("other"), "{}", exports());
+    assert_full(&link("rustcDDDDDD", "EXPORTS\n    value\n    other\n", &edited), "a changed definition file");
+    assert!(exports().contains("other"), "{}", exports());
+}

@@ -223,6 +223,40 @@ fn normalize_natvis(a: &str, is_direct: bool, hashed: &mut Vec<std::path::PathBu
     }
 }
 
+/// rustc's export list for a `cdylib`, which it writes to its per-link
+/// temporary directory: `--version-script=` (ELF), `/DEF:` (PE), or the
+/// operand of `-exported_symbols_list` or `--version-script` (`after_flag`).
+/// The path changed on every link, so no edit of a Rust `cdylib` relinked
+/// incrementally; the list is keyed by its stable name and contents, as a
+/// Natvis file is. An ordinary or unreadable path keeps its spelling.
+fn rustc_export_list(
+    arg: &str,
+    is_direct: bool,
+    after_flag: bool,
+    hashed: &mut Vec<std::path::PathBuf>,
+) -> Option<String> {
+    if is_direct {
+        return None;
+    }
+    let joined =
+        |prefix: &str| arg.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| prefix.len());
+    let at = if after_flag {
+        0
+    } else {
+        ["--version-script=", "-version-script=", "/DEF:", "-DEF:"].into_iter().find_map(joined)?
+    };
+    let (prefix, path) = arg.split_at(at);
+    let stable = bald_input_name::stable_input_name(path);
+    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let mut digest = 0xCBF2_9CE4_8422_2325u64;
+    hash_bytes(&mut digest, &bytes);
+    hashed.push(path.into());
+    Some(format!("{prefix}{stable}#{digest:016x}"))
+}
+
 /// End a run of rlibs in the churn identity: their names' sum, as one item.
 fn fold_rlibs(churn: &mut u64, rlibs: &mut Option<u64>) {
     if let Some(sum) = rlibs.take() {
@@ -269,6 +303,7 @@ pub fn hash_with_natvis<'a>(
     let mut next_direct = direct_inputs.next();
     let mut ignored = ignored_args.peekable();
     let mut after_search_flag = false;
+    let mut after_export_flag = false;
     let mut rlibs: Option<u64> = None;
     for a in argv {
         // The parser identifies actual output-independent option tokens.
@@ -288,6 +323,9 @@ pub fn hash_with_natvis<'a>(
             .and_then(empty_rustc_search_dir)
             .map(|dir| if a.starts_with("-L") { format!("-L{dir}") } else { dir });
         let normalized = normalized.or_else(|| normalize_natvis(a, is_direct, hashed));
+        let normalized = normalized.or_else(|| rustc_export_list(a, is_direct, after_export_flag, hashed));
+        after_export_flag =
+            !is_direct && matches!(*a, "-exported_symbols_list" | "--version-script" | "-version-script");
         let a: &str = normalized.as_deref().unwrap_or(a);
         if is_direct {
             hash_bytes(&mut strict, a.as_bytes());
@@ -444,6 +482,39 @@ mod tests {
         assert_ne!(hash(&["/OUT:app.exe", &one]), hash(&["/OUT:app.exe", &changed]));
         let (plain, renamed) = (file("plain-one", "<a/>"), file("plain-two", "<a/>"));
         assert_ne!(hash(&["/OUT:app.exe", &plain]), hash(&["/OUT:app.exe", &renamed]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rustc_export_lists_keep_the_identity_by_contents() {
+        let root = std::env::temp_dir().join(format!("bald-relink-exports-{}", std::process::id()));
+        let file = |dir: &str, text: &str| {
+            let path = root.join(dir).join("list");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let hash = |argv: &[&str]| argument_hashes(argv, std::iter::empty(), std::iter::empty(), None, 0, true);
+        let (one, two, changed) = (file("rustcAbC123", "a"), file("rustcXyZ789", "a"), file("rustcQrS456", "b"));
+        let (plain, renamed) = (file("plain-one", "a"), file("plain-two", "a"));
+        let forms: [fn(&str) -> Vec<String>; 4] = [
+            |path| vec![format!("--version-script={path}")],
+            |path| vec!["--version-script".into(), path.into()],
+            |path| vec!["-exported_symbols_list".into(), path.into()],
+            |path| vec![format!("/DEF:{path}")],
+        ];
+        for form in forms {
+            let key = |path: &str| {
+                let argv = form(path);
+                hash(&argv.iter().map(String::as_str).collect::<Vec<_>>())
+            };
+            assert_eq!(key(&one), key(&two), "{:?}", form(&one));
+            assert_ne!(key(&one), key(&changed), "{:?}", form(&one));
+            assert_ne!(key(&plain), key(&renamed), "{:?}", form(&plain));
+        }
+        // A direct input of the same path is no export list.
+        let direct = |path: &str| argument_hashes(&[path], std::iter::once(path), std::iter::empty(), None, 0, true);
+        assert_ne!(direct(&one).strict, direct(&two).strict);
         let _ = std::fs::remove_dir_all(&root);
     }
 

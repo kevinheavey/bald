@@ -24,14 +24,17 @@ fn chroot<'p, P: AsRef<Path> + ?Sized>(root: Option<&Path>, path: &'p P) -> std:
     bald_chroot::resolve(root, path.as_ref())
 }
 fn find_command_file(root: Option<&Path>, path: &str, lib_dirs: &[PathBuf], aux_hash: &mut u64) -> String {
+    let found = find_file(root, path, lib_dirs);
+    *aux_hash = aux_hash.rotate_left(9) ^ fnv1a(found.as_bytes());
+    found
+}
+fn find_file(root: Option<&Path>, path: &str, lib_dirs: &[PathBuf]) -> String {
     let found = if lib_dirs.is_empty() || Path::new(path).is_absolute() || chroot(root, path).exists() {
         None
     } else {
         (lib_dirs.iter()).map(|dir| dir.join(path)).find(|candidate| chroot(root, candidate).is_file())
     };
-    let found = found.map_or_else(|| path.to_string(), |p| p.to_string_lossy().into_owned());
-    *aux_hash = aux_hash.rotate_left(9) ^ fnv1a(found.as_bytes());
-    found
+    found.map_or_else(|| path.to_string(), |p| p.to_string_lossy().into_owned())
 }
 pub fn check_default_path(
     root: Option<&Path>,
@@ -436,7 +439,10 @@ pub fn load_version_script(
     aux_hash: &mut u64,
 ) -> Result<()> {
     reject_native(path, "version script")?;
-    let found = find_command_file(root, path, lib_dirs, aux_hash);
+    let found = find_file(root, path, lib_dirs);
+    // By its stable name: rustc writes a cdylib's list to a new temporary
+    // directory each link. Its contents are hashed below.
+    *aux_hash = aux_hash.rotate_left(9) ^ fnv1a(bald_input_name::stable_input_name(&found).as_bytes());
     let path = found.as_str();
     aux_files.push(path.into());
     let bytes = bald_script_bytes::ScriptText::read(chroot(root, path).as_ref())

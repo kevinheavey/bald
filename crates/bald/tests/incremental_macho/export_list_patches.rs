@@ -76,3 +76,55 @@ fn a_patch_dropping_an_explicit_export_fails_without_publishing_changed_bytes() 
         }
     }
 }
+
+/// rustc writes a cdylib's `-exported_symbols_list` to a fresh
+/// `rustcXXXXXX` directory each link and deletes it after, so the argument
+/// changed on every link and no edit patched. The list counts by its
+/// contents: an unchanged list keeps relinks incremental, a changed one
+/// links in full.
+#[test]
+fn rustc_export_lists_in_fresh_directories_keep_patching() {
+    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let arch = "arm64";
+    let out = t.path("rustc-list.dylib");
+    let padding = t.asm(arch, ".text\n.globl _padding\n_padding:.space 65536\n.subsections_via_symbols\n");
+    let compile = |value: u32| {
+        edit(
+            &t,
+            arch,
+            "rustc-list",
+            &format!(".text\n.globl _api\n_api: mov w0,#{value}\nret\n.subsections_via_symbols\n"),
+        )
+    };
+    let link = |temporary: &str, list: &str| {
+        let path = t.path(temporary).join("list");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, list).unwrap();
+        let list = path.to_str().unwrap();
+        let obj = t.path(&format!("{arch}-rustc-list.o"));
+        let log = incremental_ok(
+            &t,
+            arch,
+            &out,
+            &[&padding, &obj],
+            &["--incremental", "--stats", "-exported_symbols_list", list],
+        );
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        log
+    };
+    compile(1);
+    link("rustcAAAAAA", "_api\n");
+    assert!(link("rustcBBBBBB", "_api\n").contains("null-link:"));
+    compile(2);
+    let log = link("rustcCCCCCC", "_api\n");
+    assert!(log.contains("patch-link:"), "{log}");
+    let external = |name: &str| {
+        let image = std::fs::read(&out).unwrap();
+        let symbols = bald_test_support_macho::image::symbol_table(&image);
+        symbols.iter().any(|symbol| symbol.name == name && symbol.n_type & 0xe1 == 1)
+    };
+    assert!(external("_api") && !external("_padding"));
+    let log = link("rustcDDDDDD", "_api\n_padding\n");
+    assert!(!log.contains("patch-link:") && !log.contains("null-link:"), "{log}");
+    assert!(external("_padding"));
+}
