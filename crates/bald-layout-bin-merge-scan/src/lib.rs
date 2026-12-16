@@ -20,7 +20,7 @@ use bald_layout_bin_merge_core::{
     ScannedSectionsAny, merge_hash2, shard_of,
 };
 #[cfg(target_pointer_width = "64")]
-use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, hash2_block, hash2_finish};
+use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish};
 use bald_merge_eligibility::is_mergeable;
 
 /// Sketches to feed, and the slot of the scanned section's output name.
@@ -192,13 +192,6 @@ const FX_MERGE_SEED2: u64 = 0x1319_8a2e_0370_7344;
 #[cfg(target_pointer_width = "64")]
 const FX_MERGE_ZERO_GUARD: u64 = 0xa409_3822_299f_31d0;
 
-#[cfg(target_pointer_width = "64")]
-#[inline]
-fn merge_hash_mix(x: u64, y: u64) -> u64 {
-    let full = (x as u128).wrapping_mul(y as u128);
-    (full as u64) ^ (full >> 64) as u64
-}
-
 #[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
 #[inline]
 fn load_merge_hash_scan_16(data: *const u8) -> (u64, u64, usize) {
@@ -278,7 +271,7 @@ fn finish_merge_string_hash(data: &[u8], len: usize, mut s0: u64, mut s1: u64) -
             s1 ^= u64::from_le(p.add(8).cast::<u64>().read_unaligned());
         }
     }
-    let hash_bytes = merge_hash_mix(s0, s1) ^ len as u64;
+    let hash_bytes = fold_mul(s0, s1) ^ len as u64;
     hash_bytes.wrapping_mul(FX_MERGE_K).rotate_left(26)
 }
 
@@ -310,7 +303,7 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
                 z0
             } else {
                 // The first 16 bytes are a complete bulk block.
-                let t = merge_hash_mix(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
+                let t = fold_mul(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
                 s0 = s1;
                 s1 = t;
                 if H2 {
@@ -322,8 +315,8 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
             };
             return finish(pos + rel + 1, s0, s1, u0, u1);
         }
-        let t0 = merge_hash_mix(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
-        let t1 = merge_hash_mix(s1 ^ w2, FX_MERGE_ZERO_GUARD ^ w3);
+        let t0 = fold_mul(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
+        let t1 = fold_mul(s1 ^ w2, FX_MERGE_ZERO_GUARD ^ w3);
         s0 = t0;
         s1 = t1;
         if H2 {
@@ -339,7 +332,7 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
         if zero != 16 {
             return finish(pos + zero + 1, s0, s1, u0, u1);
         }
-        let t = merge_hash_mix(s0 ^ x, FX_MERGE_ZERO_GUARD ^ y);
+        let t = fold_mul(s0 ^ x, FX_MERGE_ZERO_GUARD ^ y);
         s0 = s1;
         s1 = t;
         if H2 {
