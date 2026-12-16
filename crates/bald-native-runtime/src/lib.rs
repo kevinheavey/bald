@@ -551,6 +551,17 @@ fn run(
                 estimate.two_direct_files,
                 estimate.small_dynamic_link,
             );
+            let inputs = (parsed.common.inputs.len(), estimate.bytes);
+            let builder = match elf_input {
+                true => pool::widen_for_reused_output(
+                    builder,
+                    worker_environment,
+                    sized_threads,
+                    inputs,
+                    &parsed.common.output,
+                ),
+                false => builder,
+            };
             let short_search = riscv64_input
                 && pool::short_direct_search(estimate.two_direct_files, estimate.bytes, builder.get_num_threads());
             let builder = builder.short_idle_search(short_search).skip_empty_stealers(riscv64_input);

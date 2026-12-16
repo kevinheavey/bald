@@ -409,6 +409,14 @@ impl RoutingPolicy {
         (workers > current).then_some(workers)
     }
 
+    /// A byte-large link of a moderate input count (ruff, rust-analyzer):
+    /// over an output it reuses, it takes a worker on every SMT sibling but
+    /// the one the output's population thread runs on (`bald_pool`).
+    #[inline]
+    pub fn reused_output_smt(self, workload: Workload) -> bool {
+        self.smt_worthy(workload) && self.byte_large(workload) && self.moderate(workload.command_inputs)
+    }
+
     /// Whether a shape has enough sustained parallel work to repay SMT.
     #[inline]
     pub fn smt_worthy(self, workload: Workload) -> bool {
