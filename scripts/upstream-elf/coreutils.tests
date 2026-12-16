@@ -1,0 +1,16 @@
+help/help-version.sh help/help-version-getopt.sh
+basenc/base64.pl basenc/basenc.pl cat/cat-E.sh cat/cat-buf.sh cat/cat-self.sh
+cksum/b2sum.sh cksum/cksum-a.sh cksum/cksum-base64.pl cksum/cksum-c.sh
+cksum/cksum-raw.sh cksum/cksum.sh cksum/md5sum.pl cksum/sha1sum.pl
+cksum/sha224sum.pl cksum/sha256sum.pl cksum/sha384sum.pl cksum/sha512sum.pl
+csplit/csplit.sh csplit/csplit-suppress-matched.pl cut/cut.pl
+date/date.pl date/date-next-dow.pl expr/expr.pl factor/factor.pl fmt/base.pl
+head/head.pl head/head-c.sh join/join.pl
+misc/basename.pl misc/comm.pl misc/dirname.pl misc/dircolors.pl misc/echo.sh
+misc/expand.pl misc/false-status.sh misc/fold.pl misc/nl.sh misc/numfmt.pl
+misc/paste.pl misc/printenv.sh misc/realpath.sh misc/tee.sh
+misc/tsort.pl misc/unexpand.pl misc/yes.sh
+od/od.pl od/od-endian.sh pr/pr-tests.pl printf/printf.sh printf/printf-cov.pl
+seq/seq.pl seq/seq-precision.sh sort/sort.pl sort/sort-merge.pl sort/sort-version.sh
+split/lines.sh split/b-chunk.sh split/numeric.sh split/record-sep.sh
+tac/tac.pl test/test.pl tr/tr.pl uniq/uniq.pl wc/wc.pl wc/wc-files0-from.pl

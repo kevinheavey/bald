@@ -20,6 +20,8 @@ def fetch(archive, digest):
     package = archive.name.split("_")[0]
     prefix = package[:4] if package.startswith("lib") else package[0]
     url = f"https://deb.debian.org/debian/pool/main/{prefix}/{package}/{archive.name}"
+    if package == "toybox":
+        url = "https://codeload.github.com/landley/toybox/tar.gz/refs/tags/0.8.12"
     if not archive.exists():
         with tempfile.NamedTemporaryFile(dir=archive.parent) as tmp:
             subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", tmp.name, url], check=True)
@@ -83,8 +85,54 @@ def graph_tools():
         raise SystemExit(f"Expected 26 nauty answer comparisons: {output[-1000:]}")
 
 
+def coreutils():
+    # Reuse feature probes between the two clean builds. Both configure runs
+    # have the same flags and host, only the wrapper's linker changes.
+    run("./configure", "CC=clang", "CFLAGS=-O0 -g0", f"LDFLAGS=--ld-path={HERE}/ld",
+        "--disable-nls", "--cache-file=../config.cache",
+        "FORCE_UNSAFE_CONFIGURE=1")
+    run("make", "-j4")
+    tests = ["tests/" + path for path in (HERE / "coreutils.tests").read_text().split()]
+    output = run("make", "-j4", "check", "SUBDIRS=.", "TESTS=" + " ".join(tests))
+    passed = re.findall(r"^PASS: (tests/\S+)$", output, re.M)
+    if len(set(tests)) != 67 or sorted(passed) != sorted(tests):
+        raise SystemExit(f"Missing Coreutils passes: {sorted(set(tests) - set(passed))}")
+    print(f"Coreutils: {len(passed)} checks passed")
+    return sorted(passed)
+
+
+TOYS = (HERE / "toybox.tests").read_text().split()
+
+
+def toybox():
+    # test.sh clears generated/testdir on every build. In a batch the earlier
+    # standalone executables disappear and their tests silently skip.
+    passed = {}
+    for tool in TOYS:
+        output = run("env", "CC=clang", "OPTIMIZE=-O0", "NOSTRIP=1", "UNSTRIPPED=unstripped",
+                     "LC_ALL=C", "TZ=UTC", f"LDFLAGS=--ld-path={HERE}/ld", "scripts/test.sh", tool)
+        binary = Path("generated/testdir") / tool
+        linked = Path("unstripped") / tool
+        if not binary.is_file() or binary.read_bytes() != linked.read_bytes():
+            raise SystemExit(f"Missing standalone Toybox executable: {tool}")
+        passed[tool] = sorted(re.findall(r"^PASS: (.*)$", output, re.M))
+        # Upstream unconditionally skips a performance test in sed.test.
+        allowed = ["sed megabyte s/x/y/g (20 sec timeout)"] if tool == "sed" else []
+        if not passed[tool] or re.findall(r"^SKIP: (.*)$", output, re.M) != allowed:
+            raise SystemExit(f"Unexpected results for {tool}: {output[-1500:]}")
+    count = sum(map(len, passed.values()))
+    if count != 774:
+        raise SystemExit(f"Expected 774 Toybox passes, got {count}")
+    print(f"Toybox: {count} checks passed across {len(passed)} commands")
+    return passed
+
+
 def make_project(package):
     cc = f"CC={HERE}/cc"
+    if package == "coreutils":
+        return coreutils()
+    if package == "toybox":
+        return toybox()
     if package == "nauty":
         graph_tools()
     elif package == "giflib":
@@ -153,7 +201,6 @@ def check_jpeg():
         raise SystemExit("JPEG comment round trip failed")
 
 
-
 def cmake_project(package):
     flags = []
     if package == "tiff":
@@ -180,10 +227,15 @@ def cmake_project(package):
 
 COUNTS = {"netpbm-free": 322, "nauty": 54, "giflib": 14, "cc65": 12, "tiff": 20,
           "quickjs": 2, "bzip2": 2, "lzip": 1, "cmark": 1, "brotli": 1,
+          "coreutils": 106, "toybox": 37,
           **{name: len(tools) for name, tools in MEDIA_TOOLS.items()}}
 
 
 def is_program(package, path):
+    if package == "coreutils":
+        return path.parent == Path("src") and path.name not in {"libstdbuf.so", "getlimits", "make-prime-list"}
+    if package == "toybox":
+        return path.parent == Path("unstripped") and path.name in TOYS
     if package in MEDIA_TOOLS:
         return path.name in MEDIA_TOOLS[package]
     if package == "netpbm-free":
@@ -211,6 +263,8 @@ def build(package, archive, directory, linker, full):
     programs = set()
     for line in log.read_text().splitlines():
         path = Path(line)
+        if path == Path(os.devnull):  # Toybox checks which libraries can be linked.
+            continue
         if is_program(package, path.relative_to(directory)):
             with path.open("rb") as binary:
                 if binary.read(4) != b"\x7fELF":
@@ -241,7 +295,8 @@ def main():
     if sources.keys() != COUNTS.keys():
         parser.error("source manifest and project counts disagree")
     total = 0
-    defaults = [p for p in sources if args.extended or p not in MEDIA_TOOLS]
+    nightly = {*MEDIA_TOOLS, "coreutils", "toybox"}
+    defaults = [p for p in sources if args.extended or p not in nightly]
     for package in dict.fromkeys(args.project or defaults):
         digest, filename = sources[package]
         archive = cache / filename

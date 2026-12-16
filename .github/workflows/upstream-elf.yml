@@ -9,6 +9,7 @@ on:
       - 'rust-toolchain.toml'
       - 'scripts/link-ordered.sh'
       - 'scripts/upstream-elf/**'
+      - 'scripts/bench-llvm-multisource.py'
       - '.github/actions/pinned-ubuntu/**'
       - '.github/workflows/upstream-elf.yml'
   # Main is pushed to often: check it nightly, not per push.
@@ -35,7 +36,7 @@ concurrency:
 jobs:
   programs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
       options: --init -v /tmp:/tmp --ulimit core=0
@@ -49,7 +50,7 @@ jobs:
           disable-host-core-handler: 'false'
           packages: >-
             clang lld flex m4 libpng-dev libxml2-dev zlib1g-dev ghostscript
-            bzip2 cmake ninja-build libzstd-dev
+            bzip2 cmake ninja-build libzstd-dev perl xxd libgmp-dev tzdata
       - name: Build ELF linker
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
@@ -63,3 +64,12 @@ jobs:
           python3 scripts/upstream-elf/run.py target/debug/bald-elf
           ${{ inputs.full && '--full' || '' }}
           ${{ (github.event_name == 'schedule' || inputs.extended) && '--extended' || '' }}
+      - name: Set up uv for LLVM test tools
+        if: github.event_name == 'schedule' || inputs.extended
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Capture and test LLVM MultiSource applications
+        if: github.event_name == 'schedule' || inputs.extended
+        run: bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf

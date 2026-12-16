@@ -1,0 +1,1 @@
+base64 basename bzcat cat cksum cmp comm cut dirname expand expr factor fmt fold grep head iconv nl paste printf rev sed seq sort split strings tac tail tee tr truncate tsort uudecode uuencode wc xargs xxd

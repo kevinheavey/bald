@@ -208,6 +208,7 @@ def prepare(args: argparse.Namespace) -> None:
     reference = reference_linker(args.reference)
     clang, clangxx = map(executable, (args.clang, args.clangxx))
     driver = elf_driver(reference, build / "capture-linker")
+    subtree = "MultiSource/Applications" if args.applications else "MultiSource"
     launcher = ";".join(map(str, (sys.executable, Path(__file__).resolve(), "_capture", build, driver)))
     environment = os.environ.copy()
     for name in ("CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CMAKE_TOOLCHAIN_FILE"):
@@ -218,15 +219,20 @@ def prepare(args: argparse.Namespace) -> None:
             f"-DCMAKE_C_COMPILER={clang}", f"-DCMAKE_CXX_COMPILER={clangxx}",
             f"-DCMAKE_C_LINKER_LAUNCHER={launcher}", f"-DCMAKE_CXX_LINKER_LAUNCHER={launcher}",
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SKIP_RPATH=ON",
-            "-DTEST_SUITE_SUBDIRS=MultiSource", "-DTEST_SUITE_COPY_DATA=ON",
+            f"-DTEST_SUITE_SUBDIRS={subtree}", "-DTEST_SUITE_COPY_DATA=ON",
             "-DTEST_SUITE_COLLECT_COMPILE_TIME=OFF", "-DTEST_SUITE_COLLECT_CODE_SIZE=OFF",
         ],
         env=environment, check=True,
     )
+    if args.applications:
+        # Configuring the subdirectory directly bypasses the parent's COPY.
+        shutil.copy2(source / "MultiSource/lit.local.cfg", build / "MultiSource")
     outputs = {
         test.relative_to(build).with_suffix("")
         for test in (build / "MultiSource").rglob("*.test")
     }
+    if args.applications and len(outputs) != 25:
+        raise ValueError(f"expected 25 LLVM applications, found {len(outputs)}")
     patterns = [f"{directory}/*" for directory in RELEASE_LICENSES] if args.release_set else args.test
     targets = [Path(name) for name in select_targets((path.as_posix() for path in outputs), patterns)]
     subprocess.run(
@@ -431,6 +437,8 @@ def main() -> None:
     capture.add_argument("--clang", default="clang")
     capture.add_argument("--clangxx", default="clang++")
     capture.add_argument("--reference", help="override the pinned Rust toolchain's ld.lld")
+    capture.add_argument("--applications", action="store_true",
+                         help="configure only MultiSource/Applications for a sparse source checkout")
     capture.add_argument("--release-set", action="store_true",
                          help="capture the workloads with audited redistribution notices")
     capture.set_defaults(action=prepare)
@@ -451,6 +459,8 @@ def main() -> None:
     if (args.jobs < 1 or getattr(args, "runs", 0) < 0
             or getattr(args, "timeout", 1) < 1 or getattr(args, "threads", 1) < 1):
         parser.error("jobs, threads and timeout must be positive and runs must be nonnegative")
+    if getattr(args, "release_set", False) and args.applications:
+        parser.error("--release-set and --applications are mutually exclusive")
     if getattr(args, "release_set", False) and args.test:
         parser.error("--release-set and --test are mutually exclusive")
     try:
