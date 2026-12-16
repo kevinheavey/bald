@@ -445,3 +445,22 @@ fn gnu_multiple_loads_resolve_at_by_phdr_index() {
         assert_eq!(laid.segments[1].paddr, 0xb00000);
     }
 }
+
+#[test]
+fn empty_lld_writable_tail_does_not_change_executable_load_permissions() {
+    use bald_elf_types::{PF_R, PF_W, PF_X, SHT_NOBITS};
+    let mut script = bald_script_sections::Sections::default();
+    script.lld = true;
+    let rules = SegmentRules { separate_code: true, lld: LldSegments::when(true, true, None), paging: Paging::Demand };
+    for size in [0, 8] {
+        let mut outputs = [output(b".text", 0x400000, 6), output(b".data", 0x400004, 3), output(b".bss", 0x400004, 3)];
+        outputs[1].size = 0;
+        outputs[2].size = size;
+        outputs[2].sh_type = SHT_NOBITS;
+        let order = [0, 1, 2].map(OutputSectionId::from_u32);
+        let laid = layout(&mut outputs, &order, 120, 0x400000, policy(&script, rules)).unwrap();
+        let text = laid.segments.iter().find(|s| s.flags & PF_X != 0).unwrap();
+        assert_eq!(text.flags, PF_R | PF_X | if size == 0 { 0 } else { PF_W });
+        assert_eq!(text.memsz, 4 + size);
+    }
+}

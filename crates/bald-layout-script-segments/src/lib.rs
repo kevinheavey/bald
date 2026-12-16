@@ -362,6 +362,13 @@ fn layout_retained(
     if let Some((from, to)) = padding {
         relro.pad(from, to);
     }
+    // LLD drops a zero-length LOAD. Unlike actual BSS, it maps no pages
+    // and must not add its permissions to the preceding segment.
+    if policy.script.lld {
+        for (shared, group) in shares_page.iter_mut().zip(&groups) {
+            *shared &= group.iter().any(|&(_, s)| outsecs[s].size != 0);
+        }
+    }
     bald_layout_script_groups::join_fileless_shared_pages(&mut groups, &shares_page, outsecs);
     // LLD removes a LOAD only after every kept section has joined it.
     // GNU ld keeps a LOAD that holds only kept empty sections.
