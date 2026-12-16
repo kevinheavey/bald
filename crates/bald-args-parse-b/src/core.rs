@@ -216,6 +216,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                     "{}",
                     bald_lto_abi::plugin::undriven_plugin_warning(path, bald_lto_abi::plugin::Undriven::LdLld)
                 ));
+            } else if lld {
+                state.elf_link.args.lld_driver_plugin = Some(path.to_string());
             }
             state.elf_link.set_plugin(path.to_string(), lld);
         }

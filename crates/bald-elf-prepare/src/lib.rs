@@ -222,6 +222,7 @@ pub fn prepare_link_expanded<'link>(
                         kind: lto_output_kind,
                         save_temps: args.elf.diagnostics.save_temps,
                         lld: args.elf.linking.ld_lld,
+                        lld_driver_plugin: args.elf.linking.lld_driver_plugin.as_deref(),
                         script: args.elf.script.script_sections.as_ref().is_some_and(|script| {
                             script.insert().is_none() && script.commands().iter().any(|c| c.output().is_some())
                         }),

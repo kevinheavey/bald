@@ -202,3 +202,39 @@ fn plugin_libraries_follow_a_positional_bstatic() {
     assert!(!program.contains("INTERP"), "{program}");
     assert_eq!(run(&exe).status.code(), Some(3));
 }
+
+#[test]
+fn ld_lld_compiles_gcc_ir_through_the_drivers_plugin() {
+    // LLD ignores -plugin, but slim GCC IR has no machine code: bald compiles
+    // it with the plugin the driver named, not by asking a `gcc` on PATH
+    // (here there is none, as when the build used a gcc outside PATH).
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
+    let located = |tool: &str| {
+        let out = Command::new("sh").args(["-c", &format!("command -v {tool}")]).checked_output();
+        PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    };
+    let bin = t.path("bin");
+    std::fs::create_dir(&bin).unwrap();
+    bald_as(&bin, "ld.lld");
+    for tool in ["as", "make"] {
+        std::os::unix::fs::symlink(located(tool), bin.join(tool)).unwrap();
+    }
+    let gcc = located("gcc");
+    let a = t.write("a.c", "int f(int);\nint main(void) { return f(41) - 42; }\n");
+    let b = t.write("b.c", "int f(int x) { return x + 1; }\n");
+    let objects = [t.path("a.o"), t.path("b.o")];
+    for (source, object) in [&a, &b].into_iter().zip(&objects) {
+        Command::new(&gcc).args(["-O2", "-flto", "-fno-fat-lto-objects", "-c"]).arg(source).output_file(object).checked_output();
+    }
+    let exe = t.path("t.out");
+    output_ok(
+        Command::new(&gcc)
+            .env("PATH", &bin)
+            .args(["-O2", "-flto", "-fuse-ld=lld", "-B"])
+            .arg(&bin)
+            .args(&objects)
+            .output_file(&exe),
+        "gcc -flto -fuse-ld=lld",
+    );
+    assert!(run(&exe).status.success());
+}

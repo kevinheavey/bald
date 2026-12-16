@@ -46,7 +46,8 @@ pub struct PluginOptions<'a> {
     pub kind: OutputKind,
     pub save_temps: bool,
     pub lld: bool,
-    pub script: bool, // A linker script's SECTIONS lay out the output.
+    pub lld_driver_plugin: Option<&'a str>, // ld.lld mode: the driver's (ignored) compiler plugin.
+    pub script: bool,                       // A linker script's SECTIONS lay out the output.
 }
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
@@ -122,12 +123,19 @@ fn load_plugin<'link>(
         let named = configured.is_some();
         (select_llvm_plugin(configured, bitcode, input_context.verbose(), minimum)?, named)
     } else {
-        (default_plugin(), false)
+        // ld.lld mode: the GCC that wrote the IR, not whichever `gcc` is on PATH.
+        let driver = config.lld_driver_plugin.filter(|path| path.contains("lto_plugin") && Path::new(path).is_file());
+        (driver.map(str::to_owned).or_else(default_plugin), false)
     };
     let Some(plugin_path) = plugin_path else {
         bail!(
-            "LTO input present but no linker plugin found (pass -plugin <liblto_plugin.so> \
-             or -plugin <LLVMgold.so>, or recompile without -flto / with -ffat-lto-objects)"
+            "{}, or recompile with -ffat-lto-objects or without -flto",
+            if llvm {
+                "LTO input present but no linker plugin found (pass -plugin <LLVMgold.so>)"
+            } else {
+                "GCC LTO input holds no machine code and GCC's LTO plugin was not found (bald uses the compiler \
+             driver's -plugin, else asks `gcc -print-file-name=liblto_plugin.so`); link through the GCC that compiled it"
+            }
         );
     };
     LtoPlugin::prepare_runtime()?;
