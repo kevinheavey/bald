@@ -15,6 +15,23 @@ pub fn enabled(state: &State) -> bool {
     state.guard.as_ref().is_some_and(|guard| guard.active.cf())
 }
 
+/// The PDB publics of the guard tables a patch moved (`changed`, from
+/// [`prepare`]): each table name the image defines, with its new place;
+/// `None` when none moved.
+pub fn publics(state: &State, changed: &[u128]) -> Option<Vec<(Vec<u8>, u64, u32)>> {
+    let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    let moved: Vec<_> = TABLE_NAMES
+        .iter()
+        .map(|&table| mangle(table, pe32))
+        .filter(|&name| changed.contains(&name_key(name)))
+        .filter_map(|name| match state.resolve(name) {
+            Some(Resolved::Defined { rva, out }) => Some((name.to_vec(), rva, out)),
+            _ => None,
+        })
+        .collect();
+    (!moved.is_empty()).then_some(moved)
+}
+
 fn read(state: &State, image: &Image<'_>, table: Table) -> Result<Vec<u32>, String> {
     if table.count == 0 {
         return Ok(Vec::new());

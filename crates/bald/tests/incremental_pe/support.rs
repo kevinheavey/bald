@@ -79,7 +79,7 @@ pub(crate) fn pdb_publics(t: &P) -> [std::collections::BTreeMap<String, (u64, u3
         .map(|prefix| read_pdb_publics(&t.path(&format!("{prefix}.pdb")), &t.path(&format!("{prefix}.exe"))))
 }
 
-fn read_pdb_publics(pdb: &std::path::Path, image: &std::path::Path) -> std::collections::BTreeMap<String, (u64, u32)> {
+pub(crate) fn read_pdb_publics(pdb: &std::path::Path, image: &std::path::Path) -> std::collections::BTreeMap<String, (u64, u32)> {
     let bytes = std::fs::read(pdb).unwrap();
     let reader = bald_pdb_msf::msf::Reader::new(&bytes).unwrap();
     let info = bald_test_support_par::par(|par| reader.stream(par, 1)).unwrap().unwrap();

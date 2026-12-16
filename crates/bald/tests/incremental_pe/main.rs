@@ -12,6 +12,7 @@ mod default_merges;
 mod dropped_uses;
 mod export_directives;
 mod fixed_section_members;
+mod guard_publics;
 mod guard_stride;
 mod import_guid;
 mod index_moves;

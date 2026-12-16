@@ -733,6 +733,9 @@ fn finish(
     if pdb.is_some() && state.symtab_policy.first().copied().unwrap_or(0) & 8 != 0 {
         debug_bindings.to_mut().extend(bald_pe_incr_symtab::public_bounds(&state));
         tables.retired.extend(bald_pe_incr_symtab::public_names().into_iter().map(name_key));
+    } else if let Some(moved) = pdb.as_ref().and_then(|_| guard::publics(&state, &changed)) {
+        tables.retired.extend(moved.iter().map(|(name, _, _)| name_key(name)));
+        debug_bindings.to_mut().extend(moved);
     }
     use bald_pe_incr_symtab::Plan;
     match &overlay {
