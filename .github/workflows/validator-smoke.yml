@@ -19,23 +19,23 @@ on:
       - '.github/workflows/deep-validation.yml'
       - '.github/workflows/linux-acceptance.yml'
       - '.github/actions/pinned-ubuntu/**'
-  push:
-    branches: [main]
-    paths: *paths
+  # Main is pushed to often: check it nightly, not per push.
+  schedule:
+    - cron: '47 0 * * *' # 04:47 in Asia/Dubai
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Every matching push runs the full smoke suite. Keep the running push
-# and only the latest pending push, with separate slots for reruns.
+# Pull requests replace their own pending runs; nightly, manual and rerun
+# runs have separate slots.
 concurrency:
-  group: validator-${{ github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.event.pull_request.number || github.run_id }}
+  group: validator-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   smoke:
-    # A close event cancels outstanding PR work via concurrency. Pushes verify merges.
+    # A close event cancels outstanding PR work via concurrency.
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -169,7 +169,7 @@ jobs:
           fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: github.event_name == 'push' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true'
+        if: github.event_name != 'pull_request' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/validator-sccache

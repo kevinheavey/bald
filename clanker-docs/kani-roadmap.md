@@ -189,7 +189,7 @@ clean baseline in that archive. Each edit is still applied separately.
 Use `--list` for a dry run and `--exact` to select a single case without
 its suffixes.
 
-On pushes to main and pull requests, the [Kani workflow](../.github/workflows/kani.yml)
+On pull requests, the [Kani workflow](../.github/workflows/kani.yml)
 checks this index and the catalog. It follows workspace dependencies to
 select affected proofs and replays the associated mutations. Preview the
 selection with `git diff --name-only --no-renames -z BASE HEAD | python3
@@ -207,14 +207,12 @@ selects the proof file and its consumers, even when only the catalog
 changed. Removing evidence or a case, moving an existing proof link or
 changing a case's source or harness triggers a full run.
 
-Main pushes share one running workflow and one replaceable pending
-workflow. Each run verifies its own checkout. To see the batch, pass the
-last successful main push SHA to `python3 scripts/kani-changes.py
---since-green SHA`. The selection includes every path touched along
-the first-parent history, including later reversions and merge results.
-A failure leaves the baseline unchanged. If the baseline is missing
-or more than 128 commits behind, all checks run. Pull requests, nightly
-sweeps and explicit dispatches stay separate.
+Pushes to main do not run the workflow: main is pushed to often, and the
+nightly sweep checks everything at the head of main. To check a batch of
+main commits sooner, dispatch the workflow or pass the last checked SHA
+to `python3 scripts/kani-changes.py --since-green SHA` to preview the
+selection along the first-parent history. If that SHA is missing or more
+than 128 commits behind, it selects every check.
 
 Update shard estimates in [kani-timings.toml](../scripts/kani-timings.toml).
 Timing changes and line-number corrections to roadmap links leave the

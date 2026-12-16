@@ -42,8 +42,12 @@ struct Vec<T, const N: usize = 4> {
     len: usize,
 }
 impl<T, const N: usize> Vec<T, N> {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self { slots: [const { std::mem::MaybeUninit::uninit() }; N], len: 0 }
+    }
+    fn clear(&mut self) {
+        assert!(!std::mem::needs_drop::<T>());
+        self.len = 0;
     }
     fn with_capacity(n: usize) -> Self {
         assert!(n <= N);
@@ -88,15 +92,33 @@ struct Group {
     meta: Vec<u32, 2>,
     counts: Vec<u32, 2>,
 }
+// The production group's contract: records shard by shard, input order kept
+// within a shard, and each fragment's word in input order.
+impl Group {
+    fn sorted(records: &[Rec], counts: Vec<u32, 2>) -> Self {
+        let mut shards: Vec<Vec<Rec, 2>, 2> = Vec::new();
+        for _ in 0..SHARDS {
+            shards.push(Vec::new());
+        }
+        let mut meta = Vec::new();
+        for rec in records {
+            let shard = shard_of::<SHARDS>(rec.h);
+            meta.push(rec.len << SHARD_BITS | shard as u32);
+            shards[shard].push(*rec);
+        }
+        Self { shards, meta, counts }
+    }
+    fn shard(&self, shard: usize) -> &[Rec] {
+        &self.shards[shard]
+    }
+}
 struct Grouped {
     groups: Vec<Group>,
     frag_start: Vec<usize>,
     meta: [u32; 3],
 }
 mod scanner {
-    use super::{
-        FileRef, Group, InputSectionId, MAX_LEN, Rec, Result, SHARD_BITS, SHARDS, for_each_fragment, shard_of,
-    };
+    use super::{FileRef, Group, InputSectionId, MAX_LEN, Rec, Result, for_each_fragment};
     type Vec<T> = super::Vec<T, 2>;
     include!("scan_group.rs");
     pub(super) fn group(data: FileRef<'_>, inputs: &[InputSectionId], i: usize) -> Result<Group> {
@@ -221,7 +243,7 @@ fn empty_group_preserves_each_fragment_and_shard() {
     for sh in 0..2 {
         assert!(shards[sh].sizes[0] == 1 && shards[sh].aligns[0] == 1 && shards[sh].writes.is_none());
         for (index, group) in grouped.groups.iter().enumerate() {
-            for rec in &group.shards[sh] {
+            for rec in group.shard(sh) {
                 assert!(rec.input as usize == index);
                 assert!(rec.fragment == rec.in_off && rec.len == 1);
                 assert!(usize::from(data[index][rec.in_off as usize]) == sh);
