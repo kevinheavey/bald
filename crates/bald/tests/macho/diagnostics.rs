@@ -1,8 +1,9 @@
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_macho::image::macho_sections;
 use bald_test_support_macho::macho::{
-    ARM64, Md, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
+    ARM64, Md, Sdk, assert_success, exit_code, have_arm64_clang, have_tools, llvm_tool, nm, nm_with,
 };
 use std::{path::Path, process::Command};
 
@@ -112,6 +113,31 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
          stderr: {}",
         String::from_utf8_lossy(&ds.stderr)
     );
+}
+
+/// The map gives each section the size its header does. An incremental link
+/// reserves growth room at the end of its sections; that tail is not part
+/// of the section, and the map once listed it as if it were.
+#[test]
+fn map_section_sizes_match_the_headers_of_an_incremental_link() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let sdk = Sdk::or_stand_in();
+    let o = t.cc("grow.c", "int helper(int x){ return x*3; }\nint main(void){ return helper(2); }\n");
+    let map = t.path("grow.map");
+    let exe = t.link_to_ok("grow.out", &[&o], &sdk.with(&["--incremental", "-map", map.to_str().unwrap()]));
+    let text = std::fs::read_to_string(&map).expect("-map wrote no file");
+    let (_, headers) = macho_sections(&std::fs::read(&exe).unwrap());
+    let rows = text.split("# Sections:").nth(1).unwrap().split("# Symbols:").next().unwrap();
+    let mut checked = 0;
+    for row in rows.lines().filter(|row| row.starts_with("0x")) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let size = u64::from_str_radix(fields[1].trim_start_matches("0x"), 16).unwrap();
+        let header = headers.iter().find(|header| header.segment == fields[2] && header.name == fields[3]);
+        let header = header.unwrap_or_else(|| panic!("{row}: no such section header"));
+        assert_eq!(size, header.size, "{row}");
+        checked += 1;
+    }
+    assert!(checked >= 2, "{text}");
 }
 
 /// `-map`, `-S` and `-t` do what ld64 does with them.
