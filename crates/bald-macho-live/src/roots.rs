@@ -3,8 +3,9 @@ use bald_macho_ids::{AtomId, InputSymbolId, Naming};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_types::{
-    N_NO_DEAD_STRIP, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP, S_MOD_INIT_FUNC_POINTERS,
-    S_MOD_TERM_FUNC_POINTERS,
+    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP,
+    S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_REGULAR, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES,
+    S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
 };
 
 pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
@@ -102,7 +103,7 @@ pub(crate) fn collect(
                     .sections
                     .iter()
                     .enumerate()
-                    .filter(|(index, section)| !ownership[*index].only_marked() && is_root(section))
+                    .filter(|(index, section)| !ownership[*index].only_marked() && is_root(object, section))
                     .map(|(section, _)| AtomId::from_indices_unchecked(object_index, section)),
             );
             (roots, commons, private_common)
@@ -131,13 +132,16 @@ pub(crate) fn live_support(objects: &[MachoObject]) -> Vec<AtomId> {
     (objects.iter().enumerate())
         .flat_map(|(object_index, object)| {
             (object.sections.iter().enumerate())
-                .filter(|(_, section)| section.flags & S_ATTR_LIVE_SUPPORT != 0 && !is_root(section))
+                .filter(|(_, section)| section.flags & S_ATTR_LIVE_SUPPORT != 0 && !is_root(object, section))
                 .map(move |(section, _)| AtomId::from_indices_unchecked(object_index, section))
         })
         .collect()
 }
 
-fn is_root(section: &MachoSection) -> bool {
+fn is_root(object: &MachoObject, section: &MachoSection) -> bool {
+    if object.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 && whole_without_subsections(section) {
+        return true;
+    }
     // dyld finds initializer/terminator arrays by type, regardless of name.
     if matches!(section.sect_type(), S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC_POINTERS) {
         return true;
@@ -151,4 +155,38 @@ fn is_root(section: &MachoSection) -> bool {
             || section.is_section(bald_macho_types::SectionKind::InitOffsets)
             || section.is_section(bald_macho_types::SectionKind::CompactUnwind)
             || section.is_section(bald_macho_types::SectionKind::EhFrame))
+}
+
+/// ld64 strips nothing it parses as symbol-delimited content from an object
+/// without `MH_SUBSECTIONS_VIA_SYMBOLS` (`SymboledSection::dontDeadStrip`):
+/// without that promise it cannot know what an unreferenced piece is for,
+/// such as an `__interpose` table or a section read by name at run time.
+/// Literal, pointer, string, unwind and ObjC list sections it splits by their
+/// own structure, so those still go when unreferenced.
+fn whole_without_subsections(section: &MachoSection) -> bool {
+    const S_COALESCED: u32 = 0xb;
+    const S_INTERPOSING: u32 = 0xd;
+    const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
+    const S_ATTR_DEBUG: u32 = 0x0200_0000;
+    if section.flags & S_ATTR_DEBUG != 0
+        || !matches!(
+            section.sect_type(),
+            S_REGULAR
+                | S_ZEROFILL
+                | S_COALESCED
+                | S_INTERPOSING
+                | S_THREAD_LOCAL_REGULAR
+                | S_THREAD_LOCAL_ZEROFILL
+                | S_THREAD_LOCAL_VARIABLES
+                | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
+        )
+    {
+        return false;
+    }
+    let (segment, name) = (section.segname.as_ref(), section.sectname.as_ref());
+    !matches!((segment, name), ("__TEXT", "__eh_frame") | ("__DATA", "__cfstring"))
+        && !(segment == "__DATA"
+            && ["__objc_classrefs", "__objc_catlist", "__objc_nlcatlist", "__objc_classlist", "__objc_nlclslist"]
+                .iter()
+                .any(|list| name.starts_with(list)))
 }

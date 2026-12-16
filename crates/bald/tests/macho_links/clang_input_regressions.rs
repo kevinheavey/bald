@@ -509,3 +509,30 @@ fn private_extern_weak_copy_stays_hidden_beside_an_auto_hidden_one() {
         assert!(!exports.contains("_s1"), "{exports}");
     }
 }
+
+/// ld64 dead-strips nothing symbol-delimited from an object without
+/// `MH_SUBSECTIONS_VIA_SYMBOLS`: an `__interpose` table or a data section
+/// read by name has no reference to keep it. `-dead_strip` dropped both, so
+/// the interposition silently stopped happening.
+#[test]
+fn dead_strip_keeps_whole_objects_without_subsections() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    let source = ".text\n.globl _main\n_main: ret\n.globl _my_puts\n_my_puts: ret\n\
+        .section __DATA,__interpose,interposing\n.quad _my_puts\n.quad _puts\n\
+        .data\n.globl _table\n_table: .quad 5\n.cstring\nL_unused: .asciz \"gone\"\n";
+    for (name, subsections) in [("whole", false), ("split", true)] {
+        let text = if subsections { format!("{source}.subsections_via_symbols\n") } else { source.to_string() };
+        let object = assemble(&t, "arm64", &format!("{name}.s"), &text);
+        let out = t.path(name);
+        assert_success(
+            &link(&bald_executable(), "arm64", &root, &out, &["-dead_strip", object.to_str().unwrap()]),
+            name,
+        );
+        let headers = objdump(&["--macho", "--section-headers"], &out);
+        for section in ["__interpose", "__data"] {
+            assert_eq!(headers.contains(section), !subsections, "{name}: {headers}");
+        }
+        assert!(!headers.contains("__cstring"), "{name}: {headers}");
+    }
+}
