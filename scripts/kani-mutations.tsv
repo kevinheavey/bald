@@ -48,15 +48,15 @@ INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	se
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]
-INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	counts[usize::from(category)] += 1;	counts[usize::from(category)] = 1;	index < self.1 && self.0[index].replace(Some(value)).is_none()
-INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	counts[usize::from(category)] += 1;	counts[usize::from(category)] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
-INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pages[first] as usize * self.block_size;	let at = pages[0] as usize * self.block_size;	out[probe] == expected[probe]
+INIT17.full	output-reloc-order/partition.rs	counts_drive_stable_publication	even[i] + odd[i]	(even[i] + odd[i]).min(1)	index < self.1 && self.0[index].replace(Some(value)).is_none()
+INIT17.short	output-reloc-order/partition.rs	short_tail_preserves_order_and_neighbor	even[last as usize] += 1;	even[last as usize] += usize::from(chunk.len() == CHUNK);	index < self.1 && self.0[index].replace(Some(value)).is_none()
+INIT18	pdb-msf/stream.rs	reserved_gather_uses_only_the_stream_prefix	let at = pages[first] as usize * self.block_size.0;	let at = pages[0] as usize * self.block_size.0;	out[probe] == expected[probe]
 INIT19	pdb-type-giant/parse.rs	scaled_chunks_keep_records_and_rebase_references	record.refs_start += references.len() as u32;	record.refs_start += chunk.len() as u32;	rows[i].refs_start == i as u32 && rows[i].refs_len == 1 + u16::from(i == 2)
 INIT2	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	let start = out.len();	let start = 0;	output.len() == 1 + lengths[0] + lengths[1] + lengths[2]
 INIT2.pair	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	pieces.push((piece, *run));	pieces.push((piece, runs[0]));	output[next] == tokens[run][i]
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
-INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = CandidateId::from_index(at);	ids[si] = CandidateId::from_index(at - first);	found.ids[1][0].get() == Some(1)
+INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = id;	ids[si] = if first == 0 { id } else { CandidateId::range((at - first) as u32, end_node).next().unwrap().1 };	found.ids[1][0].get() == Some(1)
 INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
 INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
@@ -124,7 +124,7 @@ OPT4	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	a.len().cm
 OPT4.offset	pdb-index/index.rs	long_names_compare_length_before_folded_bytes	compare_folded(&a[1..], &b[1..])	compare_folded(&a[2..], &b[2..])	actual == expected
 OPT4.tail	pdb-index/index.rs	folded_tails_follow_the_first_word	cmp(b_tail.iter().map(u8::to_ascii_lowercase))	cmp(b_tail.iter().copied())	actual == folded_order(a, b)
 OPT6	input-rank	one_step_per_group_run	input.group == 0 || input.group != group	input.group != group	ranks[i] == base + 1024 * ((i + 1 - joins) as u32)
-PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size - residue + 1	block_size - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
+PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get() - residue + 1	block_size.get() - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PDB2	pdb-msf/claims.rs	page_claims_preserve_multiplicity	if *mark {	if *mark && page < 3 {	actual == valid
 PDB3	pdb-dbi/file_info.rs	file_info_decodes_module_counts_and_unique_strings	u16::try_from(module.sources.len())	u16::try_from(module.sources.len().max(1))	word(10) == split && word(12) == 0 && word(14) == 3 - split

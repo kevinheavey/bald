@@ -11,6 +11,7 @@ publish = false
 
 [target.'cfg(not(windows))'.dependencies]
 bald-test-support-base.workspace = true
+bald-test-support-cross-tools = { path = "../bald-test-support-cross-tools" }
 
 [lints]
 workspace = true

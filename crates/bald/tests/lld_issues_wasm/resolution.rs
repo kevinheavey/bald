@@ -192,6 +192,22 @@ fn lld_239377_undefined_constructor_is_reported() {
     t.link_ok(&["--no-entry", "--allow-undefined", "-o", "allowed.wasm", &object]);
     assert!(t.validates("allowed.wasm"));
     assert!(t.imports("allowed.wasm").contains(&"env.ctor:function".to_owned()));
+    // PIC output imports it too, strong under import-dynamic or weak: the
+    // constructors call it, where an address alone would have no index.
+    let weak = t.mc(
+        "weak_ctor",
+        "  .functype ctor () -> ()\n  .weak ctor\n\n  .section .init_array,\"\",@\n  .p2align 2\n  .int32 ctor\n",
+        &[],
+    );
+    let cases = [(&object, "--unresolved-symbols=import-dynamic"), (&weak, "--experimental-pic")];
+    for (i, (input, policy)) in cases.into_iter().enumerate() {
+        let out = format!("pic{i}.wasm");
+        for mode in ["-pie", "-shared"] {
+            t.link_ok(&["--no-entry", "--experimental-pic", mode, policy, "-o", &out, input]);
+            assert!(t.validates(&out), "{mode} {policy}");
+            assert!(t.imports(&out).contains(&"env.ctor:function".to_owned()), "{mode} {policy}");
+        }
+    }
 }
 
 /// LLD #242316 (case 2): `--wrap=f` sends `f()` calls to a `__wrap_f(i32)`

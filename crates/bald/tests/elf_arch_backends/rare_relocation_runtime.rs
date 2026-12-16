@@ -189,7 +189,7 @@ fn gnu_i386_data_pointer_to_a_library_function_equals_its_pc_relative_address() 
     let run = if let Some(emulator) = std::env::var_os("BALD_TEST_I386_EMULATOR") {
         Command::new(emulator).arg(&exe).env("LD_LIBRARY_PATH", dir).output()
     } else {
-        bald_test_support_base::i386::output(&exe, |command| {
+        bald_test_support_cross_tools::i386::output(&exe, |command| {
             command.env("LD_LIBRARY_PATH", dir);
         })
     }

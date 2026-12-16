@@ -2612,3 +2612,86 @@ fn re_places_keep_data_addresses_from_two_gib_up() {
         &[("a.rcgu.c", a, a), ("b.rcgu.c", "int x = 5;\n", "int x = 0;\n")],
     );
 }
+
+/// Link `steps` in turn, each giving every unit of `names` its source: the
+/// first in full, each later one re-placed; then the module must behave as
+/// a scratch link of the same step does.
+#[track_caller]
+fn re_places_in_turn(cflags: &[&str], names: &[&str], steps: &[&[&str]]) {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    for (step, sources) in steps.iter().enumerate() {
+        let inputs = names.iter().zip(*sources).map(|(name, source)| t.compile(name, source, cflags));
+        t.inputs = inputs.map(|path| path.to_string_lossy().into_owned()).collect();
+        let relinked = t.link("out.wasm", &[]);
+        let log = String::from_utf8_lossy(&relinked.stderr).into_owned();
+        assert_eq!(verdict(&relinked), if step == 0 { Verdict::Full } else { Verdict::Replace }, "{step}: {log}");
+        std::fs::create_dir_all(t.path(&format!("scratch{step}"))).unwrap();
+        let scratch = format!("scratch{step}/out.wasm");
+        assert_eq!(verdict(&t.link(&scratch, &[])), Verdict::Full);
+        let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path(&scratch))) else {
+            return;
+        };
+        assert_eq!(ran, fresh, "step {step} behaves unlike a scratch link: {log}");
+    }
+}
+
+/// A unit defining weak `calls` (and a weak function `wk`), which the first
+/// unit's copy wins, with `extra` more functions to change its symbols.
+fn weak_unit(unit: usize, factor: i32, extra: usize) -> String {
+    let mut source = String::from(
+        "__attribute__((weak)) int calls;\n__attribute__((weak, noinline)) int wk(int x) { return x * FACTOR; }\n",
+    )
+    .replace("FACTOR", &factor.to_string());
+    for i in 0..extra {
+        source += &format!("int extra{unit}_{i}(int x) {{ return x + {i}; }}\n");
+    }
+    source
+        + &format!(
+            "__attribute__((export_name(\"t_{unit}\"))) int t_{unit}(void) {{ return ++calls * 1000 + wk(3); }}\n"
+        )
+}
+
+/// Re-placing the unit whose weak copies lost, then the one whose copies
+/// won, leaves every reference on the winning copies: the losing ones a
+/// re-place placed are no definitions a later one may bind to.
+#[test]
+fn successive_re_places_keep_weak_definitions_where_the_link_binds_them() {
+    let names = ["f0.rcgu.c", "f1.rcgu.c"];
+    let steps = [
+        [weak_unit(0, 5, 0), weak_unit(1, 2, 0)],
+        [weak_unit(0, 5, 0), weak_unit(1, 2, 1)],
+        [weak_unit(0, 7, 1), weak_unit(1, 2, 1)],
+        [weak_unit(0, 7, 1), weak_unit(1, 4, 2)],
+    ];
+    let steps: Vec<Vec<&str>> = steps.iter().map(|s| s.iter().map(String::as_str).collect()).collect();
+    let steps: Vec<&[&str]> = steps.iter().map(Vec::as_slice).collect();
+    for cflags in [&["-O1"][..], &["-O0", "-g"]] {
+        re_places_in_turn(cflags, &names, &steps);
+    }
+}
+
+/// An edit that turns a function into data is one a full link refuses: a
+/// re-place must not take it and keep the function's old body.
+#[test]
+fn re_places_refuse_turning_a_function_into_data() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    let user = "int g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return g(15); }\n";
+    for (step, definition) in
+        ["int g(int x) { return x; }\n", "int helper(int x) { return x; }\nint g = 5;\n"].into_iter().enumerate()
+    {
+        let inputs = [t.compile("f0.rcgu.c", definition, &["-O1"]), t.compile("f1.rcgu.c", user, &["-O1"])];
+        t.inputs = inputs.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        let out = t.link("out.wasm", &[]);
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), step == 0, "{log}");
+        if step == 1 {
+            assert!(log.contains("kind mismatch for g") && !log.contains("replace-link"), "{log}");
+        }
+    }
+}

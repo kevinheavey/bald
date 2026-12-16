@@ -117,5 +117,10 @@ impl<'a> Requests<'a> {
     }
 }
 
+/// wasm-ld checks `--thinlto-cache-policy` as ld.lld does, LTO or not.
+pub fn cache_policy(value: &str) -> anyhow::Result<&str> {
+    super::cache_policy::lld_operand(value)
+}
+
 #[cfg(kani)]
 mod proofs;

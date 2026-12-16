@@ -5,7 +5,6 @@ pub mod elf_core;
 pub mod elf_libc;
 pub mod elf_tools;
 pub mod fs;
-pub mod i386;
 
 pub fn tool_runs(program: &str) -> bool {
     bald_test_support_lld::tool_version_status(program).is_some()
@@ -49,13 +48,24 @@ pub fn bald_executable() -> PathBuf {
 }
 /// Run GNU ELF fixtures through Bald's named BFD driver.
 pub fn bald_bfd_executable() -> PathBuf {
-    static BIN: bald_par::Once<(tempfile::TempDir, PathBuf)> = bald_par::Once::new();
+    static BIN: bald_par::Once<PathBuf> = bald_par::Once::new();
     BIN.get_or_init(|| {
-        let dir = tempfile::tempdir().expect("BFD driver directory");
-        let executable = bald_as(dir.path(), "ld.bfd");
-        (dir, executable)
+        // A static is never dropped, so a temporary directory leaked per test
+        // process. Keep one per build of Bald (a Windows link may be a copy)
+        // beside it; racing processes stage a link and move it into place.
+        let binary = bald_executable();
+        let meta = std::fs::metadata(&binary).expect("stat bald");
+        let time = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let dir = binary.with_file_name(format!("bald-bfd-driver/{:x}-{:x}", meta.len(), time.as_nanos()));
+        let link = dir.join(format!("ld.bfd{}", std::env::consts::EXE_SUFFIX));
+        if !link.exists() {
+            std::fs::create_dir_all(&dir).expect("BFD driver directory");
+            let staging = tempfile::tempdir_in(&dir).expect("BFD driver staging");
+            let _ = std::fs::rename(bald_as(staging.path(), "ld.bfd"), &link);
+            assert!(link.exists(), "place {}", link.display());
+        }
+        link
     })
-    .1
     .clone()
 }
 

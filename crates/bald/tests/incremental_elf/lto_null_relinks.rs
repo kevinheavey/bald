@@ -140,6 +140,30 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
     );
 }
 
+/// A cached module skips the backend, so it would write none of the temporaries
+/// `-save-temps` asks for: such a link keeps no ThinLTO cache of its own.
+#[test]
+fn an_incremental_save_temps_link_writes_every_modules_temporaries_again() {
+    let t = TestDir::new();
+    let ld = t.path("ld.lld");
+    std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
+    compile(&t, "a", "int a(int x){return x+1;}\n", &["-flto=thin"]);
+    compile(&t, "main", "int a(int);int main(int c,char**v){return a(c);}\n", &["-flto=thin"]);
+    let temp = t.path("a.o.5.precodegen.bc");
+    for option in ["-Wl,--save-temps", "-Wl,--plugin-opt=save-temps"] {
+        for _ in 0..2 {
+            let _ = std::fs::remove_file(&temp);
+            command_in("clang", t.dir.path())
+                .env_remove("BALD_CACHE")
+                .arg(format!("--ld-path={}", ld.display()))
+                .args(["-flto=thin", "-Wl,--no-fork", "-Wl,--incremental", option, "main.o", "a.o", "-o", "out"])
+                .checked_as("link fixture");
+            assert!(temp.is_file(), "{option}: every link writes each module's temporaries");
+        }
+        assert!(!t.path(".out.bald-cache.d/out.bald-cache.thinlto").exists(), "{option}");
+    }
+}
+
 #[test]
 fn an_unchanged_gcc_lto_relink_reuses_the_output_and_an_edit_links_in_full() {
     let wrapper = Command::new("gcc").arg("-print-prog-name=lto-wrapper").output();

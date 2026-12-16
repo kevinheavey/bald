@@ -2,7 +2,7 @@
 //! link through archives and partial stages, and a nonzero name offset is
 //! rejected rather than read from the bytes that follow the table.
 
-use bald_test_support_base::i386;
+use bald_test_support_cross_tools::i386;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;

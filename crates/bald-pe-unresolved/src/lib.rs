@@ -41,6 +41,7 @@ pub fn report<'a>(
     (imports, library_imports): (&ImportAddresses, &[ShortImport]),
     (force, lld_link, gnu, mingw): (bool, bool, bool, bool),
     roots: &'a [BString],
+    (error_limit, mingw_spelling): (usize, bool),
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<()> {
     if !force && !lld_link {
@@ -64,6 +65,15 @@ pub fn report<'a>(
         symbols.absolutes.insert(name, if gnu { u64::MAX } else { 0 });
     }
     if !errors.is_empty() {
+        // lld-link stops after its error limit with a note naming the option.
+        if error_limit != 0 && errors.len() > error_limit {
+            errors.truncate(error_limit);
+            errors.push(if mingw_spelling {
+                "too many errors emitted, stopping now (use --error-limit=0 to see all errors)".to_owned()
+            } else {
+                "too many errors emitted, stopping now (use /errorlimit:0 to see all errors)".to_owned()
+            });
+        }
         return Err(bald_error::resolution(errors.join("\n")));
     }
     if force {

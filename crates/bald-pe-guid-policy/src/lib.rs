@@ -122,6 +122,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         natvis,
         pdb_streams,
         print_symbol_order: _,
+        error_limit: _,
         gc_sections,
         icf,
         entry_fallback,

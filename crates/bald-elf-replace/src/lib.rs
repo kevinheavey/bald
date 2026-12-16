@@ -24,6 +24,8 @@ pub struct Options<'a> {
     pub gc: bool,
     pub relax: bool,
     pub lld: bool,
+    /// `--discard-all`: `.symtab` lists no input's locals.
+    pub discard_locals: bool,
     pub dead_reloc: &'a [(String, u64)],
     pub unused: &'a rustc_hash::FxHashSet<Vec<u8>>,
     /// The names the changed objects newly define that the link exports,
@@ -348,6 +350,7 @@ pub fn patch(
     let bindings = bald_elf_replace_symtab::Bindings {
         rebound: options.rebound,
         hidden: options.hidden,
+        discard_locals: options.discard_locals,
         called: &plan.gnu_called,
         localized: &options.localized,
         scripted: &options.scripted,

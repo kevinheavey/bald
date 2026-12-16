@@ -28,6 +28,8 @@ pub struct InputContext<'a> {
     opened: OpenedInputs<'a>,
     lld: bool,
     no_standard_libraries: bool,
+    /// GNU `--no-warn-search-mismatch`: skip incompatible `-l` libraries silently.
+    quiet_search_mismatch: bool,
     pub diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
     wrap: Option<Box<bald_resolve_types::WrapRenames<'a>>>,
     cache_paths: Option<Box<bald_cache_path_policy::CachePaths>>,
@@ -91,6 +93,7 @@ impl<'a> InputContext<'a> {
             literal_input_mode: None,
             storage,
             no_standard_libraries: false,
+            quiet_search_mismatch: false,
             diagnostics: None,
             cache,
             dependencies: bald_input_cache_notes::dependencies::Ledger::new(record_dependencies),
@@ -299,6 +302,13 @@ impl<'a> InputContext<'a> {
     pub fn without_script_search_dirs(mut self, enabled: bool) -> Self {
         self.no_standard_libraries = enabled;
         self
+    }
+    pub fn with_quiet_search_mismatch(mut self, quiet: bool) -> Self {
+        self.quiet_search_mismatch = quiet;
+        self
+    }
+    pub fn quiet_search_mismatch(&self) -> bool {
+        self.quiet_search_mismatch
     }
     pub fn with_diagnostics(mut self, diagnostics: &'a bald_args_diagnostics::Diagnostics) -> Self {
         self.diagnostics = Some(diagnostics);

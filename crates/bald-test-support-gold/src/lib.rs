@@ -307,7 +307,7 @@ impl Fixture {
 
     /// Allow the standard i386 runner when the host cannot run a 32-bit fixture.
     pub fn exec_i386(&self, exe: &str) -> Output {
-        bald_test_support_base::i386::output(&self.path(exe), |command| {
+        bald_test_support_cross_tools::i386::output(&self.path(exe), |command| {
             command.current_dir(self.dir()).env("LD_LIBRARY_PATH", self.dir());
         })
         .unwrap_or_else(|error| panic!("{exe}: {error}"))

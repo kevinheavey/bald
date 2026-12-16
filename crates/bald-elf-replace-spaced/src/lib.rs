@@ -21,8 +21,9 @@
 //!
 //! Mach-O and MinGW PE patches are spaced and rest the same way, by the
 //! same record ([`attempt`]). Their refusals for what the edit is (see
-//! [`Attempt::foreseen`]) rest after two, and cost enough at a quarter of
-//! a short link in full.
+//! [`Attempt::foreseen`]) rest after two in a row, and cost enough at a
+//! quarter of a short link in full. A resting Mach-O link that is patched
+//! in place ends the rest ([`Record::served`]).
 use bald_par::Mutex;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -39,15 +40,6 @@ const QUICK: Duration = Duration::from_millis(5);
 /// What a refusal for what an edit's moved code or data reaches says.
 const REACHES: &str = " reaches ";
 
-/// The links not to try after `refused` refusals in a row: none before
-/// the third.
-fn pause(refused: u32) -> u32 {
-    match refused {
-        0..=2 => 0,
-        refused => 4 << (refused - 3).min(4),
-    }
-}
-
 /// `BALD_INTERNAL_REPLACE_SPACING=eager`: every refusal counts, however soon it
 /// came. Links of test programs take a few milliseconds, and none of their
 /// refusals would space anything: so a fuzzer has links that are not
@@ -56,15 +48,7 @@ fn eager() -> bool {
     bald_env::replace_spacing() == bald_env::ReplaceSpacing::Eager
 }
 
-/// The refusals in a row from which the links not tried rest: 16 links or
-/// more. The link that starts to rest, and the one that keeps a patch's
-/// records again, cannot use what the link before it kept of its layout:
-/// each took mold 70 to 100 ms more on eight cores, where a resting link
-/// saves 20 to 50. Four or eight links are too few to win that back.
-const RESTED: u32 = 5;
-
-mod counters;
-use counters::{Outgrown, RefusalBackoff, RemainingEdits, RetryPhase};
+use bald_elf_replace_counters::{GROUP, Outgrown, RESTED, RefusalBackoff, RemainingEdits, RetryPhase};
 
 #[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Default)]
 struct EditKiB(u32);
@@ -123,7 +107,7 @@ impl Record {
             Outgrown::decode(u64::from_le_bytes(object.try_into().ok()?), u32::from_le_bytes(left.try_into().ok()?))
         };
         let outgrown = bytes.as_deref().and_then(|bytes| bytes.get(24..)).unwrap_or_default();
-        let outgrown = outgrown[outgrown.len().saturating_sub(counters::GROUP * 12)..]
+        let outgrown = outgrown[outgrown.len().saturating_sub(GROUP * 12)..]
             .as_chunks::<12>()
             .0
             .iter()
@@ -142,8 +126,14 @@ impl Record {
 
     fn write(&self) {
         if let Some(path) = &self.path {
-            let (refused, skip) = self.backoff.words();
-            let words = [refused, skip, self.full.0, self.lost.0, self.stopped.word(), self.template.word()];
+            let words = [
+                self.backoff.word(),
+                self.backoff.words().1,
+                self.full.0,
+                self.lost.0,
+                self.stopped.word(),
+                self.template.word(),
+            ];
             let mut bytes = words.map(u32::to_le_bytes).concat();
             for outgrown in &self.outgrown {
                 bytes.extend(outgrown.object.to_le_bytes().into_iter().chain(outgrown.word().to_le_bytes()));
@@ -170,7 +160,7 @@ impl Record {
 
     /// Whether this link is one not to try: the refusals met, and the
     /// links left after it.
-    pub fn skips(&mut self) -> Option<counters::RefusalBackoff> {
+    pub fn skips(&mut self) -> Option<RefusalBackoff> {
         let wait = self.backoff.advance()?;
         self.write();
         Some(wait)
@@ -242,7 +232,7 @@ impl Record {
             self.outgrown.retain(|outgrown| !edited.contains(&outgrown.object));
             self.outgrown.extend(Outgrown::group(&edited));
             // (The oldest go first, past a few dozen.)
-            let extra = self.outgrown.len().saturating_sub(counters::GROUP);
+            let extra = self.outgrown.len().saturating_sub(GROUP);
             self.outgrown.drain(..extra);
             // It says nothing of the next link's edit, of another object:
             // three such in a row had the patches of two others, each half
@@ -315,7 +305,7 @@ impl Record {
             let worked = working(took);
             let twice = self.full.0 != 0 && worked >= 4 * COSTLY && worked.as_millis() > 2 * u128::from(self.full.0);
             // One refused for what its edit is is tried once more at once,
-            // and refused again, the links rest: a Rust release build's
+            // and refused so again, the links rest: a Rust release build's
             // every edit rewrites most of the crate's code, and waited 20
             // links to rest where the third could.
             self.backoff.reject(foreseen, twice);
@@ -414,7 +404,7 @@ static WAITING: Mutex<Option<RefusalBackoff>> = Mutex::new(None);
 
 /// This link is one not to lay out again, after `refused` refusals, `left`
 /// more links before the next attempt.
-pub fn wait(backoff: counters::RefusalBackoff) {
+pub fn wait(backoff: RefusalBackoff) {
     WAITING.with(move |waiting| *waiting = Some(backoff));
 }
 
@@ -650,7 +640,7 @@ mod tests {
         // Both count each such edit: 32 in all.
         assert_eq!((0..40).filter(|_| edit(&["crate.o", "dep.o"])).count(), 30);
         // An edit of more objects than a record keeps is not remembered.
-        let many: Vec<String> = (0..=super::counters::GROUP).map(|at| format!("{at}.o")).collect();
+        let many: Vec<String> = (0..=bald_elf_replace_counters::GROUP).map(|at| format!("{at}.o")).collect();
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert!(!edit(&many));
         reaches();
@@ -700,8 +690,12 @@ mod tests {
         // The next link is tried at once...
         foreseen(COSTLY);
         assert!(of().skips().is_none() && of().rests().is_none());
-        // ...and refused again, for any reason, the next fifteen rest.
+        // ...and refused for another reason, it counts as a second refusal...
         of().refused(COSTLY);
+        assert!(of().skips().is_none() && of().rests().is_none());
+        // ...but refused twice for what the edit is, the next fifteen rest.
+        foreseen(COSTLY);
+        foreseen(COSTLY);
         assert_eq!(of().rests(), Some(15));
         // One that is patched in between starts over.
         of().placed(COSTLY);

@@ -163,7 +163,7 @@ fn pr_25636_vtable_only_function_gets_no_plt_entry() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     let source = "class Test {\n   virtual void f();\n};\n\nvoid Test::f() {}\n";
     let mut modes = vec!["-m64"];
-    if bald_test_support_base::i386::toolchain("g++") {
+    if bald_test_support_cross_tools::i386::toolchain("g++") {
         modes.push("-m32");
     }
     for mode in modes {

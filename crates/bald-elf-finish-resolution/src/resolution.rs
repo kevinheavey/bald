@@ -126,8 +126,7 @@ pub fn run<'link>(
         && resolve.defsyms.is_empty()
         && resolve.defsym_aliases.is_empty()
         && just_symbol_files.is_empty()
-        && (resolve.wrap.is_empty() || !resolve.symbols.ld_lld)
-        && !files.iter().any(|file| file.versioned_globals);
+        && (resolve.wrap.is_empty() || !resolve.symbols.ld_lld);
     let just_symbols = Vec::new();
     let mut script_symbols = script_layout.map(|sections| sections.symbols()).unwrap_or_default();
     script_symbols.extend(layout_control.order_symbols().map(|name| (name.as_bytes(), false, false)));
@@ -273,6 +272,7 @@ pub fn run<'link>(
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc
+                        && versions_bind_no_sections(&mid, files)
                         && (resolve.symbols.ld_lld
                             || dsos.is_empty()
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
@@ -602,4 +602,25 @@ pub fn run<'link>(
 fn gc_looks_up_many(pre: &bald_gc_pre::GcPre<'_>, files: &[FileRef<'_>]) -> bool {
     let referenced: u64 = pre.rank.iter().map(|rank| u64::from(rank.last().copied().unwrap_or(0))).sum();
     4 * referenced >= files.iter().map(|file| file.symbols.len() as u64).sum::<u64>()
+}
+
+/// Version folding in the resolution tail can bind a versioned name to a
+/// section definition the phase-2 view does not show. Overlapped GC is exact
+/// when no input defines a versioned global and no versioned reference's
+/// base name has a section definition: every versioned reference then ends
+/// at a DSO or undefined, which GC never follows (ruff: nix's
+/// `cfgetispeed@GLIBC_2.2.5` references).
+fn versions_bind_no_sections(mid: &bald_resolve_shards::ResolveMid<'_>, files: &[FileRef<'_>]) -> bool {
+    files.iter().filter(|file| file.versioned_globals).all(|file| {
+        file.symbols[file.first_global..].iter().all(|symbol| {
+            let name = file.sym_name(symbol);
+            let Some(at) = name.iter().position(|&byte| byte == b'@') else {
+                return true;
+            };
+            symbol.is_undef()
+                && [&name[..at], name]
+                    .iter()
+                    .all(|name| !matches!(mid.lookup_def(name), Some(resolve_types::Definition::Section(_))))
+        })
+    })
 }

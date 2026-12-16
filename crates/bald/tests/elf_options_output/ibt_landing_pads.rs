@@ -3,7 +3,7 @@
 //! `-z force-ibt`, retained across layout and reference edits, and i386
 //! IBT PLT calls that keep `regparm` registers.
 
-use bald_test_support_base::i386;
+use bald_test_support_cross_tools::i386;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::gnu_ld;

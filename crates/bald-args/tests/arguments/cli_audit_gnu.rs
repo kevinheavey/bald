@@ -51,10 +51,11 @@ fn equals_signs_split_values_where_the_reference_splits_them() {
     }
     let args = parsed("ld.lld", &["-z", "dead-reloc-in-nonalloc=.debug_*=0x1", "a.o"]).unwrap();
     assert_eq!(args.elf.linking.z_flags.dead_reloc, [(".debug_*".to_owned(), 1)]);
-    for rule in ["a=b=zlib", ".debug*=zlib:+3", ".debug*="] {
+    // LLD reads the level with getAsInteger(0): no sign, not empty, radix prefixes.
+    for rule in ["a=b=zlib", ".debug*=zlib:+3", ".debug*=", ".debug*=zlib:", ".debug*=zlib:00009"] {
         assert!(parsed("ld.lld", &[&format!("--compress-sections={rule}"), "a.o"]).is_err(), "{rule}");
     }
-    assert!(parsed("ld.lld", &["--compress-sections=.debug*=zlib:", "a.o"]).is_ok());
+    assert!(parsed("ld.lld", &["--compress-sections=.debug*=zlib:0x3", "a.o"]).is_ok());
 }
 
 /// A `-` ends a `--defsym` name in both GNU's and LLD's expression lexers.

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use bald_test_support_base::elf_tools::{read_at_va, readelf, readelf_stdout, sym_addr};
-use bald_test_support_base::i386;
+use bald_test_support_cross_tools::i386;
 use bald_test_support_dynamic::preemption::{Reference, Target, check_preemptible_references};
 
 /// Can this host build and run 32-bit x86 programs? Both halves matter: a

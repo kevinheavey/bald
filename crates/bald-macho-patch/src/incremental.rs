@@ -83,6 +83,28 @@ pub fn patch(
     Some(result)
 }
 
+/// A patch of a link that is not incremental, as one that rests is. An
+/// image still laid out incrementally is patched as [`patch`] does, which
+/// keeps its state in step: ruff's next edit, which only the re-placing
+/// patch takes, found the state describing another image.
+pub fn keeping_state(
+    par: &bald_par::Par,
+    request: &PatchRequest<'_, '_, '_>,
+    changes: &ForeignChanges,
+) -> Result<(), String> {
+    let file = (request.cache.cache_path().filter(|_| changes.churn.is_none()))
+        .and_then(|cache| std::fs::File::open(bald_macho_incr_state::path_beside(cache)).ok());
+    // SAFETY: a read-only view of a state file that is only ever replaced
+    // by renaming a new one over it, which leaves this mapping intact.
+    let map = file.and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok());
+    if let Some(state) = map.as_deref().and_then(ObjectNames::read)
+        && let Some(result) = patch(par, request, changes, &state, &mut None)
+    {
+        return result;
+    }
+    crate::patch::patch(par, request, changes)
+}
+
 /// Each old name's new one: the first pair's, as a search finds it.
 fn by_old(pairs: &[(String, String)]) -> rustc_hash::FxHashMap<&str, &str> {
     (pairs.iter()).rev().map(|(old, new)| (old.as_str(), new.as_str())).collect()

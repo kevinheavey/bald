@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_state::ZOptions;
 use bald_args_values::handle_z_with_warning;
 
@@ -97,6 +99,7 @@ fn dispatch(z: &mut ZOptions, index: usize, enable: bool) -> bool {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::unwind(32)]
 fn lld_z_pair_transition() {
     let mut z = ZOptions::default();

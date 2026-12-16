@@ -188,7 +188,7 @@ fn pe_exports(headers: &str) -> impl Iterator<Item = (u32, &str)> {
 #[track_caller]
 fn assert_i386_output(t: &TestDir, inputs: &[&Path], name: &str, expected: &str) {
     let exe = driver_link_inputs(t, "gcc", &["-m32"], inputs, name);
-    let out = bald_test_support_base::i386::output(&exe, |command| {
+    let out = bald_test_support_cross_tools::i386::output(&exe, |command| {
         command.env("LD_LIBRARY_PATH", t.dir.path());
     })
     .expect("run linked i386 executable");

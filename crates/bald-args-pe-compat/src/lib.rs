@@ -196,6 +196,10 @@ pub fn mingw_lto(
     for option in plugin_opts {
         let level = option.strip_prefix('O').or_else(|| option.strip_prefix("-O"));
         if let Some(level) = level.filter(|level| matches!(*level, "0" | "1" | "2" | "3")) {
+            optimize = Some(level.parse::<u8>()?);
+        } else if let Some(text) = option.strip_prefix('O').filter(|_| pe_emulation) {
+            // ld.lld's MinGW driver passes `O<n>` on as `/opt:lldlto=<n>`.
+            let Some(level) = decimal_level(text) else { bail!("/opt:lldlto: invalid optimization level: {text}") };
             optimize = Some(level);
         } else if option.starts_with('-') {
             match from_mllvm.iter().position(|taken| taken == option) {

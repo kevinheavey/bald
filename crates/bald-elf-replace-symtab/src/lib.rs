@@ -21,6 +21,9 @@ pub struct Bindings<'a> {
     /// default visibility, zero size and type NOTYPE.
     pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub hidden: Hidden,
+    /// `--discard-all`: the link lists no input's locals, and nor does
+    /// the patch.
+    pub discard_locals: bool,
     /// Hidden names whose callers the patch has come from none (`true`):
     /// a GNU link writes them local, with their visibility cleared as it
     /// writes a local's; or to none, global and hidden again.
@@ -280,6 +283,9 @@ pub fn rewrite(
                 Ok((value.wrapping_sub(start), section as u32))
             };
             if symbol.binding() == STB_LOCAL {
+                if bindings.discard_locals {
+                    continue;
+                }
                 output.local(
                     name,
                     |file| object.symbol_name(file),

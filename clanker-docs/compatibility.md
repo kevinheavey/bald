@@ -496,7 +496,8 @@ its objects have debug information. So a clang release build with debug
 information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
-link keeps a ThinLTO or GCC LTO cache beside its output. The room is
+link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache
+with `--save-temps`: a cached module writes no temporaries). The room is
 written out as zeros, which keeps a large link alone fastest; a large new
 output linked while the machine is busy (dirty pages waiting to be written,
 or more runnable tasks than CPUs, as when Cargo links many test binaries at

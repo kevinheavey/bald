@@ -173,6 +173,18 @@ fn search_skips_incompatible_libraries() {
             );
         }
     }
+    // GNU ld's --no-warn-search-mismatch still skips them, without a word.
+    let output = bald_ld()
+        .args(["--no-fork", "--no-warn-search-mismatch", "-o"])
+        .arg(root.join("out"))
+        .arg(&main64)
+        .args([&l32, &l64].map(|dir| format!("-L{}", dir.display())))
+        .arg("-lfoo")
+        .env("BALD_CACHE", "0")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && !stderr.contains("skipping incompatible"), "{stderr}");
 }
 
 /// GNU ld 2.44 searches for a script's `INPUT(a.o)` as for `-l`: it passes

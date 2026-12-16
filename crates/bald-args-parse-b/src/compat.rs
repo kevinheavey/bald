@@ -11,7 +11,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // Defaults or process-tuning hints that cannot change the image; refusing one fails a build for nothing.
         "--no-keep-memory" | "--keep-memory" | "--reduce-memory-overheads"
         | "--strip-discarded" | "--no-strip-discarded"
-        | "--no-warn-search-mismatch" | "--check-uleb128" | "--no-check-uleb128"
+        | "--check-uleb128" | "--no-check-uleb128"
         // Other linkers' spellings bald need not act on: a.out archive selection, SunOS assertions, small-data
         // thresholds, the driver's -fuse-ld/-flto leaking through, debug flags ld also ignores.
         | "-g" | "-Qy" | "-qmagic"

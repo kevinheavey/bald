@@ -1,5 +1,7 @@
 #![cfg(kani)]
 
+pub mod backtrace;
+
 use bald_args_state::ZOptions;
 use bald_args_values::handle_z_with_warning;
 
@@ -53,6 +55,7 @@ fn format(z: &mut ZOptions, index: usize) {
 }
 
 #[kani::proof]
+#[kani::stub(<std::backtrace::Backtrace as std::fmt::Display>::fmt, backtrace::unexpected_trace)]
 #[kani::unwind(32)]
 fn lld_relocation_packing_transition() {
     let prior = kani::any_where(|&i| i < MODES.len());

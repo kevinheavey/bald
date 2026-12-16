@@ -1,5 +1,5 @@
 use super::*;
-use bald_test_support_base::i386;
+use bald_test_support_cross_tools::i386;
 use bald_test_support_lld::{Flavor, reference_lld, reference_lld_path};
 
 const CALLS: &str = ".text\n.globl call_all\n.type call_all, @function\ncall_all:\n \

@@ -681,6 +681,7 @@ fn run(
         .with_lld(parsed.elf.linking.ld_lld)
         .without_script_search_dirs(parsed.elf.linking.no_standard_libraries)
         .with_diagnostics(&diagnostics)
+        .with_quiet_search_mismatch(parsed.elf.diagnostics.no_warn_search_mismatch)
         .with_trace_inputs(parsed.common.trace != 0)
         .with_archive_reports(parsed.elf.linking.ld_lld && parsed.elf.diagnostics.print_archive_stats.is_some())
         .with_report_names(

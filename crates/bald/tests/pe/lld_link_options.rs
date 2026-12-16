@@ -2336,3 +2336,34 @@ fn merged_common_pdb_groups_match_lld_after_incremental_growth() {
         }
     }
 }
+
+/// lld-link stops reporting undefined symbols at /errorlimit (20 unless
+/// given; 0 lifts it), with a note naming the option; Bald listed them all.
+#[test]
+fn errorlimit_caps_undefined_symbol_reports() {
+    let Some(t) = fixture(&[]) else { return };
+    let mut source = String::new();
+    for i in 1..=25 {
+        source.push_str(&format!("int u{i}(void);\n"));
+    }
+    source.push_str("int main(void){ return 0");
+    for i in 1..=25 {
+        source.push_str(&format!(" + u{i}()"));
+    }
+    source.push_str("; }\n");
+    let object = t.cc("undefined.c", &source);
+    let errors = |args: &[&str]| {
+        let mut command = t.as_lld_link();
+        command
+            .args(["/nodefaultlib", "/entry:main", "/subsystem:console"])
+            .args(args)
+            .path_arg("/out", &t.path("undefined.exe"))
+            .arg(&object);
+        let error = run_err(&mut command);
+        let reported = (1..=25).filter(|i| error.contains(&format!("u{i}`"))).count();
+        (reported, error.contains("too many errors emitted, stopping now (use /errorlimit:0 to see all errors)"))
+    };
+    assert_eq!(errors(&[]), (20, true));
+    assert_eq!(errors(&["/errorlimit:3"]), (3, true));
+    assert_eq!(errors(&["/errorlimit:0"]), (25, false));
+}

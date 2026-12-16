@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-counters.workspace = true
 bald-par.workspace = true
 bald-env.workspace = true
 bald-input-cache-io.workspace = true

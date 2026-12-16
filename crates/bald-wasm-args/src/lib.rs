@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use bald_args_diagnostics::ColorMode;
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
 use bald_input_selection::wasm::{Mode as InputMode, Search};
-use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
+use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError, cache_policy};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
 use bald_wasm_options::Options;
@@ -348,7 +348,7 @@ fn parse_with(
                 "--lto-CGO" => opts.lto_adapter.codegen_level = Some(codegen_level(value()?)?),
                 "--lto-partitions" => workers.get_or_insert_default().partitions = Some(value()?),
                 "--save-temps" => opts.lto_adapter.save_temps = true,
-                "--thinlto-cache-policy" => opts.lto_adapter.cache_policy = Some(value()?.into()),
+                "--thinlto-cache-policy" => opts.lto_adapter.cache_policy = Some(cache_policy(value()?)?.into()),
                 "--thinlto-emit-index-files" => opts.lto_adapter.emit_indexes = true,
                 "--thinlto-emit-imports-files" => opts.lto_adapter.emit_imports = true,
                 "--thinlto-index-only" => {

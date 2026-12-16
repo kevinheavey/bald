@@ -31,13 +31,10 @@ pub fn keep_thp_off() {
 /// and with them every huge-page decision below. Mold clears it too.
 /// Nothing to undo after [`keep_thp_off`].
 pub fn clear_inherited_thp_disable() {
-    if THP_OFF.load(Ordering::Relaxed) {
-        return;
-    }
     #[cfg(target_os = "linux")]
     // SAFETY: both prctl calls take no pointers; the get returns 0 or 1.
     unsafe {
-        if libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1 {
+        if !THP_OFF.load(Ordering::Relaxed) && libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1 {
             libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0);
         }
     }

@@ -30,7 +30,9 @@ impl EmulationOptions {
     pub fn check_or_record<'a>(&mut self, option: &str, spelling: &'a str, i386: Option<bool>) -> Result<(), &'a str> {
         let invalid_on_i386 = match option {
             "--high-entropy-va" | "--disable-high-entropy-va" | "--no-high-entropy-va" => true,
-            "--large-address-aware" | "--disable-large-address-aware" => false,
+            // pe.em spells it `pe`, pep.em `pep`; neither takes the other's.
+            "--enable-extra-pep-debug" => true,
+            "--large-address-aware" | "--disable-large-address-aware" | "--enable-extra-pe-debug" => false,
             _ if option.starts_with("--enable-auto-image-base=") => false,
             _ => return Ok(()),
         };

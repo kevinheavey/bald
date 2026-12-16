@@ -567,6 +567,18 @@ fn expand_input_script<'link>(
     else {
         bail!("{}: unrecognized file type", path.as_path().display());
     };
+    // GNU ld's warning for an implicit script with output sections; lld gives none.
+    if !input.script_applied
+        && !context.input.lld()
+        && script.sections.as_ref().is_some_and(|sections| bald_script_overwrite::warns_positional(sections.commands()))
+    {
+        context.input.warn(format_args!("{} contains output sections; did you forget -T?", path.as_path().display()));
+    }
+    if !context.input.script_search_dirs_enabled() {
+        // -nostdlib: GNU ld and lld ignore SEARCH_DIR, also for the script's own INPUT and GROUP.
+        script.search_dirs.clear();
+        script.inputs.iter_mut().for_each(|entry| entry.search_dirs = 0);
+    }
     if !input.script_applied
         && (depth != 0 || checks_entries || input.dso_name.is_some())
         && !context.input.lld()

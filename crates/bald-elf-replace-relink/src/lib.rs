@@ -53,6 +53,8 @@ pub struct Attempt<'a> {
     parallel: bool,
     shuffled: bool,
     localizes: bool,
+    /// `--discard-all`: `.symtab` lists no input's locals.
+    discard_locals: bool,
     named_order: bool,
     shared: bool,
     /// The link packs relative relocations (`-z pack-relative-relocs`).
@@ -151,6 +153,7 @@ pub fn prepare<'cmd>(
         dead_reloc: elf.linking.z_flags.dead_reloc.clone(),
         miss: *miss,
         stats: args.common.stats,
+        discard_locals: args.common.discard_locals,
         parallel: args.common.threads != Some(1),
         localizes: elf.output_kind == OutputKind::Pie
             || elf.linking.ld_lld
@@ -627,6 +630,7 @@ fn place(
                 gc,
                 relax: attempt.relax,
                 lld: attempt.lld,
+                discard_locals: attempt.discard_locals,
                 dead_reloc: &attempt.dead_reloc,
                 unused: &unused,
                 exports,
