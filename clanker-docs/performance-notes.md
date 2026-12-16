@@ -2960,7 +2960,12 @@ ruff, whose jemalloc has real commons, still paid 4 ms in the pass's
 full path. Its three scans now run in parallel: 9.4 to 6.8 ms against
 bald-head's 5.2. With the first fix alone, typst came in at incremental
 0.975 and full 1.019, and ruff at incremental 0.858 and full 1.061. The
-remaining full-arm gap is `macho-icf`: typst +7.6 ms, ruff +2.4 ms.
+full arms then looked slower in `macho-icf` (typst +7.6 ms, ruff +2.4
+ms). A replay showed ICF at parity (30.1 against 30.7 ms). In the
+series, a full link that follows a build matches or beats bald-head on
+all three projects. One that follows Bald's own incremental link trails
+by 2-14 ms, because the forked child's leftover work overlaps it. ruff
+with both fixes (7921b43400): incremental 0.855, full 1.032.
 
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
