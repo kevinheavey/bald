@@ -5795,6 +5795,21 @@ fn relro_end_leaves_its_offset_and_norelro_ignores_it() {
     assert_eq!(sym(&norelro, "after"), start + 8);
 }
 
+/// Without a DATA_SEGMENT_RELRO_END there is no RELRO region to wait for, so
+/// even under the default `-z relro` DATA_SEGMENT_ALIGN keeps `.`'s page
+/// offset, as in GNU ld 2.44: `x` is 0x200000 plus `.`'s offset, not 0x200000.
+#[test]
+fn data_segment_align_without_relro_end_keeps_the_page_offset() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 2\n");
+    let script = "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) }\n\
+         dot = .; x = DATA_SEGMENT_ALIGN(0x200000, 0x1000); }\n";
+    for args in [&[][..], &["-z", "relro"], &["-z", "norelro"]] {
+        let exe = link_ok(&t, "dsa", script, args);
+        assert_eq!(sym(&exe, "x"), 0x200000 + (sym(&exe, "dot") & 0x1fffff), "{args:?}");
+    }
+}
+
 /// `--wrap=foo` renames what a `--defsym` alias and a script expression
 /// read, as it renames an undefined reference, in GNU ld and lld alike:
 /// `foo` reads `__wrap_foo` and `__real_foo` reads `foo`. Assigned names
