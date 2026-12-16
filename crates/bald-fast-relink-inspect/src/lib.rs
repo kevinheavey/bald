@@ -63,6 +63,9 @@ impl<P> Inspection<P> {
 }
 
 /// Read or map bytes with a stable identity and the timestamp to record.
+/// A candidate's bytes, the time they were read at and their hash.
+type Read = (InputBytes, Option<NoteTime>, u64);
+
 fn read_candidate(
     check: &FileCheck<'_>,
     observed: Option<MetadataIdentity>,
@@ -289,6 +292,7 @@ fn inspect_candidate<P>(
     observed: Option<MetadataIdentity>,
     limit: Reads<'_>,
     build: &Build<'_, P>,
+    read: Option<Read>,
 ) -> Result<Inspected<P>, FastRelinkMiss> {
     let check = candidate.check;
     let cannot_repair = candidate.kind == CandidateKind::SizeChanged || check.chash == UNKNOWN_CONTENT_HASH;
@@ -298,7 +302,13 @@ fn inspect_candidate<P>(
     if limit.requires_patch_entry && cannot_repair && !loaded.index.contains_key(check.cache_path.as_bytes()) {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let (data, verified_time) = read_candidate(check, observed, limit).ok_or(FastRelinkMiss::InputProofFailed)?;
+    let (data, verified_time, hashed) = match read {
+        Some((data, time, hash)) => (data, time, Some(hash)),
+        None => {
+            let (data, time) = read_candidate(check, observed, limit).ok_or(FastRelinkMiss::InputProofFailed)?;
+            (data, time, None)
+        }
+    };
     if !resize_fits(par, candidate, &data, limit) {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
@@ -308,7 +318,7 @@ fn inspect_candidate<P>(
     {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let new_content_hash = probe_hash(&data);
+    let new_content_hash = hashed.unwrap_or_else(|| probe_hash(&data));
     record_digest(limit, check, &data, new_content_hash);
     if candidate.kind == CandidateKind::SameSize {
         if data.len() as u64 != check.size {
@@ -358,7 +368,24 @@ fn inspect_serial<P: Send>(
         let repair = |c: &Candidate<'_, '_>| repaired(loaded, c, false);
         let same: Vec<Option<Inspected<P>>> =
             if parallel { par.iter(some).map(repair).collect() } else { some.iter().map(repair).collect() };
-        for (candidate, same) in some.iter().zip(same) {
+        // The others are read and hashed together: each archive's hash
+        // spreads only over its own members, and a Rust edit rewrites
+        // several libraries.
+        let unread: Vec<usize> = (same.iter().enumerate()).filter(|(_, same)| same.is_none()).map(|(i, _)| i).collect();
+        let mut read: Vec<Option<Read>> = (0..some.len()).map(|_| None).collect();
+        if parallel && unread.len() > 1 {
+            let reads: Vec<Option<Read>> = (par.iter(&unread))
+                .map(|&index| {
+                    let candidate = &some[index];
+                    let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
+                    let (data, time) = read_candidate(candidate.check, observed, limit)?;
+                    let hash = probe_hash(&data);
+                    Some((data, time, hash))
+                })
+                .collect();
+            unread.iter().zip(reads).for_each(|(&index, one)| read[index] = one);
+        }
+        for ((candidate, same), read) in some.iter().zip(same).zip(read) {
             // If the sweep found more candidates than the measured patch ceiling,
             // inspect at most eight actual edits before falling back. Timestamp-
             // only rebuilds do not count against that early sample.
@@ -367,7 +394,9 @@ fn inspect_serial<P: Send>(
             let observed = cfg!(target_os = "macos").then_some(candidate.observed).flatten();
             let inspected = match same {
                 Some(same) => same,
-                None => inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build)?,
+                None => {
+                    inspect_candidate(par, loaded, candidate, can_patch, candidates.len(), observed, limit, build, read)?
+                }
             };
             // Objects that keep their size when rebuilt are found changed one
             // by one: past what the backend places sooner than a full link,
@@ -416,6 +445,7 @@ fn inspect_batch<P: Send>(
             stable_reads.then_some(candidate.observed).flatten(),
             reads,
             build,
+            None,
         )
     };
     // Private prefix reads retain the cheap timestamp-only path. Sampling
