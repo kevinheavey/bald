@@ -186,6 +186,14 @@ pub fn build_load_segments(
 /// Zero output descriptions retain address cursors without owning a mapping.
 /// TLS NOBITS contributes to PT_TLS rather than the ordinary memory image.
 #[inline]
+fn has_load_payload(segment: &Segment, outsecs: &[OutputSection], order: &[OutputSectionId]) -> bool {
+    order[segment.first..=segment.last].iter().any(|id| {
+        let section = &outsecs[*id];
+        section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0)
+    })
+}
+
+#[inline]
 pub fn mapped_load_count(
     segments: &[Segment],
     outsecs: &[OutputSection],
@@ -195,13 +203,7 @@ pub fn mapped_load_count(
     segments
         .iter()
         .enumerate()
-        .filter(|(index, segment)| {
-            *index == 0 && headers_in_first
-                || order[segment.first..=segment.last].iter().any(|id| {
-                    let section = &outsecs[*id];
-                    section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0)
-                })
-        })
+        .filter(|(index, segment)| *index == 0 && headers_in_first || has_load_payload(segment, outsecs, order))
         .count()
 }
 /// Keep placement's virtual cursors, but omit empty mappings and their file tail.
@@ -215,11 +217,7 @@ pub fn omit_empty_loads(
     let mut file_end = headers_size;
     segments.retain(|segment| {
         let headers = segment.offset == 0 && segment.filesz >= headers_size;
-        let payload = segment.first <= segment.last
-            && order[segment.first..=segment.last].iter().any(|id| {
-                let section = &outsecs[*id];
-                section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0)
-            });
+        let payload = segment.first <= segment.last && has_load_payload(segment, outsecs, order);
         if !headers && !payload {
             return false;
         }
