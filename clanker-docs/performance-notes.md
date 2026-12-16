@@ -3463,3 +3463,29 @@ against 3ae7a71507 reverted): ruff --no-incremental 7.17 s against 7.38
 knows it will patch or re-place, so only a link certain to be full
 (not `--incremental`) is widened (2e24b38eac). Outputs agreed at every
 step.
+
+Where ruff's remaining margin sits (2026-12-16, main at f6e0b0b586;
+benchall 31 rounds: ruff over its output 70.3 against pinned Wild 71.6,
+every other link and mode by 7-37%):
+
+- User-mode CPU is equal (about 565 ms each). Bald's extra CPU is idle
+  waiting (135 against 59 ms) and page zeroing/allocation (40 against
+  20 ms): Bald allocates 45K fresh pages per link against Wild's 27K.
+  The grouped string merge is the largest share (11.3K pages: 24 MB of
+  32-byte records, 12 MB of fragment entries, its tables). A 24-byte
+  record without weakening the 128-bit fragment identity saves ~6 MB
+  (~0.3 ms); not built.
+- Expansion is CPU-saturated (~65 CPU-ms in 4.5 ms). Skipping the
+  `.gnu`/`.llvm` name search over members' section-name tables changed
+  neither CPU nor faults: the extracted members read those pages anyway.
+- The output unmap (5.5-6 ms at the end) is bound by ext4's per-file
+  `private_lock`, taken once per dirty page in `block_dirty_folio`.
+  Microbenchmark (157 MB, existing file): one unmapper 6-8 ms, two
+  3.2-4, four 2.8-3.3, eight 3.3-3.5; Bald's two-worker discard is
+  near the floor. Deferring the unmap past the build's release is not
+  possible: `execve` of a file with a live writable shared mapping fails
+  (ETXTBSY), checked on this 6.8 kernel. Parallel `pwrite` instead of
+  the mapping is 3-4x slower (ext4 serializes buffered writes per inode).
+- Extraction's drain is fully busy; its top costs are flat per-section
+  walks (`scan_sections` 14, `file_pre` 12, `object_parse_impl` 7
+  CPU-ms), led by section-name cache misses and the GC edge scan.
