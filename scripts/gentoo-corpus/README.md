@@ -117,3 +117,8 @@ dataset is built: the official binhost drops old versions.
 - Replay runs the linker from a bundle under `/corpus-tool` whose interpreter is
   patched with patchelf. It does not use `ld.so --library-path`: Bald reads
   `/proc/self/cmdline`, which would then include the loader's arguments.
+- GCC LTO links (inputs with `.gnu.lto_*` sections) rerun GCC through the plugin, so
+  the shim records `COLLECT_GCC`, `COLLECT_GCC_OPTIONS` and `COLLECT_LTO_WRAPPER`, and
+  `replay.py` binds the driver, `lto-wrapper`, `lto1`, `as`, `make` and their libraries
+  from `--base` into the sandbox. Files the compiler reads besides the linker's inputs
+  (an `.incbin` operand in inline assembly) are not captured, so such links cannot replay.

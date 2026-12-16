@@ -77,6 +77,17 @@ def linker_env(rec: dict) -> dict[str, str]:
     return {k: env[k] for k in LINKER_ENV if k in env}
 
 
+# GCC's LTO plugin runs lto-wrapper, which reruns the compiler driver from
+# these. Published with each case (replay.py passes them on), but not part of
+# the case ID, which predates them.
+GCC_LTO_ENV = ("COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER")
+
+
+def replay_env(rec: dict) -> dict[str, str]:
+    env = rec.get("env") or {}
+    return {**linker_env(rec), **{k: env[k] for k in GCC_LTO_ENV if k in env}}
+
+
 def add_base_ld_so_conf(rec: dict, base: Path, store: Path) -> None:
     """GNU ld reads /etc/ld.so.conf to find shared inputs' DT_NEEDED
     libraries. Records captured before ld-capture.py listed it get the base
@@ -466,7 +477,10 @@ def main() -> int:
                     "stderr": rec.get("stderr", "")[:4096], "reference_seconds": rec.get("seconds"),
                     "inputs": input_rows, "replay_status": rr["status"] if rr else None,
                     "ebuild_phase": rec.get("env", {}).get("EBUILD_PHASE"),
-                    "env": json.dumps(linker_env(rec), sort_keys=True),
+                    "env": json.dumps(replay_env(rec), sort_keys=True),
+                    # The reference replay ran GCC's LTO: replaying needs the
+                    # base root's compiler (replay.py --base).
+                    "needs_base": bool(rr and rr.get("gcc_lto") == "ran"),
                 })
         if not build_ok:
             exclusions.append({"kind": "package", "id": done["cpv"], "cp": done["cp"],

@@ -39,7 +39,7 @@ and is useful for any ELF linker, compiler or toolchain research.
 | Gentoo tree | [`{tree_commit_short}`](https://github.com/gentoo/gentoo/tree/{tree_commit}) |
 | Stage | `{stage3}` |
 | Profile | `default/linux/amd64/23.0` |
-| Compiler | GCC {gcc_version}, `CFLAGS="-O2 -pipe"`, no LTO, no debug info |
+| Compiler | GCC {gcc_version}, `CFLAGS="-O2 -pipe"`, no debug info, LTO only where a package enables it |
 | Reference linkers | LLD {lld_version} (default), GNU ld {bfd_version} (fallback) |
 | Packages attempted | {packages:,} |
 | Packages built | {packages_built:,} |
@@ -53,7 +53,8 @@ argument list (after the compiler driver's expansion), the working directory,
 every file the linker read (objects, archives, thin archive members, shared
 libraries, linker scripts, version scripts, response files) with its SHA-256,
 the symlinks met on the way to it, the environment variables the linker
-reads (`env`: `LD_RUN_PATH`, `LDEMULATION`, `GNUTARGET`, when set), and the
+reads (`env`: `LD_RUN_PATH`, `LDEMULATION`, `GNUTARGET`, and the GCC driver's
+`COLLECT_GCC`, `COLLECT_GCC_OPTIONS` and `COLLECT_LTO_WRAPPER`, when set), and the
 reference outcome: exit status, diagnostics, output type, output SHA-256 and
 GNU build ID. GNU ld cases list `/etc/ld.so.conf` among their inputs: GNU ld
 searches the directories it names for shared inputs' own dependencies.
@@ -109,6 +110,13 @@ python3 replay.py --store corpus/store --linker /path/to/ld.lld corpus/cases
 bubblewrap sandbox containing only the case's files, at their original
 absolute paths, and reports `linked`, `same-failure`, `different-failure` or
 `exit-mismatch`. To fetch everything, download the whole repository.
+
+Cases with `needs_base` are GCC LTO links: GNU ld's GCC plugin reruns the
+compiler (`lto-wrapper`, the `gcc` driver, `lto1`, `as`, `make`), which is not
+a link input. To replay them, `fetch-case.py --base-root corpus/base` also
+downloads the base system (one large tar object, the same one
+`runtime.parquet` uses) and unpacks it, and `replay.py --base corpus/base`
+takes the compiler from there, read-only, at its original paths.
 
 Anonymous downloads are rate limited by the Hub (a few thousand requests per
 five minutes); `fetch-case.py` merges nearby objects into one range request

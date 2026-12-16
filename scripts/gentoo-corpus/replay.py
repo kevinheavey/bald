@@ -13,6 +13,18 @@ missing input fails the link instead of silently resolving on the host.
 corpus base root; `ref-lld` and `ref-bfd` force one. Any other value is a host binary that is bundled with its shared
 libraries. A reference replay must reproduce the recorded exit status and, on
 success, the exact output bytes.
+
+GCC LTO: a GNU-mode link (GNU ld, or a linker run as ld.bfd) that loads GCC's
+liblto_plugin.so, carries the driver's COLLECT_* variables and has an input
+holding GCC LTO sections runs GCC again: the plugin starts lto-wrapper, which
+runs the driver named by COLLECT_GCC, lto1, the assembler and make. Those
+programs and their libraries are bound read-only from --base (the corpus
+base root; the dataset publishes it, see fetch-case.py --base-root) at their
+original paths, one file at a time and only where the case restored none;
+lto-wrapper gets TMPDIR=/tmp. Each result's `gcc_lto` is "ran" when the
+plugin compiled LTO code, "unused" when it loaded but claimed nothing, and
+"unavailable" (with `gcc_lto_problem`) when the toolchain was needed but
+--base could not provide it. Other records replay exactly as before.
 """
 
 from __future__ import annotations
@@ -20,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mmap
 import os
 import re
 import shlex
@@ -27,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -85,7 +99,12 @@ def bundle_tool(binary: Path, sysroot: Path | None, dest: Path, argv0: str) -> l
         raise SystemExit(f"no dynamic loader found for {binary}")
     # Point the copy at the bundled loader; LD_LIBRARY_PATH (set in the
     # sandbox) finds the bundled libraries. The tool then runs as itself, so
-    # argv and /proc/self/cmdline match a normal invocation.
+    # argv and /proc/self/cmdline match a normal invocation. GCC LTO replays
+    # set LD_LIBRARY_PATH to $ORIGIN/.corpus-tool-lib instead: the plugin's
+    # lto-wrapper, the driver, lto1 and as inherit it, and must load the base
+    # root's libraries, not the bundle's (an RPATH would do, but patchelf
+    # breaks some binaries' program headers when it adds one).
+    os.symlink("../lib", dest / "bin" / ".corpus-tool-lib")
     subprocess.run(["patchelf", "--set-interpreter", f"/corpus-tool/lib/{loader}",
                     str(dest / "bin" / argv0)], check=True)
     return [prog]
@@ -106,6 +125,21 @@ def base_root_links(base: Path) -> list[dict]:
             if entry.is_symlink():
                 links.append({"link": "/" + str(entry.relative_to(base)), "target": os.readlink(entry)})
     return links
+
+
+def record_args(record: dict, root: Path) -> list[str]:
+    """The record's arguments followed by the words of its restored response
+    files (order is not kept; callers look for options and paths)."""
+    cwd = record["cwd"]
+    args = list(record.get("args", []))
+    for rsp in record.get("response_files", []):
+        rp = root / rsp.get("real", rsp["path"] if rsp["path"].startswith("/")
+                            else os.path.join(cwd, rsp["path"])).lstrip("/")
+        try:
+            args += shlex.split(rp.read_text(errors="surrogateescape"))
+        except (OSError, ValueError):
+            pass
+    return args
 
 
 def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) -> list[str]:
@@ -155,15 +189,8 @@ def restore(record: dict, store: Path, root: Path, root_links: list[dict] = ()) 
     # Files the linker writes besides the output, and directories a path
     # argument walks through before "..", must exist (CMake passes
     # --dependency-file=DIR/link.d; version scripts arrive as a/b/../../x.map).
-    args = list(record.get("args", []))
     # Paths inside response files need the same directories.
-    for rsp in record.get("response_files", []):
-        rp = root / rsp.get("real", rsp["path"] if rsp["path"].startswith("/")
-                            else os.path.join(cwd, rsp["path"])).lstrip("/")
-        try:
-            args += shlex.split(rp.read_text(errors="surrogateescape"))
-        except (OSError, ValueError):
-            pass
+    args = record_args(record, root)
     for i, a in enumerate(args):
         value = a.split("=", 1)[1] if a.startswith("-") and "=" in a else a
         if a.startswith("-L") and "=" not in a:
@@ -213,6 +240,261 @@ def restore_ld_so_conf(record: dict, base: Path, root: Path) -> None:
             shutil.copyfile(src, dest)
 
 
+# GCC LTO. GNU ld, and Bald in GNU mode, load GCC's liblto_plugin.so (the
+# driver passes it to nearly every link). When an input holds GCC LTO IR, the
+# plugin runs lto-wrapper, which runs the driver named by COLLECT_GCC with
+# COLLECT_GCC_OPTIONS, and the driver runs lto1 and the assembler for each
+# partition (through make for -flto=N or auto). Those programs and their
+# libraries come from the base root, read-only, at their original paths.
+GCC_LTO_ENV = ("COLLECT_GCC", "COLLECT_GCC_OPTIONS", "COLLECT_LTO_WRAPPER")
+DRIVER_DIRS = ("/usr/local/bin", "/usr/bin", "/bin")
+
+
+def gcc_lto_plugin(args: list[str]) -> str | None:
+    """The path of GCC's LTO plugin if the arguments load it."""
+    for i, a in enumerate(args):
+        if a in ("-plugin", "--plugin") and i + 1 < len(args):
+            path = args[i + 1]
+        elif a.startswith(("-plugin=", "--plugin=")):
+            path = a.split("=", 1)[1]
+        else:
+            continue
+        if os.path.basename(path).startswith("liblto_plugin"):
+            return path
+    return None
+
+
+def resolve_in(base: Path, path: str) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """Resolve an absolute path inside base as the kernel would ("..": the
+    resolved parent). Returns the real path, the symlinks met (link, target)
+    and the real directories walked through."""
+    links: list[tuple[str, str]] = []
+    dirs: list[str] = []
+    pending = [c for c in path.split("/") if c]
+    cur = "/"
+    hops = 0
+    while pending:
+        comp = pending.pop(0)
+        if comp == ".":
+            continue
+        if comp == "..":
+            cur = os.path.dirname(cur)
+            continue
+        cand = os.path.join(cur, comp)
+        host = base / cand.lstrip("/")
+        if host.is_symlink():
+            hops += 1
+            if hops > 40:
+                raise OSError(f"too many symlinks resolving {path}")
+            target = os.readlink(host)
+            links.append((cand, target))
+            if target.startswith("/"):
+                cur = "/"
+            pending = [c for c in target.split("/") if c] + pending
+            continue
+        if pending:
+            dirs.append(cand)
+        cur = cand
+    return cur, links, dirs
+
+
+class GccToolchain:
+    """The base root's files a GCC LTO link runs, resolved once per driver."""
+
+    def __init__(self, base: Path, plugin: str, env: dict[str, str]):
+        self.base = base
+        self.files: list[str] = []
+        self.links: list[tuple[str, str]] = []
+        self.dirs: list[str] = []
+        self.error = ""
+        gcc_bins = sorted("/" + str(d.relative_to(base)) for d in base.glob("usr/*/gcc-bin/*") if d.is_dir())
+        self.path = ":".join([*DRIVER_DIRS, *gcc_bins])
+        driver = env["COLLECT_GCC"]
+        if "/" not in driver:
+            found = [d for d in self.path.split(":") if os.path.lexists(base / d.lstrip("/") / driver)]
+            if not found:
+                self.error = f"GCC driver {driver} not in the base root"
+                return
+            driver = os.path.join(found[0], driver)
+        wrapper = env["COLLECT_LTO_WRAPPER"]
+        # The programs the driver runs and every library they need, found
+        # inside the base root without its ld.so.cache (the sandbox has none,
+        # so a library found only through the cache would not load there).
+        script = r"""
+drv=$1; shift
+lto1=$("$drv" -print-prog-name=lto1); as=$("$drv" -print-prog-name=as)
+# make runs the partitions for -flto=N and auto. Bald hands the plugin a
+# /bin/sh proxy for lto-wrapper that may also run mkdir, ln and cp.
+extra=$(for p in make sh mkdir ln cp; do command -v $p; done)
+for f in "$drv" "$lto1" "$as" $extra "$@"; do
+  echo "prog $f"
+  ldd "$f" 2>&1 | while read -r a b c d; do
+    case "$a $b $c" in
+      *"not found"*) echo "missing $a ($f)";;
+      *" => /"*) echo "lib $c";;
+      /*) echo "lib $a";;
+    esac
+  done
+done
+"""
+        hide_cache = ["--ro-bind", "/dev/null", "/etc/ld.so.cache"] if (base / "etc/ld.so.cache").exists() else []
+        proc = subprocess.run(
+            ["bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", str(base), "/", *hide_cache,
+             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--clearenv", "--setenv", "PATH", self.path,
+             "--setenv", "LC_ALL", "C", "sh", "-c", script, "sh", driver, wrapper, plugin],
+            capture_output=True, text=True)
+        paths = []
+        for line in proc.stdout.splitlines():
+            kind, _, value = line.partition(" ")
+            if kind == "missing":
+                self.error = f"base root lacks library {value}"
+                return
+            if kind in ("prog", "lib"):
+                if not value.startswith("/"):
+                    self.error = f"GCC LTO program {value} not found in the base root"
+                    return
+                paths.append(value)
+        if proc.returncode != 0 or not paths:
+            self.error = f"cannot resolve the GCC LTO toolchain: {proc.stderr.strip()[:300]}"
+            return
+        for p in dict.fromkeys(paths):
+            real, links, dirs = resolve_in(base, p)
+            if not (base / real.lstrip("/")).is_file():
+                self.error = f"{p} is not a file in the base root"
+                return
+            self.files.append(real)
+            self.links += [l for l in links if l not in self.links]
+            self.dirs += [d for d in dirs if d not in self.dirs]
+        self.files = list(dict.fromkeys(self.files))
+
+    @staticmethod
+    def safe(root: Path, path: str) -> Path | None:
+        """root/path if the root has no symlink along it: the case's own
+        links (possibly absolute) must not redirect a write to the host."""
+        parts = [c for c in os.path.normpath(path).split("/") if c]
+        for i in range(1, len(parts)):
+            if (root / "/".join(parts[:i])).is_symlink():
+                return None
+        return root / "/".join(parts)
+
+    def install(self, root: Path) -> list[str]:
+        """Add the toolchain to a restored root; returns bwrap arguments
+        binding each file the root lacks. Files the case restored are left
+        alone, and only single files are bound, never a directory that could
+        hide restored inputs."""
+
+        def inside(path: str) -> Path | None:
+            return self.safe(root, path)
+
+        for d in self.dirs:
+            rd = inside(d)
+            if rd is not None and not os.path.lexists(rd):
+                rd.mkdir(parents=True, exist_ok=True)
+        for link, target in self.links:
+            lp = inside(link)
+            if lp is not None and not os.path.lexists(lp):
+                lp.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(target, lp)
+        binds = []
+        for f in self.files:
+            fp = inside(f)
+            if fp is None:
+                continue
+            if os.path.lexists(fp):
+                # Restored inputs are written without execute permission,
+                # but the case's copy of the loader or a library may now run.
+                if fp.is_file() and not fp.is_symlink():
+                    fp.chmod(fp.stat().st_mode | ((self.base / f.lstrip("/")).stat().st_mode & 0o111))
+                continue
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.touch()
+            binds += ["--ro-bind", str(self.base / f.lstrip("/")), f]
+        return binds
+
+
+def has_gcc_lto_ir(record: dict, root: Path) -> bool:
+    """True if a restored relocatable object or archive holds GCC LTO
+    sections (.gnu.lto_*), which the plugin claims and compiles. Other
+    plugin links do not run lto-wrapper and are replayed as before."""
+    cwd = record["cwd"]
+    for inp in record.get("inputs", []):
+        known = _lto_ir.get(inp.get("sha256"))
+        if known is not None:
+            if known:
+                return True
+            continue
+        path = inp["path"] if inp["path"].startswith("/") else os.path.normpath(os.path.join(cwd, inp["path"]))
+        found = False
+        try:
+            with open(root / inp.get("real", path).lstrip("/"), "rb") as f:
+                head = f.read(18)
+                rel = head[:4] == b"\x7fELF" and len(head) == 18 and int.from_bytes(head[16:18], "little") == 1
+                if rel or head[:8] == b"!<arch>\n":
+                    with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+                        found = m.find(b".gnu.lto_") != -1
+        except (OSError, ValueError):
+            pass
+        # Keyed by content: libgcc.a and friends are scanned once per run.
+        if "sha256" in inp:
+            _lto_ir[inp["sha256"]] = found
+        if found:
+            return True
+    return False
+
+
+_lto_ir: dict[str, bool] = {}
+
+
+_toolchains: dict[tuple, GccToolchain] = {}
+_toolchains_lock = threading.Lock()
+
+
+def gcc_lto_sandbox(base: Path, record: dict, args: list[str], root: Path) -> dict | None:
+    """For a record that loads GCC's LTO plugin and carries the driver's
+    COLLECT_* variables, install the base root's GCC LTO toolchain in root.
+    Returns None for other records, else {"binds", "env": bwrap arguments,
+    "resolutions": the plugin's resolution files, "problem": why the
+    toolchain could not be provided, or ""}."""
+    plugin = gcc_lto_plugin(args)
+    env = record.get("env") or {}
+    if plugin is None or not all(k in env for k in GCC_LTO_ENV):
+        return None
+    # The plugin writes its resolution file next to the driver's temporaries
+    # (Portage's T directory), which the case does not otherwise create. It
+    # writes it only when it claimed an input, so the file existing after the
+    # link shows that the link ran GCC's LTO.
+    resolutions = []
+    for a in args:
+        if a.startswith("-plugin-opt=-fresolution="):
+            res = os.path.normpath(os.path.join(record["cwd"], a.split("=", 2)[2]))
+            dest = GccToolchain.safe(root, os.path.dirname(res))
+            if dest is not None:
+                dest.mkdir(parents=True, exist_ok=True)
+                resolutions.append(res)
+    found = {"binds": [], "env": [], "resolutions": resolutions, "problem": ""}
+    if not has_gcc_lto_ir(record, root):
+        return found
+    if not (base / "usr").is_dir():
+        found["problem"] = f"no base root at {base}"
+        return found
+    key = (str(base), plugin, env["COLLECT_GCC"], env["COLLECT_LTO_WRAPPER"])
+    with _toolchains_lock:
+        tc = _toolchains.get(key)
+        if tc is None:
+            tc = _toolchains[key] = GccToolchain(base, plugin, env)
+    if tc.error:
+        found["problem"] = tc.error
+        return found
+    found["binds"] = tc.install(root)
+    envargs = [arg for k in GCC_LTO_ENV for arg in ("--setenv", k, env[k])]
+    # $ORIGIN: only the bundled linker (in /corpus-tool/bin) finds the
+    # bundle's libraries; programs it starts load the base root's.
+    envargs += ["--setenv", "LD_LIBRARY_PATH", "$ORIGIN/.corpus-tool-lib", "--setenv", "TMPDIR", "/tmp",
+                "--setenv", "PATH", "/corpus-tool/bin:" + tc.path]
+    found["env"] = envargs
+    return found
+
+
 # Recorded variables the linkers read: GNU ld (and Bald) take LD_RUN_PATH as
 # the output's run path when no -rpath is given.
 LINKER_ENV = ("LD_RUN_PATH", "LDEMULATION", "GNUTARGET")
@@ -258,12 +540,17 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             result["status"] = "incomplete"
             result["problems"] = problems[:10]
             return result
+        # LLD ignores -plugin; GNU ld and Bald in GNU mode load it.
+        gnu = "lld" not in os.path.basename(prefix[0])
+        lto = gcc_lto_sandbox(args.base, record, record_args(record, root), root) if gnu else None
+        lto_binds = lto["binds"] if lto else []
+        env = (lto or {}).get("env") or [
+            "--setenv", "LD_LIBRARY_PATH", "/corpus-tool/lib", "--setenv", "PATH", "/corpus-tool/bin"]
         cmd = [
             "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
-            "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool",
+            "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool", *lto_binds,
             "--dev", "/dev", "--proc", "/proc", "--chdir", record["cwd"],
-            "--clearenv", "--setenv", "LD_LIBRARY_PATH", "/corpus-tool/lib",
-            "--setenv", "PATH", "/corpus-tool/bin", "--setenv", "LC_ALL", "C",
+            "--clearenv", *env, "--setenv", "LC_ALL", "C",
             *linker_env(record), *prefix, *record["args"],
         ]
         start = time.monotonic()
@@ -273,6 +560,14 @@ def replay_one(args, tool: Path, prefix: list[str], rec_path: Path) -> dict:
             result["status"] = "timeout"
             return result
         result["seconds"] = round(time.monotonic() - start, 4)
+        if lto:
+            # "ran": GCC's LTO ran, so the case needs the base root's toolchain.
+            # Without the toolchain a linker may give up before the plugin
+            # writes the file (Bald checks for lto-wrapper first).
+            ran = any(os.path.lexists(root / r.lstrip("/")) for r in lto["resolutions"])
+            result["gcc_lto"] = "ran" if ran else "unavailable" if lto["problem"] else "unused"
+            if lto["problem"]:
+                result["gcc_lto_problem"] = lto["problem"]
         result["exit"] = proc.returncode
         full_stderr = proc.stderr.decode("utf-8", "replace")
         result["stderr"] = full_stderr[:2000]
@@ -340,7 +635,8 @@ def main() -> int:
     else:
         binaries = [Path(args.linker)]
     stamp = [(str(b.resolve()), b.stat().st_size, b.stat().st_mtime_ns) for b in binaries]
-    key = hashlib.sha256(repr((stamp, args.linker, args.argv0, str(args.base))).encode()).hexdigest()[:20]
+    # "origin-lib": bundles made before bin/.corpus-tool-lib existed.
+    key = hashlib.sha256(repr((stamp, args.linker, args.argv0, str(args.base), "origin-lib")).encode()).hexdigest()[:20]
     tooltop = args.scratch / "tools" / key
     reuse = (tooltop / "ready").exists()
     if not reuse:

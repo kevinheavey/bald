@@ -18,6 +18,13 @@ DIR/cases/<case_id>.json in the format replay.py reads:
     replay.py --store DIR/store --linker /path/to/bald DIR/cases
 
 --base may also be a local directory holding a dataset checkout.
+
+Cases with needs_base ran GCC's LTO (GNU ld with GCC's plugin running
+lto-wrapper, lto1 and as): replaying them needs the corpus base root, which
+--base-root DIR downloads (one object of a few GB) and unpacks into DIR:
+
+    fetch-case.py --base ... --out DIR --base-root DIR/base CASE_ID...
+    replay.py --store DIR/store --base DIR/base --linker ref --compare-bytes DIR/cases
 """
 
 from __future__ import annotations
@@ -79,6 +86,8 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--max-gap", type=int, default=4 << 20, help="merge ranges separated by at most this many bytes")
     ap.add_argument("--max-span", type=int, default=64 << 20, help="largest single range request")
+    ap.add_argument("--base-root", type=Path,
+                    help="also download the base root into this directory (for needs_base cases)")
     ap.add_argument("case_ids", nargs="*")
     args = ap.parse_args()
     idx = args.out / "index"
@@ -163,10 +172,49 @@ def main() -> int:
             "depfile": True,
             "root_symlinks": root_links,
             "env": json.loads(c.get("env") or "{}"),
+            "needs_base": bool(c.get("needs_base")),
         }
         (out_cases / f"{c['case_id']}.json").write_text(json.dumps(record) + "\n")
     print(f"{len(cases)} cases, {len(needed)} objects in {args.out}")
+    lto = sum(1 for c in cases if c.get("needs_base"))
+    if args.base_root:
+        fetch_base_root(args, idx, sums, objects)
+    elif lto:
+        print(f"{lto} cases ran GCC's LTO and need the base root: rerun with --base-root DIR "
+              "and pass replay.py --base DIR", file=sys.stderr)
     return 0
+
+
+def fetch_base_root(args, idx: Path, sums: dict[str, str], objects: dict[str, dict]) -> None:
+    """Unpack the base root (runtime.parquet's base_sha256 object) into
+    --base-root, checking its SHA-256."""
+    if (args.base_root / "usr").is_dir():
+        print(f"{args.base_root} already holds a root", file=sys.stderr)
+        return
+    if not (idx / "runtime.parquet").exists():
+        (idx / "runtime.parquet").write_bytes(get(args.base, "runtime.parquet"))
+    if sums.get("runtime.parquet") != hashlib.sha256((idx / "runtime.parquet").read_bytes()).hexdigest():
+        raise SystemExit("runtime.parquet: checksum mismatch with SHA256SUMS")
+    digests = set(pq.read_table(idx / "runtime.parquet", columns=["base_sha256"])["base_sha256"].to_pylist())
+    if len(digests) != 1:
+        raise SystemExit(f"expected one base root in runtime.parquet, found {len(digests)}")
+    o = objects[digests.pop()]
+    args.base_root.mkdir(parents=True, exist_ok=True)
+    tar = args.base_root.with_name(args.base_root.name + ".tar")
+    with open(tar, "wb") as out:
+        subprocess.run(["zstd", "-q", "-d", "-c"], input=get(args.base, o["pack"], o["offset"], o["stored_size"]),
+                       stdout=out, check=True)
+    h = hashlib.sha256()
+    with open(tar, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    if h.hexdigest() != o["sha256"]:
+        tar.unlink()
+        raise SystemExit("base root object failed verification")
+    owner = ["--numeric-owner", "-p"] if os.geteuid() == 0 else ["--no-same-owner"]
+    subprocess.run(["tar", "-xf", str(tar), *owner, "-C", str(args.base_root)], check=True)
+    tar.unlink()
+    print(f"base root in {args.base_root}", file=sys.stderr)
 
 
 if __name__ == "__main__":
