@@ -11,8 +11,11 @@ pub struct StatePair {
     pub shared: AtomicU8,
 }
 
-/// Slots from which [`Slots::new`] fills its buffers in parallel.
-const PARALLEL_FILL: usize = 1 << 18;
+/// Slots from which [`Slots::new`] fills its buffers in parallel. The fill
+/// sits between the lazy table's routing and its shards, on the path to
+/// archive extraction: ruff's 240K slots took 0.4 ms on one thread, 0.2 in
+/// parallel.
+const PARALLEL_FILL: usize = 1 << 12;
 
 /// Immutable provider records and independently mutable, compact state pairs.
 /// Builders receive disjoint metadata slices; handles are published only after
