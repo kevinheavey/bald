@@ -3282,8 +3282,9 @@ instructions each). Wild's lead comes from 16 SMT threads (70.4 ms; every
 phase gains), where Bald gains nothing: 16 workers inside the automatic
 route (300-500 inputs pick 12) were level or slower on ruff and
 rust-analyzer. `--threads=16` under a 16-CPU `taskset` is no explicit width
-(`resolve_request` treats it as automatic); `BALD_THREADS=16` is, and it
-also leaves the automatic routes (ruff fresh +14 ms).
+(`resolve_request` treats it as automatic); `BALD_THREADS=16` was, and it
+also left the automatic routes (ruff fresh +14 ms). Since then both
+spellings resolve alike: a full-capacity count routes automatically.
 
 Bald's serial startup to the first expansion is ~3 ms on ruff, mostly a
 `stat` per input (pricing, 0.8 ms on one thread below 1024 inputs) and the

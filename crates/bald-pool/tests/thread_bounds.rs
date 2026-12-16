@@ -143,3 +143,36 @@ fn embedding_capacity_survives_small_pool_transitions_and_nested_work() {
         assert_eq!(actual, 4950);
     }
 }
+
+#[test]
+fn environment_and_cli_requests_resolve_alike() {
+    // `BALD_THREADS=N` is `--threads=N`: a count of every usable CPU or more
+    // routes automatically either way, and smaller counts stay explicit.
+    if let Some(value) = std::env::var_os("BALD_TEST_LIKE_CLI_CHILD") {
+        let n: usize = value.to_str().unwrap().parse().unwrap();
+        bald_env::check().unwrap();
+        let (environment, requested) = bald_pool::resolve_request(bald_env::workers(), None);
+        let (cli_environment, cli_requested) = bald_pool::resolve_request(WorkerConfig::default(), Some(n));
+        assert_eq!(
+            bald_pool::allows_automatic_route(environment, requested),
+            bald_pool::allows_automatic_route(cli_environment, cli_requested)
+        );
+        assert_eq!(threads(environment, requested), threads(cli_environment, cli_requested));
+        assert_eq!(bald_pool::allows_automatic_route(environment, requested), n == MAX_THREADS);
+        return;
+    }
+    for n in [1, MAX_THREADS] {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "environment_and_cli_requests_resolve_alike"])
+            .env("BALD_TEST_LIKE_CLI_CHILD", n.to_string())
+            .env("BALD_THREADS", n.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}

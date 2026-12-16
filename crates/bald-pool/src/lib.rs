@@ -131,6 +131,9 @@ pub fn allows_automatic_route(environment: bald_env::WorkerConfig, requested: Op
 /// The automatic router picks better per-phase widths than all CPUs (SMT siblings slow the
 /// memory-bound phases), never wider than requested: such a request routes
 /// automatically. Smaller requests, which limit CPU use, are kept exactly.
+/// `BALD_THREADS` is the same request as `--threads` and is normalized the
+/// same way (it once stayed explicit at full capacity, leaving the automatic
+/// routes: `BALD_THREADS=16` and `--threads=16` linked differently).
 /// One worker always stays explicit: automatic routing cannot use fewer, and
 /// checking host capacity would add unnecessary topology and cgroup probes.
 #[inline]
@@ -138,9 +141,12 @@ pub fn resolve_request(
     environment: bald_env::WorkerConfig,
     requested: Option<usize>,
 ) -> (bald_env::WorkerConfig, Option<usize>) {
-    let environment = if requested.is_some() { bald_env::WorkerConfig::default() } else { environment };
-    let requested = requested.filter(|&n| n == 1 || n < bald_pool_topology::usable_cpus());
-    (environment, requested)
+    let explicit = |n: usize| n == 1 || n < bald_pool_topology::usable_cpus();
+    let environment = match (requested, environment.threads()) {
+        (None, Some(n)) if explicit(n) => environment,
+        _ => bald_env::WorkerConfig::default(),
+    };
+    (environment, requested.filter(|&n| explicit(n)))
 }
 
 /// Workers to run the parallel phases with.
