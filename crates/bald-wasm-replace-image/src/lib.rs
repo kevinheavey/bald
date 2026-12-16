@@ -87,6 +87,9 @@ impl DataRoom {
         let start = self.0.partition_point(|&(at, _)| at < address);
         self.0[start..].iter().take_while(|&&(at, _)| at == address).any(|&(_, size)| len <= size)
     }
+    pub fn data(&self) -> &[(u64, u64)] {
+        &self.0
+    }
 }
 
 pub struct Image<'a> {

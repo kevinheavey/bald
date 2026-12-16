@@ -117,6 +117,29 @@ impl<'s> Old<'s> {
         at.is_multiple_of(1 << chunk.alignment().min(32)).then_some(at)
     }
 
+    /// Where a placed input's new segment of `len` bytes, aligned to
+    /// `1 << align`, goes: a replaced input's (`replaced`) in what the
+    /// replaced inputs' old data left free, which no successor kept and no
+    /// unchanged input holds, rewritten there; else in the memory room.
+    pub fn place_new(
+        &self,
+        (memory, claimed): (&mut bald_wasm_room::DataExtent, &mut bald_wasm_replace_check::indices::Claimed),
+        replaced: bool,
+        align: u32,
+        len: u64,
+    ) -> Result<bald_wasm_replace_check::indices::SegmentPlacement, String> {
+        use bald_wasm_replace_check::indices::SegmentPlacement;
+        let mut free = |&(at, size): &(u64, u64)| {
+            let base = at.checked_next_multiple_of(1 << align)?;
+            (base.checked_add(len)? <= at.checked_add(size)?).then(|| claimed.claim(base, len)).flatten()
+        };
+        if let Some(range) = self.room.data().iter().filter(|_| replaced).find_map(&mut free) {
+            return Ok(SegmentPlacement::Retained(range));
+        }
+        let at = memory.reserve_aligned(align, len).ok_or("the memory room is used up")?;
+        Ok(SegmentPlacement::New(at))
+    }
+
     pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {
         self.constants.get(constant.0).copied()
     }

@@ -3043,6 +3043,17 @@ fn grown_data_no_other_unit_refers_to_moves() {
     }
 }
 
+/// A re-placed unit's new data fills what its dropped data left free, as
+/// a fresh link of the edit behaves.
+#[test]
+fn new_data_fills_what_dropped_data_left() {
+    let b1 = "int tab[16] = {1, 2, 3, 4, 5, 6, 7, 8};\nint keep = 3;\nint g(int x) { tab[x] += keep; return tab[x]; }\n";
+    let b2 = "short fresh[6] = {9, 8, 7};\nint keep = 3;\nchar more[5] = {4};\n\
+              int g(int x) { fresh[x] += keep; more[x] += 1; return fresh[x] * 10 + more[x]; }\n";
+    let own = "int g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return g(1) * 1000 + g(0); }\n";
+    re_places_behave_as_scratch(&[], &["-O1"], &[("a.rcgu.c", own, own), ("b.rcgu.c", b1, b2)]);
+}
+
 /// A re-placed unit's string literals take the places the link merged
 /// them into, as a fresh link merges them, rather than copies: equal
 /// literals of two units stay one string, and an edit that adds one

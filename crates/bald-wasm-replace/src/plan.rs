@@ -216,27 +216,27 @@ pub fn plan<'a>(
     }
     let replacing = placings.len();
     crate::pull::pull(opts, &image, (state, &old), &mut placings, pull_from)?;
-    // The rest is new: it goes in the memory room, zeros needing no bytes.
+    // The rest is new: in old data left free, or the memory room, zeros needing no bytes.
     let mut memory = state.memory;
     let mut new_data = Vec::new();
     for (oi, placing) in placings.iter_mut().enumerate() {
         for di in 0..placing.segments.len() {
             let alignment_power = placing.object.data[di].alignment().min(32);
             if let Some(base) = placing.segments[di] {
-                if !base.base().is_multiple_of(1u64 << alignment_power) {
-                    return Err("a retained segment needs greater alignment".into());
-                }
+                let aligned = base.base().is_multiple_of(1u64 << alignment_power);
+                aligned.then_some(()).ok_or("a retained segment needs greater alignment")?;
                 continue;
             }
             if !placing.want.1[di] {
                 continue;
             }
             let chunk = &placing.object.data[di];
-            let at = memory
-                .reserve_aligned(alignment_power, chunk.bytes.len() as u64)
-                .ok_or("the memory room is used up")?;
-            placing.segments[di] = Some(SegmentPlacement::New(at));
-            if chunk.bytes.iter().any(|&b| b != 0) || !chunk.relocs.is_empty() {
+            let len = chunk.bytes.len() as u64;
+            let at = old.place_new((&mut memory, &mut claimed), oi < replacing, alignment_power, len)?;
+            placing.segments[di] = Some(at);
+            if let SegmentPlacement::New(at) = at
+                && (chunk.bytes.iter().any(|&b| b != 0) || !chunk.relocs.is_empty())
+            {
                 new_data.push((at, oi, di));
             }
         }

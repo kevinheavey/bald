@@ -96,7 +96,8 @@ leaves room in memory after the data, so its memory (or the minimum of an
 of the largest memory allowed (4 GiB, or 16 GiB for wasm64), less
 `--initial-heap`.
 When only rustc codegen units (`*.rcgu.o`) changed, an `--incremental` relink
-behaves as a full link but is not its image. It keeps every function import
+behaves as a full link but is not its image. Edited units' new data takes
+space their old data left free, then the room after the data. It keeps every function import
 the image has, and the constructors of the archive members it linked: the
 full link records, for each import and for each member with constructors,
 retained data or other effects, chains of references from a root to it, and
