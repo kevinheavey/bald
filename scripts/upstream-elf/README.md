@@ -16,8 +16,10 @@ command's process group on timeout and shows the end of its log.
 
 ## What counts as a linked program
 
-The runner builds a [Rust linker driver](../../crates/bald-test-support-upstream-elf/src/main.rs)
-with Cargo and gives Clang its path. After each successful executable link
+The runner builds a [Rust linker driver](../../crates/bald-validate/examples/upstream-elf/main.rs)
+as a test-only example of `bald-validate` and gives Clang its path.
+The driver hashes executables with `sha2` and invokes the linkers as
+separate processes. After each successful executable link
 the driver checks the ELF architecture, file type and entry point, then
 records the path and SHA-256 digest under a file lock. After the tests, every
 path in [programs.json](programs.json) must have a matching link record for
@@ -41,7 +43,10 @@ Bald's outputs against their own inputs.
 
 CI reports linked targets, validator results and upstream checks separately.
 Only `verified` counts toward validator coverage. An `unsupported` result is
-reported with its reason and leaves the checks running. Contradictions and
+reported with its reason and leaves the checks running. CI passes
+`--require-verified` so any unsupported program fails the job after the
+summary and per-program results are written. Omit the flag locally to
+survey coverage on a different toolchain. Contradictions and
 validator errors, including invalid inputs, malformed reports and inconsistent
 exit codes, fail the run after the upstream checks. Missing links, missing
 validator records and failed upstream tests remain hard failures.
@@ -77,7 +82,7 @@ UPSTREAM_MUTATIONS=1 python3 scripts/upstream-elf/run.py target/debug/bald-elf -
 UPSTREAM_MUTATIONS=1 bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
 ```
 
-After the regular CLI verifies a target, the [Rust driver](../../crates/bald-test-support-upstream-elf/src/mutations.rs)
+After the regular CLI verifies a target, the [Rust driver](../../crates/bald-validate/examples/upstream-elf/mutations.rs)
 captures its invocation while the inputs still exist. It pins the original
 build ID as a literal when present and requires the clean executable to
 verify again with that policy. This prevents a stale checksum from
@@ -100,7 +105,7 @@ influence site selection.
 | `relative_pointers` | Exchange relative relocation addends and their matching initial pointer values. |
 | `unwind_index` | Swap two unwind record references, leaving the lookup keys sorted. |
 
-The [coordinated mutations](../../crates/bald-test-support-upstream-elf/src/mutations/coordinated.rs)
+The [coordinated mutations](../../crates/bald-validate/examples/upstream-elf/mutations/coordinated.rs)
 exercise cases where several pieces of the executable agree with each other
 but disagree with the link inputs.
 

@@ -8,6 +8,7 @@ mod validation;
 use anyhow::{Context, Result, ensure};
 use object::read::elf::ElfFile64;
 use object::{Architecture, Object, ObjectKind, ObjectSegment, SegmentFlags, elf};
+use sha2::{Digest, Sha256};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -38,7 +39,7 @@ fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
     }
     let bytes = fs::read(&path)?;
     executable(&bytes)?;
-    let hash = bald_sha256::sha256(&bytes);
+    let hash: [u8; 32] = Sha256::digest(&bytes).into();
     let digest: String = hash.iter().map(|b| format!("{b:02x}")).collect();
     let validation = validation::selected(&path, linker, args, &bytes, &hash)?;
     let mut line = serde_json::to_vec(&(path, digest, validation))?;

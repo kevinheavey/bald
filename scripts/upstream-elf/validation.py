@@ -26,7 +26,8 @@ def check_records(records, expected):
 
 
 class Report:
-    def __init__(self, path):
+    def __init__(self, path, *, require_verified=False):
+        self.require_verified = require_verified
         self.path = path
         self.projects = {}
         self.rows = []
@@ -49,7 +50,7 @@ class Report:
               f"{counts['unsupported']} unsupported, {counts['contradiction']} contradictions, "
               f"{counts['error']} errors", flush=True)
         for name, result in programs.items():
-            if result["status"] in {"contradiction", "error"}:
+            if result["status"] != "verified":
                 print(f"{project}/{name}: {result['reason']}", flush=True)
 
     @staticmethod
@@ -74,5 +75,7 @@ class Report:
                 stream.write(text)
         if self.totals["contradiction"] or self.totals["error"]:
             raise SystemExit("bald-validate found contradictions or could not complete a check")
+        if self.require_verified and self.totals["unsupported"]:
+            raise SystemExit(f"bald-validate does not support {self.totals['unsupported']} required program(s)")
         if self.mutations:
             self.mutations.finish()

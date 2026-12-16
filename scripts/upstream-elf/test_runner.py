@@ -203,6 +203,21 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(json.loads(report.path.read_text())["totals"],
                              {"linked": 2, "unsupported": 1, "contradiction": 1, "error": 0, "verified": 0})
 
+    def test_required_coverage_keeps_unsupported_evidence_without_mutations(self):
+        with mock.patch.dict(os.environ, {"UPSTREAM_MUTATIONS": "0", "GITHUB_STEP_SUMMARY": str(self.root / "summary")}):
+            report = validation.Report(self.root / "report.json", require_verified=True)
+            report.add("first", {"ok": {"status": "verified"}})
+            report.finish()
+            report.add("second", {"lost": {"status": "unsupported", "reason": "new option"}})
+            report.add("third", {"ok": {"status": "verified"}})
+            with self.assertRaisesRegex(SystemExit, "1 required program"):
+                report.finish()
+            saved = json.loads(report.path.read_text())
+            self.assertEqual(saved["projects"]["second"]["programs"]["lost"]["reason"], "new option")
+            self.assertEqual(saved["totals"], {"linked": 3, "verified": 2, "unsupported": 1,
+                                                "contradiction": 0, "error": 0})
+            self.assertIn("| Total | 3 | 2 | 1 | 0 | 0 |", (self.root / "summary").read_text())
+
     def test_ctest_rejects_duplicates_and_skips(self):
         report = self.root / "results.xml"
         for second in ('name="one" status="run"', 'name="two" status="notrun"'):

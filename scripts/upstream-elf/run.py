@@ -26,17 +26,17 @@ NIGHTLY = {"libsndfile", "libjpeg-turbo", "coreutils", "toybox"}
 
 def build_tools():
     # Cargo can put the executable outside target/debug (e.g. CARGO_TARGET_DIR).
-    package = "bald-test-support-upstream-elf"
+    driver = "upstream-elf"
     # Amortize an optimized validator build over thousands of checks.
     profile = "ci-test" if os.environ.get("UPSTREAM_MUTATIONS") == "1" else "dev"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "--profile", profile, "-p", package,
-         "-p", "bald-validate", "--message-format=json-render-diagnostics"],
+        ["cargo", "build", "--locked", "--profile", profile, "-p", "bald-validate",
+         "--bin", "bald-validate", "--example", driver, "--message-format=json-render-diagnostics"],
         cwd=HERE, text=True, env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"})
     binaries = {item["target"]["name"]: item["executable"]
                 for item in map(json.loads, output.splitlines())
                 if item["reason"] == "compiler-artifact" and item["executable"]}
-    return binaries[package], binaries["bald-validate"]
+    return binaries[driver], binaries["bald-validate"]
 
 
 def check_digest(path, digest):
@@ -327,6 +327,8 @@ def main():
     parser.add_argument("bald", type=Path)
     parser.add_argument("--project", action="append", choices=sorted(PROGRAMS))
     parser.add_argument("--extended", action="store_true", help="Include the nightly projects")
+    parser.add_argument("--require-verified", action="store_true",
+                        help="Fail after reporting if any selected Bald program is unsupported")
     parser.add_argument("--full", action="store_true", help="Run the full Netpbm suite")
     parser.add_argument("--archives", type=Path, default=Path("target/upstream-sources"))
     parser.add_argument("--report", type=Path, default=Path("target/upstream-validation/packages.json"))
@@ -351,7 +353,7 @@ def main():
         if not paths or len(paths) != len(set(paths)):
             parser.error(f"empty or duplicate {package} program list")
     driver, validator = build_tools()
-    report = validation.Report(args.report)
+    report = validation.Report(args.report, require_verified=args.require_verified)
     total = 0
     defaults = [p for p in sources if args.extended or p not in NIGHTLY]
     for package in dict.fromkeys(args.project or defaults):

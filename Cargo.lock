@@ -22278,19 +22278,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-test-support-upstream-elf"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bald-sha256",
- "bald-validate",
- "bald-validate-invocation",
- "iced-x86",
- "object",
- "serde_json",
-]
-
-[[package]]
 name = "bald-test-support-verdict"
 version = "1.0.0"
 
@@ -22465,6 +22452,7 @@ dependencies = [
 name = "bald-validate"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bald-validate-application",
  "bald-validate-archive",
  "bald-validate-bindings",
@@ -22491,7 +22479,10 @@ dependencies = [
  "bald-validate-slots",
  "bald-validate-startup",
  "bald-validate-tls",
+ "iced-x86",
+ "object",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

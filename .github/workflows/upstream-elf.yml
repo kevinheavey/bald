@@ -68,7 +68,7 @@ jobs:
         env:
           UPSTREAM_MUTATIONS: ${{ (github.event_name == 'schedule' || inputs.extended) && '1' || '0' }}
         run: >-
-          python3 scripts/upstream-elf/run.py target/debug/bald-elf
+          python3 scripts/upstream-elf/run.py target/debug/bald-elf --require-verified
           ${{ inputs.full && '--full' || '' }}
           ${{ (github.event_name == 'schedule' || inputs.extended) && '--extended' || '' }}
       - name: Set up uv for LLVM test tools
