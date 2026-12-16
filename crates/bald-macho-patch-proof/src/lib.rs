@@ -2,6 +2,7 @@
 mod image;
 use crate::image::{OutputImage, Pages};
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
+use bald_input_fingerprint::UNKNOWN_CONTENT_HASH;
 use bald_input_load::InputContext;
 use bald_macho_input::MachoObject;
 use bald_macho_patch_saved::{Edit, Saved};
@@ -10,6 +11,7 @@ use bald_macho_patch_snapshot::fingerprint::{
 };
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecord, Snapshot, path_beside};
+use rayon::prelude::*;
 use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
@@ -221,9 +223,8 @@ fn patch_file<'link>(
     if members.len() != record.members.len() {
         return Err("a changed archive gained or lost members".into());
     }
-    // Members match by codegen unit (`bald_rustc_unit_name`), in the
-    // order that placed them: a rustc rebuild renames only each unit's
-    // per-invocation component, keeping its length.
+    // Members match by codegen unit (`bald_rustc_unit_name`), in the order that placed them: a rustc rebuild
+    // renames only each unit's per-invocation component, keeping its length.
     let now_names: Vec<String> = (members.iter()).map(|member| member_name(name, member.name)).collect();
     let pairs = bald_rustc_unit_name::match_units(
         record.members.iter().map(|member| member.name.as_str()),
@@ -232,26 +233,25 @@ fn patch_file<'link>(
     if (pairs.iter().enumerate()).any(|(index, &pair)| pair != Some(index)) {
         return Err("a changed archive's members were replaced or reordered".into());
     }
-    for ((member, mut recorded), now) in members.iter().zip(record.members_mut()).zip(now_names) {
+    // The general placer keeps member digests, which an ordinary snapshot may omit; the archive's hash noted most.
+    let hash = bald_input_fingerprint::archive::member_hash(data, changed.content_hash);
+    let content = |member: &[u8], kind: &_| match !retain_member_hashes && can_omit_member_hash(kind, member) {
+        true => UNKNOWN_CONTENT_HASH,
+        false => hash(member),
+    };
+    let contents: Vec<u64> =
+        par.iter(&members).zip(par.iter(&record.members)).map(|(m, r)| content(m.data, &r.kind)).collect();
+    for (((member, mut recorded), now), content) in
+        members.iter().zip(record.members_mut()).zip(now_names).zip(contents)
+    {
         if now != recorded.name {
             if now.len() != recorded.name.len() {
                 return Err("a changed archive's member was renamed to another length".into());
             }
-            member_renames.push((
-                format!("{}({})", changed.cache_path, recorded.name),
-                format!("{}({})", changed.cache_path, now),
-            ));
+            let path = &changed.cache_path;
+            member_renames.push((format!("{path}({})", recorded.name), format!("{path}({now})")));
             recorded.rename(now);
         }
-        // Ordinary snapshots can prove selected plain bytes against the
-        // output instead of hashing a large member a second time. Keep the
-        // digest for the general incremental placer, which uses it to skip
-        // unchanged members even when a different member changes shape.
-        let content = if !retain_member_hashes && can_omit_member_hash(&recorded.kind, member.data) {
-            bald_input_fingerprint::UNKNOWN_CONTENT_HASH
-        } else {
-            bald_input_fingerprint::probe_hash(member.data)
-        };
         patch_member(recorded, member.name, member.data, content, pages)?;
     }
     Ok(())
@@ -266,7 +266,7 @@ fn patch_member<'input>(
 ) -> Result<(), String> {
     // Zero is unknown, never an equality proof, including two successive
     // ordinary archive patches whose large members were not hashed.
-    if content != bald_input_fingerprint::UNKNOWN_CONTENT_HASH && content == record.content {
+    if content != UNKNOWN_CONTENT_HASH && content == record.content {
         return Ok(());
     }
     if bald_macho_patch_snapshot::loading::Loading::of(data) != Some(record.loading) {
