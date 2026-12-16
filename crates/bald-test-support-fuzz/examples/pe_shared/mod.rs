@@ -282,6 +282,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     let tools: &[&str] = match name {
         "archive-members-pe" => &["clang"],
         "weak-resolution-pe" => &[],
+        "export-relink-pe" => &["clang"],
         "unwind-semantic-pe" => &["clang++", "llvm-nm"],
         "pdb-semantic-pe" => &["clang++", "llvm-pdbutil", "llvm-symbolizer", "llvm-readobj"],
         _ if mingw => &["clang", "llvm-nm", "llvm-ar"],
@@ -376,6 +377,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
         "icf-semantic-pe" => "cases with folds",
         "pdb-semantic-pe" => "data symbols compared",
         "weak-resolution-pe" => "cases both linkers link",
+        "export-relink-pe" => "edits patched",
         _ => "",
     };
     for ((arch, mode), (total, measure)) in &tallies {

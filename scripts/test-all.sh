@@ -368,7 +368,8 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
              fuzz-response fuzz-macho \
              fuzz-macho-semantic fuzz-coff fuzz-gc-semantic-pe fuzz-icf-semantic-pe \
              fuzz-init-order-pe fuzz-tls-semantic-pe fuzz-unwind-semantic-pe \
-             fuzz-archive-members-pe fuzz-pdb-semantic-pe fuzz-weak-resolution-pe; do
+             fuzz-archive-members-pe fuzz-pdb-semantic-pe fuzz-weak-resolution-pe \
+             fuzz-export-relink-pe; do
         fuzz_command "$f"
         fuzz_start "$f" "${runner[@]}" "$FUZZ_SECS" "${fuzz_seed[@]}"
     done
