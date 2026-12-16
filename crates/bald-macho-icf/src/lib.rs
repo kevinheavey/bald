@@ -18,8 +18,10 @@
 //! `safe` folds, as ld64.lld does, any atom whose names clang's `-faddrsig`
 //! tables (`__DATA,__llvm_addrsig`) leave out: no object takes their
 //! addresses to compare them. An object without a table makes everything it
-//! defines or names significant elsewhere, and in it `safe` folds what
-//! deduplication folds, so it never folds less than the default. `all` may
+//! defines or names significant elsewhere, and `safe` folds none of its
+//! atoms, as ld64.lld does. Deduplication's rule would fold its local and
+//! hidden functions even when the program compares their pointers, which
+//! is what `safe` promises not to change. `all` may
 //! change the result of comparing two function pointers, the flag's
 //! documented contract.
 

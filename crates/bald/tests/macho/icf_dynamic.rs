@@ -443,8 +443,9 @@ fn icf_preserves_exception_handling() {
 /// ld64.lld does: exported, hidden and local functions alike, but not one
 /// whose address some object takes, whether its own object (`_ta`) or
 /// another (`_xa`, named in the other object's table as an undefined). The
-/// table itself is not output. An object without a table folds what
-/// deduplication folds, never its exported functions.
+/// table itself is not output. An object without a table folds nothing:
+/// clang emits none for Apple targets by default, and any address such an
+/// object takes may be compared.
 #[test]
 fn icf_safe_folds_what_no_addrsig_table_observes() {
     let Some(t) = Md::with_tools() else { return };
@@ -495,10 +496,14 @@ fn icf_safe_folds_what_no_addrsig_table_observes() {
     for (pair, fold) in expected {
         assert_eq!(folded(&reference, pair), fold, "ld64.lld --icf=safe, _{pair}");
     }
-    // Without a table: what deduplication folds, and exported code stays.
+    // Without a table any address may be compared, `_ta` and `_tb`'s are:
+    // nothing folds, as ld64.lld leaves it.
     let untabled = link("untabled.dylib", &[&without], true);
-    for (pair, fold) in [("g", false), ("h", true), ("s", true), ("x", false)] {
-        assert_eq!(folded(&untabled, pair), fold, "no table, _{pair}");
+    let reference = t.path("untabled-reference.dylib");
+    Command::new(ld64()).args(base).args(["--icf=safe", "-o"]).arg(&reference).arg(&without).checked_output();
+    for (pair, _) in expected {
+        assert!(!folded(&untabled, pair), "no table, _{pair}");
+        assert!(!folded(&reference, pair), "ld64.lld, no table, _{pair}");
     }
 }
 

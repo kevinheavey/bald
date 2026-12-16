@@ -160,8 +160,7 @@ impl Candidates {
 /// Which code atoms `mode` may fold. `All` folds any. `Deduplicate` folds
 /// what ld64's deduplication folds: atoms no exported symbol names. `Safe`
 /// folds, in an object with a `-faddrsig` table, the atoms whose addresses
-/// no table marks significant, as ld64.lld does; in one without, what
-/// deduplication folds.
+/// no table marks significant, as ld64.lld does; in one without, none.
 pub fn build(
     par: &bald_par::Par,
     objects: &[MachoObject],
@@ -186,12 +185,22 @@ pub fn build(
             {
                 return Vec::new();
             }
-            let foldable = (mode != IcfMode::All).then(|| {
-                let oi = ObjectId::from_usize_unchecked(oi);
-                (significant.as_ref())
-                    .and_then(|names| addrsig::insignificant_atoms(obj, oi, object_names, names))
-                    .unwrap_or_else(|| unobservable_atoms(obj))
-            });
+            let foldable = match (mode, significant.as_ref()) {
+                (IcfMode::All, _) => None,
+                // Without a table, any address the object takes may be
+                // compared: ld64.lld folds none of its atoms, and neither
+                // does safe folding here. Deduplication's rule would fold
+                // local and hidden functions whose pointers the program
+                // compares.
+                (IcfMode::Safe, Some(names)) => {
+                    let oi = ObjectId::from_usize_unchecked(oi);
+                    let Some(atoms) = addrsig::insignificant_atoms(obj, oi, object_names, names) else {
+                        return Vec::new();
+                    };
+                    Some(atoms)
+                }
+                _ => Some(unobservable_atoms(obj)),
+            };
             (obj.sections.iter().enumerate())
                 .filter(|&(si, sec)| splittable(sec) && foldable.as_ref().is_none_or(|atoms| atoms[si]))
                 .map(|(si, _)| si)
