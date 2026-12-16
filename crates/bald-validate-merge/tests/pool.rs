@@ -1497,3 +1497,25 @@ fn discarded_comdat_requires_a_complete_pc32_table_in_live_rodata() {
     obj.relas.remove(2);
     assert!(matches!(check_tail(&obj), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn a_wider_constant_can_align_the_start_of_a_mixed_block() {
+    let objects = [input(b"xyz\0"), fixed(b"ABCD", 4), fixed(b"abcdefgh", 8)];
+    // The four-byte constant starts an eight-aligned block. The second
+    // gap is its internal padding before the eight-byte constant.
+    let data = b"xyz\0\0\0\0\0ABCD\0\0\0\0abcdefgh";
+    mixed(&objects, data).unwrap();
+    for i in 0..data.len() {
+        let mut bad = *data;
+        bad[i] ^= 0x80;
+        assert!(matches!(mixed(&objects, &bad), Err(Error::Contradiction(_))), "{i}");
+    }
+    let two = [input(b"xyz\0"), fixed(b"ABCDEFGH", 4), fixed(b"abcdefgh", 8)];
+    let extra = b"xyz\0\0\0\0\0ABCD\0\0\0\0EFGH\0\0\0\0abcdefgh";
+    assert!(matches!(mixed(&two, extra), Err(Error::Contradiction(_))));
+    // A consumed constant cannot justify a later gap, nor may the fill
+    // extend past the next matching alignment boundary.
+    for bad in [b"abcdefghxyz\0\0\0\0\0ABCD".as_slice(), b"xyz\0\0\0\0\0\0\0\0\0ABCDabcdefgh"] {
+        assert!(matches!(mixed(&objects, bad), Err(Error::Contradiction(_))));
+    }
+}

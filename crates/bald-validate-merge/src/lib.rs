@@ -44,10 +44,8 @@ pub struct Pool {
 const SEPARATE: &[u8] = b"rodata.cst32";
 
 impl Pool {
-    /// Rebind checked uses of whole-section copies in a replacement image.
-    /// The caller checks copy bytes, extents and ownership before supplying
-    /// (output section, base address). Keep the original pool obligations
-    /// and never revive a field whose source was discarded.
+    /// Rebind whole-section copies after checking their bytes, extents and
+    /// ownership. Preserve pool obligations and discard dead references.
     pub fn redirect(&mut self, objects: &[Elf<'_>], copies: &BTreeMap<SectionId, (usize, u64)>) -> Result<(), Error> {
         if self.awaiting.iter().any(|id| !copies.contains_key(id)) {
             return Err(Error::Contradiction("edited strings lack a checked current placement".into()));
@@ -235,9 +233,7 @@ impl<'a> Strings<'a> {
         {
             return Err(Error::Contradiction("wrong .rodata string pool metadata or extent".into()));
         }
-        // Even naturally aligned constants can occur inside longer strings
-        // or alignment fill. Require a disjoint witness for every atom in
-        // that case, before resolving a single outbound displacement.
+        // Locate constants independently of outbound displacements.
         let ranges = if self.mixed { None } else { constants.ranges(out, plain)? };
         let Some(mut ranges) = ranges else {
             if !self.mixed && self.atoms.is_empty() {
@@ -247,9 +243,7 @@ impl<'a> Strings<'a> {
                 return Err(Error::Unsupported("mixed strings with output entity size".into()));
             }
             self.mixed = true;
-            // An empty string in input alignment fill can share the exact
-            // bytes of a live fixed constant. Preserve its alignment request
-            // without turning the input padding into an addressable string.
+            // Preserve alignment without making input padding addressable.
             let mut required = self.aligned_empty.clone();
             required.extend(constants.zeroes());
             self.copies.drop_padding(&required);
@@ -257,21 +251,30 @@ impl<'a> Strings<'a> {
             self.copies.check(out, plain)?;
             return Ok(BTreeMap::new());
         };
+        // A block can begin with strings or smaller constants. A stronger
+        // alignment needs a constant of that width still ahead in the pool.
+        let last: BTreeMap<_, _> = ranges.iter().map(|(&at, &width)| (width, at)).collect();
+        let mut pending = 0; // A later constant can anchor only one block start.
         let mut possible_empty = false;
         let mut whole = BTreeMap::new();
         let mut cursor = plain;
         while cursor < out.size {
             let mut limit = out.size;
             if let Some((&at, &width)) = ranges.first_key_value() {
-                // A run ending in a constant can start on that constant's
-                // alignment even when its first atoms are strings. Accept
-                // only the minimum zero fill and never use it as an address.
-                if let Some(start) = cursor.checked_next_multiple_of(width)
-                    && start <= at
-                    && (start == at || out.data[start as usize] != 0)
+                let max = if pending == 0 { u64::MAX } else { width };
+                let start = last.range(width..=max).find_map(|(&alignment, &end)| {
+                    let n = cursor.checked_next_multiple_of(alignment)?;
+                    (end >= at && n <= at && (n == at || out.data[n as usize] != 0)).then_some((n, alignment))
+                });
+                if let Some((start, alignment)) = start
                     && out.data[cursor as usize..start as usize].iter().all(|&b| b == 0)
                 {
                     possible_empty |= cursor.checked_next_multiple_of(align).is_some_and(|n| n < start);
+                    if alignment > width {
+                        pending = alignment;
+                    } else if start == at && width >= pending {
+                        pending = 0;
+                    }
                     if start == at {
                         ranges.pop_first();
                         cursor = at + width;
@@ -307,9 +310,7 @@ impl<'a> Strings<'a> {
             return Err(Error::Unsupported("ambiguous empty string in alignment padding".into()));
         }
 
-        // A standalone occurrence accounts for the complete string. Otherwise
-        // require one unambiguous aligned suffix, including the terminating NUL.
-        // Never consult the relocated fields to choose a destination.
+        // Require a whole string or one unambiguous aligned suffix with NUL.
         let mut placements = whole.clone();
         for &atom in self.counts.keys() {
             if whole.contains_key(atom) {
