@@ -147,23 +147,19 @@ fn ld64_library_and_path_spellings() {
     assert!(args.common.lib_dirs.iter().any(|dir| dir == Path::new("=lib")));
 }
 
-/// GNU ld fails a PIE laid out by -n or -N; lld and the automatic driver
-/// page it as usual.
+/// A PIE laid out by -n or -N parses in every flavor: GNU ld refuses only
+/// the layouts that leave PT_PHDR outside every LOAD, which the layout
+/// decides (`elf_script_program_headers::unpaged_pies_link_where_gnu_ld_links_them`).
 #[test]
-fn gnu_refuses_an_unpaged_pie() {
+fn unpaged_pies_parse() {
     // GNU's -r also does what -N does.
-    for argv in [
-        &["-n", "-pie", "a.o"][..],
-        &["-pie", "-N", "a.o"],
-        &["--omagic", "-pie", "a.o"],
-        &["-r", "-no-pie", "-pie", "a.o"],
-    ] {
-        let error = parsed("ld.bfd", argv).err().map(|error| error.to_string()).unwrap_or_default();
-        assert!(error.contains("-pie and -n or -N"), "{argv:?}: {error}");
-    }
     for (program, argv) in [
-        ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"][..]),
+        ("ld.bfd", &["-n", "-pie", "a.o"][..]),
+        ("ld.bfd", &["-pie", "-N", "a.o"]),
+        ("ld.bfd", &["--omagic", "-pie", "a.o"]),
+        ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"]),
         ("ld.bfd", &["-N", "a.o"]),
+        ("ld.bfd", &["-r", "-no-pie", "-pie", "a.o"]),
         ("ld.bfd", &["-r", "-no-pie", "--no-omagic", "-pie", "a.o"]),
         ("ld.lld", &["-r", "-no-pie", "a.o"]),
         ("ld.lld", &["-n", "-pie", "a.o"]),

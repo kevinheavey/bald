@@ -357,6 +357,18 @@ reference linkers and known limitations.
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
   its address modulo 4 KiB so the kernel can map it.
+- GNU mode links `-pie` with `-n` or `-N` unpaged, as GNU ld does: the
+  non-PIE `-n`/`-N` layout (from 0x400000 without a script), an ET_EXEC
+  when the lowest LOAD is not at 0, still with DF_1_PIE and relative
+  relocations. Like GNU ld it refuses ("PHDR segment not covered by LOAD
+  segment") a PIE with an interpreter, which needs a PT_PHDR that only a
+  `PHDRS` command can map in an unpaged image. That includes GNU ld's
+  default interpreter, which bald leaves out of a PIE (see Dynamic linking),
+  unless a script discards `.interp`. So `ld -pie -n x.o` fails, while edk2's
+  firmware links (`PHDRS` with no PT_PHDR, `.interp` discarded) and
+  `--no-dynamic-linker` PIEs link (checked against GNU ld 2.44, and edk2's
+  links against 2.47, 2026-12-16). `--noinhibit-exec` does not turn the
+  refusal into GNU ld's image whose PT_PHDR no LOAD maps.
 - GNU mode's `--rosegment` puts the headers and read-only data before the
   code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
 - With `PHDRS`, sections before the first tagged output take that output's

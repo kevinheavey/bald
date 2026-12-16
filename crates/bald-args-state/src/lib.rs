@@ -342,14 +342,6 @@ impl ParseState<'_> {
             self.common.mode.check_shared_pie(false)?;
         }
         self.input.finish_default_dirlist();
-        // GNU ld cannot lay a PIE out unpaged ("PHDR segment not covered by
-        // LOAD segment"); lld pages it anyway.
-        if !self.common.mode.lld()
-            && self.common.mode.pie()
-            && self.elf_layout.args.magic != bald_args_elf::Magic::Normal
-        {
-            return Err("-pie and -n or -N may not be used together");
-        }
         if self.common.mode.relocatable() {
             if self.common.mode.lld() {
                 if !self.common.gold_or_mold || self.common.gold {

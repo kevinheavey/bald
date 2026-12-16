@@ -8405,6 +8405,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-hash",
  "bald-elf-types",
+ "bald-error",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-dyn-got",

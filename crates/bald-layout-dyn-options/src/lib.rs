@@ -7,6 +7,9 @@ pub struct DynamicOutputOptions<'a> {
     pub pie: bool,
     pub interp: &'a str,
     pub pie_loader: bool,
+    /// A GNU-mode PIE laid out by `-n` or `-N` (see
+    /// `bald_layout_dyn_sections::configure_dynamic_sections`).
+    pub gnu_unpaged_pie: bool,
     pub arm_long_plt: bool,
     pub arm_thumb: bool,
     pub ppc64_power10_stubs: bool,
