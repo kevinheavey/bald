@@ -82,11 +82,36 @@ impl AliasEnv<'_, '_> {
             return value.clone();
         }
         let expr = *self.assignments.get(name)?;
-        // A pending entry also bounds cycles between aliases.
-        self.memo.borrow_mut().insert(name.to_vec(), None);
-        let value = bald_script_expr::eval::eval_in_section(expr, self, None).ok();
-        self.memo.borrow_mut().insert(name.to_vec(), value.clone());
-        value
+        // Long alias chains are walked with an explicit stack: each dependency
+        // is evaluated before its user, so evaluation never recurses deeply.
+        // A pending entry, made when a name is entered, bounds cycles.
+        let mut stack = vec![(name, expr, false)];
+        let mut refs = Vec::new();
+        while let Some((current, expr, entered)) = stack.pop() {
+            if entered {
+                let value = bald_script_expr::eval::eval_in_section(expr, self, None).ok();
+                self.memo.borrow_mut().insert(current.to_vec(), value);
+                continue;
+            }
+            if self.memo.borrow().contains_key(current) {
+                continue;
+            }
+            self.memo.borrow_mut().insert(current.to_vec(), None);
+            stack.push((current, expr, true));
+            refs.clear();
+            expr.value_refs(&mut refs);
+            for &dependency in refs.iter().rev() {
+                if self.memo.borrow().contains_key(dependency)
+                    || !self.resolution.lookup(dependency).is_some_and(|g| matches!(g.def, Definition::LinkerDefined))
+                {
+                    continue;
+                }
+                if let Some(&expr) = self.assignments.get(dependency) {
+                    stack.push((dependency, expr, false));
+                }
+            }
+        }
+        self.memo.borrow().get(name).cloned().flatten()
     }
 }
 impl BaseEnv for AliasEnv<'_, '_> {
