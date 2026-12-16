@@ -552,7 +552,9 @@ fn run(
                 estimate.small_dynamic_link,
             );
             let inputs = (parsed.common.inputs.len(), estimate.bytes);
-            let builder = match elf_input {
+            // Only a link certain to be full: a re-placed rust-analyzer relink was
+            // 2-5% slower with the wider pool.
+            let builder = match elf_input && !parsed.elf.linking.incremental {
                 true => pool::widen_for_reused_output(
                     builder,
                     worker_environment,
