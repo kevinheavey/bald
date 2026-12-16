@@ -29,6 +29,10 @@ pub struct Old<'s> {
     /// The replaced inputs' named data, which successors may keep the places of.
     pub room: bald_wasm_replace_image::DataRoom,
     pub replaced: HashSet<usize>,
+    state: &'s State,
+    /// The names unchanged inputs refer to or define data by, found once a
+    /// datum outgrows its place.
+    held: std::cell::OnceCell<HashSet<&'s str>>,
 }
 
 /// Bytes can identify a replacement only for relocation-free read-only data.
@@ -69,6 +73,25 @@ impl<'s> Old<'s> {
         record
     }
 
+    /// Whether a replaced input's global datum may leave its address: no
+    /// unchanged input refers to its name or defines it, and no export of
+    /// the output holds the address.
+    pub fn movable(&self, opts: &bald_wasm_options::Options, s: &bald_wasm_object::object::Symbol<'_>) -> bool {
+        let exported = s.flags & 0x20 != 0
+            || opts.export_all
+            || (opts.export_dynamic && s.flags & 4 == 0)
+            || opts.exports.iter().chain(&opts.export_if_defined).any(|name| name == s.name);
+        let held = self.held.get_or_init(|| {
+            let unchanged = self.state.objects.iter().enumerate().filter(|(o, _)| !self.replaced.contains(o));
+            let names = |(_, object): (usize, &'s bald_wasm_replace_state::Object)| {
+                let defined = object.data.iter().filter(|d| !d.local).map(|d| d.name.as_str());
+                object.uses.iter().map(String::as_str).chain(defined)
+            };
+            unchanged.flat_map(names).collect()
+        });
+        !s.local() && !exported && !held.contains(s.name)
+    }
+
     pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {
         self.constants.get(constant.0).copied()
     }
@@ -84,6 +107,8 @@ impl<'s> Old<'s> {
             constants: HashMap::new(),
             room: Default::default(),
             replaced: HashSet::new(),
+            state,
+            held: Default::default(),
         };
         let mut room = Vec::new();
         for (o, object) in state.objects.iter().enumerate() {

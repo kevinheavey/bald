@@ -24372,6 +24372,7 @@ version = "2.0.0"
 dependencies = [
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",
