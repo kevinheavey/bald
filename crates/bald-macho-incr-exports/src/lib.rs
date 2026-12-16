@@ -131,9 +131,23 @@ pub fn rewrite(par: &bald_par::Par, request: &Request<'_>) -> Result<Option<Vec<
     touched.extend(wanted.keys().copied());
     bald_macho_aliases::expand_names(&mut touched, request.aliases);
     let mut same = true;
+    let listed = request.exported.map(|_| {
+        bald_macho_link_synthetics::common::IndexedVisibility::new(request.exported, request.unexported, None)
+    });
     for &name in &touched {
         let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
         let new = wanted.get(name).copied();
+        // The mini link sees neither an export list's hold on an auto-hidden
+        // copy nor an alias target's weakness outside the changed objects.
+        if old.is_some() && new.is_none() && listed.as_ref().is_some_and(|listed| listed.is_exported(name)) {
+            return Err(format!("listed export {} would be dropped", String::from_utf8_lossy(name)));
+        }
+        if old.is_some_and(|old| old.weak)
+            && new.is_some_and(|new| !new.weak)
+            && request.aliases.iter().any(|(_, alias)| alias.as_bytes() == name)
+        {
+            return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
+        }
         ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
             request.state.local_got().any(|(used, _)| used.as_bytes() == name)
         })?;

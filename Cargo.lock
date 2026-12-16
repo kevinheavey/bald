@@ -11481,6 +11481,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-link-synthetics",
  "bald-par",
  "bald-symbol-pattern",
  "bald-test-support-par",

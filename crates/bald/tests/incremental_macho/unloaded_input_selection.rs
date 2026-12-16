@@ -314,3 +314,42 @@ fn losing_weak_copies_keep_atoms_other_names_share() {
         }
     }
 }
+
+/// An alias takes its target's weakness. A patch to an object calling a weak
+/// target held elsewhere rebuilt the alias's export as strong.
+#[test]
+fn aliases_of_weak_definitions_stay_weak_across_patches() {
+    skip_unless!(have_arm64_clang());
+    for directive in [".weak_definition", ".weak_def_can_be_hidden"] {
+        let t = Project::new();
+        t.compile(
+            "target",
+            "arm64",
+            &format!(".text\n.globl _f\n{directive} _f\n_f:\n  ret\n.subsections_via_symbols\n"),
+        );
+        for calls in ["  bl _f\n", "  bl _f\n  bl _f\n"] {
+            t.compile("caller", "arm64", &format!(".text\n.globl _h\n_h:\n{calls}  ret\n.subsections_via_symbols\n"));
+            t.agrees(&["target.o", "caller.o", "-alias", "_f", "_al"], true);
+        }
+    }
+}
+
+/// An export list keeps an auto-hidden weak definition global, as ld64 does.
+/// A patch that made one auto-hidden dropped its export.
+#[test]
+fn listed_exports_survive_becoming_auto_hidden() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    std::fs::write(t.path().join("exports.txt"), "_d\n_g\n").unwrap();
+    for hide in ["", ".weak_def_can_be_hidden _d\n"] {
+        t.compile(
+            "data",
+            "arm64",
+            &format!(
+                ".text\n.globl _g\n_g:\n  adrp x0, _d@GOTPAGE\n  ldr x0, [x0, _d@GOTPAGEOFF]\n  ret\n\
+                 .const_data\n.p2align 3\n.globl _d\n{hide}_d: .quad 42\n.subsections_via_symbols\n"
+            ),
+        );
+        t.agrees(&["data.o", "-exported_symbols_list", "exports.txt"], true);
+    }
+}
