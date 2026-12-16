@@ -6498,3 +6498,38 @@ fn gnu_absent_defined_guard_does_not_activate_a_provide() {
     assert_eq!((sym(&eager, "unused"), sym(&eager, "result")), (3, 0));
 }
 
+/// Under `--gc-sections` a `KEEP` inside `/DISCARD/` still roots what an
+/// earlier statement places (GNU's `lang_gc_sections_1`, lld's
+/// `shouldKeep`), and ld.lld roots a `DEFINED`-guarded script read too.
+#[test]
+fn gc_roots_keep_in_discard_and_guarded_reads() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "roots.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata.reg,\"a\"\n.quad 1\n\
+         .section .text.impl,\"ax\"\n.globl impl\nimpl: ret\n",
+    );
+    let script = t.write(
+        "roots.ld",
+        "SECTIONS { . = 0x10000; .text : { *(.text) *(.text.*) } .myro : { s = .; *(.rodata.reg) e = .; }\n\
+         /DISCARD/ : { KEEP(*(.rodata.reg)) } a4 = DEFINED(impl) ? impl : 0; }",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    for (name, linker) in [("gnu", bald_bfd_executable()), ("lld", lld)] {
+        let exe = t.path(name);
+        Command::new(&linker)
+            .arg("--gc-sections")
+            .arg("-T")
+            .arg(&script)
+            .arg(&obj)
+            .arg("-o")
+            .arg(&exe)
+            .checked_output();
+        assert_eq!(sym(&exe, "e") - sym(&exe, "s"), 8, "{name}");
+        if name == "lld" {
+            assert_eq!(sym(&exe, "a4"), sym(&exe, "impl"));
+        }
+    }
+}
+

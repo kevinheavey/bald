@@ -10,7 +10,8 @@ use std::cell::RefCell;
 pub mod cli;
 mod conditional;
 
-/// LLD roots values of active script definitions, while GNU follows actual
+/// LLD roots every symbol its script expressions name (a `DEFINED`-guarded
+/// read too) in active definitions, while GNU follows actual
 /// relocations to section-relative aliases rather than rooting every RHS.
 pub fn roots(
     undefined: &[Name],
@@ -26,25 +27,25 @@ pub fn roots(
     if let Some(script) = script {
         for declaration in script.phdrs() {
             for e in declaration.at.iter().chain(&declaration.flags) {
-                e.value_refs(&mut references);
+                e.extraction_refs(&mut references, true);
             }
         }
         for region in script.regions() {
-            region.origin.value_refs(&mut references);
-            region.length.value_refs(&mut references);
+            region.origin.extraction_refs(&mut references, true);
+            region.length.extraction_refs(&mut references, true);
         }
         for command in script.commands() {
             match command {
                 Command::Assign(a) => assignment_refs(a, resolution, &mut references),
-                Command::Assert(e, _) => e.value_refs(&mut references),
+                Command::Assert(e, _) => e.extraction_refs(&mut references, true),
                 Command::Output(output) => {
                     for e in output.addr.iter().chain(&output.align).chain(&output.subalign).chain(&output.at) {
-                        e.value_refs(&mut references);
+                        e.extraction_refs(&mut references, true);
                     }
                     for command in &output.body {
                         match command {
                             SecCommand::Assign(a) => assignment_refs(a, resolution, &mut references),
-                            SecCommand::Data(d) => d.expr.value_refs(&mut references),
+                            SecCommand::Data(d) => d.expr.extraction_refs(&mut references, true),
                             SecCommand::Input(_) | SecCommand::Fill(_) => {}
                         }
                     }
@@ -63,7 +64,7 @@ pub fn roots(
 
 fn assignment_refs<'a>(a: &'a bald_script_expr::Assign, resolution: &Resolution<'_>, out: &mut Vec<&'a [u8]>) {
     if !a.provide || resolution.active_provide(a.name.as_bytes()) {
-        a.expr.value_refs(out);
+        a.expr.extraction_refs(out, true);
     }
 }
 

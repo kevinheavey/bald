@@ -59,7 +59,9 @@ pub fn script_keep_roots(
         return Vec::new();
     }
     let keeps: Vec<_> = (sc.commands().iter().enumerate())
-        .filter(|(_, c)| matches!(c, Command::Output(_)))
+        // GNU's lang_gc_sections_1 and lld's shouldKeep root every KEEP,
+        // one inside /DISCARD/ too, whichever statement places the section.
+        .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
         .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
         .collect();
     let keeps_section = |obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
