@@ -2914,6 +2914,36 @@ runs leaned 2-4% toward the new binary. Many of rust-analyzer's new
 patches take 400 ms, as long as the refusal and full link they replace:
 its patches' cost, not their count, is what is left.
 
+**Cheaper patches and refusals (evening, 2026-12-16).** A profile of
+step 78's general patch, and replays of a captured step 99, found:
+
+- The export trie rewrite looked up 15,779 touched names and decoded
+  257,159 exports on one thread (41 ms each), then decoded the trie
+  twice more for `MH_WEAK_DEFINES` and the weak-bind overrides (70 ms).
+  It now reports both from the exports it encodes, and looks up and
+  decodes subtrees in parallel: patch-tables 190 to 117 ms.
+- "The dependency closure changes N of M object bytes" declined after
+  the selection proof, which scans every input (160 ms). The pulled
+  definers are now loaded and costed before it.
+- Change detection on the serial route hashed one changed input after
+  another; an archive's hash spreads only over its own members, so
+  three or four threads worked. A chunk's changed inputs are now read
+  and hashed together: ruff's step 63 patch-load 105 to 59 ms. This
+  runs before every cached link, full ones too.
+- The Mach-O member proofs hashed members again that the archive's own
+  hash had noted (`archive::member_hash` now finds them).
+
+Paired against bald-head after these (81c3f17e09): rust-analyzer
+incremental 1.038 (was 1.081), with 45 patches against 17; full arms
+1.013. What is left is not the patches but the mode: bald-head rested
+on most of the steps where it now loses, and a resting link is not
+incremental. An incremental full link costs 50-90 ms more than a plain
+one (`parse` +33 ms median, symbol table +6 ms); the incremental plain
+patch takes 70-115 ms where the resting one took 15-50 ms (it hashes
+every member and prepares no dense write during the proof); and an
+attempt that declines after patch-load (closure size, an archive's new
+member defining an import) still costs 80 ms.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against
