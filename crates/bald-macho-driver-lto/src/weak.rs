@@ -99,10 +99,12 @@ pub fn select(
                     object.symbols[index].n_desc &= !N_WEAK_REF;
                 }
                 let weak_external = symbol.is_ext() && symbol.is_weak_def();
+                // A visible IR copy keeps the name visible, whichever copy prevails.
                 if weak_external && visible_ir_weak.contains(object.sym_name(&symbol)) {
                     object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
-                }
-                if weak_external && !symbol.is_private_ext() && symbol.n_desc & N_WEAK_REF == 0 {
+                    object.symbols[index].n_desc &= !N_WEAK_REF;
+                    visible.insert(object.sym_name(&symbol).to_vec());
+                } else if weak_external && !symbol.is_private_ext() && symbol.n_desc & N_WEAK_REF == 0 {
                     visible.insert(object.sym_name(&symbol).to_vec());
                 }
                 weak_external && weak.get(object.sym_name(&symbol)).is_some_and(|&ir| ir < position)

@@ -930,6 +930,13 @@ been run on a native Windows loader.
   `--lto-whole-program-visibility` and the PGO and remarks options.
 - Mach-O `--lto-emit-llvm` and lld-link's `/lldemit:llvm|asm|obj` write the
   last task's bitcode only.
+- Mach-O weak definitions stay exported when any copy is visible, native or
+  bitcode, including copies beside `-load_hidden` bitcode members. Not done:
+  a native `-load_hidden` member that prevails over a visible bitcode copy
+  still hides the name (LTO drops the bitcode copy first).
+- Mach-O `-flat_namespace` executables do not keep definitions that only a
+  flat-namespace dylib's undefined symbols use: LTO may internalize them and
+  `-dead_strip` may remove them (ld64 treats those imports as roots).
 
 ## AArch64 ELF
 
