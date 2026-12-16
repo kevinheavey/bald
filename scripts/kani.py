@@ -37,9 +37,9 @@ MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # On X196 and X213 this saves about 2 GiB each with the same cover counts.
 MINISAT_CRATES = {
-    "bald-aarch64-memtag", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values", "bald-elf-incr-endbr",
-    "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index", "bald-resolve-extract-onepass",
-    "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
+    "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-values",
+    "bald-elf-incr-endbr", "bald-layout-merge-types", "bald-layout-veneer", "bald-pdb-type-index",
+    "bald-resolve-extract-onepass", "bald-response", "bald-veneer-bins", "bald-wasm-tables", "bald-wasm-types",
 }
 ARRAY_CRATES = {"bald-output-patch", "bald-pe-range-thunks", "bald-relink-lazy-layout"}
 ROOT = Path(__file__).resolve().parent.parent
@@ -389,7 +389,10 @@ def main() -> int:
         elif crate in MINISAT_CRATES:
             # Keep the response frame proofs at two workers. Each can
             # use several GiB and response mutations still run alone.
-            workers = {"bald-args-parse-a": "4", "bald-args-parse-b": "3", "bald-pdb-type-index": "3"}.get(crate, "2")
+            workers = {
+                "bald-args-diagnostics": "4", "bald-args-parse-a": "4",
+                "bald-args-parse-b": "3", "bald-pdb-type-index": "3",
+            }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *MINISAT], ROOT, env, expected)
         elif crate in ARRAY_CRATES:

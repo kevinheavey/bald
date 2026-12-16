@@ -181,6 +181,21 @@ class RequiredCovers(unittest.TestCase):
                 self.assertEqual(options["jobs"], 4 if parallel else None)
                 self.assertEqual(env["CARGO_BUILD_JOBS"], "8")
 
+    def test_diagnostics_keep_minisat_in_both_modes(self):
+        crate = "bald-args-diagnostics"
+        for flags in ([], ["--parallel"]):
+            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
+                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
+                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
+                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
+                self.assertEqual(kani.main(), 0)
+            command = proof.call_args.args[0]
+            self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
+            if flags:
+                self.assertEqual(command[command.index("--jobs") + 1], "4")
+            else:
+                self.assertNotIn("--jobs", command)
+
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         cases = replay["catalog"](kani.ROOT)

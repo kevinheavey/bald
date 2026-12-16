@@ -324,6 +324,22 @@ For parse-a, four MiniSat workers reduced two local runs from 304 and
 matched. The X121 replay still caught the mutation, in 116 seconds
 including the baseline, down from 132.
 
+Thread selection scans five possible radix prefixes and at most four
+operand bytes. Six unwind steps reduced two local runs from 150 and
+261 seconds to 93 and 116. All 814 checks and the ThinLTO witness
+matched. Inverting the explicit-job override failed the error assertion.
+Keep the six concrete spelling branches. Passing a symbolic string
+through a single call failed the byte comparison for the saved operand.
+
+The ELF diagnostic proofs need at most eight input results or six
+reports including the option error. With unwinding assertions enabled,
+bounds of nine and seven reduced the diagnostics suite from 343 to 286
+seconds locally. Four MiniSat workers without SAT preprocessing took
+263 seconds with the old bounds and 185, 198 and 289 with the new ones.
+The trials shared a machine with other checks. Peak sampled memory fell
+from 9.8 GiB to 4.7–5.3 GiB. The seven proofs kept all 4,839 checks and
+13 witnesses.
+
 Seven parse-b harnesses now fail if a handler displays a backtrace,
 keeping symbol resolution out of their verification inputs. The eight
 proofs took 168 seconds on four logical CPUs with three workers, down

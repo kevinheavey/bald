@@ -2,8 +2,9 @@
 
 use bald_args_threads::{Grammar, Threads};
 
+// auto_radix_digits checks five prefixes. The longest operand has four bytes.
 #[kani::proof]
-#[kani::unwind(16)]
+#[kani::unwind(6)]
 fn thread_selection_and_thinlto_override() {
     let lld: bool = kani::any();
     let decimal = !lld && kani::any();

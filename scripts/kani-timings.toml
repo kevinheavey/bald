@@ -127,14 +127,17 @@ bald-layout-dyn-strings = 120
 bald-wasm-types = 170
 bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
-bald-args-threads = 125
+# Mean of 49670538548, 49746684828 and 49751306657, scaled by the
+# local ratios for thread selection (209 / 411) and diagnostics
+# (median of three runs, 198 seconds against a 343-second baseline).
+bald-args-threads = 60
+bald-args-diagnostics = 125
 bald-wasm-options = 152
 bald-wasm-replace-image = 60
 bald-elf-replace-population = 80
 bald-sframe = 85
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-args-diagnostics = 126
 bald-macho-incr-image = 121
 bald-args-values = 116
 bald-input-selection = 116
