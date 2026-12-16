@@ -77,14 +77,28 @@ pub fn configure_dynamic_sections(
         true => policy.interp_given && !plan.interp_inputs,
         false => plan.has_dsos || opts.pie_loader || opts.force_dynamic,
     };
-    let interp = configure_interpreter(
-        outsecs,
-        wanted
-            && !plan.script.is_some_and(|script| {
-                script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)
-            }),
-        opts.interp,
-    );
+    let discarded = || {
+        plan.script.is_some_and(|script| {
+            script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)
+        })
+    };
+    // GNU ld gives every PIE an `.interp` unless --no-dynamic-linker says
+    // otherwise, and with it a PT_PHDR. An image laid out by -n or -N maps
+    // no headers unless a PHDRS command says so, and ld refuses it. Bald
+    // leaves GNU ld's default interpreter out (it names no Linux loader),
+    // but still refuses what ld refuses.
+    if opts.gnu_unpaged_pie
+        && !wanted
+        && !opts.interp.is_empty()
+        && plan.script.is_none_or(|script| script.phdrs().is_empty())
+        && !discarded()
+    {
+        return Err(bald_error::invalid_invocation(
+            "PHDR segment not covered by LOAD segment: -n and -N map no program headers, which \
+             the interpreter GNU ld gives a PIE needs (--no-dynamic-linker leaves it out)",
+        ));
+    }
+    let interp = configure_interpreter(outsecs, wanted && !discarded(), opts.interp);
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);
     let versions = configure_version_sections(&metadata, outsecs, nsym, word);
     let loader = interp.is_some() || opts.shared;

@@ -246,6 +246,11 @@ fn elect(
         Some(global) if global.addr != 0 && rest.copies != 0 && global.flags & GlobalState::WEAK == 0 => {
             return Err(format!("{} is weak now, and an earlier weak copy may win", global.name));
         }
+        // Its copies were all dead in the image: an unchanged object's copy
+        // may come first in link order.
+        Some(global) if global.addr == 0 && rest.copies != 0 => {
+            return Err(format!("another copy of weak {} may win", global.name));
+        }
         _ => copies.first().copied(),
     })
 }

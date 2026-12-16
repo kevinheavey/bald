@@ -695,13 +695,9 @@ pub fn prepare(
         }
     }
     for (i, section) in out_secs.iter_mut().enumerate() {
-        // No atom lands in `__unwind_info`, so its cursor says nothing about
-        // its contents: the unwind rewrite publishes the table's size.
-        // Taking the cursor here would set the visible size to 0.
-        if bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact()
-            && !(section.in_segment(bald_macho_types::Segment::Text)
-                && section.is_section(bald_macho_types::SectionKind::UnwindInfo))
-        {
+        // No atom lands in `__unwind_info` or a `-sectcreate` section: the
+        // extent keeps their sizes (the unwind rewrite publishes the table's).
+        if bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact() {
             update_exact_extent(&mut section.extent, state.section(i).cursor, cursors[i], &mut alignments_changed)?;
         }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);

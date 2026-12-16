@@ -837,13 +837,11 @@ pub type AuthDataSites = Vec<(bald_input_types::FileId, Vec<SectionRelocationId>
 pub struct RelocationLayout {
     /// `--emit-relocs`: the relocation sections to write.
     pub emit_relocs: Vec<OutputRelocationSection>,
-    /// Per file: (section, relocation index) of every abs64 relocation in
-    /// scanned (placed, allocated) sections; the dynamic-relocation
-    /// emitters walk this instead of every relocation in the link.
+    /// Per file: (section, relocation index) of every abs64 relocation in scanned (placed, allocated) sections; the
+    /// dynamic-relocation emitters walk this instead of every relocation in the link.
     pub abs64_sites: std::sync::Arc<Vec<Vec<SectionRelocationId>>>,
-    /// Final per-global relocation classification flags. In particular,
-    /// `GF_BASE_REL` incorporates the import/copy/PLT and preemption decisions,
-    /// so dynamic counting and emission need one dense load per target.
+    /// Final per-global relocation classification flags. In particular, `GF_BASE_REL` incorporates the import/copy/PLT
+    /// and preemption decisions, so dynamic counting and emission need one dense load per target.
     pub global_flags: Vec<u8>,
     /// AArch64 range-extension thunks.
     pub veneers: Vec<bald_layout_records::Veneer>,
@@ -889,6 +887,9 @@ pub struct ImageLayout {
     /// PT_GNU_STACK's p_memsz (`-z stack-size=N`); None: `-z nognustack`.
     pub gnu_stack: Option<u64>,
     pub s390_pgste: bool,
+    /// lld's `-z nobtcfi` and `-z wxneeded`: PT_OPENBSD_NOBTCFI and PT_OPENBSD_WXNEEDED.
+    pub openbsd_nobtcfi: bool,
+    pub openbsd_wxneeded: bool,
     /// `-z dead-reloc-in-nonalloc=GLOB=VALUE` rules, in order.
     pub dead_reloc: Vec<(String, u64)>,
     /// p_align for LOAD segments; 1 under `-N`/`-n`.
@@ -906,9 +907,8 @@ pub struct SymbolLayout<'link> {
     pub symtab: SymtabPlan<'link>,
     /// Per-symbol merge/discard facts from `bald_input_types::symbol_flags`.
     pub symbol_flags: Vec<&'link [u8]>,
-    /// A thunk-planning layout left the locals of inputs that
-    /// `bald_layout_local_value::eligible` admits unvalued (and their flags
-    /// zero): ask `bald_layout_local_value::value` for them.
+    /// A thunk-planning layout left the locals of inputs that `bald_layout_local_value::eligible` admits unvalued (and
+    /// their flags zero): ask `bald_layout_local_value::value` for them.
     pub lazy_locals: bool,
     /// `values` and `symbol_flags` as non-allocated sections read them
     /// under `--wrap`: see `bald_layout_debug_unwrap`. None without it.

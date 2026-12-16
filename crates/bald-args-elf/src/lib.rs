@@ -914,23 +914,20 @@ pub struct CetOptions {
 /// references and the `__start_`/`__stop_` section markers.
 #[derive(Clone, Copy, Default)]
 pub struct SymbolPolicy {
-    /// `-z dynamic-undefined-weak` / `-z nodynamic-undefined-weak`: whether
-    /// a weak reference nothing defines is left for the loader to bind
-    /// (in .dynsym) or settled to zero at link time. None is bald's default:
-    /// dynamic whenever a loader is present, as GNU ld does.
+    /// `-z dynamic-undefined-weak` / `-z nodynamic-undefined-weak`: whether a weak reference nothing defines is left
+    /// for the loader to bind (in .dynsym) or settled to zero at link time. None is bald's default: dynamic whenever a
+    /// loader is present, as GNU ld does.
     pub dynamic_undefined_weak: Option<bool>,
     /// `-z start-stop-visibility=V`: the visibility of `__start_`/`__stop_`
     /// symbols, as an `st_other` value. None is ld's default, protected.
     pub start_stop_visibility: Option<u8>,
-    /// mold's `--start-stop`: every output section gets `__start_`/`__stop_`
-    /// symbols, a name that is not a C identifier spelled without its leading
-    /// dot and with every other non-alphanumeric byte as `_`.
+    /// mold's `--start-stop`: every output section gets `__start_`/`__stop_` symbols, a name that is not a C identifier
+    /// spelled without its leading dot and with every other non-alphanumeric byte as `_`.
     pub start_stop_all: bool,
     /// `-z start-stop-gc`: a `__start_`/`__stop_` reference does not keep
     /// the sections it brackets alive under `--gc-sections`.
     pub start_stop_gc: bool,
-    /// Run as ld.lld: a script assignment's symbol is typed and placed as
-    /// ld.lld does it, not as GNU ld does.
+    /// Run as ld.lld: a script assignment's symbol is typed and placed as ld.lld does it, not as GNU ld does.
     pub ld_lld: bool,
     /// gold's `--weak-unresolved-symbols`: a reference nothing defines is
     /// weak, so it is not an error and binds to 0 (or the loader's answer).
@@ -957,6 +954,9 @@ pub struct ZFlags {
     /// should give this program; `-z nognustack` (lld) writes no such header.
     pub stack_size: Option<u64>,
     pub nognustack: bool,
+    /// lld's `-z nobtcfi` and `-z wxneeded`: section-less PT_OPENBSD_NOBTCFI and PT_OPENBSD_WXNEEDED headers.
+    pub nobtcfi: bool,
+    pub wxneeded: bool,
     /// lld's `-z dead-reloc-in-nonalloc=GLOB=VALUE`, in order: what a
     /// matching non-allocated section's reference to a discarded section
     /// holds instead of 0 (1 in `.debug_ranges` and `.debug_loc`).

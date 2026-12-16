@@ -98,6 +98,11 @@ reference linkers and known limitations.
   undefined symbol of the same binding, as lld does, even when nothing
   references it; GNU ld drops it (ld-elf/undefweak-1). Final links drop it in
   both.
+- With `-N`/`-n`, LLD mode starts the TLS block at its strictest alignment
+  even when a later TLS section sets it (`.tdata` then an over-aligned
+  `.tbss`). ld.lld 23 leaves the block where the first section falls, so the
+  thread-pointer offsets it writes miss the variables and the program
+  crashes.
 - `-r` in LLD mode extends the last record of an input `.eh_frame` over the
   alignment padding before the next input, as GNU mode (and GNU ld) do.
   ld.lld (18 to 23) leaves the zero fill, which reads as a terminator when
@@ -259,6 +264,13 @@ reference linkers and known limitations.
   during layout; spare words are padding).
 - LLD 23's `-z memtag-*` options work in LLD mode (LLD 23 itself crashes
   writing a dynamic executable's tags); GNU mode ignores them.
+- LLD mode's `-z wxneeded` and `-z nobtcfi` write LLD's section-less
+  PT_OPENBSD_WXNEEDED and PT_OPENBSD_NOBTCFI headers (PF_X, all else 0,
+  after PT_GNU_STACK) on every target; GNU mode warns that they are ignored,
+  as GNU ld does. For an ELFOSABI_OPENBSD output LLD also covers
+  `.openbsd.mutable`/`.randomdata`/`.syscalls` with PT_OPENBSD_MUTABLE/
+  RANDOMIZE/SYSCALLS headers (and lays those sections out its own way);
+  Bald does not.
 
 ### Debug information
 
@@ -357,6 +369,18 @@ reference linkers and known limitations.
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
   its address modulo 4 KiB so the kernel can map it.
+- GNU mode links `-pie` with `-n` or `-N` unpaged, as GNU ld does: the
+  non-PIE `-n`/`-N` layout (from 0x400000 without a script), an ET_EXEC
+  when the lowest LOAD is not at 0, still with DF_1_PIE and relative
+  relocations. Like GNU ld it refuses ("PHDR segment not covered by LOAD
+  segment") a PIE with an interpreter, which needs a PT_PHDR that only a
+  `PHDRS` command can map in an unpaged image. That includes GNU ld's
+  default interpreter, which bald leaves out of a PIE (see Dynamic linking),
+  unless a script discards `.interp`. So `ld -pie -n x.o` fails, while edk2's
+  firmware links (`PHDRS` with no PT_PHDR, `.interp` discarded) and
+  `--no-dynamic-linker` PIEs link (checked against GNU ld 2.44, and edk2's
+  links against 2.47, 2026-12-16). `--noinhibit-exec` does not turn the
+  refusal into GNU ld's image whose PT_PHDR no LOAD maps.
 - GNU mode's `--rosegment` puts the headers and read-only data before the
   code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
 - With `PHDRS`, sections before the first tagged output take that output's
@@ -415,9 +439,8 @@ reference linkers and known limitations.
   `-no-pie` with a shared link.
 - As in GNU ld, GNU-mode `-r` also does what `-N` and `-Bstatic` do, which
   shows when a later `-no-pie` or `-shared` replaces the partial output (one
-  writable, unpaged segment unless `--no-omagic` follows). GNU-mode `-pie`
-  after `-n` or `-N` (so also `-r -no-pie -pie`) is refused; GNU ld fails
-  such a link too, unless a script with PHDRS places the headers.
+  writable, unpaged segment unless `--no-omagic` follows), so
+  `-r -no-pie -pie` is an unpaged PIE (see `-pie` with `-n`/`-N` above).
 - Glob patterns match bytes in the C locale (GNU ld uses `LC_CTYPE`).
 - The automatic ELF driver accepts GNU, gold, mold and LLVM options,
   including gold's `--demangle[=STYLE]` (`none`, `auto`, `gnu-v3`, `java`,
@@ -529,6 +552,11 @@ places a grown atom in its section's reserve, where a fresh link moves its
 neighbours, and toolchains do not pass `-no_uuid`. `-why_live` without
 `-dead_strip` only warns that it is ignored, and leaves relinks
 incremental; with `-dead_strip` its report needs a full link.
+`-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
+globals dead-strip and LTO roots, which a dylib's and a bundle's already
+are, so it is dropped for those and their edits patch. An executable
+linked with it still relinks in full: its patch would have to export
+every global it adds.
 
 rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
 directory: `--version-script=` for ELF, `-exported_symbols_list` for
@@ -819,8 +847,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   `--[no-]guard-longjmp`, `--delayload=DLL`, `--dependent-load-flag=`,
   `--functionpadmin[=N]`, `--Xlink=OPTION`.
 - **Direct linking to a DLL:** ordinal-only exports cannot be imported.
-- **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused. ARM64 split
-  instruction relocations cannot be auto-imported (use
+- **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused unless a
+  later pseudo-relocation option overrides it, as GNU ld's last one wins.
+  ARM64 split instruction relocations cannot be auto-imported (use
   `__declspec(dllimport)` or `.refptr`).
 - **Librarian mode.** `lld-link /lib` is refused; use `llvm-lib`.
 - **COMDAT** size mismatches are an error in every PE driver (GNU ld only

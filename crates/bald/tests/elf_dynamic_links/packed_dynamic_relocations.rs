@@ -30,7 +30,7 @@ fn has_relr(image: &Path) -> bool {
 }
 
 /// `(section, type)` for each relocation record `llvm-readelf -r` prints
-/// (it decodes APS2 and RELR tables).
+/// with an explicit type, including records in APS2 tables.
 fn relocations(image: &Path) -> Vec<(String, String)> {
     let mut section = String::new();
     let mut out = Vec::new();
@@ -225,18 +225,31 @@ fn lld_mode_emit_relocs_describes_relaxed_x86_sites() {
     assert_eq!(a64, ["R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21", "R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC"]);
 }
 
-/// `(r_offset, r_type)` of each dynamic relocation, from the raw `Info` field
-/// (llvm-readelf 18 has no names for some of these types).
-fn dynamic_types(image: &Path, wide: bool) -> Vec<(u64, u64)> {
-    readelf(&["-r", "-W"], image)
+/// The dynamic view expands RELR into ordinary Offset/Info rows on both
+/// LLVM 18 and newer versions, where `-r` prints a separate bitmap table.
+/// Use Info directly because older LLVM lacks names for some relocations.
+fn dynamic_records(image: &Path, wide: bool) -> (Vec<(u64, u64)>, usize) {
+    let mut relr = false;
+    let mut packed = 0;
+    let records = readelf(&["--dyn-relocations", "-W"], image)
         .lines()
         .filter_map(|line| {
+            if line.starts_with('\'') {
+                relr = line.starts_with("'RELR'");
+                return None;
+            }
             let mut fields = line.split_whitespace();
             let offset = u64::from_str_radix(fields.next()?, 16).ok()?;
             let info = u64::from_str_radix(fields.next()?, 16).ok()?;
+            packed += usize::from(relr);
             Some((offset, if wide { info & 0xffff_ffff } else { info & 0xff }))
         })
-        .collect()
+        .collect();
+    (records, packed)
+}
+
+fn dynamic_types(image: &Path, wide: bool) -> Vec<(u64, u64)> {
+    dynamic_records(image, wide).0
 }
 
 #[test]
@@ -262,14 +275,15 @@ fn aarch64_relr_includes_the_got_slot_for_a_symbol_plus_an_addend() {
         let x = image.symbol("x");
         let got = image.expect(".got");
         let slot = got.addr + 8;
-        let mut records = dynamic_types(&path, true);
+        let (mut records, packed) = dynamic_records(&path, true);
         records.sort_unstable();
         let mut expected = [slot, x, x + 8, x + 16];
         expected.sort_unstable();
         assert_eq!(records, expected.map(|site| (site, 1027)), "{pack}");
         if pack == "pack-relative-relocs" {
             assert!(has_relr(&path));
-            assert!(relocations(&path).iter().all(|(section, _)| section == ".relr.dyn"));
+            assert_eq!(packed, expected.len());
+            assert!(image.has(".relr.dyn"));
             let value = u64::from_le_bytes(image.contents(got)[8..16].try_into().unwrap());
             assert_eq!(value, x + 8);
         } else {
@@ -296,12 +310,11 @@ fn ppc64_relr_applies_only_to_whole_words() {
                 &["-m", emulation, "-shared", "--no-apply-dynamic-relocs", "-z", pack, "mixed.o", "-o", "mixed.so"],
             );
             let image = dir.join("mixed.so");
-            let mut entries = dynamic_types(&image, true);
+            let (mut entries, packed) = dynamic_records(&image, true);
             entries.sort_unstable();
             let base = entries[0].0;
             assert_eq!(entries, [(base, 1), (base + 8, 22), (base + 16, 22), (base + 24, 22)], "{triple} {pack}");
-            let count = relocations(&image).iter().filter(|(section, _)| section == ".relr.dyn").count();
-            assert_eq!(count, if pack == "pack-relative-relocs" { 3 } else { 0 });
+            assert_eq!(packed, if pack == "pack-relative-relocs" { 3 } else { 0 });
             let data = readelf(&["-x", ".data"], &image);
             assert!(data.contains(&format!("00000000 {sentinel}")), "{triple} {pack}: {data}");
         }

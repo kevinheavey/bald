@@ -128,3 +128,40 @@ fn rustc_export_lists_in_fresh_directories_keep_patching() {
     assert!(!log.contains("patch-link:") && !log.contains("null-link:"), "{log}");
     assert!(external("_padding"));
 }
+
+/// `-export_dynamic` (clang's `-rdynamic` on Darwin) makes an executable's
+/// globals roots, as a dylib's and a bundle's already are: there it changes
+/// nothing, and an edit still patches. An executable's link stays full.
+#[test]
+fn export_dynamic_dylibs_and_bundles_keep_patching() {
+    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let source = |value: u32| {
+        format!(".text\n.globl _api,_helper\n_api:mov w0, #{value}\nret\n_helper:ret\n.subsections_via_symbols\n")
+    };
+    for kind in ["-dylib", "-bundle"] {
+        let out = t.path(&format!("export-dynamic{kind}"));
+        let flags = ["--incremental", "--stats", "-export_dynamic", kind];
+        let obj = edit(&t, "arm64", "export-dynamic", &source(1));
+        let link = || {
+            let output = std::process::Command::new(bald_executable())
+                .args(["--no-fork", "--threads=1", "-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"])
+                .arg("-o")
+                .arg(&out)
+                .args(flags)
+                .arg(&obj)
+                .env("BALD_CACHE", t.path(&format!("cache{kind}")))
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{kind}:\n{stderr}");
+            stderr
+        };
+        link();
+        link();
+        edit(&t, "arm64", "export-dynamic", &source(2));
+        let log = link();
+        assert!(log.contains("patch-link:"), "{kind}: {log}");
+        let image = Image::read(&out);
+        assert!(image.has("_api") && image.has("_helper"), "{kind}");
+    }
+}

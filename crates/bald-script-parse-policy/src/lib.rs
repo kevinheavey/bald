@@ -36,8 +36,8 @@ pub fn phdr_type<const LLD: bool>(name: &str) -> Option<u32> {
         "PT_GNU_PROPERTY" if !LLD => 0x6474_e553,
         "PT_OPENBSD_MUTABLE" if LLD => 0x65a3_dbe5,
         "PT_OPENBSD_RANDOMIZE" if LLD => 0x65a3_dbe6,
-        "PT_OPENBSD_SYSCALLS" if LLD => 0x65a3_dbe7,
-        "PT_OPENBSD_WXNEEDED" if LLD => 0x65a3_dbe8,
+        "PT_OPENBSD_SYSCALLS" if LLD => 0x65a3_dbe9,
+        "PT_OPENBSD_WXNEEDED" if LLD => 0x65a3_dbe7,
         "PT_OPENBSD_BOOTDATA" if LLD => 0x65a4_1be6,
         n if LLD && n.as_bytes().first().is_some_and(u8::is_ascii_digit) => {
             let (value, len) = bald_script_number::scan_for(n.as_bytes(), bald_script_number::Dialect::Lld).ok()??;

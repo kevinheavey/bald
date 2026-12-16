@@ -586,6 +586,7 @@ fn locate<'a>(
     copies: &mut Copies<'a>,
     out: &Section<'_>,
     plain: u64,
+    ordered_only: bool,
 ) -> Result<Locations<'a>, Error> {
     let index = &Index::new(out, plain);
     let mut occupied = locate_nonzero(requirements, copies, index)?;
@@ -649,6 +650,9 @@ fn locate<'a>(
     {
         locations.extend(slots.into_iter().map(|(atom, at)| (atom, out.addr + at)));
         return Ok(locations);
+    }
+    if ordered_only {
+        return Err(Error::Unsupported("no complete class order".into()));
     }
     // A lower-alignment copy can be forced by an extra gap. Admit
     // only a unique exact fill where no primary slot could fit.
@@ -768,24 +772,27 @@ fn locate<'a>(
 }
 
 impl<'a> Copies<'a> {
-    // Prove the entire 32-class layout from inputs alone. A constant
+    // Prove the entire 16- or 32-class layout from inputs alone. A constant
     // and a terminated string can share a slot only for identical full
     // bytes. Keep their alignment requests and address checks separate.
-    fn ordered_classes(&mut self, out: &Section<'_>, plain: u64, required: &Locations<'a>) -> Option<()> {
-        let mut maxima = [0; 32];
+    fn ordered_classes<const N: usize>(&mut self, out: &Section<'_>, plain: u64) -> Option<()> {
+        let mut maxima = [0; N];
         let mut witnessed = [false; 32];
         let mut requests = Vec::new();
         for (&atom, variants) in &self.origins {
-            let g = group(atom);
-            witnessed[g] |= atom.data.iter().any(|&b| b != 0);
+            let class = group(atom);
+            witnessed[class] |= atom.data.iter().any(|&b| b != 0);
+            let g = class % N;
             for (&alignment, &origin) in variants {
                 maxima[g] = maxima[g].max(alignment);
                 requests.push((g, origin, alignment, atom));
             }
         }
-        // All classes must have independent witnesses. A partial match
-        // cannot establish an address for any atom in this profile.
-        if witnessed.contains(&false) {
+        // Require a nonzero witness in every large class. For a small
+        // pool, nonzero atoms must distinguish its order from the large one.
+        if N == 32 && witnessed.contains(&false)
+            || N == 16 && (0..32).filter(|&g| witnessed[g]).map(|g| g % 16).is_sorted()
+        {
             return None;
         }
         requests.sort_unstable();
@@ -816,7 +823,7 @@ impl<'a> Copies<'a> {
                 }
             };
             let address = out.addr.checked_add(at)?;
-            if alignment == required[&atom] {
+            if alignment == *self.origins[&atom].keys().next_back()? {
                 locations.insert(atom, address);
             } else {
                 lower.insert((atom, alignment), address);
@@ -836,8 +843,17 @@ impl<'a> Copies<'a> {
         Some(())
     }
 
+    /// Require a complete class order to disambiguate an empty byte string in padding.
+    pub fn check_ordered(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        self.check_layout(out, plain, true)
+    }
+
     /// Prove disjoint aligned witnesses for the tail after ordinary bytes.
     pub fn check(&mut self, out: &Section<'_>, plain: u64) -> Result<(), Error> {
+        self.check_layout(out, plain, false)
+    }
+
+    fn check_layout(&mut self, out: &Section<'_>, plain: u64, ordered_only: bool) -> Result<(), Error> {
         self.lower.clear();
         self.locations.clear();
         if out.size != out.data.len() as u64 || out.addr.checked_add(out.size).is_none() || plain >= out.size {
@@ -857,8 +873,8 @@ impl<'a> Copies<'a> {
             }
             required.insert(atom, high);
         }
-        if self.ordered_classes(out, plain, &required).is_none() {
-            self.locations = locate(&required, self, out, plain)?;
+        if self.ordered_classes::<32>(out, plain).is_none() && self.ordered_classes::<16>(out, plain).is_none() {
+            self.locations = locate(&required, self, out, plain, ordered_only)?;
         }
         Ok(())
     }

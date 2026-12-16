@@ -28,6 +28,8 @@ structure Features where
   mbind : List Nat := []
   relro : Bool := false
   pgste : Bool := false
+  nobtcfi : Bool := false
+  wxneeded : Bool := false
   spare : Nat := 0
   deriving Repr
 
@@ -49,16 +51,16 @@ def beforeTls (f : Features) (n : Nat) := initial f ++
   else List.replicate f.riscv 1879048195 ++ List.replicate n 1 ++ opt f.dynamic 2 ++ List.replicate f.notes 4
 
 def afterTls (f : Features) :=
-  (if f.lld then opt f.dynamic 2 ++ opt f.relro 1685382482 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.stack 1685382481 ++ opt f.property 1685382483 ++ List.replicate f.notes 4 ++ opt f.exidx 1879048193 ++ List.replicate f.riscv 1879048195
-   else opt f.property 1685382483 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.exidx 1879048193 ++ opt f.stack 1685382481 ++ f.mbind ++ opt f.relro 1685382482) ++ opt f.pgste 1879048192
+  (if f.lld then opt f.dynamic 2 ++ opt f.relro 1685382482 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.stack 1685382481 ++ opt f.nobtcfi 1705237480 ++ opt f.wxneeded 1705237479 ++ opt f.property 1685382483 ++ List.replicate f.notes 4 ++ opt f.exidx 1879048193 ++ List.replicate f.riscv 1879048195
+   else opt f.property 1685382483 ++ opt f.eh_frame 1685382480 ++ opt f.sframe 1685382484 ++ opt f.exidx 1879048193 ++ opt f.stack 1685382481 ++ opt f.nobtcfi 1705237480 ++ opt f.wxneeded 1705237479 ++ f.mbind ++ opt f.relro 1685382482) ++ opt f.pgste 1879048192
 
 def ordered (f : Features) (n : Nat) :=
   beforeTls f n ++ opt f.tls 7 ++ afterTls f ++ List.replicate f.spare 0
 
 def count (f : Features) (n : Nat) :=
-  f.mbind.length + bit f.stack + bit f.pgste + f.riscv + bit f.tls +
-  bit f.eh_frame + f.notes + bit f.property + bit f.sframe + bit f.relro +
-  bit f.exidx + bit f.dynamic + bit (interpreter f) + bit (advertise f) + f.spare + n
+  f.mbind.length + bit f.stack + bit f.pgste + bit f.nobtcfi + bit f.wxneeded +
+  f.riscv + bit f.tls + bit f.eh_frame + f.notes + bit f.property +
+  bit f.sframe + bit f.relro + bit f.exidx + bit f.dynamic + bit (interpreter f) + bit (advertise f) + f.spare + n
 
 def reserve (small : Bool) (num : Nat) := ehdr small + num * phdr small
 

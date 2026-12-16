@@ -2914,6 +2914,36 @@ runs leaned 2-4% toward the new binary. Many of rust-analyzer's new
 patches take 400 ms, as long as the refusal and full link they replace:
 its patches' cost, not their count, is what is left.
 
+**Cheaper patches and refusals (evening, 2026-12-16).** A profile of
+step 78's general patch, and replays of a captured step 99, found:
+
+- The export trie rewrite looked up 15,779 touched names and decoded
+  257,159 exports on one thread (41 ms each), then decoded the trie
+  twice more for `MH_WEAK_DEFINES` and the weak-bind overrides (70 ms).
+  It now reports both from the exports it encodes, and looks up and
+  decodes subtrees in parallel: patch-tables 190 to 117 ms.
+- "The dependency closure changes N of M object bytes" declined after
+  the selection proof, which scans every input (160 ms). The pulled
+  definers are now loaded and costed before it.
+- Change detection on the serial route hashed one changed input after
+  another; an archive's hash spreads only over its own members, so
+  three or four threads worked. A chunk's changed inputs are now read
+  and hashed together: ruff's step 63 patch-load 105 to 59 ms. This
+  runs before every cached link, full ones too.
+- The Mach-O member proofs hashed members again that the archive's own
+  hash had noted (`archive::member_hash` now finds them).
+
+Paired against bald-head after these (81c3f17e09): rust-analyzer
+incremental 1.038 (was 1.081), with 45 patches against 17; full arms
+1.013. What is left is not the patches but the mode: bald-head rested
+on most of the steps where it now loses, and a resting link is not
+incremental. An incremental full link costs 50-90 ms more than a plain
+one (`parse` +33 ms median, symbol table +6 ms); the incremental plain
+patch takes 70-115 ms where the resting one took 15-50 ms (it hashes
+every member and prepares no dense write during the proof); and an
+attempt that declines after patch-load (closure size, an archive's new
+member defining an import) still costs 80 ms.
+
 ### ruff's full link against Wild (Ryzen 9 7950X3D, 2026-12-15)
 
 The series' full links of ruff (157 MB output) took Bald 85 ms against
@@ -3454,3 +3484,38 @@ ruff, +3.3 rust-analyzer), pre-sized extraction walks (level), longer or
 shorter Rayon idle spinning (128 rounds +1.5 ms, 8 level), the eager GC
 scan after selection instead of beside it (+0.4 ms), zeroed slot
 allocation (mimalloc still writes it).
+
+The wider pool across commit series (2026-12-16, 100 relinks each,
+against 3ae7a71507 reverted): ruff --no-incremental 7.17 s against 7.38
+(-2.8%), default 3.93 s against 3.99; rust-analyzer --no-incremental
+17.75 s against 17.97 (-1.2%), default 17.57 s against 17.33 (+1.4%: its
+33 re-placed relinks were 2-5% slower). The pool is sized before a link
+knows it will patch or re-place, so only a link certain to be full
+(not `--incremental`) is widened (2e24b38eac). Outputs agreed at every
+step.
+
+Where ruff's remaining margin sits (2026-12-16, main at f6e0b0b586;
+benchall 31 rounds: ruff over its output 70.3 against pinned Wild 71.6,
+every other link and mode by 7-37%):
+
+- User-mode CPU is equal (about 565 ms each). Bald's extra CPU is idle
+  waiting (135 against 59 ms) and page zeroing/allocation (40 against
+  20 ms): Bald allocates 45K fresh pages per link against Wild's 27K.
+  The grouped string merge is the largest share (11.3K pages: 24 MB of
+  32-byte records, 12 MB of fragment entries, its tables). A 24-byte
+  record without weakening the 128-bit fragment identity saves ~6 MB
+  (~0.3 ms); not built.
+- Expansion is CPU-saturated (~65 CPU-ms in 4.5 ms). Skipping the
+  `.gnu`/`.llvm` name search over members' section-name tables changed
+  neither CPU nor faults: the extracted members read those pages anyway.
+- The output unmap (5.5-6 ms at the end) is bound by ext4's per-file
+  `private_lock`, taken once per dirty page in `block_dirty_folio`.
+  Microbenchmark (157 MB, existing file): one unmapper 6-8 ms, two
+  3.2-4, four 2.8-3.3, eight 3.3-3.5; Bald's two-worker discard is
+  near the floor. Deferring the unmap past the build's release is not
+  possible: `execve` of a file with a live writable shared mapping fails
+  (ETXTBSY), checked on this 6.8 kernel. Parallel `pwrite` instead of
+  the mapping is 3-4x slower (ext4 serializes buffered writes per inode).
+- Extraction's drain is fully busy; its top costs are flat per-section
+  walks (`scan_sections` 14, `file_pre` 12, `object_parse_impl` 7
+  CPU-ms), led by section-name cache misses and the GC edge scan.

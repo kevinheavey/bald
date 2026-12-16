@@ -14,8 +14,10 @@ const SOURCE: &str = r#"
 typedef int (*fn)(void);
 static int impl_a(void){return 11;}
 static int impl_b(void){return 23;}
-static fn resolver_a(void){return impl_a;}
-static fn resolver_b(void){return impl_b;}
+// Keep both resolver choices opaque. Clang 22 can otherwise fold the
+// calls at -O2, leaving no IPLT for the mutation tests to exercise.
+static fn resolver_a(void){fn volatile selected=impl_a; return selected;}
+static fn resolver_b(void){fn volatile selected=impl_b; return selected;}
 int a(void) __attribute__((ifunc("resolver_a")));
 int b(void) __attribute__((ifunc("resolver_b")));
 #ifdef LIBRARY
@@ -36,6 +38,37 @@ int main(void){
 }
 #endif
 "#;
+
+#[test]
+#[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
+fn imported_ifunc_pointer_and_call_use_the_same_versioned_symbol() {
+    let source = r#"
+#include <string.h>
+void *(*volatile fill)(void *, int, size_t) = memset;
+int main(void) {
+    char buf[2];
+    memset(buf, 1, sizeof buf);
+    fill(buf, 2, 1);
+    return buf[0] != 2 || buf[1] != 1;
+}
+"#;
+    for driver in ["bfd", "lld"] {
+        let saved = hosted::link("clang", driver, source, &["-fPIE", "-pie", "-fno-builtin-memset"], b"");
+        validate_invocation(&saved.invocation, &saved.image).unwrap();
+        let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
+        let section = |name: &[u8]| image.sections.iter().find(|s| s.name == name).unwrap();
+        let rela = section(b".rela.dyn");
+        let (index, pointer) = rela.data.as_chunks::<24>().0.iter().enumerate().find(|(_, r)| r[8] == 1).unwrap();
+        assert!(section(b".rela.plt").data.as_chunks::<24>().0.iter().any(|r| r[12..16] == pointer[12..16]));
+        // Corrupt the target, relocation type, symbol index and addend independently.
+        for offset in [0, 8, 12, 16] {
+            let mut bad = saved.image.clone();
+            bad[rela.offset as usize + index * 24 + offset] ^= 1;
+            let result = validate_invocation(&saved.invocation, &bad);
+            assert!(matches!(result, Err(Error::Contradiction(_))), "{result:?}");
+        }
+    }
+}
 
 #[test]
 #[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]

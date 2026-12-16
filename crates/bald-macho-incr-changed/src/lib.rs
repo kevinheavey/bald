@@ -308,9 +308,11 @@ pub fn changed_objects(
             return Err("a changed archive's retained members were reordered".into());
         }
         let mut matched = vec![false; file.members.len()];
+        // Most were noted when the archive's own hash was made.
         let hashes: Vec<u64> = {
             use rayon::prelude::*;
-            (par.iter(&members)).map(|member| bald_input_fingerprint::probe_hash(member.data)).collect()
+            let hash = bald_input_fingerprint::archive::member_hash(data, changed.content_hash);
+            (par.iter(&members)).map(|member| hash(member.data)).collect()
         };
         let mut now_members = Vec::with_capacity(members.len());
         for (((member, hash), now), recorded) in members.iter().zip(hashes).zip(now_names).zip(pairs) {

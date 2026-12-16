@@ -431,7 +431,8 @@ fn reused_medium_single_workers(bytes: u64, inputs: usize, output: &std::path::P
 /// sixteen CPUs had left three siblings idle; fifteen linked ruff over its
 /// output ~2 ms faster (rust-analyzer, typst and CMake level or faster). A
 /// fresh output keeps `builder`: its preparation runs several threads, and
-/// ruff's fresh link was 3.7 ms slower with fifteen.
+/// ruff's fresh link was 3.7 ms slower with fifteen. Callers widen only a
+/// link certain to be full (not `--incremental`).
 pub fn widen_for_reused_output(
     builder: rayon::ThreadPoolBuilder,
     environment: bald_env::WorkerConfig,

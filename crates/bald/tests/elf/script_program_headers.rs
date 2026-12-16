@@ -276,3 +276,116 @@ fn declared_header_segments_take_the_headers_alignment() {
         }
     }
 }
+
+/// The loader-visible parts of a dynamic table: its entries other than
+/// DT_NULL, in order of tag, as readelf prints them.
+fn dynamic_entries(image: &Path) -> Vec<String> {
+    let mut entries: Vec<String> = (readelf_stdout(&["-dW"], image).lines())
+        .filter(|line| line.trim_start().starts_with("0x") && !line.contains("(NULL)"))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    entries.sort();
+    entries
+}
+
+/// Each relocation the dynamic table names (not `-q`'s), as readelf prints it.
+fn dynamic_relocations(image: &Path) -> Vec<String> {
+    (readelf_stdout(&["-rWD"], image).lines())
+        .filter(|line| line.split_whitespace().nth(2).is_some_and(|kind| kind.starts_with("R_")))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+fn elf_type(image: &Path) -> String {
+    let header = readelf_stdout(&["-hW"], image);
+    let line = header.lines().find(|line| line.trim_start().starts_with("Type:")).unwrap();
+    line.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+/// GNU ld lays a PIE out unpaged under `-n` or `-N` with the non-PIE
+/// `-n`/`-N` script: a fixed-address ET_EXEC (its lowest LOAD is not at 0)
+/// that keeps DF_1_PIE and its relative relocations. It refuses only the
+/// images whose PT_PHDR no LOAD covers. Such a PIE gets one wherever it has
+/// an interpreter, and without PHDRS an unpaged layout maps no headers. So
+/// edk2's firmware links (PHDRS without PT_PHDR, `.interp` discarded) and
+/// `--no-dynamic-linker` PIEs link, and a plain `ld -pie -n x.o` fails, also
+/// in bald, which leaves GNU ld's default interpreter out of a PIE but not
+/// its refusal.
+#[test]
+fn unpaged_pies_link_where_gnu_ld_links_them() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.object("p.s", &format!("{PROGRAM}.p2align 3\np: .quad x\n"));
+    // As edk2's GccBase.lds lays firmware out, without the output sections
+    // GNU ld and bald fill differently (.eh_frame, an INFO .rela) and with
+    // the dynamic table, whose spare DT_NULL slots differ, last.
+    let firmware = t.write(
+        "firmware.ld",
+        "PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); dynamic PT_DYNAMIC FLAGS(4); }\n\
+         SECTIONS { . = PECOFF_HEADER_SIZE;\n\
+         .text : ALIGN(0x1000) { *(.text .text.*) *(.rodata .rodata.*) } :text\n\
+         .data ALIGN(ALIGNOF(.text)) : ALIGN(0x1000) { *(.data .data.*) *(.bss .bss.*) } :data\n\
+         .rela.dyn : { *(.rela .rela.*) } :data\n\
+         .dynamic : { *(.dynamic) } :data :dynamic\n\
+         /DISCARD/ : { *(.interp) *(.dynsym) *(.dynstr) *(.hash .gnu.hash) *(.eh_frame) *(.note.gnu.property) } }\n",
+    );
+    let firmware = firmware.to_str().unwrap();
+    let plain = t.write("plain.ld", "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) } }\n");
+    let plain = plain.to_str().unwrap();
+    let have_gnu = system_ld().is_some();
+    let loader = "--dynamic-linker=/lib64/ld-linux-x86-64.so.2";
+    let mut refusers = vec![(Linker::Bald, bald_test_support_base::bald_bfd_executable())];
+    refusers.extend(system_ld().map(|gnu| (Linker::GnuLd, PathBuf::from(gnu))));
+    for magic in ["-n", "-N"] {
+        let edk2 = ["-pie", magic, "-q", loader, "--defsym=PECOFF_HEADER_SIZE=0x228", "-z", "notext", "-T", firmware];
+        let ours = link(&t, Linker::Bald, &edk2, &obj, "firmware");
+        let headers = phdrs(&ours);
+        let summary: Vec<_> = headers.iter().map(|p| (p.kind.as_str(), p.vaddr, p.flags.as_str())).collect();
+        assert_eq!(summary, [("LOAD", 0x1000, "RE"), ("LOAD", 0x2000, "RW"), ("DYNAMIC", 0x2028, "R")], "{magic}");
+        assert_eq!(elf_type(&ours), "EXEC", "{magic}");
+        assert!(dynamic_entries(&ours).iter().any(|entry| entry.ends_with("Flags: PIE")), "{magic}");
+        assert_eq!(dynamic_relocations(&ours).len(), 1, "{magic}");
+        if have_gnu {
+            let theirs = link(&t, Linker::GnuLd, &edk2, &obj, "firmware-gnu");
+            // bald's dynamic table keeps spare DT_NULL slots, so the data
+            // segment and PT_DYNAMIC are longer; where they are is ld's.
+            let place = |image: &Path| -> Vec<(String, u64, u64, String, u64)> {
+                (phdrs(image).into_iter()).map(|p| (p.kind, p.offset, p.vaddr, p.flags, p.align)).collect()
+            };
+            assert_eq!(place(&ours), place(&theirs), "{magic}");
+            assert_eq!(headers[0].filesz, phdrs(&theirs)[0].filesz, "{magic}");
+            assert_eq!(elf_type(&theirs), "EXEC", "{magic}");
+            assert_eq!(dynamic_entries(&ours), dynamic_entries(&theirs), "{magic}");
+            assert_eq!(dynamic_relocations(&ours), dynamic_relocations(&theirs), "{magic}");
+        }
+        // Without a script ld's -n/-N layout starts at 0x400000 + headers.
+        let static_pie = ["-pie", magic, "--no-dynamic-linker"];
+        let ours = link(&t, Linker::Bald, &static_pie, &obj, "no-interp");
+        let kinds_and_places = |image: &Path| -> Vec<(String, u64, u64)> {
+            (phdrs(image).into_iter()).filter(|p| p.kind != "GNU_STACK").map(|p| (p.kind, p.offset, p.vaddr)).collect()
+        };
+        assert_eq!(kinds_and_places(&ours)[0], ("LOAD".to_owned(), 0xb0, 0x4000b0), "{magic}");
+        assert_eq!(elf_type(&ours), "EXEC", "{magic}");
+        assert_eq!(run(&ours).status.code(), Some(7), "{magic}");
+        if have_gnu {
+            let theirs = link(&t, Linker::GnuLd, &static_pie, &obj, "no-interp-gnu");
+            let types = |image: &Path| -> Vec<String> {
+                kinds_and_places(image).into_iter().map(|(kind, _, _)| kind).collect()
+            };
+            assert_eq!(types(&ours), types(&theirs), "{magic}");
+            assert_eq!(kinds_and_places(&ours)[0], kinds_and_places(&theirs)[0], "{magic}");
+            assert_eq!(dynamic_relocations(&ours).len(), dynamic_relocations(&theirs).len(), "{magic}");
+        }
+        // An interpreter, GNU ld's default or a named one, needs a PT_PHDR
+        // that no unpaged LOAD covers, with or without a script.
+        for args in [&["-pie", magic][..], &["-pie", magic, loader], &["-pie", magic, "-T", plain]] {
+            for (linker, program) in &refusers {
+                let out = Command::new(program).args(args).arg(&obj).arg("-o").arg(t.path("refused")).output().unwrap();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    !out.status.success() && stderr.contains("PHDR segment not covered by LOAD segment"),
+                    "{linker:?} {args:?}: {stderr}"
+                );
+            }
+        }
+    }
+}

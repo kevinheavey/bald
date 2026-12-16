@@ -41,7 +41,8 @@ impl<'a> Bindings<'a> {
         });
     }
 
-    /// These slots cannot be preempted or required as visible exports.
+    /// With section GC, references alone establish liveness only for
+    /// hidden COMMON slots that cannot be required as visible exports.
     pub fn hidden_common(&self) -> bool {
         self.commons.keys().all(|name| self.visibility.get(name) == Some(&2))
     }

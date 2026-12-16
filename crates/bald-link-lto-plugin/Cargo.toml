@@ -24,6 +24,7 @@ bald-input-archive.workspace = true
 bald-input-storage.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-lto-runtime-symbols.workspace = true
+bald-lto-libcalls.workspace = true
 rustc-hash.workspace = true
 bald-script-name.workspace = true
 bald-llvm-irsymtab.workspace = true

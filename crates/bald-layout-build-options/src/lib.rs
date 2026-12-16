@@ -258,6 +258,10 @@ where
             pie: opts.image.pie,
             interp: opts.dynamic.interp,
             pie_loader: pie_loader(opts),
+            gnu_unpaged_pie: opts.image.pie
+                && !opts.image.shared
+                && !opts.dynamic.lld_exports
+                && opts.image.magic != bald_args_elf::Magic::Normal,
             arm_thumb: false,
             arm_long_plt: opts.target.arm.long_plt,
             ppc64_power10_stubs: opts.target.ppc64_power10_stubs,

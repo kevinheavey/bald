@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-types",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -8405,6 +8405,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-hash",
  "bald-elf-types",
+ "bald-error",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-dyn-got",
@@ -9929,6 +9930,7 @@ dependencies = [
  "bald-lto-assembly",
  "bald-lto-control",
  "bald-lto-index",
+ "bald-lto-libcalls",
  "bald-lto-rescan",
  "bald-lto-runtime-symbols",
  "bald-par",
@@ -10428,6 +10430,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-lto-libcalls"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-llvm-irsymtab",
+ "bald-script-name",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-lto-plugin-messages"
 version = "1.0.0"
 
@@ -10747,7 +10759,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dependency-info"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",

@@ -212,6 +212,8 @@ __guard_dispatch_icall_fptr: .xword 0
 fn a34_pearm64_06_cfg_aligns_entry_exports_and_thunks() {
     let Some(tmp) = setup() else { return };
     let dir = tmp.dir.path().to_path_buf();
+    // Force a single 12-byte range thunk before the CFG targets. The input
+    // code requests four-byte alignment, but the island must preserve sixteen.
     let object = assemble(
         &dir,
         "g",
@@ -222,13 +224,15 @@ fn a34_pearm64_06_cfg_aligns_entry_exports_and_thunks() {
         .text
         .p2align 2
         .def body; .scl 3; .type 32; .endef
-body:   adr x8, tab
+body:   tbz x0, #1, ent
+        adr x8, tab
         ret
         .section .text$b,\"xr\"
         .p2align 2
         .globl exp1
         .def exp1; .scl 2; .type 32; .endef
 exp1:   ret
+        .space 0x10000
         .section .text$c,\"xr\"
         .p2align 2
         .globl ent

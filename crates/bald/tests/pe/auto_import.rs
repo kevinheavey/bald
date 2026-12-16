@@ -177,6 +177,18 @@ fn auto_import_table_preserves_addends_and_relative_bias() {
     }
     let v1 = run_err(&mut link(&t, &[&obj, &lib], &["--enable-runtime-pseudo-reloc-v1"]));
     assert!(v1.contains("-v1 is not supported"), "{v1}");
+    let v1_last = run_err(&mut link(
+        &t,
+        &[&obj, &lib],
+        &["--enable-runtime-pseudo-reloc-v2", "--enable-runtime-pseudo-reloc-v1"],
+    ));
+    assert!(v1_last.contains("-v1 is not supported"), "{v1_last}");
+    // As in GNU ld, a later pseudo-relocation choice overrides version 1.
+    run(&mut link(&t, &[&obj, &lib], &["--enable-runtime-pseudo-reloc-v1", "--enable-runtime-pseudo-reloc-v2"]));
+    run(&mut link(&t, &[&obj, &lib], &["--enable-runtime-pseudo-reloc-v1", "--enable-runtime-pseudo-reloc"]));
+    let disabled_last =
+        run_err(&mut link(&t, &[&obj, &lib], &["--enable-runtime-pseudo-reloc-v1", "--disable-runtime-pseudo-reloc"]));
+    assert!(disabled_last.contains("requires runtime pseudo-relocations"), "{disabled_last}");
     run_err(&mut link(&t, &[&obj, &lib], &["--disable-auto-import"]));
 }
 

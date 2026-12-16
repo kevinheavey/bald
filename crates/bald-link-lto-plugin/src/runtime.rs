@@ -3,6 +3,7 @@ use anyhow::Result;
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_types::{GsymMeta, LazyKind, LazySym, RawInput};
+use bald_lto_libcalls::{defined, ir_libcalls, triple};
 use bald_resolve_extract::select_raw_with_options;
 use bald_resolve_extract_demand::DemandCatalog;
 use bald_resolve_extract_types::Roots;
@@ -56,14 +57,6 @@ fn query(
         .map(|&name| unsafe { CStr::from_ptr(name) }.to_bytes().to_vec())
         .collect();
     Some((symbols, library))
-}
-fn triple(raw: &[RawInput<'_>], live: impl IntoIterator<Item = bool>) -> Option<Vec<u8>> {
-    raw.iter().zip(live).find_map(|(unit, live)| match unit {
-        RawInput::Lto(input) if live => bald_llvm_irsymtab::target_triple(input.data)
-            .map(<[u8]>::to_vec)
-            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
-        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
-    })
 }
 // LLVMgold exports each __wrap_ function get_wrap_symbols names, needed or not; native and __real_
 // references reach it through GNU resolution. Keep barriers for IR originals and late backend libcalls.
@@ -146,12 +139,6 @@ fn membership(
     let symbols = bald_lto_runtime_symbols::runtime_names(triple.as_deref().unwrap_or_default(), symbols);
     (symbols, library)
 }
-fn defined<'a>(symbol: &LazySym<'a>) -> Option<&'a [u8]> {
-    match symbol {
-        LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) => Some(name),
-        LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
-    }
-}
 #[derive(Default)]
 pub struct Runtime {
     pub names: Vec<Name>,
@@ -167,6 +154,28 @@ pub struct Selected<'link> {
     pub runtime: Runtime,
     pub after_plugin: FxHashSet<usize>,
     pub initial_kept: FxHashSet<usize>,
+}
+#[allow(clippy::too_many_arguments)]
+fn reselect<'link>(
+    par: &bald_par::Par,
+    context: &InputContext<'link>,
+    raw: &[RawInput<'link>],
+    roots: Roots<'_>,
+    libcalls: &[Name],
+    why: Option<&mut Vec<bald_resolve_extract_types::WhyExtract<'link>>>,
+    catalog: &mut Option<DemandCatalog>,
+    globs: Option<(&[String], usize)>,
+) -> Result<Selection> {
+    Ok(select_raw_with_options(
+        par,
+        context.storage(),
+        raw,
+        Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls, ..roots.lto }, ..roots },
+        why,
+        Some(catalog),
+        globs,
+    )?
+    .unwrap())
 }
 pub fn select<'link>(
     par: &bald_par::Par,
@@ -297,62 +306,34 @@ pub fn select<'link>(
         }
     }
     let has_ir = raw.iter().zip(&selection.live).any(|(unit, live)| *live && matches!(unit, RawInput::Lto(_)));
-    if !roots.ld_lld || !has_ir {
-        let call_members = if has_ir { gnu_call_members(raw, &selection.live) } else { Vec::new() };
-        let runtime = Runtime { call_members, ..Runtime::default() };
+    if !has_ir {
+        return Ok(Some(Selected { why, selection, catalog, runtime: Runtime::default(), after_plugin, initial_kept }));
+    }
+    if !roots.ld_lld {
+        let call_members = gnu_call_members(raw, &selection.live);
+        // GNU ld rescans archives for the libcalls LLVMgold's code generation
+        // adds (`memcpy` for a copy), and a bitcode member defining one
+        // joins the link. Extract those members up front, as lld does; GCC's
+        // plugin output already goes through the native rescan.
+        let mut names = Vec::new();
+        if let Some(triple) = triple(raw, selection.live.iter().copied()) {
+            let calls = bald_lto_runtime_symbols::runtime_names(&triple, None);
+            let (libcalls, _) = ir_libcalls(raw, &selection.live, &calls, true);
+            if !libcalls.is_empty() {
+                why.clear();
+                selection =
+                    reselect(par, context, raw, roots, &libcalls, record.then_some(&mut why), &mut catalog, globs)?;
+                names = libcalls;
+            }
+        }
+        let runtime = Runtime { names, call_members, ..Runtime::default() };
         return Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }));
     }
     let (calls, library) = membership(par, context, raw, &selection.live, plugin);
-    let mut defined_names = FxHashSet::default();
-    for (unit, live) in raw.iter().zip(&selection.live) {
-        match unit {
-            RawInput::Object(object) => defined_names.extend(
-                object.symbols[object.first_global..]
-                    .iter()
-                    .filter(|symbol| !symbol.is_undef())
-                    .map(|symbol| object.sym_name(symbol))
-                    .filter(|name| calls.contains(*name)),
-            ),
-            RawInput::Dso(dso) => defined_names.extend(dso.defs.keys().copied().filter(|name| calls.contains(*name))),
-            RawInput::Lto(input) if *live => defined_names.extend(
-                input
-                    .syms
-                    .iter()
-                    .flat_map(|symbols| symbols.iter())
-                    .filter_map(defined)
-                    .filter(|name| calls.contains(*name)),
-            ),
-            RawInput::Lto(_) | RawInput::Member(_) => {}
-        }
-    }
-    let mut libcalls = Vec::new();
-    let mut call_members = vec![false; raw.len()];
-    for (index, unit) in raw.iter().enumerate() {
-        let (symbols, ir) = match unit {
-            RawInput::Lto(input) if input.lazy => (input.syms.unwrap_or_default(), true),
-            RawInput::Member(input) => (input.symbols.rows(), false),
-            RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => continue,
-        };
-        for name in symbols.iter().filter_map(defined).filter(|name| calls.contains(*name)) {
-            call_members[index] |= !ir;
-            if defined_names.insert(name) && ir {
-                libcalls.push(Name::from(name));
-            }
-        }
-    }
-    libcalls.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let (libcalls, call_members) = ir_libcalls(raw, &selection.live, &calls, false);
     if !libcalls.is_empty() {
         why.clear();
-        selection = select_raw_with_options(
-            par,
-            context.storage(),
-            raw,
-            Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls: &libcalls, ..roots.lto }, ..roots },
-            record.then_some(&mut why),
-            Some(&mut catalog),
-            globs,
-        )?
-        .unwrap();
+        selection = reselect(par, context, raw, roots, &libcalls, record.then_some(&mut why), &mut catalog, globs)?;
     }
     let mut retained = FxHashSet::default();
     let runtime = raw

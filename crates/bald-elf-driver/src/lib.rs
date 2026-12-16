@@ -231,8 +231,16 @@ fn link_inner<'arg: 'link, 'link>(
             input_estimate.small_dynamic_link,
         );
         let inputs = (args.common.inputs.len(), input_estimate.bytes);
-        let builder =
-            pool::widen_for_reused_output(builder, runtime.workers, args.common.threads, inputs, &args.common.output);
+        let builder = match args.elf.linking.incremental {
+            true => builder,
+            false => pool::widen_for_reused_output(
+                builder,
+                runtime.workers,
+                args.common.threads,
+                inputs,
+                &args.common.output,
+            ),
+        };
         let short_search = runtime.riscv64
             && pool::short_direct_search(
                 input_estimate.two_direct_files,

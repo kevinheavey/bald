@@ -308,13 +308,13 @@ pub(super) fn resolve<'a>(
             d.kind = kind;
         }
         let (version, definition, kind) = match d.provided {
-            // The import denotes the address selected by this resolver.
-            // Verify its provider row and version, never its return value.
+            // Check the resolver's provider, version and loader writes, never its return value.
             Some((index, export)) if export.symbol.kind == elf::STT_GNU_IFUNC => {
+                let allowed = [Access::Got, Access::Plt, Access::DynamicPointer];
                 if !matches!(d.kind, elf::STT_FUNC | elf::STT_NOTYPE)
-                    || !d.references.iter().all(|&(_, _, a)| matches!(a, Access::Got | Access::Plt))
+                    || !d.references.iter().all(|&(_, _, a)| allowed.contains(&a))
                 {
-                    return Err(Unsupported("IFUNC import outside PLT or GOT".into()));
+                    return Err(Unsupported("IFUNC import outside PLT, GOT or writable pointer".into()));
                 }
                 (export.version.map(|name| (index, name)), Some((index, export.row)), elf::STT_FUNC)
             }

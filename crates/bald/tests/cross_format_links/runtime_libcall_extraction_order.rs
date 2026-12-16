@@ -169,3 +169,36 @@ fn wasm_thin_lto_runtime_member_definitions_bind_generated_libcalls() {
         String::from_utf8_lossy(&bald.stderr).lines().next().unwrap_or("")
     );
 }
+
+/// GNU ld with LLVMgold rescans archives for the libcalls code generation
+/// adds, so a bitcode member that is the only `memcpy` joins the link when LTO
+/// turns a structure copy into a `memcpy` call. bald's GNU mode extracts it
+/// before LTO, as ld.lld does, instead of reporting `memcpy` undefined.
+#[test]
+fn gnu_llvmgold_links_a_bitcode_libcall_member_code_generation_calls() {
+    let Some(dir) = elf_lto_setup() else { return };
+    let Some(plugin) = bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path() else { return };
+    let dir = dir.path();
+    let target = "x86_64-linux-gnu";
+    let main = lto_compile(
+        dir,
+        target,
+        "main",
+        "static char a[256], b[256];\n\
+         void _start(void) { b[7] = 3; __builtin_memcpy(a, b, sizeof a); }\n\
+         char result(void) { return a[7]; }\n",
+    );
+    let string = lto_compile(
+        dir,
+        target,
+        "string",
+        "typedef __SIZE_TYPE__ size_t;\n\
+         void *memcpy(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }\n",
+    );
+    let libc = llvm_ar(dir, "libc.a", &[&string]);
+    let args = [OsStr::new("-plugin"), plugin.as_os_str(), main.as_os_str(), libc.as_os_str()];
+    let bald = run_command(&mut Command::new(bald_in_bin(dir, "ld.bfd")), &args, &dir.join("bald.out"));
+    assert!(bald.status.success(), "bald: {}", String::from_utf8_lossy(&bald.stderr));
+    let symbols = Command::new("nm").arg(dir.join("bald.out")).checked_output();
+    assert!(String::from_utf8_lossy(&symbols.stdout).lines().any(|line| line.ends_with(" T memcpy")));
+}

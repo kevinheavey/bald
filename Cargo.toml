@@ -70,7 +70,7 @@ bald-args-gnu-defaults = { path = "crates/bald-args-gnu-defaults", version = "4.
 bald-args-implicit-directives = { path = "crates/bald-args-implicit-directives", version = "16.0.0" }
 bald-args-incremental = { path = "crates/bald-args-incremental", version = "24.0.0" }
 bald-args-lto = { path = "crates/bald-args-lto", version = "23.0.0" }
-bald-args-macho = { path = "crates/bald-args-macho", version = "7.0.0" }
+bald-args-macho = { path = "crates/bald-args-macho", version = "8.0.0" }
 bald-args-native = { path = "crates/bald-args-native", version = "13.0.0" }
 bald-args-ordering-fragment = { path = "crates/bald-args-ordering-fragment", version = "16.0.0" }
 bald-args-package-metadata = { path = "crates/bald-args-package-metadata", version = "4.0.0" }
@@ -95,14 +95,14 @@ bald-args-script-command = { path = "crates/bald-args-script-command", version =
 bald-args-script-files = { path = "crates/bald-args-script-files", version = "9.0.0" }
 bald-args-spelling = { path = "crates/bald-args-spelling", version = "5.0.0" }
 bald-args-startup = { path = "crates/bald-args-startup", version = "23.0.0" }
-bald-args-state = { path = "crates/bald-args-state", version = "25.0.0" }
+bald-args-state = { path = "crates/bald-args-state", version = "26.0.0" }
 bald-args-coff-error-limit = { path = "crates/bald-args-coff-error-limit", version = "15.0.0" }
 bald-args-gnu-clusters = { path = "crates/bald-args-gnu-clusters", version = "2.0.0" }
 bald-args-last-wins = { path = "crates/bald-args-last-wins", version = "1.0.0" }
 bald-args-threads = { path = "crates/bald-args-threads", version = "1.0.0" }
 bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "16.0.0" }
 bald-args-targets = { path = "crates/bald-args-targets", version = "3.0.0" }
-bald-args-types = { path = "crates/bald-args-types", version = "23.0.0" }
+bald-args-types = { path = "crates/bald-args-types", version = "24.0.0" }
 bald-args-values = { path = "crates/bald-args-values", version = "24.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "1.3.0" }
 bald-arm-a8 = { path = "crates/bald-arm-a8", version = "1.0.0" }
@@ -666,6 +666,7 @@ bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "2.0.1" }
 bald-lto-comdat = { path = "crates/bald-lto-comdat", version = "4.0.0" }
 bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "2.0.0" }
 bald-lto-control = { path = "crates/bald-lto-control", version = "1.1.0" }
+bald-lto-libcalls = { path = "crates/bald-lto-libcalls", version = "1.0.0" }
 bald-lto-plugin-messages = { path = "crates/bald-lto-plugin-messages", version = "1.0.0" }
 bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", version = "2.0.0" }
 bald-lto-index = { path = "crates/bald-lto-index", version = "5.0.0" }
@@ -691,7 +692,7 @@ bald-macho-commands = { path = "crates/bald-macho-commands", version = "4.0.0" }
 bald-macho-copy-shape = { path = "crates/bald-macho-copy-shape", version = "1.0.0" }
 bald-macho-core = { path = "crates/bald-macho-core", version = "5.0.0" }
 bald-macho-debug = { path = "crates/bald-macho-debug", version = "4.0.0" }
-bald-macho-dependency-info = { path = "crates/bald-macho-dependency-info", version = "10.0.0" }
+bald-macho-dependency-info = { path = "crates/bald-macho-dependency-info", version = "11.0.0" }
 bald-macho-discover = { path = "crates/bald-macho-discover", version = "3.0.0" }
 bald-macho-driver = { path = "crates/bald-macho-driver", version = "1.0.0" }
 bald-macho-driver-archive = { path = "crates/bald-macho-driver-archive", version = "3.0.0" }

@@ -549,6 +549,9 @@ pub const PT_GNU_STACK: u32 = 0x6474_e551;
 pub const PT_GNU_RELRO: u32 = 0x6474_e552;
 pub const PT_GNU_PROPERTY: u32 = 0x6474_e553;
 pub const PT_GNU_SFRAME: u32 = 0x6474_e554;
+/// OpenBSD markers: the program makes W^X violations; branch-target CFI is not enforced.
+pub const PT_OPENBSD_WXNEEDED: u32 = 0x65a3_dbe7;
+pub const PT_OPENBSD_NOBTCFI: u32 = 0x65a3_dbe8;
 
 // .note.gnu.property program properties.
 pub const NT_GNU_PROPERTY_TYPE_0: u32 = 5;
@@ -906,14 +909,11 @@ pub const R_RISCV_PLT32: u32 = 59;
 pub const R_RISCV_SET_ULEB128: u32 = 60;
 pub const R_RISCV_SUB_ULEB128: u32 = 61;
 
-/// Parse the properties out of one input .note.gnu.property section:
-/// (pr_type, value) pairs for the 4-byte-payload properties we can merge.
-/// Notes of other owners and properties of other sizes contribute nothing.
-/// A corrupt note — a descriptor or property running past its end, or a
-/// property `four_byte` names with another size — is an error describing it,
-/// in GNU ld's words: ld then ignores every property of the file, which is
-/// always safe (it only disables an optional hardening/ISA annotation).
-/// `big`: the note is a big-endian target's, words and all; `elf32`: an
+/// Parse the properties out of one input .note.gnu.property section: (pr_type, value) pairs for the 4-byte-payload
+/// properties we can merge. Notes of other owners and properties of other sizes contribute nothing. A corrupt note — a
+/// descriptor or property running past its end, or a property `four_byte` names with another size — is an error
+/// describing it, in GNU ld's words: ld then ignores every property of the file, which is always safe (it only disables
+/// an optional hardening/ISA annotation). `big`: the note is a big-endian target's, words and all; `elf32`: an
 /// ELFCLASS32 file's, whose properties are padded to 4 bytes, not 8.
 pub fn parse_gnu_properties<const ELF32: bool>(
     data: &[u8],

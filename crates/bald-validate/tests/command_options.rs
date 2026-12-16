@@ -712,75 +712,105 @@ hook: .quad foo
 }
 
 #[test]
-fn lld_hosted_hidden_common_is_local_and_precedes_ordinary_bss() {
+fn lld_hosted_common_precedes_ordinary_bss() {
     both(|f| {
         if f.driver != "ld.lld" {
             return;
         }
-        f.assemble("foo.o", ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo");
-        f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
-        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
-        // A second object's reference must bind to the COMMON slot,
-        // even though no regular input section provides that symbol.
-        f.assemble("read.o", ".globl read_cap\nread_cap: lea cap(%rip), %rax\nret");
-        f.assemble(
-            "main.o",
-            r#"
+        let provider = ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo";
+        let library = |source: &str| {
+            f.assemble("foo.o", source);
+            f.verified("-shared --hash-style=both -soname libfoo.so foo.o");
+            fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+        };
+        library(provider);
+        let main = r#"
 .globl _start
 _start: call foo
 call read_cap
 lea cap(%rip), %rax
 lea buffer(%rip), %rax
 ret
-.hidden cap
 .comm cap,40,4
 .bss
 .p2align 4
 buffer: .zero 12
-"#,
+"#;
+        let read = ".globl read_cap\nread_cap: lea cap(%rip), %rax\nret";
+        let args = "-pie --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o read.o libfoo.so";
+        let gc = format!("--gc-sections {args}");
+        let check = |args: &str, bind, vis, align| {
+            let image = f.verified(args);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let bss = out.sections.iter().find(|s| s.name == b".bss").unwrap();
+            let symtab = out.sections.iter().find(|s| s.name == b".symtab").unwrap();
+            let (row, cap) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"cap").unwrap();
+            assert_eq!((cap.bind, cap.vis, cap.value, cap.size), (bind, vis, bss.addr, 40));
+            assert_eq!((bss.align, bss.size), (align, 60));
+            for (offset, mask) in [(4, 0x30), (5, 2), (6, 1), (8, 1), (16, 1)] {
+                let mut bad = image.clone();
+                bad[symtab.offset as usize + 24 * row + offset] ^= mask;
+                f.contradiction(args, &bad);
+            }
+            image
+        };
+        f.assemble("main.o", &format!(".hidden cap\n{main}"));
+        f.assemble("read.o", read);
+        check(&gc, 0, 2, 16);
+        // The larger declaration supplies the size, the smaller one the
+        // alignment. References in both objects must use the same slot.
+        f.assemble("main.o", main);
+        f.assemble("read.o", &format!(".comm cap,16,32\n{read}"));
+        let image = check(args, 1, 0, 32);
+        assert!(
+            matches!(validate_invocation(&f.capture(&gc), &image), Err(Error::Unsupported(s)) if s.contains("COMMON"))
         );
-        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o read.o libfoo.so";
-        let image = f.verified(args);
-        let out = bald_validate_elf::parse_pie(&image).unwrap();
-        let bss = out.sections.iter().find(|s| s.name == b".bss").unwrap();
-        let symtab = out.sections.iter().find(|s| s.name == b".symtab").unwrap();
-        let (row, cap) = out.symbols.iter().enumerate().find(|(_, s)| s.name == b"cap").unwrap();
-        assert_eq!((cap.bind, cap.vis, cap.value, cap.size), (0, 2, bss.addr, 40));
-        assert_eq!(bss.size, 60);
-        for delta in [5, 8, 16] {
-            let mut changed = image.clone();
-            changed[symtab.offset as usize + 24 * row + delta] ^= 1;
-            f.contradiction(args, &changed);
-        }
+        // COMMON has no regular input section to justify an automatic export.
+        library(&format!("{provider}\n.bss\n.globl cap\n.type cap,@object\ncap: .zero 40\n.size cap,.-cap"));
+        assert!(
+            matches!(validate_invocation(&f.capture(args), &image), Err(Error::Unsupported(s)) if s.contains("export storage"))
+        );
     })
 }
 
 #[test]
-fn regular_object_overrides_a_compatible_weak_provider_without_export_dynamic() {
-    both(|f| {
-        f.assemble(
-            "provider.o",
-            ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo\n.data\n.weak token\n.type token,@object\ntoken: .quad 5\n.size token,.-token",
-        );
-        f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
-        fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
-        let body = ".globl _start\n_start: call foo\nret\n.data\n.globl token\n.type token,@object\ntoken: .quad 42\n.size token,.-token";
-        f.assemble("main.o", body);
-        let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
-        let command = if f.driver == "ld.lld" { args.to_string() } else { args.replace("--gc-sections", "") };
-        let args = command.as_str();
-        let image = f.verified(args);
-        let out = bald_validate_elf::parse_pie(&image).unwrap();
-        let dynsym = out.sections.iter().find(|s| s.name == b".dynsym").unwrap();
-        let row = dynsym.data.as_chunks::<24>().0.iter().position(|s| s[4] == 0x11).unwrap();
-        let mut changed = image.clone();
-        changed[dynsym.offset as usize + 24 * row + 4] = 0x21;
-        f.contradiction(args, &changed);
-        f.assemble("main.o", &body.replace(".quad 42", ".long 42"));
-        assert!(
-            matches!(validate_invocation(&f.capture(args),&image),Err(Error::Unsupported(s)) if s.contains("executable export"))
-        );
-    })
+fn regular_object_overrides_a_compatible_provider_without_export_dynamic() {
+    for (binding, storage, value) in [(".weak", ".data", ".quad 42"), (".globl", ".bss", ".zero 8")] {
+        both(|f| {
+            let provider = format!(
+                ".globl foo\n.type foo,@function\nfoo: ret\n.size foo,.-foo\n.data\n{binding} token\n.type token,@object\ntoken: .quad 5\n.size token,.-token"
+            );
+            f.assemble("provider.o", &provider);
+            f.verified("-shared --hash-style=both -soname libfoo.so provider.o");
+            fs::rename(f.temp.path().join("out"), f.temp.path().join("libfoo.so")).unwrap();
+            let body = format!(
+                ".globl _start\n_start: call foo\nret\n{storage}\n.globl token\n.type token,@object\ntoken: {value}\n.size token,.-token"
+            );
+            f.assemble("main.o", &body);
+            let args = "-pie --gc-sections --dynamic-linker=/lib64/ld-linux-x86-64.so.2 --hash-style=both -z relro --no-export-dynamic main.o libfoo.so";
+            let command = if f.driver == "ld.lld" { args.to_string() } else { args.replace("--gc-sections", "") };
+            let args = command.as_str();
+            let image = f.verified(args);
+            let out = bald_validate_elf::parse_pie(&image).unwrap();
+            let dynsym = out.sections.iter().find(|s| s.name == b".dynsym").unwrap();
+            let row = dynsym.data.as_chunks::<24>().0.iter().position(|s| s[4] == 0x11).unwrap();
+            for offset in [4, 5, 6, 8, 16] {
+                let mut changed = image.clone();
+                changed[dynsym.offset as usize + 24 * row + offset] ^= if offset == 4 { 0x30 } else { 1 };
+                f.contradiction(args, &changed);
+            }
+            let unsupported = |source: &str| {
+                f.assemble("main.o", source);
+                assert!(
+                    matches!(validate_invocation(&f.capture(args), &image), Err(Error::Unsupported(s)) if s.contains("executable export"))
+                );
+            };
+            unsupported(&body.replace(value, ".zero 4"));
+            if binding == ".globl" {
+                unsupported(&body.replace(".globl token", ".weak token"));
+            }
+        })
+    }
 }
 
 #[test]

@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-types",
@@ -695,6 +695,7 @@ dependencies = [
  "bald-chroot",
  "bald-error",
  "bald-error-core",
+ "bald-input-name",
  "bald-input-script",
  "bald-layout-control",
  "bald-native-argv",
@@ -775,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -816,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -1371,6 +1372,7 @@ version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-eh-frame-read",
  "bald-error",
 ]
 
@@ -5798,6 +5800,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-parse",
+ "bald-wasm-replace-state",
  "bald-wasm-room",
 ]
 
@@ -5957,6 +5960,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-names",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "hashbrown 0.15.5",
 ]
 

@@ -16,8 +16,8 @@ fn lld_phdr_type_names_follow_lld() {
     for (kind, value) in [
         ("PT_OPENBSD_MUTABLE", 0x65a3_dbe5),
         ("PT_OPENBSD_RANDOMIZE", 0x65a3_dbe6),
-        ("PT_OPENBSD_SYSCALLS", 0x65a3_dbe7),
-        ("PT_OPENBSD_WXNEEDED", 0x65a3_dbe8),
+        ("PT_OPENBSD_SYSCALLS", 0x65a3_dbe9),
+        ("PT_OPENBSD_WXNEEDED", 0x65a3_dbe7),
         ("PT_OPENBSD_BOOTDATA", 0x65a4_1be6),
     ] {
         let parsed = parse_linking_for(&script(kind), None, false, true).unwrap();

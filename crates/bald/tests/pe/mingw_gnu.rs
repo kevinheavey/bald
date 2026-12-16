@@ -1180,6 +1180,26 @@ fn lld_mingw_dll_search_prefix_replaces_lib() {
     assert!(!out.status.success(), "found lib/libfoo.dll for -lfoo with --dll-search-prefix=cyg");
 }
 
+/// lld's MinGW driver warns once that `-rpath` has no effect, naming the
+/// last one as given when its value is separate and as `--rpath` when
+/// joined. Bald accepted it silently.
+#[test]
+fn lld_mingw_warns_that_rpath_has_no_effect() {
+    let Some(t) = lld_mingw_search_case() else { return };
+    let cases: [(&[&str], &str); 4] = [
+        (&["-rpath", "x"], "-rpath"),
+        (&["--rpath", "x"], "--rpath"),
+        (&["-rpath=x", "-rpath", "y"], "-rpath"),
+        (&["-rpath", "y", "-rpath=x"], "--rpath"),
+    ];
+    for (args, spelling) in cases {
+        let out = lld_mingw_link(&t, &[&["a.o"], args].concat());
+        assert_ok(&out);
+        let warning = format!("warning: parameter {spelling} has no effect on PE/COFF targets");
+        assert_eq!(stderr(&out).matches(&warning).count(), 1, "{args:?}: {}", stderr(&out));
+    }
+}
+
 /// lld's MinGW driver takes the first library `-l` finds, whatever its
 /// machine, and then fails on the conflict; only GNU ld skips an
 /// incompatible library and searches on. Bald skipped it in ld.lld mode
@@ -1422,6 +1442,18 @@ fn gnu_dll_undefined_explicit_entry_warns() {
     let out = mingw_gnu_link(&t, &["m.o", "--shared", "-o", "def.dll", "--fatal-warnings"]);
     assert_ok(&out);
     assert!(!stderr(&out).contains("entry"), "{}", stderr(&out));
+}
+
+/// GNU ld fails ("can't open .lib file: ") when `--out-implib=` names no
+/// file and it writes an import library (a DLL's, or an EXE's with
+/// exports); an EXE without exports links. Bald wrote none and succeeded.
+#[test]
+fn gnu_empty_out_implib_fails_with_exports() {
+    let Some(t) = mingw_gnu_object("int f(void) { return 1; }\n") else { return };
+    let out = mingw_gnu_link(&t, &["m.o", "--shared", "-e", "f", "-o", "x.dll", "--out-implib="]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+    let out = mingw_gnu_link(&t, &["m.o", "-e", "f", "-o", "x.exe", "--out-implib="]);
+    assert_ok(&out);
 }
 
 /// pe.em reads `--enable-auto-image-base=VALUE` only when VALUE is not

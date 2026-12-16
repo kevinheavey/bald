@@ -28,3 +28,26 @@ fn subpage_alignment_keeps_raw_file_offsets_equal_to_rvas() {
         assert!(image.data[start..reloc].iter().all(|&b| b == 0), "{arch:?}");
     }
 }
+
+/// Zero fill pushes the debug RVA beyond the last file-backed byte. With a
+/// larger file alignment, DWARF must still start at the raw end of .reloc.
+#[test]
+fn debug_data_after_relocations_uses_the_file_cursor() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    for arch in ARCHES {
+        let object = f.entry(
+            arch,
+            &format!(
+                ".data\n{} {}entry\n.bss\n.space 0x2000\n.section .debug_info,\"dr\"\n.long 0x11223344\n",
+                arch.word(),
+                arch.prefix()
+            ),
+        );
+        let image = bald(&f, "debug", &[&object], &["/align:256", "/filealign:512", "/debug:dwarf", "/incremental:no"]);
+        let reloc = image.find(b".reloc").unwrap();
+        let debug = image.sections.last().unwrap();
+        assert_ne!(debug.rva, debug.offset, "{arch:?}");
+        assert_eq!(debug.offset, reloc.offset + reloc.raw, "{arch:?}");
+        assert_eq!(image.u32(debug.rva), 0x1122_3344, "{arch:?}");
+    }
+}

@@ -60,10 +60,21 @@ fn spare_dynamic_tags_wrap_to_32_bits() {
 /// dropped with an "unknown" warning.
 #[test]
 fn lld_z_keywords_bald_cannot_honour_are_errors() {
-    for keyword in ["wxneeded", "ifunc-noplt"] {
-        assert!(parsed("ld.lld", &["a.o", "-z", keyword]).is_err(), "{keyword}");
-    }
+    assert!(parsed("ld.lld", &["a.o", "-z", "ifunc-noplt"]).is_err());
     assert!(parsed("ld.lld", &["a.o", "-z", "hazardplt"]).is_ok());
+}
+
+/// LLD's OpenBSD markers are kept for the program-header table; GNU ld
+/// ignores both keywords.
+#[test]
+fn openbsd_z_markers_are_lld_only() {
+    let args = parsed("ld.lld", &["a.o", "-z", "wxneeded", "-z", "nobtcfi"]).unwrap();
+    let z = &args.elf.linking.z_flags;
+    assert!(z.wxneeded && z.nobtcfi);
+    let args = parsed("ld.lld", &["a.o", "-z", "nobtcfi"]).unwrap();
+    assert!(!args.elf.linking.z_flags.wxneeded && args.elf.linking.z_flags.nobtcfi);
+    let args = parsed("ld.bfd", &["a.o", "-z", "wxneeded", "-z", "nobtcfi"]).unwrap();
+    assert!(!args.elf.linking.z_flags.wxneeded && !args.elf.linking.z_flags.nobtcfi);
 }
 
 /// An explicit /incremental is ignored beside /profile or an explicit REF
@@ -147,23 +158,19 @@ fn ld64_library_and_path_spellings() {
     assert!(args.common.lib_dirs.iter().any(|dir| dir == Path::new("=lib")));
 }
 
-/// GNU ld fails a PIE laid out by -n or -N; lld and the automatic driver
-/// page it as usual.
+/// A PIE laid out by -n or -N parses in every flavor: GNU ld refuses only
+/// the layouts that leave PT_PHDR outside every LOAD, which the layout
+/// decides (`elf_script_program_headers::unpaged_pies_link_where_gnu_ld_links_them`).
 #[test]
-fn gnu_refuses_an_unpaged_pie() {
+fn unpaged_pies_parse() {
     // GNU's -r also does what -N does.
-    for argv in [
-        &["-n", "-pie", "a.o"][..],
-        &["-pie", "-N", "a.o"],
-        &["--omagic", "-pie", "a.o"],
-        &["-r", "-no-pie", "-pie", "a.o"],
-    ] {
-        let error = parsed("ld.bfd", argv).err().map(|error| error.to_string()).unwrap_or_default();
-        assert!(error.contains("-pie and -n or -N"), "{argv:?}: {error}");
-    }
     for (program, argv) in [
-        ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"][..]),
+        ("ld.bfd", &["-n", "-pie", "a.o"][..]),
+        ("ld.bfd", &["-pie", "-N", "a.o"]),
+        ("ld.bfd", &["--omagic", "-pie", "a.o"]),
+        ("ld.bfd", &["-pie", "-n", "--no-omagic", "a.o"]),
         ("ld.bfd", &["-N", "a.o"]),
+        ("ld.bfd", &["-r", "-no-pie", "-pie", "a.o"]),
         ("ld.bfd", &["-r", "-no-pie", "--no-omagic", "-pie", "a.o"]),
         ("ld.lld", &["-r", "-no-pie", "a.o"]),
         ("ld.lld", &["-n", "-pie", "a.o"]),

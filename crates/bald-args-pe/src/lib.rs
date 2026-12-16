@@ -155,6 +155,9 @@ pub struct PeArgs {
     /// GNU ld's `--no-default-excludes`: no built-in automatic-export filter.
     pub no_default_excludes: bool,
     pub disable_runtime_pseudo_reloc: bool,
+    /// Set while GNU's `--enable-runtime-pseudo-reloc-v1` is the last
+    /// pseudo-relocation choice; it is refused once parsing ends.
+    pub runtime_pseudo_reloc_v1: bool,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,
@@ -249,6 +252,8 @@ pub struct PeArgs {
     pub map: Option<PathBuf>,
     /// `/MAPINFO:EXPORTS`: `/MAP` lists the exports.
     pub map_exports: bool,
+    /// ld.lld ignores an empty `--out-implib=`; GNU ld keeps it and fails to
+    /// open it when it writes an import library.
     pub out_implib: Option<PathBuf>,
     pub support_old_code: bool,
     pub compat_implib: bool,

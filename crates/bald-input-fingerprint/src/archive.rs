@@ -109,6 +109,22 @@ pub fn members(bytes: &[u8], hash: u64) -> Option<Arc<[Member]>> {
     })
 }
 
+/// The [`probe_hash`] of a member of the archive `bytes`, whose hash is
+/// `hash`: the one noted when the archive was hashed, if it was, else made.
+pub fn member_hash(bytes: &[u8], hash: u64) -> impl Fn(&[u8]) -> u64 + Sync {
+    let noted = members(bytes, hash);
+    let start = bytes.as_ptr() as usize;
+    move |member: &[u8]| {
+        let at = (member.as_ptr() as usize).wrapping_sub(start);
+        let noted = noted.as_deref().and_then(|noted| {
+            let index = noted.binary_search_by_key(&at, |&(at, ..)| at).ok()?;
+            let (_, size, hash) = noted[index];
+            (size == member.len()).then_some(hash)
+        });
+        noted.unwrap_or_else(|| probe_hash(member))
+    }
+}
+
 #[test]
 fn an_archive_is_told_from_one_that_differs_anywhere() {
     let member = |name: &str, size: usize, fill: u8| {
@@ -129,6 +145,13 @@ fn an_archive_is_told_from_one_that_differs_anywhere() {
         assert_eq!(of, probe_hash(&bytes[start..start + size]));
     }
     assert!(members(&bytes, hash ^ 1).is_none());
+    {
+        let member = member_hash(&bytes, hash);
+        for &(start, size, of) in noted.iter() {
+            assert_eq!(member(&bytes[start..start + size]), of);
+        }
+        assert_eq!(member(&bytes[9..20]), probe_hash(&bytes[9..20]));
+    }
     assert_eq!(hash, probe_hash(&bytes.clone()));
     // A header's byte, a member's, the padding after one, the last.
     let padding = 8 + 60 + 4097;

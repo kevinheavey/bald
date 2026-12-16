@@ -159,8 +159,11 @@ pub fn order_sections(
         bald_layout_builtin_order::sort_rosegment(outsecs, &mut order);
     }
     let tls_align = outsecs.iter().filter(|s| s.flags & SHF_TLS != 0).map(|s| s.align).max();
+    // ld.lld leaves an -N/-n image's TLS block unaligned when its strictest
+    // section is not the first (the program's TP offsets are then wrong);
+    // align the block there too, uncapped, as nothing is paged.
+    let paged = opts.magic == Magic::Normal;
     let lld_tls = opts.lld
-        && opts.magic == Magic::Normal
         && script.is_none_or(|script| {
             script.insert().is_some()
                 || script.commands().iter().all(|command| command.output().is_none_or(|output| output.overwrite_orphan))
@@ -175,7 +178,7 @@ pub fn order_sections(
         // LLD keeps the section's own sh_addralign; only its TLS image start
         // must meet the whole block's alignment in a paged code layout.
         restore_tls_align = lld_tls.then_some((first, osec.align));
-        osec.align = osec.align.max(if lld_tls { align.min(opts.page_size) } else { align });
+        osec.align = osec.align.max(if lld_tls && paged { align.min(opts.page_size) } else { align });
     }
     Ok((order, script_anchors, restore_tls_align))
 }

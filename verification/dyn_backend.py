@@ -47,7 +47,7 @@ PINS = {'absolute34': '1f67d232e72138ee7208d1ea',
  'non_pie_file_symbolic': '394cf8c1e7dd4c362be3f2b8',
  'nopie_weak_words': 'bb8a3e56a2e0f4cf5f581d3d',
  'own_module_dynamic': 'cfc744a9f94f22281e504f3c',
- 'pie_file_relocations': 'da2e8b125de52f035ff0cdf9',
+ 'pie_file_relocations': '939a0a679065e50c88b8c336',
  'r_type': '2c2e1769319825aae00568d0',
  'relative_record': 'cdb92b69c5cddc5f69ba7fab',
  'relr_input_alignment': '4f2c4d07b0534ee4d684a2ff',
@@ -260,7 +260,7 @@ inductive Action where
     fixed = "non_pie_file_symbolic"
     families = ["(is_arm a)","(is_aarch64 a)","(is_riscv a)","(is_ppc64 a)","a"]
     emit("def resolverArch (a : Arch) : Bool",bools(base,8,dict(zip([8,10,12,14,16],families)),[15,18],[17]))
-    emit("def eligible (a : Arch) : Bool",bools(pie,189,dict(zip([189,191,193,195,196],families)),[200,198],[197]))
+    emit("def eligible (a : Arch) : Bool",bools(pie,186,dict(zip([186,188,190,192,193],families)),[197,195],[194]))
     emit("def rejectGlobal (a : Arch) (both canonical noninterpose relax resolver zero extra : Bool) : Bool",
          bools(base,26,{26:"both",28:"(a == .Ppc64V1)",30:"canonical",31:"noninterpose",32:"a",
                         35:"true",36:"relax",37:"resolver",38:"zero",40:"extra"},[41],[42,33]))
@@ -287,8 +287,8 @@ inductive Action where
     emit(names["relative_record"],branch(gs["relative_record"],1,
          {1:"typed",4:"unaligned",6:"packing",8:"wide",11:"aligned"},
          {i:"."+gs["relative_record"][i][0].split("::")[-1].lower() for i in [2,5,12,13]}))
-    emit(names[pie],branch(gs[pie],81,{81:"base",163:"localTLS",173:"symbolic",180:"tp",201:"resolver"},
-         {82:".base",164:".localTLS",174:".symbolic",181:".tp",188:"(if eligible && resolver then .irel else .skip)",11:".skip"}))
+    emit(names[pie],branch(gs[pie],81,{81:"base",160:"localTLS",170:"symbolic",177:"tp",198:"resolver"},
+         {82:".base",161:".localTLS",171:".symbolic",178:".tp",185:"(if eligible && resolver then .irel else .skip)",11:".skip"}))
     emit(names[fixed],branch(gs[fixed],35,{35:"v1",36:"x64",38:"abs64",39:"zero",41:"resolver",75:"symbolic",78:"base"},
          {42:".irel",14:".skip",79:".symbolic"}))
     emit("def tpSlot (dynamic shared : Bool) : Bool",
@@ -334,7 +334,7 @@ def verify(tmp):
         "typed_relative_site":[1,8], "base_relative_site":[3,26,44],
         "symbolic_word_gidx":[10,18], "irelative_site":[15,26],
         "loader_type_site":[1], "unaligned_type":[0,14], "relative_record":[1,4,6,11],
-        "pie_file_relocations":[81,163,180],"non_pie_file_symbolic":[38,39,78],
+        "pie_file_relocations":[81,160,177],"non_pie_file_symbolic":[38,39,78],
         "write_impl":[56,98,100,118],
     }.items():
         for n in blocks:
