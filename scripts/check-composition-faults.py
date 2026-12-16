@@ -113,7 +113,7 @@ CASES = (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",
               "relocation type 1 at 0x1 ", "src/transitions/prepare.rs"),
     )),
-    Case("bald-validate-got", "fields::tests::adjacent_fields_and_copied_bytes_are_all_checked", "src/fields.rs", (
+    Case("bald-validate-got", "adjacent_fields_and_copied_bytes_are_all_checked", "tests/fields.rs", (
         Fault("if observed != Some(address) {",
               "if observed.is_none() {", FIELD, "src/fields.rs"),
         Fault("unchanged(original, actual, run)?;", "unchanged(original, actual, run.end..run.end)?;",
