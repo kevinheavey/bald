@@ -126,9 +126,39 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual([e["before"] for e in pointers], [e["after"] for e in reversed(pointers)])
         self.assertEqual(pointers[0]["before"], pointers[1]["before"])
 
+        self.check_coordinated_edits(trial["cases"])
+
+    def check_coordinated_edits(self, cases):
+        def changes(family):
+            edits = cases[family]["edits"]
+            self.assertEqual(len(edits), mutations.COORDINATED[family])
+            return [(int.from_bytes(bytes.fromhex(e["before"]), "little"),
+                     int.from_bytes(bytes.fromhex(e["after"]), "little")) for e in edits]
+
+        def swapped(a, b):
+            self.assertEqual(a, b[::-1])
+
+        lea, main, other = changes("startup_target")
+        swapped(main, other)
+        self.assertEqual(lea[1] - lea[0], (main[1] & (2**64 - 1)) - (main[0] & (2**64 - 1)))
+        self.assertEqual([b - a for a, b in changes("frame_range")], [1, 1, -1])
+        name_a, name_b, key_a, key_b = changes("versioned_imports")
+        swapped(name_a, name_b)
+        swapped(key_a, key_b)
+        jump_a, push_a, got_b, jump_b, push_b, got_a = changes("lazy_binding")
+        swapped(push_a, push_b)
+        swapped(got_a, got_b)
+        # Each x86-64 lazy resolver slot is one eight-byte word.
+        for jump, push in [(jump_a, push_a), (jump_b, push_b)]:
+            self.assertEqual(jump[1] - jump[0], 8 * (push[1] - push[0]))
+        arrays = changes("startup_arrays")
+        for first, second in zip(arrays[:3], arrays[3:]):
+            swapped(first, second)
+
     def test_mutation_scoring_fails_closed_and_keeps_program_evidence(self):
         edit = {"offset": 24, "before": "02", "after": "03"}
-        for outcome in ("detected", "survived", "unsupported", "missing", "empty", "control_error", "checksum", "no_op"):
+        for outcome in ("detected", "survived", "unsupported", "missing", "empty",
+                        "control_error", "checksum", "no_op", "partial"):
             with self.subTest(outcome=outcome), mock.patch.dict(os.environ, {
                 "UPSTREAM_MUTATIONS": "1", "GITHUB_STEP_SUMMARY": str(self.root / "summary")
             }):
@@ -141,6 +171,8 @@ class RunnerTests(unittest.TestCase):
                     cases.pop("call_target")
                 elif outcome == "checksum":
                     cases["call_target"] = {"status": "detected", "edits": [edit], "reason": "build ID mismatch"}
+                elif outcome == "partial":
+                    cases["startup_arrays"] = {"status": "detected", "edits": [edit], "reason": "test"}
                 elif outcome == "no_op":
                     cases["call_target"] = {"status": "detected", "edits": [dict(edit, after="02")], "reason": "test"}
                 elif outcome != "empty":
@@ -154,7 +186,7 @@ class RunnerTests(unittest.TestCase):
                 saved = json.loads(report.path.read_text())
                 self.assertEqual(saved["projects"]["sample"]["programs"]["app"]["mutations"], trial)
                 totals = saved["mutations"]
-                if outcome in {"missing", "empty", "control_error", "checksum", "no_op"}:
+                if outcome in {"missing", "empty", "control_error", "checksum", "no_op", "partial"}:
                     self.assertEqual(totals["errors"], 1)
                 else:
                     self.assertEqual(totals["cases"][outcome], 1)

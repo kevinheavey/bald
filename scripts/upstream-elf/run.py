@@ -27,8 +27,11 @@ NIGHTLY = {"libsndfile", "libjpeg-turbo", "coreutils", "toybox"}
 def build_tools():
     # Cargo can put the executable outside target/debug (e.g. CARGO_TARGET_DIR).
     package = "bald-test-support-upstream-elf"
+    # Amortize an optimized validator build over thousands of checks.
+    profile = "ci-test" if os.environ.get("UPSTREAM_MUTATIONS") == "1" else "dev"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "-p", package, "-p", "bald-validate", "--message-format=json-render-diagnostics"],
+        ["cargo", "build", "--locked", "--profile", profile, "-p", package,
+         "-p", "bald-validate", "--message-format=json-render-diagnostics"],
         cwd=HERE, text=True, env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"})
     binaries = {item["target"]["name"]: item["executable"]
                 for item in map(json.loads, output.splitlines())

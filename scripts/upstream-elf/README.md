@@ -69,6 +69,8 @@ identical outcomes, including unavailable tests for optional features.
 
 Nightly and extended manual runs enable mutation testing. For a local run
 with the same checks, set `UPSTREAM_MUTATIONS=1` on either runner.
+This builds the driver and validator with the optimized `ci-test` profile
+to amortize compilation across the campaign. The linker path is unchanged.
 
 ```sh
 UPSTREAM_MUTATIONS=1 python3 scripts/upstream-elf/run.py target/debug/bald-elf --project tiff
@@ -97,6 +99,18 @@ influence site selection.
 | `import_pair` | Exchange two PLT relocation symbol indices while leaving the slots in place. |
 | `relative_pointers` | Exchange relative relocation addends and their matching initial pointer values. |
 | `unwind_index` | Swap two unwind record references, leaving the lookup keys sorted. |
+
+The [coordinated mutations](../../crates/bald-test-support-upstream-elf/src/mutations/coordinated.rs)
+exercise cases where several pieces of the executable agree with each other
+but disagree with the link inputs.
+
+| Family | Deliberate error |
+| --- | --- |
+| `startup_target` | Keep the entry point intact. Exchange the addresses and sizes of `main` and another function, then redirect the startup instruction that passes `main` to libc. |
+| `frame_range` | Move a frame description's starting PC and lookup key forward one byte, shortening the range to preserve its end. |
+| `versioned_imports` | Swap the names and version indices of two global function imports with different required versions. |
+| `lazy_binding` | Exchange two PLT stubs' target slots and resolver indices, then update both GOT slots to point back to their new stubs. |
+| `startup_arrays` | Reverse the roles of equal-sized constructor and destructor arrays by exchanging their section names, types and dynamic pointers. |
 
 The job summary and JSON reports separate these trials from clean link
 coverage. Each program records its original digest, fixed build ID, file
