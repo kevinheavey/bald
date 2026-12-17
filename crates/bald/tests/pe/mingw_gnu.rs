@@ -1536,3 +1536,25 @@ fn i386_import_trampolines_named_by_exports_or_weak_fallbacks_stay() {
         assert!(exports.contains(&format!("Name: {name}")), "{exports}");
     }
 }
+
+/// GNU ld's default script bounds `.CRT$XD*` as it does the other CRT
+/// groups, after `.CRT$XT*`.
+#[test]
+fn gnu_script_bounds_crt_xd_entries() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    t.assemble(
+        "xd",
+        "x86_64-w64-mingw32",
+        ".section .CRT$XDA,\"dr\"\n.quad 1\n.data\n.quad ___crt_xd_start__\n.quad ___crt_xd_end__\n\
+         .text\n.globl main\nmain: ret\n",
+    );
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pep", "--entry=main", "-o", "xd.exe", "xd.obj"])
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let data = bald_test_support_pe::pe::pe_section_bytes(&t.path("xd.exe"), b".data");
+    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+    assert_eq!(word(8) - word(0), 8);
+}
