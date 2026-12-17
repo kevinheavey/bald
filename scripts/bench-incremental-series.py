@@ -90,6 +90,20 @@ def expanded(arguments: list[str]) -> list[str]:
     return out
 
 
+def warm(arguments: list[str], at: int | None):
+    """Read every input file once, untimed, so each arm starts with them
+    cached. A 20-second typst compile on a 16 GB Mac evicted ~0.9 GB of the
+    unchanged inputs, and the first arm to run read them back: it took 2-3
+    times as long as the others (parse below one CPU), whichever arm it was."""
+    for index, value in enumerate(arguments):
+        path = Path(value)
+        if index == at or not path.is_file():
+            continue
+        with path.open('rb') as file:
+            while file.read(1 << 22):
+                pass
+
+
 def as_linker(arguments: list[str]) -> int:
     """Clang runs this as its linker during a step."""
     state = json.loads(Path(os.environ[STATE]).read_text())
@@ -108,6 +122,7 @@ def as_linker(arguments: list[str]) -> int:
     names = list(state['arms'])
     shift = state['step'] % len(names)
     order = names[shift:] + names[:shift]
+    warm(arguments, at)
     links = {}
     for arm in order:
         spec = state['arms'][arm]

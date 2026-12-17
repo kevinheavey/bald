@@ -44,7 +44,7 @@ if ((status != 0)) || grep -qE '^(warning|error)' <<<"$clippy"; then
     fail "clippy"
 fi
 
-for test in "${tests[@]}"; do
+for test in ${tests[@]+"${tests[@]}"}; do
     echo "check-before-commit: cargo test --profile ci-test -p bald --test $test"
     cargo test --profile ci-test -p bald --test "$test" || fail "test target $test"
 done
