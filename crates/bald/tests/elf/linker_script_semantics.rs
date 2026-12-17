@@ -7817,3 +7817,27 @@ fn orphan_after_tbss_stays_out_of_pt_tls() {
         assert_eq!(tls.split_whitespace().nth(4), Some("0x000004"), "{name}: {phdrs}");
     }
 }
+
+/// GNU ld moves `.` to an OVERLAY's end only after its last member: an
+/// orphan placed after a member follows that member, and what comes after
+/// the overlay still starts past its largest member.
+#[test]
+fn gnu_orphan_among_overlay_members_follows_its_member() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .ov1,\"ax\"\n.zero 0x20\n.section .ov2,\"ax\"\n.zero 8\n\
+         .section .rodata,\"a\"\n.balign 16\n.long 1\n.data\n.quad 2\n",
+    );
+    let exe = link_ok(
+        &t,
+        "overlay",
+        "SECTIONS { . = 0x10000; .text : { *(.text) }\n\
+         OVERLAY 0x20000 : AT (0x30000) { .ov1 { *(.ov1) } .ov2 { *(.ov2) } .ov4 { *(.nothing) } }\n\
+         .data : { *(.data*) } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let secs = section_table(&exe);
+    let addr = |name: &str| secs.iter().find(|(n, ..)| n == name).map(|s| s.1).unwrap();
+    assert_eq!((addr(".rodata"), addr(".data")), (0x20010, 0x20020), "{secs:?}");
+}

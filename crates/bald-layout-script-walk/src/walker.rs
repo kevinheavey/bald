@@ -133,8 +133,12 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         }
         match event {
             Event::Command(index) => {
-                self.dot = insert_entry(inputs, self.outsecs, index, self.dot)?;
                 let command = &script.commands()[index];
+                if !inputs.lld && !inputs.relocatable {
+                    let member = command.output().and_then(|output| output.overlay);
+                    bald_layout_script_output::close_overlay(&mut self.overlay, &mut self.dot, member);
+                }
+                self.dot = insert_entry(inputs, self.outsecs, index, self.dot)?;
                 // GNU ld runs the commands after the final INSERT before the default script; an LLD final link
                 // runs them after the image (see `events`), where `.` is the end of the layout.
                 if script.insert_trailing().start == index && (!inputs.lld || inputs.relocatable) {
@@ -896,7 +900,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             &mut self.dot,
             overlay_group,
             (proposed, size),
-            !bald_layout_script_output::cursor_tbss(outsec, inputs.lld),
+            (!bald_layout_script_output::cursor_tbss(outsec, inputs.lld), !inputs.lld && !inputs.relocatable),
         )
         .map_err(|error| bald_error::invalid_invocation(format!("{}: {error}", String::from_utf8_lossy(&outsec.name))))
     }

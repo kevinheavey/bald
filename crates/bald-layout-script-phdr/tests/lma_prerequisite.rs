@@ -87,7 +87,7 @@ fn segment_adjustment_leaves_the_proposed_overlay_history_intact() {
     assert_eq!(policy.place(OutputSectionId::from_u32(1), next), Lma::new(0x1040));
     let mut overlay = bald_script_symbol_types::snapshots::Overlay::default();
     let mut dot = 0;
-    bald_layout_script_output::advance_cursor(&mut overlay, &mut dot, Some(9), (next, 8), true).unwrap();
+    bald_layout_script_output::advance_cursor(&mut overlay, &mut dot, Some(9), (next, 8), (true, false)).unwrap();
     assert_eq!(dot, 0x400048);
     assert_eq!(overlay.lma, 0x8008);
 }

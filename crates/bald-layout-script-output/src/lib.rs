@@ -358,7 +358,7 @@ pub fn advance_cursor(
     dot: &mut u64,
     group: Option<u32>,
     (anchor, size): (bald_script_symbol_types::snapshots::LoadAnchor, u64),
-    advances: bool,
+    (advances, gnu): (bool, bool),
 ) -> anyhow::Result<()> {
     let address = anchor.vma;
     let wraps =
@@ -370,12 +370,14 @@ pub fn advance_cursor(
                 overlay.group = Some(group);
                 overlay.vma = address;
                 overlay.end = address;
+                overlay.closed = false;
             }
             overlay.interrupted = false;
             overlay.lma = anchor.lma.checked_add(size).ok_or_else(|| wraps("load address", anchor.lma.get()))?.get();
             overlay.end = overlay.end.max(end);
             if advances {
-                *dot = overlay.end;
+                // GNU leaves `.` after each member until `close_overlay`.
+                *dot = if gnu { end } else { overlay.end };
             }
         }
         None => {
@@ -388,6 +390,18 @@ pub fn advance_cursor(
     Ok(())
 }
 
+/// GNU ld ends an OVERLAY with `. = base + largest member`, after any
+/// orphans placed among its members, which follow the member before them.
+pub fn close_overlay(
+    overlay: &mut bald_script_symbol_types::snapshots::Overlay,
+    dot: &mut u64,
+    member_of: Option<u32>,
+) {
+    if overlay.group.is_some() && !overlay.closed && member_of != overlay.group {
+        *dot = overlay.end;
+        overlay.closed = true;
+    }
+}
 pub fn is_tbss(section: &OutputSection) -> bool {
     section.flags & bald_elf_types::SHF_TLS != 0 && section.sh_type == bald_elf_types::SHT_NOBITS
 }

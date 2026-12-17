@@ -68,6 +68,7 @@ pub fn absent_overlay_member(
             vma: address,
             lma,
             end: address,
+            closed: false,
         };
         *last_load = Some(LoadAnchor { vma: address, lma: Lma::new(lma) });
     }
@@ -366,7 +367,7 @@ pub fn partial_lma(
         dot,
         group,
         (LoadAnchor { vma: output.addr, lma: output.lma }, output.size),
-        advances,
+        (advances, false),
     )
     .is_err()
         && advances

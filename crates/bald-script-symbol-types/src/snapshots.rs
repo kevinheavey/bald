@@ -51,6 +51,8 @@ pub struct Overlay {
     pub vma: u64,
     pub lma: u64,
     pub end: u64,
+    /// GNU's assignment after the last member has moved `.` to `end`.
+    pub closed: bool,
 }
 impl Overlay {
     pub fn continuation_lma(&self, address: u64, gnu_relocatable: bool) -> u64 {
