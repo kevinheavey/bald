@@ -2744,6 +2744,7 @@ version = "5.0.0"
 dependencies = [
  "bald-arena-core",
  "bald-input-storage",
+ "bald-memory-advice",
  "bald-par",
  "libc",
 ]
@@ -3275,6 +3276,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-llvm-string-set"
+version = "1.0.0"
+dependencies = [
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-llvm-wasm-metadata"
 version = "5.0.0"
 dependencies = [
@@ -3611,9 +3619,10 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-output-clone"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "bald-atomic-write",
+ "bald-memory-advice",
  "bald-output-patch-write",
  "bald-output-stage",
  "bald-par",
@@ -5261,7 +5270,7 @@ dependencies = [
  "bald-wasm-archive",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
- "bald-wasm-load-order",
+ "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -5299,6 +5308,7 @@ dependencies = [
  "bald-env",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-llvm-string-set",
  "bald-par",
  "bald-timing",
  "bald-wasm-archive",
@@ -5306,15 +5316,17 @@ dependencies = [
  "bald-wasm-archive-lto",
  "bald-wasm-archive-prefetch",
  "bald-wasm-definitions",
+ "bald-wasm-got-module",
  "bald-wasm-inputs",
  "bald-wasm-load-order",
+ "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-parse",
+ "bald-wasm-replay-variants",
  "bald-wasm-reports",
- "bald-wasm-resolution",
  "bald-wasm-select",
  "bald-wasm-signature-variants",
  "bald-wasm-variants",
@@ -5640,6 +5652,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-got-module"
+version = "1.0.0"
+
+[[package]]
 name = "bald-wasm-image"
 version = "1.0.0"
 dependencies = [
@@ -5736,6 +5752,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-got-module",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -5790,6 +5807,7 @@ dependencies = [
  "bald-timing",
  "bald-wasm-dso",
  "bald-wasm-gc-types",
+ "bald-wasm-got-module",
  "bald-wasm-import-identities",
  "bald-wasm-import-names",
  "bald-wasm-metadata",
@@ -5941,6 +5959,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-ir-positions"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-load-order",
+ "bald-wasm-lto",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-load"
 version = "2.0.0"
 dependencies = [
@@ -5971,9 +5998,13 @@ dependencies = [
 name = "bald-wasm-load-order"
 version = "4.2.0"
 dependencies = [
+ "bald-wasm-load-symbols",
  "bald-wasm-signature-variants",
- "twox-hash",
 ]
+
+[[package]]
+name = "bald-wasm-load-symbols"
+version = "1.0.0"
 
 [[package]]
 name = "bald-wasm-lto"
@@ -6215,6 +6246,7 @@ dependencies = [
  "bald-wasm-definitions",
  "bald-wasm-dwarf",
  "bald-wasm-global-order",
+ "bald-wasm-got-module",
  "bald-wasm-import-names",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -6424,6 +6456,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-replay-variants"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-load-order",
+ "bald-wasm-load-symbols",
+ "bald-wasm-lto",
+ "bald-wasm-names",
+ "bald-wasm-object",
+ "bald-wasm-resolution",
+ "bald-wasm-signature-variants",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-report-files"
 version = "3.0.0"
 dependencies = [
@@ -6528,6 +6575,7 @@ dependencies = [
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-definitions",
+ "bald-wasm-ir-positions",
  "bald-wasm-load-order",
  "bald-wasm-lto",
  "bald-wasm-names",

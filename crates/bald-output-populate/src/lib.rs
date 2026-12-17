@@ -206,8 +206,7 @@ pub fn start(
 
 #[cfg(unix)]
 fn page_size() -> usize {
-    // SAFETY: sysconf takes no pointers.
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as usize
+    bald_memory_advice::pages::page_size().max(1)
 }
 
 #[cfg(windows)]

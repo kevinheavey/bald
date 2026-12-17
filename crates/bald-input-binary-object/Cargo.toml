@@ -15,6 +15,7 @@ bald-elf-types.workspace = true
 bytemuck.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+bald-memory-advice.workspace = true
 libc.workspace = true
 
 [lints]

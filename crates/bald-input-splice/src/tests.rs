@@ -39,3 +39,16 @@ fn unrecorded_or_small_inputs_are_copied() {
     note_shared_mapping(&map);
     assert!(splice(&storage, 64, &map[..MINIMUM - 1]).is_none());
 }
+
+#[test]
+fn impossible_prefixes_fall_back_to_copying() {
+    let map = mapped_file(&vec![1; MINIMUM]);
+    note_shared_mapping(&map);
+    let storage = LinkStorage::new();
+    let page = bald_memory_advice::pages::page_size();
+    assert!(page.is_power_of_two());
+    // Overflow while rounding the prefix, adding the input, or forming a slice.
+    for prefix in [usize::MAX, usize::MAX - (page - 1), isize::MAX as usize] {
+        assert!(splice(&storage, prefix, &map).is_none());
+    }
+}

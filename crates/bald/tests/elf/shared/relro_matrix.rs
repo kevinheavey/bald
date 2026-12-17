@@ -16,7 +16,7 @@ pub(super) fn prerequisites() -> bool {
 }
 
 fn kernel_page_size() -> u64 {
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    let page = bald_memory_advice::pages::page_size();
     assert!(page > 0);
     page as u64
 }

@@ -29,37 +29,14 @@ fn native_streaming_loads_stop_at_a_guard_page_for_every_short_tail() {
     if !std::is_x86_feature_detected!("avx512f") {
         return;
     }
-    struct Guard(*mut libc::c_void, usize);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            // SAFETY: this test owns the complete mapping and all slices expired.
-            assert_eq!(unsafe { libc::munmap(self.0, self.1 * 2) }, 0);
-        }
-    }
-    // SAFETY: query the page size, then allocate two private anonymous pages.
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let mut pages = bald_test_support_base::guard_pages::GuardedPages::new(1);
+    let bytes = pages.bytes();
+    let page = bytes.len();
     assert!(page > 256 && page < 1 << 20);
-    let pointer = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            page * 2,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-            -1,
-            0,
-        )
-    };
-    assert_ne!(pointer, libc::MAP_FAILED);
-    let guard = Guard(pointer, page);
-    // SAFETY: initialize only the first writable page; the second guards reads.
-    unsafe {
-        std::slice::from_raw_parts_mut(guard.0.cast::<u8>(), page).fill(37);
-        assert_eq!(libc::mprotect(guard.0.cast::<u8>().add(page).cast(), page, libc::PROT_NONE), 0);
-    }
+    bytes.fill(37);
     let mut out = vec![91; page + 128];
     for len in (0..=257).chain([page - 1, page]) {
-        // SAFETY: this exact slice ends at the first page's readable boundary.
-        let source = unsafe { std::slice::from_raw_parts(guard.0.cast::<u8>().add(page - len), len) };
+        let source = &bytes[page - len..];
         for offset in 0..64 {
             out.fill(91);
             // SAFETY: feature support, disjoint storage, and equal lengths hold.

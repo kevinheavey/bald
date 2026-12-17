@@ -116,16 +116,20 @@ mod linux {
         if data.len() < MINIMUM || !with_ranges(|ranges| ranges.iter().any(|&(from, to)| from <= start && end <= to)) {
             return None;
         }
-        if budget().fetch_sub(1, Ordering::Relaxed) <= 0 {
-            budget().fetch_add(1, Ordering::Relaxed);
+        // Validate the whole layout before consuming a mapping slot.
+        let page = std::num::NonZeroUsize::new(bald_memory_advice::pages::page_size())?.get();
+        let delta = start % page;
+        let tail = delta.checked_add(data.len())?.checked_next_multiple_of(page)?;
+        let prefix = prefix_len.max(1).checked_next_multiple_of(page)?;
+        let total = prefix.checked_add(tail)?;
+        if total > isize::MAX as usize {
             return None;
         }
-        // SAFETY: sysconf reads a process constant.
-        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|&p| p > 0)?;
-        let delta = start % page;
-        let tail = (delta + data.len()).next_multiple_of(page);
-        let prefix = prefix_len.max(1).next_multiple_of(page);
-        let total = prefix.checked_add(tail)?;
+        let budget = budget();
+        if budget.fetch_sub(1, Ordering::Relaxed) <= 0 {
+            budget.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         // SAFETY: a new private anonymous reservation, owned here.
         let base = unsafe {
             libc::mmap(
@@ -138,7 +142,7 @@ mod linux {
             )
         };
         if base == libc::MAP_FAILED {
-            budget().fetch_add(1, Ordering::Relaxed);
+            budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }
         let base = base.cast::<u8>();
@@ -157,7 +161,7 @@ mod linux {
         if mapped == libc::MAP_FAILED {
             // SAFETY: the reservation made above, not yet shared.
             unsafe { libc::munmap(base.cast(), total) };
-            budget().fetch_add(1, Ordering::Relaxed);
+            budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }
         // SAFETY: the whole reservation, uniquely owned, passes to the

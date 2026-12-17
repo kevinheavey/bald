@@ -1357,6 +1357,7 @@ version = "1.0.0"
 name = "bald-byte-search"
 version = "1.0.0"
 dependencies = [
+ "bald-test-support-base",
  "libc",
  "memchr",
 ]
@@ -5683,6 +5684,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-storage",
+ "bald-memory-advice",
  "bytemuck",
  "libc",
  "memmap2",
@@ -5963,7 +5965,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-macho-copy-shape",
  "bald-par",
- "libc",
+ "bald-test-support-base",
  "memmap2",
  "tempfile",
  "twox-hash",
@@ -6304,6 +6306,7 @@ dependencies = [
  "bald-binary-read",
  "bald-par",
  "bald-rustc-unit-name",
+ "bald-test-support-base",
  "bald-x86-features",
  "fearless_simd",
  "getrandom",
@@ -6666,6 +6669,7 @@ version = "5.0.0"
 dependencies = [
  "bald-arena-core",
  "bald-input-storage",
+ "bald-memory-advice",
  "bald-par",
  "libc",
  "memmap2",
@@ -13803,7 +13807,7 @@ dependencies = [
 name = "bald-output-bytes"
 version = "1.0.0"
 dependencies = [
- "libc",
+ "bald-test-support-base",
  "tempfile",
 ]
 
@@ -13812,6 +13816,7 @@ name = "bald-output-clone"
 version = "4.0.1"
 dependencies = [
  "bald-atomic-write",
+ "bald-memory-advice",
  "bald-output-patch-write",
  "bald-output-stage",
  "bald-par",
@@ -14689,6 +14694,7 @@ name = "bald-output-populate"
 version = "2.0.1"
 dependencies = [
  "bald-execution",
+ "bald-memory-advice",
  "bald-par",
  "libc",
  "loom",
@@ -22075,8 +22081,11 @@ name = "bald-test-support-base"
 version = "1.0.0"
 dependencies = [
  "bald-default-cache",
+ "bald-memory-advice",
  "bald-par",
  "bald-test-support-lld",
+ "memmap2",
+ "nix",
  "tempfile",
 ]
 

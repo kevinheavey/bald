@@ -37,41 +37,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn respects_guard_pages_and_first_match() {
-        // SAFETY: map three pages, enable only the middle one, and unmap them
-        // on drop. Every tested slice lies entirely within the middle page.
-        unsafe {
-            let page = libc::sysconf(libc::_SC_PAGESIZE) as usize;
-            let mapping = libc::mmap(
-                std::ptr::null_mut(),
-                page * 3,
-                libc::PROT_NONE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            );
-            assert_ne!(mapping, libc::MAP_FAILED);
-            struct Mapping(*mut libc::c_void, usize);
-            impl Drop for Mapping {
-                fn drop(&mut self) {
-                    // SAFETY: this owns the live mapping returned by mmap.
-                    assert_eq!(unsafe { libc::munmap(self.0, self.1) }, 0);
-                }
-            }
-            let _mapping = Mapping(mapping, page * 3);
-            let middle = mapping.cast::<u8>().add(page);
-            assert_eq!(libc::mprotect(middle.cast(), page, libc::PROT_READ | libc::PROT_WRITE), 0);
-            let bytes = std::slice::from_raw_parts_mut(middle, page);
-            for length in 0..=page {
-                for start in [0, page - length] {
-                    let slice = &mut bytes[start..start + length];
-                    slice.fill(0xff);
-                    assert_eq!(super::find(0, slice), None);
-                    if length > 0 {
-                        slice[length - 1] = 0;
-                        assert_eq!(super::find(0, slice), Some(length - 1));
-                        slice[0] = 0;
-                        assert_eq!(super::find(0, slice), Some(0));
-                    }
+        let mut pages = bald_test_support_base::guard_pages::GuardedPages::new(1);
+        let bytes = pages.bytes();
+        let page = bytes.len();
+        for length in 0..=page {
+            for start in [0, page - length] {
+                let slice = &mut bytes[start..start + length];
+                slice.fill(0xff);
+                assert_eq!(super::find(0, slice), None);
+                if length > 0 {
+                    slice[length - 1] = 0;
+                    assert_eq!(super::find(0, slice), Some(length - 1));
+                    slice[0] = 0;
+                    assert_eq!(super::find(0, slice), Some(0));
                 }
             }
         }

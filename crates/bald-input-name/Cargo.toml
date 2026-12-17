@@ -29,3 +29,6 @@ workspace = true
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 bald-x86-features.workspace = true
 fearless_simd.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+bald-test-support-base = { path = "../bald-test-support-base" }

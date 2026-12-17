@@ -21,7 +21,7 @@ twox-hash.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-libc.workspace = true
+bald-test-support-base = { path = "../bald-test-support-base" }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 bald-macho-copy-shape.workspace = true

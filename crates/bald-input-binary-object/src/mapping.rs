@@ -8,8 +8,10 @@ pub(crate) fn page_align(value: u64) -> u64 {
 
 #[cfg(unix)]
 fn page_size() -> usize {
-    // SAFETY: sysconf reads a constant of the running system.
-    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096).max(1)
+    match bald_memory_advice::pages::page_size() {
+        0 => 4096,
+        size => size,
+    }
 }
 
 #[cfg(not(unix))]

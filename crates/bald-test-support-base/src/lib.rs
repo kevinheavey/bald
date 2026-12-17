@@ -5,6 +5,8 @@ pub mod elf_core;
 pub mod elf_libc;
 pub mod elf_tools;
 pub mod fs;
+#[cfg(target_os = "linux")]
+pub mod guard_pages;
 
 pub fn tool_runs(program: &str) -> bool {
     bald_test_support_lld::tool_version_status(program).is_some()

@@ -1,5 +1,6 @@
-/// Linux base page size in bytes, or zero if the query failed.
-#[cfg(target_os = "linux")]
+/// System page size in bytes, or zero if the query failed.
+#[cfg(unix)]
+#[inline]
 pub fn page_size() -> usize {
     use nix::unistd::{SysconfVar, sysconf};
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

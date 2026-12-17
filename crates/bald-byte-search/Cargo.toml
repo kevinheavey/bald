@@ -18,3 +18,6 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+bald-test-support-base = { path = "../bald-test-support-base" }

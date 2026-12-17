@@ -219,8 +219,7 @@ pub fn write(file: &File, source: &File, writes: &[(u64, &[u8])], len: u64) -> i
     }
     // Split references and order each page's fragments by original write
     // order, preserving last-write-wins with only two page-sized buffers.
-    use nix::unistd::{SysconfVar, sysconf};
-    let page = sysconf(SysconfVar::PAGE_SIZE).ok().flatten().unwrap_or(4096).max(4096) as u64;
+    let page = bald_memory_advice::pages::page_size().max(4096) as u64;
     let mut pieces = Vec::new();
     for (order, &(mut at, mut bytes)) in writes.iter().enumerate() {
         while !bytes.is_empty() {

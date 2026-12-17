@@ -132,37 +132,23 @@ fn vector_reads_and_streamed_writes_stop_before_guard_pages() {
     if !std::is_x86_feature_detected!("avx512f") {
         return;
     }
-    // SAFETY: checked anonymous mappings; only the first pages remain
-    // readable/writable. Every input and destination ends at its guard page.
-    unsafe {
-        let page = libc::sysconf(libc::_SC_PAGESIZE) as usize;
-        assert!(page >= 4096);
-        let mut maps = [std::ptr::null_mut(); 2];
-        for map in &mut maps {
-            *map = libc::mmap(
-                std::ptr::null_mut(),
-                page * 2,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            );
-            assert_ne!(*map, libc::MAP_FAILED);
-            std::slice::from_raw_parts_mut(map.cast::<u8>(), page).fill(77);
-            assert_eq!(libc::mprotect(map.cast::<u8>().add(page).cast(), page, libc::PROT_NONE), 0);
-        }
-        for size in 241..=page {
-            let input = std::slice::from_raw_parts(maps[0].cast::<u8>().add(page - size), size);
-            let body = 64 + size % 64;
-            let len = size - body - 64;
-            let output = std::slice::from_raw_parts_mut(maps[1].cast::<u8>().add(page - len), len);
-            let wide = super::avx512::copy_hash(input, body, output);
-            assert_eq!(wide, twox_hash::XxHash3_128::oneshot(input));
-            assert_eq!(output, &input[body..body + len]);
-        }
-        for map in maps {
-            assert_eq!(libc::munmap(map, page * 2), 0);
-        }
+    use bald_test_support_base::guard_pages::GuardedPages;
+    let mut source = GuardedPages::new(1);
+    let mut destination = GuardedPages::new(1);
+    let (source, destination) = (source.bytes(), destination.bytes());
+    let page = source.len();
+    assert!(page >= 4096);
+    source.fill(77);
+    destination.fill(77);
+    for size in 241..=page {
+        let input = &source[page - size..];
+        let body = 64 + size % 64;
+        let len = size - body - 64;
+        let output = &mut destination[page - len..];
+        // SAFETY: AVX-512 was checked above and the slices are disjoint.
+        let wide = unsafe { super::avx512::copy_hash(input, body, output) };
+        assert_eq!(wide, twox_hash::XxHash3_128::oneshot(input));
+        assert_eq!(output, &input[body..body + len]);
     }
 }
 
