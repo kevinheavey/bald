@@ -7147,3 +7147,31 @@ fn lld_merged_strings_sit_at_their_first_script_statement() {
     assert_eq!(sym(&exe, "end_b") - sym(&exe, "start_b"), 14);
     assert_eq!(sym(&exe, "start_a"), sym(&exe, "end_b") + 1);
 }
+
+/// ld -r leaves `__start_`/`__stop_` of a section a script renames or
+/// discards undefined, for the final link to settle, instead of refusing them.
+#[test]
+fn relocatable_bounds_of_a_moved_section_stay_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea __start_foo(%rip), %rax\nlea __stop_foo(%rip), %rdx\nret\n\
+         .section foo,\"a\"\n.quad 1\n",
+    );
+    for (name, rule) in [("moved", ".rodata : { *(foo) }"), ("discarded", "/DISCARD/ : { *(foo) }")] {
+        let script = t.write(&format!("{name}.ld"), format!("SECTIONS {{ .text : {{ *(.text) }} {rule} }}\n"));
+        let out = t.path(&format!("{name}.o"));
+        Command::new(bald_bfd_executable())
+            .args(["-r", "-T"])
+            .arg(&script)
+            .arg(&obj)
+            .arg("-o")
+            .arg(&out)
+            .checked_output();
+        let symbols = readelf_ok(&["-sW"], &out);
+        for bound in ["__start_foo", "__stop_foo"] {
+            let line = symbols.lines().find(|line| line.ends_with(bound)).unwrap_or_else(|| panic!("{symbols}"));
+            assert!(line.contains(" UND ") && line.contains("DEFAULT"), "{line}");
+        }
+    }
+}
