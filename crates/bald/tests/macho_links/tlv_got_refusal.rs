@@ -88,3 +88,40 @@ fn got_loads_narrower_than_a_pointer_are_refused() {
         assert!(stderr.contains("is not a 64-bit LDR"), "{stderr}");
     }
 }
+
+/// Thread-local descriptors are rewritten to template offsets per input:
+/// an input whose `__thread_vars` is 16-byte aligned is padded away from
+/// the one before it, and walking the whole section in 24-byte steps left
+/// later descriptors holding absolute addresses, or refused the section as
+/// a partial descriptor.
+#[test]
+fn padded_thread_local_descriptors_all_hold_template_offsets() {
+    let Some(t) = Md::with_tools() else { return };
+    let first = t.cc(
+        "first.s",
+        &format!("{TLV}.globl _main\n.p2align 2\n_main: adrp x0, _tv@TLVPPAGE\nldr x0, [x0, _tv@TLVPPAGEOFF]\nret\n"),
+    );
+    let padded = |name: &str| {
+        t.cc(
+            &format!("{name}.s"),
+            &format!(
+                ".section __DATA,__thread_vars,thread_local_variables\n.p2align 4\n\
+                 .globl _{name}\n_{name}: .quad __tlv_bootstrap, 0, _{name}$tlv$init\n\
+                 .section __DATA,__thread_data,thread_local_regular\n.p2align 3\n_{name}$tlv$init: .quad 7\n"
+            ),
+        )
+    };
+    let (second, third) = (padded("second"), padded("third"));
+    let (image, out) = t.link_to("padded.out", &[&first, &second, &third], &["--no-fork", "-static", "-e", "_main"]);
+    assert_success(&out, "padded descriptors");
+    let bytes = std::fs::read(&image).unwrap();
+    let (_, sections) = bald_test_support_macho::image::macho_sections(&bytes);
+    let vars = sections.iter().find(|s| s.name == "__thread_vars").unwrap();
+    let template: u64 = (sections.iter()).filter(|s| matches!(s.flags & 0xff, 0x11 | 0x12)).map(|s| s.size).sum();
+    for name in ["_tv", "_second", "_third"] {
+        let at = bald_test_support_macho::macho::sym_addr(&image, name);
+        let field = vars.file_offset as usize + (at - vars.address) as usize + 16;
+        let offset = u64::from_le_bytes(bytes[field..field + 8].try_into().unwrap());
+        assert!(offset < template, "{name}: descriptor holds {offset:#x}, template is {template:#x}");
+    }
+}
