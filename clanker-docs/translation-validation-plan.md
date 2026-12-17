@@ -797,7 +797,7 @@ from `adler32` to `adler32_z` kept the results unchanged. All four stale
 calls still failed validation. The ARM input has consecutive functions
 and explicit CANTUNWIND records. The terminal entry used to point inside
 the last contribution even though the checksum code ran correctly.
-[The LLD-mode correction](https://github.com/kevinheavey/bald/commit/5a250810ee)
+[The LLD-mode correction](https://github.com/kevinheavey/bald/commit/56d4c2d37a)
 places it at the end of text. Keep the short-index control to detect a
 recurrence.
 

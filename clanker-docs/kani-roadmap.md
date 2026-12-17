@@ -1,7 +1,7 @@
 # Kani roadmap for Bald
 
 This milestone covers linker correctness properties selected at
-[5a16c1fbb6](https://github.com/kevinheavey/bald/commit/5a16c1fbb6b938441bb0a5175327eff78bf51bab).
+[946349e055](https://github.com/kevinheavey/bald/commit/946349e055bb643bbd4fa031fa442d8707ee88bb).
 The unit of progress is one stated property. Keep this list fixed through the
 milestone. Give newly discovered properties a separate list unless they
 invalidate a claim here. A crate split or an extra harness changes no score.

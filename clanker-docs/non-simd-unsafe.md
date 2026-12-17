@@ -2,7 +2,7 @@
 
 [The inventory](non-simd-unsafe.csv) lists 1,114 explicit `unsafe { ... }`
 blocks across 247 crates and 318 files at
-[`ccc1667ccd`](https://github.com/kevinheavey/bald/tree/ccc1667ccd8c32f48cf9e241a4f99825056143a3).
+[`449238015f`](https://github.com/kevinheavey/bald/tree/449238015fd70ffd94550e9df223d85f0c155447).
 The review looked for safe replacements that preserve performance.
 
 ## Dividing the review
