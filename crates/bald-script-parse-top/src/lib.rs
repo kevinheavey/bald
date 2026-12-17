@@ -799,8 +799,20 @@ fn parse_insert(parser: &mut Parser<'_>, acc: &mut Acc, start: usize) -> Result<
     } else {
         acc.inserts.last().map_or(0, |insert| insert.commands.end)
     };
-    let insert = Insert::relative(begin..acc.commands.len(), after, parser.word_bytes()?)
-        .ok_or("INSERT expects a nonempty section name")?;
+    let mut end = acc.commands.len();
+    if parser.st.lld {
+        // ld.lld moves only the output descriptions: the script's other
+        // commands stay after them, where SECTIONS left them.
+        let (mut moved, stay): (Vec<_>, Vec<_>) = acc
+            .commands
+            .drain(start..)
+            .partition(|command| matches!(command, Command::Output(_) | Command::Discard(_)));
+        end = start + moved.len();
+        moved.extend(stay);
+        acc.commands.append(&mut moved);
+    }
+    let insert =
+        Insert::relative(begin..end, after, parser.word_bytes()?).ok_or("INSERT expects a nonempty section name")?;
     acc.inserts.push(insert);
     parser.eat(";");
     Ok(())

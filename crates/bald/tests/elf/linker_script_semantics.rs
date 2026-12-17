@@ -7448,3 +7448,22 @@ fn gnu_script_cannot_read_the_header_symbols() {
         assert!(error.contains(&format!("undefined symbol `{name}` in a script expression")), "{error}");
     }
 }
+
+/// ld.lld's INSERT moves only the output descriptions: the script's other
+/// commands stay at the end of SECTIONS.
+#[test]
+fn lld_insert_moves_only_output_descriptions() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .orw,\"aw\"\n.byte 2\n.data\n.quad 1\n");
+    let insert = t.write("orw.ld", "SECTIONS { . = 0x50000; .orw : { *(.orw) } x = .; } INSERT AFTER .text;\n");
+    let exe = link_ok(
+        &t,
+        "insert",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . = ALIGN(0x1000); .data : { *(.data) } .bss : { *(.bss) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-T", insert.to_str().unwrap()],
+    );
+    let table = section_table(&exe);
+    let address = |name: &str| table.iter().find(|s| s.0 == name).map(|s| s.1);
+    assert_eq!((address(".orw"), address(".data")), (Some(0x10001), Some(0x11000)), "{table:?}");
+    assert_eq!(sym(&exe, "x"), 0x50000);
+}
