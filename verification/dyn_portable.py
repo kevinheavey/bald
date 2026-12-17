@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe
 
 
@@ -100,8 +101,7 @@ def run(linker, root):
     (root / "records").write_text(records)
     for style in ["sysv", "gnu", "both"]:
         fixtures(linker, root, records.splitlines(), style)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        "verification/DynPortableReplay.lean", root, style], check=True)
+        subprocess.run([*lean_command("DynPortableReplay"), root, style], check=True)
 
 
 if __name__ == "__main__":

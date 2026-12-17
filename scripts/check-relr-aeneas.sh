@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the RELR encoder, settlement, writer and decoder in both overflow modes.
+# Check the RELR encoder, settlement, writer, decoder and table lookup in both overflow modes.
 set -euo pipefail
 if (( $# != 1 )); then
     echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=63f57c6643712b931b7b26ae2154cdd5d8a998ee
+pin=84e48046bca26978117cb3b9fc90f7a20bce1d6f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -74,15 +74,38 @@ pub fn actual(hint: &mut u64, table: Option<ReservedTable<Vec<u64>>>, size: Entr
 RS
 } > layout.rs
 
-sed -n '/^struct Bitmap {/,/^pub(crate) fn decode(/p; /^pub(crate) fn decode(/,/^}/ { /^pub(crate) fn decode(/!p; }' \
-    "$root/crates/bald-elf-replace-relr/src/lib.rs" > decode.rs
+elf="$root/crates/bald-elf-replace-elf/src/lib.rs"
+# Feed the real lookup methods and the decoder to Charon together so both
+# proofs refer to the same decode function. Supply only the Elf and Image
+# fields the reader uses. No ELF parsing or dynamic row scanning happens here.
+{
+    echo 'mod bald_elf_types {'
+    sed -n -E '/^pub const (PT_LOAD|DT_RELR|DT_RELRSZ):/p' "$root/crates/bald-elf-types/src/lib.rs"
+    echo '}'
+    sed -n '/^pub struct Segment {/,/^}/p' "$elf"
+    cat <<'RS'
+use bald_elf_types::{DT_RELR, DT_RELRSZ};
+struct Elf<'a> { segments: Vec<Segment>, data: &'a [u8] }
+pub struct Image<'a> { elf: Elf<'a>, dynamic: Option<Dynamic> }
+impl Elf<'_> {
+RS
+    sed -n '/^    pub fn offset_of(/,/^    }/p' "$elf"
+    echo '}'
+    sed -n '/^pub struct Rela {/,/^}/p' "$elf"
+    echo '#[derive(Clone, Copy)]'
+    sed -n '/^pub struct Dyn {/,/^}/p; /^pub fn span(/,/^}/p' "$elf"
+    sed -n '/^pub struct Dynamic {/,/^}/p; /^impl Dynamic {/,/^}/p' "$root/crates/bald-elf-replace-image/src/lib.rs"
+    sed -n '/^struct Bitmap {/,/^pub fn relatives(/p; /^pub fn relatives(/,/^}/ { /^pub fn relatives(/!p; }' \
+        "$root/crates/bald-elf-replace-relr/src/lib.rs"
+} > decode.rs
 
 extract() {
     local crate=$1 module=$2
+    shift 2
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
         --crate-name "$crate" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
         "$out/$crate.rs"
-    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$crate.llbc"
+    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$@" "$crate.llbc"
     "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
 }
 
@@ -109,17 +132,22 @@ for mode in no yes; do
     done
     extract layout Layout
     extract relr_writer RelrWriter
-    extract decode Decode
+    # Bitmap implements Iterator. Keep only the fields modeled by the Lean trait.
+    extract decode Decode -filter-trait-methods -checks
     : > audit.log
     for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrFile RelrPublish RelrLoad \
-        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen; do
+        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen \
+        RelrLookup RelrImage RelrCollect RelrRelatives; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
     for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
-        decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished; do
+        decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
+        tableLookup relativeRecords; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
-    grep -Fxq "'decode.decode' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+    for name in decode table relatives; do
+        grep -Fxq "'decode.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+    done
 done

@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe
 
 
@@ -172,8 +173,7 @@ def run(root, linker):
     (root / "records").write_text(records)
     for record in records.splitlines():
         fixture(root, linker, record)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                    "verification/DynParityReplay.lean", root], check=True)
+    subprocess.run([*lean_command("DynParityReplay"), root], check=True)
 
 
 if __name__ == "__main__":

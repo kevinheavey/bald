@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from lean_replay import lean_command
+
 
 LOADER = os.environ.get("BALD_FREESTANDING_LOADER", "/lib64/ld-linux-x86-64.so.2")
 
@@ -155,8 +157,7 @@ def run(linker, base):
             manifest("size", [corrupt(main, 27, 15), *deps], "invalid lifecycle array"),
             manifest("address", [corrupt(main, 12, 1), *deps], "nonexecutable callback"),
         ]
-    subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                    "verification/DynLifecycleReplay.lean", *manifests], check=True)
+    subprocess.run([*lean_command("DynLifecycleReplay"), *manifests], check=True)
     print(f"Checked {len(manifests)} lifecycle manifests")
 
 

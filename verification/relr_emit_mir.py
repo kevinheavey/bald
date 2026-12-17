@@ -391,6 +391,8 @@ def controls(directory, funcs):
                 "overflow-checks=no",
                 "-A",
                 "unused",
+                "--out-dir",
+                directory,
                 f"--emit=mir={mir},link={exe}",
                 src,
             ],

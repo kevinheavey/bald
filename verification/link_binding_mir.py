@@ -350,7 +350,8 @@ def controls(directory, flags, binder, original, mir):
     for before, after in MUTATIONS:
         check(body.count(before) == 1, before)
         src.write_text(body.replace(before, after))
-        subprocess.run([*flags, "--crate-type=rlib", f"--emit=mir={mutation},link={lib}", src], check=True)
+        subprocess.run([*flags, "--out-dir", directory,
+                        "--crate-type=rlib", f"--emit=mir={mutation},link={lib}", src], check=True)
         changed = emit(mutation)
         actual = native(lib)
         check(changed != original and actual != rust, f"ineffective binding mutation: {after}")

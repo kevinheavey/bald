@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
+
 LOADER = os.environ.get("BALD_FREESTANDING_LOADER", "/lib64/ld-linux-x86-64.so.2")
 
 LEAF = """
@@ -170,5 +172,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as root:
         produce(args.linker.resolve(), Path(root))
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        "verification/DynRuntimeReplay.lean", root], check=True)
+        subprocess.run([*lean_command("DynRuntimeReplay"), root], check=True)

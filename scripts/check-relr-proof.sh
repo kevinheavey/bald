@@ -39,6 +39,9 @@ if [[ -n "${1:-}" ]]; then
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
         --exe DynMirReplay --exe DynPlaceReplay --exe DynMergeReplay
         --exe DynOrderReplay --exe DynBackendReplay
+        --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
+        --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
+        --exe DynHashReplay --exe DynLifecycleReplay --exe DynFlowInputReplay --exe DynThinReplay
     )
 fi
 
@@ -149,6 +152,7 @@ check_dynamic_runtime() {
     python3 verification/dyn_kernel_native.py --linker "$linker"
     python3 verification/dyn_alloc.py --linker "$linker" "${alloc[@]}"
     python3 verification/dyn_machine.py --linker "$linker"
+    python3 verification/dyn_portable.py --linker "$linker"
 }
 
 check_dynamic_threads() {
@@ -161,6 +165,7 @@ check_dynamic_threads() {
     python3 verification/dyn_lifetime.py --linker "$linker"
     python3 verification/dyn_concurrent.py --linker "$linker"
     python3 verification/dyn_dtv.py --linker "$linker"
+    python3 verification/dyn_parity.py --linker "$linker"
 }
 
 check_dynamic_images() {
@@ -178,7 +183,7 @@ check_dynamic_images() {
         cross=(--sysroots "$BALD_CROSS_SYSROOTS")
     fi
     local linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
-    # Each group uses private fixture directories. Run the Cargo probes
+    # Each group uses private fixture directories. Keep Cargo builds
     # in the foreground and check both background groups before continuing.
     local runtime threads
     check_dynamic_runtime "$linker" &
@@ -199,7 +204,6 @@ check_dynamic_images() {
     python3 verification/dyn_ifunc.py --linker "$linker"
     python3 verification/dyn_copy.py --linker "$linker"
     python3 verification/dyn_mixed.py --linker "$linker"
-    python3 verification/dyn_parity.py --linker "$linker"
     wait "$runtime"
     wait "$threads"
     # The reference linker reuses the production libraries outside
@@ -250,7 +254,6 @@ check_dynamic_images() {
     wait "$shard"
     wait "$links"
     python3 verification/dyn_dso.py --linker "$linker"
-    python3 verification/dyn_portable.py --linker "$linker"
     local special=()
     if [[ -n "${BALD_PORTABLE_SYSROOTS:-}" ]]; then
         special=(--qemu-dir "$BALD_PORTABLE_SYSROOTS/bin" --runtime-root "$BALD_PORTABLE_SYSROOTS/..")

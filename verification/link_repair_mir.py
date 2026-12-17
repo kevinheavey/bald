@@ -375,7 +375,8 @@ def controls(directory, inputs, flags, original):
     lean, expected, calls = ["import LinkLayout"], [], ["def main : IO Unit := do"]
     for index, program in enumerate(programs):
         tmp.write_text(program + PROBE)
-        subprocess.run([*flags, f"--emit=mir={mir},link={exe}", tmp], check=True)
+        subprocess.run([*flags, "--out-dir", directory,
+                        f"--emit=mir={mir},link={exe}", tmp], check=True)
         output = subprocess.check_output([exe], text=True).splitlines()
         model = lower(mir.read_text(), *inputs[1:])
         require((model == original) == (index == 0), f"unexpected MIR at case {index}")

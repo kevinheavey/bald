@@ -181,6 +181,7 @@ def compile_native(work):
     rustc(src, "--crate-name", "bald_elf_replace_spans", "--crate-type=rlib",
           f"--remap-path-prefix={work}=crates/bald-elf-replace-spans/src",
           "--extern", f"bald_arithmetic={work}/libbald_arithmetic.rlib",
+          "--out-dir", work,
           f"--emit=mir={mir},link={lib}")
     rustc(HERE / "link_allocation_probe.rs", "-L", f"dependency={work}",
           "--extern", f"bald_elf_replace_spans={lib}", "-o", work / "native")
@@ -214,6 +215,7 @@ def controls(graphs):
 def run(args, work):
     arithmetic = work / "arithmetic.mir"
     rustc(CRATES / "bald-arithmetic/src/lib.rs", "--crate-name", "bald_arithmetic",
+          "--out-dir", work,
           "--crate-type=rlib", f"--emit=mir={arithmetic},link={work}/libbald_arithmetic.rlib")
     plan = args.plan.read_text()
     align = arithmetic.read_text()

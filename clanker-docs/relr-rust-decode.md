@@ -14,9 +14,10 @@ accepted ELF64 input, the matching initial layout, the existing history
 conditions and preservation of the ELF header and program header array.
 The result does not require a second successful audit of the edited file.
 
-The [Aeneas proof](#independent-aeneas-proof) checks the decoder and
-its connection to newly written bytes independently. The full file,
-table lookup and restart proofs below still use the Python translations.
+The [Aeneas proof](#independent-aeneas-proof) checks the decoder on
+newly written bytes and proves table lookup and record construction
+from a parsed image. Reading that image from a raw file and proving the
+full restart result still rely on the Python translations.
 
 ## What is compiled
 
@@ -81,8 +82,9 @@ growth policy. It cannot guarantee successful allocation.
 
 Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 [building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
-It extracts the Rust decoder from `Bitmap` through `decode`, checks both
-overflow modes, and audits the resulting theorems for extra axioms.
+It extracts the Rust reader from `Bitmap` through `relatives` together
+with the ELF lookup methods, checks both overflow modes and audits the
+resulting theorems and reader functions for extra axioms.
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 without using the Python-generated decoder.
@@ -112,6 +114,30 @@ ELF64 publication, with the same vector bound. If each exclusive end
 fits, it returns the sorted distinct input sites. Otherwise it returns
 `None`. For example, a literal near the address limit can fit while a
 following padding word pushes the cursor past the limit.
+
+[RelrLookup](../verification/aeneas/RelrLookup.lean) proves that the
+reader takes the first `DT_RELR` and `DT_RELRSZ` rows and keeps their
+row offsets. It maps the first byte through the first matching
+`PT_LOAD` and checks the whole requested span against the file.
+Each load segment must satisfy `offset + filesz ≤ 2^64`.
+
+[tableLookup](../verification/aeneas/RelrImage.lean) combines these
+lookups with `decodeExact`. Missing either tag means no table. An
+unmapped address, invalid span or rejected payload produces the
+malformed-table error. The vector bound applies only to a payload
+that reaches the decoder.
+
+[relativeRecords](../verification/aeneas/RelrRelatives.lean) proves
+that both absent and malformed tables yield an empty vector. For a
+valid table, each readable site contributes its address, symbol zero,
+the requested relocation kind and the signed little-endian addend.
+The [iterator proof](../verification/aeneas/RelrCollect.lean) checks
+that skipping unreadable sites preserves order and duplicates.
+
+The harness supplies file bytes, segments and dynamic rows directly.
+It omits ELF parsing, scanning dynamic rows up to the first null and
+the production `Image` wrapper. With that wrapper, Aeneas rejects the
+two closures that borrow file data through `Deref`.
 
 ## Reading physical records
 
