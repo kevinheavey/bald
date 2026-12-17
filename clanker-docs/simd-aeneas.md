@@ -59,6 +59,19 @@ unexpected proof axioms.
   to each reference loop and checks the short inputs, the 16-byte boundary
   and overlapping final blocks. As in Rust, the secondary hash shares
   `hash2_block` and `hash2_finish` with the scanner.
+* `Xxh.accumulation` and `Xxh.scrambling` prove the arithmetic on all eight
+  XXH3 lanes for arbitrary inputs. Accumulation adds the adjacent data word
+  and the product of the low and high halves of the keyed word. Scrambling
+  applies the xor-shift, key and prime multiplier. Both results are modulo
+  2^64. The product of two 32-bit halves fits even with overflow checks.
+* `Rank.correct` proves both loops of `rank_and_renumber_inner`. Each table
+  entry counts the set bits in earlier words, including the final total.
+  Each global edge keeps its tag and gets the count of set bits strictly
+  below its original symbol. Local edges and the slice length are unchanged.
+  The table must have one more entry than the bitset has words, fewer than
+  2^31 bits may be set, and each global symbol must address an existing
+  word. These conditions imply both unchecked reads are in bounds. The
+  proof does not establish that callers satisfy them.
 
 The three caller proofs use the same Rust slice size limit as `Scan.scanners`.
 They stop at the scanner interfaces. Higher-level parsing is outside the proofs.
@@ -83,6 +96,15 @@ model expresses the large `usize` multiplier as the same `u64` literal
 cast to `usize` because Aeneas also checks literals against 32-bit bounds.
 Review these transformations when changing the Rust structure.
 
+The XXH3 extraction takes the array type and the safe `accumulate` and
+`scramble` functions. The AVX-512 conversions, loads, streaming stores and
+full hash remain outside this proof. The GC extraction keeps the edge tag
+and index operations, `DenseRanks`, both loops and their debug assertions.
+It drops unrelated methods and bytemuck derives. The fork models
+`count_ones` with Lean's bit-vector population count, mutable slice iteration
+with `iter_mut`, and shared `get_unchecked` with a lookup that returns
+undefined behavior on an invalid index.
+
 We trust the extractor, the Rust compiler, Charon, Aeneas, the standard
 library models and the fork's lane semantics for fearless_simd 1.3.0.
 `scripts/model-simd-aeneas.py` and `SimdStd.lean` supply ASCII lowercasing,
@@ -94,8 +116,8 @@ runtime performance or support for other SIMD instruction families.
 ## Checking release code generation
 
 The XXH3 copy kernel and GC rank loops have separate code generation checks
-in `.github/workflows/simd-codegen.yml`. The Lean proofs above do not cover
-these two kernels. On x86-64 Linux with the release LLVM SDK, run
+in `.github/workflows/simd-codegen.yml`. On x86-64 Linux with the release
+LLVM SDK, run
 
 ```sh
 cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre

@@ -165,3 +165,25 @@ fn fx_hash(data: &[u8]) -> u64 {
     h.finish()
 }
 """)
+
+# Select the safe XXH3 operations before the AVX-512 representation boundary.
+wide = source("input-copy-hash", "avx512")
+Path("lanes.rs").write_text(
+    between(wide, "type Lanes =", ";\n\n").rstrip() + ";\n"
+    + function(wide, "accumulate(")
+    + function(wide, "scramble(")
+)
+
+# Keep the original tag definitions, unchecked reads, assertions and both loops.
+# Remove the unrelated bytemuck derives and methods on other graph types.
+edges = source("gc-edges")
+gc = source("gc-pre")
+Path("rank.rs").write_text(
+    checked(between(edges, "#[repr(transparent)]", "/// A validated per-file"),
+            ", bytemuck::Pod, bytemuck::Zeroable", "")
+    + between(edges, "impl GcEdge {", "    #[inline]\n    pub fn global_symbol")
+    + between(edges, "    #[inline]\n    pub fn global_dense", "    #[inline]\n    pub fn target(")
+    + "}\n"
+    + between(gc, "#[derive(Clone, Copy)]\nstruct DenseRanks", "/// Build the per-word")
+    + function(gc, "rank_and_renumber_inner(")
+)

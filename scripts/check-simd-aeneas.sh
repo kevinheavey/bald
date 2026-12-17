@@ -9,7 +9,7 @@ if [[ -n ${RUSTC_HASH_ARCHIVE:-} ]]; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?usage: check-simd-aeneas.sh PATH_TO_BUILT_AENEAS_FORK}" && pwd)
-pin=6f2bb48363671f22e819fa395bd44295ae571cf2
+pin=2095d7c21f9b9499b7cea0b23ea5b6f873fcea31
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -52,7 +52,7 @@ extract_crate rustc-hash 2.1.3 6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87a
 rustc --crate-type rlib --crate-name fearless_simd --edition 2024 --cfg 'feature="std"' \
     "fearless_simd-1.3.0/src/lib.rs" -o libfearless_simd.rlib
 python3 "$root/scripts/extract-simd-aeneas.py" "$root"
-for name in kernels hash masks callers; do
+for name in kernels hash masks callers lanes rank; do
     "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot "$(rustc --print sysroot)" --dest-file "$name.llbc" -- \
         --crate-name "$name" --crate-type lib --edition 2024 --cfg 'feature="simd"' -A dead_code \
         --extern fearless_simd=libfearless_simd.rlib "$name.rs"
@@ -65,11 +65,11 @@ cp "$root"/verification/aeneas/Simd*.lean .
 if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; then
     exit 1
 fi
-for mod in Kernels Hash Masks SimdStd Callers SimdScan SimdGdb SimdMasks \
-    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide; do
+for mod in Kernels Hash Masks Lanes Rank SimdStd Callers SimdScan SimdGdb SimdMasks \
+    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide SimdXxh SimdRank; do
     "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
 done
 for theorem in Scan.scanners Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64} \
-    Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent Wide.ends; do
+    Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent Wide.ends Xxh.accumulation Xxh.scrambling Rank.correct; do
     grep -Fxq "'$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proofs.log
 done

@@ -16,6 +16,9 @@ on:
       - 'crates/bald-binary-read/src/nul_strings.rs'
       - 'crates/bald-binary-read/src/endian.rs'
       - 'crates/bald-output-gdb-hash/**'
+      - 'crates/bald-input-copy-hash/src/avx512.rs'
+      - 'crates/bald-gc-edges/src/lib.rs'
+      - 'crates/bald-gc-pre/src/lib.rs'
   push:
     branches: [main]
     paths: *paths
