@@ -310,6 +310,10 @@ fn reachable(
     let probe = graph::Taken { definitions: definitions.definitions, taken: None };
     let is_marked =
         |atom: &AtomId| marks[starts[atom.object().index()] + atom.section().index()].load(Ordering::Relaxed);
+    // A reference to a name no object defines (a dylib's) has no atom: it
+    // is live once something live refers to the name too.
+    let support_imports: rustc_hash::FxHashSet<_> =
+        support.iter().flat_map(|atom| undefined_references(objects, object_names, *atom)).collect();
     loop {
         while !frontier.is_empty() {
             frontier = if frontier.len() < 64 {
@@ -319,11 +323,27 @@ fn reachable(
             };
         }
         support.retain(|atom| !is_marked(atom));
+        let live_imports: rustc_hash::FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {
+            Default::default()
+        } else {
+            (par.iter(objects).enumerate())
+                .flat_map_iter(|(object, row)| {
+                    (0..row.sections.len())
+                        .map(move |section| AtomId::from_indices_unchecked(object, section))
+                        .filter(|atom| is_marked(atom))
+                        .flat_map(|atom| undefined_references(objects, object_names, atom))
+                        .filter(|name| support_imports.contains(name))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
         frontier = (support.iter())
             .filter(|atom| {
                 let mut references = edges[atom.object().index()][atom.section().index()].clone();
                 graph::add_dependencies(objects, **atom, &probe, object_names, &mut references);
                 references.iter().any(is_marked)
+                    || (!live_imports.is_empty()
+                        && undefined_references(objects, object_names, **atom).any(|name| live_imports.contains(&name)))
             })
             .copied()
             .collect();
@@ -343,4 +363,24 @@ fn reachable(
             })
         }),
     }
+}
+
+/// The names `atom` refers to through symbols its object leaves undefined.
+fn undefined_references<'a>(
+    objects: &'a [MachoObject],
+    object_names: &'a ObjectNames,
+    atom: AtomId,
+) -> impl Iterator<Item = bald_macho_names::NameId> + 'a {
+    let object = &objects[atom.object().index()];
+    (object.sections[atom.section().index()].relocs.iter())
+        .filter(|reloc| reloc.is_extern())
+        .filter(move |reloc| {
+            object.symbols.get(reloc.symbolnum() as usize).is_some_and(|symbol| symbol.n_type & 0x0e == 0)
+        })
+        .map(move |reloc| {
+            object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(
+                atom.object().index(),
+                reloc.symbolnum() as usize,
+            ))
+        })
 }

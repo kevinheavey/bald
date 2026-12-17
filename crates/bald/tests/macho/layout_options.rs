@@ -145,7 +145,7 @@ fn dead_strip_keeps_symbols_referenced_dynamically() {
 
 /// -dead_strip keeps a `live_support` atom that refers to something live,
 /// and through it what it refers to, as ld64 does; one that refers only to
-/// dead code goes.
+/// dead code goes. An import counts as live when live code refers to it.
 #[test]
 fn dead_strip_keeps_live_support_atoms_that_refer_to_live_code() {
     let Some((t, sdk)) = link_fixture() else { return };
@@ -155,7 +155,8 @@ fn dead_strip_keeps_live_support_atoms_that_refer_to_live_code() {
 .text
 .globl _main
 .p2align 2
-_main: ret
+_main: bl _imp_live
+  ret
 .globl _deadfn
 _deadfn: ret
 _kept_by_support: ret
@@ -163,15 +164,17 @@ _kept_by_support: ret
 _ls: .quad _main
   .quad _kept_by_support
 _ls2: .quad _deadfn
+_ls3: .quad _imp_live
+_ls4: .quad _imp_dead
 .subsections_via_symbols
 ",
     );
-    let exe = t.link_to_ok("support.out", &[&object], &sdk.with(&["-dead_strip"]));
+    let exe = t.link_to_ok("support.out", &[&object], &sdk.with(&["-dead_strip", "-undefined", "dynamic_lookup"]));
     let symbols = nm(&exe);
-    for kept in ["_ls", "_kept_by_support", "_main"] {
+    for kept in ["_ls", "_kept_by_support", "_main", "_ls3"] {
         assert!(symbols.lines().any(|line| line.ends_with(&format!(" {kept}"))), "{kept} was stripped:\n{symbols}");
     }
-    for dropped in ["_ls2", "_deadfn"] {
+    for dropped in ["_ls2", "_deadfn", "_ls4"] {
         assert!(!symbols.lines().any(|line| line.ends_with(&format!(" {dropped}"))), "{dropped} survived:\n{symbols}");
     }
 }
