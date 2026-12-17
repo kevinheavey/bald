@@ -55,6 +55,11 @@ MAX_WAIT = 10 * 3600
 # lacks (the job's copy of its env/): build those from source here too, or
 # emerge picks the binaries again and fails as the planner first did.
 USEPKG_EXCLUDE = "/etc/portage/env/corpus-usepkg-exclude"
+# (version, USE) pairs a corpus job built from source here: its binary
+# package was built against this configuration, so a later job's exclusion
+# of that package (meant for the binhost's binary) is lifted, instead of
+# every job compiling webkit-gtk or qttools again in turn behind the lock.
+BUILT_DIR = "/var/cache/binpkgs/corpus-built"
 FAILED = re.compile(r"ERROR: (\S+?)::\S+ failed \((configure|compile|install|prepare) phase\)")
 TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated", "No space left")
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
@@ -106,7 +111,7 @@ def lock_sources(planned: dict[str, list[str]], log) -> list[int]:
     another job builds one of them (up to MAX_WAIT, then builds anyway)."""
     os.makedirs(BUILDING_DIR, exist_ok=True)
     paths = sorted({os.path.join(BUILDING_DIR, os.path.basename(note_path(c, u))) for c, u in planned.items()
-                    if not os.path.isdir(f"/var/db/pkg/{c}")})
+                    if not os.path.isdir(f"/var/db/pkg/{c}") and not os.path.exists(built_path(c, u))})
     names = {os.path.join(BUILDING_DIR, os.path.basename(note_path(c, u))): c for c, u in planned.items()}
     start = time.time()
     waiting_for = None
@@ -138,12 +143,44 @@ def lock_sources(planned: dict[str, list[str]], log) -> list[int]:
         time.sleep(60)
 
 
-def usepkg_exclude() -> list[str]:
+def package_key(cpv: str) -> str:
+    try:
+        from portage.versions import cpv_getkey
+        return cpv_getkey(cpv) or cpv
+    except ImportError:
+        return re.sub(r"-[0-9][^/]*$", "", cpv)
+
+
+def built_path(cpv: str, use: list[str]) -> str:
+    return os.path.join(BUILT_DIR, os.path.basename(note_path(cpv, use)))
+
+
+def note_built(planned: dict[str, list[str]], applied: dict[str, str]) -> None:
+    """Record planned source builds now installed with the planned USE."""
+    os.makedirs(BUILT_DIR, exist_ok=True)
+    for cpv, use in planned.items():
+        if f"={cpv}" not in applied and os.path.isdir(f"/var/db/pkg/{cpv}"):
+            path = built_path(cpv, use)
+            if not os.path.exists(path):
+                open(path, "a").close()
+
+
+def usepkg_exclude(planned: dict[str, list[str]], relax: bool, log) -> tuple[list[str], bool]:
     try:
         names = open(USEPKG_EXCLUDE).read().split()
     except OSError:
-        return []
-    return [f"--usepkg-exclude={' '.join(names)}"] if names else []
+        return [], False
+    lifted: list[str] = []
+    if relax:
+        by_key: dict[str, list[str]] = {}
+        for cpv in planned:
+            by_key.setdefault(package_key(cpv), []).append(cpv)
+        lifted = [n for n in names if by_key.get(n)
+                  and all(os.path.exists(built_path(c, planned[c])) for c in by_key[n])]
+        if lifted:
+            log.write(f"### using corpus-built binary packages of: {' '.join(lifted)}\n")
+            names = [n for n in names if n not in lifted]
+    return ([f"--usepkg-exclude={' '.join(names)}"] if names else []), bool(lifted)
 
 
 def main() -> int:
@@ -157,22 +194,30 @@ def main() -> int:
         if known:
             log.write(f"### known dependency failure, not retried: {known}")
             return 1
+        relax = True
         for round_no in range(1, MAX_ROUNDS + 1):
             log.write(f"### round {round_no}\n")
+            exclude, lifted = usepkg_exclude(planned, relax, log)
             log.flush()
             proc = subprocess.run(
                 ["emerge", "--oneshot", "--onlydeps", "--usepkg", "--getbinpkg",
                  "--autounmask=y", "--autounmask-use=y", "--autounmask-license=n",
                  "--autounmask-keep-masks=y", "--autounmask-write=y",
-                 "--autounmask-continue=y", "--jobs=4", *usepkg_exclude(), f"={cpv}"],
+                 "--autounmask-continue=y", "--jobs=4", *exclude, f"={cpv}"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 env={**os.environ, "FEATURES": LEAN_FEATURES})
             out = proc.stdout.decode("utf-8", "replace")
             log.write(out)
             status = proc.returncode
+            note_built(planned, applied)
             if status == 0:
                 break
             note_failures(planned, out, cpv)
+            if lifted:
+                # A lifted exclusion may be what failed: retry as planned.
+                relax = False
+                log.write("### retrying with the full usepkg exclusion\n")
+                continue
             new = {}
             for pkg, change in SUGGESTION.findall(out):
                 if "violates" in change:
