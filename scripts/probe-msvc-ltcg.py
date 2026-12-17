@@ -162,6 +162,8 @@ def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify):
     commands = {"link": [tools / "link.exe", "/ltcg"],
                 "incremental": [tools / "link.exe", "/ltcg:incremental"],
                 "bald": driver}
+    if any(str(arg).startswith("--msvc-c2=") for arg in driver):
+        commands["bald-incremental"] = [*driver, "/ltcg:incremental"]
     times = {label: [] for label in commands}
     order = list(commands)
     for n in range(rounds + 1):

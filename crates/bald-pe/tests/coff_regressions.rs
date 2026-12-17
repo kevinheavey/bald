@@ -761,6 +761,7 @@ test "$1" = "@inputs.c2"
 test ! -e inputs.rsp
 test ! -e 1.obj
 test "$(head -c4 inputs.c2)" = BC25
+od -An -tu1 -j7 -N1 inputs.c2 >"$(dirname "$0")/codegen"
 cmp 0.obj "$(dirname "$0")/with spaces.obj"
 cp "$(dirname "$0")/entry.obj" generated.iobj
 "#,
@@ -770,6 +771,10 @@ cp "$(dirname "$0")/entry.obj" generated.iobj
     object(&provider, 0x8664, &[], &[symbol("hook", 17, -1)]);
     let generated = link(root, &[&gl, &provider], &["--flavor", "lld-link", &direct], false);
     assert_eq!(section(&image, b".text").1, section(&generated, b".text").1);
+    let mode = || std::fs::read_to_string(root.join("codegen")).unwrap();
+    assert_eq!(mode().trim(), "0");
+    link(root, &[&gl], &["--flavor", "lld-link", &direct, "/ltcg:incremental", "/incremental:no"], false);
+    assert_eq!(mode().trim(), "2");
     // A late native definition can satisfy a name the helper marked as
     // requiring a strong definition. A weak record alone cannot.
     std::fs::write(

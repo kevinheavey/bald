@@ -33,10 +33,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    pub fn new(machine: u16, dll: bool, gc: bool, debug: bool) -> Self {
+    pub fn new(machine: u16, dll: bool, gc: bool, incremental: bool) -> Self {
         let mut data = b"BC25".to_vec();
         data.extend(machine.to_le_bytes());
-        data.extend([u8::from(dll), u8::from(gc) | (u8::from(debug) << 1)]);
+        data.extend([u8::from(dll), u8::from(gc) | (u8::from(incremental) << 1)]);
         Self { data }
     }
 
@@ -152,9 +152,9 @@ mod tests {
     }
 
     #[test]
-    fn debug_module_request_is_independent_of_section_gc() {
-        for (gc, debug, flags) in [(false, false, 0), (true, false, 1), (false, true, 2), (true, true, 3)] {
-            let graph = Manifest::new(0x8664, false, gc, debug);
+    fn incremental_codegen_is_independent_of_section_gc() {
+        for (gc, incremental, flags) in [(false, false, 0), (true, false, 1), (false, true, 2), (true, true, 3)] {
+            let graph = Manifest::new(0x8664, false, gc, incremental);
             assert_eq!(graph.finish()[7], flags);
         }
     }

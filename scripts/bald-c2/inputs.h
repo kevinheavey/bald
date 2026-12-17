@@ -15,7 +15,7 @@ struct Unit {
 
 struct Inputs {
     WORD machine;
-    bool dll, gc, debug;
+    bool dll, gc, incremental;
     Unit command{};
     std::vector<Unit> units;
     std::vector<Bytes> roots;
@@ -29,7 +29,7 @@ struct Inputs {
         int flags = in.get();
         require(flags >= 0 && flags <= 3, "invalid compilation flags");
         gc = (flags & 1) != 0;
-        debug = (flags & 2) != 0;
+        incremental = (flags & 2) != 0;
         while (true) {
             int tag = in.get();
             require(in.good(), "truncated input manifest");

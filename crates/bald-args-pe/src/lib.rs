@@ -161,6 +161,9 @@ pub struct PeArgs {
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
     pub msvc_c2: bool,
+    /// /LTCG:INCREMENTAL selects C2's incremental code generation strategy.
+    /// Independent of PE incremental linking and Bald's relink cache.
+    pub msvc_incremental_codegen: bool,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,

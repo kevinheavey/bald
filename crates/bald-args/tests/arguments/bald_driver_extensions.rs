@@ -198,6 +198,11 @@ fn msvc_ltcg_requires_an_explicit_tool_and_disables_relink_cache() {
     let direct = format!("--msvc-c2={}", tool.display());
     let args = parse("lld-link", &[&direct]);
     assert!(args.pe.msvc_c2);
+    assert!(!args.pe.msvc_incremental_codegen);
+    let requested = parse("lld-link", &["/LTCG:INCREMENTAL", &direct, "/incremental:no"]);
+    assert!(requested.pe.msvc_incremental_codegen);
+    assert_eq!(requested.common.cache.as_deref(), Some("0"));
+    assert!(!parse("lld-link", &[&direct, "/ltcg:incremental", "/ltcg"]).pe.msvc_incremental_codegen);
     assert_eq!(args.common.cache.as_deref(), Some("0"));
     for flags in [
         vec!["--msvc-ltcg=link.exe"],

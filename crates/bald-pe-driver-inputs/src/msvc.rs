@@ -91,7 +91,9 @@ fn generate<'a>(
     let mut cmd = Command::new(link);
     cmd.current_dir(work.path()).env_remove("LINK").env_remove("_LINK_");
     let mut manifest = if pe.msvc_c2 {
-        let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, pe.debug);
+        // Debug links always need C2's per-module IPDB, even with /OPT:REF.
+        let incremental = pe.debug || pe.msvc_incremental_codegen;
+        let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
         }

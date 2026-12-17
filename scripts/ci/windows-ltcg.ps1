@@ -21,12 +21,12 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $Bald --flavor lld-link /subsystem:console /entry:wmainCRTStartup /out:target/bald-c2.exe target/bald-c2.obj version.lib
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $direct = @('--bald', $Bald, '--direct-c2', '--backend', 'target/bald-c2.exe', '--bigobj', '--pdbutil', $pdbutil)
-if ($Versions) { $direct += @('--rounds', '9') }
+if ($Versions) { $direct += @('--rounds', '8') }
 python -u scripts/probe-msvc-ltcg.py @direct --runtime
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 if ($Versions) {
-  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --backend target/bald-c2.exe --benchmark-projects --rounds 6
+  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --backend target/bald-c2.exe --benchmark-projects --rounds 8
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   # Cover both weak search rules and each x64 IPDB layout. Keep the extra
   # runs CRT-free so no alternate compiler consumes the runner's C++ headers.

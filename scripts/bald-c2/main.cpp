@@ -241,11 +241,11 @@ struct Compilation {
     std::unordered_map<Bytes, Definition> ir_definitions;
 
     explicit Compilation(Inputs &in) : compiler(load_compiler(in.machine)), inputs(in), graph(compiler.legacy_weak) {
-        // Only Bald's CodeView reader needs the module index in the IPDB.
-        // For ordinary links use full LTCG and skip incremental state entirely.
+        // Use full LTCG unless /LTCG:INCREMENTAL was requested or the
+        // CodeView reader needs the IPDB. Every link starts fresh.
         const wchar_t *options[] = {inputs.gc ? L"-optref" : L"-msilDebug", L"-incremental",
                                     L"-ipdbgenerated.ipdb", L"-iobjgenerated.iobj", L"-tsiobj0"};
-        DWORD count = inputs.debug ? static_cast<DWORD>(std::size(options)) : 1u;
+        DWORD count = inputs.incremental ? static_cast<DWORD>(std::size(options)) : 1u;
         compiler.handler->call(4, &host, 0u, count, options);
     }
 

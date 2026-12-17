@@ -88,8 +88,11 @@ list stays unchanged and MSVC still requires matching `/GL` inputs.
 4. C2 supplies the generated sections, relocations, symbol table and
    auxiliary records through in-memory interfaces. The [COFF writer](../scripts/bald-c2/coff.h)
    preserves their indices and restores the IR directives in `.drectve`.
-   Ordinary links use full LTCG. Debug links request incremental generation
-   for the temporary IPDB that identifies CodeView modules. Bald resolves
+   Ordinary links use full LTCG. For the previous code generation strategy,
+   pass `/LTCG:INCREMENTAL`. This can reduce optimization time on larger
+   programs. It creates a fresh IPDB each time, even with `/INCREMENTAL:NO`,
+   and does not reuse previous code. Debug links always need this mode for
+   the IPDB that identifies CodeView modules. Bald resolves
    libraries, applies final section GC and writes the requested image and PDB.
 
 ### Weak externals and large objects
@@ -284,13 +287,13 @@ probe executes just the CRT-free entry in Unicorn.
 Use Python 3.12 or later in an x64 Native Tools environment.
 
 ```powershell
-python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --backend "$helper" --benchmark-projects --rounds 6
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --backend "$helper" --benchmark-projects --rounds 8
 ```
 
 This downloads SHA-256 checked releases of zlib 1.3.1 and Ninja 1.12.1
 and compiles each once with `/O2 /GL /MD`. It compares fresh links with
-full LINK, incremental LTCG LINK and Bald. Each gets a warmup and rotates
-through the three positions. Timings include process startup and exclude
+both full and incremental LTCG on LINK and Bald. Each gets a warmup and
+rotates through all four positions. Timings include process startup and exclude
 compilation, PE verification and execution. Every zlib executable must
 pass the compression example. Every Ninja executable must report the
 expected version and dry-run a build. Fresh output names prevent reuse
@@ -314,7 +317,7 @@ and stages 14.35, 14.50, 14.51 and 14.52 for CRT-free direct C2 probes.
 Those cover both weak search rules and all direct x64 IPDB layouts.
 The 14.50 run passes the 14.44 compiler to `--incompatible-cl` to check
 that both linkers reject the mismatched inputs without leaving an image.
-Nine timed rounds rotate link order for small direct and archive inputs.
+Timed rounds rotate link order for small direct and archive inputs.
 The medians include process startup and exclude building and running the
 test programs. Use them as a smoke test, not an application benchmark.
 
