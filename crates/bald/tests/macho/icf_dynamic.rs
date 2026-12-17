@@ -507,6 +507,32 @@ fn icf_safe_folds_what_no_addrsig_table_observes() {
     }
 }
 
+/// `-r` merging an object without an address-significance table with one
+/// that has one kept the table: it then spoke for both, leaving the first
+/// object's symbols unlisted, and `--icf=safe` folded two of its functions
+/// although any address such an object takes may be compared. A merged
+/// table is kept only when every input has one.
+#[test]
+fn relocatable_links_keep_addrsig_tables_only_from_all_inputs() {
+    let Some(t) = Md::with_tools() else { return };
+    // No address of `fa` or `fb` is taken: only a missing table protects them.
+    let compared = "int fa(int x){ return x*13+7; }\nint fb(int x){ return x*13+7; }\n";
+    let other = "int g(int x){ return x+1; }\nint (*volatile pg)(int) = g;\n";
+    let flags = ["-O1", "-fno-inline"];
+    let untabled = t.cc_with("compared.c", compared, &flags);
+    let tabled = t.cc_with("other.c", other, &["-O1", "-fno-inline", "-faddrsig"]);
+    let tabled_too = t.cc_with("compared2.c", compared, &["-O1", "-fno-inline", "-faddrsig"]);
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"];
+    let folded = |image: &Path| sym_addr(image, "_fa") == sym_addr(image, "_fb");
+    for (name, inputs, fold) in [("mixed", [&untabled, &tabled], false), ("tabled", [&tabled_too, &tabled], true)] {
+        let merged =
+            t.link_to_ok(&format!("{name}.o"), &inputs.map(|path| path.as_path()), &[&["-r"], &base[..]].concat());
+        let dylib =
+            t.link_to_ok(&format!("{name}.dylib"), &[&merged], &[&base[..], &["-dylib", "--icf=safe"]].concat());
+        assert_eq!(folded(&dylib), fold, "{name}");
+    }
+}
+
 /// Every symbol ld64 defines, bald defines too — including the synthesized
 /// `__mh_execute_header`, local functions and local data.
 #[test]

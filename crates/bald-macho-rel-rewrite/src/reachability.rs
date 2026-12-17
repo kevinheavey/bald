@@ -121,9 +121,19 @@ fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> Ragged
             *count += 1;
         }
     }
+    // An object's `-faddrsig` table speaks for that object alone: one
+    // without a usable table makes every symbol it touches significant. A
+    // merged table would leave that object's symbols unlisted, so `--icf=safe`
+    // could fold them; keep the tables only when every input has one.
+    let tables = objects.iter().all(|object| {
+        (object.sections.iter())
+            .find(|section| section.is_addrsig())
+            .is_some_and(|table| table.relocs.iter().all(|relocation| relocation.is_extern()))
+    });
     RaggedTable::from_fn(objects.iter().map(|object| object.sections.len()), |object, section| {
         let definitions = definitions[object][section];
-        definitions > 0 && definitions == lost[object][section]
+        (definitions > 0 && definitions == lost[object][section])
+            || (!tables && objects[object].sections[section].is_addrsig())
     })
 }
 

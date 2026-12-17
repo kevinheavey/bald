@@ -749,3 +749,24 @@ fn r_keeps_hidden_weak_definitions_and_writes_a_dysymtab() {
     assert!(symbols.contains("non-external l0"), "{symbols}");
     assert!(symbols.contains("external __Z2fai"), "{symbols}");
 }
+
+/// The `-r` output took its CPU subtype from the first input: arm64e code
+/// (and its authenticated pointers) merged after an arm64 object came out
+/// labelled arm64. As a final link infers it, an arm64e input makes the
+/// output arm64e, with that input's capability bits, in either order.
+#[test]
+fn relocatable_output_is_arm64e_when_an_input_is() {
+    let Some(t) = Md::with_tools() else { return };
+    let plain = t.cc("plain.c", "long g(long x) { return x * 2; }\n");
+    let pac = t.cc("pac.c", "long h(long x) { return x + 1; }\n");
+    // An arm64e object, capability bits and all: the subtype is at offset 8.
+    let arm64e = 0x8000_0002u32;
+    let mut bytes = std::fs::read(&pac).unwrap();
+    bytes[8..12].copy_from_slice(&arm64e.to_le_bytes());
+    std::fs::write(&pac, bytes).unwrap();
+    for (name, inputs) in [("first.o", [&*plain, &*pac]), ("second.o", [&*pac, &*plain])] {
+        let merged = t.link_to_ok(name, &inputs, &["-r"]);
+        let header = std::fs::read(&merged).unwrap();
+        assert_eq!(Le::get_at::<u32>(&header, 8), arm64e, "{name}");
+    }
+}

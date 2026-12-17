@@ -10,11 +10,12 @@ use bald_macho_core::{Arch, BUILD_VERSION_CMD_SIZE, DYSYMTAB_CMD_SIZE, SYMTAB_CM
 use bald_macho_ids::{InputSectionId, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_types::{
-    ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, BuildVersionCommand, DysymtabCommand, LC_BUILD_VERSION, LC_DYSYMTAB,
-    LC_LINKER_OPTION, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS, MachHeader64,
-    N_BNSYM, N_ENSYM, N_FUN, N_GSYM, N_OSO, N_SO, N_STSYM, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS,
-    Section64, SegmentCommand64, SymtabCommand, VM_PROT_EXECUTE, VM_PROT_READ, VM_PROT_WRITE, X86_64_RELOC_BRANCH,
-    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
+    ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, BuildVersionCommand, CPU_SUBTYPE_ARM64E, CPU_SUBTYPE_X86_64_H,
+    CPU_TYPE_ARM64, CPU_TYPE_X86_64, DysymtabCommand, LC_BUILD_VERSION, LC_DYSYMTAB, LC_LINKER_OPTION, LC_SEGMENT_64,
+    LC_SYMTAB, MH_MAGIC_64, MH_OBJECT, MH_SUBSECTIONS_VIA_SYMBOLS, MachHeader64, N_BNSYM, N_ENSYM, N_FUN, N_GSYM,
+    N_OSO, N_SO, N_STSYM, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, Section64, SegmentCommand64,
+    SymtabCommand, VM_PROT_EXECUTE, VM_PROT_READ, VM_PROT_WRITE, X86_64_RELOC_BRANCH, X86_64_RELOC_SIGNED,
+    X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
     X86_64_RELOC_UNSIGNED, to_name16,
 };
 
@@ -511,9 +512,17 @@ pub fn build_output(spec: OutputSpec<'_>) -> Result<Vec<u8>> {
     let header = MachHeader64 {
         magic: if arch.is_64() { MH_MAGIC_64 } else { bald_macho_types::MH_MAGIC },
         cputype: arch.cputype(),
-        // Preserved, not recomputed: arm64e is a different pointer ABI from
-        // arm64 and the distinction lives only in this field.
-        cpusubtype: objects.first().context("cannot build Mach-O -r output without an input object")?.cpusubtype,
+        // Preserved: arm64e is another pointer ABI, told apart only here. As
+        // a final link infers it, any arm64e (or x86_64h) input decides it.
+        cpusubtype: (objects.iter().find(|o| {
+            matches!(
+                (o.cputype, o.cpusubtype & 0xff_ffff),
+                (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E) | (CPU_TYPE_X86_64, CPU_SUBTYPE_X86_64_H)
+            )
+        }))
+        .or(objects.first())
+        .context("cannot build Mach-O -r output without an input object")?
+        .cpusubtype,
         filetype: MH_OBJECT,
         ncmds,
         sizeofcmds,
