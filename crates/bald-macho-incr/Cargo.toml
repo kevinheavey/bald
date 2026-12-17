@@ -23,6 +23,7 @@ bald-macho-incr-clear.workspace = true
 bald-macho-incr-data.workspace = true
 bald-macho-incr-exports.workspace = true
 bald-macho-incr-image.workspace = true
+bald-macho-incr-read-ahead.workspace = true
 bald-macho-incr-imports.workspace = true
 bald-macho-incr-linkedit.workspace = true
 bald-macho-incr-next.workspace = true

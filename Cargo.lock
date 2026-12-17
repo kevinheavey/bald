@@ -11476,6 +11476,7 @@ dependencies = [
  "bald-macho-incr-objc",
  "bald-macho-incr-place",
  "bald-macho-incr-pull",
+ "bald-macho-incr-read-ahead",
  "bald-macho-incr-sign",
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
@@ -11817,6 +11818,13 @@ dependencies = [
  "bald-relink-reason",
  "memmap2",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-read-ahead"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-image",
 ]
 
 [[package]]
