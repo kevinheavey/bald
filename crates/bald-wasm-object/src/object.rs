@@ -244,8 +244,7 @@ pub struct Object<'a> {
     pub suspensions: Vec<(usize, usize)>,
     /// Undefined declarations with an explicit import field or module.
     pub import_constraints: Vec<usize>,
-    /// References redirected by --wrap or an earlier original IR definition;
-    /// their input import fields no longer constrain the resolved symbol.
+    /// References redirected by --wrap or an earlier original IR definition: their import fields constrain nothing.
     pub redirected_imports: Vec<usize>,
     pub relocations: Relocations,
     pub direct_calls: bald_par::Once<Vec<bool>>,
