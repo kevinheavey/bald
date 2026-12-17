@@ -1,0 +1,174 @@
+//! Which old section symbols a patch replaces: those its changed objects'
+//! old atoms held. An address inside one is theirs; one at a boundary may
+//! be a label after a changed atom's last byte (`_end:`), or an unchanged
+//! neighbour's, which the address alone cannot tell apart.
+use bald_macho_core::Def;
+use bald_macho_ids::InputSymbolId;
+use bald_macho_incr_image::image::OutputImage;
+use bald_macho_incr_image::ranges::Ranges;
+use bald_macho_incr_state::StateView;
+use bald_macho_input::MachoObject;
+use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_types::{N_ABS, N_EXT, N_PEXT, N_SECT, N_TYPE, Nlist64};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::OnceCell;
+
+/// Where an old symbol lies against the changed objects' old atoms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Inside a changed atom, or at a boundary of one no unchanged atom
+    /// shares: a label after a changed atom's last byte is its own.
+    Changed,
+    /// At a changed atom's start, where an unchanged atom also ends.
+    SharedStart,
+    /// At a changed atom's end, where an unchanged atom also starts.
+    SharedEnd,
+    /// Elsewhere: an unchanged object's.
+    Unchanged,
+}
+
+pub struct Freed<'a> {
+    ranges: Ranges,
+    state: &'a StateView<'a>,
+    changed: &'a dyn Fn(usize) -> bool,
+    /// The range boundaries an unchanged atom also has (sorted), found on
+    /// the first symbol at a boundary: most patches meet none.
+    shared: OnceCell<Vec<u64>>,
+}
+
+impl<'a> Freed<'a> {
+    /// `old_ranges` are the changed objects' old atoms; `changed` says
+    /// which state objects are changed or removed.
+    pub fn new(old_ranges: &[(u64, u64)], state: &'a StateView<'a>, changed: &'a dyn Fn(usize) -> bool) -> Self {
+        Self { ranges: Ranges::new(old_ranges), state, changed, shared: OnceCell::new() }
+    }
+
+    pub fn ranges(&self) -> &Ranges {
+        &self.ranges
+    }
+
+    pub fn place(&self, value: u64) -> Place {
+        let inside = self.ranges.contains(value);
+        let before = value != 0 && self.ranges.contains(value - 1);
+        if inside == before {
+            return if inside { Place::Changed } else { Place::Unchanged };
+        }
+        if self.shared.get_or_init(|| self.shared_boundaries()).binary_search(&value).is_err() {
+            Place::Changed
+        } else if inside {
+            Place::SharedStart
+        } else {
+            Place::SharedEnd
+        }
+    }
+
+    /// Whether old symbol `symbol`, named `name`, is a changed object's.
+    pub fn stale(
+        &self,
+        symbol: &Nlist64,
+        names: &ChangedNames<'_>,
+        name: impl FnOnce() -> Result<Vec<u8>, String>,
+    ) -> Result<bool, String> {
+        let global = symbol.n_type & (N_EXT | N_PEXT) != 0;
+        let named = |set: &FxHashSet<&[u8]>| -> Result<bool, String> { Ok(set.contains(name()?.as_slice())) };
+        Ok(match symbol.n_type & N_TYPE {
+            N_SECT => match self.place(symbol.n_value) {
+                // A label just past a changed atom's last byte is its own.
+                Place::Changed | Place::SharedStart => true,
+                // There an unchanged atom starts, whose label is likelier.
+                Place::SharedEnd => global && named(&names.defined)?,
+                Place::Unchanged => global && !names.absolute.is_empty() && named(&names.absolute)?,
+            },
+            N_ABS if global && !names.absolute.is_empty() => named(&names.absolute)?,
+            _ => false,
+        })
+    }
+
+    /// Each boundary of the changed ranges an unchanged atom starts at,
+    /// ends at or covers.
+    fn shared_boundaries(&self) -> Vec<u64> {
+        let bounds: Vec<u64> = self.ranges.bounds().flat_map(|(from, to)| [from, to]).collect();
+        let mut shared = Vec::new();
+        for object in (0..self.state.object_count()).filter(|&object| !(self.changed)(object)) {
+            for atom in self.state.atoms(object) {
+                let end = atom.addr.saturating_add(atom.slot.max(atom.size));
+                let first = bounds.partition_point(|&bound| bound < atom.addr);
+                shared.extend(bounds[first..].iter().take_while(|&&bound| bound <= end));
+            }
+        }
+        shared.sort_unstable();
+        shared.dedup();
+        shared
+    }
+}
+
+/// The names the changed objects defined, with their aliases.
+pub struct ChangedNames<'a> {
+    /// Absolute definitions and public thunks, which can lie outside their
+    /// object's atoms: their old symbols go by name wherever they are.
+    pub absolute: FxHashSet<&'a [u8]>,
+    /// Every one, for a global at a changed atom's end where an unchanged
+    /// one starts.
+    pub defined: FxHashSet<&'a [u8]>,
+}
+
+impl<'a> ChangedNames<'a> {
+    pub fn new(state: &StateView<'a>, changed: &FxHashSet<usize>, aliases: &'a [(String, String)]) -> Self {
+        use bald_macho_incr_state::GlobalState;
+        let (mut absolute, mut defined) = (FxHashSet::default(), FxHashSet::default());
+        for global in changed.iter().flat_map(|&object| state.defines(object)).map(|index| state.global_at(index)) {
+            if global.flags & (GlobalState::ABSOLUTE | GlobalState::THUNK) != 0 {
+                absolute.insert(global.name.as_bytes());
+            }
+            defined.insert(global.name.as_bytes());
+        }
+        bald_macho_aliases::expand_names(&mut absolute, aliases);
+        bald_macho_aliases::expand_names(&mut defined, aliases);
+        Self { absolute, defined }
+    }
+}
+
+/// A common `N_GSYM` an old debug-map group held, by its object's path.
+pub struct OwnedCommon {
+    pub path: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+/// The tentative definitions the changed objects declare, as a full link
+/// lists them for their debug maps. `owned` holds each common `N_GSYM` the
+/// changed objects' old debug-map groups had: a patch keeps every
+/// common's declarations (see `bald_macho_incr_refs::commons::check`), so
+/// the object that owned one, by the largest declaration, still does. The
+/// rest are listed under no object, for their section alone. `paths`
+/// holds each changed object's debug-map path.
+pub fn changed_commons(
+    objects: &[MachoObject<'_>],
+    (names, object_names): (&NameTable<'_>, &ObjectNames),
+    globals: &FxHashMap<NameId, Def>,
+    owned: &[OwnedCommon],
+    paths: &[Vec<u8>],
+    image: &OutputImage,
+) -> Vec<CommonSymbol> {
+    let owners: FxHashMap<NameId, usize> = (owned.iter())
+        .filter_map(|owned| Some((names.find(&owned.name)?, paths.iter().position(|object| *object == owned.path)?)))
+        .collect();
+    let section_of = |addr: u64| {
+        (image.sections.iter())
+            .find(|section| section.addr <= addr && addr < section.addr + section.size)
+            .map(|section| section.number)
+    };
+    let mut commons: Vec<CommonSymbol> = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        for (symbol_index, _) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.is_common()) {
+            let name = object_names.get(InputSymbolId::from_indices_unchecked(index, symbol_index));
+            let Some(&Def::Common { addr }) = globals.get(&name) else { continue };
+            let Some(section) = section_of(addr) else { continue };
+            if commons.iter().all(|common| common.name != name) {
+                let object = owners.get(&name).copied().unwrap_or(usize::MAX);
+                commons.push(CommonSymbol { object, name, address: addr, section, private: false });
+            }
+        }
+    }
+    commons
+}

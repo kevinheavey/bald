@@ -38,6 +38,11 @@ impl Ranges {
             })
     }
 
+    /// Each merged range, in address order.
+    pub fn bounds(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.0.iter().copied()
+    }
+
     pub fn contains(&self, address: u64) -> bool {
         let index = self.0.partition_point(|&(from, _)| from <= address);
         index > 0 && address < self.0[index - 1].1

@@ -11651,6 +11651,7 @@ dependencies = [
  "bald-macho-incr-refs",
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
+ "bald-macho-incr-symtab-stale",
  "bald-macho-linkedit",
  "bald-macho-types",
  "bald-macho-write",
@@ -11863,6 +11864,22 @@ dependencies = [
  "bald-test-support-par",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-symtab-stale"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-aliases",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-incr-image",
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-link-synthetics",
+ "bald-macho-names",
+ "bald-macho-types",
+ "rustc-hash",
 ]
 
 [[package]]

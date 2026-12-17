@@ -14,7 +14,7 @@ use std::fs::File;
 const N_SO: u8 = 0x64;
 const N_OSO: u8 = 0x66;
 const N_SECT: u8 = 0xe;
-const N_ABS: u8 = 0x2;
+const N_GSYM: u8 = 0x20;
 const INDIRECT_FLAGS: u32 = 0xC000_0000;
 
 /// The new fixups: a chained-fixups blob, the classic rebase and bind
@@ -134,8 +134,10 @@ pub fn rebuild(
     let symtab = image.symtab;
     let string_end = u64::from(symtab.stroff) + u64::from(symtab.strsize);
     let old_ranges = &mini.old_ranges;
-    let freed = bald_macho_incr_image::ranges::Ranges::new(old_ranges);
-    let in_old = |address: u64| freed.contains(address);
+    let changed_set: FxHashSet<usize> = mini.old.recorded().chain(&mini.removed).copied().collect();
+    let changed = |object: usize| changed_set.contains(&object);
+    let freed = bald_macho_incr_symtab_stale::Freed::new(old_ranges, state, &changed);
+    let in_old = |address: u64| freed.ranges().contains(address);
 
     let mapped = overlay.map();
     let map = mapped.as_deref().map(|map| &map[..]);
@@ -230,29 +232,10 @@ pub fn rebuild(
             Ok((index, path))
         })
         .collect::<Result<_, String>>()?;
-    // Absolute definitions and public thunks can lie outside their object's
-    // physical atom ranges. Replace their old symbols by name as well.
-    let mut absolute: FxHashSet<&[u8]> = (mini.old.recorded().chain(&mini.removed))
-        .flat_map(|&object| state.defines(object))
-        .map(|index| state.global_at(index))
-        .filter(|global| {
-            global.flags & (bald_macho_incr_state::GlobalState::ABSOLUTE | bald_macho_incr_state::GlobalState::THUNK)
-                != 0
-        })
-        .map(|global| global.name.as_bytes())
-        .collect();
-    bald_macho_aliases::expand_names(&mut absolute, options.aliases);
-    let stale = |symbol: &Nlist64, overlay: &mut LinkeditOverlay<'_, '_>| -> Result<bool, String> {
-        Ok(match symbol.n_type & N_TYPE {
-            N_SECT if in_old(symbol.n_value) => true,
-            N_ABS | N_SECT
-                if !absolute.is_empty()
-                    && symbol.n_type & (bald_macho_types::N_EXT | bald_macho_types::N_PEXT) != 0 =>
-            {
-                let name = string(overlay, symbol.n_strx).ok_or("a name cannot be read")?;
-                absolute.contains(name.as_slice())
-            }
-            _ => false,
+    let changed_names = bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases);
+    let stale = |symbol: &Nlist64, overlay: &mut LinkeditOverlay<'_, '_>| {
+        freed.stale(symbol, &changed_names, || {
+            string(overlay, symbol.n_strx).ok_or_else(|| "a name cannot be read".into())
         })
     };
     let mut offsets: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
@@ -260,6 +243,8 @@ pub fn rebuild(
     let mut dropping = false;
     // Where the changed objects' entries were (see `SymbolHole`).
     let (mut maps_hole, mut locals_hole) = (SymbolHole::default(), SymbolHole::default());
+    // The common N_GSYMs of the changed objects' groups, by group path.
+    let (mut owned_commons, mut group) = (Vec::new(), &[][..]);
     for index in 0..nlocal {
         let symbol = symbols[index];
         if symbol.n_type == N_SO && symbol.n_strx == 0 {
@@ -275,6 +260,7 @@ pub fn rebuild(
             && let Some(path) = oso_paths.get(&(index + 1))
         {
             dropping = dropped.contains(path);
+            group = path;
             // An unchanged object that was renamed keeps its group, which
             // now names it so: its N_OSO by path, and an N_SO naming the
             // object itself when its DWARF names no source.
@@ -289,6 +275,10 @@ pub fn rebuild(
             locals.push(symbol);
         } else {
             if dropping { &mut maps_hole } else { &mut locals_hole }.note(locals.len());
+            if dropping && symbol.n_type == N_GSYM && symbol.n_sect != 0 {
+                let name = string(overlay, symbol.n_strx).ok_or("a debug-map name cannot be read")?;
+                owned_commons.push(bald_macho_incr_symtab_stale::OwnedCommon { path: group.to_vec(), name });
+            }
             offsets.entry(string(overlay, symbol.n_strx).ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
         }
     }
@@ -319,6 +309,22 @@ pub fn rebuild(
                 .map(OutputSectionId::from_usize_unchecked)
         })
         .collect();
+    // The changed objects' tentative definitions keep their debug-map entries.
+    let commons = if options.debug_map {
+        let paths: Vec<Vec<u8>> =
+            (mini.objects.iter()).map(|object| resolved(&mut resolver, &object.name, options.oso_prefix)).collect();
+        let names = (&mini.names, &mini.object_names);
+        bald_macho_incr_symtab_stale::changed_commons(
+            &mini.objects,
+            names,
+            &mini.globals,
+            &owned_commons,
+            &paths,
+            image,
+        )
+    } else {
+        Vec::new()
+    };
     let input = bald_macho_write_inputs::SymtabInputs {
         folded: None,
         out_secs: &mini.out_secs,
@@ -327,7 +333,7 @@ pub fn rebuild(
         objects: &mini.objects,
         names: &mini.names,
         object_names: &mini.object_names,
-        common_syms: &[],
+        common_syms: &commons,
         import_syms: &[],
         import_ordinal: &mini.import_ordinal,
         weak_imports: &mini.weak_imports,

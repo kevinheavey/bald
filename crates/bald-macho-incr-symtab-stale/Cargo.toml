@@ -1,0 +1,24 @@
+[package]
+name = "bald-macho-incr-symtab-stale"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-macho-aliases.workspace = true
+bald-macho-core.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-incr-image.workspace = true
+bald-macho-incr-state.workspace = true
+bald-macho-input.workspace = true
+bald-macho-link-synthetics.workspace = true
+bald-macho-names.workspace = true
+bald-macho-types.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true
