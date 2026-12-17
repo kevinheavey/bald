@@ -391,7 +391,7 @@ fn assign(
                 start,
                 content_end: end,
                 prefix_end: end,
-                region_end: bald_arithmetic::align_up_pow2(end, page),
+                region_end: bald_layout_script_relro::page_end(outsecs, end, page),
                 align: outsecs
                     .iter()
                     .filter(|section| (start..end).contains(&section.addr))

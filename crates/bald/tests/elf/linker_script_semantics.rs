@@ -7885,3 +7885,51 @@ fn lld_overwrite_only_script_keeps_reserved_symbols() {
     assert_eq!(sym(&exe, "_edata"), data.1 + data.2);
     assert_ne!(sym(&exe, "_etext"), 0);
 }
+
+/// ld.lld's built-in layout under an OVERWRITE_SECTIONS-only script always
+/// maps the headers, even when `-Ttext` leaves no room below the code.
+#[test]
+fn lld_overwrite_only_script_with_ttext_maps_the_headers() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "ttext",
+        "OVERWRITE_SECTIONS { .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-Ttext=0x30000000", "-dynamic-linker", "/lib/ld.so"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let rows = |kind: &str| -> Vec<Vec<u64>> {
+        let rows = headers.lines().filter(|line| line.split_whitespace().next() == Some(kind));
+        rows.map(|line| {
+            (line.split_whitespace().skip(1).take(5))
+                .map(|field| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap())
+                .collect()
+        })
+        .collect()
+    };
+    let phdr = rows("PHDR")[0][1];
+    assert!(rows("LOAD").iter().any(|load| load[0] == 0 && load[1] <= phdr && phdr < load[1] + load[4]), "{headers}");
+}
+
+/// Under an OVERWRITE_SECTIONS-only script with a large max page size, the
+/// RELRO region stops where the writable data starts instead of running to
+/// the end of that page, which made the first write to `.data` fault.
+#[test]
+fn lld_overwrite_only_script_relro_stops_before_data() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".section .data.rel.ro,\"aw\"\n.quad 1\n.data\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "relro",
+        "OVERWRITE_SECTIONS { .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared", "-z", "max-page-size=0x200000"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap();
+    let field = |index: usize| {
+        u64::from_str_radix(relro.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
+    assert!(field(2) + field(5) <= data.1, "{headers}");
+}

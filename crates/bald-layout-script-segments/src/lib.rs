@@ -426,13 +426,14 @@ fn layout_retained(
     } else {
         first.map_or(base, |o| o.lma.get())
     };
-    // INSERT augments the built-in image: unlike a full LLD script it
-    // cannot discard the headers when its first section starts on a page.
+    // INSERT and OVERWRITE_SECTIONS augment the built-in image: unlike a
+    // full LLD script they cannot discard the headers when the first section
+    // starts on a page.
     let mut headers_in_first = !policy.headerless
         && policy.rules.paging == Paging::Demand
         && first.is_some_and(|o| {
             header_address & (page - 1) >= headers_size
-                || ((policy.rules.lld.is_none() || policy.script.insert().is_some())
+                || ((policy.rules.lld.is_none() || policy.script.insert().is_some() || policy.script.default_precedes)
                     && policy.load_headers
                     && header_address >= headers_size
                     && o.lma.get() >= headers_size

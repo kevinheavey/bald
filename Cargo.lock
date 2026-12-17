@@ -9267,6 +9267,7 @@ dependencies = [
  "bald-layout-script-phdr",
  "bald-layout-script-phdr-members",
  "bald-layout-script-regions",
+ "bald-layout-script-relro",
  "bald-layout-script-replay",
  "bald-layout-script-segments",
  "bald-layout-script-state",
