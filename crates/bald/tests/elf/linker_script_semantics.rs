@@ -7067,3 +7067,45 @@ fn lld_insert_after_an_assignment_keeps_data_writable() {
     Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
 }
+
+/// ld.lld clamps `-z common-page-size` to the maximum page size, so a RELRO
+/// region a script ends with DATA_SEGMENT_RELRO_END stays below the next
+/// writable LOAD instead of protecting its page.
+#[test]
+fn lld_common_page_size_above_max_is_clamped() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "c.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .data.rel.ro,\"aw\"\n.quad 2\n",
+    );
+    let script = t.write(
+        "c.ld",
+        "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) }\n\
+         . = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE));\n\
+         .data.rel.ro : { *(.data.rel.ro) } . = DATA_SEGMENT_RELRO_END(0, .);\n\
+         .data : { *(.data) } . = DATA_SEGMENT_END(.); c = CONSTANT(COMMONPAGESIZE); }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("c");
+    Command::new(&lld)
+        .args(["-shared", "-z", "common-page-size=0x10000", "-T"])
+        .arg(&script)
+        .arg(&obj)
+        .arg("-o")
+        .arg(&exe)
+        .checked_output();
+    assert_eq!(sym(&exe, "c"), 0x1000);
+    let headers = readelf_ok(&["-lW"], &exe);
+    let field = |kind: &str, index: usize| -> Vec<u64> {
+        let rows = headers.lines().filter(|line| line.trim_start().starts_with(kind));
+        rows.map(|line| {
+            u64::from_str_radix(line.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+        })
+        .collect()
+    };
+    let relro_end = field("GNU_RELRO", 2)[0] + field("GNU_RELRO", 5)[0];
+    let writable_start =
+        *field("LOAD", 2).iter().filter(|&&start| start > field("GNU_RELRO", 2)[0]).min().unwrap();
+    assert!(relro_end <= writable_start, "{headers}");
+}
