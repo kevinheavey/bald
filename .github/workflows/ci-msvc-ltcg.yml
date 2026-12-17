@@ -29,12 +29,26 @@ jobs:
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
       - name: Check LINK and direct C2, including bigobj and PDBs
         run: ./scripts/ci/windows-ltcg.ps1 -Bald target/ci-test/bald-pe.exe -Versions
-      - name: Select the runner's current default MSVC
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-        with:
-          arch: x64
-      - name: Validate installed x64 compiler and C2 together
-        run: ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
+      - name: Validate the newest installed x64 compiler and C2 together
+        shell: pwsh
+        run: |
+          # A second VsDevCmd can inherit the pinned VCToolsVersion. Select
+          # the newest complete x64 toolset and keep the runner's Windows SDK.
+          $tools = Get-ChildItem "$env:VSINSTALLDIR\VC\Tools\MSVC" -Directory |
+            Where-Object {
+              $_.Name -match '^14\.\d+\.\d+$' -and
+              (Test-Path "$($_.FullName)\bin\Hostx64\x64\c2.dll") -and
+              (Test-Path "$($_.FullName)\include\vector") -and
+              (Test-Path "$($_.FullName)\lib\x64\libcmt.lib")
+            } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $tools) { throw 'No complete x64 MSVC installation' }
+          $old = $env:VCToolsInstallDir.TrimEnd('\')
+          $env:VCToolsInstallDir = $tools.FullName
+          $env:VCToolsVersion = $tools.Name
+          $env:PATH = "$env:VCToolsInstallDir\bin\Hostx64\x64;$env:PATH"
+          $env:INCLUDE = "$env:VCToolsInstallDir\include;" + (($env:INCLUDE -split ';' | Where-Object { $_ -notlike "$old\*" }) -join ';')
+          $env:LIB = "$env:VCToolsInstallDir\lib\x64;" + (($env:LIB -split ';' | Where-Object { $_ -notlike "$old\*" }) -join ';')
+          ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
       - name: Show probe diagnostics
         if: failure()
         shell: pwsh

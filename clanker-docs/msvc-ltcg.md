@@ -298,7 +298,7 @@ compilation, PE verification and execution. Every zlib executable must
 pass the compression example. Every Ninja executable must report the
 expected version and dry-run a build. Fresh output names prevent reuse
 of incremental state. The focused workflow runs these tests on its pinned
-toolset, then validates the runner's default x64 toolset on each run.
+toolset, then validates the runner's newest complete x64 toolset on each run.
 
 ### Native Windows x64 results
 
