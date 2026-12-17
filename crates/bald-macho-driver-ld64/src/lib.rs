@@ -278,7 +278,9 @@ fn image_base(
     arch: Option<Arch>,
     base: u64,
 ) -> Result<u64> {
+    // A non-PIE image has no chained rebases, whatever the target.
     let chained = !args.preload
+        && !no_pie
         && args.fixup_chains.unwrap_or_else(|| {
             arch.is_some_and(|arch| bald_macho_core::chained_fixups_by_default(arch, args.platform.version))
         });

@@ -149,8 +149,9 @@ pub fn find_lib(
 }
 
 /// Resolve `-framework <name>` to a file, or None. `<name>,<suffix>`
-/// prefers the binary `<name><suffix>` inside `<name>.framework`, as ld64
-/// does, falling back to `<name>` in each directory.
+/// prefers `<name><suffix>` beside the binary `<name>` resolves to, as ld64
+/// does: only once that binary exists, since a suffix variant has no
+/// symlink of its own. Otherwise, and when the variant is absent, `<name>`.
 pub fn find_framework(
     input_context: &InputContext<'_>,
     name: &str,
@@ -158,26 +159,24 @@ pub fn find_framework(
     search: &Search<'_>,
 ) -> Option<PathBuf> {
     let (name, suffix) = name.split_once(',').unwrap_or((name, ""));
-    let suffixed = format!("{name}{suffix}");
-    let binaries: &[&str] = if suffix.is_empty() { &[name] } else { &[&suffixed, name] };
     for dir in search.dirs(fw_dirs, ["Library/Frameworks", "System/Library/Frameworks"]) {
         let base = dir.join(format!("{name}.framework"));
-        // A versioned framework may only expose the unsuffixed symlink.
         if !suffix.is_empty()
             && let Ok(real) = std::fs::canonicalize(base.join(name))
         {
             let mut candidate = real.into_os_string();
             candidate.push(suffix);
-            let candidate = PathBuf::from(candidate);
-            if search.probe(input_context, &candidate) {
-                return Some(candidate);
-            }
-        }
-        for binary in binaries {
-            for cand in [base.join(format!("{binary}.tbd")), base.join(binary)] {
+            let mut tbd = candidate.clone();
+            tbd.push(".tbd");
+            for cand in [PathBuf::from(tbd), PathBuf::from(candidate)] {
                 if search.probe(input_context, &cand) {
                     return Some(cand);
                 }
+            }
+        }
+        for cand in [base.join(format!("{name}.tbd")), base.join(name)] {
+            if search.probe(input_context, &cand) {
+                return Some(cand);
             }
         }
     }

@@ -370,6 +370,27 @@ fn framework_search_ignores_versions_current_without_top_level_entry() {
     assert_eq!(loaded(&ours), expected, "-framework Foo resolves to A/Foo.framework/Foo.tbd");
 }
 
+/// ld64 and ld64.lld apply `-framework Foo,_debug` only once
+/// `<dir>/Foo.framework/Foo` itself resolves, looking beside its real path:
+/// an SDK framework with only `Foo.tbd` links `Foo`, even when a
+/// `Foo_debug.tbd` sits beside it.
+#[test]
+fn framework_suffixes_need_the_binary_they_vary() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = sdk(&t);
+    write(&t, "F/Foo.framework/Foo.tbd", &(document("/fw/Foo", &[], &["_foo"]) + "...\n"));
+    write(&t, "F/Foo.framework/Foo_debug.tbd", &(document("/fw/Foo_debug", &[], &["_foo"]) + "...\n"));
+    let main = caller(&t, "main", &["_foo"]);
+    let f = t.path("F");
+    let args = [main.to_str().unwrap(), "-F", f.to_str().unwrap(), "-framework", "Foo,_debug"];
+    let ((reference, reference_output), (ours, our_output)) = link_both(&t, &root, &args);
+    assert_success(&reference_output, "ld64.lld");
+    let expected = vec!["/fw/Foo".to_owned(), "/usr/lib/libSystem.B.dylib".to_owned()];
+    assert_eq!(loaded(&reference), expected, "reference load commands");
+    assert_success(&our_output, "bald");
+    assert_eq!(loaded(&ours), expected, "Foo has no binary for _debug to vary");
+}
+
 /// ld64.lld 23 loads a public library a dylib re-exports (and adds its symbols)
 /// while loading that dylib, so the implicit library takes the re-exporter's
 /// place in symbol resolution: the first library in command-line order that

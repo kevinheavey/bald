@@ -1841,6 +1841,23 @@ fn image_base_moves_a_dylib_with_classic_fixups() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("-image_base will be ignored"));
 }
 
+/// A non-PIE x86-64 executable has classic fixups, so `-image_base` is not
+/// dropped as it is with chained ones: bald, which lays out no executable at
+/// a chosen address, refuses it instead of silently ignoring it.
+#[test]
+fn image_base_on_a_non_pie_executable_is_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let main =
+        t.compile(&["clang", "-target", "x86_64-apple-macos11"], "nopie.s", ".globl _main\n_main:\n  ret\n", &[]);
+    // From macOS 13 an x86-64 image has chained fixups by default; `-no_pie`
+    // turns them off.
+    let base = ["--no-fork", "-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0"];
+    let (_, output) = t.link_to("nopie", &[&main], &[&base[..], &["-no_pie", "-image_base", "0x200000000"]].concat());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("-image_base is not supported"), "{stderr}");
+}
+
 /// A common symbol without an alignment of its own is aligned to its size,
 /// up to `-max_default_common_align` (ld64's default 0x8000).
 #[test]
@@ -2204,8 +2221,9 @@ fn write_stub(path: &Path, install: &str, symbols: &str) {
     Tbd::new(install, symbols).targets("[ arm64-macos ]").write(path);
 }
 
-/// `-framework Name,suffix` prefers `Name<suffix>` in `Name.framework`,
-/// falling back to `Name`, as ld64 does.
+/// `-framework Name,suffix` takes `Name<suffix>` only beside a `Name`
+/// binary that resolves, as ld64 and ld64.lld do: with only text stubs,
+/// `Name` itself, even when `Name<suffix>.tbd` is there.
 #[test]
 fn framework_suffix_prefers_the_suffixed_binary() {
     let Some((t, stub)) = stub_libsystem() else {
@@ -2216,7 +2234,7 @@ fn framework_suffix_prefers_the_suffixed_binary() {
     write_stub(&fw.join("Foo.framework/Foo_debug.tbd"), "/F/Foo_debug", "_foo_fn");
     let main = t.cc("main.c", "int foo_fn(void); int main(void) { return foo_fn(); }");
     let fw = fw.to_str().unwrap();
-    for (framework, load) in [("Foo,_debug", "/F/Foo_debug"), ("Foo,_profile", "/F/Foo"), ("Foo", "/F/Foo")] {
+    for (framework, load) in [("Foo,_debug", "/F/Foo"), ("Foo,_profile", "/F/Foo"), ("Foo", "/F/Foo")] {
         for option in ["-framework", "-weak_framework"] {
             let flags = ["-F", fw, option, framework];
             let image = ld64_link_ok(&t, "arm64", "a.out", &[&main, &stub], &flags);
