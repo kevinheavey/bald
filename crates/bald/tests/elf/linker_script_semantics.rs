@@ -6702,3 +6702,23 @@ fn lld_compound_bitwise_results_are_absolute_and_sizeof_divisors_link() {
     assert_eq!(sym(&exe, "a"), sym(&exe, "_start") | 5);
     assert_eq!(sym(&exe, "x"), 0x800);
 }
+
+/// A symbol set to `.` before the first output section waits for that
+/// section; reassigned from itself meanwhile (`m = m + 0`), it is absolute
+/// in GNU ld and the waiting section must not overwrite that.
+#[test]
+fn gnu_reassigned_early_location_stays_absolute() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("m.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { . = 0x1000; m = .; m = m + 0; k = .; k += 0; n = .;\n\
+                  .text : { *(.text) } .data : { *(.data) } }\n";
+    let exe = link_ok(&t, "m", script, &[]);
+    let symbols = Command::new("readelf").arg("-sW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&symbols.stdout);
+    let index = |name: &str| {
+        let line = text.lines().find(|line| line.split_whitespace().nth(7) == Some(name)).unwrap();
+        line.split_whitespace().nth(6).unwrap().to_string()
+    };
+    assert_eq!((index("m").as_str(), index("k").as_str()), ("ABS", "ABS"), "{text}");
+    assert_ne!(index("n"), "ABS", "{text}");
+}
