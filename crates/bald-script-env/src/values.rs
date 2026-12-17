@@ -25,7 +25,8 @@ pub fn relro_end(env: &dyn Env, off: u64, exp: u64) -> u64 {
         // padding ends at the common-page boundary before that.
         let (dot, page) = (env.dot(), env.max_page_size().max(1));
         let end = dot.wrapping_add(page - 1) & !(page - 1);
-        let common = env.common_page_size().max(1);
+        // lld clamps the common page size to the maximum.
+        let common = env.common_page_size().clamp(1, page);
         let relro_end = dot.wrapping_add(common - 1) & !(common - 1);
         env.note_relro_end(dot, relro_end, dot);
         return end;

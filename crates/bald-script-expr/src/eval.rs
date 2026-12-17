@@ -549,6 +549,9 @@ impl<'a> Evaluator<'a> {
             }
             Expr::Defined(name) => self.plain(env.defined(name).into()),
             Expr::Constant(ConstantKind::MaxPageSize) => self.plain(env.max_page_size()),
+            Expr::Constant(ConstantKind::CommonPageSize) if env.lld() => {
+                self.plain(env.common_page_size().min(env.max_page_size()))
+            }
             Expr::Constant(ConstantKind::CommonPageSize) => self.plain(env.common_page_size()),
             Expr::DataSegmentAlign(max, common) => {
                 Val { value: crate::segment_align(max, common, env)?, base: Base::Absolute }
