@@ -7397,3 +7397,19 @@ fn alias_before_a_self_reading_assignment_keeps_the_input_definition() {
     assert_eq!((a[3].as_str(), a[6].as_str()), ("FUNC", "1"), "{symbols}");
     assert_eq!((b[1].as_str(), b[3].as_str(), b[6].as_str()), (f[1].as_str(), "FUNC", "ABS"), "{symbols}");
 }
+
+/// ld.lld drops the commands of `/DISCARD/`: a `.` assignment or an ASSERT
+/// there leaves the location counter alone.
+#[test]
+fn lld_discard_commands_leave_the_location_counter() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    for body in ["ASSERT(1, \"never\");", ". = . + 0x10;", ". = ALIGN(16);"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} /DISCARD/ : {{ {body} }} .data : {{ *(.data) }} }}\n"
+        );
+        let exe = link_ok(&t, "discard", &script, &["-flavor", "ld.lld", "--no-fork"]);
+        let data = section_table(&exe).iter().find(|s| s.0 == ".data").map(|s| s.1);
+        assert_eq!(data, Some(0x1001), "{body}");
+    }
+}
