@@ -204,7 +204,12 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     }));
             // Local NO_STRIP roots with its file (see `root_file`), so it
             // cannot promote a deferred archive member.
-            let keep = (s.flags & 0x80 != 0 && !s.local() && resolve((i, si)) == (i, si))
+            // Nor does a losing variant's NO_STRIP keep its body (wasm-ld
+            // roots only the symbol that holds the name).
+            let keep = (s.flags & 0x80 != 0
+                && !s.local()
+                && resolve((i, si)) == (i, si)
+                && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name)))
                 || (!opts.module.gc.enabled() && (!s.undefined() || s.kind == 5));
             if !export && !keep {
                 continue;

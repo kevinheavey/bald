@@ -38,3 +38,21 @@ fn thin_archive_bitcode_chooses_the_lto_release() {
         assert_eq!(execute_with(&out, "e.run(20)", "{}"), 41, "{linker:?}");
     }
 }
+
+/// An explicit `-mllvm -relocation-model` decides LTO's code model, as in
+/// wasm-ld: a partial link made PIC with it can go into a shared library.
+#[test]
+fn an_explicit_relocation_model_reaches_lto_code_generation() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let source = "int d = 7;\n__attribute__((visibility(\"hidden\"))) int hd = 3;\nextern int extd;\n\
+                  int g(void){ return d * 100 + hd * 10 + extd; }";
+    let object = t.obj("reloc_model", source, &["-flto", "-fvisibility=default"]);
+    for linker in [BALD, LLD] {
+        let partial = t.path(&format!("reloc_model_{linker:?}.o"));
+        t.run_ok(linker, &["-r", "-mllvm", "-relocation-model=pic", p(&object), "-o", p(&partial)]);
+        let out = t.path(&format!("reloc_model_{linker:?}.so"));
+        let shared = ["-shared", "--experimental-pic", "--allow-undefined", p(&partial), "-o", p(&out)];
+        t.run_ok(LLD, &shared);
+    }
+}

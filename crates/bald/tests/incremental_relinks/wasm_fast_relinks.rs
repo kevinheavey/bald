@@ -1274,6 +1274,54 @@ fn re_places_right_after_in_place_patches_and_null_links_re_place() {
     runs_as_scratch(&t, Verdict::Replace);
 }
 
+/// A re-place names the bodies it places as a full link does: demangled,
+/// and the bodies it keeps stay so.
+#[test]
+fn re_places_name_functions_as_full_links_do() {
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--no-gc-sections"]) else { return };
+    let run_c = "int value(int);\n__attribute__((export_name(\"run\"))) int run(void) { return value(5); }\n";
+    let value = |k: i32, extra: &str| {
+        format!(
+            "namespace ns {{ __attribute__((noinline)) int twice(int x) {{ return x * 2 + {k}; }} }}\n{extra}\
+             extern \"C\" int value(int x) {{ return ns::twice(x) + 1; }}\n"
+        )
+    };
+    let units = |t: &mut Relink, name: &str, source: String| {
+        t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile(name, &source, &["-O1"]).to_string_lossy().into_owned());
+    };
+    units(&mut t, "a1.rcgu.cpp", value(1, ""));
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, "a2.rcgu.cpp", value(2, "__attribute__((noinline)) int spare(int y) { return y * 3; }\n"));
+    runs_as_scratch(&t, Verdict::Replace);
+    let sorted = |path: PathBuf| {
+        let mut names: Vec<String> = function_names(&path).into_iter().map(|(_, name)| name).collect();
+        names.sort();
+        names
+    };
+    let names = sorted(t.path("out.wasm"));
+    assert_eq!(names, sorted(t.path("scratch/out.wasm")));
+    assert!(names.iter().any(|name| name == "ns::twice(int)"), "{names:?}");
+}
+
+/// A re-place leaves a unit that uses a feature `--features` leaves out to
+/// a full link, which rejects it, rather than write code the module forbids.
+#[test]
+fn re_places_check_units_against_the_feature_list() {
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--features=mutable-globals"]) else { return };
+    let run_c = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(300); }\n";
+    let units = |t: &mut Relink, source: &str, flag: &str| {
+        t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1", "-mno-sign-ext"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("a.rcgu.c", source, &["-O1", flag]).to_string_lossy().into_owned());
+    };
+    units(&mut t, "int f(int x) { return x + 1; }\n", "-mno-sign-ext");
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, "int f(int x) { return (signed char)x; }\n", "-msign-ext");
+    let relinked = t.link("out.wasm", &[]);
+    assert!(!relinked.status.success(), "{}", String::from_utf8_lossy(&relinked.stderr));
+    assert!(String::from_utf8_lossy(&relinked.stderr).contains("sign-ext"));
+}
+
 /// Data that keeps its address across a re-place takes its new initial
 /// bytes there: a global's value, a static's, and a pointer to a constant
 /// of the same length that moved. One that grows past its place goes
@@ -3073,7 +3121,9 @@ fn imports_stay_while_any_way_to_them_does() {
         return;
     }
     let main = |calls: &str, extra: &str| {
-        format!("int m0(int);\nint m1(int);\n{extra}__attribute__((export_name(\"t_a\"))) int t_a(void) {{ return {calls}; }}\n")
+        format!(
+            "int m0(int);\nint m1(int);\n{extra}__attribute__((export_name(\"t_a\"))) int t_a(void) {{ return {calls}; }}\n"
+        )
     };
     let steps = [
         main("m0(1) + m1(2)", ""),

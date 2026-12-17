@@ -3,6 +3,7 @@ use bald_wasm_replace_image::Image;
 use bald_wasm_replace_image::edit::Writes;
 use bald_wasm_room::uleb;
 use hashbrown::HashMap;
+use std::borrow::Cow;
 
 fn leb(out: &mut Vec<u8>, mut value: u64) {
     loop {
@@ -21,11 +22,13 @@ fn leb_len(value: u64) -> usize {
 }
 
 /// Name `object`'s placed functions, each code chunk at its output index
-/// (`placed`), by the first symbol defining the chunk.
+/// (`placed`), as a full link does: by the chunk's debug name, else by the
+/// first symbol defining it, demangled unless `demangle` is off.
 pub fn names_of<'a>(
     object: &bald_wasm_object::object::Object<'a>,
     placed: impl Iterator<Item = (usize, u64)>,
-    names: &mut Vec<(u64, &'a str)>,
+    demangle: bool,
+    names: &mut Vec<(u64, Cow<'a, str>)>,
 ) {
     let mut by_chunk: Vec<Option<&'a str>> = vec![None; object.code.len()];
     for s in object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined()) {
@@ -33,7 +36,16 @@ pub fn names_of<'a>(
             slot.get_or_insert(s.name);
         }
     }
-    names.extend(placed.map(|(ci, index)| (index, by_chunk.get(ci).copied().flatten().unwrap_or(""))));
+    names.extend(placed.map(|(ci, index)| {
+        let debug = object.debug_names.get(&(1, (ci + object.imports.len()) as u32));
+        let name = match debug {
+            Some(&debug) => Cow::Borrowed(debug),
+            None => {
+                bald_wasm_metadata::metadata::display_name(by_chunk.get(ci).copied().flatten().unwrap_or(""), demangle)
+            }
+        };
+        (index, name)
+    }));
 }
 
 /// Name the functions a patch placed (`named`): the appended ones, at
@@ -45,11 +57,12 @@ pub fn rename(
     image: &Image<'_>,
     bytes: &[u8],
     appended: u64,
-    named: &[(u64, &str)],
+    named: &[(u64, Cow<'_, str>)],
     writes: &mut Writes,
 ) -> Result<(u64, Option<usize>), String> {
     let functions = u64::from(image.import_count) + appended;
-    let existing: HashMap<u64, &str> = named.iter().copied().filter(|&(i, _)| i < functions).collect();
+    let existing: HashMap<u64, &str> =
+        named.iter().map(|(i, n)| (*i, n.as_ref())).filter(|&(i, _)| i < functions).collect();
     let names = (image.sections.iter().copied())
         .find(|&s| s.id == 0 && bald_wasm_room::custom_name(bytes, s).is_some_and(|(n, _)| n == b"name"));
     let Some(names) = names.filter(|_| !named.is_empty()) else {
@@ -59,7 +72,8 @@ pub fn rename(
         };
     };
     let (_, contents) = bald_wasm_room::custom_name(bytes, names).ok_or("no name section")?;
-    let mut added: Vec<(u64, &str)> = named.iter().copied().filter(|&(i, _)| i >= functions).collect();
+    let mut added: Vec<(u64, &str)> =
+        named.iter().map(|(i, n)| (*i, n.as_ref())).filter(|&(i, _)| i >= functions).collect();
     added.sort_unstable_by_key(|&(i, _)| i);
     let mut changed = !added.is_empty();
     let mut rebuilt = Vec::new();

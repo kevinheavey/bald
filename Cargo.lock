@@ -24328,6 +24328,7 @@ name = "bald-wasm-partial-plan"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-input-archive",
  "bald-wasm-binary",
  "bald-wasm-data-order",
  "bald-wasm-definitions",
@@ -24478,6 +24479,7 @@ dependencies = [
 name = "bald-wasm-replace-names"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-replace-image",
  "bald-wasm-room",

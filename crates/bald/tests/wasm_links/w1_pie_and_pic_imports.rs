@@ -200,7 +200,8 @@ fn pie_imported_bss_initializes_local_got_before_loader_callbacks() {
             .replace("MEMORY64_INITIAL", memory64_initial())
             .replace("MEMORY64_DESCRIPTOR", memory64_descriptor());
         for partial in [false, true] {
-            let input = if partial { t.partial(&[&obj], &[], BALD) } else { obj.clone() };
+            let input =
+                if partial { t.partial(&[&obj], if wide { &["-mwasm64"] } else { &[] }, BALD) } else { obj.clone() };
             for linker in LINKERS {
                 let mut flags = vec!["--pie", "--import-memory", "--export=read_value", "--export=address"];
                 if wide {

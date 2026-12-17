@@ -40,9 +40,18 @@ pub fn merge<'a, 'w>(
     bytes: &[u8],
     writes: &'w mut Writes,
     (size, names_end): (u64, Option<usize>),
-    inputs: impl Iterator<Item = &'a Object<'a>>,
-    enabled: bool,
+    inputs: impl Iterator<Item = &'a Object<'a>> + Clone,
+    (enabled, allowed): (bool, Option<&BTreeSet<String>>),
 ) -> Result<(u64, MetadataShifts<'w>), String> {
+    // A fresh link checks each input's features against --features and the
+    // others' disallowed ones: leave a unit outside what the image allows it.
+    for object in inputs.clone() {
+        for (policy, feature) in &object.features {
+            if *policy != FeaturePolicy::Used || allowed.is_some_and(|allowed| !allowed.contains(feature)) {
+                return Err(format!("{}: feature {feature} needs a full link's check", object.name));
+            }
+        }
+    }
     let delta = size.wrapping_sub(bytes.len() as u64);
     let mut shifts = MetadataShifts { writes, features: (None, 0), names: (names_end, delta) };
     if !enabled {
