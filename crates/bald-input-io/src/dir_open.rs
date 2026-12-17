@@ -15,10 +15,12 @@
 //! replace a directory between links (Cargo recreates a build script's
 //! `out/`), and the descriptor would still name the old one.
 
+use nix::fcntl::{AtFlags, OFlag, openat};
+use nix::sys::stat::{Mode, fstatat};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,39 +44,26 @@ thread_local! {
 
 /// Open `path` read-only with `O_CLOEXEC` and `flags`, as `open(2)` would.
 pub fn open(path: &Path, flags: libc::c_int) -> io::Result<File> {
-    let Some((descriptor, name)) = remembered(path) else {
-        return plain(path, flags);
-    };
-    // SAFETY: a NUL-terminated name; the descriptor stays open in this
-    // thread's slot, which only this thread replaces.
-    let fd = unsafe { libc::openat(descriptor, name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC | flags) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: a descriptor this call just opened and owns.
-    Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+    with_remembered(path, |dir, name| {
+        let flags = OFlag::O_RDONLY | OFlag::O_CLOEXEC | OFlag::from_bits_retain(flags);
+        openat(dir, name, flags, Mode::empty()).map(File::from).map_err(io::Error::from)
+    })
+    .unwrap_or_else(|| plain(path, flags))
 }
 
 /// The length of the regular file `path` names, following links, as
 /// `stat(2)` finds it: `None` for other kinds of file.
 pub fn regular_file_len(path: &Path) -> io::Result<Option<u64>> {
-    let Some((descriptor, name)) = remembered(path) else {
-        return std::fs::metadata(path).map(|metadata| metadata.is_file().then_some(metadata.len()));
-    };
-    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: a NUL-terminated name, a live descriptor (see `open`) and a
-    // buffer for one `stat`.
-    if unsafe { libc::fstatat(descriptor, name.as_ptr(), stat.as_mut_ptr(), 0) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: fstatat succeeded and filled the buffer.
-    let stat = unsafe { stat.assume_init() };
-    Ok((stat.st_mode & libc::S_IFMT == libc::S_IFREG).then_some(stat.st_size as u64))
+    with_remembered(path, |dir, name| {
+        let stat = fstatat(dir, name, AtFlags::empty())?;
+        Ok((stat.st_mode & libc::S_IFMT == libc::S_IFREG).then_some(stat.st_size as u64))
+    })
+    .unwrap_or_else(|| std::fs::metadata(path).map(|metadata| metadata.is_file().then_some(metadata.len())))
 }
 
-/// This thread's descriptor for `path`'s directory and its name there,
-/// when the input before was from the same directory.
-fn remembered(path: &Path) -> Option<(libc::c_int, std::ffi::CString)> {
+/// Borrow the cached directory for the duration of one relative lookup.
+/// A failed lookup is still a result and must not retry the full path.
+fn with_remembered<T>(path: &Path, lookup: impl FnOnce(&OwnedFd, &[u8]) -> T) -> Option<T> {
     let bytes = path.as_os_str().as_bytes();
     let name = match bytes.iter().rposition(|&byte| byte == b'/') {
         // A trailing slash, or a final `.`/`..`, means more than a name in
@@ -87,30 +76,25 @@ fn remembered(path: &Path) -> Option<(libc::c_int, std::ffi::CString)> {
     }
     let directory = Path::new(std::ffi::OsStr::from_bytes(&bytes[..bytes.len() - name.len() - 1]));
     let link = LINK.load(Ordering::Relaxed);
-    let descriptor = LAST.with(|last| {
+    LAST.with(|last| {
         let mut last = last.borrow_mut();
         match last.as_mut() {
             Some(last) if last.link == link && last.directory == directory => {
                 if last.descriptor.is_none() {
                     last.descriptor = open_directory(directory);
                 }
-                last.descriptor.as_ref().map(AsRawFd::as_raw_fd)
+                Some(lookup(last.descriptor.as_ref()?, name))
             }
             _ => {
                 *last = Some(Last { link, directory: directory.to_owned(), descriptor: None });
                 None
             }
         }
-    });
-    Some((descriptor?, std::ffi::CString::new(name).ok()?))
+    })
 }
 
 fn open_directory(directory: &Path) -> Option<OwnedFd> {
-    let path = std::ffi::CString::new(directory.as_os_str().as_bytes()).ok()?;
-    // SAFETY: a NUL-terminated path.
-    let fd = unsafe { libc::open(path.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) };
-    // SAFETY: a descriptor this call just opened and owns.
-    (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    nix::fcntl::open(directory, OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC, Mode::empty()).ok()
 }
 
 fn plain(path: &Path, flags: libc::c_int) -> io::Result<File> {
@@ -152,10 +136,29 @@ mod tests {
         slash.push("/");
         assert!(open(std::path::Path::new(&slash), 0).is_err());
         assert_eq!(open(&sub.join("missing"), 0).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        // Both the plain and remembered paths must honor extra open flags.
+        let alias = sub.join("alias");
+        std::os::unix::fs::symlink("f1", &alias).unwrap();
+        new_link();
+        for _ in 0..2 {
+            assert_eq!(open(&alias, libc::O_NOFOLLOW).unwrap_err().raw_os_error(), Some(libc::ELOOP));
+        }
+        assert_eq!(super::regular_file_len(&alias).unwrap(), Some(1));
+        let file = open(&alias, libc::O_NONBLOCK).unwrap();
+        use nix::fcntl::{FcntlArg, FdFlag, OFlag, fcntl};
+        assert_ne!(fcntl(&file, FcntlArg::F_GETFD).unwrap() & FdFlag::FD_CLOEXEC.bits(), 0);
+        assert_ne!(fcntl(&file, FcntlArg::F_GETFL).unwrap() & OFlag::O_NONBLOCK.bits(), 0);
+        let invalid = sub.join("f1\0suffix");
+        assert_eq!(open(&invalid, 0).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(super::regular_file_len(&invalid).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
         // The remembered directory replaced under the same name is the new one.
         std::fs::rename(&sub, root.join("old")).unwrap();
         std::fs::create_dir(&sub).unwrap();
         std::fs::write(sub.join("f1"), "new").unwrap();
+        std::fs::write(sub.join("new-only"), "new").unwrap();
+        let missing = sub.join("new-only");
+        assert_eq!(open(&missing, 0).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(super::regular_file_len(&missing).unwrap_err().kind(), std::io::ErrorKind::NotFound);
         assert_eq!(read(&sub.join("f1")), "1", "within a link, the remembered directory");
         new_link();
         assert_eq!(read(&sub.join("f1")), "new", "a new link resolves the path again");

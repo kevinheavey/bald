@@ -11,12 +11,14 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 rayon.workspace = true
-libc.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true
 bald-script-sections.workspace = true
 bald-input-name.workspace = true
+
+[target.'cfg(all(unix, target_pointer_width = "64"))'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

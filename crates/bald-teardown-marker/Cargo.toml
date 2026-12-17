@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
 bald-input-cache-io.workspace = true
 
 [lints]

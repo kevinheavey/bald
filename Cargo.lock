@@ -1424,6 +1424,7 @@ dependencies = [
  "libc",
  "memchr",
  "memmap2",
+ "nix",
  "tempfile",
  "windows-sys",
 ]
@@ -5749,6 +5750,7 @@ dependencies = [
  "bald-relink-args",
  "bald-test-support-par",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -6177,6 +6179,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -6636,7 +6639,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-probe-digests",
  "bald-par",
- "libc",
  "rustc-hash",
  "tempfile",
 ]
@@ -18151,7 +18153,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-script-sections",
- "libc",
+ "nix",
  "rustc-hash",
  "tempfile",
 ]
@@ -22032,7 +22034,6 @@ name = "bald-teardown-marker"
 version = "9.0.0"
 dependencies = [
  "bald-input-cache-io",
- "libc",
  "tempfile",
 ]
 

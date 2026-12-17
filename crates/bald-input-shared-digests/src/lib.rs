@@ -223,12 +223,10 @@ fn replace<const OVER: bool>(path: &Path, records: &[u8]) -> std::io::Result<()>
 fn compact(path: &Path, records: &[(Generation, u64)]) {
     #[cfg(unix)]
     {
-        use std::os::fd::AsRawFd as _;
         let Ok(file) = std::fs::File::open(path) else {
             return;
         };
-        // SAFETY: a lock on a descriptor this function owns.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        if file.try_lock().is_err() {
             return;
         }
         let mut seen = rustc_hash::FxHashSet::default();

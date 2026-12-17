@@ -86,6 +86,11 @@ fn a_long_store_keeps_its_latest_records() {
         bytes.extend_from_slice(&encode(Generation::from_words([n; 7]), n + 1));
     }
     std::fs::write(&path, &bytes).unwrap();
+    let competing = std::fs::File::open(&path).unwrap();
+    competing.try_lock().unwrap();
+    assert_eq!(Store::open(directory.path()).known.len(), count);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), bytes.len() as u64, "busy stores skip compaction");
+    drop(competing);
     let store = Store::open(directory.path());
     assert_eq!(store.known.len(), count, "this link still reads them all");
     let kept = records(&std::fs::read(&path).unwrap());

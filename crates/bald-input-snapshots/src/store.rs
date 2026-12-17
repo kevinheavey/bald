@@ -27,7 +27,6 @@ fn linux<'n, 'a: 'n>(
     notes: impl Iterator<Item = (&'n Note<'a>, u64)>,
 ) -> std::io::Result<()> {
     use std::io::{Read, Seek};
-    use std::os::fd::AsRawFd;
     let eligible: Vec<_> = notes
         .filter(|(n, hash)| *hash != 0 && (n.stable || !n.racy) && n.size == n.data.len() as u64 && native(n.data))
         .take(MAX_RECORDS)
@@ -58,9 +57,9 @@ fn linux<'n, 'a: 'n>(
     if !file.metadata()?.is_file() {
         return Ok(());
     }
-    // SAFETY: an open regular cache descriptor. A busy cache skips this optional
-    // publication; readers own their copies and validate each proposed value.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    // A busy cache skips this optional publication. Readers own their
+    // copies and validate each proposed value.
+    if file.try_lock().is_err() {
         return Ok(());
     }
     let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);

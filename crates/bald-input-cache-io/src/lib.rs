@@ -16,9 +16,7 @@ pub mod spare_note;
 pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        use std::os::fd::AsRawFd;
-        // SAFETY: the descriptor is open for the call and `stat` is writable.
-        statfs_moves(|stat| unsafe { libc::fstatfs(file.as_raw_fd(), stat) })
+        statfs_moves(nix::sys::statfs::fstatfs(file))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -33,12 +31,7 @@ pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
 pub fn mtime_moves_at_writeback_at(path: &std::path::Path) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        use std::os::unix::ffi::OsStrExt as _;
-        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-            return true;
-        };
-        // SAFETY: `path` is NUL-terminated and `stat` is writable.
-        statfs_moves(|stat| unsafe { libc::statfs(path.as_ptr(), stat) })
+        statfs_moves(nix::sys::statfs::statfs(path))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -47,15 +40,12 @@ pub fn mtime_moves_at_writeback_at(path: &std::path::Path) -> bool {
     }
 }
 
-/// Whether the filesystem that `statfs` (`fstatfs` or `statfs`, 0 on
-/// success) describes moves mtime at writeback; true if it fails.
+/// Assume timestamps can move if the filesystem cannot be identified.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn statfs_moves(statfs: impl FnOnce(&mut libc::statfs) -> libc::c_int) -> bool {
-    // SAFETY: `stat` is a plain C struct the kernel fills on success.
-    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-    if statfs(&mut stat) != 0 {
+fn statfs_moves(stat: nix::Result<nix::sys::statfs::Statfs>) -> bool {
+    let Ok(stat) = stat else {
         return true;
-    }
+    };
     #[cfg(target_os = "linux")]
     {
         const REMOTE: [u32; 10] = [
@@ -71,15 +61,13 @@ fn statfs_moves(statfs: impl FnOnce(&mut libc::statfs) -> libc::c_int) -> bool {
             0x4750_4653, // GPFS
         ];
         // Every magic fits in 32 bits; `f_type`'s width varies by target.
-        REMOTE.contains(&(stat.f_type as u32))
+        REMOTE.contains(&(stat.filesystem_type().0 as u32))
     }
     #[cfg(target_os = "macos")]
     {
         // APFS and HFS+ set a file's mtime when it is written, so only a
         // network or user-space filesystem can move it later.
-        const LOCAL: [&[u8]; 2] = [b"apfs", b"hfs"];
-        let name: Vec<u8> = (stat.f_fstypename.iter()).take_while(|&&byte| byte != 0).map(|&byte| byte as u8).collect();
-        !LOCAL.contains(&name.as_slice())
+        !matches!(stat.filesystem_type_name(), "apfs" | "hfs")
     }
 }
 
@@ -252,24 +240,20 @@ pub fn write_all_at(file: &std::fs::File, mut bytes: &[u8], mut offset: u64) -> 
 
 #[cfg(unix)]
 pub fn touch_modified(path: &std::path::Path) -> std::io::Result<()> {
-    let c_path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "output path contains an interior NUL"))?;
+    use nix::fcntl::AT_FDCWD;
+    use nix::sys::stat::{UtimensatFlags, utimensat};
+    use nix::sys::time::TimeSpec;
+    if path.as_os_str().as_encoded_bytes().contains(&0) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "output path contains an interior NUL"));
+    }
     // UTIME_NOW uses the kernel's coarse filesystem clock on some systems.
     // An immediate same-length write can then retain exactly that timestamp
     // and pass the cached output proof. Explicit wall time preserves the
     // filesystem's nanosecond precision instead of its clock-tick precision.
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(std::io::Error::other)?;
-    let times = [
-        libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT },
-        libc::timespec {
-            tv_sec: now.as_secs().try_into().map_err(std::io::Error::other)?,
-            tv_nsec: now.subsec_nanos().into(),
-        },
-    ];
-    if unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), times.as_ptr(), 0) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
+    let modified = TimeSpec::new(now.as_secs().try_into().map_err(std::io::Error::other)?, now.subsec_nanos().into());
+    utimensat(AT_FDCWD, path, &TimeSpec::UTIME_OMIT, &modified, UtimensatFlags::FollowSymlink)
+        .map_err(std::io::Error::from)
 }
 
 #[cfg(windows)]

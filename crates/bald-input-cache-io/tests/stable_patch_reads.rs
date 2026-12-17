@@ -130,6 +130,30 @@ fn output_stamp_uses_precise_time_and_detects_immediate_overwrite() {
     std::fs::remove_file(path).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn touching_a_symlink_updates_only_the_targets_modification_time() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("output");
+    let alias = dir.path().join("alias");
+    let file = File::create(&path).unwrap();
+    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    let old = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    file.set_times(FileTimes::new().set_accessed(old).set_modified(old)).unwrap();
+    touch_modified(&alias).unwrap();
+    let meta = file.metadata().unwrap();
+    assert_eq!(meta.accessed().unwrap(), old);
+    assert!(meta.modified().unwrap() > old);
+    assert_eq!(
+        bald_input_cache_io::mtime_moves_at_writeback(&file),
+        bald_input_cache_io::mtime_moves_at_writeback_at(&alias)
+    );
+    let invalid = dir.path().join("output\0suffix");
+    assert!(bald_input_cache_io::mtime_moves_at_writeback_at(&invalid));
+    assert_eq!(touch_modified(&invalid).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+}
+
 #[test]
 fn touching_a_missing_output_reports_the_error() {
     let path = std::env::temp_dir().join(format!(

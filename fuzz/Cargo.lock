@@ -2081,6 +2081,7 @@ dependencies = [
  "bald-parallel-reads",
  "bald-relink-args",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -2414,6 +2415,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -2717,7 +2719,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-probe-digests",
  "bald-par",
- "libc",
  "rustc-hash",
 ]
 

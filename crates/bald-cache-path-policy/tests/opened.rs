@@ -87,11 +87,10 @@ fn mapping_cannot_admit_private_cache_names_or_aliases() {
 #[test]
 #[cfg(unix)]
 fn inspection_rejects_a_fifo_without_waiting_for_its_writer() {
-    use std::os::unix::ffi::OsStrExt as _;
+    use nix::sys::stat::Mode;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pipe.o");
-    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    nix::unistd::mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
     let policy = CachePaths::explicit(&CacheMode::Path(dir.path().join("cache")));
     for paths in [None, policy.as_ref()] {
         assert!(Inputs::new(paths).inspect(&path).is_err());

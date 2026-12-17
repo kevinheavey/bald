@@ -42,7 +42,6 @@ pub struct Held {
 #[cfg(unix)]
 pub fn hold(cache: &Path, bytes: u64, linked: Duration) -> Option<Held> {
     use std::io::Write as _;
-    use std::os::fd::AsRawFd as _;
     if bytes < MIN_OUTPUT {
         return None;
     }
@@ -53,8 +52,7 @@ pub fn hold(cache: &Path, bytes: u64, linked: Duration) -> Option<Held> {
     own.push(format!(".{}", std::process::id()));
     let own = PathBuf::from(own);
     let mut file = std::fs::File::create(&own).ok()?;
-    // SAFETY: a lock on a descriptor this process owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    let locked = file.try_lock().is_ok();
     let linked = u64::try_from(linked.as_millis()).unwrap_or(u64::MAX);
     let mark = [bytes.to_le_bytes(), linked.to_le_bytes()].concat();
     if !locked || file.write_all(&mark).is_err() || std::fs::rename(&own, &path).is_err() {
@@ -105,7 +103,6 @@ pub fn wait_up_to(cache: &Path, limit: Duration) -> Option<Duration> {
 #[cfg(unix)]
 fn wait_within(cache: &Path, limit: Option<Duration>) -> Option<Duration> {
     use std::io::Read as _;
-    use std::os::fd::AsRawFd as _;
     let path = path(cache);
     let mut file = std::fs::File::open(&path).ok()?;
     let mut mark = [0; 16];
@@ -114,18 +111,19 @@ fn wait_within(cache: &Path, limit: Option<Duration>) -> Option<Duration> {
     let patience = limit.unwrap_or_else(|| patience(word(0), word(8)));
     let started = std::time::Instant::now();
     loop {
-        // SAFETY: a lock on a descriptor this process owns.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
-            // Its process is done, or died: the mark of one that died stays.
-            if same_file(&file, &path) {
-                let _ = std::fs::remove_file(&path);
+        match file.try_lock_shared() {
+            Ok(()) => {
+                // Its process is done, or died: the mark of one that died stays.
+                if same_file(&file, &path) {
+                    let _ = std::fs::remove_file(&path);
+                }
+                break;
             }
-            break;
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < patience => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(_) => break,
         }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EWOULDBLOCK) || started.elapsed() >= patience {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(2));
     }
     Some(started.elapsed())
 }

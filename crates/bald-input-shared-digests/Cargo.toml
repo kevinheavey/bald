@@ -14,7 +14,6 @@ bald-env.workspace = true
 bald-par.workspace = true
 bald-input-name.workspace = true
 bald-input-probe-digests.workspace = true
-libc.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

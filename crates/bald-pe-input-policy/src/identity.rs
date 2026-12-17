@@ -1,28 +1,8 @@
 //! Query only device/inode, avoiding conversion into full timestamp metadata.
 use std::path::Path;
 #[cfg(all(unix, target_pointer_width = "64"))]
-#[expect(clippy::unnecessary_cast, reason = "stat field widths differ by Unix target")]
 pub(super) fn file_identity(path: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::ffi::OsStrExt;
-    let bytes = path.as_os_str().as_bytes();
-    if bytes.len() >= 512 {
-        let metadata = std::fs::metadata(path).ok()?;
-        let identity = bald_input_name::metadata_identity(&metadata);
-        return Some((identity.device, identity.inode));
-    }
-    if bytes.contains(&0) {
-        return None;
-    }
-    let mut name = [std::mem::MaybeUninit::<u8>::uninit(); 512];
-    name[..bytes.len()].write_copy_of_slice(bytes);
-    name[bytes.len()].write(0);
-    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: name is NUL-terminated and metadata points to writable storage.
-    if unsafe { libc::stat(name.as_ptr().cast(), metadata.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: a successful stat initialized every field read below.
-    let metadata = unsafe { metadata.assume_init() };
+    let metadata = nix::sys::stat::stat(path).ok()?;
     Some((metadata.st_dev as u64, metadata.st_ino as u64))
 }
 #[cfg(all(unix, not(target_pointer_width = "64")))]
@@ -42,17 +22,20 @@ mod tests {
     use super::file_identity;
     use std::os::unix::ffi::OsStrExt;
     #[test]
-    fn stack_boundary_and_long_path_fallback_keep_hardlink_identity() {
+    fn short_and_long_paths_keep_hardlink_identity() {
         let dir = tempfile::tempdir().unwrap();
         let original = dir.path().join("original");
         std::fs::write(&original, b"input").unwrap();
         let expected = file_identity(&original).unwrap();
         let mut parent = dir.path().to_path_buf();
-        while parent.as_os_str().as_bytes().len() < 350 {
-            parent.push("x".repeat(90));
-        }
-        std::fs::create_dir_all(&parent).unwrap();
-        for length in [511, 512, 600] {
+        for length in [511, 512, 600, 1023, 1024] {
+            if cfg!(target_os = "macos") && length >= 1024 {
+                break;
+            }
+            while parent.as_os_str().as_bytes().len() + 200 < length {
+                parent.push("x".repeat(90));
+            }
+            std::fs::create_dir_all(&parent).unwrap();
             let name = "a".repeat(length - parent.as_os_str().as_bytes().len() - 1);
             let alias = parent.join(name);
             std::fs::hard_link(&original, &alias).unwrap();
