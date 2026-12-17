@@ -1,4 +1,4 @@
-use bald_macho_types::{N_EXT, N_PEXT, Nlist64};
+use bald_macho_types::{N_ARM_THUMB_DEF, N_EXT, N_PEXT, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Expand aliases of the supplied definitions: each is global unless the
@@ -33,7 +33,8 @@ pub fn collect(
             symbol.n_strx = 0;
             if hidden {
                 symbol.n_type = (symbol.n_type & !N_EXT) | N_PEXT;
-                symbol.n_desc = 0;
+                // A Thumb definition's alias stays Thumb.
+                symbol.n_desc &= N_ARM_THUMB_DEF;
             } else {
                 symbol.n_type = (symbol.n_type & !N_PEXT) | N_EXT;
             }

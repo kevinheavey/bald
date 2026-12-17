@@ -587,3 +587,27 @@ fn references_to_mixed_mode_weak_copies_take_the_winners_mode() {
         assert_eq!((word(data, 0), word(data, 4)), (want, want), "winner thumb: {winner_thumb}");
     }
 }
+
+/// A command-line alias of a Thumb function is a Thumb symbol too, also
+/// when an export list hides it: without N_ARM_THUMB_DEF, debuggers and
+/// disassemblers read the code under that name as ARM.
+#[test]
+fn hidden_alias_of_a_thumb_function_stays_thumb() {
+    let Some(t) = Md::with_tools() else { return };
+    let input = t.compile(
+        &["clang", "-target", "armv7-apple-ios"],
+        "alias.s",
+        ".syntax unified\n.text\n.thumb\n.thumb_func _f\n.globl _f\n_f:\nbx lr\n",
+        &[],
+    );
+    let exports = t.path("exports");
+    std::fs::write(&exports, "_f\n").unwrap();
+    let exports = exports.to_str().unwrap();
+    for list in [&["-exported_symbols_list", exports][..], &[]] {
+        let flags = [&["-dylib", "-arch", "armv7", "-platform_version", "ios", "9.0", "10.0"][..], list].concat();
+        let dylib = t.link_to_ok("alias.dylib", &[&input], &[&flags[..], &["-alias", "_f", "_g"]].concat());
+        let symbols = bald_test_support_macho::macho::nm_with(&["-m"], &dylib);
+        let alias = symbols.lines().find(|line| line.ends_with(" _g")).expect(&symbols);
+        assert!(alias.contains("[Thumb]"), "{list:?}: {symbols}");
+    }
+}
