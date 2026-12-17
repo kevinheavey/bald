@@ -20,7 +20,7 @@ use bald_layout_bin_merge_core::{
     ScannedSectionsAny, merge_hash2, shard_of,
 };
 #[cfg(target_pointer_width = "64")]
-use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish};
+use bald_layout_bin_merge_core::{HASH2_SEED1, HASH2_SEED2, fold_mul, hash2_block, hash2_finish, merge_hash_tail};
 use bald_merge_eligibility::is_mergeable;
 
 /// Sketches to feed, and the slot of the scanned section's output name.
@@ -220,42 +220,11 @@ fn load_merge_hash_scan_16(data: &[u8; 16]) -> (u64, u64, usize) {
 
 #[cfg(target_pointer_width = "64")]
 #[inline]
-fn finish_merge_string_hash(data: &[u8], len: usize, mut s0: u64, mut s1: u64) -> u64 {
-    if len <= 16 {
-        s0 = FX_MERGE_SEED1;
-        s1 = FX_MERGE_SEED2;
-        if len >= 8 {
-            // SAFETY: both unaligned words lie within `data[..len]`.
-            unsafe {
-                let p = data.as_ptr();
-                s0 ^= u64::from_le(p.cast::<u64>().read_unaligned());
-                s1 ^= u64::from_le(p.add(len - 8).cast::<u64>().read_unaligned());
-            }
-        } else if len >= 4 {
-            // SAFETY: both unaligned words lie within `data[..len]`.
-            unsafe {
-                let p = data.as_ptr();
-                s0 ^= u32::from_le(p.cast::<u32>().read_unaligned()) as u64;
-                s1 ^= u32::from_le(p.add(len - 4).cast::<u32>().read_unaligned()) as u64;
-            }
-        } else {
-            let lo = data[0];
-            let mid = data[len / 2];
-            let hi = data[len - 1];
-            s0 ^= lo as u64;
-            s1 ^= ((hi as u64) << 8) | mid as u64;
-        }
-    } else {
-        // rustc-hash finishes a long input with its last 16 bytes, partially
-        // overlapping the last bulk block when necessary.
-        // SAFETY: len > 16 and scan_merge_string_hash proved len <= data.len().
-        unsafe {
-            let p = data.as_ptr().add(len - 16);
-            s0 ^= u64::from_le(p.cast::<u64>().read_unaligned());
-            s1 ^= u64::from_le(p.add(8).cast::<u64>().read_unaligned());
-        }
-    }
-    let hash_bytes = fold_mul(s0, s1) ^ len as u64;
+fn finish_merge_string_hash(data: &[u8], s0: u64, s1: u64) -> u64 {
+    // With no complete block preceding the NUL the states are still the seeds.
+    let len = data.len();
+    let (x, y) = merge_hash_tail(data);
+    let hash_bytes = fold_mul(s0 ^ x, s1 ^ y) ^ len as u64;
     hash_bytes.wrapping_mul(FX_MERGE_K).rotate_left(26)
 }
 
@@ -271,7 +240,8 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
     let mut u1 = HASH2_SEED2;
     let mut pos = 0usize;
     let finish = |len: usize, s0, s1, u0, u1| {
-        (len, finish_merge_string_hash(data, len, s0, s1), if H2 { hash2_finish(data, len, u0, u1) } else { 0 })
+        let data = &data[..len];
+        (len, finish_merge_string_hash(data, s0, s1), if H2 { hash2_finish(data, len, u0, u1) } else { 0 })
     };
 
     // Two rustc-hash rounds at a time. With no NUL they are independent:

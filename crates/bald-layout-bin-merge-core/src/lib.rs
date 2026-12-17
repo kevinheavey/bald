@@ -160,30 +160,38 @@ pub fn hash2_block(u: u64, x: u64, y: u64) -> u64 {
     fold_mul(u ^ y.rotate_left(29) ^ HASH2_BLOCK, x ^ HASH2_WORD)
 }
 
+/// Both fragment hashes finish with the same two words. Short inputs
+/// sample overlapping ends. Long inputs use their final 16 bytes, which
+/// may overlap the last bulk block.
+#[inline(always)]
+pub fn merge_hash_tail(data: &[u8]) -> (u64, u64) {
+    let len = data.len();
+    if let Some(tail) = data.last_chunk::<16>() {
+        (Le::get_at::<u64>(tail, 0), Le::get_at::<u64>(tail, 8))
+    } else if len >= 8 {
+        (u64::from_le_bytes(*data.first_chunk().unwrap()), u64::from_le_bytes(*data.last_chunk().unwrap()))
+    } else if len >= 4 {
+        (
+            u64::from(u32::from_le_bytes(*data.first_chunk().unwrap())),
+            u64::from(u32::from_le_bytes(*data.last_chunk().unwrap())),
+        )
+    } else if len > 0 {
+        (data[0] as u64, ((data[len - 1] as u64) << 8) | data[len / 2] as u64)
+    } else {
+        (0, 0)
+    }
+}
+
 /// Finish the second hash of `data[..len]` after its full blocks (all but
 /// the last 1..=16 bytes) went through `hash2_block`, alternating lanes.
-#[inline]
+#[inline(always)]
 pub fn hash2_finish(data: &[u8], len: usize, mut u0: u64, mut u1: u64) -> u64 {
-    let word = |at: usize| Le::get_at::<u64>(data, at);
-    let half = |at: usize| Le::get_at::<u32>(data, at) as u64;
+    let (x, y) = merge_hash_tail(&data[..len]);
     if len <= 16 {
         u0 = HASH2_SEED1;
         u1 = HASH2_SEED2;
-        if len >= 8 {
-            u0 ^= word(0);
-            u1 ^= word(len - 8);
-        } else if len >= 4 {
-            u0 ^= half(0);
-            u1 ^= half(len - 4);
-        } else if len > 0 {
-            u0 ^= data[0] as u64;
-            u1 ^= ((data[len - 1] as u64) << 8) | data[len / 2] as u64;
-        }
-    } else {
-        u0 ^= word(len - 16);
-        u1 ^= word(len - 8);
     }
-    fold_mul(fold_mul(u0 ^ HASH2_BLOCK, u1 ^ HASH2_WORD) ^ len as u64, HASH2_FINAL)
+    fold_mul(fold_mul(u0 ^ x ^ HASH2_BLOCK, u1 ^ y ^ HASH2_WORD) ^ len as u64, HASH2_FINAL)
 }
 
 /// The second fragment hash of arbitrary bytes.
@@ -199,6 +207,27 @@ pub fn merge_hash2(data: &[u8]) -> u64 {
         pos += 16;
     }
     hash2_finish(data, data.len(), u0, u1)
+}
+
+#[test]
+fn second_hash_matches_cached_values_at_tail_boundaries() {
+    let bytes: Vec<u8> = (1..=33).collect();
+    for (len, expected) in [
+        (0, 0x0440389692e1eeaf),
+        (1, 0x6581ca6ed5222d7a),
+        (2, 0x094150f141c08560),
+        (3, 0x672dcf7f1b603d93),
+        (4, 0x90fe59af010cc184),
+        (7, 0x7ed452ea8e5add57),
+        (8, 0xbe8a6c5b18b25993),
+        (15, 0xaabc6048218be8ca),
+        (16, 0xa2eb2264c7d9de3b),
+        (17, 0x2c2bba98ef63fffc),
+        (32, 0x53d57f0cda6f41b7),
+        (33, 0xa110fa620f2b85d9),
+    ] {
+        assert_eq!(merge_hash2(&bytes[..len]), expected, "length {len}");
+    }
 }
 
 /// One distinct fragment in a shard/output-name transient dedup table. The
