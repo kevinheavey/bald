@@ -12,8 +12,13 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-arena-counter.workspace = true
 anyhow.workspace = true
-libc.workspace = true
 bald-output-io.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["resource"] }
+
+[target.'cfg(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku"))'.dependencies]
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [

@@ -194,9 +194,7 @@ fn crash_point() {
         #[cfg(target_os = "linux")]
         {
             // The recovery test needs SIGABRT. Dump handlers can stall the parent waiting on it.
-            let zero: libc::c_ulong = 0;
-            // SAFETY: PR_SET_DUMPABLE takes an integer flag and no pointers.
-            unsafe { libc::prctl(libc::PR_SET_DUMPABLE, zero, zero, zero, zero) };
+            let _ = nix::sys::prctl::set_dumpable(false);
         }
         std::process::abort();
     }

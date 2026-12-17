@@ -9,13 +9,8 @@ use std::{
 fn worker_cpus(threads: usize) -> Vec<usize> {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: cpu_set_t is an integer bitset and the syscall fills only
-        // its supplied size. Enumerate only indices within that bitset.
-        let cpus: Vec<usize> = unsafe {
-            let mut allowed: libc::cpu_set_t = std::mem::zeroed();
-            assert_eq!(libc::sched_getaffinity(0, std::mem::size_of_val(&allowed), &mut allowed), 0);
-            (0..libc::CPU_SETSIZE as usize).filter(|&cpu| libc::CPU_ISSET(cpu, &allowed)).take(threads).collect()
-        };
+        let mut cpus = bald_test_support_par::affinity::allowed().unwrap();
+        cpus.truncate(threads);
         assert_eq!(cpus.len(), threads, "give each benchmark worker an allowed CPU");
         cpus
     }
@@ -29,12 +24,7 @@ fn worker_cpus(threads: usize) -> Vec<usize> {
 fn pin_worker(cpu: Option<usize>) {
     #[cfg(target_os = "linux")]
     if let Some(cpu) = cpu {
-        // SAFETY: worker_cpus supplied an in-range CPU from inherited affinity.
-        unsafe {
-            let mut set: libc::cpu_set_t = std::mem::zeroed();
-            libc::CPU_SET(cpu, &mut set);
-            assert_eq!(libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set), 0);
-        }
+        bald_test_support_par::affinity::pin(cpu);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = cpu;

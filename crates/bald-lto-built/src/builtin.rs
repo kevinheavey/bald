@@ -101,9 +101,8 @@ pub fn create_private(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        // SAFETY: getuid has no preconditions and cannot fail.
         ensure!(
-            metadata.uid() == unsafe { libc::getuid() } && metadata.mode() & 0o022 == 0,
+            metadata.uid() == nix::unistd::getuid().as_raw() && metadata.mode() & 0o022 == 0,
             "LTO helper cache {} must be private to this user",
             path.display()
         );

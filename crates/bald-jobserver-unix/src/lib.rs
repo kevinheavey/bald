@@ -280,8 +280,7 @@ mod interrupt {
     pub(super) fn until_finished<T>(helper: &std::thread::JoinHandle<T>) {
         let thread = helper.as_pthread_t();
         while !helper.is_finished() {
-            // SAFETY: the thread is not joined yet, so its handle is valid.
-            unsafe { libc::pthread_kill(thread, libc::SIGUSR1) };
+            let _ = nix::sys::pthread::pthread_kill(thread, nix::sys::signal::Signal::SIGUSR1);
             std::thread::sleep(Duration::from_micros(100));
         }
     }
@@ -402,7 +401,13 @@ fn pipe_handles<const ACCESS: i32>(fd: RawFd) -> Option<(u64, u64)> {
         if flags < 0 || flags & libc::O_ACCMODE != ACCESS {
             return None;
         }
-        let written = libc::proc_pidfdinfo(libc::getpid(), fd, PROC_PIDFDPIPEINFO, info.as_mut_ptr().cast(), size);
+        let written = libc::proc_pidfdinfo(
+            nix::unistd::getpid().as_raw(),
+            fd,
+            PROC_PIDFDPIPEINFO,
+            info.as_mut_ptr().cast(),
+            size,
+        );
         if written != size {
             return None;
         }

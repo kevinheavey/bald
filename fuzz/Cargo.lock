@@ -119,6 +119,7 @@ dependencies = [
  "bald-rayon",
  "bytemuck",
  "libc",
+ "nix",
  "windows-sys",
 ]
 
@@ -1770,6 +1771,7 @@ dependencies = [
  "bald-performance-policy",
  "libc",
  "memmap2",
+ "nix",
 ]
 
 [[package]]
@@ -3373,7 +3375,7 @@ dependencies = [
  "bald-env",
  "bald-lto-build-lib",
  "bald-sha256",
- "libc",
+ "nix",
  "serde_json",
  "tempfile",
 ]
@@ -5027,6 +5029,7 @@ version = "1.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "nix",
 ]
 
 [[package]]
@@ -5108,6 +5111,7 @@ dependencies = [
  "bald-output-io",
  "bald-par",
  "libc",
+ "nix",
  "windows-sys",
 ]
 

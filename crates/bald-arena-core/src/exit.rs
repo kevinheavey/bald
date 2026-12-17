@@ -8,6 +8,7 @@
 //! only once every other thread is asleep, by threads that never allocate,
 //! and the process then leaves without running destructors.
 
+use nix::{sched::sched_yield, unistd::gettid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const HEAP_CHUNK: usize = 64 << 20;
@@ -66,13 +67,11 @@ extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
     // SAFETY: the exiting thread keeps `Discard` alive until it joins us.
     let discard = unsafe { &*(arg as *const Discard) };
     let slot = discard.started.fetch_add(1, Ordering::AcqRel);
-    // SAFETY: gettid has no preconditions.
-    discard.tids[slot].store(unsafe { libc::gettid() } as usize, Ordering::Release);
+    discard.tids[slot].store(gettid().as_raw() as usize, Ordering::Release);
     // Start together: a thread created after advice has begun maps its
     // stack only once the running chunk releases the mmap lock.
     while discard.started.load(Ordering::Acquire) < discard.threads.load(Ordering::Acquire) {
-        // SAFETY: sched_yield has no preconditions.
-        unsafe { libc::sched_yield() };
+        let _ = sched_yield();
     }
     loop {
         let index = discard.next.fetch_add(1, Ordering::Relaxed);
@@ -85,8 +84,9 @@ extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
     }
     loop {
         match HeapPhase::load(&discard.heap_state) {
-            // SAFETY: sched_yield has no preconditions.
-            HeapPhase::Wait => unsafe { libc::sched_yield() },
+            HeapPhase::Wait => {
+                let _ = sched_yield();
+            }
             HeapPhase::Go => break,
             HeapPhase::Skip => return std::ptr::null_mut(),
         };
@@ -111,8 +111,7 @@ extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
 /// Whether every thread other than the caller and the discard workers is
 /// asleep, so none can touch the allocator region.
 fn others_asleep(discard: &Discard) -> bool {
-    // SAFETY: gettid has no preconditions.
-    let me = unsafe { libc::gettid() } as usize;
+    let me = gettid().as_raw() as usize;
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return false;
     };

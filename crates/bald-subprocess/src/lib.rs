@@ -67,7 +67,9 @@ fn other_threads() -> bool {
     let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: the buffer is a proc_taskinfo of the size passed.
-    let read = unsafe { libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, (&raw mut info).cast(), size) };
+    let read = unsafe {
+        libc::proc_pidinfo(nix::unistd::getpid().as_raw(), libc::PROC_PIDTASKINFO, 0, (&raw mut info).cast(), size)
+    };
     read == size && info.pti_threadnum > 1
 }
 

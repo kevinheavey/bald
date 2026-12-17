@@ -8,21 +8,7 @@ fn explicit_one_worker_stays_explicit_on_a_single_cpu() {
     // Affinity is thread-local on Linux. A disposable thread isolates this
     // controlled one-CPU host view from the parallel test runner.
     std::thread::spawn(|| {
-        // SAFETY: cpu_set_t is an integer bitset with a valid zero mask.
-        let mut allowed: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        // SAFETY: allowed points to a writable cpu_set_t of the supplied size.
-        assert_eq!(unsafe { libc::sched_getaffinity(0, std::mem::size_of_val(&allowed), &mut allowed) }, 0);
-        let cpu = (0..libc::CPU_SETSIZE as usize)
-            // SAFETY: every candidate index is within cpu_set_t's bitset.
-            .find(|&cpu| unsafe { libc::CPU_ISSET(cpu, &allowed) })
-            .expect("the test thread has an allowed CPU");
-        // SAFETY: allowed is a valid initialized bitset and cpu is in range.
-        unsafe {
-            libc::CPU_ZERO(&mut allowed);
-            libc::CPU_SET(cpu, &mut allowed);
-        }
-        // SAFETY: pid 0 changes only this disposable thread's affinity.
-        assert_eq!(unsafe { libc::sched_setaffinity(0, std::mem::size_of_val(&allowed), &allowed) }, 0);
+        let _restore = bald_test_support_par::affinity::pin_one();
         assert_eq!(std::thread::available_parallelism().unwrap().get(), 1);
         let (environment, requested) = bald_pool::resolve_request(WorkerConfig::default(), Some(1));
         assert_eq!(requested, Some(1));

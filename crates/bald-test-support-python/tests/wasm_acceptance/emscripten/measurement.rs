@@ -90,15 +90,7 @@ exec "$BALD_EMSCRIPTEN_MEASURE_DRIVER" --bald "$BALD_EMSCRIPTEN_MEASURE_BALD" \
 
 #[cfg(target_os = "linux")]
 pub(super) fn cpu_affinity() -> Option<Vec<usize>> {
-    let mut mask = std::mem::MaybeUninit::<libc::cpu_set_t>::zeroed();
-    // The kernel initializes the mask on a successful call.
-    unsafe {
-        if libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), mask.as_mut_ptr()) != 0 {
-            return None;
-        }
-        let mask = mask.assume_init();
-        Some((0..libc::CPU_SETSIZE as usize).filter(|cpu| libc::CPU_ISSET(*cpu, &mask)).collect())
-    }
+    bald_test_support_par::affinity::allowed()
 }
 
 #[cfg(not(target_os = "linux"))]

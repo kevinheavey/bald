@@ -65,27 +65,34 @@ struct ResourceUsage {
 /// CPU and faults charged so far to either this process or its reaped
 /// descendants. GCC's LTO plugin runs its backend in child processes; looking
 /// only at RUSAGE_SELF made a many-core LTO phase appear almost CPU-idle.
-#[cfg(unix)]
-const USAGE_SELF: i32 = libc::RUSAGE_SELF;
-#[cfg(unix)]
-const USAGE_CHILDREN: i32 = libc::RUSAGE_CHILDREN;
-#[cfg(windows)]
-const USAGE_SELF: i32 = 0;
-#[cfg(windows)]
-const USAGE_CHILDREN: i32 = -1;
+#[cfg(all(unix, not(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku"))))]
+fn usage<const CHILDREN: bool>() -> Usage {
+    use nix::sys::resource::{UsageWho, getrusage};
+    let who = if CHILDREN { UsageWho::RUSAGE_CHILDREN } else { UsageWho::RUSAGE_SELF };
+    let Ok(ru) = getrusage(who) else { return Usage::default() };
+    let t = |tv: nix::sys::time::TimeVal| tv.tv_sec() as f64 + tv.tv_usec() as f64 * 1e-6;
+    Usage { cpu_secs: t(ru.user_time()) + t(ru.system_time()), minor_faults: ru.minor_page_faults() }
+}
 
-#[cfg(unix)]
-fn usage<const WHO: i32>() -> Usage {
-    unsafe {
+// nix does not expose sys::resource on these targets.
+#[cfg(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku"))]
+fn usage<const CHILDREN: bool>() -> Usage {
+    let who = if CHILDREN { libc::RUSAGE_CHILDREN } else { libc::RUSAGE_SELF };
+    // SAFETY: rusage admits all-zero values. Give getrusage a writable
+    // record and keep any fields the platform omits initialized to zero.
+    let ru = unsafe {
         let mut ru: libc::rusage = std::mem::zeroed();
-        libc::getrusage(WHO, &mut ru);
-        let t = |tv: libc::timeval| tv.tv_sec as f64 + tv.tv_usec as f64 * 1e-6;
-        Usage { cpu_secs: t(ru.ru_utime) + t(ru.ru_stime), minor_faults: ru.ru_minflt }
-    }
+        if libc::getrusage(who, &mut ru) != 0 {
+            return Usage::default();
+        }
+        ru
+    };
+    let t = |tv: libc::timeval| tv.tv_sec as f64 + tv.tv_usec as f64 * 1e-6;
+    Usage { cpu_secs: t(ru.ru_utime) + t(ru.ru_stime), minor_faults: ru.ru_minflt }
 }
 
 #[cfg(windows)]
-fn usage<const WHO: i32>() -> Usage {
+fn usage<const CHILDREN: bool>() -> Usage {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -93,7 +100,7 @@ fn usage<const WHO: i32>() -> Usage {
     // Windows has no fork descendants in this process model. Keep the same
     // two-bucket interface so diagnostic collection adds no runtime branch to
     // the linker proper.
-    if WHO != USAGE_SELF {
+    if CHILDREN {
         return Usage::default();
     }
     unsafe {
@@ -122,11 +129,11 @@ fn usage<const WHO: i32>() -> Usage {
 
 /// Snapshot the current process's CPU and minor-fault counters.
 pub fn own_usage() -> Usage {
-    usage::<USAGE_SELF>()
+    usage::<false>()
 }
 
 fn resource_usage() -> ResourceUsage {
-    ResourceUsage { own: usage::<USAGE_SELF>(), children: usage::<USAGE_CHILDREN>() }
+    ResourceUsage { own: usage::<false>(), children: usage::<true>() }
 }
 
 /// Write one `--stats` report line to stderr. A closed stderr (a reader
@@ -351,3 +358,19 @@ fn wall_duration_ns(duration: Duration) -> u64 {
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reaped_children_are_charged_to_the_child_counters() {
+    let before = resource_usage();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let after = resource_usage();
+    assert!(after.children.minor_faults > before.children.minor_faults);
+    assert!(after.children.cpu_secs >= before.children.cpu_secs);
+    assert!(after.own.cpu_secs >= before.own.cpu_secs);
+}

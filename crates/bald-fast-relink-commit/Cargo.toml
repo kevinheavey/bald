@@ -29,6 +29,7 @@ bald-performance-policy.workspace = true
 memmap2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["process"] }
 libc.workspace = true
 
 [lints]

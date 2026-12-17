@@ -46,13 +46,9 @@ fn automatic_sizing_remains_automatic_inside_a_call_limit() {
 #[test]
 fn automatic_routes_and_output_placement_preserve_host_affinity() {
     use bald_pool_topology::TopologySnapshot;
-    fn affinity() -> libc::cpu_set_t {
-        let mut mask = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { libc::sched_getaffinity(0, std::mem::size_of_val(&mask), &mut mask) }, 0);
-        mask
-    }
+    use bald_test_support_par::affinity::allowed;
     std::thread::spawn(|| {
-        let before = affinity();
+        let before = allowed().unwrap();
         {
             let _scope = Scope::enter(NonZeroUsize::new(2)).unwrap();
             TopologySnapshot::place_on_performance_cores();
@@ -63,10 +59,7 @@ fn automatic_routes_and_output_placement_preserve_host_affinity() {
             let pool = bald_pool::build(bald_env::WorkerConfig::default(), None).unwrap();
             bald_test_support_par::broadcast(&pool, |_, _| assert!(bald_execution::embedded()));
         }
-        let after = affinity();
-        for cpu in 0..libc::CPU_SETSIZE as usize {
-            assert_eq!(unsafe { libc::CPU_ISSET(cpu, &before) }, unsafe { libc::CPU_ISSET(cpu, &after) });
-        }
+        assert_eq!(allowed().unwrap(), before);
     })
     .join()
     .unwrap();

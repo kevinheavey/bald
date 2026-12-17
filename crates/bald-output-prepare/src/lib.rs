@@ -34,13 +34,9 @@ fn populate_write(_addr: *mut libc::c_void, _len: usize) {
 fn single_worker_cpu() -> bool {
     #[cfg(target_os = "linux")]
     if rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1 {
-        // SAFETY: an all-zero CPU set is valid; the kernel can write exactly
-        // its advertised size. Only a successful query supplies affinity.
-        unsafe {
-            let mut cpus: libc::cpu_set_t = std::mem::zeroed();
-            return libc::sched_getaffinity(0, std::mem::size_of_val(&cpus), &mut cpus) == 0
-                && libc::CPU_COUNT(&cpus) == 1;
-        }
+        // Count set bits directly. Iterating over every possible CPU is
+        // especially expensive for the one-CPU masks this path handles.
+        return rustix::thread::sched_getaffinity(None).is_ok_and(|mask| mask.count() == 1);
     }
     false
 }
@@ -836,26 +832,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn one_cpu_worker_prepares_output_without_a_helper() {
-        struct Restore(libc::cpu_set_t);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                // SAFETY: restore this thread's captured, valid CPU mask.
-                unsafe { libc::sched_setaffinity(0, std::mem::size_of_val(&self.0), &self.0) };
-            }
-        }
         let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
         bald_test_support_par::install(&pool, |_| {
-            // SAFETY: both CPU sets have the kernel's exact advertised size;
-            // the chosen CPU belongs to this thread's captured affinity.
-            let restore = unsafe {
-                let mut saved: libc::cpu_set_t = std::mem::zeroed();
-                assert_eq!(libc::sched_getaffinity(0, std::mem::size_of_val(&saved), &mut saved), 0);
-                let cpu = (0..libc::CPU_SETSIZE as usize).find(|&cpu| libc::CPU_ISSET(cpu, &saved)).unwrap();
-                let mut chosen: libc::cpu_set_t = std::mem::zeroed();
-                libc::CPU_SET(cpu, &mut chosen);
-                assert_eq!(libc::sched_setaffinity(0, std::mem::size_of_val(&chosen), &chosen), 0);
-                Restore(saved)
-            };
+            let _restore = bald_test_support_par::affinity::pin_one();
             assert!(single_worker_cpu());
             let file = tempfile::NamedTempFile::new().unwrap();
             let bytes = vec![91; 1 << 20];
@@ -867,7 +846,6 @@ mod tests {
             map[8191] = 42;
             population.stop().unwrap();
             assert_eq!(std::fs::read(file.path()).unwrap()[8191], 42);
-            drop(restore);
         });
     }
 

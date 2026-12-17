@@ -3,6 +3,9 @@
 
 use bald_par::Par;
 
+#[cfg(target_os = "linux")]
+pub mod affinity;
+
 /// `f` with a root `Par`, on the global pool.
 #[expect(clippy::disallowed_methods, reason = "a test starts parallel work as a link does")]
 pub fn par<R>(f: impl FnOnce(&Par) -> R + Send) -> R {

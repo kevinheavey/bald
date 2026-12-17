@@ -257,6 +257,7 @@ dependencies = [
  "bald-rayon",
  "bytemuck",
  "libc",
+ "nix",
  "windows-sys",
 ]
 
@@ -5042,6 +5043,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
@@ -10381,7 +10383,7 @@ dependencies = [
  "bald-env",
  "bald-lto-build-lib",
  "bald-sha256",
- "libc",
+ "nix",
  "serde_json",
  "tempfile",
 ]
@@ -11112,7 +11114,6 @@ dependencies = [
  "bald-relink-reuse",
  "bald-test-support-macho",
  "bald-test-support-par",
- "libc",
 ]
 
 [[package]]
@@ -14735,6 +14736,7 @@ dependencies = [
  "libc",
  "memmap2",
  "nix",
+ "rustix",
  "tempfile",
 ]
 
@@ -22351,6 +22353,7 @@ version = "1.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "nix",
 ]
 
 [[package]]
@@ -22407,6 +22410,7 @@ dependencies = [
  "bald-test-support-drivers",
  "bald-test-support-host-tools",
  "bald-test-support-lld",
+ "bald-test-support-par",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "libc",
@@ -22563,6 +22567,7 @@ dependencies = [
  "bald-par",
  "bald-test-support-par",
  "libc",
+ "nix",
  "serde_json",
  "tempfile",
  "windows-sys",
