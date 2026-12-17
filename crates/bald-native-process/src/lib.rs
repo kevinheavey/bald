@@ -111,6 +111,8 @@ fn run<const PE_FRONTEND: bool>(
         || bald_driver_options::scan::is_wasm_invocation(&argv, arguments.program()),
         |request| request.target == Target::Wasm,
     ) {
+        // Before the advice below, which the ELF policy would skip.
+        bald_memory_advice::allow_thp_for_link();
         bald_memory_advice::process_heap::advise();
         bald_bumpalloc::prefer_huge_pages();
         let wasm = wasm.ok_or_else(|| {

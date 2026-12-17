@@ -50,6 +50,22 @@ pub fn metadata_pages(on: bool) {
     let _ = on;
 }
 
+/// A Wasm link takes transparent huge pages throughout, Bald's advice
+/// included: undo [`keep_thp_off`] before the link advises its heap.
+///
+/// Wasm links fill Bald's bump heap from start to finish, and every phase
+/// faulted 4 KiB pages without the advice. Against huge pages off
+/// throughout, on the Ryzen 7950X3D (2026-12-18): large-code cases
+/// 1.26-1.54x, ripgrep 1.11-1.25x, the scaled core cases up to 1.49x, tiny
+/// links level. Lifting them only up to the end of input loading,
+/// resolution or layout kept 5-50% of those losses.
+pub fn allow_thp_for_link() {
+    #[cfg(target_os = "linux")]
+    if THP_OFF.swap(false, Ordering::Relaxed) {
+        let _ = nix::sys::prctl::set_thp_disable(false);
+    }
+}
+
 /// Undo a `PR_SET_THP_DISABLE` inherited from a parent process: the flag
 /// survives fork and exec and silently turns off transparent huge pages,
 /// and with them every huge-page decision below. Mold clears it too.
