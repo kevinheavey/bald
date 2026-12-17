@@ -7467,3 +7467,22 @@ fn lld_insert_moves_only_output_descriptions() {
     assert_eq!((address(".orw"), address(".data")), (Some(0x10001), Some(0x11000)), "{table:?}");
     assert_eq!(sym(&exe, "x"), 0x50000);
 }
+
+/// ld.lld keeps an empty description an expression names, so an orphan that
+/// ranks before it is placed ahead of it rather than behind it.
+#[test]
+fn lld_orphan_precedes_an_empty_section_kept_by_addr() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.long 1\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "kept",
+        "MEMORY { R (rwx) : ORIGIN = 0x40000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } .e : { *(.nothing) } e_a = ADDR(.e); .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let address = |name: &str| table.iter().find(|s| s.0 == name).map(|s| s.1).unwrap();
+    assert!(address(".rodata") < address(".e"), "{table:?}");
+    assert_eq!(sym(&exe, "e_a"), address(".e"));
+}

@@ -311,8 +311,9 @@ fn plan(
                     // empty with nothing to keep them, so the trailing
                     // assignments behind one are skipped too.
                     let removed = |ci: usize| {
-                        lld && by_command[ci]
-                            .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
+                        lld && !retention.as_ref().is_some_and(|retention| retention.keeps(sc, ci))
+                            && by_command[ci]
+                                .is_none_or(|oi| anchor_rank(Entry::Command(ci)).is_none() && outsecs[oi].size == 0)
                             && matches!(&sc.commands()[ci], Command::Output(o) if !o.overwrite_orphan
                                 && o.body.iter().all(|c| matches!(c, SecCommand::Input(spec) if !spec.keep)))
                     };
