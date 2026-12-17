@@ -5,7 +5,7 @@
 //! at least one unit) does nothing and says so.
 
 use crate::program::{Dialect, Program, Vis};
-use crate::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
@@ -29,7 +29,8 @@ pub enum Edit {
     ToggleWeak(usize, usize),
     /// A function or global changes visibility.
     Visibility(usize, usize),
-    /// A strong definition overrides a weak one from another unit.
+    /// A strong definition overrides a weak function or global from
+    /// another unit.
     AddOverride(usize),
     /// A function gains or loses a call or a global use.
     Rewire(usize, usize),
@@ -57,6 +58,9 @@ pub enum Edit {
     Script,
     /// The version script changes.
     VersionScript,
+    /// A function's definition moves to another unit: its old object
+    /// changes again later, with whatever a patch left behind in it.
+    MoveFunc(usize, usize),
 }
 
 /// Link-side choices exposed by a format. Variant counts include the baseline.
@@ -73,7 +77,7 @@ impl Edit {
     /// for unchanged-input checks on every format.
     pub fn random(rng: &mut Rng, link: LinkEdits) -> Edit {
         let (a, b) = (rng.below(64), rng.below(64));
-        let mut weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3];
+        let mut weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3, 3];
         weights[22] = 6 * u32::from(link.flags > 0);
         weights[23] = 2 * u32::from(link.order);
         weights[24] = 2 * u32::from(link.scripts > 1);
@@ -105,7 +109,8 @@ impl Edit {
             23 => Edit::Order,
             24 => Edit::Script,
             25 => Edit::VersionScript,
-            _ => Edit::Wide(a),
+            26 => Edit::Wide(a),
+            _ => Edit::MoveFunc(a, b),
         }
     }
 }
@@ -173,7 +178,9 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
             };
             let length = rng.range(1, 33) as usize;
             global.values.resize(length, 7);
-            format!("{} to {length} elements", global.name)
+            let name = global.name.clone();
+            program.match_copies(u % units, &name);
+            format!("{name} to {length} elements")
         }
         Edit::GlobalKind(u, g) => {
             let kind = Program::random_kind(rng, dialect);
@@ -182,7 +189,9 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
                 return Some("no global".into());
             };
             global.kind = kind;
-            format!("{} to {kind:?}", global.name)
+            let name = global.name.clone();
+            program.match_copies(u % units, &name);
+            format!("{name} to {kind:?}")
         }
         Edit::AddFunc(u) => {
             let mut func = program.random_func(rng);
@@ -234,6 +243,11 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
                 let Some(global) = nth(&mut program.units[index].globals, i / 2) else {
                     return Some("no global".into());
                 };
+                let name = global.name.clone();
+                if global.weak && program.has_strong_global(&name) {
+                    return Some(format!("{name} already has a strong definition"));
+                }
+                let global = nth(&mut program.units[index].globals, i / 2).expect("found above");
                 global.weak = !global.weak;
                 format!("{} weak={}", global.name, global.weak)
             }
@@ -259,21 +273,31 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
                 return Some("weak unsupported".into());
             }
             let target = unit(u);
-            let candidates: Vec<String> = program
-                .units
-                .iter()
-                .enumerate()
-                .filter(|&(index, _)| index != target)
-                .flat_map(|(_, unit)| unit.funcs.iter())
-                .filter(|f| f.weak)
+            let others =
+                || (program.units.iter().enumerate()).filter(move |&(index, _)| index != target).map(|(_, unit)| unit);
+            let funcs: Vec<String> = (others().flat_map(|unit| unit.funcs.iter()))
+                .filter(|f| f.weak && !program.has_strong(&f.name))
+                .filter(|f| !program.units[target].funcs.iter().any(|g| g.name == f.name))
                 .map(|f| f.name.clone())
-                .filter(|name| !program.has_strong(name))
-                .filter(|name| !program.units[target].funcs.iter().any(|f| &f.name == name))
                 .collect();
-            if candidates.is_empty() {
-                return Some("no weak function to override".into());
+            // A global's copy takes its kind and length; its values are its own.
+            let globals: Vec<_> = (others().flat_map(|unit| unit.globals.iter()))
+                .filter(|g| g.weak && !program.has_strong_global(&g.name))
+                .filter(|g| !program.units[target].globals.iter().any(|h| h.name == g.name))
+                .cloned()
+                .collect();
+            if !globals.is_empty() && (funcs.is_empty() || rng.chance(50)) {
+                let mut global = rng.pick(&globals).clone();
+                (global.weak, global.vis) = (false, Vis::Default);
+                global.values.iter_mut().for_each(|v| *v = rng.range(1, 1000));
+                let name = global.name.clone();
+                program.units[target].globals.push(global);
+                return Some(format!("override {name} in unit {}", program.units[target].id));
             }
-            let name = rng.pick(&candidates).clone();
+            if funcs.is_empty() {
+                return Some("no weak function or global to override".into());
+            }
+            let name = rng.pick(&funcs).clone();
             let mut func = program.random_func(rng);
             func.name = name.clone();
             if func.calls.as_ref() == Some(&name) {
@@ -281,6 +305,24 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
             }
             program.units[target].funcs.push(func);
             format!("override {name} in unit {}", program.units[target].id)
+        }
+        Edit::MoveFunc(u, f) => {
+            if units < 2 {
+                return Some("one unit".into());
+            }
+            let from = unit(u);
+            let to = (from + 1 + rng.below(units - 1)) % units;
+            let Some(func) = nth(&mut program.units[from].funcs, f) else {
+                return Some("no function".into());
+            };
+            let name = func.name.clone();
+            if program.units[to].funcs.iter().any(|g| g.name == name) {
+                return Some(format!("unit {} defines {name} already", program.units[to].id));
+            }
+            let at = program.units[from].funcs.iter().position(|g| g.name == name).expect("found above");
+            let func = program.units[from].funcs.remove(at);
+            program.units[to].funcs.push(func);
+            format!("move {name} from unit {} to unit {}", program.units[from].id, program.units[to].id)
         }
         Edit::Rewire(u, f) => {
             let funcs = program.func_names();
@@ -324,12 +366,12 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
         }
         Edit::CompileFlags(u) => {
             let unit = &mut program.units[unit(u)];
-            if rng.chance(50) {
-                unit.sections = !unit.sections;
-            } else {
-                unit.opt = rng.below(dialect.opt_levels.len());
+            match rng.below(4) {
+                0 => unit.function_sections = !unit.function_sections,
+                1 => unit.data_sections = !unit.data_sections,
+                _ => unit.opt = rng.below(dialect.opt_levels.len()),
             }
-            format!("unit {} {} sections={}", unit.id, dialect.opt_levels[unit.opt], unit.sections)
+            format!("unit {} {} {:?}", unit.id, dialect.opt_levels[unit.opt], unit.section_flags())
         }
         Edit::Revert(_) | Edit::Touch(_) | Edit::LinkFlag(_) | Edit::Order | Edit::Script | Edit::VersionScript => {
             return None;

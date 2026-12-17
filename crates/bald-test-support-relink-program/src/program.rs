@@ -3,7 +3,7 @@
 //! the sources are rendered from it, so an edit that is undone renders the
 //! very same text again.
 
-use crate::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Vis {
@@ -57,8 +57,22 @@ pub struct Unit {
     pub symlinked: bool,
     /// Index into [`Dialect::opt_levels`].
     pub opt: usize,
-    /// `-ffunction-sections -fdata-sections`.
-    pub sections: bool,
+    /// `-ffunction-sections`, else `-fno-function-sections`.
+    pub function_sections: bool,
+    /// `-fdata-sections`, else `-fno-data-sections`: without it a unit's
+    /// data is one section, which a collecting link keeps or drops whole.
+    pub data_sections: bool,
+}
+
+impl Unit {
+    /// The compiler flags its sections take, spelled out either way, as
+    /// some targets (WebAssembly) default to sections of their own.
+    pub fn section_flags(&self) -> [&'static str; 2] {
+        [
+            if self.function_sections { "-ffunction-sections" } else { "-fno-function-sections" },
+            if self.data_sections { "-fdata-sections" } else { "-fno-data-sections" },
+        ]
+    }
 }
 
 /// What a target's C compiler and linker accept.
@@ -250,7 +264,15 @@ impl Program {
             archived: rng.chance(25),
             symlinked: rng.chance(15),
             opt: rng.below(dialect.opt_levels.len()),
-            sections: rng.chance(50),
+            function_sections: false,
+            data_sections: false,
+        };
+        // Mostly both or neither; sometimes one alone.
+        (unit.function_sections, unit.data_sections) = match rng.below(10) {
+            0..4 => (true, true),
+            4..7 => (false, false),
+            7 | 8 => (false, true),
+            _ => (true, false),
         };
         for _ in 0..rng.range(0, 3) {
             let mut global = self.random_global(rng, dialect);
@@ -277,11 +299,28 @@ impl Program {
         names
     }
 
+    /// Every defined global name, once each (an override has copies), sorted.
     pub(crate) fn global_names(&self) -> Vec<String> {
         let mut names: Vec<String> =
             self.units.iter().flat_map(|unit| unit.globals.iter().map(|global| global.name.clone())).collect();
         names.sort();
+        names.dedup();
         names
+    }
+
+    /// Whether a strong definition of the global `name` exists anywhere.
+    pub(crate) fn has_strong_global(&self, name: &str) -> bool {
+        self.units.iter().flat_map(|unit| &unit.globals).any(|g| g.name == name && !g.weak)
+    }
+
+    /// Give every copy of the global `name` the kind and length of the one
+    /// in unit `index`, as a header declaring it would.
+    pub(crate) fn match_copies(&mut self, index: usize, name: &str) {
+        let Some(model) = self.units[index].globals.iter().find(|g| g.name == name).cloned() else { return };
+        for global in self.units.iter_mut().flat_map(|unit| &mut unit.globals).filter(|g| g.name == name) {
+            global.kind = model.kind;
+            global.values.resize(model.values.len(), 7);
+        }
     }
 
     fn global(&self, name: &str) -> Option<&Global> {
@@ -469,7 +508,11 @@ impl Program {
         for name in &funcs {
             text.push_str(&format!("unsigned {name}(unsigned, int){};\n", weak(name)));
         }
-        let globals: Vec<&Global> = self.units.iter().flat_map(|u| u.globals.iter()).collect();
+        // One of each name: copies of an overridden global share their kind
+        // and length.
+        let mut seen = std::collections::HashSet::new();
+        let globals: Vec<&Global> =
+            self.units.iter().flat_map(|u| u.globals.iter()).filter(|g| seen.insert(g.name.as_str())).collect();
         for global in &globals {
             let declared = declaration(global);
             text.push_str(&format!("{}{};\n", declared.trim_end_matches(";\n"), weak(&global.name)));

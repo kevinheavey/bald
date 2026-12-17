@@ -15,7 +15,7 @@ use bald_test_support_base::fs::make_file_link;
 
 use bald_test_support_relink_program::edits::{Edit, LinkEdits, apply};
 use bald_test_support_relink_program::program::{Dialect, Program, Unit};
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 /// The link-side state edits change.
 #[derive(Clone, Debug, Default)]
@@ -308,9 +308,7 @@ impl<'f> Session<'f> {
             let unit = self.program.units[index].clone();
             let source = self.program.unit_source(&unit, dialect);
             let mut flags = vec![dialect.opt_levels[unit.opt].to_owned()];
-            if unit.sections {
-                flags.extend(["-ffunction-sections".to_owned(), "-fdata-sections".to_owned()]);
-            }
+            flags.extend(unit.section_flags().map(str::to_owned));
             let in_place = self.path(&format!("obj/u{}.{suffix}", unit.id));
             let versions = self.versions.entry(unit.id).or_default();
             let current = versions.last().is_some_and(|v| v.source == source && v.flags == flags);
@@ -382,9 +380,7 @@ impl<'f> Session<'f> {
         for unit in self.program.units.iter().filter(|unit| unit.archived && unit.id % 2 == 1) {
             let source = self.program.unit_source(unit, dialect);
             let mut flags = vec![dialect.opt_levels[unit.opt].to_owned(), "-DFUZZ_DUP".to_owned()];
-            if unit.sections {
-                flags.extend(["-ffunction-sections".to_owned(), "-fdata-sections".to_owned()]);
-            }
+            flags.extend(unit.section_flags().map(str::to_owned));
             let now = (source, flags);
             if self.duplicates.get(&unit.id) != Some(&now) {
                 self.compile(&format!("u{}", unit.id), &now.0, &now.1, &copy(unit.id))?;
@@ -585,16 +581,17 @@ impl<'f> Session<'f> {
         Ok(())
     }
 
-    fn fuzz(&mut self, steps: usize) -> Result<(), String> {
+    /// The seeded edits of a session of `steps` steps.
+    fn edits(format: &dyn Format, seed: u64, steps: usize) -> Vec<Edit> {
         let link_edits = LinkEdits {
-            flags: self.format.link_flags().len(),
-            order: self.format.has_order(),
-            scripts: self.format.script_variants(),
-            versions: self.format.version_variants(),
+            flags: format.link_flags().len(),
+            order: format.has_order(),
+            scripts: format.script_variants(),
+            versions: format.version_variants(),
         };
-        let mut rng = Rng::new(self.seed.wrapping_mul(31).wrapping_add(7));
+        let mut rng = Rng::new(seed.wrapping_mul(31).wrapping_add(7));
         let skip = skipped();
-        let edits: Vec<Edit> = (0..steps)
+        (0..steps)
             .map(|_| {
                 loop {
                     let edit = Edit::random(&mut rng, link_edits);
@@ -604,8 +601,13 @@ impl<'f> Session<'f> {
                     }
                 }
             })
-            .collect();
-        self.drive(edits)
+            .collect()
+    }
+
+    /// The step the session failed at, if its log names one.
+    fn failed_step(&self) -> Option<usize> {
+        let last = self.log.iter().rev().find(|l| l.starts_with("step "))?;
+        last["step ".len()..].split(':').next()?.parse().ok()
     }
 
     /// Keep the directory and write the edit log into it; returns a report.
@@ -659,6 +661,8 @@ fn env_number(name: &str) -> Option<u64> {
 /// * `BALD_RELINK_FUZZ_KEEP`: keep every session's directory, to replay a
 ///   seed up to the step before a failure.
 /// * `BALD_RELINK_FUZZ_SKIP`: edit kinds and link flags never to use.
+/// * `BALD_RELINK_FUZZ_MINIMIZE`: shrink each failing seed's edits to those
+///   it needs to fail so, printed as a scenario.
 ///
 /// Panics listing every failing seed, each with a kept directory holding
 /// `REPRO.txt`.
@@ -670,6 +674,7 @@ pub fn fuzz(format: &dyn Format, default_seeds: u64, default_steps: usize) {
     let deadline = env_number("BALD_RELINK_FUZZ_SECONDS").map(|s| Instant::now() + Duration::from_secs(s));
     let jobs = env_number("BALD_RELINK_FUZZ_JOBS").unwrap_or(1).max(1);
     let keep = std::env::var_os("BALD_RELINK_FUZZ_KEEP").is_some();
+    let minimizing = std::env::var_os("BALD_RELINK_FUZZ_MINIMIZE").is_some();
     let next = std::sync::atomic::AtomicU64::new(first);
     let results = bald_par::Mutex::new((Tally::new(), Vec::new(), 0u64));
     std::thread::scope(|scope| {
@@ -680,15 +685,21 @@ pub fn fuzz(format: &dyn Format, default_seeds: u64, default_steps: usize) {
                     if seed >= first + seeds || deadline.is_some_and(|d| Instant::now() > d) {
                         break;
                     }
-                    let outcome = Session::new(format, seed).and_then(|mut session| match session.fuzz(steps) {
-                        Ok(()) if keep => {
-                            let tally = session.tally.clone();
-                            eprintln!("{}", session.preserve("none (BALD_RELINK_FUZZ_KEEP)"));
-                            Ok(tally)
-                        }
-                        Ok(()) => Ok(session.tally),
-                        Err(e) => Err(session.preserve(&e)),
-                    });
+                    let edits = Session::edits(format, seed, steps);
+                    let outcome =
+                        Session::new(format, seed).and_then(|mut session| match session.drive(edits.clone()) {
+                            Ok(()) if keep => {
+                                let tally = session.tally.clone();
+                                eprintln!("{}", session.preserve("none (BALD_RELINK_FUZZ_KEEP)"));
+                                Ok(tally)
+                            }
+                            Ok(()) => Ok(session.tally),
+                            Err(e) if minimizing => {
+                                let failed = session.failed_step().map_or(edits.len(), |step| step + 1);
+                                Err(session.preserve(&e) + &shrink(format, seed, &edits[..failed], &e))
+                            }
+                            Err(e) => Err(session.preserve(&e)),
+                        });
                     results.with(|results| {
                         results.2 += 1;
                         match outcome {
@@ -710,6 +721,28 @@ pub fn fuzz(format: &dyn Format, default_seeds: u64, default_steps: usize) {
     let (tally, findings, ran) = results.into_inner();
     eprintln!("{}: {ran} seeds x {steps} steps: {tally:?}", format.name());
     assert!(findings.is_empty(), "{} relink findings:\n{}", findings.len(), findings.join("\n"));
+}
+
+/// The fewest of `edits` that fail `seed`'s session as `failure` did, as
+/// a scenario's edit list. Failures are alike when their first lines'
+/// words, but for paths and numbers, are.
+fn shrink(format: &dyn Format, seed: u64, edits: &[Edit], failure: &str) -> String {
+    let kind = |text: &str| -> Vec<String> {
+        let first = text.lines().next().unwrap_or("");
+        let words = first.split_whitespace().filter(|w| !w.contains('/') && !w.contains(|c: char| c.is_ascii_digit()));
+        words.take(5).map(str::to_owned).collect()
+    };
+    let want = kind(failure);
+    let fails = |trial: &[Edit]| {
+        let mut session = match Session::new(format, seed) {
+            Ok(session) => session,
+            Err(_) => return false,
+        };
+        session.drive(trial.iter().copied()).is_err_and(|e| kind(&e) == want)
+    };
+    let kept = bald_test_support_relink_minimize::minimize(edits, fails);
+    let listed: Vec<String> = kept.iter().map(|edit| format!("    Edit::{edit:?},")).collect();
+    format!("\n  seed {seed} fails so with these {} edits:\n{}", kept.len(), listed.join("\n"))
 }
 
 /// Run one fixed edit sequence on `seed`'s program.

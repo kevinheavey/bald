@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 use serde_json::{Value, json};
 
 use super::{canonical_linkers, checked, digest, directory, logged, required_path, save, sha, tool};

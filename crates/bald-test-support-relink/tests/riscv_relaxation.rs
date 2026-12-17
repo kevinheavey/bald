@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bald_test_support_base::bald_executable;
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 use bald_test_support_relink::exec::{checked, output};
 use bald_test_support_relink::session::bytes_equal;

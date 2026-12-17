@@ -97,6 +97,7 @@ dependencies = [
  "bald-test-support-python",
  "bald-test-support-relink",
  "bald-test-support-relink-program",
+ "bald-test-support-relink-rng",
  "bald-test-support-verdict",
  "bald-test-support-wasm-objects",
  "bald-test-support-wasm-reader",
@@ -22385,6 +22386,7 @@ dependencies = [
  "bald-test-support-host-tools",
  "bald-test-support-lld",
  "bald-test-support-relink-program",
+ "bald-test-support-relink-rng",
  "libc",
  "serde_json",
  "tempfile",
@@ -22398,14 +22400,27 @@ dependencies = [
  "bald-par",
  "bald-test-support-base",
  "bald-test-support-python",
+ "bald-test-support-relink-minimize",
  "bald-test-support-relink-program",
+ "bald-test-support-relink-rng",
  "bald-test-support-verdict",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
+name = "bald-test-support-relink-minimize"
+version = "1.0.0"
+
+[[package]]
 name = "bald-test-support-relink-program"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-relink-rng",
+]
+
+[[package]]
+name = "bald-test-support-relink-rng"
 version = "1.0.0"
 
 [[package]]

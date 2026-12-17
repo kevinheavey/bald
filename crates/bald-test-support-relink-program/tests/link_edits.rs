@@ -1,5 +1,5 @@
 use bald_test_support_relink_program::edits::{Edit, LinkEdits};
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 #[test]
 fn random_link_edits_respect_independent_capabilities() {

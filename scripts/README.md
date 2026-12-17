@@ -103,7 +103,7 @@ Each script's `--help` (or docstring) has its options.
 | Validate ELF publications during cache commits | `TMPDIR=/dev/shm BALD_TEST_LINKER=/path/to/bald BALD_INTERNAL_TEST_VALIDATOR=/path/to/bald-validate cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes -- --ignored elf_ --nocapture` | Use the mapped-test build above and an executable non-OverlayFS temporary directory. Checks readers at each traced store, interrupted images, short writes, ENOSPC from `/dev/full`, restart and subsequent edits. |
 | Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. Half its cases name units like rustc's codegen units (`*.rcgu.o`, always `--incremental`) so Bald re-places them; a re-placed image, until the next full link, must match the scratch link's imports, exports, target features, producers and function names (it may also name the dead functions it keeps) and `run()` result rather than its bytes. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
-| Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
+| Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_` and `macho_relink_fuzz`; WebAssembly's are `--test incremental_relinks wasm_relink_fuzzing`) | See [Relink fuzzing](#relink-fuzzing). |
 | Incremental fallback coverage | `BALD_TEST_LINKER=target/ci-test/bald BALD_TEST_FALLBACK_WORK=/tmp/bald-fallbacks cargo test --locked -p bald-test-support-python --test incremental_fallbacks -- --ignored --nocapture` | See [Incremental fallback matrix](#incremental-fallback-matrix) for case selection and policy checks. |
 | Run a PE program without Windows | `uv run --managed-python --script scripts/pe-emulate.py IMAGE [--relocate]` | Unicorn with a stand-in kernel32/msvcrt. |
 | Fuzz PE `/incremental` by behaviour | `fuzz-pe-relink-behavior --arch x64\|arm64\|i386` | |
@@ -666,6 +666,7 @@ into a long run:
 | `BALD_RELINK_FUZZ_SKIP` | Comma-separated edit kinds (`Revert`) and link flags (`--emit-relocs`) to leave out. |
 | `BALD_RELINK_FUZZ_KEEP` | Keep every session directory, not just failing ones. |
 | `BALD_RELINK_FUZZ_TIMING` | Append one JSON line per step; `relink-fuzz-timing.py FILE...` groups them by verdict and lists steps where the cached link lost. |
+| `BALD_RELINK_FUZZ_MINIMIZE` | Shrink each failing seed's edits to the fewest that still fail the same way, replaying the session for each trial, and print them as a list for `scenario`. Takes minutes per failure. |
 
 ```bash
 BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 \
@@ -674,6 +675,22 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.
+
+Long histories find what short ones miss: of the bugs found so far, most
+needed a hundred or more edits, as a patch's leftovers met a later edit
+(a function moved out of an object that changes again, a member patched
+in place and then rebuilt as it was). Hunt with a few hundred steps per
+seed, `BALD_RELINK_FUZZ_STEPS=300`.
+
+The WebAssembly tests include a variant whose objects are named as rustc's
+codegen units (`*.rcgu.o`) and link `--incremental`, so edits take
+re-placing patches as well as in-place ones; re-placed modules are
+compared by what the program returns rather than byte for byte:
+
+```bash
+BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=200 BALD_RELINK_FUZZ_JOBS=4 \
+  cargo test --profile ci-test -p bald --test incremental_relinks wasm_codegen_unit -- --nocapture
+```
 
 A failure keeps its session directory; `REPRO.txt` holds the seed, program,
 edits with verdicts and fallback reasons, and the last commands. To inspect

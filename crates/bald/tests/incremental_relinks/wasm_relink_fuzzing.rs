@@ -2,7 +2,9 @@
 //! for wasm32, edited step by step, and linked through a relink cache and
 //! from scratch after every edit. Null links, patches and full links must
 //! all write the scratch link's bytes, and programs run under Node when it
-//! is installed. See `bald-test-support-relink` and the long mode in
+//! is installed. Objects named as rustc's codegen units (`*.rcgu.o`) may
+//! also take a re-placing patch, which lays them out anew: those match the
+//! scratch link in what the program returns. See `bald-test-support-relink` and the long mode in
 //! `scripts/README.md`.
 
 use std::path::{Path, PathBuf};
@@ -10,15 +12,19 @@ use std::process::Command;
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_relink::exec::{available, checked};
-use bald_test_support_relink::session::{Format, LinkRun, Spec, fuzz, scenario};
+use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
 use bald_test_support_relink_program::edits::{Edit, HIDDEN_VISIBILITIES};
 use bald_test_support_relink_program::program::Dialect;
+use bald_test_support_verdict::Verdict;
 
 struct Wasm {
     dialect: Dialect,
     /// `--experimental-pic --shared` with `-fPIC` objects, which nothing
     /// runs.
     shared: bool,
+    /// Objects named `*.rcgu.o` and always `--incremental`: rustc's codegen
+    /// units, which a re-placing patch takes.
+    units: bool,
     node: bool,
 }
 
@@ -34,7 +40,7 @@ const FLAGS: &[&str] = &[
 ];
 
 impl Wasm {
-    fn new(shared: bool) -> Option<Self> {
+    fn new(shared: bool, units: bool) -> Option<Self> {
         let probe = tempfile::tempdir().ok()?;
         let clang = Command::new("clang")
             .args(["--target=wasm32", "-c", "-x", "c", "-", "-o"])
@@ -62,6 +68,7 @@ impl Wasm {
                 elf: false,
             },
             shared,
+            units,
             node: available("node"),
         })
     }
@@ -69,7 +76,11 @@ impl Wasm {
 
 impl Format for Wasm {
     fn name(&self) -> String {
-        format!("wasm32 shared={}", self.shared)
+        format!("wasm32 shared={} units={}", self.shared, self.units)
+    }
+
+    fn object_suffix(&self) -> &'static str {
+        if self.units { "rcgu.o" } else { "o" }
     }
 
     fn dialect(&self) -> &Dialect {
@@ -106,17 +117,40 @@ impl Format for Wasm {
         if self.shared {
             command.args(["--experimental-pic", "--shared"]);
         }
-        command
-            .args(spec.flags(FLAGS))
-            .arg("-o")
-            .arg(out.join("prog.wasm"))
-            .arg(spec.hub)
-            .args(spec.objects)
-            .args(spec.archive);
+        let mut flags = spec.flags(FLAGS);
+        // A re-placing patch needs the room an `--incremental` link keeps,
+        // which `--emit-relocs` gives up.
+        flags.retain(|f| !self.units || *f != "--emit-relocs");
+        if self.units && !flags.contains(&"--incremental") {
+            command.arg("--incremental");
+        }
+        command.args(flags).arg("-o").arg(out.join("prog.wasm")).arg(spec.hub).args(spec.objects).args(spec.archive);
         let mut run = LinkRun::default();
         run.run(&mut command);
         run.outputs.push("prog.wasm".into());
         run
+    }
+
+    fn compare(
+        &self,
+        live: &Path,
+        scratch: &Path,
+        verdicts: &[Verdict],
+        diverged: bool,
+        _spec: &Spec,
+    ) -> Result<Same, String> {
+        let bytes = bytes_equal(live, scratch);
+        if bytes.is_ok() || !(diverged || verdicts.contains(&Verdict::Replace)) {
+            return bytes.map(|()| Same::Bytes);
+        }
+        // A re-placed module, valid where Node can say, that must return
+        // what the scratch link's does (`run`).
+        if self.node {
+            let script = "new WebAssembly.Module(require('fs').readFileSync(process.argv[1]))";
+            checked(Command::new("node").args(["-e", script]).arg(live), 60)
+                .map_err(|e| format!("{} is not a valid module: {e}", live.display()))?;
+        }
+        Ok(Same::Behaviour)
     }
 
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
@@ -131,15 +165,22 @@ impl Format for Wasm {
 
 #[test]
 fn wasm_relinks_match_scratch_links() {
-    if let Some(wasm) = Wasm::new(false) {
+    if let Some(wasm) = Wasm::new(false, false) {
         fuzz(&wasm, 3, 15);
     }
 }
 
 #[test]
 fn wasm_shared_relinks_match_scratch_links() {
-    if let Some(wasm) = Wasm::new(true) {
+    if let Some(wasm) = Wasm::new(true, false) {
         fuzz(&wasm, 2, 12);
+    }
+}
+
+#[test]
+fn wasm_codegen_unit_relinks_behave_as_scratch_links() {
+    if let Some(wasm) = Wasm::new(false, true) {
+        fuzz(&wasm, 3, 15);
     }
 }
 
@@ -174,7 +215,7 @@ const SCENARIO: &[Edit] = &[
 
 #[test]
 fn wasm_scenarios_match_scratch_links() {
-    if let Some(wasm) = Wasm::new(false) {
+    if let Some(wasm) = Wasm::new(false, false) {
         for seed in [201, 202] {
             eprintln!("{:?}", scenario(&wasm, seed, SCENARIO));
         }

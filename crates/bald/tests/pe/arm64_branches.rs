@@ -14,7 +14,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_pe::coff_object::{RawSection, RawSymbol, TEXT, coff_object, section, sym};
 use bald_test_support_pe::pe::{arm64_veneer_target, bald_msvc, run};
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 use std::path::Path;
 
 const ARM64: u16 = 0xaa64;

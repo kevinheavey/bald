@@ -10,7 +10,7 @@ use std::time::Duration;
 use bald_test_support_base::bald_executable;
 use bald_test_support_relink::exec::{available, checked, output};
 use bald_test_support_relink::session::bytes_equal;
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 
 struct Mode {
     name: &'static str,

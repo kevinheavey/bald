@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use bald_test_support_drivers::output_with_timeout;
-use bald_test_support_relink_program::rng::Rng;
+use bald_test_support_relink_rng::Rng;
 use serde_json::{Value, json};
 
 type Node = (&'static str, Vec<Option<usize>>);
