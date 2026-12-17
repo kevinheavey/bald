@@ -550,3 +550,40 @@ fn calls_into_split_thumb_sections_stay_thumb() {
         assert_ne!(second & 0x1000, 0, "{flags:?}: call to _g is {second:#06x}, a blx");
     }
 }
+
+/// A weak function defined in ARM in one object and in Thumb in another:
+/// every reference, including those from the object whose copy loses,
+/// takes the chosen copy's mode.
+#[test]
+fn references_to_mixed_mode_weak_copies_take_the_winners_mode() {
+    let Some(t) = Md::with_tools() else { return };
+    let thumb = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "thumb.s",
+        ".syntax unified\n.text\n.thumb\n.globl _main\n.thumb_func _main\n_main:\n  bl _wk\n  bx lr\n\
+         .globl _wk\n.weak_definition _wk\n.private_extern _wk\n.thumb_func _wk\n_wk:\n  movs r0, #1\n  bx lr\n\
+         .data\n.p2align 2\n.globl _tp\n_tp: .long _wk\n.subsections_via_symbols\n",
+        &[],
+    );
+    let arm = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "arm.s",
+        ".syntax unified\n.text\n.arm\n.globl _wk\n.weak_definition _wk\n.private_extern _wk\n_wk:\n  mov r0, #2\n  bx lr\n\
+         .globl _arm_call\n_arm_call:\n  bl _wk\n  bx lr\n\
+         .data\n.p2align 2\n.globl _ap\n_ap: .long _wk\n.subsections_via_symbols\n",
+        &[],
+    );
+    let stub = system_stub(&t, "dyld_stub_binder");
+    for (inputs, winner_thumb) in [([&arm, &thumb], false), ([&thumb, &arm], true)] {
+        let image = t.link_to_ok(
+            "mixed",
+            &[inputs[0], inputs[1], &stub],
+            &["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"],
+        );
+        let bytes = std::fs::read(&image).unwrap();
+        let (_, data) = section(&bytes, "__data");
+        let wk = bald_test_support_macho::macho::sym_addr(&image, "_wk") as u32;
+        let want = wk | u32::from(winner_thumb);
+        assert_eq!((word(data, 0), word(data, 4)), (want, want), "winner thumb: {winner_thumb}");
+    }
+}

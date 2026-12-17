@@ -52,15 +52,17 @@ pub fn apply(
             }
             Ok(target()? + value - section_in_addr(ctx.objects, object, r) as i64)
         };
-        let thumb_symbol = |id: SymbolId| {
+        // This object's own copy is Thumb, whose bit its addends then hold.
+        let own_thumb = |id: SymbolId| {
             let sym = &obj.symbols[id.index()];
-            if sym.is_defined_sect() {
-                return sym.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
+            sym.is_defined_sect() && sym.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0
+        };
+        // A global takes the chosen copy's mode: a weak one's may differ.
+        let thumb_symbol = |id: SymbolId| match ctx.globals.get(&ctx.symbol_name(object, id)) {
+            Some(bald_macho_core::Def::Section { obj: at, value, .. }) if obj.symbols[id.index()].is_ext() => {
+                ctx.sections.is_thumb(*at, *value)
             }
-            matches!(
-                ctx.globals.get(&ctx.symbol_name(object, id)),
-                Some(bald_macho_core::Def::Section { obj, value, .. }) if ctx.sections.is_thumb(*obj, *value)
-            )
+            _ => own_thumb(id),
         };
         match kind {
             ARM_RELOC_VANILLA | ARM_RELOC_PB_LA_PTR => {
@@ -94,6 +96,7 @@ pub fn apply(
                         anyhow::bail!("{}: R_ABS relocation has no symbol at {input:#x}", obj.name)
                     }
                 } else if let Some(id) = symbol {
+                    let old = if own_thumb(id) && !r.pcrel() { old & !1 } else { old };
                     let addr = ctx
                         .symbol_plus(object, symbol, old)
                         .map_or_else(|| target().map(|x| x + old), |a| Ok(a as i64))?;
@@ -132,7 +135,8 @@ pub fn apply(
                     }
                     value | u32::from(ctx.sections.is_thumb(object, u64::from(s_in)))
                 } else if kind == ARM_RELOC_HALF {
-                    let address = if symbol.is_some() {
+                    let address = if let Some(id) = symbol {
+                        let encoded = if own_thumb(id) { encoded & !1 } else { encoded };
                         target()? + i64::from(encoded as i32)
                     } else {
                         local(i64::from(encoded))?
