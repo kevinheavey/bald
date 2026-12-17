@@ -143,3 +143,24 @@ with Path("callers.rs").open("w") as f:
     f.write("fn word_at(data: &[u8;16], i: usize) -> u64 { u64::from_le_bytes(data[i..i+8].try_into().unwrap()) }\n")
     f.write("struct ScanResult((usize, u64, u64));\n")
     f.write(scanner)
+
+# Compare against the pinned rustc-hash source. Keep only the inherent
+# constructor and the methods reached by default, one write, and finish.
+fx = Path("rustc-hash-2.1.3/src/lib.rs").read_text()
+with Path("callers.rs").open("a") as f:
+    f.write(checked(function(core, "merge_hash2("), "Le::get_at::<u64>", "read_word", 2))
+    f.write("fn read_word(data: &[u8], i: usize) -> u64 { u64::from_le_bytes(data[i..i+8].try_into().unwrap()) }\n")
+    f.write(between(fx, "pub struct FxHasher {", "impl FxHasher {"))
+    f.write("impl FxHasher {\n")
+    for method in ("default", "add_to_hash", "write", "write_u64", "finish"):
+        f.write(between(fx, f"fn {method}(", "\n    }") + "\n    }\n")
+    f.write("}\n")
+    f.write(between(fx, "const SEED1:", "fn hash_bytes("))
+    f.write(function(fx, "hash_bytes("))
+    f.write("""
+fn fx_hash(data: &[u8]) -> u64 {
+    let mut h = FxHasher::default();
+    h.write(data);
+    h.finish()
+}
+""")

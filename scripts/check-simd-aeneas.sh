@@ -4,6 +4,9 @@ set -euo pipefail
 if [[ -n ${FEARLESS_SIMD_ARCHIVE:-} ]]; then
     FEARLESS_SIMD_ARCHIVE=$(realpath -e "$FEARLESS_SIMD_ARCHIVE")
 fi
+if [[ -n ${RUSTC_HASH_ARCHIVE:-} ]]; then
+    RUSTC_HASH_ARCHIVE=$(realpath -e "$RUSTC_HASH_ARCHIVE")
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?usage: check-simd-aeneas.sh PATH_TO_BUILT_AENEAS_FORK}" && pwd)
 pin=6f2bb48363671f22e819fa395bd44295ae571cf2
@@ -24,24 +27,30 @@ out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out:$libs"
-crate=fearless_simd-1.3.0
-archive=${FEARLESS_SIMD_ARCHIVE:-$out/$crate.crate}
-if [[ ! -f "$archive" ]]; then
-    curl -fsSL --retry 3 "https://static.crates.io/crates/fearless_simd/$crate.crate" -o "$archive"
-fi
-sha=6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599
-echo "$sha  $archive" | sha256sum -c -
-python3 - "$root/Cargo.lock" "$sha" <<'PY'
+extract_crate() {
+    local name=$1 version=$2 sha=$3 archive=${4:-$out/$1-$2.crate}
+    python3 - "$root/Cargo.lock" "$name" "$version" "$sha" <<'PY'
 import sys
 import tomllib
-with open(sys.argv[1], "rb") as src:
-    locks = [p["checksum"] for p in tomllib.load(src)["package"] if p["name"] == "fearless_simd"]
-if locks != [sys.argv[2]]:
-    raise SystemExit("Review the SIMD models for the new fearless_simd version")
+_, lock, name, version, sha = sys.argv
+with open(lock, "rb") as src:
+    pins = [(p["version"], p.get("checksum")) for p in tomllib.load(src)["package"] if p["name"] == name]
+if pins != [(version, sha)]:
+    raise SystemExit(f"Review SIMD verification for the new {name} version")
 PY
-tar xzf "$archive"
+    if [[ ! -f "$archive" ]]; then
+        curl -fsSL --retry 3 "https://static.crates.io/crates/$name/$name-$version.crate" -o "$archive"
+    fi
+    echo "$sha  $archive" | sha256sum -c -
+    tar xzf "$archive"
+}
+
+extract_crate fearless_simd 1.3.0 6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599 \
+    "${FEARLESS_SIMD_ARCHIVE:-}"
+extract_crate rustc-hash 2.1.3 6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d \
+    "${RUSTC_HASH_ARCHIVE:-}"
 rustc --crate-type rlib --crate-name fearless_simd --edition 2024 --cfg 'feature="std"' \
-    "$crate/src/lib.rs" -o libfearless_simd.rlib
+    "fearless_simd-1.3.0/src/lib.rs" -o libfearless_simd.rlib
 python3 "$root/scripts/extract-simd-aeneas.py" "$root"
 for name in kernels hash masks callers; do
     "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot "$(rustc --print sysroot)" --dest-file "$name.llbc" -- \
@@ -57,10 +66,10 @@ if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; 
     exit 1
 fi
 for mod in Kernels Hash Masks SimdStd Callers SimdScan SimdGdb SimdMasks \
-    SimdCommon SimdCoff SimdArchive SimdMerge; do
+    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash; do
     "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
 done
 for theorem in Scan.scanners Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64} \
-    Coff.plain Archive.offsets Merge.block Merge.scan; do
+    Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent; do
     grep -Fxq "'$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proofs.log
 done

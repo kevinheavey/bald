@@ -52,4 +52,21 @@ for which, expr in [("first", "s.val.take N.val"), ("last", "s.val.drop (s.val.l
     ok (some (Array.from ({expr}) (by simp; omega)))
   else ok none""",
     )
+
+src = replace(
+    src,
+    """axiom core.slice.Slice.split_first_chunk
+  {T : Type _} (N : Std.Usize) :
+  Slice T → Result (Option ((Array T N) × (Slice T)))""",
+    """def core.slice.Slice.split_first_chunk
+  {T : Type _} (N : Std.Usize) (s : Slice T) :
+  Result (Option ((Array T N) × (Slice T))) :=
+  if h : N.val ≤ s.val.length then
+    ok (some (Array.from (s.val.take N.val) (by simp; omega), s.drop N))
+  else ok none""",
+)
+
+# Lean's usize literal must fit even on 32-bit hosts. Keep the exact
+# multiplier as a u64 and cast it. The equivalence theorem requires 64 bits.
+src = replace(src, "17380933483125451205#usize", "UScalar.cast .Usize 17380933483125451205#u64")
 path.write_text(src)
