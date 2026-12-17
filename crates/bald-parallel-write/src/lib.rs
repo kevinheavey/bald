@@ -4,7 +4,7 @@
 //! exactly once. Call sites document the domain facts that prove this.
 
 use std::marker::PhantomData;
-use std::mem::{ManuallyDrop, MaybeUninit};
+use std::mem::MaybeUninit;
 use std::ops::Range;
 
 union SeededOnceSlot<S: Copy, T: Copy> {
@@ -172,8 +172,10 @@ impl<T> UninitVec<T> {
     pub fn with_spare<const SPARE: usize>(len: usize) -> Self {
         let capacity = len.checked_add(SPARE).expect("uninitialized vector capacity overflow");
         let mut slots = Vec::with_capacity(capacity);
-        // SAFETY: every bit pattern is valid for `MaybeUninit<T>`.
-        unsafe { slots.set_len(len) };
+        // Matching the requested capacity lets the optimizer eliminate the
+        // reserve check even with spare slots. No element bytes are written.
+        slots.resize_with(capacity, MaybeUninit::uninit);
+        slots.truncate(len);
         Self { slots }
     }
 
@@ -200,10 +202,10 @@ impl<T> UninitVec<T> {
     /// Every slot must contain a valid `T`, and all writers must have finished.
     #[inline]
     pub unsafe fn assume_init(self) -> Vec<T> {
-        let slots = ManuallyDrop::new(self.slots);
+        let (ptr, len, capacity) = self.slots.into_raw_parts();
         // SAFETY: `MaybeUninit<T>` has the same layout as `T`; the caller
         // guarantees initialization and the writer borrow has ended.
-        unsafe { Vec::from_raw_parts(slots.as_ptr().cast_mut().cast::<T>(), slots.len(), slots.capacity()) }
+        unsafe { Vec::from_raw_parts(ptr.cast(), len, capacity) }
     }
 }
 
