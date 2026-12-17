@@ -6763,3 +6763,23 @@ fn gnu_untaken_constant_branch_does_not_activate_provide() {
     let exe = link_ok(&t, "u", script, &[]);
     assert_eq!((sym(&exe, "y"), sym(&exe, "x2")), (0x200, 2));
 }
+
+/// GNU ld's COPY drops SEC_ALLOC but keeps SEC_LOAD, so a COPY section that
+/// takes up an AT> region takes load room too: a later RAM function keeps the
+/// data's load-to-run distance, as a startup copy of the whole range expects.
+#[test]
+fn gnu_copy_section_takes_room_in_the_load_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "c.s",
+        ".text\n.globl _start\n_start: ret\n.data\n.long 1\n.section .noinit,\"aw\",@progbits\n.long 0x55\n\
+         .section .ramfunc,\"ax\"\n.long 0x66\n.bss\n.zero 0x20\n",
+    );
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text) }} > ROM .data : {{ *(.data) }} > RAM AT> ROM\n\
+         .noinit (COPY) : {{ *(.noinit) }} > RAM .ramfunc : {{ *(.ramfunc) }} > RAM .bss : {{ *(.bss) }} > RAM\n\
+         ld = LOADADDR(.data); lr = LOADADDR(.ramfunc); ln = LOADADDR(.noinit); }}\n"
+    );
+    let exe = link_ok(&t, "c", &script, &[]);
+    assert_eq!((sym(&exe, "ld"), sym(&exe, "ln"), sym(&exe, "lr")), (0x10000001, 0x10000005, 0x10000009));
+}

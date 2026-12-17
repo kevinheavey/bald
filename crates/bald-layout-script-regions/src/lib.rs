@@ -662,7 +662,9 @@ pub fn advance_load_region(
     let size = outsec.size;
     if let Some(index) = lma_region
         && size != 0
-        && (allocated || lld || output.is_some_and(|o| o.align_with_input))
+        // GNU's COPY and INFO drop SEC_ALLOC but keep SEC_LOAD, so they
+        // take load-region room as they take run-time room.
+        && (allocated || lld || output.is_some_and(|o| o.align_with_input || o.nonalloc))
         && (lld || output.is_some_and(|o| o.lma_region.is_some()) || contains_address(&regions[index], lma.get()))
         && (!outsec.is_nobits() || lld || output.is_some_and(|o| o.align_with_input))
     {
