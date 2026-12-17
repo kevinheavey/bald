@@ -24,6 +24,22 @@ impl AtomOrder {
     }
 }
 
+/// Where an entry qualified by its object's name (`a.o:_f`, `lib.a(a.o):_f`)
+/// puts the colon before its symbol.
+fn qualifier(line: &[u8]) -> Option<usize> {
+    if !line.contains(&b':') {
+        return None;
+    }
+    [b".o:".as_slice(), b".o):".as_slice()]
+        .into_iter()
+        .find_map(|end| line.windows(end.len()).position(|part| part == end).map(|at| at + end.len() - 1))
+}
+
+/// Whether an entry names an input: the order then depends on input names.
+pub fn names_inputs(order: &[BytePattern]) -> bool {
+    order.iter().any(|record| qualifier(record.as_bytes()).is_some())
+}
+
 pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> AtomOrder {
     let files = objects.iter().any(|object| object.layout_order != 0).then(|| {
         let mut files: Vec<_> = (0..objects.len()).collect();
@@ -58,14 +74,7 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> Ato
     let mut qualified: FxHashMap<(&[u8], &[u8]), usize> = FxHashMap::default();
     for (index, record) in order.iter().enumerate() {
         let line = record.as_bytes();
-        let qualifier = if line.contains(&b':') {
-            [b".o:".as_slice(), b".o):".as_slice()]
-                .into_iter()
-                .find_map(|end| line.windows(end.len()).position(|part| part == end).map(|at| at + end.len() - 1))
-        } else {
-            None
-        };
-        if let Some(colon) = qualifier {
+        if let Some(colon) = qualifier(line) {
             let name = bald_symbol_pattern::bytes::trim_list_space(&line[colon + 1..]);
             qualified.entry((&line[..colon], name)).or_insert(index);
         } else {

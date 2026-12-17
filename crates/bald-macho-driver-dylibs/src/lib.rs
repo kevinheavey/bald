@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 mod cache;
 use bald_macho_dylib_directives as directives;
 use bald_macho_dylib_search::{
-    find_outside_stub, find_reexport_fallback, find_reexport_search, is_public_location, tbd_for_install_name,
+    find_outside_stub, find_reexport_fallback, find_reexport_search, is_public_location, note_relative_lookup,
+    tbd_for_install_name,
 };
 
 /// Origin bytes, whether the dependency is required, and inherited hidden names.
@@ -293,6 +294,7 @@ fn parse_inner<const EARLY: bool>(
                     Some(stub) => (Some(stub.to_path_buf()), external.misses.clone()),
                     None => {
                         let from = (path.as_path(), *data, target_cputype, target_subtype);
+                        note_relative_lookup(input_context.cache_recorder(), name, path);
                         let (stub, more) = bald_macho_reexport_memo::noting(|exists| {
                             find_reexport_fallback(syslibroot, name, from, executable, runtime_paths, arch_name, exists)
                         });
@@ -338,7 +340,8 @@ fn parse_inner<const EARLY: bool>(
             // Inline resolution now observes live search paths; such a row
             // cannot use the self-contained-stub resolved cache.
             searched.store(true, Ordering::Relaxed);
-            if overrides.iter().any(|(install, path)| install == name && path.is_file()) {
+            let cache = input_context.cache_recorder();
+            if overrides.iter().any(|(install, path)| install == name && bald_input_probe::is_file(cache, path)) {
                 return true;
             }
             if name.starts_with('@') {
@@ -364,6 +367,7 @@ fn parse_inner<const EARLY: bool>(
             find_reexport_search(install_name, library_paths, framework_paths, &search, exists)
                 .or_else(|| tbd_for_install_name(syslibroot, install_name, exists))
                 .or_else(|| {
+                    note_relative_lookup(input_context.cache_recorder(), install_name, from);
                     let from = (from, from_data, target_cputype, target_subtype);
                     find_reexport_fallback(syslibroot, install_name, from, executable, runtime_paths, arch_name, exists)
                 })
@@ -414,13 +418,18 @@ fn parse_inner<const EARLY: bool>(
                 found
             };
             let replacement = replacement.filter(|path| {
-                if path.is_file() && std::fs::File::open(path).is_ok() {
-                    return true;
+                let cache = input_context.cache_recorder();
+                if bald_input_probe::is_file(cache, path) {
+                    if std::fs::File::open(path).is_ok() {
+                        return true;
+                    }
+                    // An unreadable file records no miss: relink fully until it is readable.
+                    bald_input_cache_state::veto_null(cache);
                 }
-                eprintln!(
-                    "bald: warning: ignoring -dylib_file option {install_name}:{}: cannot open replacement",
-                    path.display()
-                );
+                let text =
+                    format!("ignoring -dylib_file option {install_name}:{}: cannot open replacement", path.display());
+                eprintln!("bald: warning: {text}");
+                bald_input_cache_state::note_warning(cache, &text);
                 false
             });
             let explicit = replacement.is_some();

@@ -654,6 +654,9 @@ fn link_inner(
         || macho_args.oso_prefix.is_some()
         || !macho_args.why_live.is_empty() && macho_args.dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
+    if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) {
+        bald_input_cache_state::veto_rename(input_context.cache_recorder());
+    }
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
         diagnostics.warn(format_args!("-objc_stubs_small is not supported on x86_64; using fast stubs"));
     }

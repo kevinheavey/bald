@@ -164,6 +164,11 @@ pub fn find_framework(
         if !suffix.is_empty()
             && let Ok(real) = std::fs::canonicalize(base.join(name))
         {
+            if real != base.join(name) {
+                // The suffixed copy is found beside a symlink's target, which
+                // no recorded input or miss follows when the link is retargeted.
+                cache::veto_null(input_context.cache_recorder());
+            }
             let mut candidate = real.into_os_string();
             candidate.push(suffix);
             let mut tbd = candidate.clone();
@@ -181,6 +186,25 @@ pub fn find_framework(
         }
     }
     None
+}
+
+/// Record each absent SDK copy of a `-L` or `-F` directory as a cache miss.
+/// Creating one later (even empty) hides the host directory from every
+/// search, which the misses of the files probed inside it do not catch.
+pub fn note_absent_reroots(input_context: &InputContext<'_>, syslibroot: &[PathBuf], dirs: &[&[PathBuf]]) {
+    if syslibroot.is_empty() {
+        return;
+    }
+    for d in dirs.iter().flat_map(|dirs| dirs.iter()) {
+        if let Ok(rel) = d.strip_prefix("/") {
+            for root in syslibroot.iter().filter(|root| !d.starts_with(root)) {
+                let dir = root.join(rel);
+                if !dir.is_dir() {
+                    cache::note_miss(input_context.cache_recorder(), &dir);
+                }
+            }
+        }
+    }
 }
 
 /// Search directories for a `-L`/`-F` path, honouring `-syslibroot`.

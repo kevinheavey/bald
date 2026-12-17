@@ -6,7 +6,7 @@ use bald_llvm_lto::native::NativeInput;
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
-use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cputype};
+use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cputype, note_absent_reroots};
 use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState};
@@ -27,9 +27,10 @@ pub fn load<'link>(
     if request.options.dependency_info.is_some() {
         request.options.dependency_misses.with(Vec::clear);
     }
-    // Preserve every argument position until dylib planning merges repeated
-    // install names and their options. Removing a repeated framework here
-    // shifts the indices of later needed/reexport/upward arguments.
+    let options = request.options;
+    note_absent_reroots(input_context, &options.syslibroot, &[&request.common.lib_dirs, &options.framework_dirs]);
+    // Preserve every argument position until dylib planning merges repeated install names and
+    // their options: removing a repeated framework here shifts later needed/reexport/upward indices.
     let mut paths = Vec::with_capacity(request.common.inputs.len());
     for input in &request.common.inputs {
         let path = resolve_input_path(input_context, &request, &input.kind)?;

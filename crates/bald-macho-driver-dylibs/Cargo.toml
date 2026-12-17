@@ -26,6 +26,7 @@ bald-symbol-pattern.workspace = true
 
 bald-macho-dylib-merge.workspace = true
 bald-macho-tbd-syntax.workspace = true
+bald-input-cache-state.workspace = true
 bald-input-probe.workspace = true
 bald-macho-types.workspace = true
 bald-macho-load-types.workspace = true

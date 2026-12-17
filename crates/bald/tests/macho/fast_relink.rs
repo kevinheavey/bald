@@ -2878,3 +2878,125 @@ fn incremental_moved_body_keeps_a_symbol_of_its_name() {
         "the thunk does not jump to the named body:\n{thunk_code}\n{symbols}"
     );
 }
+
+/// Link `inputs` with `extra` through the cache, and check it against a
+/// scratch link; returns the cached link's stats.
+#[track_caller]
+fn cached_agrees(p: &Project, extra: &[&std::ffi::OsStr], inputs: &[&Path]) -> String {
+    let link = |dir: &str, cache: bool| {
+        let out = p.t.path(dir).join("app");
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        let mut command = p.app_command(&["--no-fork", "--stats"], None, &out, inputs);
+        let stats = link_stats(command.args(extra), cache.then(|| p.t.path("relink-cache")), "bald");
+        (std::fs::read(&out).unwrap(), stats)
+    };
+    let (cached, stats) = link("cached", true);
+    let (scratch, _) = link("scratch", false);
+    assert!(cached == scratch, "the cached output differs from a scratch link:\n{stats}");
+    stats
+}
+
+/// A dylib of `objects` named `install`, linked from scratch.
+fn search_dylib(p: &Project, out: &Path, install: &str, objects: &[&Path], extra: &[&str]) {
+    std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let mut command = link_command();
+    command.args(["-dylib", "-install_name", install]).args(extra).arg("-syslibroot").arg(&p.sdk.path);
+    link_stats(command.arg("-lSystem").output_file(out).args(objects), None, "dylib");
+}
+
+/// Lookups whose answer moves without any file the link read changing: an
+/// SDK copy of a `-L` directory appearing, a framework's `Versions/Current`
+/// retargeted under `-framework Foo,_suffix`, a `-dylib_file` replacement
+/// appearing, an `@loader_path` re-export's source reached through a
+/// retargeted symlink or renamed. Each relinks as a scratch link does.
+#[test]
+fn moved_lookups_do_not_null_link() {
+    let Some(p) = Project::new() else { return };
+    let os = |path: &Path| path.as_os_str().to_owned();
+    let main = p.object("main.c", CALL_F);
+    let f1 = p.object("f1.c", "int f(int x) { return x + 1; }\n");
+    let f2 = p.object("f2.c", "int f(int x) { return x + 2; }\n");
+    let other = p.object("g.c", "int g(int x) { return x; }\n");
+    let dir = |name: &str| p.t.path(name);
+
+    // An empty SDK copy of the first -L directory hides it.
+    search_dylib(&p, &dir("host/libfoo.dylib"), "/host/libfoo.dylib", &[&f1], &[]);
+    search_dylib(&p, &dir("other/libfoo.dylib"), "/other/libfoo.dylib", &[&f2], &[]);
+    let root = dir("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let args: Vec<_> = [format!("-L{}", dir("host").display()).into(), "-L".into(), os(&dir("other"))]
+        .into_iter()
+        .chain(["-lfoo".into(), "-syslibroot".into(), os(&root)])
+        .collect();
+    let args: Vec<_> = args.iter().map(|arg| arg.as_os_str()).collect();
+    cached_agrees(&p, &args, &[&main]);
+    assert!(cached_agrees(&p, &args, &[&main]).contains("null-link"));
+    std::fs::create_dir_all(root.join(dir("host").strip_prefix("/").unwrap())).unwrap();
+    assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
+
+    // -framework Foo,_debug follows Foo.framework/Foo to its version.
+    let framework = dir("fw/Foo.framework");
+    for version in ["A", "B"] {
+        let at = |leaf: &str| framework.join("Versions").join(version).join(leaf);
+        let install = format!("/F/Foo.framework/Versions/{version}/Foo");
+        search_dylib(&p, &at("Foo"), &install, &[&f1], &[]);
+        search_dylib(&p, &at("Foo_debug"), &format!("{install}_debug"), &[&f1], &[]);
+    }
+    std::os::unix::fs::symlink("A", framework.join("Versions/Current")).unwrap();
+    std::os::unix::fs::symlink("Versions/Current/Foo", framework.join("Foo")).unwrap();
+    let fw = os(&dir("fw"));
+    let args = ["-F".as_ref(), fw.as_os_str(), "-framework".as_ref(), "Foo,_debug".as_ref()];
+    cached_agrees(&p, &args, &[&main]);
+    std::fs::remove_file(framework.join("Versions/Current")).unwrap();
+    std::os::unix::fs::symlink("B", framework.join("Versions/Current")).unwrap();
+    assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
+
+    // A -dylib_file replacement, missing at first, then present.
+    let lib_b = dir("dylib_file/libB.dylib");
+    let lib_a = dir("dylib_file/libA.dylib");
+    search_dylib(&p, &lib_b, &lib_b.to_string_lossy(), &[&f1], &[]);
+    let reexport = ["-reexport_library", &lib_b.to_string_lossy()];
+    search_dylib(&p, &lib_a, &lib_a.to_string_lossy(), &[&other], &reexport);
+    let replacement = dir("dylib_file/repl.dylib");
+    let pair = os(format!("{}:{}", lib_b.display(), replacement.display()).as_ref());
+    let args = ["-dylib_file".as_ref(), pair.as_os_str()];
+    cached_agrees(&p, &args, &[&main, &lib_a]);
+    assert!(cached_agrees(&p, &args, &[&main, &lib_a]).contains("null-link"));
+    search_dylib(&p, &replacement, "/repl/libB.dylib", &[&f2], &[]);
+    assert!(!cached_agrees(&p, &args, &[&main, &lib_a]).contains("null-link"));
+
+    // An @loader_path re-export beside a symlinked, then a renamed, source.
+    for d in ["d1", "d2"] {
+        let b = dir(&format!("{d}/libB.dylib"));
+        search_dylib(&p, &b, "@loader_path/libB.dylib", &[if d == "d1" { &f1 } else { &f2 }], &[]);
+    }
+    let b1 = dir("d1/libB.dylib");
+    search_dylib(&p, &dir("d1/libA.dylib"), "/x/libA.dylib", &[&other], &["-reexport_library", &b1.to_string_lossy()]);
+    std::fs::copy(dir("d1/libA.dylib"), dir("d2/libA.dylib")).unwrap();
+    let link = dir("libA.dylib");
+    std::os::unix::fs::symlink(dir("d1/libA.dylib"), &link).unwrap();
+    cached_agrees(&p, &[], &[&main, &link]);
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(dir("d2/libA.dylib"), &link).unwrap();
+    assert!(!cached_agrees(&p, &[], &[&main, &link]).contains("null-link"));
+    cached_agrees(&p, &[], &[&main, &dir("d1/libA.dylib")]);
+    assert!(!cached_agrees(&p, &[], &[&main, &dir("d2/libA.dylib")]).contains("null-link"));
+}
+
+/// An order file naming an object (`a.o:_f`) depends on that name: the
+/// object renamed with identical bytes is no longer ordered.
+#[test]
+fn order_file_object_names_veto_renames() {
+    let Some(p) = Project::new() else { return };
+    let source = "int printf(const char *, ...);\nint g1(void) { return 1; }\nint g2(void) { return 2; }\n\
+                  int g3(void) { return 3; }\nint main(void) { printf(\"%d\\n\", g1() + g2() + g3()); return 0; }\n";
+    let first = renamed_object(&p, "s1.o", "s.c", source);
+    let second = p.t.path("s2.o");
+    std::fs::copy(&first, &second).unwrap();
+    let order = p.t.path("order.txt");
+    std::fs::write(&order, "s1.o:_g3\ns1.o:_g2\n").unwrap();
+    let args = ["-order_file".as_ref(), order.as_os_str()];
+    cached_agrees(&p, &args, &[&first]);
+    assert!(cached_agrees(&p, &args, &[&first]).contains("null-link"));
+    assert!(!cached_agrees(&p, &args, &[&second]).contains("null-link"));
+}

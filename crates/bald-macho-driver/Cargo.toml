@@ -46,6 +46,7 @@ bald-fast-relink-probe.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-input-cache-state.workspace = true
+bald-macho-order-file.workspace = true
 bald-input-load.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-core.workspace = true

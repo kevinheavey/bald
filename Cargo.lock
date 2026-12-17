@@ -10868,6 +10868,7 @@ dependencies = [
  "bald-macho-link",
  "bald-macho-load-types",
  "bald-macho-map",
+ "bald-macho-order-file",
  "bald-macho-parent-umbrella",
  "bald-macho-patch",
  "bald-macho-patch-proof",
@@ -10922,6 +10923,7 @@ dependencies = [
  "anyhow",
  "bald-cache-codec",
  "bald-error-core",
+ "bald-input-cache-state",
  "bald-input-load",
  "bald-input-probe",
  "bald-macho-core",
@@ -11139,6 +11141,7 @@ name = "bald-macho-dylib-search"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-input-cache-state",
  "bald-macho-driver-paths",
  "bald-macho-dylib",
  "bald-macho-fat",

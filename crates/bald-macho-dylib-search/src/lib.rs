@@ -163,6 +163,25 @@ pub fn find_reexport_fallback(
     candidates.into_iter().flat_map(|path| [path.with_extension("tbd"), path]).find(|candidate| exists(candidate))
 }
 
+/// A re-export [`find_reexport_fallback`] resolves beside its source depends
+/// on where that source is, which the source's recorded content does not
+/// show: not on a renamed source, nor, through a symlink canonicalization
+/// followed, on a retargeted link to an identical copy.
+pub fn note_relative_lookup(cache: bald_input_cache_state::CacheRecorder<'_>, install: &str, from: &Path) {
+    if !install.starts_with('@') || !cache.is_enabled() {
+        return;
+    }
+    bald_input_cache_state::veto_rename(cache);
+    let lexical = match from.is_absolute() {
+        true => Some(from.to_owned()),
+        false => std::env::current_dir().and_then(std::fs::canonicalize).ok().map(|dir| dir.join(from)),
+    };
+    let real = std::fs::canonicalize(from).ok();
+    if !matches!((real, lexical), (Some(real), Some(lexical)) if real.components().eq(lexical.components())) {
+        bald_input_cache_state::veto_null(cache);
+    }
+}
+
 fn host_path(bytes: &[u8]) -> Option<&Path> {
     #[cfg(unix)]
     {
