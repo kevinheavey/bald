@@ -265,6 +265,18 @@ pub fn signature_conflicts(
     if mixed.is_empty() {
         return Ok(());
     }
+    // wasm-ld meets an IR reference as a call, so by the time LTO's calls
+    // come, the declaration that typed the symbol can no longer give way:
+    // the first native call, else the first native declaration, else LTO's.
+    let mut typed = HashMap::<&str, [Option<(usize, usize)>; 3]>::new();
+    for (name, r) in unresolved().filter(|(name, _)| mixed.contains(name)) {
+        let slot = if objects[r.0].name.starts_with(LTO_OBJECT) {
+            2
+        } else {
+            usize::from(!objects[r.0].is_called_directly(r.1))
+        };
+        typed.entry(name).or_default()[slot].get_or_insert(r);
+    }
     let mut called = HashMap::new();
     let mut reported = HashSet::new();
     let mut errors = Vec::new();
@@ -272,7 +284,10 @@ pub fn signature_conflicts(
         if !objects[r.0].is_called_directly(r.1) {
             continue;
         }
-        let &mut other = called.entry(name).or_insert(r);
+        let &mut mut other = called.entry(name).or_insert(r);
+        if objects[r.0].name.starts_with(LTO_OBJECT) {
+            other = typed[name].into_iter().flatten().next().unwrap_or(other);
+        }
         if !same_function_type(objects, other, r)? && reported.insert(name) {
             errors.push(signature_mismatch(objects, name, other, r)?);
         }
@@ -357,4 +372,22 @@ pub fn direct_calls(
         .collect();
     initializer_functions(objects, active, globals, resolve, &mut functions);
     functions
+}
+
+/// What wasm-ld's one symbol for each unresolved function says that its
+/// references do not: hidden, if the reference it met first is; called, if
+/// IR refers to it, wherever LTO's code then takes only its address.
+pub fn undefined_function_traits<'a>(objects: &[Object<'a>], active: &[bool]) -> [HashSet<&'a str>; 2] {
+    let (mut first, mut ir) = (HashMap::new(), HashSet::new());
+    for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
+        for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.undefined() && !s.local()) {
+            let met = (encounter(objects, (oi, si)), s.flags & 4 != 0);
+            let entry = first.entry(s.name).or_insert(met);
+            *entry = met.min(*entry);
+            if o.name.starts_with(LTO_OBJECT) {
+                ir.insert(s.name);
+            }
+        }
+    }
+    [first.into_iter().filter(|(_, (_, hidden))| *hidden).map(|(name, _)| name).collect(), ir]
 }

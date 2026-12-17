@@ -146,3 +146,45 @@ fn an_ir_definition_is_met_where_its_bitcode_is() {
         assert_eq!(bald, lld, "{inputs:?}");
     }
 }
+
+/// An undefined function has the visibility of the reference wasm-ld met
+/// first: hidden there, its address needs no GOT.func import even where a
+/// later reference is default.
+#[test]
+fn an_undefined_function_is_hidden_by_its_first_reference() {
+    let Some(t) = W::new() else { return };
+    let hidden = t.obj(
+        "first_hidden",
+        "__attribute__((visibility(\"hidden\"))) int f(int x); int use_b(void){ return f(3); }",
+        &["-fPIC"],
+    );
+    let address = t.obj("then_default", "int f(int x); void* use_a(void){ return f; }", &["-fPIC"]);
+    for pic in [&[][..], &["-pie", "--experimental-pic"]] {
+        for inputs in [[p(&hidden), p(&address)], [p(&address), p(&hidden)]] {
+            let flags = [pic, &["--unresolved-symbols=import-dynamic", "--export=use_a", "--export=use_b"]].concat();
+            let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&inputs, &flags, linker)));
+            assert_eq!(bald, lld, "{inputs:?} {pic:?}");
+        }
+    }
+}
+
+/// wasm-ld meets an IR reference to an unresolved function as a call: LTO's
+/// call of another type cannot retype a native declaration, and LTO's code
+/// that only takes the address still imports the function in PIC output.
+#[test]
+fn ir_references_are_calls() {
+    let Some(t) = W::new() else { return };
+    let ir_call = t.obj("ir_calls_g", "void g(int);\nint k(int x){ g(2); return 3; }", &["-flto"]);
+    let address = t.obj("native_address_g", "int g(int);\nvoid* use_g(void){ return g; }", &[]);
+    for inputs in [[p(&ir_call), p(&address)], [p(&address), p(&ir_call)]] {
+        for linker in [BALD, LLD] {
+            let flags = ["--export=k", "--export=use_g", "--allow-undefined"];
+            let out = t.try_link(linker, &inputs, &flags, &t.path("ir_calls.wasm"));
+            assert!(out.failed() && out.stderr.contains("function signature mismatch: g"), "{linker:?}: {}", out.stderr);
+        }
+    }
+    let ir_address = t.obj("ir_address_k", "int k(int x);\nvoid* use_k(void){ return k; }", &["-flto", "-fPIC"]);
+    let flags = ["-pie", "--experimental-pic", "--unresolved-symbols=import-dynamic", "--export=use_k"];
+    let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&[p(&ir_address)], &flags, linker)));
+    assert_eq!(bald, lld);
+}

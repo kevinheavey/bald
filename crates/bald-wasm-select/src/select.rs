@@ -456,11 +456,15 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
         if refs.iter().all(|&r| same_function_type(objects, r, refs[0]).unwrap_or(false)) {
             continue;
         }
-        let selected = refs.iter().copied().find(|&(oi, si)| objects[oi].is_called_directly(si)).unwrap_or(refs[0]);
+        // wasm-ld meets an IR reference as a call: LTO's code, which comes
+        // last, cannot retype what native declarations typed.
+        let ir = refs.iter().any(|&(oi, _)| objects[oi].name.starts_with("<LTO object "));
+        let native = |&&(oi, _): &&Ref| !ir || !objects[oi].name.starts_with("<LTO object ");
+        let call = refs.iter().filter(native).copied().find(|&(oi, si)| objects[oi].is_called_directly(si));
+        let selected = call.or_else(|| refs.iter().find(native).copied()).unwrap_or(refs[0]);
         // As in wasm-ld, a direct call of another type replaces an undefined
         // function only named by address so far, import name and module too.
-        // An IR reference is a call to it, so a name LTO objects use is not.
-        if !same_function_type(objects, refs[0], selected)? && !refs.iter().any(|&(oi, _)| objects[oi].name.starts_with("<LTO object ")) {
+        if !same_function_type(objects, refs[0], selected)? && !ir {
             respelled.extend(refs.iter().take_while(|&&r| r != selected).map(|&r| (r, selected)));
         }
         for &r in refs {

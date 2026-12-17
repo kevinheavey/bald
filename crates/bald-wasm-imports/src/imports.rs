@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
-use bald_wasm_import_names::{check_tls_signature, import_names, signature_conflicts, spelling};
+use bald_wasm_import_names::{check_tls_signature, import_names, undefined_function_traits, signature_conflicts, spelling};
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::{GotModule, Object};
 use bald_wasm_options::SyntheticGlobal;
@@ -146,6 +146,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     };
     let mut address_only = hashbrown::HashSet::new();
     let mut hidden_undefined = HashSet::new(); // Zero, never imported.
+    // A hidden unresolved function needs no GOT.func; one IR refers to is called.
+    let traits_cell = std::cell::OnceCell::new();
+    let traits = |i: usize, s: &bald_wasm_object::object::Symbol<'_>| {
+        s.kind == 0 && s.undefined() && traits_cell.get_or_init(|| undefined_function_traits(objects, active))[i].contains(s.name)
+    };
+    let hidden = |s: &bald_wasm_object::object::Symbol<'_>| traits(0, s);
     let mut values = crate::values::SymbolValues::for_sorted_keys(objects.len(), &symbols);
     let mut synthetic_globals = Vec::new();
     let mut synthetic_global_ids = HashMap::new();
@@ -445,6 +451,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 );
                 if opts.pic()
                     && !called_directly().contains(r)
+                    && !traits(0, s)
+                    && !traits(1, s)
                     && !exported_functions.get_or_init(|| exports.values().copied().collect::<HashSet<_>>()).contains(r)
                 {
                     address_only.insert(*r);
@@ -632,11 +640,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 };
                 let preempted = matches!(s.kind, 0 | 1)
                     && !s.absolute()
-                    && ((s.undefined() && !synthetic() && !hidden_undefined.contains(&r))
+                    && ((s.undefined() && !synthetic() && !hidden_undefined.contains(&r) && !hidden(s))
                         || (opts.shared()
                             && !opts.symbolic
                             && !s.local()
                             && s.flags & 4 == 0
+                            && !hidden(s)
                             // Without threads a library's TLS is its own
                             // data, which no loader convention resolves
                             // through GOT.mem: use an internal entry.
@@ -732,7 +741,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             for rel in objects[oi].relocs(chunk) {
                 let Some(r) = rel.resolve_got_function(oi, resolve) else { continue };
                 let s = &objects[r.0].symbols[r.1];
-                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() {
+                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) {
                     continue;
                 }
                 let index = *global_import_ids
