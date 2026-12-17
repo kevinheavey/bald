@@ -19,8 +19,14 @@ def run(directory, *args, env=None, timeout=900):
                             stderr=subprocess.STDOUT, timeout=timeout)
     output = result.stdout.decode(errors="replace")
     if result.returncode:
-        errors = [line for line in output.splitlines() if "error" in line.lower()]
-        print("\n".join(line[:500] for line in errors[:8]))
+        # Ninja can finish several verbose commands after a failure. Keep
+        # diagnostics near the first failed command, including any C2 output.
+        lines = output.splitlines()
+        failed = next((i for i, line in enumerate(lines) if line.startswith("FAILED:")), None)
+        if failed is not None:
+            print("\n".join(line[:1500] for line in lines[failed:failed + 16]))
+        errors = [line for line in lines if re.search(r"\berror(?:[: \[]|$)", line, re.I)]
+        print("\n".join(line[:1000] for line in errors[:12]))
         print(output[-4000:])
         result.check_returncode()
     return output
@@ -118,7 +124,8 @@ def llvm(root, linker):
     # Build in stages so each tool's own link command is checked, even if
     # earlier stages already built table generators or support libraries.
     for tool in ("llvm-undname", "llvm-dis", "llvm-as"):
-        log = run(build, "cmake", "--build", ".", "--target", tool, "--verbose", timeout=2400)
+        log = run(build, "cmake", "--build", ".", "--target", tool, "--parallel", "3",
+                  "--verbose", timeout=2400)
         check_link(log, linker, target=tool + ".exe")
         if tool == "llvm-undname":
             output = run(build, build / "bin/llvm-undname.exe", "?answer@@YAHXZ")

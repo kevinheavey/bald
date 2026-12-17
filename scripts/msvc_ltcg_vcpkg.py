@@ -76,7 +76,7 @@ def corpus(root, linker, rounds, run):
     installed = source / "installed"
     archives = libraries(installed)
     main = Path(__file__).resolve().parent / "ci/vcpkg-ltcg.cpp"
-    run(root, "cl.exe", "/nologo", "/c", "/GL", "/O2", "/MD", "/DNDEBUG", "/std:c++17", "/EHsc",
+    run(root, "cl.exe", "/nologo", "/c", "/GL", "/O2", "/MD", "/DNDEBUG", "/utf-8", "/std:c++17", "/EHsc",
         f"/I{installed / TRIPLET / 'include'}", "/Fomain.obj", main)
     link = Path(os.environ["VCToolsInstallDir"]) / "bin/Hostx64/x64/link.exe"
     tools = {"LINK": link, "Bald": linker}

@@ -336,6 +336,8 @@ python scripts/windows-ltcg-projects.py "$bald" msbuild
 python scripts/windows-ltcg-projects.py "$bald" sqlite --rounds 4
 python scripts/windows-ltcg-projects.py "$bald" cpython
 python scripts/windows-ltcg-projects.py "$bald" openssl
+python scripts/windows-ltcg-projects.py "$bald" llvm
+python scripts/windows-ltcg-projects.py "$bald" vcpkg --rounds 4
 ```
 
 The LZ4 1.10.0 tests select Bald through CMake's `CMAKE_LINKER` with Ninja
@@ -348,6 +350,28 @@ every executable. The CPython 3.13.7 test builds the bootstrap utility,
 core DLL and interpreter with zlib 1.3.1. The
 OpenSSL 3.5.4 test uses Perl and NMake for a static build without assembly
 and checks the CLI against a known SHA-256 digest.
+
+The LLVM 19.1.7 test builds three tools with CMake and Ninja. It verifies
+the staged linker path and LTCG flags in the build logs, demangles an MSVC
+name with `llvm-undname`, and round-trips a function through `llvm-as` and
+`llvm-dis`. This covers the libraries needed by those tools, including
+LLVM Core, Support and the bitcode reader and writer.
+
+The [vcpkg sample](../scripts/msvc_ltcg_vcpkg.py) uses the 2026.10.16
+registry and an isolated release triplet with static libraries, the dynamic
+CRT and the active v143 compiler. It disables binary caching, reads the
+install list for each port and checks for x64 MSVC `/GL` members at archive
+boundaries. The [C++ consumer](../scripts/ci/vcpkg-ltcg.cpp) calls APIs from
+Brotli, bzip2, cJSON, Expat, fmt, libogg, libpng, libyaml, LZ4, pugixml,
+TinyXML-2, xxHash, zlib and Zstandard.
+
+Both linkers receive the same installed archives and consumer object.
+The first mode selects members on demand with `/OPT:REF,ICF`. The second
+sets `/WHOLEARCHIVE` on each package library with `/OPT:NOREF,NOICF`.
+Each mode alternates the linker order, discards one warmup pair and runs
+every executable. Timings cover only the link commands. vcpkg builds the
+input archives with its normal tools. The comparison covers the final
+consumer links.
 
 ### Native Windows x64 results
 
