@@ -26,6 +26,7 @@ fn row() -> MachoDylib {
             allowable_clients: true,
         }],
         allowable_clients: vec!["AllowedClient".into()],
+        flat_inherited: Vec::new(),
     }
 }
 

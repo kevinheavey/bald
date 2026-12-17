@@ -1,4 +1,5 @@
 use bald_test_support_macho::macho::objdump;
+use std::path::PathBuf;
 
 const MH_TWOLEVEL: u32 = 0x80;
 
@@ -105,5 +106,46 @@ fn flat_namespace_commons_are_bound_by_flat_lookup() {
             t.link("arm64", false, &[&obj, &other], &["-dylib", "-flat_namespace", "-no_fixup_chains"], true);
         let binds = objdump(&["--macho", "--bind"], &out.unwrap());
         assert!(!binds.contains("_cm"), "{hidden}: {binds}");
+    }
+}
+
+/// Under `-flat_namespace` an earlier dylib's dependency is searched as
+/// part of it, but a dylib linked in its own right keeps its own exports:
+/// `-dead_strip_dylibs` keeps the provider and drops the unused parent.
+#[test]
+fn flat_namespace_credits_an_explicit_dylib_over_a_parent_dependency() {
+    let Some(t) = crate::support::macos11_fixture() else { return };
+    let arch = "arm64";
+    let dylib = |name: &str, source: &str, flags: &[&str], inputs: &[&std::path::Path]| {
+        let object = t.asm(arch, source);
+        let (out, _) = t.link(arch, false, &[&[object.as_path()], inputs].concat(), flags, true);
+        let path = t.path(name);
+        std::fs::rename(out.unwrap(), &path).unwrap();
+        path
+    };
+    let one = dylib(
+        "libone.dylib",
+        ".text\n.globl _one\n_one:ret\n",
+        &["-dylib", "-install_name", "/usr/lib/libone.dylib"],
+        &[],
+    );
+    let two = dylib(
+        "libtwo.dylib",
+        ".text\n.globl _two\n_two:b _one\n",
+        &["-dylib", "-install_name", "@rpath/libtwo.dylib"],
+        &[&one],
+    );
+    let main = t.asm(arch, ".text\n.globl _main\n_main:bl _one\nret\n");
+    // ld64.lld agrees for this public install name, given a dyld_stub_binder.
+    for reference in [false] {
+        for inputs in [[&main, &two, &one], [&main, &one, &two]] {
+            let inputs = inputs.map(PathBuf::as_path);
+            let dir = format!("-L{}", t.path("").display());
+            let (image, _) = t.link_ok(arch, reference, &inputs, &["-flat_namespace", "-dead_strip_dylibs", &dir]);
+            let loads: Vec<String> =
+                image.commands(0xc).iter().map(|command| String::from_utf8_lossy(command).into_owned()).collect();
+            assert!(loads.iter().any(|load| load.contains("/usr/lib/libone.dylib")), "{reference} {loads:?}");
+            assert!(!loads.iter().any(|load| load.contains("libtwo")), "{reference} {loads:?}");
+        }
     }
 }

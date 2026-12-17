@@ -226,6 +226,8 @@ fn parse_inner<const EARLY: bool>(
         // they name it as their umbrella, by the dylib's path.
         let umbrella_children: bald_par::Mutex<FxHashMap<PathBuf, Vec<String>>> =
             bald_par::Mutex::new(FxHashMap::default());
+        // The dependencies `-flat_namespace` alone loads, by the dylib's path.
+        let flat_only: bald_par::Mutex<FxHashMap<PathBuf, Vec<String>>> = bald_par::Mutex::new(FxHashMap::default());
         let parse_bytes = |path: &Path, data: &[u8], implicit: bool| -> anyhow::Result<_> {
             if bald_macho_dylib::is_tbd(data) {
                 if implicit {
@@ -261,6 +263,11 @@ fn parse_inner<const EARLY: bool>(
             )?;
             let mut dylib = bald_macho_dylib::parse_dylib_bytes(&name, data, target_cputype, target_subtype)
                 .map_err(bald_error_core::Error::into_anyhow)?;
+            if flat_namespace {
+                let only: Vec<String> =
+                    dependencies.iter().filter(|name| !dylib.reexported.contains(name)).cloned().collect();
+                flat_only.with(|map| map.insert(path.to_owned(), only));
+            }
             dylib.reexported.extend(dependencies);
             if !children.is_empty() {
                 dylib.reexported.extend(children.iter().cloned());
@@ -507,6 +514,11 @@ fn parse_inner<const EARLY: bool>(
                 let strong = bald_macho_stub_prepare::strong_own_exports(into, &nested.thread_local_exports);
                 nested.thread_local_exports.retain(|name| !strong.contains(name));
                 into.thread_local_exports.append(&mut nested.thread_local_exports);
+                if flat_namespace
+                    && flat_only.with(|map| map.get(&froms[from].0).is_some_and(|names| names.contains(&install_name)))
+                {
+                    into.flat_inherited.extend(nested.exports.iter().cloned());
+                }
                 into.exports.append(&mut nested.exports);
                 into.weak_exports.append(&mut nested.weak_exports);
                 owner
@@ -809,6 +821,7 @@ mod tests {
             own_exports: exports.len(),
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            flat_inherited: Vec::new(),
         }
     }
 

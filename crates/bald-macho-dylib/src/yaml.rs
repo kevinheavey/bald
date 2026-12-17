@@ -307,8 +307,6 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
     let Lists { exports, weak_exports, thread_local_exports, mut reexported, allowable_clients } = lists;
     let mut dylib = MachoDylib {
         app_extension_unsafe,
-        warnings: Vec::new(),
-        dead_strippable: false,
         thread_local_exports,
         reexported: stub.root_reexported,
         install_name,
@@ -319,6 +317,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         current_version: tbd_current.unwrap_or(0x1_0000),
         inlined: stub.inlined,
         allowable_clients,
+        ..MachoDylib::default()
     };
     reexports::resolve(&mut dylib, &mut reexported, &stub.child_ranges);
     Ok(dylib)

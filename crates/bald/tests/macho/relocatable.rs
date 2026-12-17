@@ -131,6 +131,11 @@ fn r_leaves_commons_and_undefined_symbols_alone() {
     };
     assert_eq!(class("_shared"), Some('C'), "a common must stay common:\n{syms}");
     assert_eq!(class("_elsewhere"), Some('U'), "an undefined must stay undefined:\n{syms}");
+    // ld64's -d defines them, also where lld's ELF grammar ignores -d.
+    let defined = t.link_to_ok("d.o", &[&a, &b], &["-r", "-d"]);
+    let syms = nm_with(&["-a", "-P"], &defined);
+    let shared = syms.lines().find(|l| l.split_whitespace().next() == Some("_shared")).unwrap_or("");
+    assert!(!shared.contains(" C ") && !shared.is_empty(), "-d must define commons:\n{syms}");
 }
 
 /// Hidden commons must not become public exports after one or more partial

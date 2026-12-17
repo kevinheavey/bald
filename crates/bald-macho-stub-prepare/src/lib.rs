@@ -63,6 +63,7 @@ fn split_inlined(stub: &mut MachoDylib, inlined: bald_macho_dylib::Inlined) -> M
         current_version: inlined.current_version,
         inlined: Vec::new(),
         allowable_clients: Vec::new(),
+        flat_inherited: Vec::new(),
     }
 }
 

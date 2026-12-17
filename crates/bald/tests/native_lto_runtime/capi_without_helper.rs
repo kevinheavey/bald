@@ -8,6 +8,7 @@ use std::{path::Path, process::Command};
 
 struct Fixture {
     dir: tempfile::TempDir,
+    bald: std::path::PathBuf,
     bin: std::path::PathBuf,
     library: std::path::PathBuf,
 }
@@ -25,7 +26,14 @@ impl Fixture {
         let mirror = dir.path().join("sdk/lib/libLTO.so");
         std::fs::copy(&library, &mirror).unwrap();
         std::fs::write(dir.path().join("blocked-cache"), "not a directory").unwrap();
-        Some(Self { dir, bin, library: mirror })
+        // A helper installed beside the linker would be found: link a copy
+        // of it that sits alone (a hard link, as the binary is large).
+        let bald = dir.path().join("bald");
+        if let Err(error) = std::fs::hard_link(bald_test_support_base::bald_executable(), &bald) {
+            eprintln!("skipping: cannot link bald beside no helper: {error}");
+            return None;
+        }
+        Some(Self { dir, bald, bin, library: mirror })
     }
 
     fn path(&self, name: &str) -> std::path::PathBuf {
@@ -43,7 +51,7 @@ impl Fixture {
     }
 
     fn link(&self, flags: &[&str], inputs: &[&str], output: &Path) {
-        let linked = Command::new(bald_test_support_base::bald_executable())
+        let linked = Command::new(&self.bald)
             .env_remove("BALD_LTO_ADAPTER")
             .env("BALD_CACHE", "0")
             .env("XDG_CACHE_HOME", self.path("blocked-cache"))

@@ -35,6 +35,8 @@ pub struct MachoDylib {
     pub inlined: Vec<Inlined>,
     /// Explicit clients permitted to link this library directly.
     pub allowable_clients: Vec<String>,
+    /// Exports taken from dependencies `-flat_namespace` loads, not re-exports.
+    pub flat_inherited: Vec<Vec<u8>>,
 }
 /// Search result for a library inlined in a stub. Only a hit through
 /// an explicit library or framework directory overrides that document.
@@ -252,7 +254,6 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
     }
     Ok(MachoDylib {
         app_extension_unsafe: hdr.flags & bald_macho_types::MH_APP_EXTENSION_SAFE == 0,
-        warnings: Vec::new(),
         dead_strippable: hdr.flags & bald_macho_types::MH_DEAD_STRIPPABLE_DYLIB != 0,
         thread_local_exports,
         install_name,
@@ -262,8 +263,8 @@ fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<Macho
         reexported,
         compatibility_version,
         current_version,
-        inlined: Vec::new(),
         allowable_clients,
+        ..MachoDylib::default()
     })
 }
 pub fn is_tbd(data: &[u8]) -> bool {

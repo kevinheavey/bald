@@ -71,18 +71,36 @@ impl<'a> Freed<'a> {
         name: impl FnOnce() -> Result<Vec<u8>, String>,
     ) -> Result<bool, String> {
         let global = symbol.n_type & (N_EXT | N_PEXT) != 0;
+        let place = self.place(symbol.n_value);
+        if symbol.n_type & N_TYPE == N_SECT && global && place != Place::Unchanged && self.at_boundary(symbol.n_value) {
+            let name = name()?;
+            // A boundary can also hold a common the linker allocated beside
+            // a changed atom: it stays unless a changed object declares it.
+            if names.kept_common(&name, self.state) {
+                return Ok(false);
+            }
+            return Ok(match place {
+                // A label just past a changed atom's last byte is its own.
+                Place::Changed => true,
+                // Where an unchanged atom ends or starts, a global is that
+                // atom's unless a changed object defined the name.
+                Place::SharedStart | Place::SharedEnd | Place::Unchanged => names.defined.contains(name.as_slice()),
+            });
+        }
         let named = |set: &FxHashSet<&[u8]>| -> Result<bool, String> { Ok(set.contains(name()?.as_slice())) };
         Ok(match symbol.n_type & N_TYPE {
-            N_SECT => match self.place(symbol.n_value) {
-                // A label just past a changed atom's last byte is its own.
+            N_SECT => match place {
                 Place::Changed | Place::SharedStart => true,
-                // There an unchanged atom starts, whose label is likelier.
-                Place::SharedEnd => global && named(&names.defined)?,
+                Place::SharedEnd => false,
                 Place::Unchanged => global && !names.absolute.is_empty() && named(&names.absolute)?,
             },
             N_ABS if global && !names.absolute.is_empty() => named(&names.absolute)?,
             _ => false,
         })
+    }
+
+    fn at_boundary(&self, value: u64) -> bool {
+        self.ranges.contains(value) != (value != 0 && self.ranges.contains(value - 1))
     }
 
     /// Each boundary of the changed ranges an unchanged atom, or an
@@ -120,10 +138,29 @@ pub struct ChangedNames<'a> {
     /// Every one, for a global at a changed atom's end where an unchanged
     /// one starts.
     pub defined: FxHashSet<&'a [u8]>,
+    /// The tentative definitions the changed objects declare now: their
+    /// symbols are written afresh.
+    pub redeclared: FxHashSet<Vec<u8>>,
+}
+
+impl ChangedNames<'_> {
+    fn kept_common(&self, name: &[u8], state: &StateView<'_>) -> bool {
+        use bald_macho_incr_state::GlobalState;
+        !self.redeclared.contains(name)
+            && std::str::from_utf8(name)
+                .ok()
+                .and_then(|name| state.global(name))
+                .is_some_and(|global| global.flags & GlobalState::COMMON != 0)
+    }
 }
 
 impl<'a> ChangedNames<'a> {
-    pub fn new(state: &StateView<'a>, changed: &FxHashSet<usize>, aliases: &'a [(String, String)]) -> Self {
+    pub fn new(
+        state: &StateView<'a>,
+        changed: &FxHashSet<usize>,
+        aliases: &'a [(String, String)],
+        redeclared: FxHashSet<Vec<u8>>,
+    ) -> Self {
         use bald_macho_incr_state::GlobalState;
         let (mut absolute, mut defined) = (FxHashSet::default(), FxHashSet::default());
         for global in changed.iter().flat_map(|&object| state.defines(object)).map(|index| state.global_at(index)) {
@@ -134,7 +171,7 @@ impl<'a> ChangedNames<'a> {
         }
         bald_macho_aliases::expand_names(&mut absolute, aliases);
         bald_macho_aliases::expand_names(&mut defined, aliases);
-        Self { absolute, defined }
+        Self { absolute, defined, redeclared }
     }
 }
 

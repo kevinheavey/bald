@@ -45,7 +45,7 @@ impl NativeBackend for Backend {
                     .filter(|path| !path.as_os_str().is_empty()),
             },
             output_transaction,
-            force_common: args.elf.linking.force_common,
+            force_common: args.elf.linking.force_common || args.macho.define_commons,
             widen_pool: pool::allows_automatic_route(execution.runtime.workers, args.common.threads),
         };
         let run = |par: &bald_par::Par| {

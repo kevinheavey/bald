@@ -125,6 +125,9 @@ pub struct MachoArgs {
     pub no_exported_symbols: bool,
     /// `-why_load`: report the symbol that selected each archive member.
     pub why_load: bool,
+    /// ld64's `-d` given where lld's ELF grammar ignores it: defines commons
+    /// in `-r` output once the link turns out to be Mach-O.
+    pub define_commons: bool,
     /// `-demangle`: render C++ symbol names readably in diagnostics.
     pub demangle: bool,
     /// `-keep_private_externs`: `-r` leaves private externs global.

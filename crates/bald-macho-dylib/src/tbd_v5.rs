@@ -75,20 +75,12 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
         app_extension_unsafe: entries(main, "flags")
             .next()
             .is_some_and(|entry| strings(entry, "attributes").any(|flag| flag == "not_app_extension_safe")),
-        warnings: Vec::new(),
-        dead_strippable: false,
-        thread_local_exports: Vec::new(),
         install_name: bald_macho_tbd_json_schema::install_name(main)
             .context("invalid install_names/name section")?
             .to_owned(),
-        exports: Vec::new(),
-        weak_exports: Vec::new(),
-        reexported: Vec::new(),
         compatibility_version: version(main, "compatibility_versions")?.unwrap_or(0x1_0000),
         current_version: version(main, "current_versions")?.unwrap_or(0x1_0000),
-        own_exports: 0,
-        inlined: Vec::new(),
-        allowable_clients: Vec::new(),
+        ..MachoDylib::default()
     };
     let mut root_live = true;
     let inlined = entries(&root, "libraries");

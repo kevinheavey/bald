@@ -229,6 +229,37 @@ pub fn plan_with_previous(
     Plan { dylibs, uses, previous, import_ordinal }
 }
 
+/// `-flat_namespace` loads each dylib's dependencies and inlines their
+/// exports, but a name another dylib exports itself is that library's, as
+/// in ld64: the indirect copy must not credit its importer's parent, which
+/// would let `-dead_strip_dylibs` keep the parent and drop the provider.
+pub fn prefer_own_exports(dylibs: &mut [MachoDylib]) {
+    if dylibs.iter().all(|dylib| dylib.flat_inherited.is_empty()) {
+        return;
+    }
+    let own: FxHashSet<Vec<u8>> = (dylibs.iter())
+        .flat_map(|dylib| &dylib.exports[..dylib.own_exports.min(dylib.exports.len())])
+        .cloned()
+        .collect();
+    for dylib in dylibs.iter_mut().filter(|dylib| !dylib.flat_inherited.is_empty()) {
+        let own_count = dylib.own_exports.min(dylib.exports.len());
+        let flat: FxHashSet<&[u8]> = (dylib.flat_inherited.iter())
+            .map(Vec::as_slice)
+            .filter(|name| own.contains(*name) && !dylib.exports[..own_count].iter().any(|own| own == name))
+            .collect();
+        if flat.is_empty() {
+            continue;
+        }
+        let mut position = 0;
+        dylib.exports.retain(|name| {
+            position += 1;
+            position <= own_count || !flat.contains(name.as_slice())
+        });
+        let kept: FxHashSet<&[u8]> = dylib.exports.iter().map(Vec::as_slice).collect();
+        dylib.weak_exports.retain(|name| !flat.contains(name.as_slice()) || kept.contains(name.as_slice()));
+    }
+}
+
 /// `-flat_namespace`: dyld finds every import by name in all images, so
 /// each binds with the flat-lookup ordinal, whichever dylib exports it.
 pub fn flatten(import_ordinal: &mut FxHashMap<NameId, DylibOrdinal>) {
@@ -376,6 +407,7 @@ mod tests {
             own_exports: 0,
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            flat_inherited: Vec::new(),
         };
         let weak = DylibUse { weak: true, ..DylibUse::default() };
         let mut names = NameTable::default();
@@ -399,6 +431,7 @@ mod tests {
             own_exports: 1,
             inlined: Vec::new(),
             allowable_clients: Vec::new(),
+            flat_inherited: Vec::new(),
         };
         for bits in 0..32 {
             for reverse in [false, true] {

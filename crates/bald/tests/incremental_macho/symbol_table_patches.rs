@@ -191,3 +191,57 @@ fn dead_strip_patches_drop_imports_only_dead_code_used() {
     };
     assert_eq!(undefined("out"), undefined("fresh/out"));
 }
+
+fn named(t: &Md, name: &str) -> usize {
+    symbols(t, "out").into_iter().filter(|symbol| symbol.name == name && symbol.n_type & 0xe0 == 0).count()
+}
+
+/// An unchanged object's global label at its atom's end is where the next,
+/// changed object's atom started: when that atom moved, the label was taken
+/// for the changed object's and dropped.
+#[test]
+fn patches_keep_an_unchanged_end_label_where_a_changed_atom_started() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    let assemble =
+        |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let b = assemble(
+        "b.s",
+        ".text\n.globl _fb\n.p2align 2\n_fb: ret\n.data\n.p2align 3\n.globl _bstart\n_bstart: .quad 7\n.globl _gend\n_gend:\n.subsections_via_symbols\n",
+    );
+    let a = |value: &str| {
+        assemble(
+            "a.s",
+            &format!(
+                ".text\n.globl _fa\n.p2align 2\n_fa: ret\n.data\n.p2align 3\n.globl _adata\n_adata: .quad {value}\n.subsections_via_symbols\n"
+            ),
+        )
+    };
+    link(&t, &[&b, &a("1")], false);
+    // _adata grows from 8 to 16 bytes and moves.
+    let log = link(&t, &[&b, &a("3, 4")], false);
+    assert!(log.contains("patch-link:"), "{log}");
+    assert_eq!(named(&t, "_gend"), 1, "the unchanged end label `_gend` is gone");
+}
+
+/// A tentative definition of an unchanged object that the linker placed
+/// right after a changed object's atom lost its symbol in a patch.
+#[test]
+fn patches_keep_an_unchanged_objects_common_after_a_changed_atom() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-O1", "-fcommon", "-w"])
+    };
+    let a = compile(
+        "a.c",
+        "void eb(void);\n__attribute__((visibility(\"hidden\"))) long hc[6];\nlong ea(void) { hc[1] = 3; eb(); return hc[1]; }\n",
+    );
+    let b = |extra: &str, body: &str| {
+        compile("b.c", &format!("long zz[1] = {{0}};\n{extra}\nlong sink;\nvoid eb(void) {{ sink = 1; {body} }}\n"))
+    };
+    link(&t, &[&a, &b("", "")], false);
+    let log = link(&t, &[&a, &b("long more(long x) { return x * 7 + 1; }", "sink = more(sink);")], false);
+    assert!(log.contains("patch-link:"), "{log}");
+    assert_eq!(named(&t, "_hc"), 1, "the common `_hc` is gone");
+}

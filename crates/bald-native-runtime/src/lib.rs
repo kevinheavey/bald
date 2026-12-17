@@ -233,7 +233,7 @@ fn run(
         &cache_mode,
     );
     let hash_arguments = !matches!(cache_mode, bald_env::CacheMode::Disabled);
-    let exe_arg_identity = hash_arguments.then(bald_relink_args::exe_identity).flatten();
+    let exe_arg_identity = hash_arguments.then(|| bald_relink_args::named_exe_identity(program)).flatten();
     // RUSAGE_SELF resets in a forked child while the phase wall clock starts
     // at process entry, so capture pre-fork usage for the first phase.
     let capture_resources = parsed.common.stats || parsed.common.time_trace.is_some();

@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_ids::{ObjectId, OutputSectionId};
+use bald_macho_ids::{InputSymbolId, ObjectId, OutputSectionId};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
@@ -232,7 +232,15 @@ pub fn rebuild(
             Ok((index, path))
         })
         .collect::<Result<_, String>>()?;
-    let changed_names = bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases);
+    let redeclared = (mini.objects.iter().enumerate())
+        .flat_map(|(index, object)| {
+            (object.symbols.iter().enumerate()).filter(|(_, symbol)| symbol.is_common()).map(move |(symbol, _)| {
+                mini.names.get(mini.object_names.get(InputSymbolId::from_indices_unchecked(index, symbol))).to_vec()
+            })
+        })
+        .collect();
+    let changed_names =
+        bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases, redeclared);
     let stale = |symbol: &Nlist64, overlay: &mut LinkeditOverlay<'_, '_>| {
         freed.stale(symbol, &changed_names, || {
             string(overlay, symbol.n_strx).ok_or_else(|| "a name cannot be read".into())

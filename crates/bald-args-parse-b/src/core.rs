@@ -81,7 +81,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             linking.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())
         }
         "--default-symver" => state.elf_link.default_symver = true,
-        "-d" if state.common.mode.lld() && !state.common.gold_or_mold => {}
+        "-d" if state.common.mode.lld() && !state.common.gold_or_mold => state.macho.define_commons = true,
         "-d" | "-dc" | "-dp" | "--dc" | "--dp" | "--define-common" => {
             if state.common.mode.lld() && !state.common.gold_or_mold {
                 return Err(msg(format!("unknown argument: {arg}")));

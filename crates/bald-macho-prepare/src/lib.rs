@@ -162,6 +162,10 @@ pub fn prepare<'link>(
     }
     names.intern_unchecked(b"___dso_handle");
     names.intern_unchecked(opts.kind.header_symbol());
+    let mut dylibs = dylibs;
+    if args.flat_namespace {
+        bald_macho_dylib_plan::prefer_own_exports(&mut dylibs);
+    }
     let mut dylib_plan = bald_macho_dylib_plan::plan_with_previous(
         dylibs,
         dylib_uses,

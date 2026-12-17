@@ -119,5 +119,6 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
         own_exports,
         inlined,
         allowable_clients,
+        flat_inherited: Vec::new(),
     })
 }
