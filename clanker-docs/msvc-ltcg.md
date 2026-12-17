@@ -58,12 +58,13 @@ PowerShell environment with Python and llvm-pdbutil on PATH. Build Bald
 first. From the repository root run
 
 ```powershell
+$env:BALD_C2_DLL = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\c2.dll'
 ./scripts/validate-msvc-c2.ps1 -Bald $bald
 $version = (Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw
 $helper = (Resolve-Path "target/bald-c2-x64-$version.exe").Path
 ```
 
-Set `BALD_C2_DLL` to the installed x64 DLL as above. The script compiles a
+The script compiles a
 temporary helper restricted to the building compiler's four version fields
 and x64. It exercises the private interface in a child process, comparing
 with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
@@ -118,7 +119,7 @@ Bald validates the offsets and splits those members out of the lazy
 archive. When a weak default cannot satisfy an independent reference,
 the helper records the name for a check after native library selection.
 Ordinary links skip this check. Rebuild the helper and Bald together for
-the BC24 manifest. Native-only links keep the selected driver's rules.
+the BC25 manifest. Native-only links keep the selected driver's rules.
 
 For a function import, `hook` is executable code and `__imp_hook` is the
 address slot read by an indirect call. A code import can satisfy both
@@ -333,6 +334,38 @@ archive case. The build used the ci-test profile with opt-level 2.
 | 14.50 | 37.94 / 38.68 | 47.47 / 45.01 | 47.67 / 47.21 |
 | 14.51 | 39.17 / 38.83 | 47.80 / 45.96 | 47.70 / 47.17 |
 | 14.52 | 41.23 / 41.43 | 50.63 / 47.70 | 50.21 / 49.01 |
+
+### Full and incremental code generation on Windows
+
+The [BC25 run](https://github.com/kevinheavey/bald/actions/runs/50118462363)
+used the same optimized profile. On MSVC 14.44, median link times in
+milliseconds over eight rounds after a warmup were
+
+| Input | LINK full | Bald full | LINK incremental LTCG | Bald incremental LTCG |
+|---|---:|---:|---:|---:|
+| Small direct objects | 37.57 | 40.19 | 44.15 | 46.91 |
+| zlib 1.3.1 example | 979.91 | 998.90 | 851.25 | 833.33 |
+| Ninja 1.12.1 | 4876.09 | 4946.37 | 4718.65 | 4758.65 |
+
+Full generation saved 6.72 ms on the small Bald link. Incremental generation
+saved 166 ms on zlib and 188 ms on Ninja. These are fresh links with
+different C2 optimization strategies. The benchmark measures link time
+and checks correctness. It does not measure runtime performance.
+
+In the [first six-round run](https://github.com/kevinheavey/bald/actions/runs/50114995480),
+full LINK and Bald took 3779.85 and 3834.43 ms on Ninja. Bald was about
+1.4% slower on Ninja in both runs. The zlib ordering changed between runs.
+The first run had full LINK samples from 862 to 1860 ms on zlib. Consult
+the individual samples in the logs before drawing conclusions about small
+differences on a shared runner.
+
+The eight-round job also passed the five-toolset checks and separately
+built and validated the runner's newest x64 helper with C2 19.52.37032.0.
+Under Wine, the compiler-bound helpers for unlisted 19.31.31108.0,
+19.51.36264.0 and 19.52.37035.0 passed the direct, archive, weak, runtime,
+bigobj, PDB and zlib probes. The 19.51.36264.0 helper rejected 19.51.36263.0.
+The standard helper rejected 19.51.36264.0 and ran a fresh full zlib link
+on each of the 21 x64 builds in its table.
 
 ### Hostx64 version sweep under Wine 10.0
 
