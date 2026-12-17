@@ -646,10 +646,17 @@ pub struct RelAddends(bald_par::Mutex<Vec<(usize, u32)>>);
 impl RelAddends {
     /// Store the addends; run after every writer of section contents.
     pub fn apply(self, out: &mut [u8], arch: Arch) {
+        self.apply_noting(out, arch, |_| {});
+    }
+
+    /// [`Self::apply`], telling `stored` the offset of each 4-byte addend
+    /// it writes: bytes hashed before then must be hashed again.
+    pub fn apply_noting(self, out: &mut [u8], arch: Arch, mut stored: impl FnMut(usize)) {
         let addends = self.0.into_inner();
         for (at, addend) in addends {
             if at + 4 <= out.len() {
                 bald_elf_byteorder::write(out, at, 4, arch.big_endian(), addend.into());
+                stored(at);
             }
         }
     }

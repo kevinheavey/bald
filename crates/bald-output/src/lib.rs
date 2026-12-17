@@ -205,12 +205,12 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         .as_ref()
         .and_then(|d| d.layout.auth_relr.as_ref())
         .is_some_and(|state| state.section.is_some());
-    // A REL target's dynamic addends are stored into copied bytes after the
-    // copy (`RelAddends::apply`): no chunk is final when its copy is done.
-    // Nor is one that memory-tag patching rewrites after the copy.
+    // Memory-tag patching rewrites chunks after the copy. A REL target's
+    // dynamic addends are stored into copied bytes after it too
+    // (`RelAddends::apply`), but only their chunks are hashed again: hashing
+    // after the copy cost CMake's i386 debug link 12 ms (6%) of rereading.
     let memtag = layout.dynamic.info.as_ref().is_some_and(|info| info.layout.memtag_globals.is_some());
-    let early_hashable =
-        hash_id && !image_edits.outside_code() && !auth_edits && !memtag && layout.target.arch.uses_rela();
+    let early_hashable = hash_id && !image_edits.outside_code() && !auth_edits && !memtag;
     let early_digest_discard = early_hashable && mode.streaming_write();
     // A reused output's copy, whose jobs also clear the gaps between them,
     // hashes each chunk as its last writer finishes too, while its bytes are
@@ -378,7 +378,15 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 let content = unsafe { content_view.as_mut_slice() };
                 // REL addends go in places the copy and GOT writers also fill:
                 // store them now, after both, so one write lands last.
-                let dyn_eh_res = dyn_eh_res.map(|addends| addends.apply(content, layout.target.arch));
+                let dyn_eh_res = dyn_eh_res.map(|addends| {
+                    addends.apply_noting(content, layout.target.arch, |at| {
+                        for chunk in at / DIGEST_CHUNK..=(at + 3) / DIGEST_CHUNK {
+                            if let Some(partial) = early_partials.get(chunk) {
+                                partial.with(|partial| *partial = None);
+                            }
+                        }
+                    })
+                });
                 if auth_edits && content_res.is_ok() && dyn_eh_res.is_ok() {
                     content_res = bald_pauth_relr::patch_and_write(content, files, resolution, layout);
                 }
