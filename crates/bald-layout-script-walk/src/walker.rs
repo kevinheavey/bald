@@ -503,12 +503,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.dot = 0;
             vma_region = None;
         } else if let Some(Command::Output(output)) = cmd.and_then(|index| script.commands().get(index)) {
-            let default_region = !inputs.lld
-                && !self.regions.is_empty()
-                && output.region.is_none()
-                && output.addr.is_none()
-                && start.is_none()
-                && !self.outsecs[section].inputs.any()
+            let default_region = start.is_none()
+                && bald_layout_script_regions::gnu_default(inputs, &self.regions, output, &self.outsecs[section])
                 && self.plan(section).is_some_and(ScriptSecPlan::flagless);
             let fixed_address = output.addr.is_some() || start.is_some();
             let explicit_region = declared_in(inputs, &self.regions, output)?;

@@ -651,6 +651,9 @@ fn discard_section(
     let lld = p.st.lld;
     let mut only_input = |item| match item {
         SecCommand::Input(spec) => Ok(Some(spec)),
+        // ld.lld drops the commands of `/DISCARD/`: `.` and ASSERTs there
+        // have no effect, while the names it assigns stay defined.
+        SecCommand::Assign(assign) if lld && assign.is_dot() => Ok(None),
         SecCommand::Assign(mut assign) if lld => {
             assign.expr = bald_script_expr::Expr::Num(0);
             out.push(Command::Assign(assign));

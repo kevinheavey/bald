@@ -7376,3 +7376,75 @@ fn discarding_ifunc_slots_is_refused() {
     let error = link_err(&t, "igot", "SECTIONS { /DISCARD/ : { *(.igot) } } INSERT BEFORE .text;\n", &[]);
     assert!(error.contains("discarded output section: `.igot'"), "{error}");
 }
+
+/// GNU ld runs an assignment that reads its own name only in its final phase,
+/// so an alias taken before it keeps the input's value, section and type.
+#[test]
+fn alias_before_a_self_reading_assignment_keeps_the_input_definition() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("f.s", ".globl _start, f\n.text\n_start: ret\n.type f,@function\nf: nop\nret\n.data\n.quad a, b\n");
+    let out =
+        link_ok(&t, "alias", "SECTIONS { .text : { *(.text) } a = f; f = f + 1; b = f; .data : { *(.data) } }\n", &[]);
+    let symbols = readelf_ok(&["-sW"], &out);
+    let symbol = |name: &str| {
+        let line =
+            symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap_or_else(|| panic!("{symbols}"));
+        line.split_whitespace().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let (a, f, b) = (symbol("a"), symbol("f"), symbol("b"));
+    let f_value = u64::from_str_radix(&f[1], 16).unwrap();
+    assert_eq!(u64::from_str_radix(&a[1], 16).unwrap() + 1, f_value, "{symbols}");
+    assert_eq!((a[3].as_str(), a[6].as_str()), ("FUNC", "1"), "{symbols}");
+    assert_eq!((b[1].as_str(), b[3].as_str(), b[6].as_str()), (f[1].as_str(), "FUNC", "ABS"), "{symbols}");
+}
+
+/// ld.lld drops the commands of `/DISCARD/`: a `.` assignment or an ASSERT
+/// there leaves the location counter alone.
+#[test]
+fn lld_discard_commands_leave_the_location_counter() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    for body in ["ASSERT(1, \"never\");", ". = . + 0x10;", ". = ALIGN(16);"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} /DISCARD/ : {{ {body} }} .data : {{ *(.data) }} }}\n"
+        );
+        let exe = link_ok(&t, "discard", &script, &["-flavor", "ld.lld", "--no-fork"]);
+        let data = section_table(&exe).iter().find(|s| s.0 == ".data").map(|s| s.1);
+        assert_eq!(data, Some(0x1001), "{body}");
+    }
+}
+
+/// A description that only reserves space takes the MEMORY region its
+/// attributes select, as GNU ld gives it once the reservation allocates it.
+#[test]
+fn reserved_space_takes_the_region_its_attributes_select() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "reserve",
+        "MEMORY { R (rwx) : ORIGIN = 0x40000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } .e : { x = .; . = . + 0x20; } .data : { *(.data) } }\n",
+        &[],
+    );
+    assert_eq!(sym(&exe, "x"), 0x40001);
+    let table = section_table(&exe);
+    let address = |name: &str| table.iter().find(|s| s.0 == name).map(|s| s.1);
+    assert_eq!((address(".e"), address(".data")), (Some(0x40001), Some(0x40021)), "{table:?}");
+}
+
+/// GNU ld defines `__ehdr_start` after it evaluates the script, and
+/// `__executable_start` only in its default script, so a replacing script
+/// cannot read them; the image base is not their value.
+#[test]
+fn gnu_script_cannot_read_the_header_symbols() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad x, __ehdr_start\n");
+    for name in ["__ehdr_start", "__executable_start"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .text : {{ *(.text) }} .data : {{ *(.data) }} x = {name}; }}\n"
+        );
+        let error = link_err(&t, "header", &script, &[]);
+        assert!(error.contains(&format!("undefined symbol `{name}` in a script expression")), "{error}");
+    }
+}

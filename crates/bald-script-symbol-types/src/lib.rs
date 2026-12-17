@@ -196,6 +196,13 @@ fn assignment_types(
     let mut nondefault_history = false;
     let mut sources = Vec::with_capacity(assigned.len());
     let mut native_types = NativeTypes::default();
+    let original_type =
+        |name: &[u8]| match resolution.lookup_idx(name).and_then(|id| resolution.original_script_defs.get(&id)) {
+            Some(Definition::Section(r)) => files[r.file.index()].symbols[r.sym.index()].sym_type(),
+            Some(Definition::Common { .. } | Definition::DiscardedCommon { .. }) => STT_OBJECT,
+            Some(Definition::Absolute { sym_type, .. } | Definition::Dynamic { sym_type, .. }) => *sym_type,
+            _ => STT_NOTYPE,
+        };
     for (index, &(name, expr)) in assigned.iter().enumerate() {
         let source = |name: &[u8]| {
             Some(match native_types.get(name, files, resolution)? {
@@ -211,6 +218,16 @@ fn assignment_types(
                             })
                         });
                     TypeSource::Value((kind, visibility, thumb))
+                }
+                // GNU ld runs an assignment that reads its own name only in
+                // its final phase: until then the name keeps its input's type.
+                Native::Script(visibility)
+                    if !ld_lld
+                        && previous.as_ref().is_none_or(|previous| !previous.contains_key(name))
+                        && last.get(name).is_some_and(|&last| last >= index)
+                        && assigned.iter().all(|&(n, e)| n != name || e.reads_value(name)) =>
+                {
+                    TypeSource::Value((original_type(name), visibility, false))
                 }
                 Native::Script(visibility) => previous
                     .as_ref()
@@ -254,19 +271,7 @@ fn assignment_types(
                 // Without one source symbol (a number or a multi-symbol
                 // expression), GNU retains the previously assigned type.
                 _ => previous.as_ref().and_then(|previous| previous.get(name)).copied().map_or_else(
-                    || {
-                        let original =
-                            resolution.lookup_idx(name).and_then(|id| resolution.original_script_defs.get(&id));
-                        let kind = match original {
-                            Some(Definition::Section(r)) => files[r.file.index()].symbols[r.sym.index()].sym_type(),
-                            Some(Definition::Common { .. } | Definition::DiscardedCommon { .. }) => STT_OBJECT,
-                            Some(Definition::Absolute { sym_type, .. } | Definition::Dynamic { sym_type, .. }) => {
-                                *sym_type
-                            }
-                            _ => STT_NOTYPE,
-                        };
-                        TypeSource::Value((kind, 0, false))
-                    },
+                    || TypeSource::Value((original_type(name), 0, false)),
                     |index| TypeSource::Assignment(index, 0),
                 ),
             }
