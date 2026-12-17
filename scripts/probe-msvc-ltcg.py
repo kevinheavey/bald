@@ -221,6 +221,19 @@ def integrated(directory, tools, bald, env, backend, rounds):
 
     inputs = ["caller.obj", "gl.lib"] if directory.name == "archive" else ["caller.obj", "f.obj", "g.obj"]
     check_image("integrated", inputs)
+    if backend == "/ltcg":
+        # Match LINK when a build system omits /LTCG. Exercise standalone
+        # objects and an archive selected by a native caller, including a
+        # repeat link whose compiler disappeared after the first invocation.
+        automatic = [*native, *FLAGS, "/incremental", "--cache=implicit.cache", "/out:implicit.exe", *inputs]
+        run(directory, automatic, env)
+        verify_pe(directory / "implicit.exe")
+        run(directory, [directory / "implicit.exe"], env, 42)
+        missing = dict(env, BALD_C2_DLL=env["BALD_C2_DLL"] + ".missing")
+        run(directory, automatic, missing, expect=1, diagnostic=b"requires MSVC c2.dll")
+        run(directory, [*native, *FLAGS, "/ltcg:off", "/out:off.exe", *inputs], missing,
+            expect=1, diagnostic=b"MSVC /GL input requires /LTCG")
+        print(directory.name, "implicit /LTCG, cache veto and /LTCG:OFF passed")
     if rounds:
         benchmark(directory, tools, driver, inputs, FLAGS, rounds, env,
                   lambda exe: run(directory, [exe], env, 42))
@@ -249,6 +262,9 @@ def integrated(directory, tools, bald, env, backend, rounds):
     else:
         compile_units(directory, tools, env, {"plain": "int entry(void) { return 42; }"}, set())
         check_image("unselected", ["plain.obj", "gl.lib"])
+        if backend == "/ltcg":
+            run(directory, [*native, *FLAGS, "/out:unused.exe", "plain.obj", "gl.lib"], missing)
+            run(directory, [directory / "unused.exe"], env, 42)
 
 
 def pdb_lines(info):

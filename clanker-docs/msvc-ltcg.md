@@ -1,12 +1,18 @@
 # Experimental MSVC LTCG
 
-Pass `/LTCG` to optimize MSVC `/GL` objects and library members. On x64
-Windows Bald loads Microsoft's `c2.dll` directly. Linux Bald runs the same
-Rust backend in a Windows companion under Wine. Neither path runs LINK or
-creates a temporary PE image. Native-only inputs skip C2 entirely.
+The MSVC-style PE driver recognizes MSVC `/GL` objects and selected library
+members. Pass `/LTCG` to start code generation immediately. Without it, Bald
+retries input loading once when native extraction reaches a whole-program
+object. An unused archive member does not trigger the retry. `/LTCG:OFF`
+disables automatic detection.
+
+On x64 Windows Bald loads Microsoft's `c2.dll` directly. Linux Bald runs the
+same Rust backend in a Windows companion under Wine. Neither path runs LINK
+or creates a temporary PE image. Native-only inputs skip C2 entirely.
 
 The toolset must match the one that compiled the inputs. Requesting LTCG
-disables Bald's relink cache. The existing explicit `--msvc-c2=<helper>`
+disables Bald's relink cache. An implicit retry prevents reuse of the image
+and skips recording patches for the generated objects. The existing explicit `--msvc-c2=<helper>`
 and [`--msvc-ltcg=<link.exe>`](#microsoft-link-backend) options still take
 precedence for callers that already supply a backend.
 
@@ -200,10 +206,9 @@ keeps the native inputs, rebuilds mixed archives with only their native
 members and writes the requested PE image, import library and PDB. The
 temporary image and any temporary PDB are discarded.
 
-This is an opt-in compatibility experiment. The default driver still rejects
-selected `/GL` objects. Neither `/LTCG` alone nor a path embedded in an object
-selects a tool. The option disables Bald's relink cache and uses fresh LINK
-state on every invocation. A link with only ordinary inputs skips LINK.
+Only an explicit `--msvc-ltcg=<absolute path>` selects Microsoft LINK.
+The option disables Bald's relink cache and uses fresh LINK state on every
+invocation. A link with only ordinary inputs skips LINK.
 
 ### Libraries and debug information
 
@@ -316,6 +321,31 @@ pass the compression example. Every Ninja executable must report the
 expected version and dry-run a build. Fresh output names prevent reuse
 of incremental state. The focused workflow runs these tests on its pinned
 toolset, then validates the runner's newest complete x64 toolset on each run.
+
+### Upstream project builds
+
+From an x64 Native Tools prompt with Python 3.12 or newer, run one project
+per invocation. Each test stages a private copy of Bald as `link.exe` in a
+temporary directory and checks the SHA-256 of the upstream source archive.
+
+```powershell
+python scripts/windows-ltcg-projects.py "$bald" cmake
+python scripts/windows-ltcg-projects.py "$bald" msbuild
+python scripts/windows-ltcg-projects.py "$bald" sqlite --rounds 4
+python scripts/windows-ltcg-projects.py "$bald" cpython
+python scripts/windows-ltcg-projects.py "$bald" openssl
+```
+
+The LZ4 1.10.0 tests select Bald through CMake's `CMAKE_LINKER` with Ninja
+and through MSBuild's `LinkToolPath` with the VS2022 solution. They check
+the commands and round-trip a source file through the resulting CLI.
+The SQLite 3.50.4 test generates the amalgamation with NMake and compiles
+it once. It alternates full LTCG links with LINK and Bald, excludes the
+warmup pair and checks full-text search, math and database integrity for
+every executable. The CPython 3.13.7 test builds the bootstrap utility,
+core DLL and interpreter with zlib 1.3.1. The
+OpenSSL 3.5.4 test uses Perl and NMake for a static build without assembly
+and checks the CLI against a known SHA-256 digest.
 
 ### Native Windows x64 results
 

@@ -6,11 +6,10 @@ use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, S
 
 // The anonymous signature is shared with short imports and bigobj. Only
 // accept the version and class ID observed on MSVC whole-program objects.
-pub const CLASS: [u8; 16] =
-    [0x38, 0xfe, 0xb3, 0x0c, 0xa5, 0xd9, 0xab, 0x4d, 0xac, 0x9b, 0xd6, 0xb6, 0x22, 0x26, 0x53, 0xc2];
+pub const CLASS: [u8; 16] = bald_coff_archive::MSVC_GL_CLASS;
 
 pub fn gl(data: &[u8], machine: &mut Option<u16>) -> Result<bool> {
-    if !data.starts_with(&[0, 0, 255, 255, 1, 0]) || data.get(12..28) != Some(&CLASS) {
+    if !bald_coff_archive::is_msvc_gl(data) {
         return Ok(false);
     }
     let arch = u16::from_le_bytes(data[6..8].try_into()?);

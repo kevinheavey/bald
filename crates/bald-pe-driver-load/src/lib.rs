@@ -29,6 +29,7 @@ pub fn load<'link>(
     input_context: &InputContext<'link>,
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
+    implicit_ltcg: bool,
 ) -> Result<(LoadedInputs<'link>, Option<CompactArena<'link>>)> {
     timer.phase("pe-init");
     let LinkRequest { common, options: pe_args, undefined, require_defined, wrap, defsyms, defsym_aliases, .. } =
@@ -297,7 +298,7 @@ pub fn load<'link>(
     (paths, datas) = (object_paths, object_datas);
     let definition = def_data.zip(module_definition.as_ref());
     let staged = (&mut paths, &mut datas, &mut object_modes);
-    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged)?;
+    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
     let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));

@@ -711,7 +711,7 @@ fn gnu_import_libraries_link_together_whole() {
 
 #[cfg(unix)]
 #[test]
-fn msvc_ltcg_is_opt_in_and_requires_fresh_codegen() {
+fn msvc_ltcg_honors_off_and_requires_fresh_codegen() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
@@ -738,7 +738,7 @@ fn msvc_ltcg_is_opt_in_and_requires_fresh_codegen() {
         assert!(!result.status.success());
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
-    fail(&["/ltcg:off"]);
+    assert!(fail(&["/ltcg:off"]).contains("MSVC /GL input requires /LTCG"));
     std::fs::write(
         &backend,
         r#"#!/bin/sh

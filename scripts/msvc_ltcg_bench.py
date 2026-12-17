@@ -14,15 +14,24 @@ def fetch(root, repo, version, digest, *, tag_prefix="v"):
         raise ValueError(f"Unexpected SHA-256 for {url}")
     archive.write_bytes(data)
     with tarfile.open(archive) as source:
+        # GitHub removes a leading v from v1.2.3, but keeps version-1.2.3.
+        # Use the verified archive's actual top-level directory.
+        names = {member.name.split("/", 1)[0] for member in source}
+        if len(names) != 1 or names.intersection({"", ".", ".."}):
+            raise ValueError(f"Unexpected archive layout for {url}")
         source.extractall(root, filter="data")
-    return root / f"{repo.split('/')[-1]}-{tag_prefix.removeprefix('v')}{version}"
+    return root / names.pop()
+
+
+def fetch_zlib(root):
+    return fetch(root, "madler/zlib", "1.3.1",
+                 "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c")
 
 
 def projects(root, tools, driver, env, rounds, run, benchmark):
     flags = ["/nologo", "/incremental:no", "/opt:ref", "/opt:icf"]
     compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/MD", "/DNDEBUG"]
-    zlib = fetch(root, "madler/zlib", "1.3.1",
-                 "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c")
+    zlib = fetch_zlib(root)
     files = sorted(zlib.glob("*.c"))
     run(zlib, [*compile_args, "/I.", "test/example.c", *(p.name for p in files)], env)
     run(zlib, [tools / "lib.exe", "/nologo", "/out:zlib.lib", *(p.stem + ".obj" for p in files)], env)

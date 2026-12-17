@@ -56,10 +56,12 @@ pub fn prepare<'a>(
     dirs: &[PathBuf],
     definition: Definition<'_>,
     inputs: Inputs<'_, 'a>,
+    implicit_ltcg: bool,
 ) -> Result<Prepared> {
     let pe = request.options;
-    if pe.msvc_ltcg.is_some() || (pe.msvc_c2 && pe.lld_link && !pe.lld_mingw) {
-        generate(context, request, dirs, definition, inputs)
+    let direct = pe.msvc_c2 || implicit_ltcg;
+    if pe.msvc_ltcg.is_some() || (direct && pe.lld_link && !pe.lld_mingw) {
+        generate(context, request, dirs, definition, inputs, direct)
     } else {
         Ok(Prepared::default())
     }
@@ -72,6 +74,7 @@ fn generate<'a>(
     dirs: &[PathBuf],
     definition: Definition<'_>,
     (paths, datas, modes): Inputs<'_, 'a>,
+    direct: bool,
 ) -> Result<Prepared> {
     let mut machine = request.options.machine;
     let mut kinds = paths
@@ -89,7 +92,7 @@ fn generate<'a>(
     ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
     let link = pe.msvc_ltcg.as_deref();
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
-    let (mut manifest, mut command) = if pe.msvc_c2 {
+    let (mut manifest, mut command) = if direct {
         // Debug links always need C2's per-module IPDB, even with /OPT:REF.
         let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
@@ -268,7 +271,7 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    let mut prepared = Prepared { direct: pe.msvc_c2, required: selected.required, defaults: selected.import_roots };
+    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots };
     let Some(mut generated) = generated else { return Ok(prepared) };
     if pe.debug {
         let modules = bald_pe_msvc_ltcg::split(&mut generated, &work.path().join("generated.ipdb"))?;
@@ -281,7 +284,7 @@ fn generate<'a>(
     paths.push(request.output().with_extension("iobj"));
     datas.push(context.storage().retain(generated).as_slice());
     modes.push(InputMode::default());
-    if !pe.no_default_libraries && !pe.msvc_c2 {
+    if !pe.no_default_libraries && !direct {
         prepared.defaults = defaults(&log)?;
     }
     Ok(prepared)

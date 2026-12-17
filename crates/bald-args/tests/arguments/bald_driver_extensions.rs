@@ -196,7 +196,10 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
         assert!(automatic.pe.msvc_ltcg.is_none());
         assert_eq!(automatic.common.cache.as_deref(), Some("0"));
     }
-    assert!(!parse("lld-link", &["/ltcg", "/ltcg:off"]).pe.msvc_c2);
+    let disabled = parse("lld-link", &["/ltcg", "/ltcg:off"]);
+    assert!(!disabled.pe.msvc_c2 && disabled.pe.msvc_ltcg_off);
+    assert!(!parse("lld-link", &["/ltcg:off", "/ltcg"]).pe.msvc_ltcg_off);
+    assert!(!parse("lld-link", &[]).pe.msvc_ltcg_off);
     let flag = format!("--msvc-ltcg={}", tool.display());
     assert!(!parse("lld-link", &[&flag, "/ltcg"]).pe.msvc_c2);
     let args = parse("lld-link", &[&flag]);

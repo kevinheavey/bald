@@ -129,7 +129,8 @@ pub fn prepare<'a>(
             object_slots.push(i);
             bitcode_slots.push(i);
         } else {
-            anyhow::bail!("{} is neither a supported COFF object nor an archive", paths[i].display());
+            let error = anyhow::anyhow!("{} is neither a supported COFF object nor an archive", paths[i].display());
+            return Err(if coff_archive::is_msvc_gl(d) { error.context(coff::MsvcGl) } else { error });
         }
     }
     let batch = parsed

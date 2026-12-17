@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
-from msvc_ltcg_bench import fetch
+from msvc_ltcg_bench import fetch, fetch_zlib
 
 
 def run(directory, *args, env=None, timeout=900):
@@ -105,15 +105,17 @@ def cpython(root, linker):
     source = fetch(root, "python/cpython", "3.13.7",
                    "f8762e978080e395ffd1d4b3999523e35632d5c17f2a722dfe5a5bc7488c2b4a")
     build = source / "PCbuild"
-    # Match pcbuild.proj's order. No optional extensions or external SDKs.
+    # PCbuild compiles binascii with USE_ZLIB_CRC32 even without optional
+    # extension projects. Supply its normal zlib sources.
+    zlib = fetch_zlib(root)
     for project in ("_freeze_module", "pythoncore", "python"):
-        log = msbuild(build, project + ".vcxproj", linker, "/p:IncludeExternals=false",
+        log = msbuild(build, project + ".vcxproj", linker, "/p:IncludeExternals=true", f"/p:zlibDir={zlib}",
                       "/p:PythonForBuild=python", "/p:BuildProjectReferences=false")
         # The bootstrap utility explicitly turns off whole-program optimization.
         check_link(log, linker, ltcg=project != "_freeze_module")
     output = run(source, build / "amd64/python.exe", "-E", "-S", "-c",
-                 "import sys,json; print(sys.version.split()[0], json.loads('[20,22]')[1])")
-    if output.strip() != "3.13.7 22":
+                 "import sys,json,zlib; print(sys.version.split()[0], json.loads('[20,22]')[1], zlib.ZLIB_VERSION)")
+    if output.strip() != "3.13.7 22 1.3.1":
         raise RuntimeError(f"Unexpected CPython output: {output}")
 
 
