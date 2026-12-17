@@ -7679,3 +7679,18 @@ fn gnu_orphan_bss_precedes_a_stack_sized_by_dot() {
         assert_eq!(sym(&exe, "end"), 0x811d, "{stack}");
     }
 }
+
+/// ld.lld exempts only an OVERLAY's members from its address overlap check:
+/// a NOLOAD section placed on top of `.text` is an error, not an overlay.
+#[test]
+fn lld_section_on_top_of_text_is_an_overlap() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let error = link_err(
+        &t,
+        "ontop",
+        "SECTIONS { .text 0x400000 : { *(.text) } .data 0x400000 (NOLOAD) : { *(.data .bss) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert!(error.contains("overlaps"), "{error}");
+}

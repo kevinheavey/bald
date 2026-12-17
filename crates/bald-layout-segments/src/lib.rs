@@ -548,9 +548,10 @@ pub fn validate_section_addresses(
     }
     placed.sort_by_key(|section| outsecs[*section].addr);
     // Two sections starting at one address are overlays, hand-written or not,
-    // and ld then checks no addresses at all (gold PR 25253).
+    // and ld then checks no addresses at all (gold PR 25253). ld.lld exempts
+    // only an OVERLAY's own members.
     let addr = |section: &OutputSectionId| outsecs[*section].addr;
-    if placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
+    if !lld && placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
         return Ok(());
     }
     let overlay_of = |section: OutputSectionId| -> Option<u32> {
