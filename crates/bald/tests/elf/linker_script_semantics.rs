@@ -7006,3 +7006,64 @@ fn gnu_removed_addressed_section_moves_dot_unaligned() {
     let e4 = section_table(&exe).into_iter().find(|(name, ..)| name == ".e4").unwrap();
     assert_eq!(e4.1, 0x1105);
 }
+
+/// A MEMORY expression may read a symbol whose assignment reads itself, the
+/// overridable-default idiom: the self-read sees the earlier value, so
+/// `DEFINED` is false until something else defines the symbol.
+#[test]
+fn memory_reads_a_self_referencing_symbol() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("m.s", ".globl _start\n.text\n_start: ret\n");
+    let memory = "MEMORY { FLASH (rx) : ORIGIN = 0x08000000 + bl, LENGTH = 128K - bl }\n\
+                  SECTIONS { .text : { *(.text) } > FLASH }\n";
+    let script = format!("bl = DEFINED(bl) ? bl : 0x800;\n{memory}");
+    assert_eq!(sym(&link_ok(&t, "m", &script, &["-static"]), "_start"), 0x08000800);
+    let script = format!("bl = 0x400; bl = bl + 0x400;\n{memory}");
+    assert_eq!(sym(&link_ok(&t, "n", &script, &["-static"]), "_start"), 0x08000800);
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    // ld.lld keeps a PROVIDE another script expression reads, so DEFINED sees it.
+    let script = t.write(
+        "p.ld",
+        "PROVIDE(base = 0x08004000);\nMEMORY { FLASH (rx) : ORIGIN = DEFINED(base) ? base : 0x08000000, \
+         LENGTH = 64K }\nSECTIONS { .text : { *(.text) } > FLASH }\n",
+    );
+    let exe = t.path("p");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    assert_eq!(sym(&exe, "_start"), 0x08004000);
+}
+
+/// The kernel maps a LOAD without file bytes as zero pages from its first
+/// page, so `.bss` placed in the page where `.data`'s bytes end would erase
+/// them at load time: refuse it, as other shared pages are.
+#[test]
+fn placed_bss_in_the_last_data_page_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("b.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 64\n");
+    let out = Command::new(bald_bfd_executable())
+        .args(["-Tdata=0x500000", "-Tbss=0x500100", "-o"])
+        .arg(t.path("b"))
+        .arg(&obj)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("share a 0x1000-byte page"));
+}
+
+/// An ld.lld INSERT group that opens with an assignment still gives its
+/// data-only section the anchor's write permission in the LOAD too.
+#[test]
+fn lld_insert_after_an_assignment_keeps_data_writable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "w.s",
+        ".globl _start\n.text\n_start: movl $1, w(%rip)\nmov w(%rip), %edi\nadd $41, %edi\nmov $60, %eax\nsyscall\n\
+         .data\n.long 5\n.bss\n.zero 64\n",
+    );
+    let script = t.write("w.ld", "SECTIONS { foo = .; .myrw : { w = .; LONG(0) } } INSERT AFTER .bss;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("w");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+}

@@ -9,7 +9,8 @@ use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Node<'a> {
-    Symbol(&'a [u8]),
+    /// A symbol's assignment, by its position among that name's assignments.
+    Symbol(&'a [u8], usize),
     Origin(usize),
     Length(usize),
 }
@@ -20,7 +21,8 @@ struct MemoryEnv<'a> {
     headers_size: u64,
     symbols: &'a dyn Fn(&[u8]) -> Option<u64>,
     definitions: &'a dyn Fn(&[u8]) -> bool,
-    assignments: FxHashMap<&'a [u8], (usize, &'a Expr)>,
+    assignments: FxHashMap<&'a [u8], Vec<(usize, &'a Expr)>>,
+    evaluating: Cell<Option<(&'a [u8], usize)>>,
     values: RefCell<FxHashMap<Node<'a>, u64>>,
     active: RefCell<FxHashSet<Node<'a>>>,
     failure: RefCell<Option<String>>,
@@ -34,7 +36,7 @@ struct MemoryEnv<'a> {
 impl<'a> MemoryEnv<'a> {
     fn value(&self, node: Node<'a>) -> Result<u64> {
         if let Some(&value) = self.values.borrow().get(&node) {
-            if let Node::Symbol(name) = node
+            if let Node::Symbol(name, _) = node
                 && !self.sections.lld
                 && self.invalid_symbols.borrow().contains(name)
             {
@@ -46,7 +48,7 @@ impl<'a> MemoryEnv<'a> {
             bail!("cyclic or excessively deep MEMORY expression dependency");
         }
         let expression = match node {
-            Node::Symbol(name) => self.assignments.get(name).map(|&(_, expression)| expression),
+            Node::Symbol(name, ordinal) => self.assignments[name].get(ordinal).map(|&(_, expression)| expression),
             Node::Origin(index) => Some(&self.sections.regions()[index].origin),
             Node::Length(index) => Some(&self.sections.regions()[index].length),
         };
@@ -60,21 +62,24 @@ impl<'a> MemoryEnv<'a> {
             bail!("cyclic or excessively deep MEMORY expression dependency");
         }
         let previous = self.symbol_position.get();
-        if let Node::Symbol(name) = node {
-            self.symbol_position.set(self.assignments.get(name).map(|&(index, _)| index));
+        let frame = if let Node::Symbol(name, ordinal) = node { Some((name, ordinal)) } else { None };
+        let previous_frame = self.evaluating.replace(frame);
+        if let Some((name, ordinal)) = frame {
+            self.symbol_position.set(Some(self.assignments[name][ordinal].0));
         }
         let previous_align = self.implicit_align.replace(false);
         let mut result = expression
             .ok_or_else(|| bald_error::resolution("undefined symbol in MEMORY expression"))
-            .and_then(|expression| fold::evaluate(expression, self, matches!(node, Node::Symbol(_)), self.cursor));
+            .and_then(|expression| fold::evaluate(expression, self, matches!(node, Node::Symbol(..)), self.cursor));
         self.symbol_position.set(previous);
+        self.evaluating.set(previous_frame);
         self.active.borrow_mut().remove(&node);
         let invalid = self.implicit_align.replace(previous_align);
         if invalid && self.sections.lld {
             result = Err(anyhow!("location counter is unavailable in MEMORY expressions"));
         } else if invalid {
             match node {
-                Node::Symbol(name) => {
+                Node::Symbol(name, _) => {
                     self.invalid_symbols.borrow_mut().insert(name);
                     self.implicit_align.set(true);
                 }
@@ -127,6 +132,15 @@ impl<'a> MemoryEnv<'a> {
         }
         self.query(if ORIGIN { Node::Origin(index) } else { Node::Length(index) })
     }
+    /// ld.lld keeps a PROVIDE that another script expression reads.
+    #[cold]
+    fn lld_provided(&self, name: &[u8]) -> bool {
+        let regions = self.sections.regions().iter().flat_map(|region| [&region.origin, &region.length]);
+        self.sections.lld
+            && (self.sections.symbol_assignments().filter(|a| a.name.as_bytes() != name).map(|a| &a.expr))
+                .chain(regions)
+                .any(|expression| expression.any(&|e| matches!(e, Expr::Sym(read) if read.as_bytes() == name)))
+    }
     // These query sites are exceptional: ordinary MEMORY graphs refer back to
     // prior regions. Keep their frontend-specific initialization off that path.
     #[cold]
@@ -162,11 +176,17 @@ impl BaseEnv for MemoryEnv<'_> {
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
         (self.symbols)(name).or_else(|| {
-            let (&name, &(index, _)) = self.assignments.get_key_value(name)?;
+            let (&name, list) = self.assignments.get_key_value(name)?;
+            // A self-read sees the symbol's previous assignment, or none.
+            let ordinal = match self.evaluating.get() {
+                Some((current, ordinal)) if current == name => ordinal.checked_sub(1)?,
+                _ => list.len() - 1,
+            };
+            let index = list[ordinal].0;
             if !self.sections.lld && self.symbol_position.get().is_some_and(|at| index > at) {
                 return Some(0);
             }
-            self.query(Node::Symbol(name))
+            self.query(Node::Symbol(name, ordinal))
         })
     }
     fn defined(&self, name: &[u8]) -> bool {
@@ -174,10 +194,13 @@ impl BaseEnv for MemoryEnv<'_> {
         if (self.definitions)(name) || self.sections.cli_defined.contains(self.sections.lld, name) {
             return true;
         }
+        if let Some((_, ordinal)) = self.evaluating.get().filter(|&(current, _)| current == name) {
+            return ordinal > 0;
+        }
         let at = if self.sections.lld { self.sections.regions()[self.current.get()].command_index } else { usize::MAX };
         self.sections.commands().iter().take(at).any(|command| {
             match command {
-            Command::Assign(assign) => assign.name.as_bytes() == name && !assign.provide,
+            Command::Assign(assign) => assign.name.as_bytes() == name && (!assign.provide || self.lld_provided(name)),
             Command::Output(output) => output.body.iter().any(|command| {
                 matches!(command, SecCommand::Assign(assign) if assign.name.as_bytes() == name && !assign.provide)
             }),
@@ -307,14 +330,14 @@ fn evaluate_observed(
     for (index, command) in sections.commands().iter().enumerate() {
         match command {
             Command::Assign(assign) if !assign.is_dot() => {
-                assignments.insert(assign.name.as_bytes(), (index, &assign.expr));
+                assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((index, &assign.expr));
             }
             Command::Output(output) => {
                 for command in &output.body {
                     if let SecCommand::Assign(assign) = command
                         && !assign.is_dot()
                     {
-                        assignments.insert(assign.name.as_bytes(), (index, &assign.expr));
+                        assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((index, &assign.expr));
                     }
                 }
             }
@@ -329,6 +352,7 @@ fn evaluate_observed(
         symbols,
         definitions,
         assignments,
+        evaluating: Cell::new(None),
         values: RefCell::default(),
         active: RefCell::default(),
         failure: RefCell::default(),
