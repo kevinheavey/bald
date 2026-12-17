@@ -198,11 +198,16 @@ def scrub_host(text: str) -> tuple[str, bool]:
 
 
 def public_path(path, results) -> str:
-    """A record path relative to the results directory: no host paths."""
-    try:
-        return str(Path(path).relative_to(results))
-    except ValueError:
-        return Path(path).name
+    """A record path relative to a results directory (`pkgs/...`): no host paths."""
+    path = Path(path)
+    for root in results:
+        for base in (Path(root), Path(root).resolve()):
+            for p in (path, path.resolve()):
+                try:
+                    return str(p.relative_to(base))
+                except ValueError:
+                    pass
+    return path.name
 
 
 def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv,
@@ -412,7 +417,8 @@ def main() -> int:
     ap.add_argument("--licenses-dir", type=Path,
                     default=Path("/root/gentoo-corpus/base/var/db/repos/gentoo/licenses"))
     args = ap.parse_args()
-    SCRUB_DIRS.append(str(Path(args.results).resolve().parent))
+    SCRUB_DIRS.extend(dict.fromkeys(str(Path(r).resolve().parent) for r in args.results))
+    SCRUB_DIRS.append(str(args.work.resolve()))
     (args.out / "data").mkdir(parents=True, exist_ok=True)
 
     package_rows, case_rows, exclusions = [], [], []
