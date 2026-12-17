@@ -62,7 +62,12 @@ pub fn copy(
                 continue;
             }
             let section = SectionId::from_usize_unchecked(section_index);
-            let bytes = input.bytes(section, deletions)?;
+            let mut bytes = input.bytes(section, deletions)?;
+            // GNU reverses legacy pointer lists it puts in init/fini arrays.
+            let legacy = bald_layout_placement::legacy::Array::for_section(object, section, output_section, lld)?;
+            if let Some(array) = &legacy {
+                array.reverse(bytes.to_mut());
+            }
             if !skip {
                 let section_offset = *offsets.get(output_index).ok_or_else(|| {
                     bald_error::implementation::missing_message(format!(
@@ -93,7 +98,7 @@ pub fn copy(
                     contents.push((output_index, destination.clone()));
                 }
                 out.copy::<false>(destination, &bytes);
-                if record && deletions.total(input.id(section)) == 0 {
+                if record && deletions.total(input.id(section)) == 0 && legacy.is_none() {
                     jobs.push(bald_input_cache_types::SectionCopyRecord::new(
                         section,
                         destination_offset,

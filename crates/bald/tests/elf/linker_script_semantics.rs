@@ -7287,3 +7287,18 @@ fn iplt_slots_out_of_reach_are_refused() {
     let stderr = link_err(&t, "far", script, &["-static"]);
     assert!(stderr.contains("cannot reach"), "{stderr}");
 }
+
+/// GNU ld reverses a legacy `.ctors` list it puts in `.init_array` under
+/// `-r` too, relocations included, so constructors keep their run order.
+#[test]
+fn relocatable_reverses_ctors_placed_in_init_array() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("c.s", ".text\n.globl f1, f2\nf1: ret\nf2: ret\n.section .ctors,\"aw\"\n.quad f1\n.quad f2\n");
+    let out = link_ok(&t, "c.o", "SECTIONS { .init_array : { KEEP(*(.ctors)) } }\n", &["-r"]);
+    let relocations = readelf_ok(&["-rW"], &out);
+    let at = |name: &str| {
+        let line = relocations.lines().find(|line| line.contains(" R_X86_64_64 ") && line.contains(name));
+        line.unwrap_or_else(|| panic!("{name}:\n{relocations}")).split_whitespace().next().unwrap().to_string()
+    };
+    assert_eq!((at("f2"), at("f1")), ("0000000000000000".to_string(), "0000000000000008".to_string()));
+}

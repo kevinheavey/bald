@@ -778,6 +778,8 @@ fn plan_for<'link, const LLD: bool>(
             // contents (the gABI's rule).
             let (input_size, _) = obj.section_geometry(shndx);
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
+            let output = &outsecs[p.out_sec.output_index()];
+            let legacy = bald_layout_placement::legacy::Array::for_section(obj, input_id.section(), output, LLD)?;
             runs.push((p.out_sec.output_index(), p.offset, out_relas[p.out_sec.output_index()].len()));
             for rela in obj.relas_for(shndx)? {
                 if deletions.section(input_id).is_some_and(|ranges| ranges.erased(rela.r_offset)) {
@@ -916,8 +918,9 @@ fn plan_for<'link, const LLD: bool>(
                         (mapped != 0).then_some((mapped, 0))
                     }
                 };
-                let relaxed = deletions.remap(input_id, rela.r_offset.into());
-                let r_offset = add_u64(p.offset, relaxed.get(), "relocation output offset")?;
+                let relaxed = deletions.remap(input_id, rela.r_offset.into()).get();
+                let relaxed = legacy.as_ref().map_or(relaxed, |array| array.offset(relaxed));
+                let r_offset = add_u64(p.offset, relaxed, "relocation output offset")?;
                 let got2 = if bald_elf_ppc32::got2_relative(rela.rtype(), rela.r_addend) {
                     i64::try_from(got2).map_err(|e| integer(e, ".got2 offset exceeds i64"))?
                 } else {
