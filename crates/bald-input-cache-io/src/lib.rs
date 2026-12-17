@@ -318,8 +318,10 @@ pub fn scan_stable_patch_candidate(
     (before == after).then_some(time)
 }
 
-// The proof substitutes the file descriptor and system calls only.
-include!("read_candidate.rs");
+#[cfg(unix)]
+mod read_candidate;
+#[cfg(unix)]
+use read_candidate::read_candidate_bytes;
 
 #[cfg(all(unix, kani))]
 mod read_proofs;
@@ -379,6 +381,20 @@ mod stable_read_tests {
                 assert!(data.is_none());
             }
             worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn known_size_buffer_leaves_the_trailing_byte_for_the_growth_check() {
+        use std::io::{Read, Seek, Write};
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"abcd").unwrap();
+        for expected in [0, 3] {
+            file.rewind().unwrap();
+            assert_eq!(super::read_candidate_bytes(&mut file, expected).unwrap(), &b"abcd"[..expected]);
+            let mut extra = [0];
+            file.read_exact(&mut extra).unwrap();
+            assert_eq!(extra[0], b"abcd"[expected]);
         }
     }
 

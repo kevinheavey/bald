@@ -76,9 +76,8 @@ fn snapshot(arguments: &Arguments) -> Result<std::fs::File> {
     };
     if file.as_raw_fd() < 3 {
         // Leave closed stdio slots closed in the companion.
-        let private = fcntl(&file, FcntlArg::F_DUPFD_CLOEXEC(3)).context("creating private argument descriptor")?;
-        // SAFETY: successful F_DUPFD_CLOEXEC returns an independently owned fd.
-        file = unsafe { std::fs::File::from_raw_fd(private) };
+        let private = rustix::io::fcntl_dupfd_cloexec(&file, 3).context("creating private argument descriptor")?;
+        file = std::fs::File::from(private);
     }
     {
         let mut writer = std::io::BufWriter::new(&mut file);

@@ -49,7 +49,8 @@ pub fn start(paths: Vec<PathBuf>) -> Prefetch {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::os::fd::AsRawFd;
+    use rustix::io::{Errno, ReadWriteFlags, preadv2};
+    use std::io::IoSliceMut;
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -94,21 +95,18 @@ mod linux {
         /// when it is a thin archive, whose members are read ahead next.
         fn advise(self: &Arc<Self>, path: &Path) -> Option<Vec<u8>> {
             let file = std::fs::File::open(path).ok()?;
-            let fd = file.as_raw_fd();
             // Probing reads the magic without waiting: reading it outright
             // would page in a cold file's start, and it would look cached.
             let mut magic = [0u8; 8];
-            let iov = libc::iovec { iov_base: magic.as_mut_ptr().cast(), iov_len: magic.len() };
-            // SAFETY: one valid iovec over a live buffer, on an owned descriptor.
-            let read = unsafe { libc::preadv2(fd, &iov, 1, 0, libc::RWF_NOWAIT) };
-            if read >= 0 {
+            let read = preadv2(&file, &mut [IoSliceMut::new(&mut magic)], 0, ReadWriteFlags::NOWAIT);
+            if read.is_ok() {
                 if self.probed.fetch_add(1, Relaxed) + 1 >= WARM_PROBES && !self.cold.load(Relaxed) {
                     self.stop();
                 }
                 return (magic == *bald_ar::THIN_MAGIC).then(|| std::fs::read(path).ok()).flatten();
             }
             // A filesystem without RWF_NOWAIT says nothing about the cache.
-            if std::io::Error::last_os_error().raw_os_error() != Some(libc::EAGAIN) {
+            if read != Err(Errno::AGAIN) {
                 return None;
             }
             use nix::fcntl::{PosixFadviseAdvice::POSIX_FADV_WILLNEED, posix_fadvise};

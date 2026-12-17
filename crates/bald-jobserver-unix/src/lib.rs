@@ -18,7 +18,7 @@ use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::sys::eventfd::{EfdFlags, EventFd};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, RawFd};
+use std::os::fd::{AsFd, RawFd};
 #[cfg(target_os = "macos")]
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
@@ -135,10 +135,8 @@ impl Shared {
 
     /// Tokens waiting in the jobserver now.
     fn queued(&self) -> usize {
-        let mut count: libc::c_int = 0;
-        // SAFETY: FIONREAD writes a c_int and consumes nothing.
-        let ok = unsafe { libc::ioctl(self.reader.as_raw_fd(), libc::FIONREAD, &mut count) } == 0;
-        if ok { usize::try_from(count).unwrap_or(0) } else { 0 }
+        // FIONREAD returns a signed int, exposed as u64 by rustix.
+        rustix::io::ioctl_fionread(&self.reader).ok().and_then(|n| i32::try_from(n).ok()).unwrap_or(0) as usize
     }
 
     fn write_token(&self, token: u8) -> Result<(), ErrorKind> {
@@ -290,6 +288,7 @@ mod interrupt {
 /// the build's own blocking description rather than a private one.
 #[cfg(target_os = "linux")]
 fn open(auth: &str) -> Option<(File, File, bool)> {
+    use std::os::fd::AsRawFd;
     let reopen = |fd: RawFd, write: bool| {
         OpenOptions::new()
             .read(!write)

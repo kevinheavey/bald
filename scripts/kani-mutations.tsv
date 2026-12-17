@@ -75,7 +75,7 @@ INIT7	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	g
 INIT7.publish	elf-replace-index/named.rs	every_index_row_has_its_own_table_and_ordinal	index.set_len(total)	index.set_len(total - 1)	index.len() == 3
 INIT8	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	place.iter_mut().zip(share)	place.iter_mut().zip(share.iter().rev())	output[next] == symbols[i]
 INIT8.plan	elf-replace-symtab/retained.rs	retained_shares_follow_the_winning_owner	shares.into_iter().collect::<Result<_, _>>()?	shares.into_iter().rev().collect::<Result<_, _>>()?	output[next] == symbols[i]
-INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	data.set_len(data.len() + count)	data.set_len(count)	remaining == file.expected - file.read
+INIT9	input-cache-io/read_candidate.rs	only_a_complete_candidate_read_is_published	Ok(0) => return None	Ok(0) => return Some(data)	result.is_some() == (delivered >= expected)
 LAY1	layout-placement	align_interval_counts_only_surviving_bytes	u64::from(start) - u64::from(self.cum[k - 1])	off - u64::from(self.cum[k - 1])	start == kept(lo)
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY3	layout-script-regions/checks.rs	relaxed_placements_use_only_final_extents	r.used > r.length	r.used >= r.length	result.is_ok() == (end <= limit)
@@ -105,7 +105,7 @@ MEM6.cursor	binary-read/leb128.rs	short_reader_preserves_the_fallback_cursor	fal
 MEM6.signed	binary-read/leb128.rs	wide_digits_determine_value_error_and_consumption	shift == 63 && payload != 0 && payload != 0x7f	shift == 63 && payload > 1 && payload != 0x7f	(signed, s - 1) == reference(&bytes[1..], true)
 MEM7	input-archive-index/insertion/bsd.rs	six_ranlib_rows_share_the_indexed_string_table	nuls.partition_point(|&nul| nul < start)	nuls.partition_point(|&nul| nul <= start)	result.is_some() == valid
 MEM7.index	input-archive-index/insertion.rs	ranlib_nul_index_matches_each_terminator	found.push(at + nul);	found.push(nul);	found.get(n) == Some(&i)
-MEM8	input-name	partial_words_equal_the_zero_padded_suffix	word >> ((8 - n) * 8)	word >> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
+MEM8	input-name	partial_words_equal_the_zero_padded_suffix	>> ((8 - n) * 8)	>> ((7 - n) * 8)	load_partial_word(bytes, start) == expected
 MEM9	icf-partition	collisions_preserve_earliest_class	next[i] = *head;	next[i] = u32::MAX;	id as usize == first
 OPT1	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	let key = *self.heap.first()?;	let key = *self.heap.last()?;	fields(first) <= fields(flat[probe])
 OPT1.positions	call-graph-sort/cdsort/queue.rs	replacing_an_edge_preserves_survivors_and_pops_the_minimum	self.positions[key.3] = at;	self.positions[key.3] = key.3;	queue.positions[live.3] == probe

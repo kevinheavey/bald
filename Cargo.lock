@@ -5756,6 +5756,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 
@@ -6311,6 +6312,7 @@ dependencies = [
  "bald-rustc-unit-name",
  "bald-test-support-base",
  "bald-x86-features",
+ "bytemuck",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -6489,8 +6491,8 @@ version = "2.0.0"
 dependencies = [
  "bald-ar",
  "bald-execution",
- "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 
@@ -6833,6 +6835,7 @@ dependencies = [
  "libc",
  "loom",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -10295,6 +10298,7 @@ dependencies = [
  "bald-response",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 
@@ -15067,6 +15071,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 

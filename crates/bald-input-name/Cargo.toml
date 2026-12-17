@@ -12,10 +12,13 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-rustc-unit-name.workspace = true
+bytemuck.workspace = true
 libc.workspace = true
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 getrandom = "0.4.3"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 

@@ -361,34 +361,19 @@ impl NameHashContext {
     }
 }
 
-/// Fill `bytes` at `buf` with kernel entropy. False if the OS declined, which
-/// puts the caller on its own weaker fallback.
-fn os_random(buf: *mut libc::c_void, bytes: usize) -> bool {
+/// Fill the confirmation keys from the OS, leaving fallback to the caller.
+fn os_random(buf: &mut [u8]) -> bool {
     #[cfg(target_os = "linux")]
     {
-        unsafe { libc::getrandom(buf.cast(), bytes, 0) == bytes as isize }
+        // Keep glibc's vDSO fast path without a first-call symbol probe.
+        // SAFETY: the slice is writable for its length. Reject short reads
+        // just like errors, so no partially initialized key is accepted.
+        unsafe { libc::getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) == buf.len() as isize }
     }
-    // Darwin has no getrandom(2). getentropy(2) is the equivalent, capped at
-    // 256 bytes per call — far above the key size, but chunked so the cap can
-    // never silently truncate if NH_KEY_WORDS grows.
-    #[cfg(all(unix, not(target_os = "linux")))]
+    #[cfg(not(target_os = "linux"))]
     {
-        let mut done = 0usize;
-        while done < bytes {
-            let n = (bytes - done).min(256);
-            if unsafe { libc::getentropy(buf.cast::<u8>().add(done).cast(), n) } != 0 {
-                return false;
-            }
-            done += n;
-        }
-        true
-    }
-    #[cfg(windows)]
-    {
-        // SAFETY: the caller supplies a live writable region of `bytes`
-        // bytes. `getrandom` delegates to the Windows system RNG.
-        let out = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), bytes) };
-        getrandom::fill(out).is_ok()
+        // On Darwin getrandom::fill respects getentropy's 256-byte limit.
+        getrandom::fill(buf).is_ok()
     }
 }
 
@@ -671,8 +656,7 @@ impl WindowsEntry {
 
 fn generate_nh_keys(context_address: u64) -> [u64; NH_KEY_WORDS] {
     let mut keys = [0u64; NH_KEY_WORDS];
-    let bytes = std::mem::size_of_val(&keys);
-    if !os_random(keys.as_mut_ptr().cast(), bytes) {
+    if !os_random(bytemuck::cast_slice_mut(&mut keys)) {
         // Fallback entropy (containers without getrandom): ASLR + time.
         // Weaker, but the scheme degrades toward "hard to predict", never
         // toward wrong linking — equality still requires the length to

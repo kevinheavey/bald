@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
 bald-build-id-ledger.workspace = true
 bald-input-cache-format.workspace = true

@@ -2084,6 +2084,7 @@ dependencies = [
  "bald-relink-args",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -2482,6 +2483,7 @@ dependencies = [
  "bald-par",
  "bald-rustc-unit-name",
  "bald-x86-features",
+ "bytemuck",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -2899,6 +2901,7 @@ dependencies = [
  "bald-rayon",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -3326,6 +3329,7 @@ dependencies = [
  "bald-response",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 
@@ -3761,6 +3765,7 @@ dependencies = [
  "bald-par",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]

@@ -4,7 +4,6 @@ use bald_input_cache_format::CacheOutputIdentity;
 use bald_input_name::metadata_identity;
 use std::fs::{File, Metadata};
 use std::io::{self, Seek as _};
-use std::os::fd::AsRawFd as _;
 use std::path::Path;
 
 const SPARSE_ABOVE: u64 = 16 << 20;
@@ -150,11 +149,15 @@ pub fn copy(
 }
 
 pub fn reflink(source: &File, destination: &File) -> io::Result<()> {
-    // SAFETY: FICLONE takes two valid file descriptors and no pointers.
-    if unsafe { libc::ioctl(destination.as_raw_fd(), libc::FICLONE, source.as_raw_fd()) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
+    #[cfg(not(any(target_arch = "sparc", target_arch = "sparc64")))]
+    {
+        rustix::fs::ioctl_ficlone(destination, source).map_err(Into::into)
+    }
+    #[cfg(any(target_arch = "sparc", target_arch = "sparc64"))]
+    {
+        // Linux does not provide FICLONE on SPARC. Use the copy fallback.
+        let _ = (source, destination);
+        Err(io::Error::from_raw_os_error(libc::EOPNOTSUPP))
     }
 }
 
