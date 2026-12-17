@@ -7623,3 +7623,17 @@ fn lld_bitwise_assignment_to_dot_moves_to_the_address() {
     }
 }
 
+/// ld.lld defines the bounds of an init array the link lacks at the start
+/// of `.text`, so PC-relative references to them stay in range.
+#[test]
+fn lld_missing_array_bounds_sit_at_text() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea __preinit_array_start(%rip), %rax\n lea __init_array_end(%rip), %rax\n ret\n",
+    );
+    let exe =
+        link_ok(&t, "arrays", "SECTIONS { .text 0x90000000 : { *(.text) } }\n", &["-flavor", "ld.lld", "--no-fork"]);
+    assert_eq!(sym(&exe, "__preinit_array_start"), 0x9000_0000);
+    assert_eq!(sym(&exe, "__init_array_end"), 0x9000_0000);
+}
