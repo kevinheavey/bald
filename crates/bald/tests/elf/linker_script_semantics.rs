@@ -7315,3 +7315,18 @@ fn gc_keeps_the_target_of_an_exported_script_alias() {
     let line = dynsym.lines().find(|line| line.contains(" alias@")).unwrap_or_else(|| panic!("{dynsym}"));
     assert!(!line.contains(" ABS "), "{line}");
 }
+
+/// GNU ld types a script symbol in a TLS section as TLS and values it at its
+/// offset in the TLS block, so the loader resolves TLS references to it.
+#[test]
+fn script_symbol_in_a_tls_section_is_thread_local() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("t.s", ".section .tdata,\"awT\",@progbits\n.globl tv\ntv: .quad 1\n.quad 2\n");
+    let script = "SECTIONS { .tdata : { *(.tdata) tdata_end = .; } } INSERT AFTER .data;\n";
+    let lib = link_ok(&t, "tls.so", script, &["-shared"]);
+    for table in ["--dyn-syms", "--syms"] {
+        let symbols = readelf_ok(&[table, "-W"], &lib);
+        let line = symbols.lines().find(|line| line.ends_with(" tdata_end")).unwrap_or_else(|| panic!("{symbols}"));
+        assert!(line.contains("0000000000000010") && line.contains(" TLS "), "{table}: {line}");
+    }
+}
