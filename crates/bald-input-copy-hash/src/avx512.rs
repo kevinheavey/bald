@@ -2,11 +2,39 @@
 
 use crate::secret::SECRET;
 use bald_binary_read::endian::{ByteOrder, Le};
-use std::arch::x86_64::{
-    __m512i, _mm_sfence, _mm512_add_epi64, _mm512_loadu_si512, _mm512_mul_epu32, _mm512_set1_epi64,
-    _mm512_shuffle_epi32, _mm512_slli_epi64, _mm512_srli_epi64, _mm512_storeu_si512, _mm512_stream_si512,
-    _mm512_xor_si512,
-};
+use std::arch::x86_64::{__m512i, _mm_sfence, _mm512_loadu_si512, _mm512_stream_si512};
+
+type Lanes = [u64; 8];
+
+// Keep the eight independent lanes visible to LLVM inside the AVX-512F kernel.
+#[inline(always)]
+fn accumulate(acc: Lanes, data: Lanes, secret: Lanes) -> Lanes {
+    std::array::from_fn(|i| {
+        let keyed = data[i] ^ secret[i];
+        let product = (keyed & 0xffff_ffff) * (keyed >> 32);
+        // Each adjacent pair contributes its unkeyed words in reverse order.
+        acc[i].wrapping_add(data[i ^ 1]).wrapping_add(product)
+    })
+}
+
+#[inline(always)]
+fn scramble(acc: Lanes, secret: Lanes) -> Lanes {
+    std::array::from_fn(|i| (acc[i] ^ (acc[i] >> 47) ^ secret[i]).wrapping_mul(0x9e3779b1))
+}
+
+// Keep a single 512-bit accumulator across stripes. Carrying an array through
+// the loop instead makes LLVM split the arithmetic into two 256-bit halves.
+#[inline(always)]
+fn lanes_of(vector: __m512i) -> Lanes {
+    // SAFETY: both types are 64 bytes and admit every bit pattern.
+    unsafe { std::mem::transmute(vector) }
+}
+
+#[inline(always)]
+fn vector_of(lanes: Lanes) -> __m512i {
+    // SAFETY: the inverse of lanes_of.
+    unsafe { std::mem::transmute(lanes) }
+}
 
 #[derive(Clone, Copy)]
 struct Copy {
@@ -33,10 +61,7 @@ unsafe fn stripe<const NT: bool>(acc: __m512i, data: *const u8, secret: *const u
             _mm512_stream_si512(copy.dest.add(at).cast(), bytes);
         }
     }
-    let keyed = _mm512_xor_si512(data, secret);
-    let product = _mm512_mul_epu32(keyed, _mm512_srli_epi64::<32>(keyed));
-    let swapped = _mm512_shuffle_epi32::<0x4e>(data);
-    _mm512_add_epi64(_mm512_add_epi64(acc, swapped), product)
+    vector_of(accumulate(lanes_of(acc), lanes_of(data), lanes_of(secret)))
 }
 
 #[target_feature(enable = "avx512f")]
@@ -48,12 +73,11 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
         dest: unsafe { output.as_mut_ptr().add(leading) },
         len: output.len() - leading,
     };
-    let mut lanes: [u64; 8] =
+    let lanes: Lanes =
         [0xc2b2ae3d, P1, P2, 0x165667b19e3779f9, 0x85ebca77c2b2ae63, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1];
-    // SAFETY: lanes and the scramble secret both contain exactly 64 bytes.
-    let mut acc = unsafe { _mm512_loadu_si512(lanes.as_ptr().cast()) };
-    let scramble = unsafe { _mm512_loadu_si512(SECRET.as_ptr().add(128).cast()) };
-    let prime = _mm512_set1_epi64(0x9e3779b1);
+    let mut acc = vector_of(lanes);
+    // SAFETY: the last 64 bytes hold the scramble secret.
+    let scramble_secret = lanes_of(unsafe { _mm512_loadu_si512(SECRET.as_ptr().add(128).cast()) });
     let blocks = (data.len() - 1) / 1024;
     for block in 0..blocks {
         for i in 0..16 {
@@ -63,11 +87,7 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
                 stripe::<true>(acc, data.as_ptr().add(block * 1024 + i * 64), SECRET.as_ptr().add(i * 8), copy)
             };
         }
-        acc = _mm512_xor_si512(acc, _mm512_srli_epi64::<47>(acc));
-        acc = _mm512_xor_si512(acc, scramble);
-        let low = _mm512_mul_epu32(acc, prime);
-        let high = _mm512_mul_epu32(_mm512_srli_epi64::<32>(acc), prime);
-        acc = _mm512_add_epi64(low, _mm512_slli_epi64::<32>(high));
+        acc = vector_of(scramble(lanes_of(acc), scramble_secret));
     }
     let at = blocks * 1024;
     for i in 0..(data.len() - 1 - at) / 64 {
@@ -77,8 +97,7 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
     }
     // SAFETY: the input exceeds 240 bytes, and secret[121..185] is in bounds.
     acc = unsafe { stripe::<false>(acc, data.as_ptr().add(data.len() - 64), SECRET.as_ptr().add(121), copy) };
-    // SAFETY: the eight lanes supply 64 writable bytes.
-    unsafe { _mm512_storeu_si512(lanes.as_mut_ptr().cast(), acc) };
+    let lanes = lanes_of(acc);
     _mm_sfence();
     output[..leading].copy_from_slice(&data[body..body + leading]);
     let tail = leading + (copy.len & !63);
@@ -100,4 +119,23 @@ fn merge<const START: usize>(lanes: &[u64; 8], mut sum: u64) -> u64 {
     sum ^= sum >> 37;
     sum = sum.wrapping_mul(0x165667919e3779f9);
     sum ^ (sum >> 32)
+}
+
+// Exercise the arithmetic even when the runner cannot execute copy_hash.
+#[test]
+fn lane_arithmetic_matches_wide_reference() {
+    let data = std::array::from_fn(|i| P1.wrapping_mul(i as u64 + 1));
+    let secret = std::array::from_fn(|i| P2.rotate_right(7 * i as u32));
+    let initial = [u64::MAX; 8];
+    let accumulated = accumulate(initial, data, secret);
+    let scrambled = scramble(accumulated, secret);
+    for i in 0..8 {
+        let keyed = data[i] ^ secret[i];
+        let other = if i % 2 == 0 { i + 1 } else { i - 1 };
+        let product = u128::from(keyed as u32) * u128::from(keyed >> 32);
+        let sum = (u128::from(initial[i]) + u128::from(data[other]) + product) as u64;
+        assert_eq!(accumulated[i], sum);
+        let mixed = sum ^ (sum >> 47) ^ secret[i];
+        assert_eq!(scrambled[i], (u128::from(mixed) * 0x9e3779b1) as u64);
+    }
 }

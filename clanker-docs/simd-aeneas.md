@@ -90,3 +90,29 @@ little-endian native reads on x86-64, chunk selection and splitting, and
 iterator position using a checked counter. CPU feature detection must
 supply a valid token. The proofs do not establish machine-code correctness,
 runtime performance or support for other SIMD instruction families.
+
+## Checking release code generation
+
+The XXH3 copy kernel and GC rank loops have separate code generation checks
+in `.github/workflows/simd-codegen.yml`. The Lean proofs above do not cover
+these two kernels. On x86-64 Linux with the release LLVM SDK, run
+
+```sh
+cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre
+NPM_RELEASE_PACKAGES=bald cargo run --locked -p bald-npm-release -- build linux-x64-gnu
+python3 scripts/check-simd-codegen.py target/npm-artifacts/linux-x64-gnu/bald/bin/bald
+```
+
+The checker uses GNU objdump on the linked binary. It needs function
+symbols and works without AVX-512 hardware. The npm release workflow checks
+both GNU and musl binaries. Avoid global CPU feature flags when reproducing
+the build. Runtime detection selects the specialized functions.
+
+With Rust 1.100.0 the XXH3 loop needs a 512-bit accumulator between stripes.
+Keeping the accumulator as an array throughout the loop produced pairs of
+256-bit operations even though the streaming stores still used 512 bits.
+The check looks for packed arithmetic in the block loop and POPCNT in both
+rank loops. Compiler changes can alter instruction selection or loop layout.
+If a check fails, inspect the named function with
+`objdump -dC -M intel --disassemble=FUNCTION BINARY` and benchmark before
+accepting a new pattern.

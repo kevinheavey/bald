@@ -166,6 +166,10 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
             -e RUSTUP_TOOLCHAIN=1.100.0 -e NPM_RELEASE_PACKAGES rust:1.100.0-alpine3.22 \
             sh npm/build-musl.sh "$PLATFORM"
+      - name: Check SIMD in the packaged Linux x86-64 linker
+        # Manual retries may target releases that predate the checker.
+        if: startsWith(matrix.platform, 'linux-x64-') && hashFiles('scripts/check-simd-codegen.py') != ''
+        run: python3 scripts/check-simd-codegen.py "target/npm-artifacts/${{ matrix.platform }}/bald/bin/bald"
       - uses: actions/upload-artifact@v7
         with:
           name: npm-native-${{ matrix.platform }}

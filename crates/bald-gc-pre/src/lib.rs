@@ -327,37 +327,28 @@ fn rank_and_renumber(referenced: &[u64], rank: &mut [u32], edges: &mut [GcEdge])
         return;
     }
 
+    rank_and_renumber_inner(referenced, rank, edges);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "popcnt")]
+fn rank_and_renumber_popcnt(referenced: &[u64], rank: &mut [u32], edges: &mut [GcEdge]) {
+    rank_and_renumber_inner(referenced, rank, edges);
+}
+
+// Inline into both callers so count_ones uses the caller's instruction set.
+#[inline(always)]
+fn rank_and_renumber_inner(referenced: &[u64], rank: &mut [u32], edges: &mut [GcEdge]) {
     let mut acc = 0u32;
     for (w, &bits) in referenced.iter().enumerate() {
         rank[w] = acc;
         acc += bits.count_ones();
     }
     rank[referenced.len()] = acc;
-    for edge in edges {
-        if let Some(symbol) = edge.global_index() {
-            *edge = GcEdge::global_dense(dense_idx(referenced, rank, symbol));
-        }
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "popcnt")]
-unsafe fn rank_and_renumber_popcnt(referenced: &[u64], rank: &mut [u32], edges: &mut [GcEdge]) {
-    use std::arch::x86_64::_popcnt64;
-
-    let mut acc = 0u32;
-    for (w, &bits) in referenced.iter().enumerate() {
-        rank[w] = acc;
-        acc += _popcnt64(bits as i64) as u32;
-    }
-    rank[referenced.len()] = acc;
     let dense = DenseRanks::new(referenced, rank);
     for edge in edges {
-        if let Some(s) = edge.global_index() {
-            let (base, bits) = dense.word(s);
-            // Two shifts handle bit zero without a mask or a shift by 64.
-            let below = (bits << (63 - (s % 64))) << 1;
-            *edge = GcEdge::global_dense(base + _popcnt64(below as i64) as u32);
+        if let Some(symbol) = edge.global_index() {
+            *edge = GcEdge::global_dense(dense.index(symbol));
         }
     }
 }
