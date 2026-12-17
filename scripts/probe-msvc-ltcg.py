@@ -4,6 +4,7 @@ Run from an x64 VS Native Tools prompt or under Wine. See clanker-docs/msvc-ltcg
 """
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -495,6 +496,17 @@ def weak_links(directory, tools, driver, env):
         (19, ["pointer.obj", "dllcall.obj", "slot.obj", "provider.lib"]),
         (61, ["dllcall.obj", "pointer.obj", "slot.obj", "provider.lib"]),
     ]
+    dump = [tools / "link.exe", "/dump", "/headers", "provider.dll"]
+    banner = subprocess.check_output(dump if os.name == "nt" else ["wine64", *dump],
+                                     cwd=directory, env=env, stderr=subprocess.STDOUT, timeout=30)
+    version = re.search(rb"\b14\.(\d+)\.\d+\.\d+\b", banner)
+    if not version:
+        raise RuntimeError("Could not determine LINK version")
+    # LINK 14.36 changed the treatment of a late strong reference after NOLIBRARY.
+    late = ["decl1.obj", "caller.obj", "mixed.lib"]
+    legacy = int(version[1]) < 36
+    if legacy:
+        cases.append((17, late))
     for i, (result, inputs) in enumerate(cases):
         for name, linker in [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]:
             exe = f"{name}-{i}.exe"
@@ -509,7 +521,6 @@ def weak_links(directory, tools, driver, env):
         (1120, [*chain, "alt.lib"]),
         (1120, [*chain, "alt.obj"]),
         (1120, ["alias.obj", "/alternatename:alt=hook"]),
-        (1120, ["decl1.obj", "caller.obj", "mixed.lib"]),
         (1120, ["caller.obj", "decl1.obj", "alt.obj"]),
         (1120, ["caller.obj", "decl2.obj", "alt.lib"]),
         (1120, ["caller.obj", "decl4.obj", "alt.lib"]),
@@ -522,6 +533,8 @@ def weak_links(directory, tools, driver, env):
         (1169, ["dllcall.obj", "reverse.obj", "hook.obj", "provider.lib"]),
         (1169, ["dllcall.obj", "reverse.obj", "hook.lib", "provider.lib"]),
     ]
+    if not legacy:
+        failures.append((1120, late))
     for i, (code, inputs) in enumerate(failures):
         run(directory, [tools / "link.exe", "/ltcg:incremental", *FLAGS, f"/out:ref-fail-{i}.exe", *inputs],
             env, expect=code if os.name == "nt" else code & 255, diagnostic=f"LNK{code}".encode())
@@ -568,6 +581,24 @@ def bigobj_link(directory, tools, driver, env, pdbutil):
     print("Bigobj image, unwind info and multi-module PDB passed")
 
 
+def incompatible_link(directory, tools, driver, env, compiler):
+    # The reference must reject this specific pair with C1047. Some pairs
+    # actually work despite Microsoft's requirement for a toolset match.
+    compile_units(directory, tools, env, {"caller": SOURCES["caller"]}, {"caller"})
+    (directory / "f.c").write_text("int f(int x) { return x + 22; }", encoding="ascii")
+    run(directory, [compiler, "/nologo", "/c", "/O2", "/GS-", "/Zl", "/GL", "f.c"], env)
+    inputs = [*FLAGS, "/out:mixed.exe", "caller.obj", "f.obj"]
+    # C1047 is followed by the fatal LINK error LNK1257.
+    for command, code, message in [
+        ([tools / "link.exe", "/ltcg"], 1257 if os.name == "nt" else 1257 & 255, b"C1047"),
+        (driver, 1, b"MSVC LTCG failed"),
+    ]:
+        run(directory, [*command, *inputs], env, expect=code, diagnostic=message)
+        if (directory / "mixed.exe").exists():
+            raise RuntimeError("incompatible /GL input left an image")
+    print("Incompatible /GL inputs rejected by LINK and direct C2")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", default="bald.exe")
@@ -577,6 +608,7 @@ def main():
     parser.add_argument("--backend", type=Path, help="also exercise --msvc-ltcg with LINK or a Wine launcher")
     parser.add_argument("--direct-c2", action="store_true",
                         help="use --backend as the bald-c2 helper with the selected toolset's c2.dll")
+    parser.add_argument("--incompatible-cl", type=Path, help="also test a known-incompatible x64 CL against direct C2")
     parser.add_argument("--rounds", type=int, default=0, help="compare integrated links to LINK /LTCG")
     parser.add_argument("--pdbutil", help="validate /Z7 and /Zi debug builds with this llvm-pdbutil")
     parser.add_argument("--runtime", action="store_true", help="also test C++ with an installed CRT and SDK")
@@ -604,6 +636,8 @@ def main():
         tools = Path(cl).resolve().parent
     if tools.name.lower() not in ("x64", "arm64", "x86") or not (tools / "cl.exe").is_file():
         parser.error("Select the x64, x86 or ARM64 MSVC target tools")
+    if args.incompatible_cl and (not args.direct_c2 or tools.name.lower() != "x64"):
+        parser.error("--incompatible-cl requires x64 and --direct-c2")
     if args.bigobj and (tools.name.lower() != "x64" or not args.pdbutil):
         parser.error("--bigobj requires x64, --backend and --pdbutil")
     if tools.name.lower() != "x64" and (not args.pdbutil or args.zlib or args.runtime or args.rounds):
@@ -637,6 +671,10 @@ def main():
             print(name, "failed", error)
     if args.backend:
         driver = [bald, "--flavor", "lld-link", backend]
+        if args.incompatible_cl:
+            directory = root / "incompatible"
+            directory.mkdir()
+            incompatible_link(directory, tools, driver, env, args.incompatible_cl.resolve())
         if args.direct_c2 and tools.name.lower() == "x64":
             directory = root / "weak"
             directory.mkdir()

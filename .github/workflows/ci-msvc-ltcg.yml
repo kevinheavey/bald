@@ -19,14 +19,15 @@ jobs:
       BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
       # MSVC LTCG is independent of the optional LLVM LTO adapter.
-      - run: cargo build --locked -p bald-pe --no-default-features
+      - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
       - name: Check LINK and direct C2, including bigobj and PDBs
-        run: ./scripts/ci/windows-ltcg.ps1 -Bald target/debug/bald-pe.exe
+        run: ./scripts/ci/windows-ltcg.ps1 -Bald target/ci-test/bald-pe.exe -Versions
       - name: Show probe diagnostics
         if: failure()
         shell: pwsh

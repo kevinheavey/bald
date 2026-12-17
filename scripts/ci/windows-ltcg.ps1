@@ -1,5 +1,5 @@
 # Run from the repository root after loading the x64 MSVC environment.
-param([Parameter(Mandatory)][string]$Bald)
+param([Parameter(Mandatory)][string]$Bald, [switch]$Versions)
 $ErrorActionPreference = 'Stop'
 . .\scripts\windows-env.ps1 -Quiet
 $pdbutil = (Get-Command llvm-pdbutil.exe -ErrorAction Stop).Source
@@ -20,5 +20,25 @@ cl.exe /nologo /std:c++17 /W4 /O2 /EHsc /MT /D_CRT_SECURE_NO_WARNINGS /c scripts
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $Bald --flavor lld-link /subsystem:console /entry:wmainCRTStartup /out:target/bald-c2.exe target/bald-c2.obj version.lib
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --backend target/bald-c2.exe --bigobj --runtime --pdbutil $pdbutil
+$direct = @('--bald', $Bald, '--direct-c2', '--backend', 'target/bald-c2.exe', '--bigobj', '--pdbutil', $pdbutil)
+if ($Versions) { $direct += @('--rounds', '9') }
+python -u scripts/probe-msvc-ltcg.py @direct --runtime
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+if ($Versions) {
+  # Cover both weak search rules and each x64 IPDB layout. Keep the extra
+  # runs CRT-free so no alternate compiler consumes the runner's C++ headers.
+  $originalPath = $env:PATH
+  $compiler = (Get-Command cl.exe).Source
+  foreach ($toolset in '14.35', '14.50', '14.51', '14.52') {
+    $bin = Join-Path $env:RUNNER_TEMP "ltcg-$toolset\x64"
+    python scripts/ci/msvc-ltcg-tools.py $bin --toolset $toolset
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $env:PATH = "$bin;$originalPath"
+    $extra = @()
+    if ($toolset -eq '14.50') { $extra = @('--incompatible-cl', $compiler) }
+    python -u scripts/probe-msvc-ltcg.py @direct @extra
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  }
+  $env:PATH = $originalPath
+}

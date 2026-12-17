@@ -110,6 +110,9 @@ struct Host {
     virtual ULONG release() { return 1; }
     virtual HRESULT report(void *) { return E_NOTIMPL; }
     virtual HRESULT progress(DWORD, DWORD) { return S_OK; }
+    // VS 2026 reports a type-server record through this additional slot.
+    // As with report(), the caller owns and releases the record.
+    virtual HRESULT type_server(void *) { return E_NOTIMPL; }
 };
 
 struct Handles {
@@ -126,7 +129,37 @@ struct Handles {
     }
 };
 
-static Interface *load_compiler(WORD machine) {
+// The private interfaces have no compatibility guarantee. Match all four
+// version fields once, before loading code. Only the original toolset has
+// also been exercised with Hostx64 cross-target DLLs.
+static bool supported(const VS_FIXEDFILEINFO &v, WORD machine) {
+    if (HIWORD(v.dwFileVersionMS) != 19)
+        return false;
+    struct Build { WORD minor, build, revision; };
+    static constexpr Build x64[] = {
+        {29, 30159, 0}, {30, 30715, 0}, {31, 31107, 0}, {32, 31342, 0},
+        {33, 31631, 0}, {34, 31948, 0}, {35, 32217, 1}, {36, 32548, 0},
+        {37, 32826, 1}, {38, 33145, 0}, {39, 33523, 0}, {40, 33821, 0},
+        {41, 34123, 0}, {42, 34444, 0}, {43, 34810, 0}, {44, 35217, 0},
+        {44, 35230, 0}, {50, 35741, 0}, {51, 36263, 0}, {52, 37032, 0},
+        {53, 37101, 0},
+    };
+    const WORD minor = LOWORD(v.dwFileVersionMS);
+    if (machine != IMAGE_FILE_MACHINE_AMD64)
+        return minor == 44 && v.dwFileVersionLS == MAKELONG(0, 35230);
+    for (const auto &b : x64)
+        if (minor == b.minor && v.dwFileVersionLS == static_cast<DWORD>(MAKELONG(b.revision, b.build)))
+            return true;
+    return false;
+}
+
+struct Compiler {
+    Interface *handler;
+    Interface *generator;
+    bool legacy_weak;
+};
+
+static Compiler load_compiler(WORD machine) {
     const wchar_t *path = _wgetenv(L"BALD_C2_DLL");
     require(path && iswalpha(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'),
             "set BALD_C2_DLL to the absolute path of a trusted Hostx64 c2.dll");
@@ -137,9 +170,14 @@ static Interface *load_compiler(WORD machine) {
     UINT length = 0;
     require(size && GetFileVersionInfoW(path, 0, size, info.data()) &&
             VerQueryValueW(info.data(), L"\\", reinterpret_cast<void **>(&version), &length) &&
-            length >= sizeof(*version) && version->dwFileVersionMS == MAKELONG(44, 19) &&
-            version->dwFileVersionLS == MAKELONG(0, 35230),
-            "requires MSVC c2.dll 19.44.35230.0");
+            length >= sizeof(*version) && version->dwSignature == VS_FFI_SIGNATURE,
+            "requires MSVC c2.dll with version information");
+    if (!supported(*version, machine)) {
+        fprintf(stderr, "bald-c2: unsupported MSVC c2.dll %u.%u.%u.%u for machine 0x%04x\n",
+                HIWORD(version->dwFileVersionMS), LOWORD(version->dwFileVersionMS),
+                HIWORD(version->dwFileVersionLS), LOWORD(version->dwFileVersionLS), machine);
+        exit(1);
+    }
     const wchar_t *target = machine == IMAGE_FILE_MACHINE_AMD64 ? L" x64 " :
                             machine == IMAGE_FILE_MACHINE_ARM64 ? L" ARM64 " :
                             machine == IMAGE_FILE_MACHINE_I386 ? L" 386 " : nullptr;
@@ -154,14 +192,25 @@ static Interface *load_compiler(WORD machine) {
     Interface *handler = nullptr;
     require(open && SUCCEEDED(open(&gl_class, &handler_id, &handler)) && handler,
             "DllGetObjHandler rejected the /GL class or interface");
-    return handler;
+    const WORD minor = LOWORD(version->dwFileVersionMS);
+    Interface *generator = handler->query(generator_id);
+    if (minor >= 50) {
+        // VS 2026 requires the host to initialize the type-server reader
+        // before processing /Zi inputs. Use the DLL beside the selected C2.
+        std::wstring pdb(path);
+        pdb.erase(pdb.find_last_of(L"\\/") + 1);
+        pdb += L"mspdbcore.dll";
+        const wchar_t *error = nullptr;
+        generator->call(14, pdb.c_str(), &error);
+    }
+    return {handler, generator, minor < 36};
 }
 
 struct Compilation {
     Host host;
     Handles roots;
     Bytes directives;
-    Interface *handler;
+    Compiler compiler;
     Interface *object = nullptr;
     Inputs &inputs;
     Selection graph;
@@ -171,12 +220,12 @@ struct Compilation {
     };
     std::unordered_map<Bytes, Definition> ir_definitions;
 
-    explicit Compilation(Inputs &in) : handler(load_compiler(in.machine)), inputs(in) {
+    explicit Compilation(Inputs &in) : compiler(load_compiler(in.machine)), inputs(in), graph(compiler.legacy_weak) {
         // Request IPDB module information for Bald's CodeView reader.
         // Each invocation has its own fresh working directory.
         static const wchar_t *options[] = {inputs.gc ? L"-optref" : L"-msilDebug", L"-incremental", L"-ipdbgenerated.ipdb",
                                            L"-iobjgenerated.iobj", L"-tsiobj0"};
-        handler->call(4, &host, 0u, static_cast<DWORD>(std::size(options)), options);
+        compiler.handler->call(4, &host, 0u, static_cast<DWORD>(std::size(options)), options);
     }
 
     void select(Unit &unit) {
@@ -200,7 +249,7 @@ struct Compilation {
         // C2 keys the current IR unit by an opaque, stable identity.
         const void *token = &unit;
         DWORD flags = 0;
-        handler->call(11, path, inputs.machine, unit.offset, unit.size, token, 0u, &object, &flags);
+        compiler.handler->call(11, path, inputs.machine, unit.offset, unit.size, token, 0u, &object, &flags);
         require(object != nullptr, "C2 did not return an object");
         Interface *options = nullptr;
         object->call(8, &options, token);
@@ -279,11 +328,10 @@ struct Compilation {
             if (graph.external.count(name))
                 roots.values.push_back(definition.key);
         Handles empty;
-        Interface *gen = handler->query(generator_id);
         Interface *modules = nullptr, *extra = nullptr, *metadata = nullptr;
         DWORD status = 0;
         const wchar_t *args[] = {inputs.dll ? L"-GD" : L"-GA"};
-        gen->call(15, 1u, args, &roots, &empty, &empty, &modules, &extra, &status, &metadata);
+        compiler.generator->call(15, 1u, args, &roots, &empty, &empty, &modules, &extra, &status, &metadata);
         Interface *image = object->query(image_id);
         Bytes result = coff(image, inputs.machine, directives);
         std::ofstream output("generated.iobj", std::ios::binary);

@@ -785,6 +785,8 @@ cp "$(dirname "$0")/entry.obj" generated.iobj
     link(root, &[&gl, &provider], &["--flavor", "lld-link", &direct], false);
     std::fs::write(&backend, "#!/bin/sh\necho codegen-failure\nexit 1\n").unwrap();
     assert!(fail(&[&option]).contains("codegen-failure"));
+    std::fs::write(&backend, "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(fail(&[&direct]).contains("all /GL inputs were built with the selected toolset"));
     std::fs::write(&backend, "#!/bin/sh\nexit 0\n").unwrap();
     assert!(fail(&[&option]).contains("did not produce generated.iobj"));
 }

@@ -10,10 +10,24 @@ Bald skips the backend for ordinary native inputs.
 
 ## Direct C2 backend
 
-Use Visual Studio 2022 Hostx64 with **c2.dll 19.44.35230.0** (tested
-toolset directory 14.44.35207). The helper checks the file version
-and target before calling a private compiler interface. Other versions
-require separate validation. Keep the helper and Bald from the same
+Use Hostx64 tools from a matching Visual Studio installation. The helper
+checks the [exact DLL file version](../scripts/bald-c2/main.cpp) and target
+before loading C2. The toolset directory can stay the same across patches.
+For example, 14.44.35207 contains both tested 19.44 versions in different
+releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw`.
+
+| Target | Accepted C2 file versions |
+|---|---|
+| x64, VS 2019 | 19.29.30159.0 |
+| x64, VS 2022 | 19.30.30715.0, 19.31.31107.0, 19.32.31342.0, 19.33.31631.0, 19.34.31948.0, 19.35.32217.1, 19.36.32548.0, 19.37.32826.1, 19.38.33145.0, 19.39.33523.0 |
+| x64, VS 2022 | 19.40.33821.0, 19.41.34123.0, 19.42.34444.0, 19.43.34810.0, 19.44.35217.0, 19.44.35230.0 |
+| x64, VS 2026 | 19.50.35741.0, 19.51.36263.0, 19.52.37032.0, 19.53.37101.0 |
+| x86 or ARM64 | 19.44.35230.0 |
+
+VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
+backend with its matching toolset instead. VS 2026 requires `mspdbcore.dll`
+beside C2 for type-server initialization. Other versions require separate
+validation. Keep the helper and Bald from the same
 checkout. The helper is a separate build and is not installed by Cargo.
 
 From the repo root in an x64 Native Tools PowerShell session, compile the
@@ -63,7 +77,8 @@ weak search policies and asks C2 for the defaults of weak IR symbols.
 An explicit definition overrides a weak default. A weak reference alone
 searches archives for its own name only with SEARCH_LIBRARY. A strong
 reference that precedes a SEARCH_NOLIBRARY record can still pull in an
-archive definition. SEARCH_ALIAS suppresses that search. For competing
+archive definition. On 14.29 through 14.35 a later strong reference
+also triggers the search. SEARCH_ALIAS suppresses that search. For competing
 defaults, Bald keeps the first one unless a SEARCH_ALIAS replaces an
 anti-dependency. A later alias with a different default can be an error.
 
@@ -170,8 +185,11 @@ object's local symbols, COMDAT associations and final placements.
 
 ### LINK backend limits
 
-- The multi-module reader targets the observed MSVC 19.44 IPDB format
-  0x41f. It rejects unknown layouts. The `/Zi` test uses one shared
+- The [IPDB reader](../crates/bald-pe-msvc-ltcg/src/ipdb.rs) recognizes
+  x64 layouts 0x41b (19.16.27054), 0x41f (19.29–19.44, 19.50 and 19.51)
+  and 0x420 (19.52–19.53). Format 0x41f has three x64 record layouts.
+  The reader checks table spans against the selected record sizes.
+  Cross-target support remains limited to 19.44. The `/Zi` test uses one shared
   compiler PDB on x64.
 - Discovery depends on LINK's English search diagnostics and ordinary
   library filenames. Differing path aliases, case rules and name collisions
@@ -248,8 +266,17 @@ In the [Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/run
 both backends passed the archive, callback, DLL, PDB and C++ runtime tests
 with MSVC 14.44.35207. Direct C2 matched LINK on 44 successful weak links
 and 15 expected rejections. The bigobj test validated the image and unwind
-data and found 34,000 line ranges in each of the two PDBs. This job uses a
-debug build and checks correctness only.
+data and found 34,000 line ranges in each of the two PDBs. That run used
+a debug build.
+
+The focused job now uses an optimized build. It runs 14.44 with the CRT
+and stages 14.35, 14.50, 14.51 and 14.52 for CRT-free direct C2 probes.
+Those cover both weak search rules and all direct x64 IPDB layouts.
+The 14.50 run passes the 14.44 compiler to `--incompatible-cl` to check
+that both linkers reject the mismatched inputs without leaving an image.
+Nine timed rounds rotate link order for small direct and archive inputs.
+The medians include process startup and exclude building and running the
+test programs. Use them as a smoke test, not an application benchmark.
 
 ### Results with MSVC 19.44.35230 under Wine 10.0
 

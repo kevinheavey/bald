@@ -4,37 +4,24 @@
 use anyhow::{Context, Result, ensure};
 use bald_codeview_types::u32_at;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_SCN_LNK_REMOVE};
+use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SCN_LNK_REMOVE};
 use rustc_hash::FxHashMap;
 use std::{fs, path::Path};
 
 pub mod archive;
+mod ipdb;
 pub mod manifest;
 mod scopes;
 
 const SYMBOLS: &[u8] = b".debug$S";
 const TYPES: &[u8] = b".debug$T";
 
-// Only the 19.44 layout observed with incremental LINK. Offsets are
-// relative to the table descriptor. Reject unknown layouts before using
-// them to associate functions with their source and type information.
-fn table(bytes: &[u8], at: usize, stride: usize) -> Result<std::slice::ChunksExact<'_, u8>> {
-    let start = at.checked_add(u32_at(bytes, at)? as usize).context("invalid IPDB table offset")?;
-    let len = (u32_at(bytes, at + 4)? as usize).checked_mul(stride).context("invalid IPDB table size")?;
-    let body = bytes.get(start..).and_then(|b| b.get(..len)).context("truncated IPDB table")?;
-    Ok(body.chunks_exact(stride))
-}
-
 fn groups(obj: &CoffObject<'_>, db: &[u8]) -> Result<Vec<Vec<usize>>> {
-    ensure!(
-        u32_at(db, 0)? == 0x7f512e48 && u32_at(db, 4)? == 0x41f && u32_at(db, 12)? == 19 && u32_at(db, 16)? == 44,
-        "multi-module LTCG debug information requires MSVC 19.44 IPDB format 0x41f"
-    );
+    let tables = ipdb::tables(db, obj.header.machine)?;
     let mut units = Vec::new();
     let mut by_id = FxHashMap::default();
     let mut owners = FxHashMap::default();
-    let extra = if obj.header.machine == IMAGE_FILE_MACHINE_ARM64 { 4 } else { 0 };
-    for record in table(db, 0x30, 56 + extra)? {
+    for record in tables.modules {
         let id = u32_at(record, 0)?;
         let start = u32_at(record, 12)? as usize;
         ensure!(start > 0 && start < obj.sections.len(), "invalid LTCG module section");
@@ -46,7 +33,7 @@ fn groups(obj: &CoffObject<'_>, db: &[u8]) -> Result<Vec<Vec<usize>>> {
         units.push(vec![start - 1, start]);
     }
     // Function and data records share the module, type and symbol prefix.
-    for record in table(db, 0x38, 280)?.chain(table(db, 0x40, 44 + extra)?) {
+    for record in tables.functions.chain(tables.data) {
         let reference = u32_at(record, 8)?;
         // The high bit distinguishes a COFF symbol index from an IPDB offset.
         if reference & 0x8000_0000 == 0 {
@@ -194,18 +181,11 @@ pub fn split(bytes: &mut [u8], ipdb: &Path) -> Result<Vec<Vec<u8>>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CoffObject, SYMBOLS, groups, put, source, table};
+    use super::{CoffObject, SYMBOLS, groups, put, source};
 
     #[test]
     fn invalid_ipdb_ranges_and_layouts_fail_closed() {
-        let mut db = [0u8; 64];
-        put(&mut db, 0x30, 16);
-        put(&mut db, 0x34, u32::MAX);
-        assert!(table(&db, 0x30, 56).is_err());
-        put(&mut db, 0x34, 0);
-        assert_eq!(table(&db, 0x30, 56).unwrap().len(), 0);
-        put(&mut db, 0x30, 17);
-        assert!(table(&db, 0x30, 56).is_err());
+        let db = [0u8; 64];
         let mut header = [0u8; 20];
         header[..2].copy_from_slice(&0x8664u16.to_le_bytes());
         let obj = CoffObject::parse("input", &header).unwrap();

@@ -1032,10 +1032,10 @@ been run on a native Windows loader.
 
 - The MSVC-style PE driver has [experimental MSVC LTCG](msvc-ltcg.md)
   for x64, x86 and ARM64. Use `--msvc-c2=<absolute-path-to-bald-c2.exe>`
-  with `BALD_C2_DLL` for direct code generation on MSVC 19.44.35230.0,
-  or `--msvc-ltcg=<absolute-path-to-link.exe>` for Microsoft LINK.
-  Both require a matching Microsoft toolset. Multi-module PDB support
-  targets MSVC 19.44. By default Bald rejects selected
+  with `BALD_C2_DLL` for direct code generation on the listed x64 builds
+  from VS 2019 through VS 2026. x86 and ARM64 require 19.44.35230.0.
+  Use `--msvc-ltcg=<absolute-path-to-link.exe>` for Microsoft LINK,
+  including VS 2017 x64. Both require a matching Microsoft toolset. By default Bald rejects selected
   `/GL` objects. The `/LTCG` flag alone leaves that unchanged.
 - GCC `-flto` MinGW objects need GCC's plugin, which bald drives only for
   ELF; PE links report slim ones as unsupported IR. Fat objects link from

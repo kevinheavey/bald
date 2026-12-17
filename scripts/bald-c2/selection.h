@@ -3,13 +3,19 @@
 #pragma once
 
 struct Selection {
+    const bool legacy_weak;
+    explicit Selection(bool legacy) : legacy_weak(legacy) {}
+
     struct Weak {
         DWORD search;
         bool earlier_reference;
         Bytes ir_default;
 
-        bool search_library() const {
+        bool search_library(bool legacy, bool strong) const {
+            // Before LINK 14.36 a strong reference after a NOLIBRARY
+            // declaration also opened the archive search.
             return search == IMAGE_WEAK_EXTERN_SEARCH_LIBRARY ||
+                   (legacy && strong && search == IMAGE_WEAK_EXTERN_SEARCH_NOLIBRARY) ||
                    (earlier_reference && search != IMAGE_WEAK_EXTERN_SEARCH_ALIAS);
         }
     };
@@ -120,7 +126,7 @@ struct Selection {
                 if (defined.count(name))
                     continue;
                 auto policy = weak.find(name);
-                if (policy == weak.end() || policy->second.search_library()) {
+                if (policy == weak.end() || policy->second.search_library(legacy_weak, request->second)) {
                     auto found = index.find(name);
                     if (found != index.end() && !found->second->selected) {
                         if (policy != weak.end() && !found->second->ir) {

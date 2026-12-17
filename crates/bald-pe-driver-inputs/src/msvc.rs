@@ -214,6 +214,10 @@ fn generate<'a>(
     let detail = || {
         let mut text =
             format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        if pe.msvc_c2 && text.trim().is_empty() {
+            return "C2 exited without diagnostics. Check that all /GL inputs were built with the selected toolset"
+                .into();
+        }
         // Show the original paths for numbered inputs in LINK diagnostics.
         for (staged, original) in files.lines().zip(paths.iter()) {
             let name = staged.trim_start_matches("/wholearchive:");
