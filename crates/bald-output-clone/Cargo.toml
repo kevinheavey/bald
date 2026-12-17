@@ -25,5 +25,6 @@ tempfile.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
 bald-memory-advice.workspace = true
 nix = { workspace = true, features = ["fs"] }

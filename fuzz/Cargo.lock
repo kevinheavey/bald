@@ -3636,6 +3636,7 @@ dependencies = [
  "libc",
  "memmap2",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -3788,6 +3789,7 @@ name = "bald-output-spare"
 version = "9.0.0"
 dependencies = [
  "bald-input-cache-io",
+ "bald-output-stage",
  "bald-output-stat",
  "libc",
  "nix",
@@ -3863,8 +3865,8 @@ dependencies = [
 name = "bald-path-exchange"
 version = "1.0.0"
 dependencies = [
- "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]

@@ -22,7 +22,6 @@
 
 use std::fs::File;
 use std::io;
-use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -75,21 +74,7 @@ pub fn claim(spare: &Path, source: &File, wait: Duration) -> Option<File> {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    // An overlay's lease does not see who maps the file under it.
-    let fs = nix::sys::statfs::fstatfs(&file).ok()?;
-    if fs.filesystem_type() == nix::sys::statfs::OVERLAYFS_SUPER_MAGIC {
-        return None;
-    }
-    // SAFETY: fcntl on a descriptor this function owns.
-    unsafe {
-        // The lease is given back at once: while it is held, whoever opens
-        // the file waits, and this process is signalled.
-        let fd = file.as_raw_fd();
-        let leased = libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) == 0;
-        if !leased || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0 {
-            return None;
-        }
-    }
+    bald_output_stage::staging::check_unused(&file).ok()?;
     (file.metadata().ok()?.nlink() == 1).then_some(file)
 }
 

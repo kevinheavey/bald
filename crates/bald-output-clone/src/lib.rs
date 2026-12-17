@@ -40,16 +40,21 @@ impl Drop for Ready {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn clone_to(source: &File, path: &Path) -> io::Result<bool> {
+    use nix::NixPath as _;
+    use rustix::fs::{CWD, CloneFlags, fclonefileat};
+    // Reject invalid paths, but allow a copy fallback if cloning fails.
+    path.with_nix_path(|name| fclonefileat(source, CWD, name, CloneFlags::empty()).is_ok()).map_err(Into::into)
+}
+
 /// Prepare a fresh inode. Small executables copy sequentially: scattered APFS
 /// COW faults cost more than copying their bytes. Larger files and side artifacts
 /// share their blocks where supported; unsupported filesystems return None.
 pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Option<Ready>> {
     #[cfg(target_os = "macos")]
     {
-        use std::os::fd::AsRawFd as _;
-        use std::os::unix::ffi::OsStrExt as _;
         use std::os::unix::fs::PermissionsExt as _;
-        let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
         let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
         // Bounded to 2 MiB: larger images must keep work proportional to
         // changed pages, rather than copying the entire executable.
@@ -71,8 +76,7 @@ pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Op
             drop(change);
             return Ok(Some(ready));
         }
-        // SAFETY: an owned source descriptor and a NUL-terminated destination.
-        if unsafe { libc::fclonefileat(source.as_raw_fd(), libc::AT_FDCWD, name.as_ptr(), 0) } != 0 {
+        if !clone_to(source, path)? {
             return Ok(None);
         }
         let opened = File::options().read(true).write(true).open(path);
@@ -472,7 +476,6 @@ mod changed {
 
     /// None when the file cannot be cloned as `old`; the caller writes it whole.
     pub(super) fn replace(path: &Path, old: &[u8], new: &[u8]) -> Option<io::Result<()>> {
-        use std::os::unix::ffi::OsStrExt as _;
         let source = std::fs::File::open(path).ok()?;
         if source.metadata().ok()?.len() != old.len() as u64 {
             return None;
@@ -480,11 +483,7 @@ mod changed {
         let mut name = path.as_os_str().to_owned();
         name.push(format!(".{}.{}.clone", std::process::id(), unique()));
         let temporary = std::path::PathBuf::from(name);
-        let c_name = std::ffi::CString::new(temporary.as_os_str().as_bytes()).ok()?;
-        // SAFETY: an owned source descriptor and a NUL-terminated destination.
-        if unsafe { libc::fclonefileat(std::os::fd::AsRawFd::as_raw_fd(&source), libc::AT_FDCWD, c_name.as_ptr(), 0) }
-            != 0
-        {
+        if !super::clone_to(&source, &temporary).ok()? {
             return None;
         }
         let result = write_changed(&temporary, old, new).and_then(|()| std::fs::rename(&temporary, path));

@@ -62,6 +62,30 @@ impl std::error::Error for ReuseRefusal {
     }
 }
 
+/// Check that the output has no other opens or mappings at this instant.
+/// Callers must still control its names until they finish writing.
+#[cfg(target_os = "linux")]
+pub fn check_unused(file: &std::fs::File) -> Result<(), ReuseRefusal> {
+    use std::os::fd::AsRawFd as _;
+    // OverlayFS mappings retain a backing file rather than the
+    // overlay descriptor. Its lease can succeed while the backing
+    // inode is still mapped, so it cannot prove in-place reuse safe.
+    let fs = nix::sys::statfs::fstatfs(file).map_err(|err| ReuseRefusal::Filesystem(err.into()))?;
+    if fs.filesystem_type() == nix::sys::statfs::OVERLAYFS_SUPER_MAGIC {
+        return Err(ReuseRefusal::OverlayFs);
+    }
+    let fd = file.as_raw_fd();
+    // Release immediately. An opener waits and sends SIGIO while we
+    // hold the lease. SAFETY: file keeps fd live for both calls and
+    // F_SETLEASE takes an integer lock type.
+    if unsafe {
+        libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) != 0 || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0
+    } {
+        return Err(ReuseRefusal::ExclusiveLease(std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 impl Staging {
     /// The working file for `path` in this link: `working_path_of` this
     /// process, unless another live link in the process holds that name,
@@ -225,23 +249,7 @@ impl Staging {
         }
         #[cfg(target_os = "linux")]
         {
-            use std::os::fd::AsRawFd as _;
-            // OverlayFS mappings retain a backing file rather than the
-            // overlay descriptor. Its lease can succeed while the backing
-            // inode is still mapped, so it cannot prove in-place reuse safe.
-            let fs = nix::sys::statfs::fstatfs(file).map_err(|err| ReuseRefusal::Filesystem(err.into()))?;
-            if fs.filesystem_type() == nix::sys::statfs::OVERLAYFS_SUPER_MAGIC {
-                return Err(ReuseRefusal::OverlayFs);
-            }
-            let fd = file.as_raw_fd();
-            // SAFETY: fcntl on a descriptor this file owns.
-            if unsafe {
-                libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) != 0
-                    || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0
-            } {
-                return Err(ReuseRefusal::ExclusiveLease(std::io::Error::last_os_error()));
-            }
-            Ok(())
+            check_unused(file)
         }
         #[cfg(not(target_os = "linux"))]
         {

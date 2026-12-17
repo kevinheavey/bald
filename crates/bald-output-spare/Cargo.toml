@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-output-stage.workspace = true
 nix = { workspace = true, features = ["fs"] }
 bald-input-cache-io.workspace = true
 bald-output-stat.workspace = true
