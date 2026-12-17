@@ -12,7 +12,7 @@ use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_reloc_target::{
-    RelocTargetContext, check_literal_target, own_reloc_target, reloc_target, section_in_addr,
+    RelocTargetContext, check_literal_target, reloc_target, section_in_addr, subtractor_span,
 };
 use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_GOT_LOAD_PAGE21,
@@ -116,9 +116,20 @@ impl<'a> RelocContext<'a> {
         let obj = &self.objects[oi.index()];
         let width = from.width();
         let mut output = relocation_field(out, field, width, &obj.name)?;
-        let addend = i128::from(output.read_signed()) + i128::from(explicit_addend);
+        let mut addend = i128::from(output.read_signed()) + i128::from(explicit_addend);
         // A section-based target folds its in-object address into the field.
         check_literal_target(self.objects, oi, to, addend + i128::from(section_in_addr(self.objects, oi, from)))?;
+        let mut span = span;
+        // As for a plain pointer, a C-string symbol plus an addend that
+        // reaches another string resolves through the atom holding it.
+        if to.is_extern()
+            && let Ok(offset) = i64::try_from(addend)
+            && let Some(target) = self.symbol_plus(oi, Some(SymbolId::from_raw(to.symbolnum())), offset)
+        {
+            let own = reloc_target(&self.target_context(), oi, to)?;
+            span += i128::from(target) - i128::from(own);
+            addend = 0;
+        }
         output.write_signed(subtractor_value(span, addend, width, &obj.name)?);
         Ok(())
     }
@@ -172,34 +183,6 @@ impl<'a> RelocContext<'a> {
         }
         self.sections.addr_in_input_section(self.out_secs, self.placements, oi, value, section.input_section)
     }
-}
-
-/// `to - from` for a SUBTRACTOR pair. In `__eh_frame` the `to` end names the
-/// copy defined in its own object: an FDE describes the code beside it (see
-/// `own_reloc_target`).
-///
-/// A section-based end resolves to its section's output address, while the
-/// assembler folded that end's in-object ADDRESS into the field, which holds
-/// `to_in - from_in + addend`; each such section's in-object address comes
-/// off here, so that adding the field gives the output difference.
-#[inline]
-fn subtractor_span(
-    target_context: &RelocTargetContext<'_>,
-    oi: ObjectId,
-    sec: &MachoSection,
-    from: RelocationInfo,
-    to: RelocationInfo,
-) -> Result<i128> {
-    let objects = target_context.objects;
-    let from_addr = reloc_target(target_context, oi, from)?;
-    let to_addr = if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
-        own_reloc_target(target_context, oi, to)?
-    } else {
-        reloc_target(target_context, oi, to)?
-    };
-    let to_in = i128::from(section_in_addr(objects, oi, to));
-    let from_in = i128::from(section_in_addr(objects, oi, from));
-    Ok(difference(to_addr, from_addr) - to_in + from_in)
 }
 
 /// A GOT reference must name a symbol: the slot is the symbol's. One named

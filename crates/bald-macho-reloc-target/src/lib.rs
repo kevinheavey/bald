@@ -3,7 +3,7 @@ pub mod liveness;
 use anyhow::{Result, bail};
 use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameId, ObjectNames, diagnostic_symbol};
 use bald_macho_types::RelocationInfo;
 use bald_par::Once;
@@ -244,4 +244,32 @@ pub fn own_reloc_target(context: &RelocTargetContext<'_>, oi: ObjectId, r: Reloc
         }
     }
     reloc_target(context, oi, r)
+}
+
+/// `to - from` for a SUBTRACTOR pair. In `__eh_frame` the `to` end names the
+/// copy defined in its own object: an FDE describes the code beside it (see
+/// `own_reloc_target`).
+///
+/// A section-based end resolves to its section's output address, while the
+/// assembler folded that end's in-object ADDRESS into the field, which holds
+/// `to_in - from_in + addend`; each such section's in-object address comes
+/// off here, so that adding the field gives the output difference.
+#[inline]
+pub fn subtractor_span(
+    target_context: &RelocTargetContext<'_>,
+    oi: ObjectId,
+    sec: &MachoSection,
+    from: RelocationInfo,
+    to: RelocationInfo,
+) -> Result<i128> {
+    let objects = target_context.objects;
+    let from_addr = reloc_target(target_context, oi, from)?;
+    let to_addr = if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
+        own_reloc_target(target_context, oi, to)?
+    } else {
+        reloc_target(target_context, oi, to)?
+    };
+    let to_in = i128::from(section_in_addr(objects, oi, to));
+    let from_in = i128::from(section_in_addr(objects, oi, from));
+    Ok(i128::from(to_addr) - i128::from(from_addr) - to_in + from_in)
 }

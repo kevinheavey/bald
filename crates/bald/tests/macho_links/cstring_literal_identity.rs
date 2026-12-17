@@ -115,3 +115,31 @@ fn string_aliases_survive_renames_merges_and_edits() {
         }
     }
 }
+
+/// A relative pointer `_sa + 6 - .` whose C-string minuend plus its addend
+/// reaches the next string resolves through the atom that holds the byte, as
+/// a plain pointer does. Bald added the addend to `_sa`'s own atom, so when
+/// the next string was folded into an earlier object's copy, the relative
+/// pointer landed on unrelated bytes.
+#[test]
+fn relative_pointers_past_a_string_follow_the_folded_next_string() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let earlier = t.cc(
+            arch,
+            ".section __TEXT,__cstring,cstring_literals\nLz:.asciz \"zzzzzzzz\"\nLh:.asciz \"hello\"\n\
+             .data\n.globl _bb\n_bb:.quad Lz, Lh\n.subsections_via_symbols\n",
+        );
+        let relative = t.cc(
+            arch,
+            ".section __TEXT,__cstring,cstring_literals\n_sa:.asciz \"abc\"\n_sb:.asciz \"hello\"\n\
+             .section __TEXT,__const\n.globl _rel\n.p2align 2\n_rel:.long _sa + 6 - .\n\
+             .data\n.globl _abs\n.p2align 3\n_abs:.quad _sa + 6\n.subsections_via_symbols\n",
+        );
+        let image = Image::read(&t.link(arch, &[earlier.as_path(), relative.as_path()], &[], false, false));
+        let rel = image.value("_rel");
+        let target = rel.wrapping_add_signed(i64::from(image.u32(rel) as i32));
+        assert_eq!(image.bytes(image.u64(image.value("_abs")), 1), b"l", "{arch}: absolute pointer");
+        assert_eq!(target, image.u64(image.value("_abs")), "{arch}: the relative pointer missed the folded string");
+    }
+}
