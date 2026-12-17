@@ -59,14 +59,22 @@ struct Unit {
     seed: u64,
     constants: [u32; 8],
     steps: [u32; 3],
+    /// The length of the unit's array: a change moves data, which Bald
+    /// re-places in codegen units rather than patches.
+    length: u32,
+    /// Compiled with -msimd128: the module's target features follow.
+    simd: bool,
 }
 
 impl Unit {
     fn new(rng: &mut Rng) -> Self {
+        let seed = rng.next_u64();
         Self {
-            seed: rng.next_u64(),
+            seed,
             constants: std::array::from_fn(|_| rng.range(1, 999)),
             steps: std::array::from_fn(|_| rng.range(0, 4)),
+            length: 4,
+            simd: seed & 2 != 0,
         }
     }
 
@@ -80,7 +88,7 @@ impl Unit {
             }
         }
         let storage = if tls { "_Thread_local" } else { "static" };
-        writeln!(source, "int g{index}[4] = {{{a},{b},{c},{d}}};").unwrap();
+        writeln!(source, "int g{index}[{}] = {{{a},{b},{c},{d}}};", self.length).unwrap();
         writeln!(source, "const char s{index}[] = \"s{text:06}\";").unwrap();
         writeln!(source, "{storage} int counter{index};").unwrap();
         for (k, (value, steps)) in [x, y, z].into_iter().zip(self.steps).enumerate() {
@@ -104,6 +112,11 @@ impl Unit {
         if rng.chance(40) {
             let step = &mut self.steps[rng.range(0, 3) as usize];
             *step = if rng.chance(50) { step.saturating_sub(1) } else { (*step + 1).min(5) };
+        } else if rng.chance(25) {
+            // Moving data makes the edit a re-place, which must also keep
+            // the target features right.
+            self.length = rng.range(4, 16);
+            self.simd ^= rng.chance(40);
         } else {
             let old = &mut self.constants[rng.range(0, 8) as usize];
             let options = [*old + 1, *old ^ 1, rng.range(1, 999), rng.range(1000, 100000)];
@@ -115,6 +128,9 @@ impl Unit {
 struct Case<'a> {
     root: &'a Path,
     tools: &'a Tools,
+    /// Units named like rustc's codegen units, which Bald may re-place:
+    /// rewrite in an image that is then not the scratch link's bytes.
+    rcgu: bool,
     wide: bool,
     mode: &'static Mode,
     shape: Inputs,
@@ -145,12 +161,18 @@ impl<'a> Case<'a> {
         if matches!(shape, Inputs::Repeated) {
             link_flags.push("--allow-multiple-definition");
         }
-        let units = (0..count).map(|_| Unit::new(rng)).collect();
-        Self { root, tools, wide, mode, shape, units, compile_flags, link_flags }
+        let units: Vec<Unit> = (0..count).map(|_| Unit::new(rng)).collect();
+        // From a draw already made, so a seed's other choices stay as they were.
+        let rcgu = units[0].seed % 2 == 1;
+        // Re-places need the room an incremental link keeps.
+        if rcgu && !link_flags.contains(&"--incremental") {
+            link_flags.push("--incremental");
+        }
+        Self { root, tools, rcgu, wide, mode, shape, units, compile_flags, link_flags }
     }
 
     fn object(&self, index: usize) -> PathBuf {
-        self.root.join(format!("f{index}.o"))
+        self.root.join(if self.rcgu { format!("f{index}.rcgu.o") } else { format!("f{index}.o") })
     }
 
     fn compile(&self, index: usize) -> Result<(), String> {
@@ -160,6 +182,7 @@ impl<'a> Case<'a> {
         checked(
             Command::new(&self.tools.clang)
                 .args(&self.compile_flags)
+                .args(self.units[index].simd.then_some("-msimd128"))
                 .arg("-c")
                 .arg(path)
                 .arg("-o")
@@ -216,7 +239,7 @@ impl<'a> Case<'a> {
         if !result.status.success() {
             return Err(format!("{command:?}: {}\n{stderr}", result.status));
         }
-        for (marker, verdict) in [("patch-link", "patch"), ("null-link", "null")] {
+        for (marker, verdict) in [("patch-link", "patch"), ("null-link", "null"), ("replace-link", "replace")] {
             if stderr.contains(marker) {
                 return Ok(verdict);
             }
@@ -234,6 +257,8 @@ impl<'a> Case<'a> {
         let cache = self.root.join("out.cache");
         let scratch = self.root.join("scratch/out.wasm");
         self.link(&image, &cache)?;
+        // Since a re-place, until a full link: the image keeps its layout.
+        let mut diverged = false;
         for _ in 0..4 {
             for _ in 0..rng.range(1, 3) {
                 let index = rng.range(0, self.units.len() as u32) as usize;
@@ -243,28 +268,174 @@ impl<'a> Case<'a> {
             self.pack()?;
             let verdict = self.link(&image, &cache)?;
             *tally.entry(verdict).or_default() += 1;
+            diverged = match verdict {
+                "replace" => true,
+                "full" => false,
+                _ => diverged,
+            };
             self.link(&scratch, Path::new("0"))?;
-            bytes_equal(&image, &scratch).map_err(|error| {
+            // A re-placed image differs in layout: it must agree in what
+            // it imports, exports and declares, and in what it does.
+            let same = if diverged { same_facts(&image, &scratch) } else { bytes_equal(&image, &scratch) };
+            same.map_err(|error| {
                 format!(
-                    "{verdict} relink ({}, {:?}, {:?} {:?}): {error}",
-                    self.mode.name, self.shape, self.compile_flags, self.link_flags
+                    "{verdict} relink ({}, {:?}, {:?} {:?}, rcgu {}): {error}",
+                    self.mode.name, self.shape, self.compile_flags, self.link_flags, self.rcgu
                 )
             })?;
-            if verdict == "patch"
+            if (verdict == "patch" || diverged)
                 && !self.wide
                 && self.mode.name == "static"
                 && let Some(node) = &self.tools.node
             {
-                checked(
-                    Command::new(node).args(["-e",
-                        "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\nconsole.log(new WebAssembly.Instance(m, {env: {}}).exports.run());",
-                    ]).arg(&image),
-                    60,
-                )?;
+                let run = |image: &Path| {
+                    checked(
+                        Command::new(node).args(["-e",
+                            "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\nconsole.log(new WebAssembly.Instance(m, {env: {}}).exports.run());",
+                        ]).arg(image),
+                        60,
+                    )
+                };
+                let ran = run(&image)?;
+                if diverged && ran != run(&scratch)? {
+                    return Err(format!("the re-placed image's run() differs from the scratch link's: {ran}"));
+                }
             }
         }
         Ok(())
     }
+}
+
+/// What a module imports and exports, its target features and producers,
+/// and the names it gives functions, each sorted: what a re-placed image
+/// must share with the scratch link, whatever its layout (it may also
+/// name the dead functions it keeps).
+#[derive(Debug, Default, PartialEq)]
+struct Facts {
+    imports: Vec<String>,
+    exports: Vec<String>,
+    features: Vec<String>,
+    producers: Vec<String>,
+    function_names: Vec<String>,
+}
+
+fn facts(path: &Path) -> Result<Facts, String> {
+    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let truncated = || format!("{} is truncated", path.display());
+    let leb = |p: &mut usize| -> Result<usize, String> {
+        let (mut value, mut shift) = (0usize, 0);
+        loop {
+            let byte = *bytes.get(*p).ok_or_else(truncated)?;
+            *p += 1;
+            value |= usize::from(byte & 0x7f) << shift;
+            shift += 7;
+            if byte < 0x80 {
+                return Ok(value);
+            }
+        }
+    };
+    let name = |p: &mut usize| -> Result<String, String> {
+        let len = leb(p)?;
+        let text = bytes.get(*p..*p + len).ok_or_else(truncated)?;
+        *p += len;
+        Ok(String::from_utf8_lossy(text).into_owned())
+    };
+    let byte = |p: &mut usize| -> Result<u8, String> {
+        *p += 1;
+        bytes.get(*p - 1).copied().ok_or_else(truncated)
+    };
+    let (mut facts, mut types, mut p) = (Facts::default(), Vec::new(), 8);
+    while p < bytes.len() {
+        let id = byte(&mut p)?;
+        let end = leb(&mut p)? + p;
+        let mut q = p;
+        match id {
+            1 => {
+                for _ in 0..leb(&mut q)? {
+                    byte(&mut q)?;
+                    let params: Vec<u8> = (0..leb(&mut q)?).map(|_| byte(&mut q)).collect::<Result<_, _>>()?;
+                    let results: Vec<u8> = (0..leb(&mut q)?).map(|_| byte(&mut q)).collect::<Result<_, _>>()?;
+                    types.push(format!("{params:x?}->{results:x?}"));
+                }
+            }
+            2 => {
+                for _ in 0..leb(&mut q)? {
+                    let (module, field) = (name(&mut q)?, name(&mut q)?);
+                    let what = match byte(&mut q)? {
+                        0 => types.get(leb(&mut q)?).cloned().unwrap_or_default(),
+                        1 => {
+                            byte(&mut q)?;
+                            let flags = leb(&mut q)?;
+                            (0..1 + (flags & 1)).try_for_each(|_| leb(&mut q).map(drop))?;
+                            "table".into()
+                        }
+                        2 => {
+                            let flags = leb(&mut q)?;
+                            (0..1 + (flags & 1)).try_for_each(|_| leb(&mut q).map(drop))?;
+                            format!("memory {flags}")
+                        }
+                        3 => format!("global {:x} {}", byte(&mut q)?, byte(&mut q)?),
+                        kind => format!("kind {kind} {} {}", byte(&mut q)?, leb(&mut q)?),
+                    };
+                    facts.imports.push(format!("{module}.{field} {what}"));
+                }
+            }
+            7 => {
+                for _ in 0..leb(&mut q)? {
+                    let export = name(&mut q)?;
+                    facts.exports.push(format!("{export} {}", byte(&mut q)?));
+                    leb(&mut q)?;
+                }
+            }
+            0 => match name(&mut q)?.as_str() {
+                "target_features" => {
+                    for _ in 0..leb(&mut q)? {
+                        facts.features.push(format!("{}{}", byte(&mut q)? as char, name(&mut q)?));
+                    }
+                }
+                "producers" => {
+                    for _ in 0..leb(&mut q)? {
+                        let field = name(&mut q)?;
+                        for _ in 0..leb(&mut q)? {
+                            facts.producers.push(format!("{field}: {} {}", name(&mut q)?, name(&mut q)?));
+                        }
+                    }
+                }
+                "name" => {
+                    while q < end {
+                        let (sub, len) = (byte(&mut q)?, leb(&mut q)?);
+                        if sub == 1 {
+                            let mut r = q;
+                            for _ in 0..leb(&mut r)? {
+                                leb(&mut r)?;
+                                facts.function_names.push(name(&mut r)?);
+                            }
+                        }
+                        q += len;
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        p = end;
+    }
+    for list in [&mut facts.imports, &mut facts.exports, &mut facts.features, &mut facts.producers] {
+        list.sort();
+    }
+    facts.function_names.sort();
+    facts.function_names.dedup();
+    Ok(facts)
+}
+
+fn same_facts(live: &Path, scratch: &Path) -> Result<(), String> {
+    let (mut live, scratch) = (facts(live)?, facts(scratch)?);
+    // A re-place keeps the bodies it leaves dead, and their names.
+    live.function_names.retain(|name| scratch.function_names.contains(name));
+    if live == scratch {
+        return Ok(());
+    }
+    Err(format!("the re-placed image's facts differ from the scratch link's:\n{live:#?}\n{scratch:#?}"))
 }
 
 fn number(name: &str, default: u64) -> u64 {
