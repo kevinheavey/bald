@@ -200,10 +200,7 @@ impl<'a> Lto<'a> {
                 }
                 library.path
             };
-            let mut args = opts.llvm_args.clone();
-            if opts.shared_memory() {
-                args.push(SHARED_MEMORY_ATTRIBUTES.to_owned());
-            }
+            let mut args = llvm_args(opts);
             if let Some(level) = opts.lto_optimization {
                 args.push(format!("-O{level}"));
             }
@@ -630,10 +627,7 @@ impl<'a> Lto<'a> {
                 }
                 worker_modules.push(bald_llvm_lto_types::Module { identifier: &compiler_names[i], bytes, resolutions });
             }
-            let mut llvm_args = opts.llvm_args.clone();
-            if opts.shared_memory() {
-                llvm_args.push(SHARED_MEMORY_ATTRIBUTES.to_owned());
-            }
+            let llvm_args = llvm_args(opts);
             bald_llvm_lto_adapter::adapter::compile_tasks(
                 self.compiled()?,
                 bald_llvm_lto_adapter::adapter::Request {
@@ -786,4 +780,24 @@ fn partial_links_never_promise_llvm_local_binding() {
         assert_eq!(LtoBinding::for_output(OutputKind::Executable, symbolic).local_bit(false), 0);
         assert_eq!(LtoBinding::for_output(OutputKind::Executable, symbolic).local_bit(true), 4);
     }
+}
+
+/// The `-mllvm` options for code generation. LLVM 22's backend no longer
+/// takes Wasm's exception model from `-wasm-enable-eh` or `-wasm-enable-sjlj`;
+/// wasm-ld sets it for them, as this does unless an `-exception-model` is given.
+fn llvm_args(opts: &crate::Options) -> Vec<String> {
+    let mut args = opts.llvm_args.clone();
+    let option = |a: &String| {
+        let a = a.trim_start_matches('-');
+        a.split_once('=').map_or((a.to_owned(), true), |(n, v)| (n.to_owned(), !matches!(v, "false" | "0")))
+    };
+    let set = |name: &str| args.iter().rev().map(option).find(|(n, _)| n == name).is_some_and(|(_, on)| on);
+    let model = args.iter().any(|a| option(a).0 == "exception-model");
+    if (set("wasm-enable-eh") || set("wasm-enable-sjlj")) && !model {
+        args.push("-exception-model=wasm".to_owned());
+    }
+    if opts.shared_memory() {
+        args.push(SHARED_MEMORY_ATTRIBUTES.to_owned());
+    }
+    args
 }

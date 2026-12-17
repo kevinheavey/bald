@@ -259,6 +259,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                 continue;
             }
             flush!()?;
+            if thin && !noted {
+                lto.note_inputs(members.iter().map(|member| member.data));
+            }
             note_inputs!(bytes);
             for member in members {
                 if bald_llvm_lto::is_bitcode(member.data) {

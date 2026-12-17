@@ -34,11 +34,34 @@ impl<'p, 'a> Inputs<'p, 'a> {
         Some(Input { index, entry, bytes })
     }
 
-    /// Discover LTO inputs without consuming either paths or staged results.
-    pub fn remaining(&mut self, par: &bald_par::Par, context: &InputContext<'a>) -> impl Iterator<Item = &'a [u8]> {
+    /// Discover LTO inputs without consuming either paths or staged results,
+    /// with the member files of thin archives, whose bitcode libLTO reads too.
+    pub fn remaining(&mut self, par: &bald_par::Par, context: &InputContext<'a>) -> Vec<&'a [u8]> {
         let inputs = self.staged.get_or_insert_with(|| stage(par, context, self.paths.as_slice()).into_iter());
-        inputs.as_slice().iter().map_while(|input| input.as_ref().ok().copied())
+        let inputs = inputs.as_slice().iter().zip(self.paths.as_slice());
+        let mut found = Vec::new();
+        for (bytes, (path, _)) in inputs.map_while(|(input, path)| input.as_ref().ok().map(|&bytes| (bytes, path))) {
+            found.push(bytes);
+            found.extend(thin_members(par, context, path, bytes));
+        }
+        found
     }
+}
+
+/// The contents of a thin archive's members, which a malformed archive
+/// leaves out: the loader reports it.
+fn thin_members<'a>(
+    par: &bald_par::Par,
+    context: &InputContext<'a>,
+    path: &std::path::Path,
+    bytes: &'a [u8],
+) -> Vec<&'a [u8]> {
+    if !bytes.starts_with(bald_ar::THIN_MAGIC) {
+        return Vec::new();
+    }
+    let members =
+        bald_input_archive::parse_archive_with_unique_names_at_path::<false>(par, context, "", path, bytes, true);
+    members.map(|members| members.into_iter().map(|member| member.data).collect()).unwrap_or_default()
 }
 
 fn stage<'a>(
@@ -146,14 +169,14 @@ mod tests {
         let missing = path.join("missing");
         let paths = [(path.clone(), false), (missing.clone(), false), (path.clone(), false)];
         let mut inputs = super::Inputs::streaming(&paths);
-        let noted = inputs.remaining(par, &context).collect::<Vec<_>>();
+        let noted = inputs.remaining(par, &context);
         assert_eq!(noted.len(), 1);
         let first = inputs.next(par, &context).unwrap();
         assert_eq!(first.index, 0);
         assert_eq!(first.entry, &paths[0]);
         let staged = first.bytes.unwrap();
         assert!(std::ptr::eq(noted[0], staged));
-        assert_eq!(inputs.remaining(par, &context).count(), 0);
+        assert_eq!(inputs.remaining(par, &context).len(), 0);
         let failed = inputs.next(par, &context).unwrap();
         assert_eq!(failed.index, 1);
         assert_eq!(failed.entry, &paths[1]);
