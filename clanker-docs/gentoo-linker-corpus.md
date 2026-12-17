@@ -258,6 +258,28 @@ Decisions and fixes from the pilot:
   root's `FEATURES` omits `binpkg-request-signature` because locally built
   dependency packages are unsigned. The binhost's own packages are still
   verified.
+- **Rebuilt dependencies (2026-12-17).** A job's `--usepkg-exclude` (the
+  binhost's binary built against other USE) also kept out the binary package
+  an earlier corpus job built from the same version and USE: backfill pass 3
+  compiled webkit-gtk 18 times and qttools 85 times, one job at a time behind
+  the build lock. `install-deps.py` now records source builds
+  (`corpus-built/`) and lifts the exclusion and the lock wait for them; a
+  failed round (a slot conflict with a reused Qt package) retries with the
+  full exclusion. A waiting job also held a runner slot, so pass 3 runs 56
+  workers on a queue interleaved by category.
+- **Store check (2026-12-17).** `tools/verify-store.py` (corpus work
+  directory) hashed all 610,145 store objects against their names: none
+  differ. It keeps a verified list, so the check before a release covers
+  only new objects.
+- **Replay exit mismatches (2026-12-17).** Of 236,000 Bald replays, 8 fail
+  where the reference links, none a Bald bug: 5 syslinux `R_386_16` links in
+  `-pie -z notext`, refused in LLD mode on purpose
+  (`clanker-docs/compatibility.md`; a branch writing LLD's records,
+  `parked/i386-lld-narrow-dynamic`, is unmerged); 2 stockfish GCC LTO links
+  whose assembler `.incbin`s an `nn-*.nnue` file the capture does not record
+  (the reference replay passes only because LLD ignores the plugin); 1
+  snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
+  links on rerun.
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU
