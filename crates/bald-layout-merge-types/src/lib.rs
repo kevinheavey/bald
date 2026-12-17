@@ -158,6 +158,10 @@ impl OutputSection {
     pub fn script_index(&self) -> Option<usize> {
         self.script_id().map(|id| id.0)
     }
+    /// A linker-made section of `name` that no script description produced.
+    pub fn linker_made(&self, name: &[u8]) -> bool {
+        self.script_index().is_none() && self.backend_metadata.produced() && self.name.as_ref() == name
+    }
     #[inline]
     pub fn script_id(&self) -> Option<ScriptCommandId> {
         self.script_command

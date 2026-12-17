@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from relr_encode_mir import ROOT, check, functions
 
 HERE = Path(__file__).resolve().parent
@@ -321,7 +322,7 @@ def replay(tmp,linker):
     build_probe(tmp/"probe.rs",tmp/"probe",{"bald_elf_types","bald_elf_arch_dynamic",
                 "bald_layout_merge_types","bald_reloc","bald_reloc_scan","bald_got_types","bald_elf_ppc64"})
     (tmp/"results").write_bytes(subprocess.check_output([tmp/"probe"]))
-    subprocess.run(["lean","-DwarningAsError=true","--run",HERE/"DynBackendReplay.lean",tmp],check=True)
+    subprocess.run([*lean_command("DynBackendReplay"), tmp], check=True)
 
 
 def verify(tmp):

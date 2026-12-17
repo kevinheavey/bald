@@ -238,6 +238,22 @@ pub fn write(
         if matches!(iplt.arch, Arch::Riscv64 | Arch::Riscv64Be) && !reach {
             anyhow::bail!("the .iplt at {stubs:#x} cannot reach .igot at {slots:#x}");
         }
+        let (stub_area, slot_area) = (&iplt.outsecs[iplt.sections.iplt], &iplt.outsecs[iplt.sections.igot]);
+        // x86-64 stubs jump through a disp32, aarch64 ones load with ADRP:
+        // a script can put the slots out of either's reach (GNU ld refuses
+        // x86-64's: "PC-relative offset overflow in PLT entry").
+        let reaches = if iplt.arch == Arch::X86_64 {
+            bald_output_plt::reach::disp32(stub_area, slot_area)
+        } else if matches!(iplt.arch, Arch::Aarch64 | Arch::Aarch64Be) {
+            bald_output_plt::reach::adrp(stub_area, slot_area)
+        } else {
+            true
+        };
+        if !reaches {
+            return Err(bald_error::unsupported(format!(
+                "PC-relative offset overflow: the .iplt at {stubs:#x} cannot reach its slots at {slots:#x}"
+            )));
+        }
         write_iplt(par, out, iplt)?;
     }
     write_veneers(out, veneers)?;

@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import HERE, build_probe
 
 
@@ -114,8 +115,7 @@ def run(linker, root):
                         args += ["-T", "order.ld"]
                     subprocess.run([*args, *(f"{i}.o" for i in reversed(range(count)))],
                                    check=True, cwd=case)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE/"DynMergeReplay.lean", root],
-                   check=True)
+    subprocess.run([*lean_command("DynMergeReplay"), root], check=True)
 
 
 if __name__ == "__main__":

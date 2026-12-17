@@ -9,6 +9,9 @@ use bald_wasm_object::object::{Import, Object};
 use bald_wasm_resolution::link::{encounter, same_function_type, signature_mismatch};
 use hashbrown::{HashMap, HashSet};
 
+/// How bald-wasm-archive-lto names the objects LTO compiles.
+pub const LTO_OBJECT: &str = "<LTO object ";
+
 /// Kind, TLS attribute, import module, explicit name and first referring input.
 pub type ImportNames<'a> = HashMap<&'a str, (u8, bool, &'a str, Option<&'a str>, usize)>;
 
@@ -29,6 +32,38 @@ pub fn explicit_name(names: &ImportNames<'_>, symbol: &bald_wasm_object::object:
 /// explicit import name or module must agree with the references before it,
 /// and a reference without an explicit name takes the one given elsewhere.
 pub fn import_names<'a>(objects: &[Object<'a>], active: &[bool], defs: &Definitions<'a>) -> Result<ImportNames<'a>> {
+    names_except(objects, active, defs, &HashSet::new())
+}
+
+/// wasm-ld checks import spellings before a definition of another type
+/// turns the references it met into trapping stubs: check them while they
+/// are still references, when a name `applies`. Names that LTO objects
+/// define are left to [`import_names`]: wasm-ld forgets their spelling at
+/// the IR definition.
+pub fn check_before_stubs(
+    objects: &[Object<'_>],
+    active: &[bool],
+    defs: &Definitions<'_>,
+    applies: impl Fn(&str) -> bool,
+) -> Result<()> {
+    let ir: HashSet<&str> = (objects.iter().zip(active))
+        .filter(|(o, a)| **a && o.name.starts_with(LTO_OBJECT))
+        .flat_map(|(o, _)| o.symbols.iter().filter(|s| !s.local() && !s.undefined()).map(|s| s.name))
+        .collect();
+    if (objects.iter().zip(active)).any(|(o, &a)| {
+        a && o.import_constraints.iter().any(|&si| applies(o.symbols[si].name) && !ir.contains(o.symbols[si].name))
+    }) {
+        names_except(objects, active, defs, &ir)?;
+    }
+    Ok(())
+}
+
+fn names_except<'a>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    defs: &Definitions<'a>,
+    skip: &HashSet<&str>,
+) -> Result<ImportNames<'a>> {
     // Unresolved imports already share their spelling check. Only a constrained
     // declaration resolved by a later definition needs additional history.
     let constrained: HashSet<_> = objects
@@ -39,9 +74,9 @@ pub fn import_names<'a>(objects: &[Object<'a>], active: &[bool], defs: &Definiti
         .filter(|name| defs.contains_key(name))
         .collect();
     if constrained.is_empty() {
-        collect_names::<false>(objects, active, defs, &constrained)
+        collect_names::<false>(objects, active, defs, &constrained, skip)
     } else {
-        collect_names::<true>(objects, active, defs, &constrained)
+        collect_names::<true>(objects, active, defs, &constrained, skip)
     }
 }
 
@@ -50,6 +85,7 @@ fn collect_names<'a, const ORDERED: bool>(
     active: &[bool],
     defs: &Definitions<'a>,
     constrained: &HashSet<&str>,
+    skip: &HashSet<&str>,
 ) -> Result<ImportNames<'a>> {
     let mut names = ImportNames::new();
     // Where wasm-ld first meets a definition of each constrained name: a
@@ -63,10 +99,21 @@ fn collect_names<'a, const ORDERED: bool>(
             }
         }
     }
+    // Each name's declaration type and whether a direct call has fixed it:
+    // a call of another type replaces an address-only declaration, import
+    // spelling and all, before its spelling is respelled to match.
+    let mut typed: HashMap<&str, ((usize, usize), bool)> = HashMap::new();
+    // wasm-ld meets IR references as direct calls where their bitcode is,
+    // which LTO objects do not record: their names keep their first spelling.
+    let ir_referenced: HashSet<&str> = (objects.iter().zip(active))
+        .filter(|(o, a)| ORDERED && **a && o.name.starts_with(LTO_OBJECT))
+        .flat_map(|(o, _)| o.symbols.iter().filter(|s| s.kind == 0 && s.undefined()).map(|s| s.name))
+        .collect();
     for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
         for (si, s) in o.symbols.iter().enumerate() {
             if !s.undefined()
                 || s.local()
+                || (!skip.is_empty() && skip.contains(s.name))
                 || (ORDERED && o.redirected_imports.contains(&si))
                 || if ORDERED {
                     defined.get(s.name).is_some_and(|&first| encounter(objects, (oi, si)) > first)
@@ -88,6 +135,23 @@ fn collect_names<'a, const ORDERED: bool>(
             let import_module = import.map_or("", |i| i.module);
             let name = import.filter(|_| s.flags & 0x40 != 0).map(|i| i.name);
             let tls = s.kind == 1 && s.flags & 0x100 != 0;
+            if ORDERED && s.kind == 0 {
+                let called = o.is_called_directly(si);
+                match typed.get_mut(s.name) {
+                    Some((ty, was_called)) => {
+                        if called
+                            && !*was_called
+                            && !ir_referenced.contains(s.name)
+                            && !same_function_type(objects, *ty, (oi, si))?
+                        {
+                            names.remove(s.name);
+                            *ty = (oi, si);
+                        }
+                        *was_called |= called;
+                    }
+                    None => drop(typed.insert(s.name, ((oi, si), called))),
+                }
+            }
             let (kind, first_tls, module, first_name, first) =
                 names.entry(s.name).or_insert((s.kind, tls, import_module, name, oi));
             ensure!(*kind == s.kind, "symbol kind mismatch for {}", s.name);
@@ -201,6 +265,18 @@ pub fn signature_conflicts(
     if mixed.is_empty() {
         return Ok(());
     }
+    // wasm-ld meets an IR reference as a call, so by the time LTO's calls
+    // come, the declaration that typed the symbol can no longer give way:
+    // the first native call, else the first native declaration, else LTO's.
+    let mut typed = HashMap::<&str, [Option<(usize, usize)>; 3]>::new();
+    for (name, r) in unresolved().filter(|(name, _)| mixed.contains(name)) {
+        let slot = if objects[r.0].name.starts_with(LTO_OBJECT) {
+            2
+        } else {
+            usize::from(!objects[r.0].is_called_directly(r.1))
+        };
+        typed.entry(name).or_default()[slot].get_or_insert(r);
+    }
     let mut called = HashMap::new();
     let mut reported = HashSet::new();
     let mut errors = Vec::new();
@@ -208,7 +284,10 @@ pub fn signature_conflicts(
         if !objects[r.0].is_called_directly(r.1) {
             continue;
         }
-        let &mut other = called.entry(name).or_insert(r);
+        let &mut mut other = called.entry(name).or_insert(r);
+        if objects[r.0].name.starts_with(LTO_OBJECT) {
+            other = typed[name].into_iter().flatten().next().unwrap_or(other);
+        }
         if !same_function_type(objects, other, r)? && reported.insert(name) {
             errors.push(signature_mismatch(objects, name, other, r)?);
         }
@@ -293,4 +372,22 @@ pub fn direct_calls(
         .collect();
     initializer_functions(objects, active, globals, resolve, &mut functions);
     functions
+}
+
+/// What wasm-ld's one symbol for each unresolved function says that its
+/// references do not: hidden, if the reference it met first is; called, if
+/// IR refers to it, wherever LTO's code then takes only its address.
+pub fn undefined_function_traits<'a>(objects: &[Object<'a>], active: &[bool]) -> [HashSet<&'a str>; 2] {
+    let (mut first, mut ir) = (HashMap::new(), HashSet::new());
+    for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
+        for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.undefined() && !s.local()) {
+            let met = (encounter(objects, (oi, si)), s.flags & 4 != 0);
+            let entry = first.entry(s.name).or_insert(met);
+            *entry = met.min(*entry);
+            if o.name.starts_with(LTO_OBJECT) {
+                ir.insert(s.name);
+            }
+        }
+    }
+    [first.into_iter().filter(|(_, (_, hidden))| *hidden).map(|(name, _)| name).collect(), ir]
 }

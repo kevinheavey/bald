@@ -40,6 +40,7 @@ bald-wasm-memory-layout.workspace = true
 bald-wasm-memory-values.workspace = true
 bald-wasm-imports.workspace = true
 bald-wasm-import-names.workspace = true
+bald-wasm-object.workspace = true
 bald-wasm-gc-roots.workspace = true
 bald-wasm-gc-walk.workspace = true
 bald-wasm-archive-resolve.workspace = true

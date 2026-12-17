@@ -19,7 +19,7 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                 &[],
                 (None, None, true),
                 (None, Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
-                (false, true, false, false),
+                (false, true, false),
                 (0, 1),
             )
             .lma
@@ -38,7 +38,7 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     &[],
                     (None, None, false),
                     (None, Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
-                    (false, flavor, false, false),
+                    (false, flavor, false),
                     (0, 1)
                 )
                 .lma
@@ -53,7 +53,7 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     &[],
                     (None, None, false),
                     (Some(0x9001), Some(LoadAnchor { vma: 0x8000, lma: Lma::new(0x1001) }), None),
-                    (false, flavor, false, false),
+                    (false, flavor, false),
                     (0, 1)
                 )
                 .lma
@@ -85,7 +85,7 @@ fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
                     std::slice::from_ref(&region),
                     (None, Some(0), true),
                     (None, None, None),
-                    (false, false, false, false),
+                    (false, false, false),
                     (3, 8),
                 )
                 .lma

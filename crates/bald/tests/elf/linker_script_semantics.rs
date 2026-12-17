@@ -7216,3 +7216,128 @@ fn inserted_rodata_keeps_merged_strings() {
         assert_eq!(run.stdout, b"hello\n", "{}", linker.display());
     }
 }
+
+/// Only GNU ld's default script provides `__executable_start`: under a
+/// replacing script a weak reference stays zero, and a strong one is undefined.
+#[test]
+fn replacing_script_leaves_executable_start_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let weak = t.add_source(
+        "w.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.weak __executable_start\n.quad __executable_start\n",
+    );
+    let script =
+        t.write("t.ld", "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) } }\n");
+    let exe = t.path("w");
+    Command::new(bald_bfd_executable()).arg("-T").arg(&script).arg(&weak).arg("-o").arg(&exe).checked_output();
+    assert!(symbol_value(&exe, "__executable_start").is_none_or(|value| value == 0));
+    let data = readelf_ok(&["-x", ".data"], &exe);
+    assert!(data.contains("00000000 00000000"), "{data}");
+}
+
+/// GNU ld keeps the previous section's LMA-to-VMA delta for a section that
+/// `-Tdata` or `--section-start` places, as for any other without AT.
+#[test]
+fn section_start_keeps_the_inherited_load_delta() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .x,\"aw\"\n.quad 2\n");
+    let script = "SECTIONS { . = 0x10000; .text : AT(0x90000) { *(.text) } .data : { *(.data) } .x : { *(.x) } }\n";
+    for (name, flag) in [("tdata", "-Tdata=0x40000"), ("start", "--section-start=.x=0x40000")] {
+        let exe = link_ok(&t, name, script, &[flag]);
+        let loads = readelf_ok(&["-lW"], &exe);
+        let load = loads.lines().find(|line| line.contains(" LOAD ") && line.contains("0x0000000000040000"));
+        let load = load.unwrap_or_else(|| panic!("{flag}:\n{loads}"));
+        assert!(load.contains("0x00000000000c0000"), "{flag}: {load}");
+    }
+}
+
+/// ld.lld moves a linker-made section with an INSERTed description of its
+/// name, as GNU ld does.
+#[test]
+fn lld_insert_moves_linker_made_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: .cfi_startproc\nmov $60, %eax\nmov $42, %edi\nsyscall\n.cfi_endproc\n.data\n.quad 2\n",
+    );
+    let script = t.write("i.ld", "SECTIONS { .eh_frame : { *(.eh_frame) } } INSERT AFTER .data;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("i");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let sections = section_table(&exe);
+    let addr = |name: &str| sections.iter().find(|(n, ..)| n == name).unwrap_or_else(|| panic!("{name}")).1;
+    assert!(addr(".eh_frame") > addr(".data"), "{sections:?}");
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+}
+
+/// An x86-64 IFUNC stub reaches its slot with a 32-bit displacement: slots a
+/// script puts farther away are refused, as GNU ld refuses them, not wrapped.
+#[test]
+fn iplt_slots_out_of_reach_are_refused() {
+    let Some(mut t) = object_fixture() else { return };
+    t.add_source(
+        "i.s",
+        ".text\n.type impl,@function\nimpl: ret\n.type ifn,@gnu_indirect_function\nifn: lea impl(%rip), %rax\nret\n\
+         .globl caller\ncaller: call ifn\nret\n",
+    );
+    let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } .iplt : { *(.iplt) }\n\
+                  .rela.dyn : { *(.rela.iplt) } . = 0x200000000; .got : { *(.got) *(.igot) }\n\
+                  .got.plt : { *(.got.plt) *(.igot.plt) } .data : { *(.data) } }\n";
+    let stderr = link_err(&t, "far", script, &["-static"]);
+    assert!(stderr.contains("cannot reach"), "{stderr}");
+}
+
+/// GNU ld reverses a legacy `.ctors` list it puts in `.init_array` under
+/// `-r` too, relocations included, so constructors keep their run order.
+#[test]
+fn relocatable_reverses_ctors_placed_in_init_array() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("c.s", ".text\n.globl f1, f2\nf1: ret\nf2: ret\n.section .ctors,\"aw\"\n.quad f1\n.quad f2\n");
+    let out = link_ok(&t, "c.o", "SECTIONS { .init_array : { KEEP(*(.ctors)) } }\n", &["-r"]);
+    let relocations = readelf_ok(&["-rW"], &out);
+    let at = |name: &str| {
+        let line = relocations.lines().find(|line| line.contains(" R_X86_64_64 ") && line.contains(name));
+        line.unwrap_or_else(|| panic!("{name}:\n{relocations}")).split_whitespace().next().unwrap().to_string()
+    };
+    assert_eq!((at("f2"), at("f1")), ("0000000000000000".to_string(), "0000000000000008".to_string()));
+}
+
+/// An exported script alias keeps its target's section under --gc-sections.
+#[test]
+fn gc_keeps_the_target_of_an_exported_script_alias() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("l.s", ".section .text.impl,\"ax\"\n.globl impl\n.type impl,@function\nimpl: mov $42, %eax\nret\n");
+    let map = t.write("v.map", "V { global: alias; local: *; };\n");
+    let args = ["-shared", "--gc-sections", "--version-script", map.to_str().unwrap()];
+    let lib = link_ok(&t, "alias.so", "alias = impl;\n", &args);
+    let dynsym = readelf_ok(&["--dyn-syms", "-W"], &lib);
+    let line = dynsym.lines().find(|line| line.contains(" alias@")).unwrap_or_else(|| panic!("{dynsym}"));
+    assert!(!line.contains(" ABS "), "{line}");
+}
+
+/// GNU ld types a script symbol in a TLS section as TLS and values it at its
+/// offset in the TLS block, so the loader resolves TLS references to it.
+#[test]
+fn script_symbol_in_a_tls_section_is_thread_local() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("t.s", ".section .tdata,\"awT\",@progbits\n.globl tv\ntv: .quad 1\n.quad 2\n");
+    let script = "SECTIONS { .tdata : { *(.tdata) tdata_end = .; } } INSERT AFTER .data;\n";
+    let lib = link_ok(&t, "tls.so", script, &["-shared"]);
+    for table in ["--dyn-syms", "--syms"] {
+        let symbols = readelf_ok(&[table, "-W"], &lib);
+        let line = symbols.lines().find(|line| line.ends_with(" tdata_end")).unwrap_or_else(|| panic!("{symbols}"));
+        assert!(line.contains("0000000000000010") && line.contains(" TLS "), "{table}: {line}");
+    }
+}
+
+/// An orphan `.tbss` that precedes `.tdata` would sit inside PT_TLS's file
+/// image, so every thread would start with `.tdata`'s bytes in it.
+#[test]
+fn gnu_orphan_tbss_below_tdata_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("t.s", ".section .tbss,\"awT\",@nobits\n.zero 8\n.section .tdata,\"awT\",@progbits\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n";
+    let error = link_err(&t, "tbss", script, &[]);
+    assert!(error.contains("lies below the initialized TLS data"), "{error}");
+}

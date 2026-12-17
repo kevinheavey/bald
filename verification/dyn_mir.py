@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import build_probe, HERE
 
 
@@ -24,8 +25,7 @@ def run(linker, tmp):
     subprocess.run([linker, "-shared", "-soname", "d.so", "-o", "d.so", "d.o"], cwd=tmp, check=True)
     with (tmp / "runs").open("w") as out:
         subprocess.run([tmp / "probe", "d.so"], cwd=tmp, stdout=out, check=True)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynMirReplay.lean",
-                    tmp / "loader.mir", tmp / "runs"], check=True)
+    subprocess.run([*lean_command("DynMirReplay"), tmp / "loader.mir", tmp / "runs"], check=True)
 
 
 if __name__ == "__main__":

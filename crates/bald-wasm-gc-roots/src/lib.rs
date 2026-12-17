@@ -249,6 +249,9 @@ pub fn prepare<'ctx, 'a>(
             }
         }
     }
+    // wasm-ld checks import spellings of references met before a definition
+    // even when that definition's type turns them into trapping stubs.
+    bald_wasm_import_names::check_before_stubs(&objects, &active, &defs, |name| defs.contains_key(name))?;
     let mut signature_stubs = recover_signature_mismatches(
         &mut objects,
         &active,

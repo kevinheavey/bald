@@ -114,7 +114,7 @@ fn definitions_keep_input_and_generated_names_after_object_changes() {
     let generated_name = objects[0].symbols[1].name.as_ptr();
     let input_name = objects[0].symbols[0].name.as_ptr();
     let (defs, _) = bald_test_support_par::par(|par| {
-        definitions(par, &objects, &[true], &Options::default(), &mut vec![], &crate::lto::Lto::new(), None, &[])
+        definitions(par, &objects, &[true], &Options::default(), &mut vec![], &crate::lto::Lto::new(), None, &[], &[])
     })
     .unwrap();
     let key = defs.get_key_value("borrowed").unwrap().0;

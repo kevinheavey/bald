@@ -146,7 +146,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
     select_comdats(objects, active, &mut HashSet::new());
     // Recompute after retiring generated objects: the previous merged
     // symbol table can hide a native definition behind an LTO winner.
-    let (native_defs, _) = definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[])?;
+    let (native_defs, _) = definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[], &[])?;
     let symbol_groups: Vec<HashMap<_, _>> = objects
         .iter()
         .map(|object| {

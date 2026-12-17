@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{Be, ByteOrder, Le};
+pub mod reach;
 pub mod thumb;
 use bald_elf_abi::{Elf32RangeError, Rel32, Rela};
 use bald_elf_arch_dynamic::{plt_entry_size, plt0_size, r_jump_slot};

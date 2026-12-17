@@ -30,7 +30,7 @@ pub(crate) fn normalize<'a>(
 /// Replace discarded definitions by imports. Relocations, constructors
 /// and elements refer to symbol slots, which stay put. Raw indices in
 /// initializers, exports and names must follow the expanded import prefix.
-fn declare(object: &mut Object<'_>, missing: &[usize]) {
+pub(crate) fn declare(object: &mut Object<'_>, missing: &[usize]) {
     let before = [object.imports.len(), 0, object.globals.len(), 0, object.tag_imports.len()];
     let mut moved = hashbrown::HashMap::new();
     for &si in missing {

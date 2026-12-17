@@ -758,6 +758,19 @@ pub fn gc_finish<'link>(
             late_roots.push(target);
         }
     }
+    // An exported alias keeps its target, as GNU ld keeps an export's section.
+    for (name, &target) in &alias_edges {
+        let Some(id) = resolution.lookup_idx(name) else { continue };
+        let global = &resolution.globals[id.index()];
+        if if keep_exported {
+            matches!(global.visibility(), 0 | 3)
+                && version_script.is_none_or(|v| v.classify_global::<true>(&resolution.globals, id.index()).is_some())
+        } else {
+            dynamic_globals.contains(&Some(id))
+        } {
+            late_roots.push(target);
+        }
+    }
     let mut changed = false;
     if !alias_edges.is_empty() {
         for (fi, file) in files.iter().enumerate() {

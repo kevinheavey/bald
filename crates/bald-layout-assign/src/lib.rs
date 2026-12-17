@@ -310,6 +310,12 @@ pub fn assign_addresses<'link>(
     } else {
         Vec::new()
     };
+    if !options.sections.lld {
+        let outsecs = &layout.sections.outsecs;
+        type_tls_script_symbols(resolution, &symbols, |i| {
+            outsecs.get(i).is_some_and(|s| s.flags & bald_elf_types::SHF_TLS != 0)
+        });
+    }
     let mut resolve_context = GlobalResolveContext::new(
         files,
         &layout,
@@ -905,6 +911,52 @@ fn moved_from_removed_sections(
                     SymbolSection::Section(SectionRef::Output(kept.get()))
                 }
             };
+        }
+    }
+}
+
+/// GNU ld types a script symbol in a TLS section as TLS, so its records carry
+/// its offset in the TLS block, as the loader reads it.
+fn type_tls_script_symbols(
+    resolution: &mut Resolution<'_>,
+    symbols: &bald_layout_assign_state::PreparedSymbols,
+    tls: impl Fn(usize) -> bool,
+) {
+    use bald_script_expr::eval::SymbolSection;
+    for (name, section) in &symbols.script_sym_sections {
+        let (SymbolSection::Section(owner)
+        | SymbolSection::Input(owner)
+        | SymbolSection::DotIn(owner)
+        | SymbolSection::BodyDot(owner)) = section
+        else {
+            continue;
+        };
+        let index = match owner {
+            bald_script_env::SectionRef::Output(index) => Some(*index as usize),
+            bald_script_env::SectionRef::Name(name) => symbols.by_name.get(name.as_bytes()).map(|id| id.index()),
+            bald_script_env::SectionRef::Undefined => None,
+        };
+        let Some(global) = resolution.lookup_idx(name).filter(|global| {
+            index.is_some_and(&tls) && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
+        }) else {
+            continue;
+        };
+        let symbols = &mut resolution.script_symbols;
+        match symbols.binary_search_by_key(&global, |symbol| symbol.global) {
+            Ok(at) if symbols[at].sym_type == bald_elf_types::STT_NOTYPE => {
+                symbols[at].sym_type = bald_elf_types::STT_TLS
+            }
+            Ok(_) => {}
+            Err(at) => symbols.insert(
+                at,
+                bald_resolve_types::ScriptSymbol {
+                    global,
+                    sym_type: bald_elf_types::STT_TLS,
+                    section: bald_resolve_types::ScriptSection::Evaluated,
+                    alias: None,
+                    thumb: false,
+                },
+            ),
         }
     }
 }

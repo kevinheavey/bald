@@ -189,6 +189,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     &lto,
                     archive_pool.as_deref(),
                     &[],
+                    &bitcode_positions,
                 )?;
                 break (defs, variants, duplicate_warnings, HashSet::new());
             }
@@ -563,6 +564,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     &lto,
                     archive_pool.as_deref(),
                     &suspensions,
+                    &bitcode_positions,
                 )?;
                 keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
                 break (defs, variants, duplicate_warnings, lazy_data);

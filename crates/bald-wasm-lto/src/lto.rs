@@ -107,6 +107,8 @@ pub struct Lto<'a> {
     dirty: bool,
     pub generated: Vec<usize>,
     pub winning_bitcode: HashSet<String>,
+    /// The input of each name in `winning_bitcode`.
+    pub winning_inputs: hashbrown::HashMap<String, usize>,
     pub winning_comdats: HashSet<String>,
     /// The bitcode releases of the link's inputs, for choosing libLTO.
     producers: bald_llvm_lto_adapter::discovery::Producers,
@@ -446,6 +448,7 @@ impl<'a> Lto<'a> {
             module_positions[input] = position;
         }
         self.winning_bitcode.clear();
+        self.winning_inputs.clear();
         let groups = if self.inputs.iter().any(|(_, metadata)| {
             metadata.symbols.iter().any(|(_, flags)| flags & bald_llvm_wasm_metadata::wasm_metadata::COMDAT != 0)
         }) {
@@ -571,6 +574,7 @@ impl<'a> Lto<'a> {
                     });
                     if prevailing && coalesced {
                         self.winning_bitcode.insert(name.to_owned());
+                        self.winning_inputs.insert(name.to_owned(), i);
                     }
                     if prevailing
                         && !coalesced
@@ -607,6 +611,7 @@ impl<'a> Lto<'a> {
                                 });
                         if prevailing {
                             self.winning_bitcode.insert(name.to_owned());
+                            self.winning_inputs.insert(name.to_owned(), i);
                         }
                     }
                     let public = !matches!(flags & 0x3800, 0x800 | 0x1000);

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from dyn_abi import object_file
+from lean_replay import lean_command
 from link_probe import build_probe, HERE
 
 
@@ -72,8 +73,7 @@ def run(linker, tmp):
         subprocess.run([linker, "--flavor", mode, "-shared", "-soname", "choices.so",
                         "--hash-style=sysv", "-o", tmp / f"{mode}-choices.so", tmp / "choices.o"],
                        check=True)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynOrderReplay.lean", tmp],
-                   check=True)
+    subprocess.run([*lean_command("DynOrderReplay"), tmp], check=True)
 
 
 if __name__ == "__main__":

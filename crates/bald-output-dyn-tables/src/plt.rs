@@ -161,6 +161,13 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
             write_plt_loongarch(out, arch, symbols, plt, got_plt, rela_plt)?;
         }
         Arch::Aarch64 | Arch::Aarch64Be => {
+            if !bald_output_plt::reach::adrp(plt, got_plt) {
+                return Err(bald_error::unsupported(format!(
+                    "relocation R_AARCH64_ADR_PREL_PG_HI21 out of range: the PLT at {:#x} cannot reach .got.plt at \
+                     {:#x}",
+                    plt.addr, got_plt.addr
+                )));
+            }
             // .got.plt[0] = &.dynamic (loader convention); [1], [2] filled.
             Le::put_at::<u64>(out, got_plt.offset.get() as usize, dynamic_addr);
             let tables = [plt, got_plt, rela_plt];
