@@ -778,7 +778,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
     native ones.
   - A name still only a common after undefined names are resolved loads
     each archive's first member defining it, if that definition is data
-    (rdar://5894163); ld64.lld keeps the common.
+    (rdar://5894163), native or bitcode, with or without LTO in the link;
+    ld64.lld keeps the common.
   - Under flat lookup, selector stubs import `_objc_msgSend` even when no
     input names it.
   - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
@@ -1035,7 +1036,9 @@ been run on a native Windows loader.
 - Mach-O `--lto-emit-llvm` and lld-link's `/lldemit:llvm|asm|obj` write the
   last task's bitcode only.
 - Mach-O weak definitions stay exported when any copy is visible, native or
-  bitcode, including copies beside `-load_hidden` bitcode members. Not done:
+  bitcode, including copies beside `-load_hidden` bitcode members; a copy
+  from a `-load_hidden` archive, native or bitcode, keeps no name visible.
+  Not done:
   a native `-load_hidden` member that prevails over a visible bitcode copy
   still hides the name (LTO drops the bitcode copy first).
 - A Mach-O `-flat_namespace` executable references every undefined symbol of

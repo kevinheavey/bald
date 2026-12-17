@@ -6,7 +6,7 @@ use bald_macho_load_types::LoadedState;
 use bald_macho_names::{NameId, NameTable};
 use rustc_hash::FxHashMap;
 
-type Eager = ((usize, usize), Symbols);
+pub type Eager = ((usize, usize), Symbols);
 
 pub fn eager(state: &LoadedState<'_>, names: &mut NameTable<'_>, lto: &Session) -> Result<Vec<Eager>> {
     let position = |data: &[u8]| {

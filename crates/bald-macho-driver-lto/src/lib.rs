@@ -93,6 +93,9 @@ pub fn run_lto<'link>(
     let mut native_visible = FxHashSet::default();
     loop {
         select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        if bald_macho_lto_tentative::load_overrides(state, &lto)? {
+            continue;
+        }
         if let Some(error) = &unsupported_apple
             && state.bitcode.iter().any(|input| bald_llvm_irsymtab::apple_producer(input.bytes()))
         {
@@ -339,7 +342,7 @@ fn select_bitcode_archive_members<'link>(
     let mut names = NameTable::default();
     let mut live = bald_archive_providers::SymbolState::from_definitions(FxHashSet::default());
     let interleaved = order::interleaved(state);
-    let eager = if interleaved {
+    let mut eager = if interleaved {
         archive::eager(state, &mut names, lto)?
     } else {
         for object in &state.objects {
@@ -469,6 +472,7 @@ fn select_bitcode_archive_members<'link>(
             }
         }
     }
+    demand_dispatcher(state, &names, &providers, &mut symbols, &mut eager, &mut live);
     positions.sort_unstable();
     let selected = if interleaved {
         archive::select(
@@ -536,6 +540,42 @@ struct LtoPreserveSet {
 impl LtoPreserveSet {
     fn iter(&self) -> impl Iterator<Item = &[u8]> {
         self.ids.iter().map(|&id| self.names.get(id))
+    }
+}
+
+/// A `_objc_msgSend$sel` reference no input defines is a stub the linker
+/// writes, which calls `_objc_msgSend`: it demands the dispatcher from the
+/// archives, as `extract_archive_members_in` decides in a native link.
+fn demand_dispatcher(
+    state: &LoadedState<'_>,
+    names: &NameTable<'_>,
+    providers: &FxHashMap<NameId, usize>,
+    symbols: &mut [LtoModuleSymbols],
+    eager: &mut [archive::Eager],
+    live: &mut bald_archive_providers::SymbolState<NameId, rustc_hash::FxBuildHasher>,
+) {
+    const SELECTOR: &[u8] = b"_objc_msgSend$";
+    let Some(dispatcher) = names.find(b"_objc_msgSend").filter(|name| providers.contains_key(name)) else {
+        return;
+    };
+    let local: FxHashSet<NameId> = (state.objects.iter())
+        .flat_map(|object| {
+            (object.symbols.iter())
+                .filter(|symbol| symbol.is_ext() && symbol.is_defined_sect())
+                .map(|symbol| object.sym_name(symbol))
+                .filter(|name| name.starts_with(SELECTOR))
+                .filter_map(|name| names.find(name))
+        })
+        .collect();
+    let stub =
+        |name: &NameId| names[*name].starts_with(SELECTOR) && !providers.contains_key(name) && !local.contains(name);
+    for symbols in symbols.iter_mut().chain(eager.iter_mut().map(|(_, symbols)| symbols)) {
+        if symbols.undefined.iter().any(stub) {
+            symbols.undefined.push(dispatcher);
+        }
+    }
+    if live.references().iter().any(stub) {
+        live.reference(dispatcher);
     }
 }
 

@@ -299,3 +299,85 @@ fn members_only_generated_code_calls_order_after_the_command_line() {
         }
     }
 }
+
+/// A `_objc_msgSend$sel` reference no input defines becomes a selector stub
+/// calling `_objc_msgSend`, so it loads the archive member that defines the
+/// dispatcher, as in a native link, also when bitcode is in the link.
+#[test]
+fn selector_stub_references_load_the_dispatcher_beside_bitcode() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let caller = t.compile(
+        &["clang", "-target", &tgt],
+        "sel.s",
+        ".text\n.globl _main\n.p2align 2\n_main:\n stp x29, x30, [sp, #-16]!\n bl \"_objc_msgSend$foo\"\n\
+         ldp x29, x30, [sp], #16\n ret\n\
+         .section __DATA,__objc_selrefs,literal_pointers,no_dead_strip\n.p2align 3\nL_sel: .quad L_name\n\
+         .section __TEXT,__objc_methname,cstring_literals\nL_name: .asciz \"foo\"\n",
+        &[],
+    );
+    let dispatcher = t.compile(
+        &["clang", "-target", &tgt],
+        "msg.s",
+        ".text\n.globl _objc_msgSend\n.p2align 2\n_objc_msgSend:\n ret\n",
+        &[],
+    );
+    let archive = t.archive("libmsg.a", &[&dispatcher]);
+    let bitcode =
+        t.compile(&["clang", "-target", &tgt], "unrelated.c", "int unrelated(void) { return 0; }\n", &["-O2", "-flto"]);
+    for (tag, inputs) in [
+        ("native", vec![caller.as_path(), &archive]),
+        ("interleaved", vec![&caller, &archive, &bitcode]),
+        ("archive-last", vec![&caller, &bitcode, &archive]),
+    ] {
+        let (path, out) = link(&t, &format!("sel-{tag}"), "arm64", &inputs, &[]);
+        assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
+        let image = std::fs::read(&path).unwrap();
+        let defined = symbol_table(&image).into_iter().any(|s| s.name == "_objc_msgSend" && s.n_type & 0x0e == 0x0e);
+        assert!(defined, "{tag}: the archived dispatcher was not loaded");
+    }
+}
+
+/// An archive member's data definition overrides a name the link has only
+/// as a common (ld64's rdar://5894163, as `common_symbol_policies` checks
+/// for native links), whichever side is bitcode, and also when unrelated
+/// bitcode is in the link: the LTO selector used to count the common as a
+/// definition and leave the member out.
+#[test]
+fn archive_data_definitions_override_commons_beside_bitcode() {
+    let Some(t) = Md::with_tools() else { return };
+    for arch in ["arm64", "x86_64"] {
+        let tgt = target(arch);
+        let cc = |name: &str, src: &str, flags: &[&str]| {
+            t.compile(&["clang", "-target", &tgt], &format!("{name}{arch}.c"), src, &[&["-O2"], flags].concat())
+        };
+        let common = "long cg;\nlong get(void) { return cg; }\n";
+        let member = "long cg = 77;\nlong other(void) { return 1; }\n";
+        let unrelated = cc("unrelated", "int unrelated(void) { return 0; }\n", &["-flto"]);
+        for (common_lto, member_lto, extra) in
+            [(false, false, true), (true, false, false), (false, true, false), (true, true, false)]
+        {
+            let tag = format!("{arch}-{common_lto}-{member_lto}-{extra}");
+            let lto = |on: bool| if on { vec!["-flto"] } else { vec![] };
+            let user = cc(&format!("common-{common_lto}"), common, &[&["-fcommon"], &lto(common_lto)[..]].concat());
+            let defined = cc(&format!("member-{member_lto}"), member, &lto(member_lto));
+            let archive = t.archive(&format!("libcg-{tag}.a"), &[&defined]);
+            let mut inputs = vec![user.as_path(), &archive];
+            if extra {
+                inputs.push(&unrelated);
+            }
+            let (path, out) = link(
+                &t,
+                &format!("libcg-{tag}.dylib"),
+                arch,
+                &inputs,
+                &["-dylib", "-install_name", "@rpath/libcg.dylib"],
+            );
+            assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
+            let image = std::fs::read(&path).unwrap();
+            let address = bald_test_support_macho::macho::sym_addr(&path, "_cg");
+            let value = bald_test_support_macho::image::read_at_vmaddr(&image, address, 8).unwrap();
+            assert_eq!(Le::get_at::<u64>(&value, 0), 77, "{tag}");
+        }
+    }
+}
