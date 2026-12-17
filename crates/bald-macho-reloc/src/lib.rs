@@ -108,7 +108,7 @@ impl<'a> RelocContext<'a> {
         out: &mut [u8],
         field: usize,
         oi: ObjectId,
-        pair: (RelocationInfo, RelocationInfo),
+        (pair, place): ((RelocationInfo, RelocationInfo), (u64, u64)),
         span: i128,
         explicit_addend: i64,
     ) -> Result<()> {
@@ -121,14 +121,21 @@ impl<'a> RelocContext<'a> {
         check_literal_target(self.objects, oi, to, addend + i128::from(section_in_addr(self.objects, oi, from)))?;
         let mut span = span;
         // As for a plain pointer, a C-string symbol plus an addend that
-        // reaches another string resolves through the atom holding it.
+        // reaches another string resolves through the atom holding it. The
+        // field holds that addend less the place's offset past the
+        // subtrahend: `.` is written as its atom's symbol plus the offset,
+        // and a relative pointer is relative to its own place.
+        let (place, size) = place;
+        let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
+        let behind = subtrahend.map_or(0, |symbol| i128::from(place) - i128::from(symbol.n_value));
+        let behind = if (0..i128::from(size)).contains(&behind) { behind } else { 0 };
         if to.is_extern()
-            && let Ok(offset) = i64::try_from(addend)
+            && let Ok(offset) = i64::try_from(addend + behind)
             && let Some(target) = self.symbol_plus(oi, Some(SymbolId::from_raw(to.symbolnum())), offset)
         {
             let own = reloc_target(&self.target_context(), oi, to)?;
             span += i128::from(target) - i128::from(own);
-            addend = 0;
+            addend = -behind;
         }
         output.write_signed(subtractor_value(span, addend, width, &obj.name)?);
         Ok(())
@@ -253,7 +260,8 @@ pub fn apply_relocs_arm64(
                 4 | 8 => {}
                 w => bail!("{}: SUBTRACTOR width {w}", obj.name),
             }
-            context.apply_subtractor(out, field, oi, (r, r2), span, pending_addend)?;
+            let place = (sec.addr.wrapping_add(r.r_address as u64), sec.size);
+            context.apply_subtractor(out, field, oi, ((r, r2), place), span, pending_addend)?;
             continue;
         }
 
@@ -495,7 +503,8 @@ pub fn apply_relocs_x86_64(
             let r2 = minuend.context("X86_64_RELOC_SUBTRACTOR without its paired relocation")?;
             let span = subtractor_span(&target_context, oi, sec, r, r2)?;
             unsigned_width(r, &obj.name)?;
-            context.apply_subtractor(out, field, oi, (r, r2), span, 0)?;
+            let place = (sec.addr.wrapping_add(r.r_address as u64), sec.size);
+            context.apply_subtractor(out, field, oi, ((r, r2), place), span, 0)?;
             continue;
         }
 
