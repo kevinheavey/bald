@@ -3029,6 +3029,27 @@ rested 88 of 91 links and rust-analyzer 53 (6 before, patches 47 to
 19). A resting link still cost 43 ms over a full link without the
 proof. Whatever skips attempts must keep something that ends a rest.
 
+A ledger of what attempts won or lost against the last full link
+(branch `claude/patch-ledger`, d8e282ccaf, not merged) paused attempts
+once they had lost a full link on balance. A paused link did no change
+detection either. Incremental ÷ full, against main (bald-now9):
+
+| | main | ledger |
+|---|---:|---:|
+| ruff | 0.580 | 0.616 |
+| typst | 1.215 | 1.148 |
+| rust-analyzer | 0.951 | 1.211 |
+
+typst's 22 paused links each beat a plain full link by ~27 ms. Its
+resting links still cost ~63 ms each, as the record's own rests decide
+those. rust-analyzer's run had one plain patch that waited 5.2 s at
+0.02 CPUs; without it the ratio is ~1.04. Its general patches' median
+also rose from 278 to 321 ms. The same build varies by about as much
+from run to run as the ledger changes, so this needs repeated runs
+before it can be judged. A first rust-analyzer run of the branch with
+the disk nearly full is void: one link spent 227 ms in `macho-write`
+at 0.01 CPUs.
+
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
   and asynchronously (`F_RDADVISE`). A plain patch after a patch went
