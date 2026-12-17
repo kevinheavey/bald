@@ -5,15 +5,9 @@ use bald_elf_types::{
     R_X86_64_SIZE64, R_X86_64_TLSDESC_CALL, R_X86_64_TPOFF64,
 };
 
-/// Write width per relocation type, as a table so the apply loop's bounds
-/// check costs one byte load rather than a second `match`. Types >= 256 (the
-/// aarch64 range) are 4.
+/// x86-64 relocation widths for discarded fields and section bounds.
 static RELOC_WIDTH: [u8; 256] = {
     let mut w = [4u8; 256];
-    // Must match the write width the apply pass uses for each type: the
-    // bounds check reserves reloc_width(rtype) bytes, so any 8-byte writer
-    // (including the 64-bit TLS offsets) must report 8 or a relocation
-    // near a section's end writes out of bounds.
     w[R_X86_64_64 as usize] = 8;
     w[R_X86_64_PC64 as usize] = 8;
     w[R_X86_64_TPOFF64 as usize] = 8;
@@ -65,37 +59,16 @@ pub fn read32(src: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]])
 }
 
-/// Unchecked store for `apply_relocations`' match arms that write exactly at
-/// `off`: the loop's guard proved `off + reloc_width(rtype) <= dst.len()`
-/// before dispatch (a unit test pins every 8-byte writer's width to 8).
-///
-/// # Safety
-/// `off` must start a complete four-byte field within `dst`.
-/// ```compile_fail,E0133
-/// bald_output_apply_util::write32_at_off(&mut [], 0, 0);
-/// ```
-///
-/// Relaxation rewrites that store at `off + N` must use the checked helpers:
-/// their own range checks cover less than the written span.
+/// Write a four-byte little-endian relocation field at `off`.
 #[inline(always)]
-pub unsafe fn write32_at_off(dst: &mut [u8], off: usize, v: u32) {
-    debug_assert!(off + 4 <= dst.len());
-    // SAFETY: `off + 4 <= dst.len()` per apply_relocations' width guard.
-    unsafe { dst.as_mut_ptr().add(off).cast::<u32>().write_unaligned(v.to_le()) }
+pub fn write32_at_off(dst: &mut [u8], off: usize, v: u32) {
+    dst[off..off + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-/// Store an eight-byte relocation field without another bounds check.
-///
-/// # Safety
-/// `off` must start a complete eight-byte field within `dst`.
-/// ```compile_fail,E0133
-/// bald_output_apply_util::write64_at_off(&mut [], 0, 0);
-/// ```
+/// Write an eight-byte little-endian relocation field at `off`.
 #[inline(always)]
-pub unsafe fn write64_at_off(dst: &mut [u8], off: usize, v: u64) {
-    debug_assert!(off + 8 <= dst.len());
-    // SAFETY: `off + 8 <= dst.len()` per apply_relocations' width guard.
-    unsafe { dst.as_mut_ptr().add(off).cast::<u64>().write_unaligned(v.to_le()) }
+pub fn write64_at_off(dst: &mut [u8], off: usize, v: u64) {
+    dst[off..off + 8].copy_from_slice(&v.to_le_bytes());
 }
 
 /// A relocation value cannot be represented by a signed 32-bit field.
@@ -130,7 +103,7 @@ pub fn pc32_value(symbol: i64, addend: i64, place: i64) -> std::result::Result<u
 #[inline(always)]
 pub fn field_fits(dst: &[u8], off: usize, rtype: u32) -> bool {
     // A slice's length is at most isize::MAX. Once off is bounded by it,
-    // adding either write width cannot wrap; retain the hot loop's additions.
+    // adding either write width cannot wrap.
     off <= dst.len() && (off + 8 <= dst.len() || off + reloc_width(rtype) <= dst.len())
 }
 
@@ -144,10 +117,7 @@ mod tests {
 
     #[test]
     fn reloc_width_matches_8byte_writers() {
-        // Every relocation type whose apply arm calls write64 must report width
-        // 8, or the bounds check in apply_relocations under-reserves and an
-        // 8-byte write near a section's end goes out of bounds. Keep this list
-        // in sync with the write64 call sites in apply_relocations.
+        // Discarded fields must have the same width as the ordinary stores.
         for rt in [
             R_X86_64_64,
             R_X86_64_PC64,

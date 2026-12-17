@@ -19,3 +19,11 @@ fn relocation_fields_accept_exact_width_at_section_end() {
         assert!(!field_fits(&[0; 16], 17, rtype));
     }
 }
+
+#[test]
+fn unaligned_writes_preserve_neighboring_bytes() {
+    let mut bytes = [0xaa; 15];
+    super::write32_at_off(&mut bytes, 1, 0x0403_0201);
+    super::write64_at_off(&mut bytes, 7, 0x0c0b_0a09_0807_0605);
+    assert_eq!(bytes, [0xaa, 1, 2, 3, 4, 0xaa, 0xaa, 5, 6, 7, 8, 9, 10, 11, 12]);
+}

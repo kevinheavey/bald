@@ -41,10 +41,10 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             if check_i32(v).is_err() {
                 input.range_error::<INSPECT>("out of range for R_X86_64_GOTPC32")?;
             }
-            unsafe { write32_at_off(dst, off, v as u32) };
+            write32_at_off(dst, off, v as u32);
         }
-        Kind::GotPc64 => unsafe { write64_at_off(dst, off, sap(layout.got_base as i64, a, p) as u64) },
-        Kind::GotOffset64 => unsafe { write64_at_off(dst, off, sap(s, a, layout.got_base as i64) as u64) },
+        Kind::GotPc64 => write64_at_off(dst, off, sap(layout.got_base as i64, a, p) as u64),
+        Kind::GotOffset64 => write64_at_off(dst, off, sap(s, a, layout.got_base as i64) as u64),
         Kind::Got32 => {
             let v = (layout
                 .got_addr
@@ -54,16 +54,16 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             if check_i32(v).is_err() {
                 input.range_error::<INSPECT>("out of range for R_X86_64_GOT32")?;
             }
-            unsafe { write32_at_off(dst, off, v as u32) };
+            write32_at_off(dst, off, v as u32);
         }
         Kind::Got64 => {
             let slot = got_addr_offset(obj, resolution, layout, target)?;
             let v = layout.got_addr.wrapping_add(slot).wrapping_sub(layout.got_base).wrapping_add(a as u64);
-            unsafe { write64_at_off(dst, off, v) };
+            write64_at_off(dst, off, v);
         }
         Kind::GotPcRelative64 => {
             let slot = layout.got_addr.wrapping_add(got_addr_offset(obj, resolution, layout, target)?);
-            unsafe { write64_at_off(dst, off, sap(slot as i64, a, p) as u64) };
+            write64_at_off(dst, off, sap(slot as i64, a, p) as u64);
         }
         Kind::PltOffset64 => {
             let sv = if s == 0 {
@@ -87,7 +87,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     layout.outsecs,
                 )
             };
-            unsafe { write64_at_off(dst, off, sap(sv, a, layout.got_base as i64) as u64) };
+            write64_at_off(dst, off, sap(sv, a, layout.got_base as i64) as u64);
         }
         Kind::GotPcRelative => {
             let may_relax = layout.x86_relax;
@@ -128,7 +128,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                                 (s, a, p),
                             );
                         }
-                        unsafe { write32_at_off(dst, off, v as u32) };
+                        write32_at_off(dst, off, v as u32);
                     }
                     GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => {
                         let absolute = global.map_or_else(|| symbol.is_abs(), absolute_global);
@@ -137,30 +137,30 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                             break 'relaxed true;
                         };
                         let value = plan.rewrite(dst, off);
-                        unsafe { write32_at_off(dst, off, value) };
+                        write32_at_off(dst, off, value);
                     }
                     GotUse::RelaxCallToDirect => {
                         let nop = layout.x86_call_nop;
-                        let (call, disp, pad, v) = if nop.suffix {
-                            (off - 2, off - 1, off + 3, sap(s, a, p).wrapping_add(1))
-                        } else {
-                            (off - 1, off, off - 2, sap(s, a, p))
-                        };
+                        let (call, disp, pad, v) =
+                            if nop.suffix { (0, 1, 5, sap(s, a, p).wrapping_add(1)) } else { (1, 2, 0, sap(s, a, p)) };
                         if check_i32(v).is_err() {
                             break 'relaxed true;
                         }
-                        dst[pad] = nop.byte;
-                        dst[call] = 0xe8;
-                        unsafe { write32_at_off(dst, disp, v as u32) };
+                        // Keep the direct call and its padding inside the six-byte indirect call.
+                        let inst = &mut dst[off - 2..off + 4];
+                        inst[pad] = nop.byte;
+                        inst[call] = 0xe8;
+                        write32_at_off(inst, disp, v as u32);
                     }
                     GotUse::RelaxJumpToDirect => {
                         let value = sap(s, a, p).wrapping_add(1);
                         if check_i32(value).is_err() {
                             break 'relaxed true;
                         }
-                        dst[off - 2] = 0xe9;
-                        unsafe { write32_at_off(dst, off - 1, value as u32) };
-                        dst[off + 3] = 0x90;
+                        let inst = &mut dst[off - 2..off + 4];
+                        inst[0] = 0xe9;
+                        write32_at_off(inst, 1, value as u32);
+                        inst[5] = 0x90;
                     }
                     GotUse::Slot => break 'relaxed true,
                 }
@@ -172,7 +172,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                 if check_i32(v).is_err() {
                     input.range_error::<INSPECT>("GOT out of range")?;
                 }
-                unsafe { write32_at_off(dst, off, v as u32) };
+                write32_at_off(dst, off, v as u32);
             }
         }
     }
@@ -196,11 +196,11 @@ fn rewrite_out_of_reach(
     match GotWrite::decide(kind, rtype, pic, absolute, (s, a, p)) {
         GotWrite::Immediate(plan) => {
             let value = plan.rewrite(dst, off);
-            unsafe { write32_at_off(dst, off, value) };
+            write32_at_off(dst, off, value);
             true
         }
         GotWrite::PcRelative => {
-            unsafe { write32_at_off(dst, off, sap(s, a, p) as u32) };
+            write32_at_off(dst, off, sap(s, a, p) as u32);
             true
         }
         GotWrite::Slot => {

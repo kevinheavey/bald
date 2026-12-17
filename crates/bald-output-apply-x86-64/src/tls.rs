@@ -103,7 +103,7 @@ fn put_i32<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, value
     if check_i32(value).is_err() {
         input.range_error::<INSPECT>(what)?;
     }
-    unsafe { write32_at_off(dst, input.off, value as u32) };
+    write32_at_off(dst, input.off, value as u32);
     Ok(())
 }
 #[inline(always)]
@@ -141,7 +141,7 @@ fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, 
     match kind {
         OffsetKind::Tp32 => put_i32::<INSPECT>(dst, input, value, "TP offset out of range")?,
         OffsetKind::Dtp32 => put_i32::<INSPECT>(dst, input, value, "DTP offset out of range")?,
-        OffsetKind::Tp64 | OffsetKind::Dtp64 => unsafe { write64_at_off(dst, off, value as u64) },
+        OffsetKind::Tp64 | OffsetKind::Dtp64 => write64_at_off(dst, off, value as u64),
     }
     Ok(())
 }

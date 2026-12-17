@@ -193,6 +193,41 @@ fn ppc64_misaligned_instruction_fields_stay_in_bounds() {
 fn x86_64_object(t: &TestDir, name: &str, source: &str) -> std::path::PathBuf {
     cross_object(t, "x86_64-linux-gnu", name, source)
 }
+/// A field may end exactly at the section boundary. A truncated field must
+/// produce a relocation error before the handler tries to write it.
+#[test]
+fn x86_64_relocation_handlers_check_their_own_field_widths() {
+    let Some((t, image)) = test_dir().map(with_image) else { return };
+    for (kind, width, symbol) in [
+        ("8", 1, "small"),
+        ("16", 2, "small"),
+        ("32", 4, "target"),
+        ("64", 8, "target"),
+        ("GOT32", 4, "target"),
+        ("GOT64", 8, "target"),
+        ("TPOFF32", 4, "tls"),
+        ("TPOFF64", 8, "tls"),
+    ] {
+        for available in [width, width - 1] {
+            let object = x86_64_object(
+                &t,
+                "field.s",
+                &format!(
+                    ".text\n.globl _start\n_start: ret\n.globl target\ntarget: ret\n\
+                     .globl small\n.set small,7\n.section .tdata,\"awT\",@progbits\n.globl tls\ntls: .quad 7\n\
+                     .data\n.byte 0x55\n.reloc ., R_X86_64_{kind}, {symbol}\n.zero {available}\n"
+                ),
+            );
+            let out = link(&image, &[&object], &["-static"]);
+            if available == width {
+                success(out);
+            } else {
+                crate::support::refused(out, "out-of-bounds offset");
+            }
+        }
+    }
+}
+
 /// (relocation, directive, S+A-P or S+A, GNU ld's bytes, lld's bytes)
 type NarrowCase = (&'static str, &'static str, i64, Option<&'static [u8]>, Option<&'static [u8]>);
 /// GNU ld's bitfield check takes -2^n..2^n-1 for R_X86_64_16/8/PC16 (and

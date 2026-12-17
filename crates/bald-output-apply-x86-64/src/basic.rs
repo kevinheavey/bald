@@ -33,7 +33,6 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         place: p,
         ..
     } = input;
-    // SAFETY for unchecked stores: apply validated the relocation field before dispatch.
     match kind {
         Kind::Absolute64 => {
             let value = if layout.applied_symbolic_word(obj, resolution, job, sym_idx) {
@@ -41,7 +40,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             } else {
                 s.wrapping_add(a)
             };
-            unsafe { write64_at_off(dst, off, value as u64) };
+            write64_at_off(dst, off, value as u64);
         }
         Kind::PcRelative64 => {
             let mut target = s;
@@ -56,21 +55,21 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             {
                 target = address as i64;
             }
-            unsafe { write64_at_off(dst, off, target.wrapping_add(a).wrapping_sub(p) as u64) };
+            write64_at_off(dst, off, target.wrapping_add(a).wrapping_sub(p) as u64);
         }
         Kind::Absolute32 => {
             let v = if layout.symbolic_rela_word(obj, resolution, job, sym_idx) { 0 } else { s.wrapping_add(a) };
             if v as u64 > u32::MAX as u64 {
                 input.range_error::<INSPECT>("out of range for R_X86_64_32")?;
             }
-            unsafe { write32_at_off(dst, off, v as u32) };
+            write32_at_off(dst, off, v as u32);
         }
         Kind::Signed32 => {
             let v = s.wrapping_add(a);
             if check_i32(v).is_err() {
                 input.range_error::<INSPECT>("out of range for R_X86_64_32S")?;
             }
-            unsafe { write32_at_off(dst, off, v as u32) };
+            write32_at_off(dst, off, v as u32);
         }
         Kind::PcRelative32 => {
             if layout.shared
@@ -86,7 +85,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                         }) && shared_dyn.is_some_and(|dynamic| dynamic.plt_addr(layout.outsecs, global).is_some()))
                 }
             {
-                unsafe { write32_at_off(dst, off, 0) };
+                write32_at_off(dst, off, 0);
                 return Ok(false);
             }
             let s = if s == 0 && rtype == bald_elf_types::R_X86_64_PLT32 {
@@ -114,7 +113,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                 {
                     let redirected = (destination as i64).wrapping_sub(4).wrapping_sub(p);
                     if check_i32(redirected).is_ok() {
-                        unsafe { write32_at_off(dst, off, redirected as u32) };
+                        write32_at_off(dst, off, redirected as u32);
                         return Ok(false);
                     }
                 }
@@ -126,7 +125,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     sv.wrapping_add(a).wrapping_sub(p) as u32
                 }
             };
-            unsafe { write32_at_off(dst, off, v) };
+            write32_at_off(dst, off, v);
         }
         Kind::Absolute16 => {
             let v = s.wrapping_add(a);
@@ -162,9 +161,9 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             if bald_output_apply_util::check_word32(v, layout.lld).is_err() {
                 input.range_error::<INSPECT>("out of range for R_X86_64_SIZE32")?;
             }
-            unsafe { write32_at_off(dst, off, v as u32) };
+            write32_at_off(dst, off, v as u32);
         }
-        Kind::Size64 => unsafe { write64_at_off(dst, off, size(input).map_or(0, |size| size.wrapping_add_signed(a))) },
+        Kind::Size64 => write64_at_off(dst, off, size(input).map_or(0, |size| size.wrapping_add_signed(a))),
     }
     Ok(false)
 }
