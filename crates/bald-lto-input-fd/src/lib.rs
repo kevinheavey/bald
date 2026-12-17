@@ -1,10 +1,6 @@
 pub mod module;
 #[cfg(unix)]
-use anyhow::{Result, bail};
-#[cfg(target_os = "linux")]
-use std::ffi::CString;
-#[cfg(unix)]
-use std::ffi::c_void;
+use anyhow::{Context, Result};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
 /// An unnamed writable fd to stage a claimed file's bytes in.
@@ -14,15 +10,8 @@ use std::os::fd::{AsRawFd, OwnedFd};
 /// own: `memfd_create` on Linux, elsewhere an immediately-unlinked temp file.
 #[cfg(target_os = "linux")]
 pub fn anon_fd() -> Result<OwnedFd> {
-    let cname = CString::new("bald-lto-input")?;
-    // SAFETY: `cname` is a valid NUL-terminated name, and the returned raw fd
-    // is immediately checked and transferred to one `OwnedFd`.
-    let raw = unsafe { libc::memfd_create(cname.as_ptr(), libc::MFD_CLOEXEC) };
-    if raw < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    // SAFETY: `raw` is a newly created, successful descriptor with no owner.
-    Ok(unsafe { std::os::fd::FromRawFd::from_raw_fd(raw) })
+    use nix::sys::memfd::{MFdFlags, memfd_create};
+    Ok(memfd_create(c"bald-lto-input", MFdFlags::MFD_CLOEXEC).map_err(std::io::Error::from)?)
 }
 
 /// A display name is never a path. Callers without verified backing
@@ -34,22 +23,11 @@ pub fn claim_fd(_name: &str, data: &[u8]) -> Result<OwnedFd> {
 
 #[cfg(unix)]
 fn stage(data: &[u8]) -> Result<OwnedFd> {
-    let fd = anon_fd()?;
-    let mut written = 0usize;
-    while written < data.len() {
-        // SAFETY: `fd` is live, and the remaining slice is a valid readable
-        // pointer/length pair for this synchronous write.
-        let n = unsafe { libc::write(fd.as_raw_fd(), data[written..].as_ptr() as *const c_void, data.len() - written) };
-        if n <= 0 {
-            bail!("writing LTO input to memfd failed");
-        }
-        written += usize::try_from(n).expect("positive write count fits usize");
-    }
-    // SAFETY: `fd` is live and exclusively staged by this function.
-    if unsafe { libc::lseek(fd.as_raw_fd(), 0, libc::SEEK_SET) } < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    Ok(fd)
+    use std::io::{Seek, Write};
+    let mut file = std::fs::File::from(anon_fd()?);
+    file.write_all(data).context("writing LTO input to memfd failed")?;
+    file.rewind()?;
+    Ok(file.into())
 }
 
 /// Descriptors for claimed inputs a plugin rereads through
@@ -88,19 +66,14 @@ impl Reopen {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 pub fn anon_fd() -> Result<OwnedFd> {
-    let mut tmpl: Vec<u8> = b"/tmp/bald-lto-input.XXXXXX\0".to_vec();
-    let raw = unsafe { libc::mkstemp(tmpl.as_mut_ptr().cast()) };
-    if raw < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    let fd: OwnedFd = unsafe { std::os::fd::FromRawFd::from_raw_fd(raw) };
-    // Unlink immediately: the open fd keeps the bytes alive, and nothing is
-    // left behind to clean up on any exit path.
-    unsafe { libc::unlink(tmpl.as_ptr().cast()) };
-    let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
-    if flags < 0 || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+    use nix::unistd::{mkstemp, unlink};
+    let (fd, path) = mkstemp("/tmp/bald-lto-input.XXXXXX").map_err(std::io::Error::from)?;
+    // Unlink immediately so only the descriptor keeps the input alive.
+    unlink(&path).map_err(std::io::Error::from)?;
+    let flags = fcntl(&fd, FcntlArg::F_GETFD).map_err(std::io::Error::from)?;
+    let flags = FdFlag::from_bits_retain(flags) | FdFlag::FD_CLOEXEC;
+    fcntl(&fd, FcntlArg::F_SETFD(flags)).map_err(std::io::Error::from)?;
     Ok(fd)
 }
 
@@ -126,6 +99,22 @@ pub fn raise_fd_limit() {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn claimed_inputs_are_rewound_and_close_on_exec() {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        use std::io::{Read, Seek};
+        for data in [b"".as_slice(), b"abc\0def"] {
+            let fd = super::claim_fd("member.o", data).unwrap();
+            let flags = FdFlag::from_bits_retain(fcntl(&fd, FcntlArg::F_GETFD).unwrap());
+            assert!(flags.contains(FdFlag::FD_CLOEXEC));
+            let mut file = std::fs::File::from(fd);
+            assert_eq!(file.stream_position().unwrap(), 0);
+            let mut actual = Vec::new();
+            file.read_to_end(&mut actual).unwrap();
+            assert_eq!(actual, data);
+        }
+    }
+
     #[test]
     fn raises_the_soft_descriptor_limit_to_the_hard_one() {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
