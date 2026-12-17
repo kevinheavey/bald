@@ -128,38 +128,59 @@ fn a_reserved_working_file_is_taken_only_while_it_holds_the_name() {
 #[cfg(unix)]
 fn nested_working_guards_preserve_and_restore_the_callers_signal_mask() {
     use bald_output_stage::cleanup::WorkingFileGuard;
+    use nix::sys::signal::{SigSet, Signal};
 
-    fn current() -> libc::sigset_t {
-        // SAFETY: query into an initialized signal set without changing it.
-        unsafe {
-            let mut set = std::mem::zeroed();
-            assert_eq!(libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &mut set), 0);
-            set
-        }
-    }
-    let original = current();
-    let mut wanted = original;
-    // SAFETY: initialized sets; SIGUSR1 is valid and this changes our thread.
-    unsafe {
-        libc::sigaddset(&mut wanted, libc::SIGUSR1);
-        assert_eq!(libc::pthread_sigmask(libc::SIG_SETMASK, &wanted, std::ptr::null_mut()), 0);
-    }
+    let original = SigSet::thread_get_mask().unwrap();
+    let wanted = original | Signal::SIGUSR1;
+    wanted.thread_set_mask().unwrap();
     let outer = WorkingFileGuard::new().unwrap();
     let inner = WorkingFileGuard::new().unwrap();
     drop(inner);
-    let during = current();
+    let during = SigSet::thread_get_mask().unwrap();
     drop(outer);
-    let after = current();
-    // SAFETY: restore the test thread's original initialized set first.
-    unsafe {
-        libc::pthread_sigmask(libc::SIG_SETMASK, &original, std::ptr::null_mut());
+    let after = SigSet::thread_get_mask().unwrap();
+    original.thread_set_mask().unwrap();
+
+    for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS, Signal::SIGUSR1] {
+        assert!(during.contains(signal));
     }
-    // SAFETY: these valid signal numbers inspect initialized sets.
-    unsafe {
-        assert_eq!(libc::sigismember(&during, libc::SIGTERM), 1);
-        assert_eq!(libc::sigismember(&during, libc::SIGUSR1), 1);
-        for signal in 1..=31 {
-            assert_eq!(libc::sigismember(&after, signal), libc::sigismember(&wanted, signal));
-        }
+    assert_eq!(after, wanted);
+}
+
+#[cfg(unix)]
+#[test]
+fn pending_interrupt_removes_only_registered_files_after_the_guard_drops() {
+    use bald_output_stage::cleanup::{WorkingFileGuard, forget, remember, remove_working_files_on_interrupt};
+    use nix::sys::signal::{SigSet, Signal, raise};
+    use std::os::unix::process::ExitStatusExt as _;
+
+    const CHILD: &str = "BALD_INTERNAL_TEST_PENDING_INTERRUPT";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        let dir = std::path::PathBuf::from(dir);
+        let working = dir.join("working");
+        let published = dir.join("published");
+        remove_working_files_on_interrupt();
+        SigSet::from(Signal::SIGTERM).thread_unblock().unwrap();
+        let guard = WorkingFileGuard::new().unwrap();
+        assert!(SigSet::thread_get_mask().unwrap().contains(Signal::SIGTERM));
+        remember(&working);
+        remember(&published);
+        // Queue a signal on this thread while both files are registered.
+        raise(Signal::SIGTERM).unwrap();
+        forget(&published);
+        drop(guard);
+        panic!("pending SIGTERM was not delivered");
     }
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("working"), b"staged").unwrap();
+    std::fs::write(dir.path().join("published"), b"done").unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "pending_interrupt_removes_only_registered_files_after_the_guard_drops"])
+        .env(CHILD, dir.path())
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGTERM));
+    assert!(!dir.path().join("working").try_exists().unwrap());
+    assert_eq!(std::fs::read(dir.path().join("published")).unwrap(), b"done");
 }

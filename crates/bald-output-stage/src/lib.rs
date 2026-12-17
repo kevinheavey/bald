@@ -150,15 +150,12 @@ pub fn umask() -> u32 {
         }) {
             return mask & 0o777;
         }
-        // SAFETY: umask only swaps the process's mask; the old one goes
-        // straight back. 022 meanwhile is the usual mask.
-        let mask: libc::mode_t = unsafe {
-            let old = libc::umask(0o022);
-            libc::umask(old);
-            old
-        };
+        // Restore the old mask immediately. Use the usual 022 in the meantime.
+        use nix::sys::stat::{Mode, umask};
+        let mask = umask(Mode::S_IWGRP | Mode::S_IWOTH);
+        umask(mask);
         // A u16 on macOS.
-        mask as u32 & 0o777
+        mask.bits() as u32 & 0o777
     })
 }
 

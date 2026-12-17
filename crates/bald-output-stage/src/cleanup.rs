@@ -34,18 +34,12 @@ mod mask {
 mod mask {
     pub type Mask = libc::sigset_t;
     pub fn block() -> std::io::Result<Mask> {
-        // SAFETY: both sets are initialized before libc reads them.
-        let mut previous = unsafe { std::mem::zeroed() };
-        let mut signals = unsafe { std::mem::zeroed() };
-        // SAFETY: writable signal sets and valid signal numbers.
-        unsafe {
-            libc::sigemptyset(&mut signals);
-            for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGBUS] {
-                libc::sigaddset(&mut signals, signal);
-            }
-        }
-        // SAFETY: pthread_sigmask affects this thread and saves its old mask.
-        let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &signals, &mut previous) };
+        use nix::sys::signal::{SigSet, Signal};
+        let signals: SigSet = [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS].into_iter().collect();
+        let mut previous = *SigSet::empty().as_ref();
+        // pthread_sigmask returns positive errors. The nix 0.32 wrapper only detects -1.
+        // SAFETY: both sets are initialized and only this thread's mask changes.
+        let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, signals.as_ref(), &mut previous) };
         if error == 0 { Ok(previous) } else { Err(std::io::Error::from_raw_os_error(error)) }
     }
     pub fn restore(previous: &Mask) {
@@ -97,6 +91,7 @@ impl Drop for WorkingFileGuard {
 #[cfg(unix)]
 mod slots {
     use std::ffi::{CString, c_char};
+    use std::mem::ManuallyDrop;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
     const SLOTS: usize = 64;
@@ -107,15 +102,16 @@ mod slots {
         let Ok(path) = CString::new(working.as_os_str().as_bytes()) else {
             return;
         };
-        let path = path.into_raw();
+        // A handler can still be reading the path after its slot is cleared.
+        let path = ManuallyDrop::new(path);
+        let ptr = path.as_ptr().cast_mut();
         for slot in &WORKING {
-            if slot.compare_exchange(std::ptr::null_mut(), path, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if slot.compare_exchange(std::ptr::null_mut(), ptr, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
                 return;
             }
         }
-        // More outputs than slots: this one is not cleaned on interrupt.
-        // SAFETY: `path` came from `into_raw` above and was not published.
-        drop(unsafe { CString::from_raw(path) });
+        // No slot was free, so nobody can be reading this path.
+        drop(ManuallyDrop::into_inner(path));
     }
 
     pub fn forget(working: &std::path::Path) {
@@ -136,14 +132,15 @@ mod slots {
         for slot in &WORKING {
             let path = slot.load(Ordering::Acquire);
             if !path.is_null() {
+                // SAFETY: published strings are NUL-terminated and never freed.
+                let path = unsafe { std::ffi::CStr::from_ptr(path) };
                 // A moved-back output can already be staged. Give rollback
                 // the actual claimed name before unlinking it.
                 if let Some(rollback) = super::ROLLBACK.get() {
-                    // SAFETY: published strings are never freed.
-                    rollback(Some(unsafe { std::ffi::CStr::from_ptr(path) }));
+                    rollback(Some(path));
                 }
-                // SAFETY: a NUL-terminated string that is never freed.
-                unsafe { libc::unlink(path) };
+                // The CStr path lets nix call unlink without allocating.
+                let _ = nix::unistd::unlink(path);
             }
         }
     }
@@ -204,9 +201,7 @@ pub fn wait_for_active_interrupt() {
 #[cold]
 fn wait_for_termination() -> ! {
     loop {
-        // SAFETY: pause only waits for a signal. The cleanup handler restores
-        // the default action and raises its signal to terminate the process.
-        unsafe { libc::pause() };
+        nix::unistd::pause();
     }
 }
 

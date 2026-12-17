@@ -6,9 +6,13 @@
 use linux_raw_sys::general::{
     BTRFS_SUPER_MAGIC, EXT4_SUPER_MAGIC, F_OWNER_TID, F_SETOWN_EX, TMPFS_MAGIC, XFS_SUPER_MAGIC, f_owner_ex,
 };
+use nix::errno::Errno;
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+use nix::sys::signal::{SigSet, SigmaskHow, Signal, sigprocmask};
+use nix::sys::signalfd::{SfdFlags, SignalFd};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, AsRawFd as _};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -47,22 +51,20 @@ impl ReadLease {
             if ready.send(Ok(())).is_err() {
                 return false;
             }
-            let mut events =
-                [wake.as_raw_fd(), signals.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+            let mut events = [wake.as_fd(), signals.as_fd()].map(|fd| PollFd::new(fd, PollFlags::POLLIN));
             loop {
-                // SAFETY: poll receives both initialized entries; the fds are live.
-                if unsafe { libc::poll(events.as_mut_ptr(), 2, -1) } >= 0 {
-                    // F_GETLEASE also catches a pending or timed-out break
-                    // when completion and the writer wake us together.
-                    return events[0].revents & (libc::POLLIN | libc::POLLHUP) != 0
-                        && events[1].revents == 0
-                        // SAFETY: guard owns the leased file description.
-                        && unsafe { libc::fcntl(guard.as_raw_fd(), libc::F_GETLEASE) } == libc::F_RDLCK;
-                }
-                if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-                    return false;
+                match poll(&mut events, PollTimeout::NONE) {
+                    Err(Errno::EINTR) => continue,
+                    Err(_) => return false,
+                    Ok(_) => break,
                 }
             }
+            // F_GETLEASE also catches a pending or timed-out break
+            // when completion and the writer wake us together.
+            events[0].revents().is_some_and(|flags| flags.intersects(PollFlags::POLLIN | PollFlags::POLLHUP))
+                && events[1].any() == Some(false)
+                // SAFETY: guard owns the leased file description.
+                && unsafe { libc::fcntl(guard.as_raw_fd(), libc::F_GETLEASE) } == libc::F_RDLCK
         })?;
         started.recv().map_err(io::Error::other)??;
         Ok(Self { stop, watcher })
@@ -77,27 +79,19 @@ impl ReadLease {
     }
 }
 
-fn subscribe(file: &File) -> io::Result<OwnedFd> {
-    // SAFETY: mask is initialized before use. Only this dedicated thread's
-    // mask changes. Its directed SIGIO stays blocked until the thread exits.
+fn subscribe(file: &File) -> io::Result<SignalFd> {
+    // On Linux sigprocmask changes only this watcher thread. Its directed
+    // SIGIO must stay blocked until the thread exits.
+    let mask = SigSet::from(Signal::SIGIO);
+    sigprocmask(SigmaskHow::SIG_BLOCK, Some(&mask), None)?;
+    let signals = SignalFd::with_flags(&mask, SfdFlags::SFD_CLOEXEC)?;
+    let owner = f_owner_ex { type_: F_OWNER_TID as i32, pid: nix::unistd::gettid().as_raw() };
+    let fd = file.as_raw_fd();
+    // SAFETY: file owns fd and owner lives through F_SETOWN_EX. F_SETLEASE takes an integer.
     unsafe {
-        let mut mask = std::mem::zeroed();
-        libc::sigemptyset(&mut mask);
-        libc::sigaddset(&mut mask, libc::SIGIO);
-        let err = libc::pthread_sigmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut());
-        if err != 0 {
-            return Err(io::Error::from_raw_os_error(err));
-        }
-        let signal_fd = libc::signalfd(-1, &mask, libc::SFD_CLOEXEC);
-        if signal_fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let signals = OwnedFd::from_raw_fd(signal_fd);
-        let owner = f_owner_ex { type_: F_OWNER_TID as i32, pid: libc::syscall(libc::SYS_gettid) as libc::pid_t };
-        let fd = file.as_raw_fd();
         if libc::fcntl(fd, F_SETOWN_EX as i32, &owner) < 0 || libc::fcntl(fd, libc::F_SETLEASE, libc::F_RDLCK) < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(signals)
     }
+    Ok(signals)
 }

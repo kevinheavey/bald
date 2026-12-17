@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { workspace = true, features = ["fs"] }
+nix = { workspace = true, features = ["fs", "poll", "signal"] }
 libc.workspace = true
 linux-raw-sys.workspace = true
 
