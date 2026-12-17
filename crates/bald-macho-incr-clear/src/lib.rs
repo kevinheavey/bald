@@ -102,9 +102,10 @@ pub fn pad_frames(
     let mut live: Vec<(u64, u64)> =
         new.filter(|atom| inside(atom.addr)).map(|atom| (atom.addr, atom.addr + atom.size)).collect();
     live.sort_unstable();
+    let starts: Vec<u64> = live.iter().map(|&(from, _)| from).collect();
     let mut live = live.into_iter().peekable();
-    // `after`: the new atom the gap follows, if any.
-    let mut pad = |from: u64, to: u64, after: Option<u64>| -> Result<(), String> {
+    // `after`: the new atom (or record) the gap follows, if any.
+    let pad = |overlay: &mut Overlay<'_, '_>, from: u64, to: u64, after: Option<u64>| -> Result<(), String> {
         if to <= from {
             return Ok(());
         }
@@ -142,10 +143,32 @@ pub fn pad_frames(
         let (mut cursor, mut after) = (start, None);
         while let Some(&(from, to)) = live.peek().filter(|&&(from, _)| from < end) {
             live.next();
-            pad(cursor, from, after)?;
+            pad(overlay, cursor, from, after)?;
             (cursor, after) = (cursor.max(to), Some(from));
         }
-        pad(cursor, end, after)?;
+        pad(overlay, cursor, end, after)?;
+    }
+    // The full link leaves its last object's slack as zeros, a terminator
+    // after the frames it wrote: frames placed past it need it padded too.
+    let (Some(&last), Some(base)) = (starts.last(), image.file_offset(section.addr)) else {
+        return Ok(());
+    };
+    let bytes = overlay.peek(base, (last - section.addr) as usize).ok_or("the frames cannot be read")?;
+    let (mut at, mut record) = (0, None);
+    while let Some(word) = bytes.get(at..at + 4) {
+        match u32::from_le_bytes(word.try_into().unwrap()) {
+            u32::MAX => break,
+            0 => {
+                let from = section.addr + at as u64;
+                let to = starts[starts.partition_point(|&start| start <= from)];
+                pad(overlay, from, to, record)?;
+                (at, record) = ((to - section.addr) as usize, None);
+            }
+            length => {
+                record = Some(section.addr + at as u64);
+                at += 4 + length as usize;
+            }
+        }
     }
     Ok(())
 }

@@ -94,13 +94,19 @@ fn resolve_inner<const WARN_MISSING: bool>(
             false
         });
         if !progressed && WARN_MISSING {
-            for (index, _, _) in &pending {
-                let (real, alias) = &aliases[*index];
+            for &(index, real_id, alias_id) in &pending {
+                let (real, alias) = &aliases[index];
                 warnings.push(format!(
                     "undefined base symbol '{}' for alias '{}'",
                     diagnostic_symbol(real.as_bytes(), demangle),
                     diagnostic_symbol(alias.as_bytes(), demangle)
                 ));
+                // References to the alias are references to the undefined
+                // base, which -U or -undefined dynamic_lookup may import:
+                // no image defines the alias name itself.
+                if let Some(real_id) = real_id {
+                    import_targets.insert(alias_id, real_id);
+                }
             }
             break;
         }

@@ -30,3 +30,35 @@ fn missing_alias_target_is_a_warning() {
         assert!(!names || stderr.contains("_missing"), "{linker:?}: {stderr}");
     }
 }
+
+/// A reference to an alias whose target `-undefined dynamic_lookup` leaves
+/// to the loader imports the target: no image defines the alias name.
+#[test]
+fn alias_of_a_dynamic_lookup_name_imports_its_target() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let object =
+        t.obj_for("dyn", "x86_64-apple-macos", &[], ".text\n.globl _main\n_main: call _am\ncall _missing\nret\n");
+    let out = t.path("dyn.out");
+    let out = out.to_str().unwrap();
+    let args =
+        ["-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0", "-dylib", "-undefined", "dynamic_lookup"];
+    let output = t.link(&t.bald("bald"), &[&args[..], &[&object, "-alias", "_missing", "_am", "-o", out]].concat());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let imports = t.tool("llvm-nm", &["-u", out]);
+    assert_eq!(imports.split_whitespace().collect::<Vec<_>>(), ["_missing"], "{imports}");
+}
+
+/// An alias of the header symbol is a defined symbol like any other: in the
+/// symbol table as well as the exports.
+#[test]
+fn alias_of_the_header_symbol_is_in_the_symbol_table() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let object = t.obj_for("hdr", "x86_64-apple-macos", &[], ".text\n.globl _main\n_main: ret\n");
+    let out = t.path("hdr.out");
+    let out = out.to_str().unwrap();
+    let args = ["-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0", "-dylib", &object, "-o", out];
+    let output = t.link(&t.bald("bald"), &[&args[..], &["-alias", "__mh_dylib_header", "_hdr"]].concat());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let symbols = t.tool("llvm-nm", &["-m", out]);
+    assert!(symbols.lines().any(|line| line.ends_with(" external _hdr")), "{symbols}");
+}

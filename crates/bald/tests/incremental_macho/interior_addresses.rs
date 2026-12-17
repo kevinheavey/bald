@@ -480,4 +480,21 @@ fn frames_walk_through_slack_and_moved_functions_keep_one_fde() {
     assert_eq!(walked("out"), addresses("out", &names), "{log}");
     link(true);
     assert_eq!(walked("fresh"), addresses("fresh", &names));
+    // After a full link, a.o outgrows its slot: its frames move past b.o's,
+    // whose slack the full link left as zeros, a terminator the walk must
+    // not stop at.
+    let cache = dir.path().join("cache");
+    let _ = std::fs::remove_dir_all(&cache).or_else(|_| std::fs::remove_file(&cache));
+    link(false);
+    let grown: Vec<String> = (0..12).map(|i| function(&format!("grown{i}"), true)).collect();
+    compile("a", &text(&[&[function("first", false)][..], &grown].concat()));
+    let log = link(false);
+    assert!(log.contains("patch-link"), "the relink must patch: {log}");
+    let names: Vec<String> = ["_first", "_moved", "_last"]
+        .map(str::to_owned)
+        .into_iter()
+        .chain((0..12).map(|i| format!("_grown{i}")))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(walked("out"), addresses("out", &names), "{log}");
 }

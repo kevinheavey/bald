@@ -139,7 +139,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
         }
     }
     if header_is_local {
-        builder.write_header_symbol::<false>(header_name, text_section, input.base)?;
+        builder.write_header_symbol::<false>(header_name, (text_section, input.base), !input.aliases.is_empty())?;
     }
     builder.write_common_symbols::<true>(input)?;
     let mut nlocal =
@@ -148,7 +148,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     builder = builder.emit(par, input.names, defined_events)?;
     builder.write_common_symbols::<false>(input)?;
     if !header_is_local {
-        builder.write_header_symbol::<true>(header_name, text_section, input.base)?;
+        builder.write_header_symbol::<true>(header_name, (text_section, input.base), !input.aliases.is_empty())?;
     }
     builder.write_aliases(input, &mut nlocal)?;
     let defined_end =
@@ -304,14 +304,27 @@ impl<'data> SymtabBuilder<'data> {
         Ok(())
     }
 
-    fn write_header_symbol<const EXTERNAL: bool>(&mut self, name: &[u8], section: u8, address: u64) -> Result<()> {
-        self.nlists.push(Nlist64 {
+    /// Write the header symbol. With `aliases`, record it and `___dso_handle`
+    /// (the same address) as definitions an `-alias` may name.
+    fn write_header_symbol<const EXTERNAL: bool>(
+        &mut self,
+        name: &'static [u8],
+        (section, address): (u8, u64),
+        aliases: bool,
+    ) -> Result<()> {
+        let record = Nlist64 {
             n_strx: self.strtab.intern(name)?,
             n_type: (if section == 0 { N_ABS } else { N_SECT }) | if EXTERNAL { N_EXT } else { 0 },
             n_sect: section,
             n_desc: REFERENCED_DYNAMICALLY,
             n_value: address,
-        });
+        };
+        self.nlists.push(record);
+        if aliases {
+            for name in [name, b"___dso_handle"] {
+                self.defined_at.entry(name).or_insert(record);
+            }
+        }
         Ok(())
     }
 
