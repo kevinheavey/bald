@@ -13,37 +13,33 @@ pub fn collect(
     let mut result = Vec::with_capacity(aliases.len());
     let mut generated: FxHashMap<&[u8], Nlist64> =
         FxHashMap::with_capacity_and_hasher(aliases.len(), Default::default());
-    let mut pending: Vec<_> = aliases.iter().map(|(real, alias)| (real.as_str(), alias.as_str())).collect();
-    while !pending.is_empty() {
-        let mut next = Vec::new();
-        let before = generated.len();
-        for (real, alias) in pending {
-            let Some(mut symbol) = generated.get(real.as_bytes()).copied().or_else(|| definition(real.as_bytes()))
-            else {
-                next.push((real, alias));
-                continue;
-            };
-            generated.insert(alias.as_bytes(), symbol);
-            // ld64 makes a command-line alias global, even of a hidden
-            // definition; only the export lists hide it.
-            let hidden = !exported(alias.as_bytes());
-            if hidden && discard_locals {
-                continue;
-            }
-            symbol.n_strx = 0;
-            if hidden {
-                symbol.n_type = (symbol.n_type & !N_EXT) | N_PEXT;
-                // A Thumb definition's alias stays Thumb.
-                symbol.n_desc &= N_ARM_THUMB_DEF;
-            } else {
-                symbol.n_type = (symbol.n_type & !N_PEXT) | N_EXT;
-            }
-            result.push((alias.as_bytes(), symbol));
+    // A worklist: an alias waits on its target's name and resumes once that
+    // resolves, as an alias chain can be tens of thousands long.
+    let mut waiting: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
+    let mut queue: std::collections::VecDeque<usize> = (0..aliases.len()).collect();
+    while let Some(index) = queue.pop_front() {
+        let (real, alias) = (aliases[index].0.as_bytes(), aliases[index].1.as_bytes());
+        let Some(mut symbol) = generated.get(real).copied().or_else(|| definition(real)) else {
+            waiting.entry(real).or_default().push(index);
+            continue;
+        };
+        generated.insert(alias, symbol);
+        queue.extend(waiting.remove(alias).into_iter().flatten());
+        // ld64 makes a command-line alias global, even of a hidden
+        // definition; only the export lists hide it.
+        let hidden = !exported(alias);
+        if hidden && discard_locals {
+            continue;
         }
-        if generated.len() == before {
-            break;
+        symbol.n_strx = 0;
+        if hidden {
+            symbol.n_type = (symbol.n_type & !N_EXT) | N_PEXT;
+            // A Thumb definition's alias stays Thumb.
+            symbol.n_desc &= N_ARM_THUMB_DEF;
+        } else {
+            symbol.n_type = (symbol.n_type & !N_PEXT) | N_EXT;
         }
-        pending = next;
+        result.push((alias, symbol));
     }
     result
 }

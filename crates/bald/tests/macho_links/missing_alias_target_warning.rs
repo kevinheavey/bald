@@ -62,3 +62,22 @@ fn alias_of_the_header_symbol_is_in_the_symbol_table() {
     let symbols = t.tool("llvm-nm", &["-m", out]);
     assert!(symbols.lines().any(|line| line.ends_with(" external _hdr")), "{symbols}");
 }
+
+/// An alias chain tens of thousands long, as an `-alias_list` or an
+/// object's N_INDR symbols can give: resolved without deep recursion (which
+/// overflowed the stack) or a pass per link (which took minutes).
+#[test]
+fn long_alias_chains_resolve() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let object = t.obj_for("chain", "x86_64-apple-macos", &[], ".text\n.globl _a50000\n_a50000: ret\n");
+    // Each alias names the next one as its base; only the last is defined.
+    let list: String = (0..50_000).map(|i| format!("_a{} _a{i}\n", i + 1)).collect();
+    t.write("aliases.txt", &list);
+    let out = t.path("chain.dylib");
+    let out = out.to_str().unwrap();
+    let args = ["-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0", "-dylib", &object, "-o", out];
+    let output = t.link(&t.bald("bald"), &[&args[..], &["-alias_list", "aliases.txt"]].concat());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let exports = t.tool("llvm-nm", &["-g", out]);
+    assert!(exports.lines().any(|line| line.ends_with(" _a0")), "the chain's first alias is missing");
+}

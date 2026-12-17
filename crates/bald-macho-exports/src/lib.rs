@@ -148,21 +148,27 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
             by_name.insert(export.name, index);
         }
         exports.reserve(aliases.len());
-        loop {
-            let before = exports.len();
-            for (real, alias) in aliases {
-                if by_name.contains_key(alias.as_bytes()) {
-                    continue;
+        // A worklist, not passes over every alias: an alias waits on its
+        // target's name, and resumes once that resolves. A chain of N_INDR
+        // symbols or `-alias_list` entries can be tens of thousands long.
+        let mut waiting: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
+        let mut queue: std::collections::VecDeque<usize> = (0..aliases.len()).collect();
+        while let Some(index) = queue.pop_front() {
+            let (real, alias) = &aliases[index];
+            if by_name.contains_key(alias.as_bytes()) {
+                continue;
+            }
+            let export = 'resolve: {
+                if let Some(&index) = by_name.get(real.as_bytes()) {
+                    break 'resolve Some(Export { name: alias.as_bytes(), ..exports[index] });
                 }
-                let export = if let Some(&index) = by_name.get(real.as_bytes()) {
-                    Export { name: alias.as_bytes(), ..exports[index] }
-                } else {
+                Some({
                     match names.find(real.as_bytes()).and_then(|name| globals.get(&name)) {
                         // Synthetic header/DSO-handle definitions and hidden
                         // commons have no input export.
                         Some(&Def::Common { addr }) => {
                             let Some(addr) = addr.checked_sub(base) else {
-                                continue;
+                                break 'resolve None;
                             };
                             Export {
                                 name: alias.as_bytes(),
@@ -182,11 +188,11 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                                     && symbol.n_value == value
                                     && object.sym_name(symbol) == real.as_bytes()
                             }) else {
-                                continue;
+                                break 'resolve None;
                             };
                             let Some(export) = section_export(input, obj.index(), symbol_index, alias.as_bytes())
                             else {
-                                continue;
+                                break 'resolve None;
                             };
                             export
                         }
@@ -198,15 +204,17 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                             kind: bald_macho_dyld::ExportKind::Absolute,
                             reexport: None,
                         },
-                        None => continue,
+                        None => break 'resolve None,
                     }
-                };
-                by_name.insert(alias.as_bytes(), exports.len());
-                exports.push(export);
-            }
-            if exports.len() == before {
-                break;
-            }
+                })
+            };
+            let Some(export) = export else {
+                waiting.entry(real.as_bytes()).or_default().push(index);
+                continue;
+            };
+            by_name.insert(alias.as_bytes(), exports.len());
+            exports.push(export);
+            queue.extend(waiting.remove(alias.as_bytes()).into_iter().flatten());
         }
     }
     exports

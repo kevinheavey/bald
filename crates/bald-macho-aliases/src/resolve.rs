@@ -57,68 +57,63 @@ fn resolve_inner<const WARN_MISSING: bool>(
             )));
         }
     }
-    let mut pending: Vec<_> = aliases
+    // A worklist: an alias waits on its base's name and resumes once that
+    // resolves, as an alias chain can be tens of thousands long. Base names
+    // are interned on first visit, in list order, as every alias is visited
+    // once before any resumes.
+    let mut queue: std::collections::VecDeque<(usize, NameId)> = aliases
         .iter()
         .enumerate()
         .filter_map(|(index, (_, alias))| {
             let id = names.intern_unchecked(alias.as_bytes());
-            required(id).then_some((index, None, id))
+            required(id).then_some((index, id))
         })
         .collect();
-    while !pending.is_empty() {
-        let mut progressed = false;
-        pending.retain_mut(|(index, real_id, alias_id)| {
-            // Resolve each source name on first visit, preserving interning
-            // order; later passes reuse both IDs instead of hashing the names.
-            let real_id = *real_id.get_or_insert_with(|| names.intern_unchecked(aliases[*index].0.as_bytes()));
-            let alias_id = *alias_id;
-            let common_target =
-                common_targets.get(&real_id).copied().or_else(|| commons.contains_key(&real_id).then_some(real_id));
-            if let Some(target) = common_target {
-                globals.insert(alias_id, Def::Common { addr: 0 });
-                common_targets.insert(alias_id, target);
-                progressed = true;
-            } else if let Some(&definition) = globals.get(&real_id) {
-                globals.insert(alias_id, definition);
-                progressed = true;
-            } else if let Some(target) = import_targets
-                .get(&real_id)
-                .copied()
-                .or_else(|| import_ordinal.contains_key(&real_id).then_some(real_id))
-            {
-                import_targets.insert(alias_id, target);
-                progressed = true;
-            } else {
-                return true;
-            }
-            false
-        });
-        if !progressed && WARN_MISSING {
-            for &(index, real_id, alias_id) in &pending {
-                let (real, alias) = &aliases[index];
-                warnings.push(format!(
-                    "undefined base symbol '{}' for alias '{}'",
-                    diagnostic_symbol(real.as_bytes(), demangle),
-                    diagnostic_symbol(alias.as_bytes(), demangle)
-                ));
-                // References to the alias are references to the undefined
-                // base, which -U or -undefined dynamic_lookup may import:
-                // no image defines the alias name itself.
-                if let Some(real_id) = real_id {
-                    import_targets.insert(alias_id, real_id);
-                }
-            }
-            break;
+    let mut waiting: FxHashMap<NameId, Vec<(usize, NameId, NameId)>> = FxHashMap::default();
+    let mut real_ids: Vec<Option<NameId>> = vec![None; aliases.len()];
+    while let Some((index, alias_id)) = queue.pop_front() {
+        let real_id = *real_ids[index].get_or_insert_with(|| names.intern_unchecked(aliases[index].0.as_bytes()));
+        let common_target =
+            common_targets.get(&real_id).copied().or_else(|| commons.contains_key(&real_id).then_some(real_id));
+        if let Some(target) = common_target {
+            globals.insert(alias_id, Def::Common { addr: 0 });
+            common_targets.insert(alias_id, target);
+        } else if let Some(&definition) = globals.get(&real_id) {
+            globals.insert(alias_id, definition);
+        } else if let Some(target) =
+            import_targets.get(&real_id).copied().or_else(|| import_ordinal.contains_key(&real_id).then_some(real_id))
+        {
+            import_targets.insert(alias_id, target);
+        } else {
+            waiting.entry(real_id).or_default().push((index, real_id, alias_id));
+            continue;
         }
-        if !progressed {
-            let (real, alias) = &aliases[pending[0].0];
-            bail!(
-                "-alias {} {}: no definition of {} in this link",
+        let resumed = waiting.remove(&alias_id).into_iter().flatten();
+        queue.extend(resumed.map(|(index, _, alias_id)| (index, alias_id)));
+    }
+    let mut pending: Vec<_> = waiting.into_values().flatten().collect();
+    pending.sort_unstable_by_key(|&(index, _, _)| index);
+    if WARN_MISSING {
+        for &(index, real_id, alias_id) in &pending {
+            let (real, alias) = &aliases[index];
+            warnings.push(format!(
+                "undefined base symbol '{}' for alias '{}'",
                 diagnostic_symbol(real.as_bytes(), demangle),
-                diagnostic_symbol(alias.as_bytes(), demangle),
-                diagnostic_symbol(real.as_bytes(), demangle),
-            );
+                diagnostic_symbol(alias.as_bytes(), demangle)
+            ));
+            // References to the alias are references to the undefined
+            // base, which -U or -undefined dynamic_lookup may import:
+            // no image defines the alias name itself.
+            import_targets.insert(alias_id, real_id);
         }
+    } else if let Some(&(index, _, _)) = pending.first() {
+        let (real, alias) = &aliases[index];
+        bail!(
+            "-alias {} {}: no definition of {} in this link",
+            diagnostic_symbol(real.as_bytes(), demangle),
+            diagnostic_symbol(alias.as_bytes(), demangle),
+            diagnostic_symbol(real.as_bytes(), demangle),
+        );
     }
     Ok(Resolved { warnings, commons: common_targets, imports: import_targets })
 }

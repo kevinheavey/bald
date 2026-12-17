@@ -2,6 +2,10 @@
 use anyhow::Result;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// Whether `name` is weak, through the aliases it names: `Some(false)` once
+/// any source is strong, `None` on a cycle with no definition. Iterative,
+/// as an alias chain from an object's N_INDR symbols or `-alias_list` can
+/// be tens of thousands deep.
 fn weak<'a>(
     name: &'a str,
     edges: &FxHashMap<&'a str, Vec<&'a str>>,
@@ -9,37 +13,56 @@ fn weak<'a>(
     memo: &mut FxHashMap<&'a str, bool>,
     active: &mut FxHashSet<&'a str>,
 ) -> Option<bool> {
-    if let Some(&value) = memo.get(name) {
-        return Some(value);
-    }
-    let original = definition(name);
-    if original == Some(false) {
-        memo.insert(name, false);
-        return Some(false);
-    }
-    if !active.insert(name) {
-        return None;
-    }
-    let mut answer = original;
-    if let Some(sources) = edges.get(name) {
-        for source in sources {
-            match weak(source, edges, definition, memo, active) {
-                Some(false) => {
-                    answer = Some(false);
-                    break;
-                }
-                Some(true) => {
-                    answer.get_or_insert(true);
-                }
-                None => {}
+    // Settles `name` at once, or opens a frame starting from its own definition.
+    let enter = |name: &'a str,
+                 memo: &mut FxHashMap<&'a str, bool>,
+                 active: &mut FxHashSet<&'a str>|
+     -> Result<Option<bool>, Option<bool>> {
+        if let Some(&value) = memo.get(name) {
+            return Ok(Some(value));
+        }
+        let original = definition(name);
+        if original == Some(false) {
+            memo.insert(name, false);
+            return Ok(Some(false));
+        }
+        if !active.insert(name) {
+            return Ok(None);
+        }
+        Err(original)
+    };
+    // A source's answer folded into its alias's frame: (name, answer, next source).
+    let fold = |frame: &mut (&'a str, Option<bool>, usize), answer: Option<bool>| match answer {
+        Some(false) => (frame.1, frame.2) = (Some(false), usize::MAX),
+        Some(true) => {
+            frame.1.get_or_insert(true);
+        }
+        None => {}
+    };
+    let mut stack = match enter(name, memo, active) {
+        Ok(answer) => return answer,
+        Err(original) => vec![(name, original, 0)],
+    };
+    loop {
+        let frame = stack.last_mut().expect("an open frame");
+        if let Some(&source) = edges.get(frame.0).and_then(|sources| sources.get(frame.2)) {
+            frame.2 += 1;
+            match enter(source, memo, active) {
+                Ok(answer) => fold(frame, answer),
+                Err(original) => stack.push((source, original, 0)),
             }
+            continue;
+        }
+        let (name, answer, _) = stack.pop().expect("an open frame");
+        active.remove(name);
+        if let Some(value) = answer {
+            memo.insert(name, value);
+        }
+        match stack.last_mut() {
+            Some(parent) => fold(parent, answer),
+            None => return answer,
         }
     }
-    active.remove(name);
-    if let Some(value) = answer {
-        memo.insert(name, value);
-    }
-    answer
 }
 
 /// Weak definitions coalesce in encounter order; a strong definition replaces
