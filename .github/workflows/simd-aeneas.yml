@@ -23,7 +23,8 @@ permissions:
 
 concurrency:
   group: simd-aeneas-${{ github.ref }}
-  cancel-in-progress: true
+  # Let main finish even when unrelated lockfile updates arrive during the build.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lean:
