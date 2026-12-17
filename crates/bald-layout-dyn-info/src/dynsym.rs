@@ -3,7 +3,7 @@ use bald_args_elf::HashStyle;
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
-use bald_parallel_write::{UninitVec, prefetch_read};
+use bald_parallel_write::prefetch_read;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -240,19 +240,15 @@ fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
     }
 }
 
-#[inline(always)]
-fn output_base(bytes: &mut Vec<u8>) -> usize {
-    bytes.as_mut_ptr() as usize
-}
+type Hashes = Vec<DynamicSymbolHash>;
 
-// SAFETY: start..=start+name.len() is exclusively reserved for this name.
-#[inline(always)]
-unsafe fn write_name(base: usize, start: DynStringOffset, name: &[u8]) {
-    unsafe {
-        let destination = (base as *mut u8).add(start.index());
-        std::ptr::copy_nonoverlapping(name.as_ptr(), destination, name.len());
-        destination.add(name.len()).write(0);
-    }
+#[inline]
+fn write_name<'a>(out: &'a mut [std::mem::MaybeUninit<u8>], name: &[u8]) -> &'a mut [std::mem::MaybeUninit<u8>] {
+    let (entry, tail) = out.split_at_mut(name.len() + 1);
+    let (nul, bytes) = entry.split_last_mut().unwrap();
+    bytes.write_copy_of_slice(name);
+    nul.write(0);
+    tail
 }
 
 #[cfg(kani)]

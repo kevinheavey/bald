@@ -40,8 +40,8 @@ INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() -
 INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
 INIT11	layout-bin-merge-dedup/shard.rs	representative_results_expand_in_fragment_order	result_start[table_id] + offsets[sh] as usize	result_start[table_id] + offsets[0] as usize	unsafe { raw[i].assume_init() } != u32::MAX
 INIT12	layout-bin-merge-grouped/dedup.rs	empty_group_preserves_each_fragment_and_shard	grouped.frag_start[current as usize] + rec.fragment as usize	rec.fragment as usize	self.0[i].replace(Some(x)).is_none()
-INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	hashes_out.write(run * RUN + index,	hashes_out.write(run + index,	self.0[i].replace(Some(value)).is_none()
-INIT13.copy	layout-dyn-info/dynsym.rs	raw_name_copy_preserves_neighbors	destination.add(name.len()).write(0);	destination.add(name.len()).write(1);	bytes[i] == 0
+INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into()); slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	self.0.replace(value).is_none()
+INIT13.copy	layout-dyn-info/dynsym.rs	name_copy_preserves_neighbors	nul.write(0);	nul.write(1);	bytes[i] == 0
 INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
 INIT14.wide	layout-merge-types/bounds.rs	wide_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
 INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.prepared.install(fm.prepare_offset_map());	if self.last_sym.0 == usize::MAX { self.prepared.install(fm.prepare_offset_map()); }	value == offset + if sym == 0 { 329 } else { 113 }
