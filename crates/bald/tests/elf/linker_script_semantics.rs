@@ -6864,3 +6864,24 @@ fn lld_noload_stays_unloaded_below_later_code() {
     let words: Vec<&str> = data.split_whitespace().collect();
     assert_eq!((words[4], words[5]), ("0x000008", "0x000018"), "{text}");
 }
+
+/// A second TLS NOBITS output an ld.lld INSERT adds follows `.tbss` in the
+/// thread block, with no page step from the load before them.
+#[test]
+fn lld_inserted_tbss_follows_tbss() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "t.s",
+        ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.section .tbss,\"awT\",@nobits\n.zero 32\n\
+         .section .tbss.extra,\"awT\",@nobits\n.zero 8\n.section .init_array,\"aw\"\n.quad 0\n",
+    );
+    let script = t.write("t.ld", "SECTIONS { .tbss.extra : { *(.tbss.extra) } } INSERT BEFORE .init_array;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("t");
+    Command::new(&lld).arg("-pie").arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let tls = text.lines().find(|line| line.trim_start().starts_with("TLS")).unwrap();
+    assert_eq!(tls.split_whitespace().nth(5), Some("0x000028"), "{text}");
+}
