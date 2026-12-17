@@ -2,6 +2,9 @@ mod asan;
 pub mod binary;
 pub mod overlay;
 pub mod scripts;
+use bald_input_cache_state::CacheRecorder;
+/// [`DefaultLibraryCache::speller`]'s resolution of library names.
+pub type Speller<'r> = Box<dyn Fn(&[u8]) -> Vec<u8> + Send + Sync + 'r>;
 use anyhow::{Result, bail};
 use bald_input_storage::par_collect_ok;
 use bald_par::{Par, ParIteratorExt};
@@ -166,9 +169,15 @@ pub enum LibraryMode {
 pub struct DefaultLibraryCache {
     pub whole_bitcode: bald_coff_archive::BitcodeMembers,
     pub mingw: bool,
-    overlay: Option<bald_vfs_overlay::Overlay>,
+    overlay: Option<std::sync::Arc<bald_vfs_overlay::Overlay>>,
     loaded: bald_input_probe::CanonicalSet,
     loaded_names: FxHashSet<Vec<u8>>,
+    /// The file names of the libraries the command line gives, which lld-link
+    /// takes a bare `/DEFAULTLIB` to name; a default library's are not.
+    supplied_names: FxHashSet<Vec<u8>>,
+    /// The last scan's first request for a library that is not found: an
+    /// error unless a library its round adds drops the object that made it.
+    pub missing: Option<String>,
     asan_archives: bald_pe_asan_libs::Archives,
     resolved: FxHashMap<Vec<u8>, ResolvedLibrary>,
     /// Whether a command-line `/DEFAULTLIB` has been loaded.
@@ -178,7 +187,7 @@ pub struct DefaultLibraryCache {
 }
 impl DefaultLibraryCache {
     pub fn with_overlay(overlay: Option<bald_vfs_overlay::Overlay>) -> Self {
-        Self { overlay, ..Default::default() }
+        Self { overlay: overlay.map(std::sync::Arc::new), ..Default::default() }
     }
 
     /// Append a new library and return its input slot. A whole archive contributes
@@ -195,7 +204,7 @@ impl DefaultLibraryCache {
             self.asan_archives.promote(&path);
             self.whole.insert(path.clone());
         } else {
-            self.mark_loaded(&path, whole);
+            self.note_loaded(&path, whole);
         }
         let (mut new_paths, mut new_datas) = (vec![path], vec![data]);
         let mut resources = Vec::new();
@@ -223,6 +232,11 @@ impl DefaultLibraryCache {
     }
 
     pub fn mark_loaded(&mut self, path: &Path, whole: bool) {
+        if let Some(name) = self.note_loaded(path, whole) {
+            self.supplied_names.insert(name);
+        }
+    }
+    fn note_loaded(&mut self, path: &Path, whole: bool) -> Option<Vec<u8>> {
         self.loaded.insert(path);
         if whole {
             self.whole.insert(path.to_path_buf());
@@ -230,8 +244,23 @@ impl DefaultLibraryCache {
         if let Some(name) = path.file_name() {
             let name = name.as_encoded_bytes().to_ascii_lowercase();
             self.asan_archives.record(path, &name, whole);
-            self.loaded_names.insert(name);
+            self.loaded_names.insert(name.clone());
+            return Some(name);
         }
+        None
+    }
+    /// The path a directive's library name resolves to, lowercase as
+    /// [`Self::resolve`] spells it (empty for none), memoized for each name.
+    pub fn speller<'r>(&self, dirs: &[PathBuf], recorder: CacheRecorder<'r>) -> Speller<'r> {
+        let (dirs, overlay, mingw) = (dirs.to_vec(), self.overlay.clone(), self.mingw);
+        let memo: bald_par::Mutex<FxHashMap<Vec<u8>, Vec<u8>>> = bald_par::Mutex::default();
+        Box::new(move |name: &[u8]| {
+            let spell = || find_pe_default_library(name, &dirs, recorder, overlay.as_deref(), mingw);
+            let spelling = |(path, _): (PathBuf, bool)| path.as_os_str().as_encoded_bytes().to_ascii_lowercase();
+            memo.with(|memo| {
+                memo.entry(name.to_vec()).or_insert_with(|| spell().map_or_else(|_| Vec::new(), spelling)).clone()
+            })
+        })
     }
     fn resolve(
         &mut self,
@@ -240,7 +269,7 @@ impl DefaultLibraryCache {
         recorder: bald_input_cache_state::CacheRecorder<'_>,
     ) -> Result<&ResolvedLibrary> {
         if !self.resolved.contains_key(name) {
-            let (path, found) = find_pe_default_library(name, dirs, recorder, self.overlay.as_ref(), self.mingw)?;
+            let (path, found) = find_pe_default_library(name, dirs, recorder, self.overlay.as_deref(), self.mingw)?;
             let spelling = path.as_os_str().as_encoded_bytes().to_ascii_lowercase();
             self.resolved.insert(name.to_vec(), ResolvedLibrary { path, spelling, found });
         }
@@ -263,6 +292,7 @@ pub fn next_pe_default_library(
     if !lld_link {
         return Ok(None);
     }
+    cache.missing = None;
     let mut visited_names: FxHashSet<Vec<u8>> = Default::default();
     let mut suppressed: FxHashSet<Vec<u8>> = Default::default();
     // lld-link reads the command line's `/DEFAULTLIB`s only after the inputs
@@ -389,7 +419,7 @@ impl Request<'_> {
         // filename, even when that archive lives outside every /LIBPATH.
         // Keep explicit path requests distinct.
         let bare = !name.contains(&b'/') && !name.contains(&b'\\');
-        if bare && cache.loaded_names.contains(&name.to_ascii_lowercase()) {
+        if bare && cache.supplied_names.contains(&name.to_ascii_lowercase()) {
             return Ok(None);
         }
         let library = cache.resolve(name, dirs, recorder)?.clone();
@@ -399,13 +429,15 @@ impl Request<'_> {
         // link.exe gives an extensionless name `.lib`, as resolution does:
         // one that names no file on the search path names a supplied archive.
         let supplied = || [&name.to_ascii_lowercase()[..], b".lib"].concat();
-        if !library.found && bare && !name.contains(&b'.') && cache.loaded_names.contains(&supplied()) {
+        if !library.found && bare && !name.contains(&b'.') && cache.supplied_names.contains(&supplied()) {
             return Ok(None);
         }
         // Resolution already tested the selected file. Retain that result
         // instead of issuing a duplicate stat after every cache lookup.
         if !library.found {
-            bail!("{}: cannot find default library `{}`", self.source, String::from_utf8_lossy(name));
+            let error = || format!("{}: cannot find default library `{}`", self.source, String::from_utf8_lossy(name));
+            cache.missing.get_or_insert_with(error);
+            return Ok(None);
         }
         Ok(Some((library.path, self.source.to_owned())))
     }

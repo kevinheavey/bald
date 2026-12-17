@@ -128,3 +128,30 @@ fn literal_export_tables_own_the_directory_in_both_frontends_across_edits() {
         }
     }
 }
+
+/// MinGW links auto-export beside an input `.edata`: the table is the
+/// input's, but the import library still lists the DLL's own symbols.
+#[test]
+fn literal_export_tables_keep_auto_exports_in_mingw_import_libraries() {
+    skip_unless!(available(&["llvm-nm"]));
+    let gnu = gnu_ld();
+    skip_unless!(gnu.is_file(), "skipping: {} missing", gnu.display());
+    let f = Fixture::new();
+    let entry = f.entry(Arch::X64, ".globl extra\nextra:ret\n");
+    let table = table(&f, "literal");
+    let lld = bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld);
+    for (reference, flavor) in [(gnu, "ld"), (lld, "ld.lld")] {
+        for (name, program) in
+            [("reference", reference), ("bald", bald_test_support_base::bald_as(f.t.dir.path(), flavor))]
+        {
+            let library = format!("{flavor}-{name}.lib");
+            let mut command = Command::new(program);
+            command.current_dir(f.t.dir.path()).env("BALD_CACHE", "0");
+            command.args(["-m", "i386pep", "--shared", "-e", "entry", "-o", "auto.dll", "--out-implib", &library]);
+            let output = command.arg(&entry).arg(&table).output().unwrap();
+            assert!(output.status.success(), "{flavor} {name}: {}", String::from_utf8_lossy(&output.stderr));
+            let symbols = String::from_utf8_lossy(&f.tool("llvm-nm", &[&library]).stdout).into_owned();
+            assert!(symbols.contains("__imp_extra"), "{flavor} {name}: {symbols}");
+        }
+    }
+}

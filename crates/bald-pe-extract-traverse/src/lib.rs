@@ -41,7 +41,11 @@ pub struct Input<'ctx, 'lto, 'a> {
     /// Set to a GNU walk's end state, to continue with auto-import's object,
     /// and to an lld-link walk's checkpoint, for the next round to resume.
     pub resume: &'ctx mut Checkpoint<'a>,
+    /// The lowercase path a directive's library name resolves to.
+    pub speller: Option<&'ctx Spell<'ctx>>,
 }
+/// How a link resolves a directive's library name, to a lowercase path.
+pub type Spell<'s> = dyn Fn(&[u8]) -> Vec<u8> + Send + Sync + 's;
 #[derive(Default)]
 pub enum Checkpoint<'a> {
     #[default]
@@ -67,6 +71,7 @@ pub fn extract<'a>(
         library_indexes,
         force_multiple,
         resume,
+        speller,
     } = input;
     let ExtractionCache {
         names,
@@ -194,13 +199,23 @@ pub fn extract<'a>(
         .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
         .map(|&(slot, _)| slot)
         .collect();
+    let spelling = |slot: usize| paths[slot].as_os_str().as_encoded_bytes().to_ascii_lowercase();
+    let deferred: Vec<(usize, Vec<u8>)> = (deferred_libraries.iter()).map(|&slot| (slot, spelling(slot))).collect();
     let read = bald_pe_extract_queue::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
     let parsed = |object: &ParsedCoff<'a>,
                   symbols: &Arc<ArchiveSymbols>,
                   names: &mut bald_pe_extract_types::names::ArchiveNames<'a>| {
+        let own = queued_by(&object.name);
+        let (libraries, suppresses) = match speller.filter(|_| object.name != "<command line>") {
+            Some(spell) => {
+                let own: Vec<(usize, Vec<u8>)> = own.into_iter().map(|slot| (slot, spelling(slot))).collect();
+                bald_pe_extract_queue::deferred_directives(object, &own, &deferred, |name| spell(name))
+            }
+            None => (own, Vec::new()),
+        };
         bald_pe_extract_queue::Parsed {
             symbols: symbols.clone(),
-            libraries: queued_by(&object.name),
+            libraries,
             alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
             anti_dependencies: symbols
                 .weak_indices
@@ -212,6 +227,7 @@ pub fn extract<'a>(
                 })
                 .collect(),
             requests_unloaded: !exports.gnu && read.named_by(object),
+            suppresses,
         }
     };
     let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_queue::Parsed>> = Default::default();
@@ -388,7 +404,9 @@ pub fn extract<'a>(
             let eager_parsed: Vec<_> = (objects[..eager_count].iter().zip(&summaries[..eager_count]))
                 .map(|(object, symbols)| {
                     let mut parsed = parsed(object, symbols, names);
-                    parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
+                    if object.name == "<command line>" {
+                        parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
+                    }
                     if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
                         let mut symbols = (**symbols).clone();
                         symbols.undefined.retain(|&id| Some(id) != helper);

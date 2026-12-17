@@ -297,6 +297,7 @@ pub struct ExtractionCache<'a> {
     pub replay: Option<Box<dyn bald_pe_symbol_plan::RecordedMembers<'a> + 'a>>,
     /// lld-link mode: how many leading objects loaded before the entry root, and the libraries read by then.
     pub stage_one: Option<(usize, Vec<usize>)>,
+    pub deferred_libraries: rustc_hash::FxHashSet<usize>,
 }
 
 impl<'a> ExtractionCache<'a> {

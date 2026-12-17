@@ -96,7 +96,17 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
             }
         });
     }
-    let cached = context.cache_read().loaded().map_or_else(Vec::new, |loaded| {
+    // The cache's last link may be another one sharing it, whose inputs this
+    // link's outputs may replace: only this command's record counts.
+    let cache = context.cache_read();
+    let arguments = bald_input_cache_state::args_identity(cache);
+    let ours = |args: u64, rename: u64| {
+        arguments.is_some_and(|ours| {
+            args == ours.args_hash() || (ours.rename_args_hash() != 0 && rename == ours.rename_args_hash())
+        })
+    };
+    let loaded = cache.loaded().filter(|loaded| ours(loaded.args_hash, loaded.rename_args_hash));
+    let cached = loaded.map_or_else(Vec::new, |loaded| {
         let cached = bald_input_cache_notes::dependencies::Ledger::new(true);
         cached.restore(loaded.notes, loaded.notes_off);
         cached.snapshot().into_iter().map(|path| bald_chroot::resolve(root.as_deref(), &path).into_owned()).collect()

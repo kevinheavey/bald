@@ -564,7 +564,7 @@ pub fn load<'link>(
             &mut default_libraries,
             (lib_dirs, pe_args.no_default_libraries, true),
             input_context.cache_recorder(),
-            (&mut paths, &mut datas, &mut fallbacks.requesters),
+            (&mut paths, &mut datas, &mut fallbacks),
             |path| mmap_input(par, input_context, path),
         )?;
     }

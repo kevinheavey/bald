@@ -215,6 +215,7 @@ fn define<'a>(
             (b".CRT$XL", b"___crt_xl_start__", None),
             (b".CRT$XP", b"___crt_xp_start__", Some(b"___crt_xp_end__")),
             (b".CRT$XT", b"___crt_xt_start__", Some(b"___crt_xt_end__")),
+            (b".CRT$XD", b"___crt_xd_start__", Some(b"___crt_xd_end__")),
         ] {
             let mut range: Option<(u64, u64)> = None;
             if has_crt {

@@ -1774,3 +1774,33 @@ fn a_shared_compiler_pdb_another_link_grew_keeps_the_patch() {
     let text = pdbutil(&["dump", "-types"], &pdb);
     assert!(text.contains("Mine") && !text.contains("<unknown UDT>"), "{text}");
 }
+
+/// The bounds GNU ld's script defines win over an input's (libgcc's
+/// `_ctors.o` and libmingw32's `pseudo-reloc-list.o` define them), and the
+/// PDB's publics name the linker's address alone.
+#[test]
+fn linker_defined_list_bounds_replace_inputs_publics() {
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "LLVM PE/PDB tools unavailable") else {
+        return;
+    };
+    let lists = t.cc_target(
+        "x86_64-w64-mingw32",
+        "lists.c",
+        "__attribute__((used)) void *__CTOR_LIST__[2];__attribute__((used)) void *__DTOR_LIST__[2];\
+         char __RUNTIME_PSEUDO_RELOC_LIST__, __RUNTIME_PSEUDO_RELOC_LIST_END__;",
+    );
+    let main = t.cc_target(
+        "x86_64-w64-mingw32",
+        "main.c",
+        "extern void *__CTOR_LIST__[];extern char __RUNTIME_PSEUDO_RELOC_LIST__;\
+         void *p1 = &__CTOR_LIST__, *p2 = &__RUNTIME_PSEUDO_RELOC_LIST__;int mainCRTStartup(void){return 0;}",
+    );
+    let pdb = t.path("lists.pdb");
+    run(bald("mainCRTStartup", &t.path("lists.exe")).arg("--pdb").arg(&pdb).arg(&main).arg(&lists));
+    let publics = run(Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(&pdb));
+    for name in ["__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST_END__"]
+    {
+        let quoted = format!("`{name}`");
+        assert_eq!(publics.matches(&quoted).count(), 1, "{name}: {publics}");
+    }
+}

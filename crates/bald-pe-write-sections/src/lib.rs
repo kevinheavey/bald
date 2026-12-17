@@ -87,6 +87,16 @@ pub fn plan_with_security_timed<'a>(
         definitions
     };
     phase("pe-gc");
+    // GNU i386 keeps an import trampoline an export names.
+    let export_targets: Vec<&[u8]> = if discovery.gnu_ld {
+        icf.exports
+            .iter()
+            .filter(|export| !export.is_forwarder())
+            .map(|export| export.target_name().as_slice())
+            .collect()
+    } else {
+        Vec::new()
+    };
     let folds = if icf.mode.enabled() {
         let unique = addrsig::constraints(par, objects, &comdat_info, &comdat_kept, icf)?;
         let key = icf.reuse.map(|_| {
@@ -107,8 +117,15 @@ pub fn plan_with_security_timed<'a>(
         FxHashMap::default()
     };
     phase("pe-icf");
-    let mut discovered =
-        bald_pe_section_discovery::discover(par, objects, &comdat_kept, selected.as_deref(), &folds, discovery);
+    let mut discovered = bald_pe_section_discovery::discover(
+        par,
+        objects,
+        &comdat_kept,
+        selected.as_deref(),
+        &folds,
+        &export_targets,
+        discovery,
+    );
     for input in displaced {
         discovered.placements[input.object().index()][input.section().index()].local_only = true;
     }

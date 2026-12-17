@@ -157,10 +157,9 @@ pub fn align4(size: usize) -> Option<usize> {
 /// converter handles. Resource version and characteristics are discarded,
 /// like lld-link's resource directory writer.
 pub fn res_resources(bytes: &[u8]) -> Option<Vec<Resource<'_>>> {
-    // The canonical null resource header distinguishes .res from COFF.
-    if bytes.get(..32)?
-        != [0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    {
+    // The null resource header's magic distinguishes .res from COFF; LLVM
+    // skips the rest of that entry whatever it holds.
+    if bytes.get(..16)? != [0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0] || bytes.len() < 32 {
         return None;
     }
     let mut resources = Vec::new();

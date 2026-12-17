@@ -40,6 +40,7 @@ pub fn prepare<'a>(
         rewrite_member,
         same_bytes,
         provider_entries: (entries, last_entry, provider_repeats),
+        deferred_libraries,
         ..
     } = cache;
     anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
@@ -167,6 +168,12 @@ pub fn prepare<'a>(
                     last_entry[id] = i;
                     entries.push((id, (i, off)));
                 }
+            } else if !deferred_libraries.contains(&i)
+                && providers.members[id].is_some_and(|first| deferred_libraries.contains(&first.0))
+            {
+                // lld-link reads this library before the command line's
+                // `/DEFAULTLIB`s, so it defines the name first.
+                unchanged = false;
             }
         }
         archives.insert(i, CachedArchive { members, lazy_object, index, index_ids, sorted_index });

@@ -1506,3 +1506,118 @@ fn gnu_repeated_defsyms_mix_aliases_and_numbers() {
         assert_eq!(exit_code(&t, "ds.exe"), Some(0x99 + 2), "{defsyms:?}");
     }
 }
+
+/// GNU ld leaves out an i386 import member's trampoline that every
+/// reference reaches through its IAT slot, but keeps one an export or a
+/// weak external's fallback names: a DLL that re-exports a system API.
+#[test]
+fn i386_import_trampolines_named_by_exports_or_weak_fallbacks_stay() {
+    let kernel32 = std::path::Path::new("/usr/i686-w64-mingw32/lib/libkernel32.a");
+    if !kernel32.exists() {
+        eprintln!("skipping: no i686 libkernel32.a");
+        return;
+    }
+    let Some(t) = P::with_tools_quiet() else { return };
+    t.assemble(
+        "weak",
+        "i686-w64-mingw32",
+        ".weak _foo\n.set _foo, _Beep@8\n.text\n.globl _start\n_start: call _foo\nret\n",
+    );
+    write_fixture(t.path("re.def"), "LIBRARY re.dll\nEXPORTS\nSleep\nmylen=lstrlenA@4\n");
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pe", "--shared", "-e", "_start", "-o", "re.dll", "weak.obj", "re.def"])
+        .arg(kernel32)
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let exports = run(Command::new("llvm-readobj").arg("--coff-exports").arg(t.path("re.dll")));
+    for name in ["Sleep", "mylen"] {
+        assert!(exports.contains(&format!("Name: {name}")), "{exports}");
+    }
+}
+
+/// GNU ld's default script bounds `.CRT$XD*` as it does the other CRT
+/// groups, after `.CRT$XT*`.
+#[test]
+fn gnu_script_bounds_crt_xd_entries() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    t.assemble(
+        "xd",
+        "x86_64-w64-mingw32",
+        ".section .CRT$XDA,\"dr\"\n.quad 1\n.data\n.quad ___crt_xd_start__\n.quad ___crt_xd_end__\n\
+         .text\n.globl main\nmain: ret\n",
+    );
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pep", "--entry=main", "-o", "xd.exe", "xd.obj"])
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let data = bald_test_support_pe::pe::pe_section_bytes(&t.path("xd.exe"), b".data");
+    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+    assert_eq!(word(8) - word(0), 8);
+}
+
+/// ld.lld's MinGW auto-export leaves the load configuration out, on i386
+/// under its decorated name.
+#[test]
+fn ld_lld_auto_export_skips_the_load_configuration() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    for (triple, emulation, prefix, entry) in [
+        ("x86_64-w64-mingw32", "i386pep", "", "DllMainCRTStartup"),
+        ("i686-w64-mingw32", "i386pe", "_", "_DllMainCRTStartup@12"),
+    ] {
+        let source = format!(
+            ".text\n.globl {entry}\n{entry}: ret\n.globl {prefix}fn\n{prefix}fn: ret\n\
+             .section .rdata,\"dr\"\n.p2align 3\n.globl {prefix}_load_config_used\n{prefix}_load_config_used: .long 0x10, 0, 0, 0\n"
+        );
+        let object = t.assemble(&format!("config-{emulation}"), triple, &source);
+        let out = t.path(&format!("config-{emulation}.dll"));
+        let mut command = Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"));
+        command.current_dir(t.dir.path()).args(["--no-fork", "-m", emulation, "-shared", "-o"]);
+        assert_ok(&command.arg(&out).arg(&object).output().unwrap());
+        let exports = bald_test_support_pe::pe::readobj(&["--coff-exports"], &out);
+        assert!(exports.contains("Name: fn"), "{emulation}: {exports}");
+        assert!(!exports.contains("load_config"), "{emulation}: {exports}");
+    }
+}
+
+/// GNU ld merges resource names that differ only in case, as it orders
+/// them: one name directory holds both languages.
+#[test]
+fn gnu_resource_merge_folds_names_differing_in_case() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let res = |name: &str, language: u16, data: &[u8]| {
+        let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
+        out.resize(32, 0);
+        let mut header: Vec<u8> = [0xffffu16, 10].iter().flat_map(|w| w.to_le_bytes()).collect();
+        header.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        header.resize(header.len().next_multiple_of(4), 0);
+        header.extend([0, 0, 0, 0, 0x30, 0]);
+        header.extend(language.to_le_bytes());
+        header.extend([0; 8]);
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend((header.len() as u32 + 8).to_le_bytes());
+        out.extend(header);
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out
+    };
+    write_fixture(t.path("upper.res"), res("A_", 1033, b"upper"));
+    write_fixture(t.path("lower.res"), res("a_", 9, b"lower"));
+    t.assemble("main", "x86_64-w64-mingw32", ".text\n.globl main\nmain: ret\n");
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pep", "--entry=main", "-o", "r.exe", "main.obj", "upper.res", "lower.res"])
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let rsrc = bald_test_support_pe::pe::pe_section_bytes(&t.path("r.exe"), b".rsrc");
+    let word = |at: usize| u32::from_le_bytes(rsrc[at..at + 4].try_into().unwrap()) as usize;
+    let half = |at: usize| u16::from_le_bytes(rsrc[at..at + 2].try_into().unwrap());
+    let names = word(16 + 4) & 0x7fff_ffff;
+    assert_eq!((half(names + 12), half(names + 14)), (1, 0), "one name entry");
+    let languages = word(names + 16 + 4) & 0x7fff_ffff;
+    assert_eq!(half(languages + 14), 2, "with both languages");
+}
