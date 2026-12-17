@@ -252,20 +252,34 @@ def cargo(series: dict, source: Path, work: Path, wrapper: Path, system: str, en
 
 
 def prune_build_scripts(target: Path, keep: int = 4):
-    """Delete all but each package's newest `keep` build-script
-    directories. Every commit that rebuilds a build script leaves another
-    one, with its output: typst's series grew its target directory by
-    ~150 GB a day. Cargo rebuilds one it still needs."""
+    """Delete what earlier steps' builds left that no later link reads: all
+    but each package's newest `keep` build directories, and the per-codegen-
+    unit objects rustc leaves beside an rlib on macOS (for debug info, under
+    new names each compile) that are older than it. Left alone, typst's
+    series grew its target directory by ~150 GB a day (13,315 objects, 4.4
+    GB, beside typst-library's rlib). Cargo rebuilds a directory it still
+    needs."""
     for build in target.glob('*/build'):
         packages: dict[str, list[Path]] = {}
         for directory in build.iterdir():
             name, _, digest = directory.name.rpartition('-')
             if name and len(digest) == 16:
                 packages.setdefault(name, []).append(directory)
+            elif directory.is_dir():
+                # Cargo's newer layout: build/<package>/<hash>/.
+                packages[directory.name] = [unit for unit in directory.iterdir() if unit.is_dir()]
         for directories in packages.values():
             directories.sort(key=lambda directory: directory.stat().st_mtime, reverse=True)
             for stale in directories[keep:]:
                 shutil.rmtree(stale, ignore_errors=True)
+            for directory in directories[:keep]:
+                for rlib in directory.glob('*/lib*.rlib'):
+                    # Objects written by the compile that wrote this rlib
+                    # come shortly before it.
+                    before = rlib.stat().st_mtime - 120
+                    for unit in rlib.parent.glob('*.rcgu.o'):
+                        if unit.stat().st_mtime < before:
+                            unit.unlink(missing_ok=True)
 
 
 def cmake(series: dict, source: Path, work: Path, wrapper: Path, system: str, environment: dict):
