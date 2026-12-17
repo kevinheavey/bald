@@ -152,7 +152,7 @@ impl MergeWriter<'_> {
                 let first_chunk = first_byte.div_ceil(DIGEST_CHUNK).max(1);
                 let end_chunk = (end_byte / DIGEST_CHUNK).min(digest.boundary_chunk);
                 hash_and_discard_chunks(
-                    self.output.as_mut_ptr() as usize,
+                    self.output,
                     (first_chunk, end_chunk),
                     (chunks, true),
                     digest.early_partials,
@@ -246,7 +246,7 @@ impl OrderedCopy<'_, '_, '_> {
         let end_chunk = (self.writer.validated.offset(output_section.offset + output_section.size) / DIGEST_CHUNK)
             .min(digest.boundary_chunk);
         hash_missing_chunks(
-            self.merge.output.as_mut_ptr() as usize,
+            self.merge.output,
             first_chunk,
             end_chunk,
             chunks,

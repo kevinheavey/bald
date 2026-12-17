@@ -1,7 +1,15 @@
 use super::*;
 use std::fs::File;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
+
+#[test]
+fn populate_read_preserves_unaligned_and_empty_input() {
+    let page = page_size();
+    let bytes = vec![0x6d; 3 * page + 2];
+    populate_read(&[]);
+    populate_read(&bytes[1..bytes.len() - 1]);
+    assert!(bytes.iter().all(|&byte| byte == 0x6d));
+}
 
 #[test]
 fn input_discard_coalesces_owned_pages_without_crossing_gaps() {
@@ -37,37 +45,43 @@ fn coalesced_discard_refaults_adjacent_files_with_partial_last_pages() {
     }
     // Reserve the complete interval first: MAP_FIXED replaces only pages
     // this test owns, never another thread's mappings.
-    let base = unsafe {
-        libc::mmap(std::ptr::null_mut(), 2 * page, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
-    };
-    assert_ne!(base, libc::MAP_FAILED);
-    struct Owned(*mut libc::c_void, usize);
-    impl Drop for Owned {
-        fn drop(&mut self) {
-            unsafe {
-                libc::munmap(self.0, self.1);
-            }
-        }
-    }
-    let owned = Owned(base, 2 * page);
+    use memmap2::{MmapMut, MmapRaw, UncheckedAdvice};
+    use nix::sys::mman::{MapFlags, ProtFlags, mmap};
+    use std::num::NonZeroUsize;
+    let owned = MmapRaw::from(MmapMut::map_anon(2 * page).unwrap());
+    let base = owned.as_ptr() as usize;
     let mut maps = Vec::new();
     for (i, file) in files.iter().enumerate() {
-        let at = (base as usize + i * page) as *mut libc::c_void;
-        let map =
-            unsafe { libc::mmap(at, page, libc::PROT_READ, libc::MAP_FIXED | libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
-        assert_eq!(map, at);
-        maps.push(map.cast::<u8>());
+        let at = NonZeroUsize::new(base + i * page).unwrap();
+        // SAFETY: the raw reservation owns both pages with no live views.
+        // Only this test can modify the files or change their lengths.
+        let map = unsafe {
+            mmap(
+                Some(at),
+                NonZeroUsize::new(page).unwrap(),
+                ProtFlags::PROT_READ,
+                MapFlags::MAP_FIXED | MapFlags::MAP_PRIVATE,
+                file,
+                0,
+            )
+        }
+        .unwrap();
+        assert_eq!(map.as_ptr() as usize, at.get());
+        maps.push(map);
     }
     let check = || {
         for (i, map) in maps.iter().enumerate() {
-            assert_eq!(unsafe { **map }, 17 + i as u8);
-            assert_eq!(unsafe { *map.add(page - 2) }, 31 + i as u8);
+            // SAFETY: these bytes are within that file and its live mapping.
+            let bytes = unsafe { std::slice::from_raw_parts(map.as_ptr().cast::<u8>(), page - 1) };
+            assert_eq!(bytes[0], 17 + i as u8);
+            assert_eq!(bytes[page - 2], 31 + i as u8);
         }
     };
     check();
-    let chunks = input_discard_chunks(maps.iter().map(|p| (*p as usize, page - 1)).collect(), page);
-    assert_eq!(chunks, [(base as usize, 2 * page)]);
-    assert_eq!(unsafe { libc::madvise(base, 2 * page, libc::MADV_DONTNEED) }, 0);
+    let chunks = input_discard_chunks(maps.iter().map(|p| (p.as_ptr() as usize, page - 1)).collect(), page);
+    assert_eq!(chunks, [(base, 2 * page)]);
+    // SAFETY: the entire reservation now contains stable file pages, and
+    // the references used by the first check ended before the discard.
+    unsafe { owned.unchecked_advise(UncheckedAdvice::DontNeed) }.unwrap();
     check();
-    drop(owned);
 }

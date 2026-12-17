@@ -1,5 +1,8 @@
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 
+use bald_parallel_write::SharedMut;
+use std::ops::Range;
+
 /// A chunk's early digest; the public functions below name the type.
 type Partial = bald_par::Mutex<Option<DigestPartial>>;
 
@@ -66,65 +69,66 @@ impl EarlyChunks {
     }
 }
 
+/// Borrow only chunks whose writers have finished. Other readers may be
+/// hashing the same chunk, so an exclusive range would be too strong.
+#[inline]
+fn completed(output: SharedMut<'_, u8>, chunks: Range<usize>) -> &[u8] {
+    assert!(chunks.start <= chunks.end && chunks.end <= output.len() / DIGEST_CHUNK);
+    // SAFETY: SharedMut keeps the initialized byte slice borrowed, and the
+    // bounds above cover the whole range. Each unsafe write must exclude
+    // concurrent reads. The gate releases a chunk after its last writer,
+    // and the merge and missing-chunk paths join their writers first.
+    unsafe {
+        std::slice::from_raw_parts(output.as_mut_ptr().add(chunks.start * DIGEST_CHUNK), chunks.len() * DIGEST_CHUNK)
+    }
+}
+
 /// Digests the chunks in `first_chunk..end_chunk` that `chunks` lets a copy
 /// (or, with `merge`, a merge) writer hash, and drops their pages.
 pub fn hash_and_discard_chunks(
-    out_base: usize,
+    output: SharedMut<'_, u8>,
     (first_chunk, end_chunk): (usize, usize),
     (chunks, merge): (&EarlyChunks, bool),
     partials: &[Partial],
-    drop_pages: bool,
+    drop_pages: Option<bald_output_unmap::pages::FilePages<'_>>,
 ) {
     let mut run = None;
     for chunk in first_chunk..=end_chunk {
         let partial = partials.get(chunk).filter(|_| chunk < end_chunk && chunks.allows(chunk, merge));
         if let Some(partial) = partial {
-            let byte_start = chunk * DIGEST_CHUNK;
-            let bytes = unsafe { std::slice::from_raw_parts((out_base + byte_start) as *const u8, DIGEST_CHUNK) };
+            let bytes = completed(output, chunk..chunk + 1);
             let digest = digest_chunk_partial(chunk, bytes);
             partial.with(|partial| *partial = Some(digest));
             run.get_or_insert(chunk);
         } else if let Some(start) = run.take()
-            && drop_pages
+            && let Some(pages) = drop_pages
         {
-            let len = (chunk - start) * DIGEST_CHUNK;
-            discard(start * DIGEST_CHUNK, len, out_base);
+            pages.discard(completed(output, start..chunk));
         }
     }
 }
 
 pub fn hash_missing_chunks(
-    out_base: usize,
+    output: SharedMut<'_, u8>,
     first_chunk: usize,
     end_chunk: usize,
     chunks: &EarlyChunks,
     partials: &[Partial],
-    drop_pages: bool,
+    drop_pages: Option<bald_output_unmap::pages::FilePages<'_>>,
 ) {
     for (chunk, partial_lock) in
         partials.iter().enumerate().take(end_chunk).skip(first_chunk).filter(|&(chunk, _)| chunks.allows(chunk, false))
     {
-        let byte_start = chunk * DIGEST_CHUNK;
         let hashed = partial_lock.with(|partial| {
             if partial.is_some() {
                 return false;
             }
-            let bytes = unsafe { std::slice::from_raw_parts((out_base + byte_start) as *const u8, DIGEST_CHUNK) };
+            let bytes = completed(output, chunk..chunk + 1);
             *partial = Some(digest_chunk_partial(chunk, bytes));
             true
         });
-        if hashed && drop_pages {
-            discard(byte_start, DIGEST_CHUNK, out_base);
+        if hashed && let Some(pages) = drop_pages {
+            pages.discard(completed(output, chunk..chunk + 1));
         }
     }
 }
-
-#[cfg(target_os = "linux")]
-fn discard(byte_start: usize, len: usize, out_base: usize) {
-    unsafe {
-        libc::madvise((out_base + byte_start) as *mut libc::c_void, len, libc::MADV_DONTNEED);
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn discard(_byte_start: usize, _len: usize, _out_base: usize) {}

@@ -12997,6 +12997,7 @@ version = "1.3.0"
 dependencies = [
  "bald-par",
  "libc",
+ "memmap2",
  "nix",
 ]
 
@@ -13293,7 +13294,6 @@ dependencies = [
  "bald-resolve-types",
  "bald-retained-build-id",
  "bald-test-support-par",
- "libc",
 ]
 
 [[package]]
@@ -14001,7 +14001,9 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-output-content-tables",
  "bald-output-digest",
+ "bald-output-unmap",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
 ]
 
@@ -14027,13 +14029,13 @@ dependencies = [
  "bald-output-bytes",
  "bald-output-digest",
  "bald-output-policy",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
- "libc",
 ]
 
 [[package]]
@@ -15167,12 +15169,12 @@ version = "4.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-output-digest",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "bytemuck",
- "libc",
 ]
 
 [[package]]
@@ -15244,14 +15246,15 @@ dependencies = [
  "bald-output-digest",
  "bald-output-strtab",
  "bald-output-tail-compare",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-output-section",
  "bald-test-support-par",
  "bytemuck",
- "libc",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]

@@ -140,6 +140,7 @@ impl ParallelWriteMode {
 
 struct ParallelWriteRequest<'a, 'link> {
     out: &'a mut [u8],
+    pages: bald_output_unmap::pages::FilePages<'a>,
     inputs: ParallelWriteInputs<'a, 'link>,
     content: ContentWritePlan<'a>,
     tail: TailWritePlan<'a, 'link>,
@@ -162,6 +163,7 @@ type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
     let ParallelWriteRequest {
         out,
+        pages,
         inputs:
             ParallelWriteInputs {
                 report_errors,
@@ -310,7 +312,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     early_digest: early_digest.then_some(bald_output_content_gate::EarlyDigest {
                         boundary_chunk,
                         early_partials: &early_partials,
-                        drop_pages: early_digest_discard,
+                        drop_pages: early_digest_discard.then_some(pages),
                     }),
                 },
                 debug_blobs: content_plan.debug_blobs,
@@ -322,6 +324,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         bald_output_tail::write_tail(
             par,
             bald_output_tail::TailRequest {
+                pages: Some(pages),
                 layout: bald_output_tail::TailLayout {
                     plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(|dynamic| {
                         let plt = dynamic.layout.plt.entries()?;
@@ -461,13 +464,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                                 // Only a streaming write drops its pages here.
                                 #[cfg(target_os = "linux")]
                                 if early_digest_discard {
-                                    unsafe {
-                                        libc::madvise(
-                                            bytes.as_ptr() as *mut libc::c_void,
-                                            bytes.len(),
-                                            libc::MADV_DONTNEED,
-                                        );
-                                    }
+                                    pages.discard(bytes);
                                 }
                                 partial
                             })
@@ -478,8 +475,13 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                             .collect::<Option<Vec<_>>>()
                             .expect("every chunk is digested")
                     } else {
-                        // SAFETY: joined content writers; prefix owns complete shared-file pages.
-                        unsafe { digest_mapped_prefix(par, content, boundary_chunk, compare_reused, &zero_chunks) }
+                        digest_mapped_prefix(
+                            par,
+                            content,
+                            boundary_chunk,
+                            compare_reused.then_some(pages),
+                            &zero_chunks,
+                        )
                     }
                 });
                 (content_res, dyn_eh_res, partials)
@@ -742,10 +744,15 @@ fn write_inner(
     )?;
     let (map, written) = par.in_place_scope(|_, scope| {
         scope.spawn(|par, _| record(par));
+        // SAFETY: the transaction owns a writable shared file mapping. Its
+        // dirty page-cache bytes survive discard and there is no external
+        // writer. The borrow ends before the map can be resized or dropped.
+        let (out, pages) = unsafe { bald_output_unmap::pages::FilePages::bind(map.bytes_mut()) };
         let written = write_parallel(
             par,
             ParallelWriteRequest {
-                out: map.bytes_mut(),
+                out,
+                pages,
                 inputs: ParallelWriteInputs {
                     report_errors,
                     reuse,
@@ -888,9 +895,9 @@ fn write_inner(
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
     if !reused {
-        bald_output_unmap::discard_fresh_pages(par, out, streaming_write);
+        bald_output_unmap::discard_fresh_pages(par, &mut map, total_size as usize, streaming_write);
     } else if !discarded_content {
-        bald_output_unmap::discard_pages(par, out);
+        bald_output_unmap::discard_pages(par, &mut map, 0..total_size as usize);
     }
     drop(map);
     if defer_close {

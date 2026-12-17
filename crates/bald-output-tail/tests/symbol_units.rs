@@ -37,6 +37,7 @@ fn render_tables(
         write_tail(
             par,
             TailRequest {
+                pages: None,
                 layout: TailLayout {
                     arch,
                     lld: false,

@@ -139,23 +139,21 @@ pub const MIN: u64 = 64 << 20;
 /// digest chunks of a shared file mapping. The worker cannot outlive
 /// `bytes`, even when the writer returns an error or unwinds.
 pub fn with_background<T>(
-    bytes: &mut [u8],
+    bytes: &[u8],
     first: usize,
+    pages: Option<bald_output_unmap::pages::FilePages<'_>>,
     hash: bool,
     write: impl FnOnce() -> T,
 ) -> std::thread::Result<(T, Vec<DigestPartial>)> {
     assert!(bytes.len().is_multiple_of(DIGEST_CHUNK));
     alongside(write, || {
         let mut partials = Vec::with_capacity(if hash { bytes.len() / DIGEST_CHUNK } else { 0 });
-        for (i, chunk) in bytes.as_chunks_mut::<DIGEST_CHUNK>().0.iter_mut().enumerate() {
+        for (i, chunk) in bytes.as_chunks::<DIGEST_CHUNK>().0.iter().enumerate() {
             if hash {
                 partials.push(digest_chunk_partial(first + i, chunk));
             }
-            #[cfg(target_os = "linux")]
-            // SAFETY: the worker owns this complete chunk at a page-aligned
-            // file offset. MADV_DONTNEED keeps the shared mapping's bytes.
-            unsafe {
-                libc::madvise(chunk.as_mut_ptr().cast(), chunk.len(), libc::MADV_DONTNEED);
+            if let Some(pages) = pages {
+                pages.discard(chunk);
             }
         }
         partials

@@ -75,10 +75,10 @@ pub fn populate_read(bytes: &[u8]) {
         // SAFETY: populating changes no mapping and no byte; a range the
         // kernel will not populate is left as it was.
         if unsafe { libc::madvise(start as *mut _, len, libc::MADV_POPULATE_READ) } != 0 {
-            // Kernels before 5.14 cannot: touch each page instead.
-            for at in bytes.iter().step_by(page) {
-                // SAFETY: `at` borrows a byte of the live slice.
-                std::hint::black_box(unsafe { std::ptr::read_volatile(at) });
+            // Best-effort prefault on kernels before 5.14. These are
+            // ordinary input bytes and no correctness depends on the loads.
+            for &byte in bytes.iter().step_by(page) {
+                std::hint::black_box(byte);
             }
         }
     }

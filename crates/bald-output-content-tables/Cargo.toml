@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-unmap.workspace = true
 bald-layout-placement.workspace = true
 bald-par.workspace = true
 bald-aarch64-pauth-got.workspace = true
@@ -22,7 +23,6 @@ bald-elf-byteorder.workspace = true
 bald-output-bytes.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
-libc.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
 bald-error.workspace = true

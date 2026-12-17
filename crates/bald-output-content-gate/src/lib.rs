@@ -11,6 +11,7 @@ use bald_elf_types::SHF_EXECINSTR;
 use bald_layout_merge_types::OutputSection;
 use bald_output_digest::DIGEST_CHUNK;
 use bald_par::Par;
+use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -25,7 +26,7 @@ pub struct EarlyDigest<'a> {
     pub boundary_chunk: usize,
     pub early_partials: &'a [EarlyPartial],
     /// Drop each hashed chunk's pages too (a streaming write's own output).
-    pub drop_pages: bool,
+    pub drop_pages: Option<bald_output_unmap::pages::FilePages<'a>>,
 }
 
 pub struct ChunkGate<'a> {
@@ -33,11 +34,16 @@ pub struct ChunkGate<'a> {
     executable: Vec<bool>,
     chunks: &'a EarlyChunks,
     digest: EarlyDigest<'a>,
-    out_base: usize,
+    output: SharedMut<'a, u8>,
 }
 
 impl<'a> ChunkGate<'a> {
-    pub fn new(chunks: &'a EarlyChunks, digest: EarlyDigest<'a>, outsecs: &[OutputSection], out_base: usize) -> Self {
+    pub fn new(
+        chunks: &'a EarlyChunks,
+        digest: EarlyDigest<'a>,
+        outsecs: &[OutputSection],
+        output: SharedMut<'a, u8>,
+    ) -> Self {
         let count = digest.boundary_chunk;
         let mut executable = vec![false; count];
         for section in outsecs.iter().filter(|s| s.flags & SHF_EXECINSTR != 0 && !s.is_nobits() && s.size != 0) {
@@ -48,7 +54,7 @@ impl<'a> ChunkGate<'a> {
             }
         }
         let pending = executable.iter().map(|&exec| AtomicI32::new(1 + i32::from(exec))).collect();
-        Self { pending, executable, chunks, digest, out_base }
+        Self { pending, executable, chunks, digest, output }
     }
 
     /// The gated chunks of `first_byte..end_byte`: those the copy alone
@@ -91,7 +97,7 @@ impl<'a> ChunkGate<'a> {
     fn release(&self, chunk: usize) {
         if self.pending[chunk].fetch_sub(1, Ordering::AcqRel) == 1 {
             hash_and_discard_chunks(
-                self.out_base,
+                self.output,
                 (chunk, chunk + 1),
                 (self.chunks, false),
                 self.digest.early_partials,

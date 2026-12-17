@@ -24,6 +24,4 @@ tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-policy.workspace = true
-
-[target.'cfg(unix)'.dependencies]
 libc.workspace = true

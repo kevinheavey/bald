@@ -105,6 +105,8 @@ pub struct TailMode {
 }
 
 pub struct TailRequest<'a, 'link> {
+    /// Only shared file mappings may discard the finished bytes.
+    pub pages: Option<bald_output_unmap::pages::FilePages<'a>>,
     pub layout: TailLayout<'a>,
     pub symbols: SymbolTablePlan<'a, 'link>,
     pub sections: SectionHeaderPlan<'a>,
@@ -250,6 +252,7 @@ pub fn write_tail(
     tail: &mut [u8],
 ) -> Result<Option<Vec<DigestPartial>>> {
     let TailRequest {
+        pages,
         layout,
         symbols:
             SymbolTablePlan {
@@ -530,10 +533,11 @@ pub fn write_tail(
             let (tables, suffix) = tail.split_at_mut(suffix_start);
             let (prefix, whole) = tables.split_at_mut(chunks.start * DIGEST_CHUNK - tail_off);
             let tail_chunk = request.mode.tail_chunk;
-            let (result, hashed) = bald_output_strtab::with_background(whole, chunks.start, hash_id && !staged, || {
-                finish_tail(par, request, prefix, suffix, suffix_start)
-            })
-            .map_err(|_| literal("string-table digest thread panicked"))?;
+            let (result, hashed) =
+                bald_output_strtab::with_background(whole, chunks.start, pages, hash_id && !staged, || {
+                    finish_tail(par, request, prefix, suffix, suffix_start)
+                })
+                .map_err(|_| literal("string-table digest thread panicked"))?;
             let mut partials = result?;
             if let Some(slots) = &mut partials {
                 for (chunk, partial) in chunks.zip(staged_hashes.unwrap_or(hashed)) {
@@ -557,6 +561,7 @@ fn finish_tail(
     suffix_start: usize,
 ) -> Result<Option<Vec<DigestPartial>>> {
     let TailRequest {
+        pages,
         layout,
         symbols: SymbolTablePlan { symtab_off, symtab_size, strtab_off, strtab_size, first_global, .. },
         sections:
@@ -574,7 +579,7 @@ fn finish_tail(
         mode: TailMode { compare_reused, hash_id, tail_chunk, streaming_write, giant_write, .. },
     } = request;
     #[cfg(not(target_os = "linux"))]
-    let _ = (streaming_write, giant_write, compare_reused);
+    let _ = (streaming_write, giant_write, compare_reused, pages);
     let base = symtab_off + suffix_start as u64;
     // -z nosectionheader: the file ends with the last section. No
     // header table, and none of the name and symbol tables that only
@@ -872,13 +877,10 @@ fn finish_tail(
             let chunk = &bytes[..bytes.len().min(DIGEST_CHUNK)];
             let partial = digest_chunk_partial(chunk_index, chunk);
             #[cfg(target_os = "linux")]
-            if (streaming_write && !giant_write) || compare_reused {
-                let discard = chunk.len() & !4095;
-                if discard != 0 {
-                    unsafe {
-                        libc::madvise(chunk.as_ptr() as *mut libc::c_void, discard, libc::MADV_DONTNEED);
-                    }
-                }
+            if ((streaming_write && !giant_write) || compare_reused)
+                && let Some(pages) = pages
+            {
+                pages.discard(&chunk[..chunk.len() & !4095]);
             }
             partial
         })

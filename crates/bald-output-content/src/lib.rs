@@ -218,7 +218,7 @@ pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u
         }
         let view = SharedMut::new(output);
         let gate = gated_digest.map(|(digest, chunks)| {
-            let gate = ChunkGate::new(chunks, digest, fill.outsecs, view.as_mut_ptr() as usize);
+            let gate = ChunkGate::new(chunks, digest, fill.outsecs, view);
             gate.fill_done(par);
             gate
         });
