@@ -6783,3 +6783,38 @@ fn gnu_copy_section_takes_room_in_the_load_region() {
     let exe = link_ok(&t, "c", &script, &[]);
     assert_eq!((sym(&exe, "ld"), sym(&exe, "ln"), sym(&exe, "lr")), (0x10000001, 0x10000005, 0x10000009));
 }
+
+/// Each ld.lld INSERT gives its data-only descriptions its own anchor's
+/// flags: data inserted before `.bss` is writable even after another INSERT
+/// put a table after `.rodata`.
+#[test]
+fn lld_each_insert_takes_its_own_anchor_flags() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("i.s", ".text\n.globl f\nf: ret\n.section .rodata\n.byte 1\n.data\n.quad 2\n");
+    let script = t.write(
+        "i.ld",
+        "SECTIONS { .mytbl : { LONG(0) } } INSERT AFTER .rodata;\n\
+         SECTIONS { .mydata : { md = .; QUAD(0) } } INSERT BEFORE .bss;\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let lib = t.path("libi.so");
+    Command::new(&lld).args(["-shared", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&lib).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&lib).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let phdrs: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !line.contains("Type"))
+        .skip(1)
+        .take_while(|line| !line.trim().is_empty())
+        .filter(|line| !line.contains("[Requesting"))
+        .collect();
+    let mapping = text.lines().skip_while(|line| !line.contains("Segment Sections")).skip(1);
+    let (index, _) = mapping
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .find(|words| words.contains(&".mydata"))
+        .map(|words| (words[0].parse::<usize>().unwrap(), ()))
+        .unwrap();
+    assert!(phdrs[index].trim_start().starts_with("LOAD") && phdrs[index].contains("RW"), "{text}");
+    assert!(!phdrs.iter().any(|line| line.contains("LOAD") && line.contains(" 0x000000 0x000000 RW")), "{text}");
+}
