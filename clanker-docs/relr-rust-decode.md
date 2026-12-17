@@ -3,8 +3,8 @@
 An incremental link can close the file and forget every parsed object.
 After reopening, the replacement code needs the two RELR directory
 destinations, the old sites in order and their signed implicit addends.
-The strongest result here is
-[`RustImage.cold_outcome`](../verification/RelrRustDecodeRestart.lean).
+[`RustImage.cold_outcome` and `restart_from_bytes`](../verification/RelrRustDecodeRestart.lean)
+give two ways to check the next edit.
 For either mixed RELR and RELA history supported by
 [`Restart.Outcome`](../verification/RelrParsedRestart.lean), every schedule
 produces the same finite file. Starting from those bytes, the translated
@@ -14,10 +14,11 @@ accepted ELF64 input, the matching initial layout, the existing history
 conditions and preservation of the ELF header and program header array.
 The result does not require a second successful audit of the edited file.
 
-The [Aeneas proof](#independent-aeneas-proof) checks the decoder on
-newly written bytes and proves table lookup and record construction
-from a parsed image. Reading that image from a raw file and proving the
-full restart result still rely on the Python translations.
+The [Aeneas proof](#independent-aeneas-proof) starts with file bytes.
+It recovers the RELR directory, decoded sites and signed addends without
+the Python translators. The [shared reader contract](#connecting-the-two-lean-versions)
+links this result to the history proof. The edit, validation and history
+proofs still use Python-generated programs.
 
 ## What is compiled
 
@@ -83,7 +84,7 @@ growth policy. It cannot guarantee successful allocation.
 Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 [building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 It extracts the Rust reader from `Bitmap` through `relatives` together
-with the ELF lookup methods, checks both overflow modes and audits the
+with the ELF header and directory readers, checks both overflow modes and audits the
 resulting theorems and reader functions for extra axioms.
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
@@ -134,10 +135,51 @@ the requested relocation kind and the signed little-endian addend.
 The [iterator proof](../verification/aeneas/RelrCollect.lean) checks
 that skipping unreadable sites preserves order and duplicates.
 
-The harness supplies file bytes, segments and dynamic rows directly.
-It omits ELF parsing, scanning dynamic rows up to the first null and
-the production `Image` wrapper. With that wrapper, Aeneas rejects the
-two closures that borrow file data through `Deref`.
+[RelrFields](../verification/aeneas/RelrFields.lean) and
+[RelrHeaders](../verification/aeneas/RelrHeaders.lean) check the little-endian
+field reads, program header offset and count, checked stride calculation
+and collection of the 56-byte program headers.
+[RelrDynamic](../verification/aeneas/RelrDynamic.lean) checks the loop over
+complete 16-byte rows in the first `PT_DYNAMIC`, including termination at
+the first null tag. [RelrColdRead](../verification/aeneas/RelrColdRead.lean)
+connects these two Rust paths in Lean. The slices retain the production
+`Image::deref` and the closures borrowing through it.
+
+The harness lifts the relevant parts of `Elf::parse` and
+`Image::parse_with_rewrites` into functions. It supplies reduced structs,
+binds the header count to a local, and keeps only the dynamic scan's error
+text. It assumes an accepted little-endian ELF64 file. It does not check
+admission of arbitrary files, section or symbol handling, architecture
+selection, or initialization of unrelated caches.
+
+## Connecting the two Lean versions
+
+[RelrReaderSpec](../verification/RelrReaderSpec.lean) defines a table
+result from the file length and byte function. Its successful result
+contains both row offsets and the ordered sites. Both toolchains compile
+this same source. The Aeneas script renames two uses of a Lean library
+lemma in the copied mapping proof for Lean 4.36.
+
+* Under Lean 4.36, [RelrReaderBytes](../verification/aeneas/RelrReaderBytes.lean)
+  and [RelrReaderTags](../verification/aeneas/RelrReaderTags.lean) relate
+  Rust's bounded integers, segment lookup and tag selection to that contract.
+  [restartTable and restartRecords](../verification/aeneas/RelrRestart.lean)
+  check the extracted table and records on the reopened file.
+  [checkpointTable](../verification/aeneas/RelrCheckpoint.lean) needs only
+  the shared `Safe` conditions and `peak (fileLength / 8) ≤ usize::MAX`.
+  This conservative budget can be weakened to the actual payload bound
+  when using `restartTable` directly.
+* Under Lean 4.12, [ReaderAfter](../verification/RelrRustDecodeRestart.lean)
+  proves that the final file satisfies `Safe` and that passing the shared
+  table result to the existing edit code gives the forecast for every
+  next patch. [Continuations](../verification/RelrPipeline.lean) and
+  [Cold.Post](../verification/RelrCold.lean) carry this result for the
+  same final file as the existing MIR proof, including adaptive updates.
+
+Run both proof scripts to check both sides. Each Lean kernel checks its
+own theorem. The connection relies on the shared definitions having the
+same meaning in both versions. The old reader remains in the historical
+simulation and gives an independent comparison.
 
 ## Reading physical records
 

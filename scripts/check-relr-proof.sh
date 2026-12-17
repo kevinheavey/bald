@@ -309,7 +309,7 @@ fi
         RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
         RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \
         RelrSparseMir RelrSparseIndices RelrSparse RelrSparseOrder \
-        RelrRustEditMir RelrRustEdit RelrValidateMir RelrValidateEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrRustDecodeRestart \
+        RelrRustEditMir RelrRustEdit RelrValidateMir RelrValidateEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrReaderSpec RelrRustDecodeRestart \
         RelrObservations RelrPipeline RelrImageAudit \
         RelrColdRanges RelrColdRun RelrCold RelrColdUnpack RelrColdTables RelrColdParse \
         RelrSourceEdit RelrSourceEditDelta RelrSourceEditOptimal \

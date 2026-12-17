@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result ControlFlow
 namespace Relr.Extracted.Reader
 open decode
 
-private theorem search {T P : Type} (pred : core.ops.function.FnMut P T Bool)
+theorem search {T P : Type} (pred : core.ops.function.FnMut P T Bool)
     (p : P) (test : T → Bool) (pureTest : ∀ x, pred.call_mut p x = ok (test x, p))
     (s : Slice T) (i : Nat) (xs : List T) (eq : s.val.drop i = xs) :
     ∃ rest, core.slice.iter.IteratorSliceIter.find pred ⟨s, i⟩ p =

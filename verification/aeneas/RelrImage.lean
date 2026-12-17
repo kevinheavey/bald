@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 namespace Relr.Extracted
 open Reader RustDecode decode
 
-def imageTags (image : Image) := image.dynamic.bind tagsFor
+def imageTags (image : Image) := image.parsed.dynamic.bind tagsFor
 
 def payload (elf : Elf) (address size : Std.U64) :=
   (fileOffset elf address).bind fun pos => Reader.window elf.data pos size.val
@@ -14,7 +14,7 @@ def payload (elf : Elf) (address size : Std.U64) :=
 /-- Only a table actually presented to the decoder needs room to expand. -/
 def TableRoom (image : Image) : Prop :=
   ∀ tags address size, imageTags image = some (tags, address, size) →
-    ∀ s ∈ payload image.elf address size, peak (s.val.length / 8) ≤ Std.Usize.max
+    ∀ s ∈ payload image.parsed.elf address size, peak (s.val.length / 8) ≤ Std.Usize.max
 
 inductive TableResult where
   | absent
@@ -31,16 +31,16 @@ def expectedTable (image : Image) : TableResult :=
   match imageTags image with
   | none => .absent
   | some (tags, address, size) =>
-    match (payload image.elf address size).bind (fun s => readIncremental (bytes s)) with
+    match (payload image.parsed.elf address size).bind (fun s => readIncremental (bytes s)) with
     | none => .malformed "the packed relocations are malformed"
     | some places => .found tags places
 
 private theorem resolve (image : Image) :
     core.option.Option.and_then
       P.Insts.CoreOpsFunctionFnOnceTupleShared0DynamicOptionTupleTagsU64U64
-      image.dynamic Tags.read = ok (imageTags image) := by
+      image.parsed.dynamic Tags.read = ok (imageTags image) := by
   unfold imageTags
-  cases image.dynamic <;> simp [core.option.Option.and_then,
+  cases image.parsed.dynamic <;> simp [core.option.Option.and_then,
     P.Insts.CoreOpsFunctionFnOnceTupleShared0DynamicOptionTupleTagsU64U64.call_once, readTags]
 
 private theorem readPayload (input : Option (Slice Std.U8))
@@ -55,25 +55,29 @@ private theorem readPayload (input : Option (Slice Std.U8))
     exact fun _ h => h.1
 
 set_option maxRecDepth 4096 in
-theorem tableLookup (image : Image) (fits : FileOffsets image.elf) (room : TableRoom image) :
+theorem tableLookup (image : Image) (fits : FileOffsets image.parsed.elf) (room : TableRoom image) :
     decode.table image ⦃ r => describe r = expectedTable image ⦄ := by
   unfold decode.table expectedTable
-  simp only [core.option.Option.as_ref, bind_ok, resolve]
+  simp only [Image.Insts.CoreOpsDerefDerefParsedImage.deref, core.option.Option.as_ref, bind_ok, resolve]
   cases tagsFound : imageTags image with
   | none => simp [describe]
   | some t =>
     rcases t with ⟨tags, address, size⟩
-    apply WP.spec_bind (offsetOf image.elf address fits)
+    apply WP.spec_bind (offsetOf image.parsed.elf address fits)
     intro pos hp
     have readSpan :
         core.option.Option.and_then
           table.closure.Insts.CoreOpsFunctionFnOnceTupleU64OptionShared2SliceU8
-          pos (image.elf.data, size) ⦃ b => b = payload image.elf address size ⦄ := by
+          pos (image, size) ⦃ b => b = payload image.parsed.elf address size ⦄ := by
       unfold payload
       rw [← hp]
       cases pos with
       | none => simp [core.option.Option.and_then]
-      | some off => exact spanSpec _ off size
+      | some off =>
+        simp only [core.option.Option.and_then,
+          table.closure.Insts.CoreOpsFunctionFnOnceTupleU64OptionShared2SliceU8.call_once,
+          Image.Insts.CoreOpsDerefDerefParsedImage.deref, bind_ok]
+        exact spanSpec _ off size
     apply WP.spec_bind readSpan
     rintro _ rfl
     apply WP.spec_bind (readPayload _ (room tags address size tagsFound))

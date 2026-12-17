@@ -9,7 +9,7 @@ abbrev Chunk := Std.Array Std.U8 8#usize
 abbrev word (a : Chunk) := core.num.U64.from_le_bytes a
 abbrev cursorVal (c : decode.Cursor) := c.map UScalar.val
 
-private theorem little (bs : List (BitVec 8)) :
+theorem little (bs : List (BitVec 8)) :
     (BitVec.fromLEBytes bs).toNat = value (bs.map BitVec.toNat) := by
   induction bs with
   | nil => rfl

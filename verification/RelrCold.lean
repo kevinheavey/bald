@@ -36,6 +36,7 @@ structure Post (b : ByteArray) (d : Layouts) (idx : Option Nat)
     (RustImage.restore final.size (bytes final)).bind
       (fun img => fileTransaction img d.left a cap gone rs mapped prior) =
     transaction d.left a cap (Decisions.render 8 false reference.relr).image.table gone rs mapped prior
+  reader : RustImage.ReaderAfter final d reference.relr
   observe : ∀ bias ops, ops.Perm actual.actions →
     Loaded d (bytes final) reference bias ops ∧
     ∀ anchor site, site ∈ d.relr.fields →
@@ -55,12 +56,14 @@ theorem publication (parse : Elf.parse b = .ok e) (wide : e.width = 8)
     (protectedRanges : Protected b d xs) (policy : Policy) : Outcome b d p idx xs policy := by
   obtain ⟨q,final,ws,trace,h,r,num,related⟩ :=
     simulation (headers parse wide size length seg reg) static ready cnt xs allowed protectedRanges policy 0
-  refine ⟨q,final,ws,trace,Restart.boot_exact h.toSource static r,result static r,num,related,?_,h.read,?_,?_⟩
+  refine ⟨q,final,ws,trace,Restart.boot_exact h.toSource static r,result static r,num,related,?_,h.read,?_,?_,?_⟩
   · rw [trace.written]
     exact Restart.directory_of_confined ready (style := .rebuild) cnt trace.confined
   · intro a cap gone rs mapped prior
     rw [h.read,← related.packed]
     exact file_exact r h.small a cap gone rs mapped prior
+  · rw [← related.packed]
+    exact RustImage.reader_after h.toSource r h.limit h.head h.array
   · intro bias ops perm
     have actual := related.loaded (Dual.loaded static r bias perm)
     exact ⟨actual,Pipeline.sample_exact static r related actual⟩

@@ -165,10 +165,11 @@ Lean 4.12 proofs above.
 
 The script extracts the encoder crate and isolates the production
 settlement, section writer and ELF64 replacement reader. Small Rust
-stand-ins supply layout facts, the architecture width, the settled
-slice and the parsed image fields. Writer errors keep their control
-flow and discard their messages. Layout
-generation, section ID validity and the surrounding linker are outside
+stand-ins supply layout facts, the architecture width and the settled
+slice. The reader reconstructs program headers and dynamic rows from
+file bytes using reduced image structs. Writer errors keep their control
+flow and discard their messages. Layout generation, section ID validity
+and the surrounding linker are outside
 the proof. We trust rustc, Charon, Aeneas and the Rust library contracts,
 including successful allocations and a sorted permutation for
 `sort_unstable`. Panic formatting assumes success and ignores the text.
@@ -180,14 +181,15 @@ connects that decoder to the bytes produced by a successful placement.
 Unlike the mathematical loader, the incremental reader rejects overflow
 of the exclusive cursor even for empty padding. See the
 [decoder contract](relr-rust-decode.md#independent-aeneas-proof) for the
-size bound and the remaining Python-based checks.
+size bound and the [shared restart proof](relr-rust-decode.md#connecting-the-two-lean-versions)
+for the remaining Python-based checks.
 
 On x86-64 Linux, use an active OCaml 5 opam switch, rustup and elan.
 Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 84e48046bca26978117cb3b9fc90f7a20bce1d6f
+git -C ../aeneas checkout --detach 1e400446207352d4b2797d79e913f8a14d4a132f
 (
   set -e
   cd ../aeneas

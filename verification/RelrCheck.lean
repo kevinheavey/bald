@@ -52,6 +52,7 @@ run_cmd do
     ``RustImage.span_exact, ``RustImage.segment_exact, ``RustImage.offset_exact, ``RustImage.scan_exact,
     ``RustImage.get_exact, ``RustImage.image_exact, ``RustImage.headers_exact, ``RustImage.restore_exact,
     ``RustImage.restored_after, ``RustImage.cold_outcome, ``RustImage.restored_records,
+    ``RustImage.reader_after, ``RustImage.restart_from_bytes, ``Pipeline.continuations,
     ``RustEncode.correct, ``RustEncode.simulate, ``RustEncode.paired,
     ``RustEncode.skip_exact, ``RustEncode.flush_exact, ``RustEncode.public, ``RustSettle.active,
     ``RustSettle.history, ``RustSettle.converges, ``RustEmit.admission, ``RustEmit.traversal, ``RustEmit.exact_write,

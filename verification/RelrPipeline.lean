@@ -77,6 +77,7 @@ def Continuations (d : Dual.Layouts) (p : Dual.Plan) (b : ByteArray) :=
       ∃ final : ByteArray,
         (∀ choose, Restart.restart style d.relr.fields choose 0 b es = some (final, v.2)) ∧
         Dual.Result d v.1 (Elf.bytes final) ∧
+        RustImage.ReaderAfter final d v.1.relr ∧
         ∀ a cap gone rs mapped prior,
           (RustImage.restore final.size (Elf.bytes final)).bind
             (fun image => fileTransaction image d.left a cap gone rs mapped prior) =
@@ -94,7 +95,11 @@ theorem continuations {b : ByteArray} {e : Parsed} {ts : Elf.Tags} (s : Metadata
   have endFile := Restart.run src static r count es allowed kept 0
   obtain ⟨final, done, result, _, next⟩ :=
     RustImage.cold_outcome parse wide bound size segments region kept endFile
-  exact ⟨final, done, result, next⟩
+  obtain ⟨other, schedules, _, reader⟩ :=
+    RustImage.restart_from_bytes parse wide bound size segments region kept endFile
+  let choose := fun (_ : Nat) => FileHistory.defaultSchedule (2^21)
+  have eq : final = other := congrArg Prod.fst (Option.some.inj ((done choose).symm.trans (schedules choose)))
+  exact ⟨final, done, result, eq.symm ▸ reader, next⟩
 
 /-- Sparse updates may select different donors after earlier updates.
 Only the RELA row order, not the relocation result, may vary. -/
