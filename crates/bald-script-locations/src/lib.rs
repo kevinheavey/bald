@@ -22,15 +22,23 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// Is `name` a location symbol of `script`? Classified once per script.
 #[inline]
 pub fn is_location(script: &Sections, name: &[u8]) -> bool {
-    script.location_symbols.get_or_init(|| locations(script)).contains(name)
+    script.location_symbols.get_or_init(|| locations(script))[0].contains(name)
 }
 
-fn locations(script: &Sections) -> FxHashSet<Name> {
+/// Does GNU ld read `name`, a symbol bound to a section by `.`, as that
+/// section's? Not one assigned only between sections: GNU ld keeps those
+/// absolute while it evaluates the script, forward reads included.
+#[inline]
+pub fn gnu_sectioned(script: &Sections, name: &[u8]) -> bool {
+    !script.lld && !script.location_symbols.get_or_init(|| locations(script))[1].contains(name)
+}
+
+fn locations(script: &Sections) -> [FxHashSet<Name>; 2] {
     let mut last = FxHashMap::default();
     for assign in script.effective_assignments().filter(|a| !a.is_dot()) {
         last.insert(assign.name.as_bytes(), assign);
     }
-    let outside = script
+    let outside: FxHashSet<*const Assign> = script
         .commands()
         .iter()
         .filter_map(|command| match command {
@@ -38,9 +46,17 @@ fn locations(script: &Sections) -> FxHashSet<Name> {
             Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
         })
         .collect();
-    let mut classes = Classes { last, outside, known: FxHashMap::default() };
+    // A name also assigned inside a section may be read with that value,
+    // a number to GNU ld, before its last (location) assignment runs.
+    let inside: FxHashSet<&[u8]> = script
+        .effective_assignments()
+        .filter(|a| !a.is_dot() && !outside.contains(&std::ptr::from_ref(a)))
+        .map(|a| a.name.as_bytes())
+        .collect();
+    let between = last.keys().filter(|name| !inside.contains(*name)).map(|name| Name::from(*name)).collect();
+    let mut classes = Classes { last, outside, inside, known: FxHashMap::default() };
     let names: Vec<&[u8]> = classes.last.keys().copied().collect();
-    names.into_iter().filter(|name| classes.symbol(name)).map(Name::from).collect()
+    [names.into_iter().filter(|name| classes.symbol(name)).map(Name::from).collect(), between]
 }
 
 struct Classes<'a> {
@@ -48,6 +64,8 @@ struct Classes<'a> {
     last: FxHashMap<&'a [u8], &'a Assign>,
     /// Assignments between output sections.
     outside: FxHashSet<*const Assign>,
+    /// Names also assigned inside an output section.
+    inside: FxHashSet<&'a [u8]>,
     /// `None` while a name is being classified: a cycle is no location.
     known: FxHashMap<&'a [u8], Option<bool>>,
 }
@@ -57,7 +75,7 @@ impl<'a> Classes<'a> {
         if let Some(known) = self.known.get(name) {
             return known.unwrap_or(false);
         }
-        let Some(&assign) = self.last.get(name) else { return false };
+        let Some(&assign) = self.last.get(name).filter(|_| !self.inside.contains(name)) else { return false };
         self.known.insert(name, None);
         let location = self.outside.contains(&std::ptr::from_ref(assign)) && self.location(&assign.expr);
         self.known.insert(name, Some(location));

@@ -69,6 +69,15 @@ fn key(expression: &Expr, env: &dyn Env) -> Key {
     // This is the only expression-readable cell changed by AT effects.
     (identity(expression), env.data_segment_page_size())
 }
+/// GNU ld sizes a body before it sets its section's LMA, so the body's own
+/// `LOADADDR` reads the previous pass's (before one, the address).
+pub fn own_body(lld: bool, scope: Option<&SectionRef>, name: &[u8], output_named: &dyn Fn(usize) -> bool) -> bool {
+    match scope.filter(|_| !lld) {
+        Some(SectionRef::Name(scope)) => scope.as_bytes() == name,
+        Some(SectionRef::Output(index)) => output_named(*index as usize),
+        Some(SectionRef::Undefined) | None => false,
+    }
+}
 /// The same caller scope applies along an AT/LOADADDR dependency chain.
 /// Discover only dependencies the evaluator demands, so untaken branches
 /// neither become errors nor introduce false cycles.

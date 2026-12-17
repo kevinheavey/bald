@@ -196,9 +196,7 @@ impl LayoutEnv<'_> {
         let rollback = self.effect_checkpoint();
         let assertions = self.asserts.map(|seen| seen.borrow().len());
         let selected = bald_script_type_choices::source(expr, self).map(|name| name.cloned());
-        if let Some(rollback) = rollback {
-            rollback();
-        }
+        rollback.into_iter().for_each(|rollback| rollback());
         if let Some((seen, len)) = self.asserts.zip(assertions) {
             seen.borrow_mut().truncate(len);
         }
@@ -224,10 +222,7 @@ impl LayoutEnv<'_> {
                         previous: self.previous.map(|symbols| symbols.values),
                         assignment: self.assignment,
                     }
-                    .value(name, || match self.objsyms.get(name) {
-                        Some(symbol) => symbol.value(self.outsecs),
-                        _ => None,
-                    })
+                    .value(name, || self.objsyms.get(name).and_then(|symbol| symbol.value(self.outsecs)))
                 })
             },
             &|name| {
@@ -336,7 +331,9 @@ impl BaseEnv for LayoutEnv<'_> {
             SymbolSection::Input(name) => (Some(name.clone()), SymbolOrigin::Input),
             SymbolSection::BodyDot(name) => (Some(name.clone()), SymbolOrigin::Dot),
             SymbolSection::DotIn(name) if self.relocatable && self.sc.lld => (Some(name.clone()), SymbolOrigin::Offset),
-            SymbolSection::DotIn(name) if !self.sc.lld => (Some(name.clone()), SymbolOrigin::Ordinary),
+            SymbolSection::DotIn(s) if bald_script_locations::gnu_sectioned(self.sc, name) => {
+                (Some(s.clone()), SymbolOrigin::Ordinary)
+            }
             _ => (None, SymbolOrigin::Ordinary),
         };
         if let Some((_, section)) = self.body.get(name) {
@@ -442,6 +439,9 @@ impl BaseEnv for LayoutEnv<'_> {
                 &|name| self.sc.output(name).and_then(|output| output.at.as_ref()),
                 &|| self.sc.loadaddr_is_stable(name),
             );
+        }
+        if bald_layout_script_loadaddr::own_body(self.sc.lld, scope, name, &|i| self.outsecs[i].name.as_ref() == name) {
+            return self.prev.get(name).map(|s| s.load_address).or_else(|| self.placed_section(name).map(|o| o.addr));
         }
         if self.relocatable && self.sc.lld {
             return self.section(name).map(|(address, _)| address);
@@ -614,8 +614,7 @@ impl Replayed {
             }
             let size = linker_made.iter().find(|m| m.id == Some(id)).map_or(0, |m| m.size);
             if size != 0 && size < outsecs[within].size {
-                let contents = (id, offset, offset + size);
-                combined.bases.linker_contents.push(contents);
+                combined.bases.linker_contents.push((id, offset, offset + size));
             }
             if offset == 0 || size == 0 {
                 continue;

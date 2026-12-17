@@ -6722,3 +6722,30 @@ fn gnu_reassigned_early_location_stays_absolute() {
     assert_eq!((index("m").as_str(), index("k").as_str()), ("ABS", "ABS"), "{text}");
     assert_ne!(index("n"), "ABS", "{text}");
 }
+
+/// GNU ld keeps a symbol assigned between sections absolute while it
+/// evaluates, so a forward read is its address, as a backward read is
+/// (`-L4` was the negated offset inside the later section); a section's body
+/// reads its own LOADADDR from the previous pass instead of a zero; and a
+/// name last assigned a location still reads as the number its earlier body
+/// assignment gave it.
+#[test]
+fn gnu_forward_reads_own_load_address_and_mixed_locations() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "f.s",
+        ".globl _start\n.text\n_start: ret\n.fill 0x23,1,0x90\n.section .rodata,\"a\"\n.fill 0x45,1,1\n\
+         .section .c1,\"a\"\n.fill 0x31,1,3\n.data\n.quad 1\n",
+    );
+    let script = "SECTIONS { n1 = -L4; fwd = L4;\n\
+                  .text : { *(.text) } .rodata : { *(.rodata) s8 = NEXT(4); } .c1 : { *(.c1) s9 = s8; }\n\
+                  s8 = LOADADDR(.text); .data : { s = 0x100000 / LOADADDR(.data); *(.data) } L4 = .; }\n";
+    let exe = link_ok(&t, "f", script, &["-e", "_start"]);
+    let sections = section_table(&exe);
+    let addr = |name: &str| sections.iter().find(|s| s.0 == name).unwrap();
+    let (data, rodata, c1) = (addr(".data"), addr(".rodata"), addr(".c1"));
+    assert_eq!(sym(&exe, "fwd"), data.1 + data.2);
+    assert_eq!(sym(&exe, "n1"), (data.1 + data.2).wrapping_neg());
+    assert_eq!(sym(&exe, "s"), 0x100000 / data.1);
+    assert_eq!(sym(&exe, "s9"), (rodata.1 + rodata.2).next_multiple_of(4) + c1.1);
+}
