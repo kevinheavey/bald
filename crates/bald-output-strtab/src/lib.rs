@@ -135,54 +135,80 @@ unsafe fn stream(to: *mut u8, bytes: &[u8]) {
 /// without the workers contending on the file's page-cache lock.
 pub const MIN: u64 = 64 << 20;
 
-/// Start that pass over the digest chunks wholly inside `.strtab`, hashing
-/// each when `hash` and then dropping its translations; the bytes stay in
-/// the page cache. Returns the chunk range and the thread.
-#[allow(clippy::type_complexity)]
-pub fn in_background(
-    tail: &mut [u8],
-    tail_off: usize,
-    (offset, size): (u64, u64),
+/// Run the rest of the writer alongside the pass over the complete
+/// digest chunks of a shared file mapping. The worker cannot outlive
+/// `bytes`, even when the writer returns an error or unwinds.
+pub fn with_background<T>(
+    bytes: &mut [u8],
+    first: usize,
     hash: bool,
-) -> Option<(std::ops::Range<usize>, std::thread::JoinHandle<Vec<DigestPartial>>)> {
-    if !cfg!(target_os = "linux") || size < MIN || bald_execution::embedded() {
-        return None;
-    }
-    let (start, end) = (usize::try_from(offset).ok()?, usize::try_from(offset + size).ok()?);
-    let chunks = start.div_ceil(DIGEST_CHUNK)..end / DIGEST_CHUNK;
-    if chunks.is_empty() || chunks.start * DIGEST_CHUNK < tail_off || chunks.end * DIGEST_CHUNK - tail_off > tail.len()
-    {
-        return None;
-    }
-    let base = tail.as_mut_ptr() as usize - tail_off;
-    let range = chunks.clone();
-    let handle = std::thread::spawn(move || {
-        let mut partials = Vec::with_capacity(if hash { chunks.len() } else { 0 });
-        for chunk in chunks {
-            let at = (base + chunk * DIGEST_CHUNK) as *mut u8;
-            // SAFETY: a chunk of the caller's mapping inside `.strtab`, which
-            // every writer has finished; the caller joins this thread before
-            // the mapping goes away, and nothing else touches these bytes.
-            let bytes = unsafe { std::slice::from_raw_parts(at, DIGEST_CHUNK) };
+    write: impl FnOnce() -> T,
+) -> std::thread::Result<(T, Vec<DigestPartial>)> {
+    assert!(bytes.len().is_multiple_of(DIGEST_CHUNK));
+    alongside(write, || {
+        let mut partials = Vec::with_capacity(if hash { bytes.len() / DIGEST_CHUNK } else { 0 });
+        for (i, chunk) in bytes.as_chunks_mut::<DIGEST_CHUNK>().0.iter_mut().enumerate() {
             if hash {
-                partials.push(digest_chunk_partial(chunk, bytes));
+                partials.push(digest_chunk_partial(first + i, chunk));
             }
             #[cfg(target_os = "linux")]
-            // SAFETY: page-aligned (1 MiB chunks of a page-aligned file
-            // mapping); MADV_DONTNEED keeps a shared file mapping's bytes.
+            // SAFETY: the worker owns this complete chunk at a page-aligned
+            // file offset. MADV_DONTNEED keeps the shared mapping's bytes.
             unsafe {
-                libc::madvise(at.cast(), DIGEST_CHUNK, libc::MADV_DONTNEED);
+                libc::madvise(chunk.as_mut_ptr().cast(), chunk.len(), libc::MADV_DONTNEED);
             }
         }
         partials
-    });
-    Some((range, handle))
+    })
+}
+
+fn alongside<T, U: Send>(write: impl FnOnce() -> T, worker: impl FnOnce() -> U + Send) -> std::thread::Result<(T, U)> {
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(worker);
+        let result = write();
+        handle.join().map(|output| (result, output))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bytemuck::Zeroable;
+
+    #[test]
+    fn worker_finishes_on_an_early_error_or_unwind() {
+        for unwind in [false, true] {
+            let mut finished = false;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let (send, receive) = std::sync::mpsc::channel::<()>();
+                alongside(
+                    move || {
+                        let _release_on_exit = send;
+                        assert!(!unwind, "writer panicked");
+                        Err::<(), _>("writer failed")
+                    },
+                    || {
+                        // Wait for the foreground closure to exit.
+                        assert!(receive.into_iter().next().is_none());
+                        finished = true;
+                    },
+                )
+                .unwrap()
+                .0
+            }));
+            assert!(finished);
+            if unwind {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result.unwrap(), Err("writer failed"));
+            }
+        }
+    }
+
+    #[test]
+    fn worker_panic_is_reported() {
+        assert!(alongside(|| (), || panic!("worker failed")).is_err());
+    }
 
     #[test]
     fn partial_chunks_leave_the_surrounding_file_untouched() {

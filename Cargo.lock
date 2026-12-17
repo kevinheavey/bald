@@ -15142,7 +15142,6 @@ name = "bald-output-strtab"
 version = "4.0.0"
 dependencies = [
  "bald-elf-abi",
- "bald-execution",
  "bald-output-digest",
  "bald-par",
  "bald-parallel-write",
@@ -15228,6 +15227,7 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "libc",
+ "memmap2",
 ]
 
 [[package]]
