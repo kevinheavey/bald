@@ -135,8 +135,10 @@ fn plan_in<'link>(
             // ld merges a class in input order, files then sections, into
             // the first of them, wherever the script placed that one.
             class.members.sort_by_key(|&(_, section, _)| section);
-            let item = class.members[0].0;
-            for &(other, _, _) in &class.members[1..] {
+            // ld.lld places the merged section at its first statement.
+            let first = class.members.iter().map(|&(item, ..)| item).min().filter(|_| script.lld);
+            let item = first.unwrap_or(class.members[0].0);
+            for &(other, _, _) in class.members.iter().filter(|&&(other, ..)| other != item) {
                 gone[other] = true;
                 compact = true;
             }

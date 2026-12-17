@@ -7126,3 +7126,24 @@ fn lld_insert_after_an_empty_got_keeps_data_writable() {
     Command::new(&lld).args(["-z", "norelro", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
 }
+
+/// ld.lld places an output section's merged strings at the first statement
+/// in script order that selects them, whatever the command-line order.
+#[test]
+fn lld_merged_strings_sit_at_their_first_script_statement() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let strings = |name: &str| format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"from-{name}\"\n");
+    let a = t.add_source("a.s", &format!(".globl _start\n.text\n_start: ret\n{}", strings("a")));
+    let b = t.add_source("b.s", &strings("b"));
+    let script = t.write(
+        "m.ld",
+        "SECTIONS { . = 0x1000; .text : { *(.text) }\n\
+         .rodata : { start_b = .; *b.o(.rodata.str1.1) end_b = .; BYTE(0x7e) start_a = .; *a.o(.rodata.str1.1) } }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("m");
+    Command::new(&lld).arg("-T").arg(&script).arg(&a).arg(&b).arg("-o").arg(&exe).checked_output();
+    assert_eq!(sym(&exe, "end_b") - sym(&exe, "start_b"), 14);
+    assert_eq!(sym(&exe, "start_a"), sym(&exe, "end_b") + 1);
+}
