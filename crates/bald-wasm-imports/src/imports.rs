@@ -5,7 +5,8 @@ use crate::{
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
-use bald_wasm_import_names::{check_tls_signature, import_names, undefined_function_traits, signature_conflicts, spelling};
+use bald_wasm_import_names::synthetic::synthetic_global;
+use bald_wasm_import_names::{check_tls_signature, import_names, reached_absolutely, signature_conflicts, spelling, undefined_function_traits};
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::{GotModule, Object};
 use bald_wasm_options::SyntheticGlobal;
@@ -152,6 +153,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         s.kind == 0 && s.undefined() && traits_cell.get_or_init(|| undefined_function_traits(objects, active))[i].contains(s.name)
     };
     let hidden = |s: &bald_wasm_object::object::Symbol<'_>| traits(0, s);
+    let absolute = std::cell::OnceCell::new();
     let mut values = crate::values::SymbolValues::for_sorted_keys(objects.len(), &symbols);
     let mut synthetic_globals = Vec::new();
     let mut synthetic_global_ids = HashMap::new();
@@ -382,6 +384,15 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 if dynamic {
                     hidden_undefined.insert(*r);
                 }
+                values.insert(*r, 0);
+            }
+            // wasm-ld imports data the loader supplies only for relocations
+            // other than self-relative pointers, which treat it as at 0.
+            (1, _)
+                if dynamic
+                    && !opts.pic()
+                    && !absolute.get_or_init(|| reached_absolutely(objects, live_code.iter(), live_data.iter(), resolve)).contains(r) =>
+            {
                 values.insert(*r, 0);
             }
             (1, _) if dynamic => {
@@ -962,32 +973,4 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         values,
         weak_functions,
     })
-}
-
-/// Whether `name` is one of the synthetic globals the link defines.
-pub fn defines(synthetic_global_ids: &HashMap<SyntheticGlobal, u32>, name: &str) -> bool {
-    SyntheticGlobal::of(name).is_some_and(|global| synthetic_global_ids.contains_key(&global))
-}
-
-fn synthetic_global(opts: &Options, name: &str) -> Option<SyntheticGlobal> {
-    use SyntheticGlobal::{
-        InitStackPointer, InitTlsBase, MemoryBase, StackPointer, TableBase, TlsAlign, TlsBase, TlsSize,
-    };
-    let global = SyntheticGlobal::of(name)?;
-    let selected = match global {
-        StackPointer | InitStackPointer => name == opts.stack_pointer_name(),
-        TlsBase | InitTlsBase => name == opts.tls_base_name(),
-        TlsSize | TlsAlign | MemoryBase | TableBase => true,
-    };
-    selected.then_some(global)
-}
-
-#[test]
-fn synthetic_globals_follow_the_selected_abi_spelling() {
-    let opts = Options::default();
-    assert_eq!(synthetic_global(&opts, opts.stack_pointer_name()).unwrap().name(), opts.stack_pointer_name());
-    assert_eq!(synthetic_global(&opts, "__memory_base"), Some(SyntheticGlobal::MemoryBase));
-    for name in ["__memory_base_", "__init_stack_pointer", "user"] {
-        assert_eq!(synthetic_global(&opts, name), None);
-    }
 }

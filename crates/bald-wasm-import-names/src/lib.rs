@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Check the kind and import spelling of unresolved symbols, and function ABIs.
 pub mod function_order;
+pub mod synthetic;
 pub mod type_import_order;
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
@@ -390,4 +391,24 @@ pub fn undefined_function_traits<'a>(objects: &[Object<'a>], active: &[bool]) ->
         }
     }
     [first.into_iter().filter(|(_, (_, hidden))| *hidden).map(|(name, _)| name).collect(), ir]
+}
+
+/// What relocations in live `code` and `data` reach, but for self-relative
+/// pointers, as `resolve` gives it.
+pub fn reached_absolutely(
+    objects: &[Object<'_>],
+    code: impl Iterator<Item = (usize, usize)>,
+    data: impl Iterator<Item = (usize, usize)>,
+    resolve: impl Fn((usize, usize)) -> (usize, usize),
+) -> HashSet<(usize, usize)> {
+    let chunks = code.map(|(oi, ci)| (oi, &objects[oi].code[ci])).chain(data.map(|(oi, di)| (oi, &objects[oi].data[di])));
+    let mut reached = HashSet::new();
+    for (oi, chunk) in chunks {
+        for rel in objects[oi].relocs(chunk).iter().filter(|rel| rel.kind != 23) {
+            if let Some(index) = rel.symbol_index() {
+                reached.insert(resolve(bald_wasm_resolution::link::symbol_ref(oi, index)));
+            }
+        }
+    }
+    reached
 }

@@ -188,3 +188,27 @@ fn ir_references_are_calls() {
     let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&[p(&ir_address)], &flags, linker)));
     assert_eq!(bald, lld);
 }
+
+/// Under --unresolved-symbols=import-dynamic, a self-relative pointer to
+/// unresolved data treats it as at address 0, as in wasm-ld: the loader is
+/// not asked for data that no other relocation reaches.
+#[test]
+fn self_relative_pointers_import_no_data() {
+    let Some(t) = W::new() else { return };
+    let source = |binding: &str| {
+        format!(
+            "\t.text\n\t.globl\tget\n\t.type\tget,@function\nget:\n\t.functype\tget () -> (i32)\n\ti32.const\t0\n\
+             \ti32.load\tx\n\tend_function\n{binding}\t.section\t.data.x,\"\",@\n\t.globl\tx\n\t.p2align\t2\nx:\n\
+             \t.int32\twd+4-.\n\t.size\tx, 4\n"
+        )
+    };
+    for (name, binding) in [("relative_weak", "\t.weak\twd\n"), ("relative_strong", "")] {
+        let object = t.assembled(name, &source(binding), &[]);
+        let flags = ["--export=get", "--unresolved-symbols=import-dynamic"];
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.link(&[p(&object)], &flags, linker);
+            (listing(&out), execute(&out, "e.get()"))
+        });
+        assert_eq!(bald, lld, "{name}");
+    }
+}
