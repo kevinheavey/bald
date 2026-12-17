@@ -11557,6 +11557,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-incr-gone"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-incr-state",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-incr-image"
 version = "4.0.0"
 dependencies = [
@@ -11657,6 +11665,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-macho-core",
  "bald-macho-ids",
+ "bald-macho-incr-gone",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-live",
@@ -11717,6 +11726,7 @@ dependencies = [
  "bald-macho-eh-prune",
  "bald-macho-ids",
  "bald-macho-incr-changed",
+ "bald-macho-incr-gone",
  "bald-macho-incr-import-strength",
  "bald-macho-incr-live",
  "bald-macho-incr-refs",

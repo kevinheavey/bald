@@ -3,7 +3,7 @@
 use bald_macho_incr_state::AtomState;
 
 mod candidates {
-    include!("../src/gone.rs");
+    include!("../src/lib.rs");
     fn old() -> AtomState {
         AtomState {
             key: kani::any(),

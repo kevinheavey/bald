@@ -1,4 +1,5 @@
-use bald_macho_incr_state::{AtomState, gone::Gone};
+use bald_macho_incr_gone::Gone;
+use bald_macho_incr_state::AtomState;
 
 #[test]
 fn claims_belong_to_their_atoms_and_share_one_bitmap() {

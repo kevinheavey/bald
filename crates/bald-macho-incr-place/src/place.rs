@@ -1,13 +1,13 @@
 use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSectionId};
 use bald_macho_incr_changed::Changed;
+use bald_macho_incr_gone::Gone;
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
 use bald_macho_incr_live::placement::{defines_external, extend_tails, raise_alignment, slot};
 use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::implicit_addresses;
-use bald_macho_incr_state::gone::Gone;
 use bald_macho_incr_state::{AtomState, GlobalState, Recorded, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
@@ -105,8 +105,6 @@ fn fail<T>(message: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Fail(bald_relink_reason::Decline::proof(message)))
 }
 
-include!("place/extent.rs");
-
 /// `old_bytes` reads the image; `new_imports` supplies new dylib ordinals.
 /// `linker_held` identifies metadata consumers; `required` names must stay defined.
 #[expect(clippy::too_many_arguments)]
@@ -155,18 +153,17 @@ pub fn prepare(
     // The globals some object that did not change refers to: those keep
     // their definition and address. Each global counts the objects that
     // refer to it, the changed ones' old selves among them.
-    let mut changed_users: FxHashMap<usize, u32> = FxHashMap::default();
-    for &index in old.recorded().chain(removed) {
-        for global in state.refs(index) {
-            *changed_users.entry(global).or_default() += 1;
-        }
-    }
+    let changed_users = bald_macho_incr_gone::ref_counts(state, old.recorded().chain(removed), false);
     // An unchanged object's losing weak copy refers to the winner too.
     let copies = bald_macho_incr_live::weak::Copies::new(state, old.recorded().chain(removed).copied());
     let used = |global: usize| {
         state.users(global) > changed_users.get(&global).copied().unwrap_or(0)
             || copies.outside(state, global).copies != 0
     };
+    // What a fresh -dead_strip link still reaches from outside: references
+    // from kept atoms only, and no losing weak copy (a fresh link drops it).
+    let changed_live = bald_macho_incr_gone::ref_counts(state, old.recorded().chain(removed), true);
+    let live_used = |global: usize| state.live_users(global) > changed_live.get(&global).copied().unwrap_or(0);
     let symbol_count = objects.iter().map(|object| object.symbols.len()).sum();
     let mut names = NameTable::with_capacity(symbol_count);
     let mut object_names = ObjectNamesBuilder::with_capacity(objects.len(), symbol_count);
@@ -442,7 +439,9 @@ pub fn prepare(
             &symbols_by_atom,
             &keys,
             &dropped,
-            &|name| global_index(name).is_some_and(used) || std::str::from_utf8(names.get(name)).is_ok_and(required),
+            &|name| {
+                global_index(name).is_some_and(live_used) || std::str::from_utf8(names.get(name)).is_ok_and(required)
+            },
             state,
             &old.unrecorded(),
             true,
@@ -461,8 +460,13 @@ pub fn prepare(
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };
         let replaced: Vec<usize> = old.recorded().chain(removed).copied().collect();
-        let outside =
-            bald_macho_incr_stale::Outside { state, old: &replaced, old_set: &old_set, used: &used, rooted: &rooted };
+        let outside = bald_macho_incr_stale::Outside {
+            state,
+            old: &replaced,
+            old_set: &old_set,
+            used: &live_used,
+            rooted: &rooted,
+        };
         use bald_macho_incr_stale::{Stale, stale_name};
         match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside) {
             Some(Stale::Name(name)) => {
@@ -698,7 +702,12 @@ pub fn prepare(
         // No atom lands in `__unwind_info` or a `-sectcreate` section: the
         // extent keeps their sizes (the unwind rewrite publishes the table's).
         if bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact() {
-            update_exact_extent(&mut section.extent, state.section(i).cursor, cursors[i], &mut alignments_changed)?;
+            bald_macho_incr_live::placement::update_exact_extent(
+                &mut section.extent,
+                state.section(i).cursor,
+                cursors[i],
+                &mut alignments_changed,
+            )?;
         }
         section.parts.sort_unstable_by_key(|(_, offset)| *offset);
     }

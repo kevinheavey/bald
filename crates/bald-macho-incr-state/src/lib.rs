@@ -153,7 +153,9 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCST";
+const MAGIC: &[u8; 8] = b"BMOINCS2";
+/// A reference only dead-stripped atoms make, in an object's global refs.
+const DEAD_REF: u32 = 1 << 31;
 /// The XXH3-128 of everything before it ends the file.
 const CHECKSUM: usize = 16;
 const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);
@@ -220,6 +222,7 @@ impl IncrState {
             (globals_sorted.iter().enumerate()).map(|(index, global)| (global.name.as_str(), index as u32)).collect();
         // How many objects refer to each global, and which each defines.
         let mut users = vec![0u32; globals_sorted.len()];
+        let mut live_users = vec![0u32; globals_sorted.len()];
         let mut defines: Vec<Vec<u32>> = vec![Vec::new(); self.objects.len()];
         // How many objects hold a weak copy of each, and a visible one;
         // serialize their copies once, retaining just the per-object counts.
@@ -230,6 +233,7 @@ impl IncrState {
             for name in &object.refs {
                 if let Some(&index) = index_of.get(name.as_str()) {
                     users[index as usize] += 1;
+                    live_users[index as usize] += u32::from(object.dead_refs.binary_search(name).is_err());
                 }
             }
             let start = weak_copies.len() / WEAK_COPY;
@@ -255,7 +259,7 @@ impl IncrState {
             globals.extend_from_slice(&users[index].to_le_bytes());
             globals.extend_from_slice(&copies[index].0.to_le_bytes());
             globals.extend_from_slice(&copies[index].1.to_le_bytes());
-            globals.extend_from_slice(&0u32.to_le_bytes());
+            globals.extend_from_slice(&live_users[index].to_le_bytes());
             if let Some(list) = (global.definer).and_then(|object| defines.get_mut(object.index())) {
                 list.push(index as u32);
             }
@@ -316,8 +320,10 @@ impl IncrState {
             objects.extend_from_slice(&(object.atoms.len() as u32).to_le_bytes());
             let start = refs.len() / REF;
             objects.extend_from_slice(&(start as u32).to_le_bytes());
-            for index in (object.refs.iter()).filter_map(|name| index_of.get(name.as_str())) {
-                refs.extend_from_slice(&index.to_le_bytes());
+            for name in &object.refs {
+                let Some(&index) = index_of.get(name.as_str()) else { continue };
+                let dead = if object.dead_refs.binary_search(name).is_ok() { DEAD_REF } else { 0 };
+                refs.extend_from_slice(&(index | dead).to_le_bytes());
             }
             objects.extend_from_slice(&((refs.len() / REF - start) as u32).to_le_bytes());
             objects.extend_from_slice(&((defs.len() / DEF) as u32).to_le_bytes());
@@ -595,7 +601,7 @@ impl<'a> StateView<'a> {
                 && within(self.object_run::<40>(object), count(9))
                 && within(self.object_run::<48>(object), self.selectors.len())
         }) && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
-            && (0..count(6)).all(|at| (u32_at(self.record::<6>(at), 0) as usize) < count(1))
+            && (0..count(6)).all(|at| ((u32_at(self.record::<6>(at), 0) & !DEAD_REF) as usize) < count(1))
             && (0..count(7)).all(|at| (u32_at(self.record::<7>(at), 0) as usize) < count(1))
             && (0..count(8)).all(|at| {
                 let entry = self.record::<8>(at);
@@ -685,6 +691,11 @@ impl<'a> StateView<'a> {
         u32_at(self.record::<1>(index), 24)
     }
 
+    /// How many objects refer to global `index` from atoms the image kept.
+    pub fn live_users(&self, index: usize) -> u32 {
+        u32_at(self.record::<1>(index), 36)
+    }
+
     /// How many objects hold a weak copy of global `index`, and how many
     /// of those copies are visible.
     pub fn weak_copy_counts(&self, index: usize) -> (u32, u32) {
@@ -711,7 +722,16 @@ impl<'a> StateView<'a> {
     /// The globals object `index` refers to, by index.
     pub fn refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let (start, count) = self.object_run::<16>(index);
-        (start..start + count).map(|at| u32_at(self.record::<6>(at), 0) as usize)
+        (start..start + count).map(|at| (u32_at(self.record::<6>(at), 0) & !DEAD_REF) as usize)
+    }
+
+    /// The globals object `index` refers to from atoms the image kept.
+    pub fn live_refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        let (start, count) = self.object_run::<16>(index);
+        (start..start + count)
+            .map(|at| u32_at(self.record::<6>(at), 0))
+            .filter(|entry| entry & DEAD_REF == 0)
+            .map(|entry| entry as usize)
     }
 
     /// Import declarations: index, weak flag, and retained-reference flag.
@@ -896,4 +916,3 @@ pub fn key(name: &[u8]) -> u64 {
     name.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
-pub mod gone;

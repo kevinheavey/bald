@@ -753,6 +753,7 @@ bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "1.0.0"
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "1.0.0" }
 bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.0.0" }
 bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "1.0.0" }
+bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "1.0.0" }
 bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "7.0.0" }
 bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "1.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "1.0.0" }

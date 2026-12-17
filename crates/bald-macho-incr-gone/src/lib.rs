@@ -1,4 +1,25 @@
-use crate::AtomState;
+//! Free slots of the atoms of objects a Mach-O patch removes.
+use bald_macho_incr_state::{AtomState, StateView};
+use rustc_hash::FxHashMap;
+
+/// How many of the given recorded objects refer to each global: all their
+/// references, or with `live` only those from atoms the old link kept.
+#[must_use]
+pub fn ref_counts<'a>(
+    state: &StateView<'_>,
+    objects: impl Iterator<Item = &'a usize>,
+    live: bool,
+) -> FxHashMap<usize, u32> {
+    let mut counts: FxHashMap<usize, u32> = FxHashMap::default();
+    for &index in objects {
+        let refs: Box<dyn Iterator<Item = usize>> =
+            if live { Box::new(state.live_refs(index)) } else { Box::new(state.refs(index)) };
+        for global in refs {
+            *counts.entry(global).or_default() += 1;
+        }
+    }
+    counts
+}
 
 /// The old atoms of objects a patch removes (rustc codegen units that are
 /// gone) that no new atom has taken back: their slots are free for the

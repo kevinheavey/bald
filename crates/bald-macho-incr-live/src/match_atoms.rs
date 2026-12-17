@@ -1,5 +1,6 @@
 use bald_macho_core::OutSec;
-use bald_macho_incr_state::{AtomState, StateView, gone::Gone};
+use bald_macho_incr_gone::Gone;
+use bald_macho_incr_state::{AtomState, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable};
 use rustc_hash::FxHashMap;

@@ -288,3 +288,21 @@ fn patches_do_not_hide_warnings_a_changed_object_brings() {
     assert!(!output.status.success(), "{log}");
     assert!(log.contains("newer than target minimum"), "{log}");
 }
+
+#[test]
+fn references_from_dead_atoms_of_unchanged_objects_keep_nothing_alive() {
+    // The unchanged object's only reference to `_w` is in a function
+    // -dead_strip removes: once the edited object stops calling `_w`, a
+    // fresh link strips it, and so must the patched image.
+    let p = Project::new();
+    p.compile("ballast", ".text\n.globl _anchor\n_anchor: bl _ea\nret\n.space 65536\n.globl _deadfn\n_deadfn: bl _w\nret\n.subsections_via_symbols\n");
+    let flags = [DYLIB, &["-dead_strip", "-exported_symbol", "_anchor"]].concat();
+    p.compile("edit", ".text\n.globl _ea\n_ea: bl _w\nret\n.globl _w\n_w: ret\n.subsections_via_symbols\n");
+    p.ok(&flags, false);
+    assert!(p.value(false, "_w").is_some());
+    p.compile("edit", ".text\n.globl _ea\n_ea: ret\n.globl _w\n_w: ret\n.subsections_via_symbols\n");
+    let log = p.ok(&flags, false);
+    p.ok(&flags, true);
+    assert_eq!(p.value(true, "_w"), None);
+    assert_eq!(p.value(false, "_w"), None, "{log}");
+}
