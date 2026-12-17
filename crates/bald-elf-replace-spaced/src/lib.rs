@@ -216,7 +216,13 @@ impl Record {
     /// remembered, for its next 32 edits. One refused soon is remembered
     /// too where it cost a quarter of the link in full: a small Rust
     /// program's edit that reaches too much is found so in 40 ms of a
-    /// 110 ms link, every time it is edited.
+    /// 110 ms link, every time it is edited. What a refusal costs counts
+    /// what the refused link keeps for a patch, as for any refusal
+    /// ([`Record::refused`]): typst's edit of 12 crates was refused in
+    /// 72 ms of a 306 ms link, under a quarter of it alone, and as the
+    /// fifth refusal in a row made the next 16 links rest, where the
+    /// release before, refused in 103 ms, kept trying and re-placed 21
+    /// of the next edits.
     ///
     /// An edit of several objects is remembered as a group, as only an
     /// edit that changes all of them again surely reaches as much: one of
@@ -227,7 +233,8 @@ impl Record {
             return;
         }
         let late = if self.full.0 == 0 { 2 * COSTLY } else { (2 * COSTLY).min(self.full.duration() / 4) };
-        if reason.contains(REACHES) && took >= late {
+        let kept = self.full.duration() / 6;
+        if reason.contains(REACHES) && took.saturating_add(kept) >= late {
             let edited = EDITED.with(|edited| edited.clone());
             self.outgrown.retain(|outgrown| !edited.contains(&outgrown.object));
             self.outgrown.extend(Outgrown::group(&edited));
@@ -621,6 +628,15 @@ mod tests {
         of().refused_for(COSTLY * 3 / 5, "the edit reaches 62 MiB of objects (36 changed, 22 more)");
         assert!(!edit("other.o"));
         assert!(edit("wide.o"));
+        // Of a link of 306 ms, one refused in 72 ms, with the sixth the
+        // refused link keeps, cost a quarter: it is remembered, and counts
+        // toward no rest.
+        let typst: Vec<u8> = [4u32, 0, 306, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+        std::fs::write(bald_input_cache_io::side_file(&cache, ".elf-refused"), typst).unwrap();
+        assert!(!edit("crates.o"));
+        of().refused_for(Duration::from_millis(72), "the edit reaches 99 MiB of objects");
+        assert_eq!(of().backoff.words(), (4, 0));
+        assert!(edit("crates.o"));
         // (Here, as the edit a link found is the process's.)
         several_objects_wait_only_whole(&dir.path().join("several.bald-cache"));
     }
