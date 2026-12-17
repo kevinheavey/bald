@@ -344,7 +344,6 @@ pub fn read_exact_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> std::io:
 /// one would wait on each.
 #[cfg(unix)]
 pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
-    use std::os::fd::AsRawFd as _;
     for &(offset, len) in ranges {
         let (Ok(offset), Ok(len)) = (i64::try_from(offset), i32::try_from(len.min(1 << 30))) else {
             continue;
@@ -352,15 +351,37 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
         #[cfg(target_vendor = "apple")]
         {
             let advice = libc::radvisory { ra_offset: offset, ra_count: len };
-            // SAFETY: an advisory read of an open file; it changes nothing.
-            unsafe { libc::fcntl(file.as_raw_fd(), libc::F_RDADVISE, &advice) };
+            let _ = nix::fcntl::fcntl(file, nix::fcntl::FcntlArg::F_RDADVISE(advice));
         }
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "fuchsia"))]
         {
-            // SAFETY: as above.
+            use nix::fcntl::{PosixFadviseAdvice::POSIX_FADV_WILLNEED, posix_fadvise};
+            let _ = posix_fadvise(file, offset, i64::from(len), POSIX_FADV_WILLNEED);
+        }
+        #[cfg(not(any(
+            target_vendor = "apple",
+            target_os = "linux",
+            target_os = "android",
+            target_os = "freebsd",
+            target_os = "fuchsia"
+        )))]
+        {
+            use std::os::fd::AsRawFd as _;
+            // SAFETY: on other Unix targets the advisory read uses an open file and no pointers.
             unsafe { libc::posix_fadvise(file.as_raw_fd(), offset, i64::from(len), libc::POSIX_FADV_WILLNEED) };
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn read_ahead_preserves_the_file_position_and_contents() {
+    use std::io::{Seek, Write};
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"image").unwrap();
+    file.rewind().unwrap();
+    read_ahead(&file, &[(u64::MAX, 1), (2, u64::MAX), (0, 3)]);
+    assert_eq!(std::io::read_to_string(file).unwrap(), "image");
 }
 
 #[test]

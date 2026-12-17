@@ -1719,6 +1719,7 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "libc",
+ "memmap2",
  "nix",
 ]
 

@@ -76,7 +76,7 @@ mod linux {
 
     /// A slot holds `pid << 32 | threads`; zero is free.
     pub(super) struct Table {
-        slots: *const AtomicU64,
+        map: memmap2::MmapRaw,
     }
 
     /// The tables' names: processes tearing down, and links in progress.
@@ -85,59 +85,58 @@ mod linux {
 
     impl Table {
         fn open_named(name: &str, create: bool) -> Option<Table> {
-            // SAFETY: getuid cannot fail.
-            let uid = unsafe { libc::getuid() };
+            use nix::fcntl::{OFlag, open};
+            use nix::sys::stat::Mode;
+            let uid = nix::unistd::getuid();
             // Unit tests use the real shared mappings, but other links on
             // the same runner must not be able to change their counts.
             #[cfg(test)]
             let name = format!("test-{}-{name}", std::process::id());
-            let path = std::ffi::CString::new(format!("/dev/shm/bald-{name}-{uid}")).ok()?;
-            let flags = libc::O_RDWR | libc::O_CLOEXEC | if create { libc::O_CREAT } else { 0 };
-            // SAFETY: a NUL-terminated path; the descriptor is closed below.
-            let fd = unsafe { libc::open(path.as_ptr(), flags, 0o600) };
-            if fd < 0 {
-                return None;
-            }
+            let path = format!("/dev/shm/bald-{name}-{uid}");
+            let mut flags = OFlag::O_RDWR | OFlag::O_CLOEXEC;
+            flags.set(OFlag::O_CREAT, create);
+            let fd = open(path.as_str(), flags, Mode::S_IRUSR | Mode::S_IWUSR).ok()?;
             // Both test tables stay mapped for this process's lifetime.
             #[cfg(test)]
-            std::fs::remove_file(path.to_str().unwrap()).unwrap();
-            // Only the creator's size can be short; ftruncate never shrinks it.
-            let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-            // SAFETY: `fd` is open and `stat` has room for the result.
-            let sized = unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0
-                && (unsafe { stat.assume_init() }.st_size as usize >= BYTES
-                    || create && unsafe { libc::ftruncate(fd, BYTES as libc::off_t) } == 0);
-            let map = if sized {
-                // SAFETY: a shared mapping of the table's first BYTES bytes.
-                unsafe {
-                    libc::mmap(std::ptr::null_mut(), BYTES, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0)
+            std::fs::remove_file(path).unwrap();
+            Self::map(&fd, create)
+        }
+
+        fn map(fd: &impl std::os::fd::AsFd, create: bool) -> Option<Table> {
+            // Only the creator may extend a short table. Never shrink an existing one.
+            if nix::sys::stat::fstat(fd).ok()?.st_size < BYTES as libc::off_t {
+                if !create {
+                    return None;
                 }
-            } else {
-                libc::MAP_FAILED
-            };
-            // SAFETY: the mapping, if any, outlives the descriptor.
-            unsafe { libc::close(fd) };
-            (map != libc::MAP_FAILED).then(|| Table { slots: map.cast() })
+                nix::unistd::ftruncate(fd, BYTES as libc::off_t).ok()?;
+            }
+            let map = memmap2::MmapOptions::new().len(BYTES).map_raw(&fd.as_fd()).ok()?;
+            Some(Table { map })
         }
 
         fn slots(&self) -> &[AtomicU64] {
-            // SAFETY: the mapping holds SLOTS 8-byte words, page-aligned.
-            unsafe { std::slice::from_raw_parts(self.slots, SLOTS) }
+            // SAFETY: the page-aligned shared mapping holds SLOTS words. It
+            // outlives the slice, and all processes access the words atomically.
+            unsafe { std::slice::from_raw_parts(self.map.as_ptr().cast(), SLOTS) }
         }
     }
 
-    impl Drop for Table {
-        fn drop(&mut self) {
-            // SAFETY: the mapping created in `open`.
-            unsafe { libc::munmap(self.slots.cast_mut().cast(), BYTES) };
-        }
+    #[test]
+    fn table_size_and_shared_updates() {
+        let file = tempfile::tempfile().unwrap();
+        assert!(Table::map(&file, false).is_none());
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        let writer = Table::map(&file, true).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), BYTES as u64);
+        let reader = Table::map(&file, false).unwrap();
+        writer.slots()[SLOTS - 1].store(42, Ordering::Relaxed);
+        drop(writer);
+        assert_eq!(reader.slots()[SLOTS - 1].load(Ordering::Relaxed), 42);
+        file.set_len(2 * BYTES as u64).unwrap();
+        let larger = Table::map(&file, true).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 2 * BYTES as u64);
+        assert_eq!(larger.map.len(), BYTES);
     }
-
-    // SAFETY: the table is a shared mapping of atomics, valid while mapped;
-    // the process-wide ones never unmap.
-    unsafe impl Send for Table {}
-    // SAFETY: as above; every access is atomic.
-    unsafe impl Sync for Table {}
 
     /// `f` over table `name`: this process's lasting mapping of the
     /// tearing-down and linking tables (mapping takes the address-space

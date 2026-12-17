@@ -3,6 +3,8 @@ use bald_address_domains::FileOffset;
 use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
 use bald_output_prepare_ranges::{clear, nested, nested::NestedRanges};
+#[cfg(target_os = "linux")]
+use memmap2::Advice;
 use memmap2::MmapMut;
 #[cfg(target_os = "linux")]
 use nix::{
@@ -585,14 +587,12 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     }
     #[cfg(target_os = "linux")]
     if streaming_write {
-        unsafe {
-            libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_HUGEPAGE);
-            libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_RANDOM);
-        }
+        let _ = map.advise(Advice::HugePage);
+        let _ = map.advise(Advice::Random);
     } else if !reused && bald_large_folio_output::large_folios(file) {
         // Workers then fault fresh output pages in large folios (see the crate);
         // reused outputs were not measured.
-        unsafe { libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_HUGEPAGE) };
+        let _ = map.advise(Advice::HugePage);
     }
 
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

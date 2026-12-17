@@ -18,6 +18,9 @@ bald-par.workspace = true
 rayon.workspace = true
 bald-macho-types.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+
 [lints]
 workspace = true
 

@@ -111,8 +111,8 @@ mod linux {
             if std::io::Error::last_os_error().raw_os_error() != Some(libc::EAGAIN) {
                 return None;
             }
-            // SAFETY: advice on an owned descriptor; it reads nothing back.
-            unsafe { libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_WILLNEED) };
+            use nix::fcntl::{PosixFadviseAdvice::POSIX_FADV_WILLNEED, posix_fadvise};
+            let _ = posix_fadvise(&file, 0, 0, POSIX_FADV_WILLNEED);
             if !self.cold.swap(true, Relaxed) {
                 for _ in 1..WIDTH {
                     let shared = self.clone();

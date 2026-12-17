@@ -11,7 +11,11 @@ rust-version.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-par.workspace = true
 libc.workspace = true
-nix = { workspace = true, features = ["signal"] }
+memmap2.workspace = true
+nix = { workspace = true, features = ["fs", "signal", "user"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

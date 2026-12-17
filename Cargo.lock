@@ -4957,7 +4957,9 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "libc",
+ "memmap2",
  "nix",
+ "tempfile",
 ]
 
 [[package]]
@@ -6478,6 +6480,7 @@ dependencies = [
  "bald-ar",
  "bald-execution",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -11603,6 +11606,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
