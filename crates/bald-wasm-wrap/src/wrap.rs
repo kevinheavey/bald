@@ -145,6 +145,14 @@ pub fn apply<'a>(
         ensure!(objects[original.0].symbols[original.1].kind == 0, "--wrap requires a function symbol: {name}");
         let wrapper = format!("__wrap_{name}");
         let target = defs.get(wrapper.as_str()).copied().or_else(|| find_global(objects, active, &wrapper));
+        // wasm-ld adds the wrapper as a strong undefined symbol: a weak
+        // declaration of a missing one no longer reads as null.
+        if !relocatable && target.is_some_and(|(o, s)| objects[o].symbols[s].undefined()) {
+            for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
+                let references = object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == wrapper);
+                references.for_each(|s| s.flags &= !1);
+            }
+        }
         wrapped.push((name, original, wrapper, target, weak));
     }
     let mut renames = hashbrown::HashMap::new();
@@ -183,9 +191,20 @@ pub fn apply<'a>(
         ensure!(objects[target.0].symbols[target.1].kind == 0, "wrapper is not a function: {wrapper}");
         let real = storage.retain(format!("__real_{name}")).as_str();
         let original_rank = objects[original.0].symbol_ranks.get(original.1).copied().unwrap_or(usize::MAX);
+        let wrapper = storage.retain(wrapper).as_str();
+        // The link makes these functions and binds them by name, so __real_
+        // of one is a reference to that name, not an alias of the reference.
+        let made = matches!(name.as_str(), "__wasm_call_ctors" | "__wasm_init_tls" | "__wasm_apply_data_relocs");
+        if made && !relocatable && objects[original.0].symbols[original.1].undefined() {
+            actions.insert(real, (Some(storage.retain(name.clone()).as_str()), original_rank));
+            renames.insert(name.as_str(), wrapper);
+            targets.push((wrapper, target));
+            let rank = objects[target.0].symbol_ranks.get(target.1).copied().unwrap_or(usize::MAX);
+            actions.insert(name.as_str(), (Some(wrapper), rank));
+            continue;
+        }
         // As in wasm-ld, a later --wrap's __real_ mapping overrides an earlier wrap of that name.
         actions.insert(real, (None, original_rank));
-        let wrapper = storage.retain(wrapper).as_str();
         let mut alias = objects[original.0].symbols[original.1].clone();
         alias.name = real;
         if let Some(weak) = weak {

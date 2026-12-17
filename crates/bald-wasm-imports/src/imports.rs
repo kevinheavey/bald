@@ -258,6 +258,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
         let explicit_name = bald_wasm_import_names::explicit_name(&import_names, s);
         let external = output_name(opts, s.name);
+        // As in wasm-ld, a stub or archive `.imports` name may stay undefined, whatever its kind.
+        let allowed = || opts.allowed_undefined.contains(external) || (s.kind != 0 && stubs.contains_key(external));
         let shared = shared_definitions.get(external);
         let dynamic = dynamic || shared.is_some();
         if let Some(&index) = shared {
@@ -366,12 +368,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             (1, _)
                 if (weak(s)
                     && (!dynamic || (shared.is_none() && (s.flags & 4 != 0 || lazy_data.contains(s.name)))))
-                    || (!dynamic
-                        && (opts.ignore_undefined()
-                            || warn_unresolved
-                            || opts.allowed_undefined.contains(external))) =>
+                    || (!dynamic && (opts.ignore_undefined() || warn_unresolved || allowed())) =>
             {
-                if !opts.allowed_undefined.contains(external) {
+                if !allowed() {
                     warn(s, *r);
                 }
                 if dynamic {
@@ -381,7 +380,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             (1, _) if dynamic => {
                 let stub = || stubs.contains_key(external);
-                check_dynamic(s, *r, shared.is_some() || opts.allowed_undefined.contains(external) || stub());
+                check_dynamic(s, *r, shared.is_some() || allowed() || stub());
                 let key = (GotModule::Mem.name(), s.name);
                 let index = *global_import_ids.entry(key).or_insert_with(|| {
                     let index = global_imports.len() as u32;
@@ -406,7 +405,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         || warn_unresolved)
                         && !(opts.pic() && weak(s))
                         && !opts.unresolved.import_undefined
-                        && !opts.allowed_undefined.contains(external)
+                        && !allowed()
                         && !stubs.contains_key(external)
                         && !explicit_name) =>
             {
@@ -431,7 +430,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             (0, _)
                 if dynamic
                     || opts.unresolved.import_undefined
-                    || opts.allowed_undefined.contains(external)
+                    || allowed()
                     || stubs.contains_key(external)
                     || explicit_name =>
             {
@@ -440,7 +439,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     *r,
                     shared.is_some()
                         || opts.unresolved.import_undefined
-                        || opts.allowed_undefined.contains(external)
+                        || allowed()
                         || stubs.contains_key(external)
                         || explicit_name,
                 );
@@ -470,18 +469,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 values.insert(*r, u64::from(index));
             }
             // Explicit import names, rather than modules alone, exempt globals and tags.
-            (2 | 4, _)
-                if dynamic || allow_undefined_other || opts.allowed_undefined.contains(external) || explicit_name =>
-            {
-                check_dynamic(
-                    s,
-                    *r,
-                    shared.is_some()
-                        || allow_undefined_other
-                        || opts.allowed_undefined.contains(external)
-                        || explicit_name,
-                );
-                if !opts.allowed_undefined.contains(external) && !explicit_name {
+            (2 | 4, _) if dynamic || allow_undefined_other || allowed() || explicit_name => {
+                check_dynamic(s, *r, shared.is_some() || allow_undefined_other || allowed() || explicit_name);
+                if !allowed() && !explicit_name {
                     warn(s, *r);
                 }
                 if s.kind == 2 {

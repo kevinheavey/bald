@@ -189,6 +189,9 @@ pub fn prepare<'ctx, 'a>(
                 }
                 ctors_used = true;
             }
+            // wasm-ld marks __wasm_call_ctors used by references --wrap then moves.
+            let wrapped = || s.undefined() && opts.wrap.contains("__wasm_call_ctors");
+            ctors_used |= !s.local() && s.name == "__wrap___wasm_call_ctors" && wrapped();
             if s.local() || !matches!(s.kind, 2 | 4 | 5) {
                 continue;
             }
