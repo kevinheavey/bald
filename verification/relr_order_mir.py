@@ -84,32 +84,32 @@ ENCODE = """0: _2 = [const 0_u8; 24]; _5 = &mut _2; _4 = _5 as &mut [u8] (Pointe
 5: _20 = &mut _2; _19 = _20 as &mut [u8] (PointerCoercion(Unsize, Implicit)); _21 = (_1.3: i64); _18 = <Order<false> as ByteOrder>::put_at::<i64>(_19, const 16_usize, _21) → 6
 6: _0 = _2; return;"""
 
-REBUILD = """145: _261 = &mut _219; _260 = <Vec<Rela> as DerefMut>::deref_mut(_261) → 151
-151: _262 = (_204.0: u32); _259 = Ordered::<'_>::new(_260, _262) → 152
-152: _315 = (_259.0: &[Rela]); _265 = iter(_315) → 153
-153: _264 = <std::slice::Iter<'_, Rela> as Iterator>::flat_map::<[u8; 24], Closure>(_265, const ZeroSized: Closure) → 154
-154: _263 = <std::iter::FlatMap<std::slice::Iter<'_, Rela>, [u8; 24], Closure> as Iterator>::collect::<Vec<u8>>(_264) → 155
-155: _316 = const true; _268 = &_263; _267 = Vec::<u8>::len(_268) → 156
-156: _266 = _267 as u64 (IntToInt); _272 = ((*_3).8: Area); _271 = Area::with_used(_272, _266) → 157
-157: _270 = Option::<Area>::ok_or::<&str>(_271, const "the moved .rela.dyn is full") → 158
-158: _269 = <Result<Area, &str> as Try>::branch(_270) → 159
-159: _273 = discriminant(_269); switchInt(_273) -> [0: bb160, 1: bb161, otherwise: bb5];
-160: _275 = ((_269 as Continue).0: Area); ((*_3).8: Area) = _275; _278 = ((*_3).8: Area); _277 = Area::offset(_278) → 162
-162: _316 = const false; _279 = _263; _276 = Writes::put(_7, _277, _279) → 163
-163: _282 = &_12; _285 = ((*_3).8: Area); _284 = Area::vaddr(_285) → 164
-164: _283 = (_7, const DT_RELA, _284); _281 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_282, _283) → 165
-165: _280 = <Result<(), String> as Try>::branch(_281) → 166
-166: _286 = discriminant(_280); switchInt(_286) -> [0: bb167, 1: bb168, otherwise: bb5];
-167: _290 = &_12; _291 = (_7, const DT_RELASZ, _266); _289 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_290, _291) → 169
-169: _288 = <Result<(), String> as Try>::branch(_289) → 170
-170: _292 = discriminant(_288); switchInt(_292) -> [0: bb171, 1: bb172, otherwise: bb5];
-171: _297 = const DT_RELACOUNT as u64 (IntToInt); _296 = Dynamic::get(_196, _297) → 173
-173: _295 = &_296; _294 = Option::<(u64, u64)>::is_some(_295) → 174
-174: switchInt(_294) -> [0: bb180, otherwise: bb175];
-175: _300 = &_12; _305 = &_259; _304 = Ordered::<'_>::prefix(_305) → 176
-176: _303 = PtrMetadata(_304); _302 = _303 as u64 (IntToInt); _301 = (_7, const DT_RELACOUNT, _302); _299 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_300, _301) → 177
-177: _298 = <Result<(), String> as Try>::branch(_299) → 178
-178: _306 = discriminant(_298); switchInt(_306) -> [0: bb180, 1: bb179, otherwise: bb5];"""
+REBUILD = """147: _261 = &mut _219; _260 = <Vec<Rela> as DerefMut>::deref_mut(_261) → 153
+153: _262 = (_204.0: u32); _259 = Ordered::<'_>::new(_260, _262) → 154
+154: _315 = (_259.0: &[Rela]); _265 = iter(_315) → 155
+155: _264 = <std::slice::Iter<'_, Rela> as Iterator>::flat_map::<[u8; 24], Closure>(_265, const ZeroSized: Closure) → 156
+156: _263 = <std::iter::FlatMap<std::slice::Iter<'_, Rela>, [u8; 24], Closure> as Iterator>::collect::<Vec<u8>>(_264) → 157
+157: _316 = const true; _268 = &_263; _267 = Vec::<u8>::len(_268) → 158
+158: _266 = _267 as u64 (IntToInt); _272 = ((*_3).8: Area); _271 = Area::with_used(_272, _266) → 159
+159: _270 = Option::<Area>::ok_or::<&str>(_271, const "the moved .rela.dyn is full") → 160
+160: _269 = <Result<Area, &str> as Try>::branch(_270) → 161
+161: _273 = discriminant(_269); switchInt(_273) -> [0: bb162, 1: bb163, otherwise: bb5];
+162: _275 = ((_269 as Continue).0: Area); ((*_3).8: Area) = _275; _278 = ((*_3).8: Area); _277 = Area::offset(_278) → 164
+164: _316 = const false; _279 = _263; _276 = Writes::put(_7, _277, _279) → 165
+165: _282 = &_12; _285 = ((*_3).8: Area); _284 = Area::vaddr(_285) → 166
+166: _283 = (_7, const DT_RELA, _284); _281 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_282, _283) → 167
+167: _280 = <Result<(), String> as Try>::branch(_281) → 168
+168: _286 = discriminant(_280); switchInt(_286) -> [0: bb169, 1: bb170, otherwise: bb5];
+169: _290 = &_12; _291 = (_7, const DT_RELASZ, _266); _289 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_290, _291) → 171
+171: _288 = <Result<(), String> as Try>::branch(_289) → 172
+172: _292 = discriminant(_288); switchInt(_292) -> [0: bb173, 1: bb174, otherwise: bb5];
+173: _297 = const DT_RELACOUNT as u64 (IntToInt); _296 = Dynamic::get(_196, _297) → 175
+175: _295 = &_296; _294 = Option::<(u64, u64)>::is_some(_295) → 176
+176: switchInt(_294) -> [0: bb182, otherwise: bb177];
+177: _300 = &_12; _305 = &_259; _304 = Ordered::<'_>::prefix(_305) → 178
+178: _303 = PtrMetadata(_304); _302 = _303 as u64 (IntToInt); _301 = (_7, const DT_RELACOUNT, _302); _299 = <Closure as Fn<(&mut Writes, i64, u64)>>::call(_300, _301) → 179
+179: _298 = <Result<(), String> as Try>::branch(_299) → 180
+180: _306 = discriminant(_298); switchInt(_306) -> [0: bb182, 1: bb181, otherwise: bb5];"""
 
 SEARCH = """start:
 switch i64 len, label %bb4.i.i [
@@ -274,12 +274,12 @@ def lower(tables, elf, ir):
     # Start with the candidate Vec after filtering and renumbering. Stop
     # after the last set() call. Follow Ok returns of the tag setters.
     body = function(tables, "rela_dyn")
-    route = [145, *(j for j in range(151, 179) if j not in (161, 168, 172))]
+    route = [147, *(j for j in range(153, 181) if j not in (163, 170, 174))]
     match("full-table publication", REBUILD, blocks(body, route))
-    encoder = re.search(r"^fn rela_dyn::\{closure#17\}\(_1: &mut (\{closure@[^}]+\}),", tables, re.M)
+    encoder = re.search(r"^fn rela_dyn::\{closure#16\}\(_1: &mut (\{closure@[^}]+\}),", tables, re.M)
     if not encoder or body.count(encoder[1]) < 3:
         raise ValueError("unrecognized flat_map closure")
-    match("flat_map", FLATTEN, blocks(function(tables, "rela_dyn::{closure#17}")))
+    match("flat_map", FLATTEN, blocks(function(tables, "rela_dyn::{closure#16}")))
     arch = (ROOT / "crates/bald-elf-replace-arch/src/lib.rs").read_text()
     if not re.search(r"pub struct Kinds \{\s*(?://[^\n]*\s*)*pub relative: u32,", arch):
         raise ValueError("unknown machine kind projection")
@@ -307,7 +307,7 @@ def controls(tables, elf, ir, baseline):
         (0, "_301 = (copy _7, const bald_elf_types::DT_RELACOUNT, move _302)",
             "_301 = (copy _7, const bald_elf_types::DT_RELASZ, move _302)"),
         (0, "_303 = PtrMetadata(copy _304)", "_303 = PtrMetadata(copy _315)"),
-        (0, "0: bb180, otherwise: bb175", "0: bb175, otherwise: bb180"),
+        (0, "0: bb182, otherwise: bb177", "0: bb177, otherwise: bb182"),
         (0, "_276 = Writes::put(copy _7, move _277", "_276 = Writes::put(copy _7, move _266"),
         (0, "_271 = Area::with_used(move _272, copy _266)", "_271 = Area::with_used(move _272, const 0_u64)"),
         (1, "_10 = copy (_1.1: u32)", "_10 = copy (_1.2: u32)"),

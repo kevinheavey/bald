@@ -211,6 +211,46 @@ RS
     echo '}'
     sed -n '/^pub const GONE:/p; /^pub fn renumbered(/,/^}/p' "$root/crates/bald-elf-replace-dynsym/src/lib.rs"
 
+    # Extract the checkpoint and the caller's actual fallback edge. Abstract
+    # in_place as a lazy callback returning its result and the entire queue.
+    # On success observe the selected table before the tag setters.
+    # Keep both row tests, supplying symbol and set lookups as callbacks.
+    src="$tables/lib.rs"
+    cat <<'RS'
+struct Trial<T> { bytes: Vec<T> }
+struct TrialPlan { template: Option<()> }
+fn choose<T, U>(exports: Option<()>, plan: TrialPlan, mut writes: Trial<T>,
+    probe: impl FnOnce() -> (Option<(U, u64)>, Vec<T>)) -> (Option<(U, u64)>, Trial<T>) {
+RS
+    sed -n '/^    let made = writes.bytes.len();/,/^    if let Some((updated, relative)) = changed {/p' "$src" |
+        sed 's/in_place(par, image, state, \&in_old, \&new, writes)/{ let (result, staged) = probe(); writes.bytes = staged; result }/'
+    grep -Fxq '        return Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr));' "$src"
+    echo '        return (Some((updated, relative)), writes);'
+    sed -n '/^        return Ok((Some(LoadedTable::from_area(state.rela_dyn, size)), relr));$/,/^    writes.bytes.truncate(made);$/ {
+        /return Ok/d
+        p
+    }' "$src"
+    echo '    (None, writes) }'
+    echo 'struct Sym {'
+    sed -n '/^pub struct Symbol {/,/^}/ { /^    pub shndx:/p; }' "$elf"
+    echo '}'
+    cat <<'RS'
+fn keep_row(r: &Rela, exports: Option<()>, plan: TrialPlan, relax: bool, thread_offset: u32,
+    in_old: impl Fn(u64) -> bool, unbound: impl Fn(u32) -> bool, symbol: impl Fn(u32) -> Option<Sym>,
+    slot: impl Fn(u64) -> bool) -> bool {
+RS
+    sed -n '/^    let unimported = /p; /^    let unread = /,/^    let kept = /p' "$src" |
+        sed 's/|e| e.unimported.contains(\&sym)/|_| unbound(sym)/
+            s/image.tls_calls == bald_elf_replace_elf::TlsCalls::Relax/relax/
+            s/kinds.thread_offset/thread_offset/
+            s/symbols.get(r.sym as usize)/symbol(r.sym)/
+            s/plan.thread_slots.contains(\&r.offset)/slot(r.offset)/'
+    grep -Fxq '    let mut records: Vec<Rela> = current.into_iter().filter(kept).collect();' "$src"
+    echo '    kept(r) }'
+    echo 'fn keep_symbol(renumbered: Option<&[u32]>, record: &Rela) -> bool {'
+    sed -n '/^    let removed =/,/^    records.retain/p' "$src" | sed 's/bald_elf_replace_dynsym::GONE/GONE/;s/records.retain(|record| \(.*\));/\1/'
+    echo '}'
+
     tls="$root/crates/bald-elf-replace-tls/src/lib.rs"
     sed -n -E '/^pub const R_(X86_64_(DTPMOD64|DTPOFF64|TPOFF64)|AARCH64_(TLS_TPREL64|TLSDESC)|RISCV_TLS_(DTPMOD64|DTPREL64|TPREL64)):/p' "$types"
     echo '#[derive(Clone,Copy)]'
@@ -278,7 +318,7 @@ for mode in no yes; do
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
-        RelrSparseWrite RelrSparseResult RelrChanges RelrRetell RelrMixed; do
+        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -287,7 +327,8 @@ for mode in no yes; do
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
-        sparseAdmission sparseTransfers sparseWrites sparseResult Changes.symbolEq Changes.payloadEq Changes.rebuildEq \
+        sparseAdmission sparseTransfers sparseStage sparseWrites sparseResult Changes.symbolEq Changes.payloadEq \
+        Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done

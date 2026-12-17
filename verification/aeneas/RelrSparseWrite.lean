@@ -1,8 +1,8 @@
 import RelrSparseFill
 
 /-! The extracted fill_relatives loops produce the ordered transfer log.
-Aeneas also supplies the addresses, encoder and capacity decision. A rejected probe
-returns no queue, so the caller falls back at the pre-probe checkpoint. -/
+Aeneas also supplies the addresses, encoder and capacity decision. A late refusal
+keeps the tentative writes visible until the caller rolls them back. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open decode Reader Edit Dual.Compact
@@ -60,12 +60,14 @@ theorem collected (gone : Rela → Bool) (old coming : List Rela)
       (alloc.vec.Vec.from coming (by omega)) (by simpa using same) (by simpa using room)
   exact ⟨n, log, run, by simpa using count, by simpa using order⟩
 
-noncomputable def probe (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela) :
-    Result Residual.Output := do
+abbrev Staged := Option (Area × Std.U64) × Queue
+
+noncomputable def stage (a : Area) (gone : Rela → Bool) (old coming tail : List Rela) :
+    Result Staged := do
   let hs := (List.range' 0 old.length).filter fun j => old[j]?.elim true gone
   let out ← collect old coming hs
   match out with
-  | none => ok none
+  | none => ok (none, [])
   | some (n, changes) =>
     let q ← slots a (seen changes)
     let size ← sparse_size n (idx tail.length)
@@ -73,9 +75,21 @@ noncomputable def probe (a : Area) (z c : Nat) (gone : Rela → Bool) (old comin
     let p ← sparse_tail a n
     let tentative := q ++ put p.val bytes
     let out ← a.with_used size
-    match out with
-    | none => ok none
-    | some next => ok (some (next, tentative ++ tags z c size.val n.val))
+    ok (out.map (·, scalar n.val), tentative)
+
+def planned (a : Area) (gone : Rela → Bool) (old coming tail : List Rela) : Staged :=
+  let n := split gone old coming
+  let size := (n + tail.length) * 24
+  let writes := writesAt a (sparse gone old coming) ++ put (a.offset.val + n * 24) (tail.flatMap wire)
+  (if size ≤ a.capacity.val then some (resized a size, scalar n) else none, writes)
+
+def publish (z c : Nat) (st : Staged) : Residual.Output :=
+  st.1.map fun (next, n) => (next, st.2 ++ tags z c next.used.val n.val)
+
+noncomputable def probe (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela) :
+    Result Residual.Output := do
+  let st ← stage a gone old coming tail
+  ok (publish z c st)
 
 def predict (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela) :
     Residual.Output :=
@@ -89,10 +103,10 @@ def predict (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : Lis
 end InPlace
 open InPlace
 
-theorem sparseWrites (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela)
+theorem sparseStage (a : Area) (gone : Rela → Bool) (old coming tail : List Rela)
     (room : (old.length + coming.length + tail.length) * 24 ≤ Std.Usize.max)
     (small : a.offset.val + (old.length + coming.length + tail.length) * 24 < 2^64) :
-    probe a z c gone old coming tail = ok (InPlace.predict a z c gone old coming tail) := by
+    stage a gone old coming tail = ok (planned a gone old coming tail) := by
   let hs := holes gone 0 old
   let n := split gone old coming
   have h : hs.length ≤ old.length := Nat.le.intro (holes_length gone old 0)
@@ -119,11 +133,31 @@ theorem sparseWrites (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming t
     rw [← hsiz]
     simp [scalar]
   unfold n at addr raw
-  simp only [probe, Sparse.indices, run, bind_ok, hl, hm, addr, sz,
-    Residual.encoded, off, pos, Area.with_used, core.bool.Bool.then_some, InPlace.predict]
+  simp only [stage, Sparse.indices, run, bind_ok, hl, hm, addr, sz,
+    Residual.encoded, off, pos, Area.with_used, core.bool.Bool.then_some, planned]
   by_cases fit : (n + tail.length) * 24 ≤ a.capacity.val <;> unfold n at fit <;> simp [hsiz, fit]
   rw [raw]
   rfl
+
+#print axioms sparseStage
+
+theorem sparseWrites (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela)
+    (room : (old.length + coming.length + tail.length) * 24 ≤ Std.Usize.max)
+    (small : a.offset.val + (old.length + coming.length + tail.length) * 24 < 2^64) :
+    probe a z c gone old coming tail = ok (InPlace.predict a z c gone old coming tail) := by
+  rw [probe, sparseStage a gone old coming tail room small, bind_ok]
+  unfold planned InPlace.publish InPlace.predict
+  dsimp only
+  split
+  · have count := (hole_balance gone old coming).1
+    have size : (split gone old coming + tail.length) * 24 < 2^64 := by omega
+    have n : split gone old coming < 2^64 := by omega
+    have val (x : Nat) (hx : x < 2^64) : (scalar (ty := .U64) x).val = x := by
+      change (BitVec.ofNat 64 x).toNat = x
+      exact Nat.mod_eq_of_lt hx
+    change ok (some (_, _ ++ tags z c (scalar (ty := .U64) _).val (scalar (ty := .U64) _).val)) = _
+    rw [val _ size, val _ n]
+  · rfl
 
 #print axioms sparseWrites
 end Relr.Extracted

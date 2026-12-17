@@ -1,7 +1,7 @@
-import RelrChanges
+import RelrCaller
 
-/-! Model the two RELA caller loops over the supplied TLS and export
-plans. Only the TLS payload generator and index lookup are extracted. -/
+/-! Apply the extracted row predicates, TLS payload generator and symbol
+lookup to the supplied plans. Lean models iteration and TLS slot edits. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Changes
 open decode Edit Reader
@@ -105,7 +105,7 @@ structure Plan where
   template : Bool
   unimported : Std.U32 → Bool
   relax : Bool
-  defined : Std.U32 → Bool
+  symbolSection : Std.U32 → Option Std.U32
   threadSlot : Std.U64 → Bool
   own : List Own
   plt : Option (Nat × Nat)
@@ -114,8 +114,50 @@ def Plan.plain (p : Plan) := p.index.isNone && !p.template
 
 def keep (p : Plan) (gone : Std.U64 → Bool) (r : Rela) : Bool :=
   let unread := p.template && p.relax && decide (r.kind = (layout p.machine).2.1) &&
-    decide (r.sym ≠ 0#u32) && p.defined r.sym && !p.threadSlot r.offset
+    decide (r.sym ≠ 0#u32) && (p.symbolSection r.sym).any (· != 0#u32) && !p.threadSlot r.offset
   !gone r.offset && !(p.index.isSome && p.unimported r.sym) && !unread
+
+def rowTest (p : Plan) (gone : Std.U64 → Bool) (r : Rela) : Result Bool :=
+  keep_row (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) r
+    (present p.index.isSome) ⟨present p.template⟩ p.relax (layout p.machine).2.1
+    (fun x => ok (gone x)) (fun x => ok (p.unimported x))
+    (fun x => ok ((p.symbolSection x).map decode.Sym.mk)) (fun x => ok (p.threadSlot x))
+
+theorem rowTestEq (p : Plan) (gone : Std.U64 → Bool) (r : Rela) :
+    rowTest p gone r = ok (keep p gone r) := by
+  simp only [rowTest, keep_row]
+  simp only [keep_row.closure, keep_row.closure_1,
+    keep_row.closure_2.Insts.CoreOpsFunctionFnTupleShared11RelaBool.call,
+    keep_row.closure.Insts.CoreOpsFunctionFnTupleU32Bool.call,
+    keep_row.closure_1.Insts.CoreOpsFunctionFnTupleShared6RelaBool.call,
+    core.option.Option.is_some_and, BuiltinFn,
+    keep_row.closure.closure.Insts.CoreOpsFunctionFnOnceTupleTupleBool.call_once,
+    keep_row.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSymBool.call_once, keep]
+  cases hg : gone r.offset <;> cases hi : p.index.isSome <;> cases ht : p.template <;>
+    simp [present, core.option.Option.is_some, hg]
+  all_goals cases p.unimported r.sym <;> cases p.relax <;> simp
+  all_goals cases p.symbolSection r.sym <;> simp
+  all_goals split_ifs <;> simp_all
+  all_goals
+    split <;> simp_all
+    left
+    apply UScalar.eq_of_val_eq
+    assumption
+
+#print axioms rowTestEq
+
+def select (f : Rela → Result Bool) : List Rela → Result (List Rela)
+  | [] => ok []
+  | x :: xs => do
+    let keepIt ← f x
+    let rest ← select f xs
+    ok (if keepIt then x :: rest else rest)
+
+theorem selectEq (f : Rela → Result Bool) (g : Rela → Bool) (h : ∀ x, f x = ok (g x)) (xs : List Rela) :
+    select f xs = ok (xs.filter g) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [select, h, ih, List.filter_cons]
 
 def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) : Option Rows := do
   let (xs, q) ← retell p.machine plt p.own (kept, [])
@@ -130,10 +172,11 @@ def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : Result (Option
   | none => ok none
   | some (xs, q) =>
     let all := xs ++ new
+    let keptRows ← select (keep_symbol p.index) all
     match p.index with
-    | none => ok (some (all, q))
+    | none => ok (some (keptRows, q))
     | some indices =>
-      let rows ← renumber indices (retain indices all)
+      let rows ← renumber indices keptRows
       ok (rows.map (·, q))
 
 theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
@@ -142,7 +185,16 @@ theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
   simp only [rebuild, prepare, retellEq _ _ _ _ room, bind_ok]
   cases retell p.machine plt p.own (kept, []) with
   | none => rfl
-  | some st => cases st; cases p.index <;> simp [renameEq]
+  | some st =>
+    obtain ⟨rs, q⟩ := st
+    cases p.index with
+    | none =>
+      have filt := selectEq (keep_symbol none) (fun _ => true) (keepSymbolEq none) (rs ++ new)
+      simp [filt]
+    | some i =>
+      have filt : select (keep_symbol (some i)) (rs ++ new) = ok (retain i (rs ++ new)) :=
+        selectEq _ _ (keepSymbolEq (some i)) _
+      simp [filt, renameEq]
 
 #print axioms rebuildEq
 

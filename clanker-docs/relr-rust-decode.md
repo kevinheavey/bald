@@ -232,12 +232,20 @@ any finite history of admissible requests. Each step reads the current
 RELR table. `Mixed.lookupEq` uses the extracted directory search to find
 `DT_RELA`, `DT_RELASZ` and optional `DT_RELACOUNT`, then looks up the file
 offset through the first matching load segment. The RELR editor returns
-the records that still need RELA entries. The caller model tries a
-sparse update when there is no export rebuild or TLS template. If the
-probe fails, it drops all tentative RELA writes and starts the whole-table
-writer with the original RELR queue. A final refusal preserves the old
-bytes and reservations. Lean compares every attempt and the final state.
+the records that still need RELA entries. The extracted caller tries a
+sparse update only when there is neither an export rebuild nor a TLS
+template. A final refusal preserves the old bytes and reservations.
+Lean compares every attempt and the final state.
 
+* [bypass and checkpoint](../verification/aeneas/RelrCaller.lean)
+  check the Rust branch, queue length and `truncate` in `rela_dyn`.
+  The extraction uses a callback for `in_place`. On the bypass path
+  the callback need not succeed or even terminate. On the sparse path,
+  [routeEq](../verification/aeneas/RelrMixed.lean) supplies the staged
+  writes from the transfer and encoding proofs. Even when capacity runs
+  out after staging, the whole-table writer starts with exactly the
+  original RELR queue. The prior and tentative writes must fit in a Rust
+  vector together.
 * [sparseAdmission](../verification/aeneas/RelrSparseBounds.lean)
   checks the production extent macro. A missing count, mismatched
   address or size, invalid span, excessive relative count or more than
@@ -259,12 +267,18 @@ bytes and reservations. Lean compares every attempt and the final state.
   table that fits, with the two tag fields outside the new data, the
   relative prefix is a permutation of the rebuilt prefix. The remaining
   rows have identical bytes in identical order.
+* [rowTestEq](../verification/aeneas/RelrRetell.lean) checks the Rust
+  predicates for replaced addresses, withdrawn imports and unread TLS
+  slots. The supplied symbol lookup returns the resolved 32-bit section
+  index or no symbol. After TLS edits and new rows,
+  [keepSymbolEq](../verification/aeneas/RelrCaller.lean) checks the
+  removed-export test. An out-of-range index survives that filter and
+  causes renumbering to fail.
 * [symbolEq and payloadEq](../verification/aeneas/RelrChanges.lean)
   check the Rust symbol lookup and TLS refill functions. This includes
   the RISC-V wrapping bias, x86-64 module pairs and AArch64 descriptors.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) connects them
-  to the modeled caller. Removed symbols disappear before renumbering,
-  and an out-of-range symbol aborts the attempt. TLS edits can append,
+  to the whole-table writer. TLS edits can append,
   remove or update local rows, or queue an addend in `.rela.plt`.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
@@ -293,11 +307,11 @@ bytes and reservations. Lean compares every attempt and the final state.
 Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
 supplies the reservation, machine and relocation kind, export index,
-symbol and slot predicates, TLS changes and optional PLT section extent.
+symbol sections, membership predicates, TLS changes and optional PLT section extent.
 The reader uses current bytes at that extent. Construction of these inputs,
 missing RELA destinations and the unsafe row load remain outside Aeneas.
-Lean models branch selection, collection of holes and arrivals, queue
-assembly and rollback on refusal.
+Lean models the collection of holes and arrivals, iteration over the
+whole-table filters, TLS slot edits, tag setters and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
 publication sequence and sparse iterator graph. The [Rust replay
 test](../crates/bald-elf-replace-tables/src/replay.rs) compares the

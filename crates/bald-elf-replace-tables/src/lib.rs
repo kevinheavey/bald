@@ -141,7 +141,7 @@ fn rela_dyn(
     // is changed where this one changes it.
     let made = writes.bytes.len();
     let plain = exports.is_none() && plan.template.is_none();
-    let changed = plain.then(|| in_place(par, image, state, &in_old, &new, writes)).flatten();
+    let changed = if plain { in_place(par, image, state, &in_old, &new, writes) } else { None };
     if let Some((updated, relative)) = changed {
         let size = updated.used();
         if cfg!(debug_assertions) {
@@ -204,7 +204,7 @@ fn rela_dyn(
     // A slot that bound an export the patch removes goes with it: nothing
     // refers to the name any more.
     let removed =
-        |sym: u32| renumbered.and_then(|index| index.get(sym as usize)) == Some(&bald_elf_replace_dynsym::GONE);
+        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_dynsym::GONE);
     records.retain(|record| !removed(record.sym));
     for record in records.iter_mut().filter(|_| renumbered.is_some()) {
         record.sym = bald_elf_replace_dynsym::renumbered(renumbered.unwrap_or_default(), record.sym)?;

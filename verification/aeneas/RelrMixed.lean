@@ -146,7 +146,8 @@ def whole (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residua
 
 noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
     Result Residual.Output := do
-  let rows ← Changes.rebuild e.plan (lazyRows b e) (kept src b e) new
+  let keepers ← Changes.select (Changes.rowTest e.plan e.gone) (readRows b src.offset src.size)
+  let rows ← Changes.rebuild e.plan (lazyRows b e) keepers new
   match rows with
   | none => ok none
   | some (xs, q) =>
@@ -156,36 +157,34 @@ noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Update) (new : 
     else fail .panic
 
 structure Candidate where
-  countPos : Nat
   old : List Rela
   coming : List Rela
   tail : List Rela
 
+/-- Require a count field before staging, so the default used to
+project its address in the success branch is unreachable. -/
 def candidate (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
     (limits : Option (Nat × Nat)) : Option Candidate := do
-  if !e.plan.plain then none else
-    let (count, n) ← limits
-    let c ← src.fields.count
-    let all := (List.range count).map fun i => readRow b.packed.input (b.area.offset.val + i * 24)
-    let others := (all.drop n).filter fun r => !e.gone r.offset
-    some ⟨c, all.take n, new.filter (Residual.first e.kind),
-      others ++ new.filter (fun r => !Residual.first e.kind r)⟩
+  let (count, n) ← limits
+  let _ ← src.fields.count
+  let all := (List.range count).map fun i => readRow b.packed.input (b.area.offset.val + i * 24)
+  let others := (all.drop n).filter fun r => !e.gone r.offset
+  some ⟨all.take n, new.filter (Residual.first e.kind),
+    others ++ new.filter (fun r => !Residual.first e.kind r)⟩
 
 def eligible (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :=
-  candidate src b e new (InPlace.allowed b.packed.input b.area src.tagged src.count)
+  if e.plan.plain then candidate src b e new (InPlace.allowed b.packed.input b.area src.tagged src.count) else none
 
 def attempt (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residual.Output :=
   (eligible src b e new).bind fun x =>
-    InPlace.predict b.area src.fields.size x.countPos (fun r => e.gone r.offset) x.old x.coming x.tail
+    InPlace.predict b.area src.fields.size (src.fields.count.getD 0) (fun r => e.gone r.offset) x.old x.coming x.tail
 
 noncomputable def trySparse (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
-    Result Residual.Output := do
+    Result InPlace.Staged := do
   let limits ← extent b.packed.input b.area src.tagged src.count
   match candidate src b e new (InPlace.projectExtent limits) with
-  | none => ok none
-  | some x =>
-    InPlace.probe b.area src.fields.size x.countPos (fun r => e.gone r.offset)
-      x.old x.coming x.tail
+  | none => ok (none, [])
+  | some x => InPlace.stage b.area (fun r => e.gone r.offset) x.old x.coming x.tail
 
 def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
   (∀ x, eligible src b e new = some x →
@@ -196,23 +195,70 @@ def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
     (∀ xs q, prepared src b e new = some (xs, q) →
       xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
 
-private theorem attemptEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
-    (h : Room src b e new) : trySparse src b e new = ok (attempt src b e new) := by
-  obtain ⟨_, run, eq⟩ := returned (sparseAdmission b.packed.input b.area src.tagged src.count)
-  simp only [trySparse, run, bind_ok, eq, attempt]
-  cases hx : eligible src b e new with
-  | none => unfold eligible at hx; rw [hx]; rfl
-  | some x =>
-    obtain ⟨room, small⟩ := h.1 x hx
-    unfold eligible at hx
-    rw [hx]
-    exact sparseWrites _ _ _ _ _ _ _ room small
+/-- The sparse writer can fill the queue before it checks capacity. -/
+def Space (src : Source) (b : Snapshot) (e : Update) (new : List Rela) (prior : Queue) : Prop :=
+  prior.length ≤ Std.Usize.max ∧ ∀ x, eligible src b e new = some x →
+    prior.length + (InPlace.planned b.area (fun r => e.gone r.offset) x.old x.coming x.tail).2.length
+      ≤ Std.Usize.max
+
+noncomputable def dispatch (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+    (prior : Queue) : Result (Queue × Residual.Output) := do
+  let (out, q) ← Changes.routeRows e.plan.index.isSome e.plan.template prior
+    (fun _ => trySparse src b e new)
+  match out with
+  | none => ok (q, none)
+  | some next =>
+    let delta := q.drop prior.length
+    ok (q.take prior.length, InPlace.publish src.fields.size (src.fields.count.getD 0) (some next, delta))
+
+theorem routeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela) (prior : Queue)
+    (h : Room src b e new) (space : Space src b e new prior) :
+    dispatch src b e new prior = ok (prior, attempt src b e new) := by
+  unfold dispatch attempt
+  by_cases gate : e.plan.plain = true
+  · have plain : e.plan.index.isSome = false ∧ e.plan.template = false := by
+      simpa [Changes.Plan.plain] using gate
+    rw [plain.1, plain.2]
+    obtain ⟨_, run, eq⟩ := returned (sparseAdmission b.packed.input b.area src.tagged src.count)
+    have trial : trySparse src b e new = (match eligible src b e new with
+        | none => ok (none, [])
+        | some x => InPlace.stage b.area (fun r => e.gone r.offset) x.old x.coming x.tail) := by
+      simp only [trySparse, eligible, gate, ite_true, run, bind_ok, eq]
+    cases hx : eligible src b e new with
+    | none =>
+      rw [hx] at trial
+      rw [Changes.checkpoint prior _ none [] trial (by simpa using space.1)]
+      simp
+    | some x =>
+      obtain ⟨room, small⟩ := h.1 x hx
+      rw [hx] at trial
+      let plan := InPlace.planned b.area (fun r => e.gone r.offset) x.old x.coming x.tail
+      have stage := sparseStage b.area (fun r => e.gone r.offset) x.old x.coming x.tail room small
+      have out := sparseWrites b.area src.fields.size (src.fields.count.getD 0)
+        (fun r => e.gone r.offset) x.old x.coming x.tail room small
+      rw [InPlace.probe, stage, bind_ok] at out
+      rw [Changes.checkpoint prior _ plan.1 plan.2 (trial.trans stage) (space.2 x hx)]
+      simp only [Option.bind_some]
+      rw [ok.injEq] at out
+      rw [← out]
+      unfold plan
+      cases ho : (InPlace.planned b.area (fun r => e.gone r.offset) x.old x.coming x.tail).1 <;>
+        simp [InPlace.publish, ho]
+  · have skip : e.plan.index.isSome || e.plan.template := by
+      cases hi : e.plan.index <;> simp [Changes.Plan.plain, hi] at gate ⊢
+      exact gate
+    rw [Changes.bypass _ _ _ _ space.1 skip]
+    simp [eligible, gate]
+
+#print axioms routeEq
 
 private theorem wholeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
     (h : Room src b e new) (no : attempt src b e new = none) :
     replaceRows src b e new = ok (whole src b e new) := by
   obtain ⟨slots, fits⟩ := h.2 no
-  simp only [replaceRows, whole, Changes.rebuildEq _ _ _ _ slots]
+  have filterEq : Changes.select (Changes.rowTest e.plan e.gone) (readRows b src.offset src.size) =
+      ok (kept src b e) := Changes.selectEq _ _ (Changes.rowTestEq _ _) _
+  simp only [replaceRows, whole, filterEq, Changes.rebuildEq _ _ _ _ slots, bind_ok]
   cases hx : prepared src b e new with
   | none => unfold prepared at hx; simp [hx]
   | some pair =>
@@ -236,12 +282,13 @@ noncomputable def applyRows (src : Source) (b : Snapshot) (e : Update) (r : Repo
   match r.1 with
   | .Err _ => ok (r, none)
   | .Ok (new, _) =>
-    let probe ← trySparse src b e new
+    let (prior, probe) ← dispatch src b e new r.2.2
+    let restored := (r.1, r.2.1, prior)
     match probe with
-    | some done => ok (r, some done)
+    | some done => ok (restored, some done)
     | none =>
       let out ← replaceRows src b e new
-      ok (r, out)
+      ok (restored, out)
 
 def advance (b : Snapshot) (r : Attempt) : Snapshot :=
   match r.2 with
@@ -285,7 +332,7 @@ def forecast : Snapshot → List Update → List Attempt × Snapshot
 
 def Fits (src : Source) (b : Snapshot) (e : Update) : Prop :=
   ∀ new ext, (Replay.predictOne b.packed e.toRequest).1 = .Ok (new, ext) →
-    Room src b e new
+    Room src b e new ∧ Space src b e new (Replay.predictOne b.packed e.toRequest).2.2
 
 def Admissible : Snapshot → List Update → Prop
   | _, [] => True
@@ -311,11 +358,11 @@ private theorem rows (b : Snapshot) (e : Update) (src : Source)
   | Err => simp [h]
   | Ok pair =>
     obtain ⟨new, ext⟩ := pair
-    have room := fit new ext h
-    simp only [h, found, Option.bind_some, attemptEq src b e new room, bind_ok]
+    obtain ⟨room, space⟩ := fit new ext h
+    simp only [h, found, Option.bind_some, routeEq src b e new _ room space, bind_ok]
     cases no : attempt src b e new with
-    | some out => rfl
-    | none => simp [wholeEq src b e new room no]
+    | some out => simp [← h]
+    | none => simp [wholeEq src b e new room no, ← h]
 
 private theorem storeEq (b : Snapshot) (r : Attempt) (h : Ready b)
     (bounds : ∀ a q, r.2 = some (a, q) → Allowed b.packed.input (r.1.2.2 ++ q)) :
