@@ -262,12 +262,16 @@ fn link_impl<'a>(
         diagnostics.warn(format_args!("{warning}"));
     }
     for (name, resolution) in variants {
-        for object in &mut objects {
-            let indices: Vec<_> = object
-                .symbols
-                .iter_mut()
-                .filter(|s| s.kind == 0 && s.name == name)
-                .map(|symbol| {
+        // wasm-ld keeps the exports of the variant that holds the name, unless
+        // that variant loses to the first definition.
+        let losing: HashSet<(usize, usize)> =
+            resolution.stubs.iter().flat_map(|(_, refs)| refs.iter().copied()).collect();
+        for (oi, object) in objects.iter_mut().enumerate() {
+            let indices: Vec<_> = (object.symbols.iter_mut().enumerate())
+                .filter(|(si, s)| {
+                    s.kind == 0 && s.name == name && (resolution.primary_loses || losing.contains(&(oi, *si)))
+                })
+                .map(|(_, symbol)| {
                     symbol.flags &= !0x20;
                     symbol.index
                 })

@@ -31,16 +31,11 @@ pub fn check_data_tls(objects: &[Object<'_>], a: Ref, b: Ref) -> Result<()> {
     );
     Ok(())
 }
-/// An unused or GOT-only declaration carries no non-TLS address use.
+/// An unused, GOT-only or debug-only declaration carries no non-TLS address
+/// use. (wasm-ld checks no undefined reference's TLS attribute.)
 #[cold]
 fn got_only(object: &Object<'_>, symbol: usize) -> bool {
-    for chunk in object
-        .code
-        .iter()
-        .chain(&object.data)
-        .chain(&object.defined_globals)
-        .chain(object.custom.iter().map(|custom| &custom.chunk))
-    {
+    for chunk in object.code.iter().chain(&object.data).chain(&object.defined_globals) {
         for relocation in object.relocs(chunk).iter() {
             if relocation.symbol_index().is_some_and(|i| i.0 as usize == symbol) && !matches!(relocation.kind, 7 | 13) {
                 return false;

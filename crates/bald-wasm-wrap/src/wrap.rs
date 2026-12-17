@@ -118,7 +118,17 @@ pub fn apply<'a>(
     let mut wrapped = Vec::new();
     for name in wraps.names() {
         let defined = defs.get(name.as_str()).copied();
-        let original = defined.or_else(|| find_global(objects, active, name));
+        // An undefined name takes the type of its first direct call, as an
+        // import does (see `normalize_import_signatures`).
+        let original = defined.or_else(|| {
+            let called = (objects.iter().enumerate()).filter(|(i, _)| active[*i]).find_map(|(oi, o)| {
+                let mut symbols = o.symbols.iter().enumerate();
+                symbols
+                    .find(|(si, s)| !s.local() && s.name == name && o.is_called_directly(*si))
+                    .map(|(si, _)| (oi, si))
+            });
+            called.or_else(|| find_global(objects, active, name))
+        });
         // As in wasm-ld, __real_ of an undefined name is that symbol, bound
         // as every reference to it before wrapping merges: weak only if all
         // are. The __real_ references' own binding plays no part.

@@ -518,8 +518,15 @@ pub fn recover_signature_mismatches<'a>(
             // functions from skewed headers can disagree. Its direct calls
             // get the usual trapping stub.
             let reference = s.undefined() || o.discarded(s);
-            ensure!(wrapped || (reference && !other.undefined()), "function signature mismatch for {}", s.name);
-            if !o.is_called_directly(si) {
+            // An address-only reference takes the type of the import it
+            // binds to, as in wasm-ld (a missing --wrap wrapper, say).
+            let called = o.is_called_directly(si);
+            ensure!(
+                wrapped || (reference && (!other.undefined() || (s.undefined() && !called))),
+                "function signature mismatch for {}",
+                s.name
+            );
+            if !called {
                 return Ok(());
             }
             if !(warned.iter()).any(|&r| {
