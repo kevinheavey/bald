@@ -24502,6 +24502,7 @@ dependencies = [
 name = "bald-wasm-replace-old"
 version = "2.0.0"
 dependencies = [
+ "bald-input-name",
  "bald-wasm-binary",
  "bald-wasm-object",
  "bald-wasm-options",

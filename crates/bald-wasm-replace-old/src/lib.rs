@@ -4,6 +4,7 @@ use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 pub mod calls;
 pub mod features;
+use bald_wasm_object::object::{Object, Symbol};
 use bald_wasm_replace_check::indices::BodyIndex;
 use bald_wasm_replace_check::{BindingStrength, binding};
 use hashbrown::{HashMap, HashSet};
@@ -78,9 +79,11 @@ impl<'s> Old<'s> {
 
     /// Whether a replaced input's global datum may leave its address: no
     /// unchanged input refers to its name or defines it, and no export of
-    /// the output holds the address.
-    pub fn movable(&self, opts: &bald_wasm_options::Options, s: &bald_wasm_object::object::Symbol<'_>) -> bool {
-        let exported = s.flags & 0x20 != 0
+    /// the output holds the address, nor do `__start_`/`__stop_` bound it.
+    pub fn movable(&self, opts: &bald_wasm_options::Options, s: &Symbol<'_>, object: &Object<'_>) -> bool {
+        let bounded = object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_check::bounded(n));
+        let exported = bounded
+            || s.flags & 0x20 != 0
             || opts.export_all
             || (opts.export_dynamic && s.flags & 4 == 0)
             || opts.exports.iter().chain(&opts.export_if_defined).any(|name| name == s.name);
@@ -117,18 +120,21 @@ impl<'s> Old<'s> {
         at.is_multiple_of(1 << chunk.alignment().min(32)).then_some(at)
     }
 
-    /// Where a placed input's new segment of `len` bytes, aligned to
-    /// `1 << align`, goes: a replaced input's (`replaced`) in what the
+    /// Where a placed input's new segment `di` of `object`, `len` bytes at its
+    /// alignment, goes: a replaced input's (`replaced`) in what the
     /// replaced inputs' old data left free, which no successor kept and no
     /// unchanged input holds, rewritten there; else in the memory room.
     pub fn place_new(
         &self,
         (memory, claimed): (&mut bald_wasm_room::DataExtent, &mut bald_wasm_replace_check::indices::Claimed),
-        replaced: bool,
-        align: u32,
+        (replaced, object, di): (bool, &Object<'_>, usize),
         len: u64,
     ) -> Result<bald_wasm_replace_check::indices::SegmentPlacement, String> {
         use bald_wasm_replace_check::indices::SegmentPlacement;
+        let align = object.data[di].alignment().min(32);
+        // A bounded section's new data goes to the room, where the bounds
+        // check sees that it moved, never into data left free inside them.
+        let replaced = replaced && !object.data_names.get(di).is_some_and(|n| bald_wasm_replace_check::bounded(n));
         let mut free = |&(at, size): &(u64, u64)| {
             let base = at.checked_next_multiple_of(1 << align)?;
             (base.checked_add(len)? <= at.checked_add(size)?).then(|| claimed.claim(base, len)).flatten()
@@ -138,6 +144,34 @@ impl<'s> Old<'s> {
         }
         let at = memory.reserve_aligned(align, len).ok_or("the memory room is used up")?;
         Ok(SegmentPlacement::New(at))
+    }
+
+    /// Exports and constructors name bodies by index: a function they name
+    /// that changes linkage or unit takes no old slot, and the patch would
+    /// leave them on its old body. Nor does it rewrite relocated non-debug
+    /// custom sections. Returns `objects`.
+    pub fn roots_keep_their_slots<'o>(&self, objects: Vec<&'o Object<'o>>) -> Result<Vec<&'o Object<'o>>, String> {
+        for object in &objects {
+            let relocated = |c: &&bald_wasm_object::object::Custom| !c.chunk.relocs.is_empty();
+            if let Some(custom) = object.custom.iter().filter(relocated).find(|c| !c.name.starts_with(".debug_")) {
+                return Err(format!("{}: custom section {} has relocations", object.name, custom.name));
+            }
+            let unit = bald_input_name::stable_input_name(&object.name);
+            for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.undefined()) {
+                if s.flags & 0x20 == 0 && !object.constructors.iter().any(|&(_, c)| c == si) {
+                    continue;
+                }
+                let slot = match s.local() {
+                    true => bald_wasm_replace_image::find_local(&self.locals, &unit, s.name),
+                    false => self.owned.get(s.name).copied(),
+                };
+                if slot.is_none() && (self.owned.contains_key(s.name) || self.locals.keys().any(|&(_, n)| n == s.name))
+                {
+                    return Err(format!("{} leaves the slot the output names it by", s.name));
+                }
+            }
+        }
+        Ok(objects)
     }
 
     pub fn constant(&self, constant: ReusableConstant<'_>) -> Option<u64> {

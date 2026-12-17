@@ -52,7 +52,7 @@ pub fn plan<'a>(
         });
     }
     let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
-    let objects: Vec<_> = placings.iter().map(|p| &p.object).collect();
+    let objects = old.roots_keep_their_slots(placings.iter().map(|p| &p.object).collect())?;
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
     let witnesses = bald_wasm_replace_check::bindings(
         state,
@@ -80,8 +80,7 @@ pub fn plan<'a>(
                         true => find_local(&old.locals, &unit, s.name),
                         false => old.owned.get(s.name).copied(),
                     };
-                    // A slot keeps its type: a function of another, as a
-                    // renumbered closure has, goes last.
+                    // A slot keeps its type: one of another (a renumbered closure's) goes last.
                     let typed = |slot: &u32| {
                         let ty = image.body_type(BodyIndex(*slot));
                         ty.is_some_and(|t| object.type_info.equivalent(object.functions[ci], &image.types, t))
@@ -107,7 +106,7 @@ pub fn plan<'a>(
                         let len = object.data.get(di).ok_or("missing data segment")?.bytes.len() as u64;
                         match address.checked_sub(s.offset).filter(|&base| old.room.fits(base, len)) {
                             Some(base) => claimed.retain(&mut placing.segments[di], base, len)?,
-                            None if old.movable(opts, s) => {}
+                            None if old.movable(opts, s, object) => {}
                             None => return Err(format!("{} outgrew its data's place", s.name)),
                         }
                     }
@@ -125,9 +124,8 @@ pub fn plan<'a>(
         functions: Default::default(),
         data: Default::default(),
     };
-    // A slotted function whose bytes outside its relocated fields are its
-    // slot's is the same function: what its fields hold says where its
-    // local targets are.
+    // A slotted function whose bytes outside its relocated fields are its slot's
+    // is the same function: what its fields hold says where its local targets are.
     for placing in &mut placings {
         for ci in 0..placing.object.code.len() {
             let Some(slot) = placing.bodies[ci] else { continue };
@@ -230,7 +228,7 @@ pub fn plan<'a>(
             }
             let chunk = &placing.object.data[di];
             let len = chunk.bytes.len() as u64;
-            let at = old.place_new((&mut memory, &mut claimed), oi < replacing, alignment_power, len)?;
+            let at = old.place_new((&mut memory, &mut claimed), (oi < replacing, &placing.object, di), len)?;
             placing.segments[di] = Some(at);
             if let SegmentPlacement::New(at) = at
                 && (chunk.bytes.iter().any(|&b| b != 0) || !chunk.relocs.is_empty())
@@ -239,8 +237,7 @@ pub fn plan<'a>(
             }
         }
     }
-    // Data `__start_` and `__stop_` bound stays where it was, or it would
-    // fall outside its section's bounds.
+    // Bounded data stays where it was, or it would leave its `__start_`/`__stop_` bounds.
     for placing in &placings {
         let names = &placing.object.data_names;
         let moved =

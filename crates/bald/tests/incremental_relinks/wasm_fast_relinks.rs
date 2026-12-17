@@ -1322,6 +1322,73 @@ fn re_places_check_units_against_the_feature_list() {
     assert!(String::from_utf8_lossy(&relinked.stderr).contains("sign-ext"));
 }
 
+/// Relinks `main.rcgu.c` and `a.rcgu.c` from `a1` to `a2`; however the
+/// relink goes, `run()` must agree with a scratch link's.
+fn relinks_unit(flags: &[&str], main: &str, a1: &str, a2: &str) -> Option<Relink> {
+    let mut t = Relink::with_clang(flags)?;
+    let units = |t: &mut Relink, a: &str| {
+        t.inputs = vec![t.compile("main.rcgu.c", main, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned());
+    };
+    units(&mut t, a1);
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, a2);
+    let log = t.link("out.wasm", &[]);
+    assert_ne!(verdict(&log), Verdict::Replace, "{}", String::from_utf8_lossy(&log.stderr));
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let Some(ran) = run(&t.path("scratch/out.wasm")) {
+        assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
+    }
+    Some(t)
+}
+
+/// The ctor dispatcher names a constructor's body by index: one that turns
+/// static keeps no slot, so a re-place would leave the dispatcher on its
+/// old body. It links in full.
+#[test]
+fn re_places_leave_constructors_that_change_linkage_to_full_links() {
+    let main = "int ctr; extern void __wasm_call_ctors(void); static int done;\n\
+        __attribute__((export_name(\"run\"))) int run(void) { if (!done) { done = 1; __wasm_call_ctors(); } return ctr; }\n";
+    let a1 = "extern int ctr;\n__attribute__((constructor(300))) void k(void) { ctr = ctr * 7 + 5; }\n";
+    let a2 = "extern int ctr;\n__attribute__((constructor(300))) static void k(void) { ctr = ctr * 7 + 6; }\n";
+    relinks_unit(&["--incremental"], main, a1, a2);
+}
+
+/// A re-place does not rewrite relocated non-debug custom sections, so a
+/// unit with one links in full.
+#[test]
+fn re_places_leave_relocated_custom_sections_to_full_links() {
+    let main = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(1); }\n";
+    let a = |n: u32| {
+        format!(
+            "int X[{n}] = {{1, 2, 3, 4}};\nint Y[64] = {{9}};\n\
+             __asm__(\".section .custom_section.myinfo,\\\"\\\",@\\n.int32 X\\n\");\n\
+             int f(int x) {{ return X[x & 3] + Y[x & 1]; }}\n"
+        )
+    };
+    let Some(t) = relinks_unit(&["--incremental"], main, &a(4), &a(80)) else { return };
+    let section = |path: PathBuf| {
+        let script = "const m=new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+            console.log(Buffer.from(WebAssembly.Module.customSections(m,'myinfo')[0]).toString('hex'))";
+        Command::new("node").args(["-e", script]).arg(path).output().ok().map(|out| out.stdout)
+    };
+    assert_eq!(section(t.path("out.wasm")), section(t.path("scratch/out.wasm")));
+}
+
+/// Data `__start_`/`__stop_` bound never moves into room another datum left
+/// free: the bounds of an unchanged unit would miss it.
+#[test]
+fn re_places_keep_bounded_data_within_its_bounds() {
+    let main = "extern int __start_bsec[] __attribute__((weak)), __stop_bsec[] __attribute__((weak));\nint f(int);\n\
+        __attribute__((export_name(\"run\"))) int run(void) {\n  f(1);\n  int acc = 0;\n\
+        for (int *p = __start_bsec; p < __stop_bsec; p++) acc = acc * 31 + *p;\n  return acc;\n}\n";
+    let bounded = "__attribute__((section(\"bsec\"), used)) int b1[1] = {100};\n\
+        __attribute__((section(\"bsec\"), used)) int b2[2] = {200, 300};\n";
+    let a1 = format!("int G[4] = {{7, 7, 7, 7}};\n{bounded}int f(int x) {{ b1[0] += x; return G[x & 3]; }}\n");
+    let a2 = format!("{bounded}int f(int x) {{ b1[0] += x + 1; return x; }}\n");
+    relinks_unit(&["--incremental"], main, &a1, &a2);
+}
+
 /// Data that keeps its address across a re-place takes its new initial
 /// bytes there: a global's value, a static's, and a pointer to a constant
 /// of the same length that moved. One that grows past its place goes
