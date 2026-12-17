@@ -96,6 +96,7 @@ dependencies = [
  "bald-test-support-pe",
  "bald-test-support-python",
  "bald-test-support-relink",
+ "bald-test-support-relink-dialect",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "bald-test-support-verdict",
@@ -22426,6 +22427,7 @@ dependencies = [
  "bald-par",
  "bald-test-support-base",
  "bald-test-support-python",
+ "bald-test-support-relink-dialect",
  "bald-test-support-relink-minimize",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
@@ -22435,6 +22437,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-relink-dialect"
+version = "1.0.0"
+
+[[package]]
 name = "bald-test-support-relink-minimize"
 version = "1.0.0"
 
@@ -22442,6 +22448,7 @@ version = "1.0.0"
 name = "bald-test-support-relink-program"
 version = "1.0.0"
 dependencies = [
+ "bald-test-support-relink-dialect",
  "bald-test-support-relink-rng",
 ]
 

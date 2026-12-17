@@ -3,14 +3,8 @@
 //! the sources are rendered from it, so an edit that is undone renders the
 //! very same text again.
 
+use bald_test_support_relink_dialect::{Dialect, Vis};
 use bald_test_support_relink_rng::Rng;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Vis {
-    Default,
-    Hidden,
-    Protected,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -73,44 +67,6 @@ impl Unit {
             if self.data_sections { "-fdata-sections" } else { "-fno-data-sections" },
         ]
     }
-}
-
-/// What a target's C compiler and linker accept.
-#[derive(Clone, Debug)]
-pub struct Dialect {
-    pub tls: bool,
-    pub weak: bool,
-    pub visibilities: &'static [Vis],
-    pub opt_levels: &'static [&'static str],
-    /// Text after the hub's `fuzz_check`: the program's entry, which prints
-    /// or returns its result.
-    pub hub_tail: &'static str,
-    /// A function every generated function calls (a stack walk).
-    pub call_hook: Option<&'static str>,
-    /// A function (`unsigned (const volatile void *)`) the hub passes the
-    /// address of every writable global that is not thread-local, folding
-    /// in what it answers: a check of where the data is, made by a library
-    /// the link takes and does not make.
-    pub data_hook: Option<&'static str>,
-    /// A section named by an identifier, where every third unit keeps a
-    /// word for each of its functions, which the function reads: a table
-    /// the hub walks from `__start_` to `__stop_`, whose members a
-    /// collecting link keeps by what reaches them.
-    pub table: Option<&'static str>,
-    /// A section attribute's argument (`__DATA,__fuzz` on Mach-O) for
-    /// globals of [`Kind::Custom`]; none, no such globals.
-    pub custom_section: Option<&'static str>,
-    /// Functions of the C library (`int f(void)`) that some generated
-    /// functions call, and some uncalled companions of theirs: a link that
-    /// collects unused sections imports each only for code it keeps.
-    pub imports: &'static [&'static str],
-    /// ELF constructs a re-placing patch treats apart: a function that
-    /// is one return while it has an even number of operations, too short
-    /// to leave a jump where it was when it grows; a table of addresses
-    /// beside a global, which the loader relocates and then protects and
-    /// which grows with it; and a tentative definition, which selects an
-    /// archive's member as any definition does.
-    pub elf: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -320,6 +276,23 @@ impl Program {
         for global in self.units.iter_mut().flat_map(|unit| &mut unit.globals).filter(|g| g.name == name) {
             global.kind = model.kind;
             global.values.resize(model.values.len(), 7);
+        }
+    }
+
+    /// After unit `index` returns to an earlier version, give each of its
+    /// globals that another unit has a copy of that copy's kind and
+    /// length, and keep it weak while another copy is strong: copies that
+    /// disagree let a reader index past the one the link keeps.
+    pub fn reconcile_copies(&mut self, index: usize) {
+        for at in 0..self.units[index].globals.len() {
+            let name = self.units[index].globals[at].name.clone();
+            let others = || self.units.iter().enumerate().filter(|(i, _)| *i != index).flat_map(|(_, u)| &u.globals);
+            let Some(model) = others().find(|g| g.name == name).cloned() else { continue };
+            let strong_elsewhere = others().any(|g| g.name == name && !g.weak);
+            let global = &mut self.units[index].globals[at];
+            global.kind = model.kind;
+            global.values.resize(model.values.len(), 7);
+            global.weak |= strong_elsewhere;
         }
     }
 

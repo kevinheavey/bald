@@ -14,8 +14,9 @@ use bald_test_support_pe::pe::PeCommand;
 use bald_test_support_pe::pe::pdb_streams_without_invocation;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
-use bald_test_support_relink_program::edits::{DEFAULT_ONLY, Edit};
-use bald_test_support_relink_program::program::Dialect;
+use bald_test_support_relink_dialect::DEFAULT_ONLY;
+use bald_test_support_relink_program::edits::Edit;
+use bald_test_support_relink_dialect::Dialect;
 
 /// The entry point: print the checksum and the stack walks' findings.
 const ENTRY: &str = r#"

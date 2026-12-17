@@ -13,8 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bald_test_support_base::fs::make_file_link;
 
+use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_relink_program::edits::{Edit, LinkEdits, apply};
-use bald_test_support_relink_program::program::{Dialect, Program, Unit};
+use bald_test_support_relink_program::program::{Program, Unit};
 use bald_test_support_relink_rng::Rng;
 
 /// The link-side state edits change.
@@ -451,6 +452,7 @@ impl<'f> Session<'f> {
                 old.archived = unit.archived;
                 let index = u % self.program.units.len();
                 self.program.units[index] = old;
+                self.program.reconcile_copies(index);
                 self.program.prune();
                 self.sync()?;
                 format!("revert unit {}", self.program.units[index].id)

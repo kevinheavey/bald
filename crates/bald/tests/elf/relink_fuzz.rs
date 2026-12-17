@@ -12,8 +12,9 @@ use bald_test_support_base::elf_libc::glibc_static_available;
 use bald_test_support_base::fs::make_file_link;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
-use bald_test_support_relink_program::edits::{ELF_VISIBILITIES, Edit};
-use bald_test_support_relink_program::program::Dialect;
+use bald_test_support_relink_dialect::ELF_VISIBILITIES;
+use bald_test_support_relink_program::edits::Edit;
+use bald_test_support_relink_dialect::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {

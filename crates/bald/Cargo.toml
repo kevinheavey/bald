@@ -95,6 +95,7 @@ libc.workspace = true
 rayon = "1.12.0"
 bald-test-support-relink = { path = "../bald-test-support-relink" }
 bald-test-support-relink-program = { path = "../bald-test-support-relink-program" }
+bald-test-support-relink-dialect = { path = "../bald-test-support-relink-dialect" }
 bald-test-support-relink-rng = { path = "../bald-test-support-relink-rng" }
 memmap2.workspace = true
 bald-aarch64-encoding = { path = "../bald-aarch64-encoding" }

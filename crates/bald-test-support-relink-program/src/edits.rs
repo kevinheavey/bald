@@ -4,7 +4,8 @@
 //! that would break the program's rules (one strong definition per name,
 //! at least one unit) does nothing and says so.
 
-use crate::program::{Dialect, Program, Vis};
+use crate::program::Program;
+use bald_test_support_relink_dialect::{Dialect, Vis};
 use bald_test_support_relink_rng::Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -384,10 +385,3 @@ fn nth<T>(items: &mut [T], index: usize) -> Option<&mut T> {
     let len = items.len();
     (len > 0).then(|| &mut items[index % len])
 }
-
-/// Visibilities for a target that has none to speak of.
-pub const DEFAULT_ONLY: &[Vis] = &[Vis::Default];
-/// ELF's three.
-pub const ELF_VISIBILITIES: &[Vis] = &[Vis::Default, Vis::Hidden, Vis::Protected];
-/// Mach-O and Wasm: default or hidden.
-pub const HIDDEN_VISIBILITIES: &[Vis] = &[Vis::Default, Vis::Hidden];

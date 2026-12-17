@@ -18,6 +18,7 @@ bald-test-support-base.workspace = true
 bald-test-support-python.workspace = true
 bald-test-support-relink-minimize.workspace = true
 bald-test-support-relink-program.workspace = true
+bald-test-support-relink-dialect.workspace = true
 bald-test-support-relink-rng.workspace = true
 
 [lints]

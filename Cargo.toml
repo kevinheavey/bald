@@ -1373,6 +1373,7 @@ bald-test-support-fuzz-jobs = { path = "crates/bald-test-support-fuzz-jobs", ver
 bald-test-support-relink = { path = "crates/bald-test-support-relink", version = "1.0.0" }
 bald-test-support-relink-minimize = { path = "crates/bald-test-support-relink-minimize", version = "1.0.0" }
 bald-test-support-relink-program = { path = "crates/bald-test-support-relink-program", version = "1.0.0" }
+bald-test-support-relink-dialect = { path = "crates/bald-test-support-relink-dialect", version = "1.0.0" }
 bald-test-support-relink-rng = { path = "crates/bald-test-support-relink-rng", version = "1.0.0" }
 bald-test-support-pe-run = { path = "crates/bald-test-support-pe-run", version = "1.0.0" }
 bald-test-support-verdict = { path = "crates/bald-test-support-verdict", version = "1.0.0" }
