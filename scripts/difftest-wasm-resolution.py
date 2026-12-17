@@ -17,10 +17,15 @@ imported print_i logs its argument.
 
     difftest-wasm-resolution.py [--seeds A-B] [--jobs N] [--work DIR] [--bald PATH] [--clang PATH]
     difftest-wasm-resolution.py --reduce SEED [--work DIR] ...
+    difftest-wasm-resolution.py --replay --work DIR [--bald PATH]
+    difftest-wasm-resolution.py --summary --work DIR
 
 Findings stay in WORK/seed-N with a replay.sh; agreeing cases are removed.
 --reduce shrinks a kept finding's arguments and sources while it still
-fails the same way. Cases where wasm-ld crashes, writes a module that does
+fails the same way. --replay relinks every kept finding with the current
+Bald, removes those that now agree and reports the rest; --summary prints
+each kept finding compactly (arguments, sources, archives and the first
+differences) for triage. Cases where wasm-ld crashes, writes a module that does
 not validate, or refuses a relocation against an undefined symbol that Bald
 can link are wasm-ld's faults and are counted, not reported. Needs a clang
 with the wasm32 target, llvm-ar beside it, and node. --clang defaults to
@@ -29,6 +34,7 @@ an older clang's bitcode can compile differently (undefined behaviour in a
 generated case then shows as a difference).
 """
 import argparse
+import difflib
 import os
 import random
 import re
@@ -331,6 +337,59 @@ def reduce(seed, tools, work):
     print(f"seed {seed}: {want}\n  {' '.join(args)}\n  sources in {d}")
 
 
+def kept(work):
+    """The seeds WORK holds findings for, in seed order."""
+    seeds = (int(p.name.removeprefix("seed-")) for p in work.glob("seed-*") if (p / "verdict").exists())
+    return sorted(seeds)
+
+
+def replay(tools, work):
+    """Relink each kept finding with the current Bald; drop those that agree."""
+    open_findings = 0
+    for seed in kept(work):
+        d = work / f"seed-{seed}"
+        verdict = classify(d, (d / "args").read_text().split(), tools)
+        if verdict == "agree" or verdict.startswith("reference"):
+            shutil.rmtree(d)
+            print(f"seed {seed}: fixed ({verdict})", flush=True)
+        else:
+            (d / "verdict").write_text(verdict + "\n")
+            open_findings += 1
+            print(f"seed {seed}: {verdict}", flush=True)
+    print(f"{open_findings} findings remain in {work}")
+    return 1 if open_findings else 0
+
+
+def summarize(work):
+    """Print each kept finding in a few lines: what a reader needs to triage it."""
+    boilerplate = re.compile(r'#|}$|extern "C" \{|.*print_i\(int\)|$')
+    for seed in kept(work):
+        d = work / f"seed-{seed}"
+        print(f"######## {seed}: {(d / 'verdict').read_text().strip()}")
+        print("ARGS:", (d / "args").read_text().replace("--export-if-defined=", "").strip())
+        build = (d / "build").read_text().splitlines()
+        for source in sorted(p for p in d.iterdir() if re.fullmatch(r"u\d+\.cc?", p.name)):
+            body = [line for line in source.read_text().splitlines() if not boilerplate.match(line)]
+            if not body:
+                continue
+            command = next((line for line in build if f" {source.name} " in line), "")
+            flags = " ".join(f for f in ("-fPIC", "-flto=thin", "-flto") if f" {f} " in f"{command} ")
+            print(f"-- {source.name} [{flags}]", *body, sep="\n")
+        for line in build:
+            if " rcs " in line:
+                print("AR:", line.split(" rcs ", 1)[1])
+        r, b = d / "r.wasm.out", d / "b.wasm.out"
+        if r.exists() and b.exists():
+            diff = difflib.unified_diff(r.read_text().splitlines(), b.read_text().splitlines(), "wasm-ld", "bald", n=0, lineterm="")
+            for line in [line for line in diff if line[:1] in "+-" and line[:3] not in ("---", "+++")][:6]:
+                print(("wasm-ld: " if line[0] == "-" else "bald:    ") + line[1:])
+        for err in ("r.wasm.err", "b.wasm.err"):
+            if (d / err).exists():
+                for line in [line for line in (d / err).read_text().splitlines() if "error" in line][:3]:
+                    print(line[:220])
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seeds", default="1-200", help="an inclusive range A-B (default 1-200)")
@@ -339,7 +398,13 @@ def main():
     parser.add_argument("--bald", default=str(ROOT / "target" / "release" / "bald"))
     parser.add_argument("--clang", default=os.environ.get("CLANG") or shutil.which("clang") or "clang")
     parser.add_argument("--reduce", type=int, metavar="SEED", help="shrink WORK/seed-SEED and stop")
+    parser.add_argument("--replay", action="store_true", help="relink WORK's findings, dropping fixed ones")
+    parser.add_argument("--summary", action="store_true", help="print WORK's findings for triage")
     options = parser.parse_args()
+    if (options.replay or options.summary) and not options.work:
+        sys.exit("--replay and --summary need the --work directory that kept the findings")
+    if options.summary:
+        return summarize(options.work.resolve())
     ar = shutil.which("llvm-ar", path=str(Path(options.clang).resolve().parent)) or shutil.which("llvm-ar")
     node = shutil.which("node")
     if not ar or not node:
@@ -350,6 +415,8 @@ def main():
         if not options.work:
             sys.exit("--reduce needs the --work directory that kept the finding")
         return reduce(options.reduce, tools, options.work.resolve())
+    if options.replay:
+        return replay(tools, options.work.resolve())
     work = (options.work or Path(tempfile.mkdtemp(prefix="bald-wasm-resolution-"))).resolve()
     first, last = (int(n) for n in options.seeds.split("-"))
     counts, findings = {}, []
