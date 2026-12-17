@@ -121,6 +121,21 @@ pub fn link_facts(object: &Object<'_>) -> (Vec<u64>, Vec<String>, Vec<String>) {
     (interface(object), uses, weak)
 }
 
+/// The target features the object uses.
+pub fn used_features(object: &Object<'_>) -> Vec<String> {
+    use bald_wasm_object::object::FeaturePolicy;
+    (object.features.iter()).filter(|(policy, _)| *policy == FeaturePolicy::Used).map(|(_, f)| f.clone()).collect()
+}
+
+/// A hash of the object's `producers` entries, 0 for none.
+pub fn producers(object: &Object<'_>) -> u64 {
+    if object.producers.is_empty() {
+        return 0;
+    }
+    let parts = object.producers.iter().flat_map(|(field, tool, version)| [field, tool, version]);
+    hash(&parts.map(|part| part.as_bytes()).collect::<Vec<_>>())
+}
+
 /// The global names the object refers to and does not define.
 pub fn uses(object: &Object<'_>) -> Vec<String> {
     let mut names: Vec<String> = (object.symbols.iter())
@@ -640,7 +655,10 @@ pub fn update_pull(
             let all = |n: usize| (0..n as u32).collect();
             let unplaced = (all(object.code.len()), all(object.data.len()));
             let (interface, uses, weak_uses) = link_facts(object);
-            objects.push(Record { name, unplaced, interface, uses, weak_uses, ..Default::default() });
+            let (features, producers) = (used_features(object), producers(object));
+            let record =
+                Record { name, unplaced, interface, uses, weak_uses, features, producers, ..Default::default() };
+            objects.push(record);
             objects.len() - 1
         }
     };

@@ -2,6 +2,7 @@
 //! it replaces goes, and the bytes to write.
 use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
 use bald_wasm_object::object::{Chunk, Object};
+use bald_wasm_replace_check::{producers, used_features};
 use bald_wasm_replace_image::{Image, append::padded, append::thunk, find_local};
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
@@ -398,6 +399,20 @@ pub fn plan<'a>(
         let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
         Some((at - code_payload) as u64)
     };
+    // A patch only adds features: a full link drops those only replaced units used.
+    let kept = (state.objects.iter()).filter(|o| !replaced.contains(o.name.as_str())).flat_map(|o| &o.features);
+    let new = placings.iter().flat_map(|p| p.object.features.iter().map(|(_, f)| f));
+    let used: HashSet<&str> = kept.chain(new).map(String::as_str).collect();
+    if let Some(gone) = (state.objects.iter()).flat_map(|o| &o.features).find(|f| !used.contains(f.as_str())) {
+        return Err(format!("feature {gone} is no longer used"));
+    }
+    // Nor does it merge producers: they must be those the link had.
+    let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str())).map(|o| o.producers);
+    let new = placings.iter().map(|p| producers(&p.object));
+    let hashes = |all: &mut dyn Iterator<Item = u64>| all.filter(|&h| h != 0).collect::<HashSet<u64>>();
+    if hashes(&mut kept.chain(new)) != hashes(&mut state.objects.iter().map(|o| o.producers)) {
+        return Err("producers changed".into());
+    }
     let (size, metadata_shifts) = bald_wasm_replace_old::features::merge(
         &image,
         bytes,
@@ -443,6 +458,8 @@ fn updated(
         let name = bald_input_name::stable_input_name(path).into_owned();
         let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(&placing.object);
         let record = Record { name, functions, data, customs, interface, uses, weak_uses, ..Default::default() };
+        let (features, producers) = (used_features(&placing.object), producers(&placing.object));
+        let record = Record { features, producers, ..record };
         objects.push(resolver.old.leave_out_losers(record, &resolver.functions, &resolver.data));
     }
     // A pulled input's record gains what the patch placed of it.

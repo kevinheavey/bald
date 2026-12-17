@@ -69,6 +69,12 @@ pub struct Object {
     /// left out and another input it had refers to: those references were
     /// bound, though the archive the member came from may since be rebuilt.
     pub bound: Vec<String>,
+    /// The target features it uses: a re-place that drops the last user of
+    /// one leaves it in the output's `target_features`.
+    pub features: Vec<String>,
+    /// A hash of its `producers` section, 0 for none: a full link merges
+    /// them, and a patch that changes them must link in full.
+    pub producers: u64,
 }
 
 /// One symbol on a [`Witness`]: the unit defining it, its name and
@@ -143,7 +149,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPLA";
+const MAGIC: &[u8; 8] = b"BWAREPLB";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 type Checksum = bald_cache_codec::Checksum<0>;
 
@@ -228,6 +234,9 @@ impl State {
             out.word(object.content);
             out.num(object.bound.len());
             object.bound.iter().for_each(|name| out.blob(name.as_bytes()));
+            out.num(object.features.len());
+            object.features.iter().for_each(|name| out.blob(name.as_bytes()));
+            out.word(object.producers);
         }
         out.word(u64::from(self.witnesses.is_some()));
         // Chains share their units' and symbols' long names: each is kept
@@ -297,7 +306,23 @@ impl State {
             let weak_uses = input.list::<8, _>(Cursor::string)?;
             let content = input.word()?;
             let bound = input.list::<8, _>(Cursor::string)?;
-            Some(Object { name, functions, data, customs, dead, unplaced, interface, uses, weak_uses, content, bound })
+            let features = input.list::<8, _>(Cursor::string)?;
+            let producers = input.word()?;
+            Some(Object {
+                name,
+                functions,
+                data,
+                customs,
+                dead,
+                unplaced,
+                interface,
+                uses,
+                weak_uses,
+                content,
+                bound,
+                features,
+                producers,
+            })
         })?;
         let complete = match input.word()? {
             0 => false,
@@ -470,6 +495,8 @@ mod tests {
                 weak_uses: vec!["_RNvCs1_2rg4weak".into()],
                 content: 77,
                 bound: vec!["_RNvCs1_2rg4dead".into()],
+                features: vec!["simd128".into()],
+                producers: 99,
             }],
             witnesses: Some(vec![
                 Witness {

@@ -238,6 +238,8 @@ fn replace_symbols(
         weak_uses,
         content: 0,
         bound,
+        features: bald_wasm_replace_check::used_features(object),
+        producers: bald_wasm_replace_check::producers(object),
     }
 }
 

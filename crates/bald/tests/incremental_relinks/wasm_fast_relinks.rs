@@ -2690,6 +2690,59 @@ fn re_placed_units_add_their_target_features() {
     assert_eq!(target_features(&t.path("out.wasm")), fresh, "{log}");
 }
 
+/// A rebuilt unit that stops using a target feature no other unit uses
+/// takes it out of the module's, as in a full link.
+#[test]
+fn re_placed_units_drop_target_features_nothing_else_uses() {
+    if skip() {
+        return;
+    }
+    let a = "int k = 3;\n__attribute__((export_name(\"run\"))) int run(void) { return k; }\n";
+    let b1 = "typedef int v4 __attribute__((vector_size(16)));\nv4 V = {1, 2, 3, 4};\n\
+              int b(int x) { v4 w = V * x; return w[0] + w[3]; }\n";
+    let b2 = "int V[4] = {1, 2, 3, 4};\nint b(int x) { return V[0] * x + V[3] * x; }\n";
+    let mut t = Relink::new(&["--incremental", "--stack-first", "--export=b"]);
+    t.units(a, "");
+    t.compile("b.rcgu.c", b1, &["-O1", "-msimd128"]);
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    assert!(target_features(&t.path("out.wasm")).contains(&"+simd128".to_owned()));
+    t.compile("b.rcgu.c", b2, &["-O1"]);
+    let relinked = t.link("out.wasm", &[]);
+    let log = String::from_utf8_lossy(&relinked.stderr);
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    let fresh = target_features(&t.path("scratch/out.wasm"));
+    assert!(!fresh.contains(&"+simd128".to_owned()), "{fresh:?}");
+    assert_eq!(target_features(&t.path("out.wasm")), fresh, "{log}");
+}
+
+/// A rebuilt unit whose producers name a tool no other unit does adds it
+/// to the module's, as in a full link.
+#[test]
+fn re_placed_units_add_their_producers() {
+    if skip() {
+        return;
+    }
+    let a = "int k = 3;\n__attribute__((export_name(\"run\"))) int run(void) { return k; }\n";
+    let b2 = "int V[4] = {1, 2, 3, 4};\nint b(int x) { return V[0] * x + V[3] * x; }\n";
+    let mut t = Relink::new(&["--incremental", "--stack-first", "--export=b"]);
+    t.units(a, "int b(int x) { return x + 1; }\n");
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    // The same unit, as another tool would have built it.
+    let object = t.compile("b.rcgu.c", b2, &["-O1"]);
+    let mut renamed = std::fs::read(&object).unwrap();
+    let at = renamed.windows(13).position(|w| w == b"processed-by\x01").expect("clang's producers") + 13;
+    let len = renamed[at] as usize;
+    renamed[at + len] ^= 0x20;
+    std::fs::write(&object, renamed).unwrap();
+    let relinked = t.link("out.wasm", &[]);
+    let log = String::from_utf8_lossy(&relinked.stderr);
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    // Two tools processed the output's inputs.
+    let tools = |path: &Path| std::fs::read(path).unwrap().windows(13).any(|w| w == b"processed-by\x02");
+    assert!(tools(&t.path("scratch/out.wasm")));
+    assert!(tools(&t.path("out.wasm")), "{log}");
+}
+
 /// The names `path` exports, sorted, when Node is available.
 fn export_names(path: &Path) -> Option<String> {
     let script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
