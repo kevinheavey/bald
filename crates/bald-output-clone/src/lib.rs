@@ -90,6 +90,9 @@ pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Op
         if ready.file().metadata()?.permissions().mode() & 0o7777 != mode {
             ready.file().set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
+        if EXECUTABLE {
+            unshare(ready.file(), len)?;
+        }
         Ok(Some(ready))
     }
     #[cfg(not(target_os = "macos"))]
@@ -97,6 +100,21 @@ pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Op
         let _ = (source, path);
         Ok(None)
     }
+}
+
+/// Rewrite a fresh clone's first page with its own bytes. APFS charges a
+/// clone's first change for the whole file (copying its extent records,
+/// it appears), more the longer ago its source was written: for typst's
+/// 124 MB image, 3 ms right after the write and 60-90 ms once it had sat
+/// 15 s or more. A patch rewrites the header page anyway, and the clone is
+/// prepared while the patch plans, so the wait overlaps that work instead
+/// of stalling the patch's first write.
+#[cfg(target_os = "macos")]
+fn unshare(file: &File, len: u64) -> io::Result<()> {
+    use std::os::unix::fs::FileExt as _;
+    let mut page = vec![0; len.min(16 << 10) as usize];
+    file.read_exact_at(&mut page, 0)?;
+    file.write_all_at(&page, 0)
 }
 
 fn fresh_executable(path: &Path) -> io::Result<Ready> {
