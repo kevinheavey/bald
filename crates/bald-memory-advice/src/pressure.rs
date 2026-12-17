@@ -56,41 +56,40 @@ pub fn poll() {
 }
 
 fn coarse_milliseconds() -> u64 {
-    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: the kernel fills the valid timespec it is given.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_COARSE, &mut time) };
-    (time.tv_sec as u64).wrapping_mul(1000).wrapping_add(time.tv_nsec as u64 / 1_000_000)
+    let Ok(time) = nix::time::ClockId::CLOCK_MONOTONIC_COARSE.now() else {
+        return 0;
+    };
+    (time.tv_sec() as u64).wrapping_mul(1000).wrapping_add(time.tv_nsec() as u64 / 1_000_000)
 }
 
 #[cold]
 #[inline(never)]
 fn sample() {
-    // No allocation: the caller may be the allocator.
+    use nix::fcntl::{OFlag, open};
+    use nix::sys::stat::Mode;
+    use nix::unistd::read;
+
+    // No allocation: the caller may be the allocator. Pass a C string
+    // directly so open does not need a temporary path buffer.
+    let Ok(fd) = open(c"/proc/buddyinfo", OFlag::O_RDONLY | OFlag::O_CLOEXEC, Mode::empty()) else {
+        WATCHING.store(false, Ordering::Relaxed);
+        return;
+    };
     let mut buffer = [0u8; 16 << 10];
     let mut len = 0;
-    // SAFETY: a NUL-terminated path, and reads bounded by the buffer.
-    unsafe {
-        let fd = libc::open(c"/proc/buddyinfo".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
-        if fd < 0 {
-            WATCHING.store(false, Ordering::Relaxed);
-            return;
+    while len < buffer.len() {
+        match read(&fd, &mut buffer[len..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => len += n,
         }
-        while len < buffer.len() {
-            let read = libc::read(fd, buffer[len..].as_mut_ptr().cast(), buffer.len() - len);
-            if read <= 0 {
-                break;
-            }
-            len += read as usize;
-        }
-        libc::close(fd);
     }
-    // SAFETY: sysconf takes no pointers.
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    drop(fd);
+    let page = super::pages::page_size();
     let Ok(text) = std::str::from_utf8(&buffer[..len]) else {
         return;
     };
     // A truncated last line only undercounts, which stops advice early.
-    if page > 0 && below_low_water(super::free_huge_bytes(text, page as usize)) {
+    if page > 0 && below_low_water(super::free_huge_bytes(text, page)) {
         exhausted();
     }
 }

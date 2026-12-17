@@ -18,8 +18,7 @@ pub fn chunks(mappings: &[&Mmap]) -> (Vec<(usize, usize)>, usize) {
     // A file's partial last page belongs to its mapping too. Combine adjacent owned mappings before advising them, so the kernel can
     // batch page-table teardown and TLB invalidation across input files.
     // Thousands of separate calls slowed compact-host no-fork exits.
-    // SAFETY: sysconf reads a scalar process property without pointers.
-    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(0);
+    let page = bald_memory_advice::pages::page_size();
     let ranges = mappings.iter().map(|map| (map.as_ptr() as usize, map.len())).collect();
     let chunks = input_discard_chunks(ranges, page);
     (chunks, mapped_bytes)

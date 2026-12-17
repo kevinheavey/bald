@@ -44,8 +44,7 @@ pub fn keep_thp_off() {
 pub fn metadata_pages(on: bool) {
     #[cfg(target_os = "linux")]
     if THP_OFF.load(Ordering::Relaxed) {
-        // SAFETY: a plain prctl on this process; no memory is touched.
-        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, libc::c_ulong::from(!on), 0, 0, 0) };
+        let _ = nix::sys::prctl::set_thp_disable(!on);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = on;
@@ -57,12 +56,17 @@ pub fn metadata_pages(on: bool) {
 /// Nothing to undo after [`keep_thp_off`].
 pub fn clear_inherited_thp_disable() {
     #[cfg(target_os = "linux")]
-    // SAFETY: both prctl calls take no pointers; the get returns 0 or 1.
-    unsafe {
-        if !THP_OFF.load(Ordering::Relaxed) && libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1 {
-            libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0);
-        }
+    if !THP_OFF.load(Ordering::Relaxed) && thp_disable_mode() == 1 {
+        let _ = nix::sys::prctl::set_thp_disable(false);
     }
+}
+
+// Only 1 means fully disabled. The boolean getter in nix also treats
+// PR_THP_DISABLE_EXCEPT_ADVISED (mode 3) as disabled.
+#[cfg(target_os = "linux")]
+fn thp_disable_mode() -> libc::c_int {
+    // SAFETY: this prctl query takes no pointers.
+    unsafe { libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) }
 }
 
 /// Configure before link workers start. Large links reserve a third of the
@@ -84,9 +88,9 @@ pub fn configure(input_bytes: u64) {
     #[cfg(target_os = "linux")]
     if let Ok(buddy) = std::fs::read_to_string("/proc/buddyinfo") {
         // The allocator's huge-page alignment policy is 2 MiB on this route.
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let page = pages::page_size();
         if page > 0 {
-            let bytes = free_huge_bytes(&buddy, page as usize);
+            let bytes = free_huge_bytes(&buddy, page);
             // This snapshot goes stale as the link runs.
             pressure::watch(bytes);
             // Large debug links can require roughly half their input size in
@@ -309,8 +313,7 @@ unsafe fn advise(address: *mut libc::c_void, bytes: usize, budget: &AtomicUsize)
 #[cold]
 #[inline(never)]
 pub fn arm_seed_page_size_supported() -> bool {
-    // SAFETY: sysconf reads a scalar process property without pointers.
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) == 4096 }
+    pages::page_size() == 4096
 }
 
 #[cfg(test)]
@@ -320,11 +323,21 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn inherited_thp_disable_is_cleared() {
-        // SAFETY: as in `clear_inherited_thp_disable`.
-        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };
-        assert_eq!(unsafe { libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) }, 1);
+        use nix::sys::prctl::set_thp_disable;
+        set_thp_disable(true).unwrap();
+        assert_eq!(thp_disable_mode(), 1);
         clear_inherited_thp_disable();
-        assert_eq!(unsafe { libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) }, 0);
+        assert_eq!(thp_disable_mode(), 0);
+
+        // Newer kernels also support disabling THP except on advised regions.
+        const EXCEPT_ADVISED: libc::c_ulong = 1 << 1;
+        // SAFETY: this prctl sets a process policy with scalar arguments.
+        if unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, EXCEPT_ADVISED, 0, 0) } == 0 {
+            clear_inherited_thp_disable();
+            let mode = thp_disable_mode();
+            set_thp_disable(false).unwrap();
+            assert_eq!(mode, 3);
+        }
     }
     #[test]
     fn counts_only_free_normal_blocks_large_enough_for_huge_pages() {

@@ -1,6 +1,6 @@
 use super::*;
 use std::fs::File;
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 
 #[test]
@@ -23,12 +23,13 @@ fn input_discard_coalesces_owned_pages_without_crossing_gaps() {
 
 #[test]
 fn coalesced_discard_refaults_adjacent_files_with_partial_last_pages() {
-    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap();
+    use nix::sys::memfd::{MFdFlags, memfd_create};
+    let page = page_size();
+    assert!(page.is_power_of_two());
     let mut files = Vec::new();
     for i in 0..2usize {
-        let fd = unsafe { libc::memfd_create(c"bald-adjacent-discard".as_ptr(), libc::MFD_CLOEXEC) };
-        assert!(fd >= 0);
-        let file = unsafe { File::from_raw_fd(fd) };
+        let fd = memfd_create(c"bald-adjacent-discard", MFdFlags::MFD_CLOEXEC).unwrap();
+        let file = File::from(fd);
         file.set_len((page - 1) as u64).unwrap();
         file.write_all_at(&[17 + i as u8], 0).unwrap();
         file.write_all_at(&[31 + i as u8], (page - 2) as u64).unwrap();

@@ -1,5 +1,7 @@
 //! Process-owned mimalloc policy; embedded libraries do not change it.
 
+use nix::sys::prctl::{get_thp_disable, set_thp_disable};
+
 #[cfg(target_arch = "x86_64")]
 mod initial;
 
@@ -29,14 +31,8 @@ extern "C" fn small_startup_pages() {
             }
         }
     }
-    // SAFETY: plain prctl calls on this process; no memory is touched.
-    unsafe {
-        if libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) == 0
-            && !bald_env::mimalloc_set("ALLOW_THP")
-            && libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) == 0
-        {
-            STARTUP_THP_OFF.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+    if get_thp_disable() == Ok(false) && !bald_env::mimalloc_set("ALLOW_THP") && set_thp_disable(true).is_ok() {
+        STARTUP_THP_OFF.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 #[used]
@@ -55,12 +51,10 @@ pub fn configure() {
     // mimalloc's segments only (`bald_memory_advice::metadata_pages`). An
     // explicit MIMALLOC_ALLOW_THP keeps them throughout.
     if cfg!(target_arch = "x86_64") && !bald_env::mimalloc_set("ALLOW_THP") {
-        // SAFETY: a plain prctl on this process; no memory is touched.
-        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };
+        let _ = set_thp_disable(true);
         bald_memory_advice::keep_thp_off();
     } else if STARTUP_THP_OFF.load(std::sync::atomic::Ordering::Relaxed) {
-        // SAFETY: re-enables what the startup constructor disabled.
-        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 0, 0, 0, 0) };
+        let _ = set_thp_disable(false);
     }
     // Option 4 is arena_eager_commit in the pinned mimalloc 2.3.2 header.
     // Future arenas commit on demand; Rust startup already committed the first.

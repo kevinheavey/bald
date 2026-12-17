@@ -1,3 +1,24 @@
+/// Linux base page size in bytes, or zero if the query failed.
+#[cfg(target_os = "linux")]
+pub fn page_size() -> usize {
+    use nix::unistd::{SysconfVar, sysconf};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    // The size is constant. Concurrent first queries are harmless, and the
+    // allocator can call this without locking or allocating.
+    static PAGE: AtomicUsize = AtomicUsize::new(0);
+    let cached = PAGE.load(Relaxed);
+    if cached != 0 {
+        return cached;
+    }
+    let Ok(Some(page)) = sysconf(SysconfVar::PAGE_SIZE) else {
+        return 0;
+    };
+    let page = usize::try_from(page).unwrap_or(0);
+    PAGE.store(page, Relaxed);
+    page
+}
+
 /// Page ranges owned by read-only mappings, never crossing an unknown gap.
 #[cfg(target_os = "linux")]
 pub fn input_discard_chunks(mut ranges: Vec<(usize, usize)>, page: usize) -> Vec<(usize, usize)> {
@@ -44,8 +65,7 @@ fn discard_chunks((start, len): (usize, usize)) -> impl Iterator<Item = (usize, 
 pub fn populate_read(bytes: &[u8]) {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: sysconf reads a scalar process property without pointers.
-        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(0);
+        let page = page_size();
         if !page.is_power_of_two() || bytes.is_empty() {
             return;
         }
