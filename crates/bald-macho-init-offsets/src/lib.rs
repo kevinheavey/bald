@@ -25,6 +25,53 @@ struct Section {
     relocations: Vec<RelocationInfo>,
 }
 
+/// Refuse a reference from another object to a global symbol an
+/// initializer table defines: converting the table leaves the name
+/// undefined, to bind elsewhere or fail as an unrelated undefined symbol.
+fn check_foreign_references(
+    par: &bald_par::Par,
+    objects: &[MachoObject<'_>],
+    live: Option<&LiveSections>,
+    tables: &[Vec<usize>],
+) -> Result<()> {
+    use rayon::prelude::*;
+    let mut globals = rustc_hash::FxHashSet::default();
+    for (object, tables) in objects.iter().zip(tables) {
+        for (symbol, section) in object.symbols.iter().zip(&object.sym_sect) {
+            if symbol.is_ext() && symbol.is_defined_sect() && tables.contains(&section.index()) {
+                globals.insert(object.sym_name(symbol));
+            }
+        }
+    }
+    if globals.is_empty() {
+        return Ok(());
+    }
+    let found: Vec<Option<String>> = (par.iter(objects).enumerate())
+        .map(|(oi, object)| {
+            for (si, section) in object.sections.iter().enumerate() {
+                if live.is_some_and(|live| live.get(AtomId::from_indices_unchecked(oi, si)) != Some(true)) {
+                    continue;
+                }
+                for relocation in section.relocs.iter().filter(|relocation| relocation.is_extern()) {
+                    let symbol = object.symbols.get(relocation.symbolnum() as usize)?;
+                    if !symbol.is_defined_sect() && globals.contains(object.sym_name(symbol)) {
+                        return Some(format!(
+                            "{}: cannot reference {} defined in __mod_init_func when -init_offsets is used",
+                            object.name,
+                            String::from_utf8_lossy(object.sym_name(symbol))
+                        ));
+                    }
+                }
+            }
+            None
+        })
+        .collect();
+    match found.into_iter().flatten().next() {
+        Some(error) => Err(message(error)),
+        None => Ok(()),
+    }
+}
+
 /// Run after atom liveness, before section merging and symbol placement.
 /// Discovery sees temporary call relocations so imported/weak initializers
 /// receive exactly the stubs and GOT slots a call to that function needs.
@@ -47,7 +94,9 @@ pub fn convert(
     // defines pointer-array symbols, as in LLD; referring to one would
     // otherwise silently use offsets as pointers. A relocation names a
     // symbol of its own object, so each object is checked on its own, and
-    // every reference is checked before any table is converted.
+    // every reference is checked before any table is converted. A global
+    // table symbol can also be named from other objects: those are checked
+    // after, by name.
     let tables: Vec<Vec<usize>> = (par.iter(&*objects).enumerate())
         .map(|(oi, object)| -> Result<Vec<usize>> {
             let tables: Vec<usize> = (object.sections.iter().enumerate())
@@ -88,6 +137,7 @@ pub fn convert(
         // In input order, so the first offending object is always the one named.
         .into_iter()
         .collect::<Result<_>>()?;
+    check_foreign_references(par, objects, live, &tables)?;
     let converted: Vec<Vec<Section>> = (par.iter_mut(objects).zip(tables).enumerate())
         .map(|(oi, (object, tables))| -> Result<Vec<Section>> {
             let mut sections = Vec::new();
