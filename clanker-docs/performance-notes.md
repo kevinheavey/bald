@@ -3636,3 +3636,23 @@ Not kept: refusing an edit's changed objects by size right after the
 change proof. No "reaches N MiB" refusal on ruff or rust-analyzer had
 enough changed bytes on its own; the archive members the edit pulls in
 take it over the limit, and finding them is most of the attempt's cost.
+
+Warm relinks, 2026-12-17:
+
+- 416cfd94d1: a bulk rename's inspection hashes one candidate a task.
+  rayon's count-split runs had left one worker hashing for 34 ms of a
+  rust-analyzer attempt's 60 ms proof; its series relinks in 16.84 s
+  against 17.34 s (ruff level).
+- Not kept: the replace index sorted by hash buckets instead of
+  `par_sort_unstable` (whose first partition is serial, ~11 ms on
+  rust-analyzer). The refused attempts' time did not move (58.4 -> 57.5
+  ms median); series level.
+- What is left on rust-analyzer: a refused attempt is a chain of
+  half-idle steps (proof hashing, cache patches, the old placement,
+  input tables, the name index, archive transitions), ~58 ms before
+  its full link. A fallback full link costs 28-45 ms more than a plain
+  one: the per-section string merge (244 MB of merge input, above the
+  grouped route's cached bound, ~140 CPU-ms) and the patch room, which
+  is stored as zeros and rewritten every full link (the image is 634 MB
+  allocated against 469 MB; ~157 CPU-ms more kernel lock spinning and
+  page-cache work, write +16 ms on one step).
