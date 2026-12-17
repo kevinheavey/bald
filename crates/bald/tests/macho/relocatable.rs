@@ -664,6 +664,44 @@ fn r_gives_x86_64_frame_pointers_extern_subtractor_pairs() {
     assert_eq!(fdes(&relinked), fdes(&direct));
 }
 
+/// A losing weak copy kept by `-r` (here, because debug data names its body
+/// by section) keeps its own FDE. On arm64 the FDE names its function by the
+/// weak symbol, which every other reference resolves to the winner: left that
+/// way, the winner got two FDEs, a final link took the loser's, and the kept
+/// body had none.
+#[test]
+fn r_keeps_a_surviving_weak_losers_frame_on_its_own_body() {
+    let Some(t) = Md::with_tools() else { return };
+    // `.cfi_escape` (DW_CFA_GNU_args_size) makes each function unwind
+    // through its FDE.
+    let object = |name: &str, size: u32| {
+        t.compile(
+            &["clang", "-target", "arm64-apple-macos12"],
+            &format!("{name}.s"),
+            &format!(
+                ".section __TEXT,__text,regular,pure_instructions\n.globl _w\n.weak_definition _w\n.p2align 2\n\
+                 _w:\nLw:\n.cfi_startproc\nstp x29, x30, [sp, #-16]!\nmov x29, sp\n.cfi_def_cfa w29, 16\n\
+                 .cfi_offset w30, -8\n.cfi_offset w29, -16\n.cfi_escape 0x2e, {size}\nldp x29, x30, [sp], #16\nret\n\
+                 .cfi_endproc\n.section __DWARF,__debug_junk,regular,debug\n.quad Lw\n.subsections_via_symbols\n"
+            ),
+            &[],
+        )
+    };
+    let (a, b) = (object("wa", 1), object("wb", 2));
+    let partial = t.link_to_ok("w.o", &[&a, &b], &["-r", "-arch", "arm64"]);
+    let names: Vec<String> = symbol_table(&std::fs::read(&partial).unwrap()).into_iter().map(|s| s.name).collect();
+    assert!(names.iter().any(|n| n.starts_with("l$discarded$weak$")), "the losing body was not kept: {names:?}");
+    let relocations = objdump(&["--macho", "-r"], &partial);
+    let frames: Vec<&str> = relocations
+        .split("Relocation information")
+        .filter(|part| part.contains("(__TEXT,__eh_frame)"))
+        .flat_map(str::lines)
+        .filter(|l| l.contains("UNSIGND"))
+        .collect();
+    assert_eq!(frames.iter().filter(|l| l.ends_with(" _w")).count(), 1, "{relocations}");
+    assert_eq!(frames.iter().filter(|l| l.contains("l$discarded$weak$")).count(), 1, "{relocations}");
+}
+
 /// ld64 creates an image 0777 and a `-r` object 0666, less the umask, and a
 /// null link of the object must not make it executable.
 #[cfg(unix)]

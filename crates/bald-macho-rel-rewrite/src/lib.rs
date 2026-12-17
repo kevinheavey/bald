@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use bald_macho_arm::{arm_branch_disp, arm_mov_imm, arm_set_branch_disp, arm_set_mov_imm};
 
 use bald_macho_core::{Arch, MachoPlacements};
-use bald_macho_ids::{AtomId, InputSectionId, ObjectId, OutputSectionId, OutputSymbolId, SymbolId};
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId, OutputSymbolId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_rel_support::{OutSect, field_is_plain_integer, is_subtractor};
 use bald_macho_types::{
@@ -13,7 +13,7 @@ use bald_macho_types::{
     ARM64_RELOC_ADDEND, RelocationInfo,
 };
 use bald_ragged_table::RaggedTable;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::reachability::Reachability;
 
@@ -26,7 +26,7 @@ pub fn rewrite(
     folded: &FxHashSet<AtomId>,
     out: &mut [OutSect],
     out_number: &[u32],
-    symbol_map: &RaggedTable<Option<OutputSymbolId>>,
+    (symbol_map, kept_losers): (&RaggedTable<Option<OutputSymbolId>>, &FxHashMap<InputSymbolId, OutputSymbolId>),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
     for (object_index, object) in objects.iter().enumerate() {
@@ -91,13 +91,23 @@ pub fn rewrite(
                     continue;
                 }
                 if relocation.is_extern() {
+                    // An unwind entry describes the body beside it: a losing
+                    // weak copy that survived keeps its own, not the winner's.
+                    let unwind = section.is_section(bald_macho_types::SectionKind::EhFrame)
+                        || section.is_section(bald_macho_types::SectionKind::CompactUnwind);
+                    let loser = (unwind && !kept_losers.is_empty())
+                        .then(|| {
+                            let symbol = SymbolId::from_raw(relocation.symbolnum());
+                            kept_losers.get(&InputSymbolId::new(ObjectId::from_usize_unchecked(object_index), symbol))
+                        })
+                        .flatten();
                     rewrite_external(
                         object,
                         ObjectId::from_usize_unchecked(object_index),
                         section,
                         relocation,
                         r_address,
-                        symbol_map,
+                        (symbol_map, loser.copied()),
                         &mut out[placement.out_sec.index()],
                         reuse,
                     )?;
@@ -117,12 +127,12 @@ fn rewrite_external(
     section: &MachoSection,
     relocation: &RelocationInfo,
     r_address: i32,
-    symbol_map: &RaggedTable<Option<OutputSymbolId>>,
+    (symbol_map, loser): (&RaggedTable<Option<OutputSymbolId>>, Option<OutputSymbolId>),
     output: &mut OutSect,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
     let symbol_id = SymbolId::from_raw(relocation.symbolnum());
-    let Some(new) = symbol_map[object_index.index()].get(symbol_id.index()).copied().flatten() else {
+    let Some(new) = loser.or_else(|| symbol_map[object_index.index()].get(symbol_id.index()).copied().flatten()) else {
         bail!(
             "{}: relocation in ({},{}) names symbol {}, which the merged object has no entry for",
             object.name,
@@ -510,7 +520,7 @@ fn rewrite_arm_pair(
             site.section,
             relocation,
             site.r_address,
-            symbol_map,
+            (symbol_map, None),
             &mut out[site.output_index.index()],
             reuse,
         )?;
@@ -586,7 +596,7 @@ fn rewrite_arm_branch(
             site.section,
             relocation,
             site.r_address,
-            symbol_map,
+            (symbol_map, None),
             &mut out[site.output_index.index()],
             reuse,
         )?;

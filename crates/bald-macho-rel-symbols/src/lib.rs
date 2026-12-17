@@ -225,6 +225,10 @@ pub struct SymbolPlan {
     pub strtab: Strtab,
     pub syms: Vec<Nlist64>,
     pub sym_map: RaggedTable<Option<OutputSymbolId>>,
+    /// Each losing weak definition whose body survived, as its local symbol:
+    /// unwind entries describe that body, not the winner every other
+    /// reference names.
+    pub kept_losers: FxHashMap<InputSymbolId, OutputSymbolId>,
 }
 
 pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
@@ -357,6 +361,7 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     // winner, which is what makes these bodies dead in the first place.
     // `located` returns None for the ones that were left out, which is how
     // they are skipped here.
+    let mut kept_losers = FxHashMap::default();
     for &symbol_id in demoted {
         let oi = symbol_id.object().index();
         let si = symbol_id.symbol().index();
@@ -370,6 +375,10 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
         // with the winner's name. It remains removable by final dead stripping.
         let generated = code.then(|| format!("l$discarded$weak${oi}${si}"));
         let name = generated.as_ref().map_or(objects[oi].sym_name(sym), |name| name.as_bytes());
+        kept_losers.insert(
+            symbol_id,
+            OutputSymbolId::try_from_index(syms.len()).context("Mach-O -r output symbol count exceeds u32")?,
+        );
         syms.push(Nlist64 {
             n_strx: local_name(name, &mut strtab)?,
             // Local, and never dead-strip-exempt: the whole point is that a
@@ -503,5 +512,5 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
         }
     }
 
-    Ok(SymbolPlan { strtab, syms, sym_map })
+    Ok(SymbolPlan { strtab, syms, sym_map, kept_losers })
 }

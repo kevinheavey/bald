@@ -118,7 +118,7 @@ pub fn build_reusing(
     let debug_aliases = merged_globals.debug_aliases(objects);
     let live = reachability::plan(par, objects, arch, merged_globals.demoted(), debug_aliases);
     let mut layout = layout::plan(par, objects, &live)?;
-    let SymbolPlan { mut strtab, mut syms, sym_map } = build_symbols(SymbolInputs {
+    let SymbolPlan { mut strtab, mut syms, sym_map, kept_losers } = build_symbols(SymbolInputs {
         objects,
         merged: &merged_globals,
         place: &layout.place,
@@ -137,7 +137,7 @@ pub fn build_reusing(
         &layout.folded,
         &mut layout.out,
         &layout.out_number,
-        &sym_map,
+        (&sym_map, &kept_losers),
         reuse,
     )?;
     bald_macho_rel_debug::rebase(objects, &layout.place, &mut layout.out)?;
