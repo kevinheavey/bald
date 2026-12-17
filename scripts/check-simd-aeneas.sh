@@ -66,10 +66,10 @@ if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; 
     exit 1
 fi
 for mod in Kernels Hash Masks SimdStd Callers SimdScan SimdGdb SimdMasks \
-    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash; do
+    SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide; do
     "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
 done
 for theorem in Scan.scanners Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64} \
-    Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent; do
+    Coff.plain Archive.offsets Merge.block Merge.scan Merge.equivalent Wide.ends; do
     grep -Fxq "'$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proofs.log
 done

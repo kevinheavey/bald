@@ -743,14 +743,59 @@ mod capacity_tests {
     }
 }
 
+// A set bit marks the first byte of a complete zero code unit. Combining
+// adjacent zero bits before masking out unaligned starts works in either
+// byte order, including when a nonzero unit contains individual zero bytes.
+#[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn wide_strings(data: &[u8], unit: usize, mut emit: impl FnMut(&[u8])) {
+fn wide_zeros_16(data: &[u8; 16], unit: usize) -> u64 {
+    use fearless_simd::{Level, SimdBase, SimdMask, u8x16};
+    let s = Level::baseline().as_sse2().expect("SSE2 is baseline on x86-64");
+    let zeros = u8x16::from_slice(s, data).simd_eq(0u8).to_bitmask();
+    let pairs = zeros & (zeros >> 1);
+    if unit == 2 { pairs & 0x5555 } else { pairs & (pairs >> 2) & 0x1111 }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn wide_blocks<const UNIT: usize>(data: &[u8], mut emit: impl FnMut(&[u8])) {
     let mut start = 0;
-    for (index, bytes) in data.chunks_exact(unit).enumerate() {
-        let pos = (index + 1) * unit - 1;
+    let mut at = 0;
+    while at + 16 <= data.len() {
+        let mut mask = wide_zeros_16(data[at..at + 16].try_into().unwrap(), UNIT);
+        while mask != 0 {
+            let end = at + mask.trailing_zeros() as usize + UNIT;
+            emit(&data[start..end]);
+            start = end;
+            mask &= mask - 1;
+        }
+        at += 16;
+    }
+    // A string can start in a full block and terminate in the scalar tail.
+    wide_scalar(data, UNIT, at, start, emit);
+}
+
+#[inline(always)]
+fn wide_strings(data: &[u8], unit: usize, emit: impl FnMut(&[u8])) {
+    #[cfg(target_arch = "x86_64")]
+    // Keep single-block sections on the short scalar path.
+    if data.len() >= 32 {
+        match unit {
+            2 => return wide_blocks::<2>(data, emit),
+            4 => return wide_blocks::<4>(data, emit),
+            _ => {}
+        }
+    }
+    wide_scalar(data, unit, 0, 0, emit);
+}
+
+#[inline(always)]
+fn wide_scalar(data: &[u8], unit: usize, at: usize, mut start: usize, mut emit: impl FnMut(&[u8])) {
+    for (index, bytes) in data[at..].chunks_exact(unit).enumerate() {
         if bytes.iter().all(|&b| b == 0) {
-            emit(&data[start..=pos]);
-            start = pos + 1;
+            let end = at + (index + 1) * unit;
+            emit(&data[start..end]);
+            start = end;
         }
     }
 }
@@ -758,6 +803,44 @@ fn wide_strings(data: &[u8], unit: usize, mut emit: impl FnMut(&[u8])) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_fragments_ignore_incomplete_units_and_unterminated_suffixes() {
+        for unit in [2, 3, 4, 8] {
+            for len in 1..=80 {
+                let mut bytes = [1u8; 80];
+                bytes[unit..2 * unit].fill(0);
+                bytes[len - len % unit..len].fill(0);
+                let mut got = Vec::new();
+                wide_strings(&bytes[..len], unit, |part| got.push(part.len()));
+                assert_eq!(got, if len >= 2 * unit { vec![2 * unit] } else { vec![] });
+            }
+        }
+    }
+
+    #[test]
+    fn wide_fragments_match_whole_unit_scan() {
+        // Exhaust every zero-byte pattern in the middle block. Start off
+        // alignment, span adjacent blocks and finish with a partial unit.
+        for unit in [2, 4] {
+            for pattern in 0..=u16::MAX {
+                let mut bytes = [1u8; 54];
+                for (i, b) in bytes[17..33].iter_mut().enumerate() {
+                    *b = u8::from(pattern & (1 << i) == 0);
+                }
+                bytes[49..].fill(0);
+                let data = &bytes[1..];
+                let mut expected = data.chunks_exact(unit).enumerate().filter(|(_, c)| c.iter().all(|&b| b == 0));
+                let mut start = 0;
+                wide_strings(data, unit, |part| {
+                    let end = (expected.next().unwrap().0 + 1) * unit;
+                    assert_eq!(part, &data[start..end]);
+                    start = end;
+                });
+                assert!(expected.next().is_none());
+            }
+        }
+    }
 
     #[test]
     fn pipeline_sketches_report_only_complete_recorded_populations() {

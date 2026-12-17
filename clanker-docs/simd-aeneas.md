@@ -40,6 +40,11 @@ unexpected proof axioms.
   of offsets equal to the starting entry. It requires a complete starting
   entry and a width of four or eight bytes. The proof includes decoding,
   repeated 16-byte skips, scalar comparisons and a partial trailing entry.
+* `Wide.ends` proves that the 16-byte SSE2 mask for wide merge strings
+  marks exactly the aligned starts of all-zero two- or four-byte units.
+  The theorem covers all 64 mask bits. The Rust tests check fragment
+  emission across blocks, scalar tails and incomplete units, including
+  every zero-byte pattern in a middle block for both widths.
 * `Merge.block` checks both little-endian words and the first NUL position.
   `Merge.scan` assumes the slice contains a NUL and proves the returned
   length includes the first NUL. For both settings of `H2`, the 32-byte

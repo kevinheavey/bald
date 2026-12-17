@@ -129,6 +129,7 @@ with Path("callers.rs").open("w") as f:
     f.write(f"static SPECIAL: [bool; 256] = {flags};\n")
     f.write(dispatch(function(coff, "plain_len(")))
     f.write(dispatch(function(merge, "load_merge_hash_scan_16(")))
+    f.write(dispatch(function(merge, "wide_zeros_16(")))
     f.write(dispatch(function(archive, "end<")))
     f.write(between(nuls, "#[derive(Clone, Copy)]", "impl<'a> NulStrings"))
     f.write("use NulStrings as MergeStringData;\nimpl<'a> NulStrings<'a> {\n")
