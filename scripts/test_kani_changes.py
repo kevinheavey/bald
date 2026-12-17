@@ -280,6 +280,15 @@ class Selection(unittest.TestCase):
             slower = "crates" if proof > replay else "mutations"
             self.assertGreater(sum(job["kind"] == slower for job in jobs), 9)
 
+    def test_proof_sweep_uses_spare_runners_within_the_time_allowance(self):
+        suites = [f"suite-{i}" for i in range(108)]
+        with patch.dict(CRATE_SECONDS, dict.fromkeys(suites, 120)):
+            jobs = selector["matrix"]({"crates": suites, "mutations": []}, {})["include"]
+        # Eighteen runners need six rounds. Sixteen suffice for seven.
+        self.assertEqual(len(jobs), 16)
+        self.assertEqual(max(len(job["targets"].split()) for job in jobs), 7)
+        self.assertCountEqual([name for job in jobs for name in job["targets"].split()], suites)
+
     def test_already_fast_shards_do_not_get_slower_to_save_a_runner(self):
         selection = {"crates": [f"test-{i}" for i in range(7)], "mutations": []}
         jobs = selector["matrix"](selection, {})["include"]

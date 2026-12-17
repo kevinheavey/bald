@@ -279,7 +279,10 @@ def matrix(selection, cases):
     else:
         # Stay within two minutes of the fastest plan and no slower than
         # six suites or five mutations per runner.
-        options = {kind: [plan(n) for n in range(1, min(9, len(selection[kind])) + 1)]
+        # Proof-only sweeps can use the same 18 runners as a full review.
+        # Keep the two-minute allowance so small selections still share jobs.
+        budget = 18 if not mutations else 9
+        options = {kind: [plan(n) for n in range(1, min(budget, len(selection[kind])) + 1)]
                    for kind, plan in planners.items() if counts[kind]}
         best = max((min(seconds for seconds, _ in choices) for choices in options.values()), default=0)
         limit = min(best + 120, max(planners[kind](count)[0] for kind, count in counts.items()))
