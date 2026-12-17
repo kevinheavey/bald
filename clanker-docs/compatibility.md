@@ -520,7 +520,7 @@ Clang driver, `-C link-arg=-Wl,--build-id=sha1` requests that ID.
 See [measuring Cargo relinks](cargo-relink-benchmark.md) for a comparison
 on a particular filesystem or project.
 
-A link that does not ask for the incremental layout (no `--incremental`,
+An ELF link that does not ask for the incremental layout (no `--incremental`,
 `BALD_INCREMENTAL=1` or named cache), whether the layout is on by default,
 off by default (a release build, or objects without debug information), or
 turned off by `--no-incremental` or `BALD_INCREMENTAL=0`,
@@ -549,6 +549,11 @@ binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to
 prepare a cache at every link. Links share
 the digests of the inputs they read through `$XDG_CACHE_HOME/bald/digests` (or
 `~/.cache/bald/digests`), which may be deleted at any time.
+
+Mach-O and PE links do not skip the first link this way: a first Mach-O
+link with the layout on by default prepares its cache and leaves room for
+patches, so its first relink can already patch (`speculative_cold` in
+bald-relink-strategy checks the format).
 
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
