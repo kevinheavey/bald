@@ -14,6 +14,7 @@ from threading import Barrier
 
 from dyn_native import sections
 from dyn_tls import ACCESS, PROVIDER, THREADS
+from lean_replay import lean_command
 
 ROUNDS = 3
 PAD = 8192
@@ -129,8 +130,7 @@ def main():
             raw = bytearray(root.read_bytes())
             raw[rela + offset] ^= 1
             (work / name).write_bytes(raw)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", "verification/DynDtvReplay.lean",
-                        tmp], check=True)
+        subprocess.run([*lean_command("DynDtvReplay"), tmp], check=True)
 
 
 if __name__ == "__main__":

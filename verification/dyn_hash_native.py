@@ -8,6 +8,8 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
+
 
 def extended(data, shoff, count):
     # Put SHT_DYNSYM beyond the 16-bit range and update its section links.
@@ -80,6 +82,5 @@ if __name__ == "__main__":
         bald, bfd = Path(tmp) / "bald", Path(tmp) / "bfd"
         build(args.linker, bald)
         build("ld.bfd", bfd)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        "verification/DynHashReplay.lean", bald, bfd], check=True)
+        subprocess.run([*lean_command("DynHashReplay"), bald, bfd], check=True)
     print("Bald and GNU ld: 14 hash checks passed, 2 truncated chains and 2 unproven counts rejected")

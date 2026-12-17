@@ -12,6 +12,7 @@ import threading
 
 from dyn_ifunc import INDIRECT, ORDINARY, VERSIONS
 from dyn_native import LinkMap, sections
+from lean_replay import lean_command
 
 
 PIN = "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307"
@@ -116,8 +117,7 @@ def run(args, tmp):
                     [sys.executable, __file__, "--observe", root, str(int(private)), str(multi)],
                     env=env, text=True, timeout=15)
                 (root / f"{multi}-{cache}").write_text(trace)
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", "verification/DynGlibcReplay.lean",
-                    tmp, SYSTEM if private else "listing"], check=True)
+    subprocess.run([*lean_command("DynGlibcReplay"), tmp, SYSTEM if private else "listing"], check=True)
 
 
 if __name__ == "__main__":

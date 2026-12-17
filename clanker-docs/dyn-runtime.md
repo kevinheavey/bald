@@ -288,7 +288,7 @@ and link together now set `--out-dir` to their private work directory.
 Four concurrent copies of each affected check passed with matching
 results after this change.
 
-For `--dynamic` and `--images`, the same Lean pass emits C for 19 dynamic
+For `--dynamic` and `--images`, the same Lean pass emits C for 31 dynamic
 replays and their local imports. The full `--images` run adds five image
 and link replays. The builder compiles each shared object file once with
 `leanc`, then uses the same three workers to check each entry point
@@ -353,6 +353,26 @@ the checks and required more native imports. All runs returned the same
 55 sorted result lines. In the larger trial, linking all 27 executables
 in three workers took 1.7 seconds twice, compared with 4.6 and 4.4
 seconds serially. Every executable matched byte for byte.
+
+Compiling another 12 replays, including the runtime, machine, glibc
+and COPY checks, took the four-CPU proof build from 185.6 to 192.0
+seconds. All 376 existing modules and 24 executables matched byte for
+byte. The full dynamic image stage, including the LTO and reference
+linker builds, fell from 168.1 to 138.4 seconds. Both runs returned
+the same 90 sorted result lines.
+
+The runtime group now runs the portable check after the machine check.
+The thread group runs parity after DTV. Both probes use the production
+build's artifact list and private fixtures. In two comparisons of 30
+checks with the new executables, moving those two probes reduced elapsed
+time from 46.3 to 37.2 seconds and from 48.7 to 39.3 seconds. The repeat
+swapped CPU assignments. Both groups still propagate failures through
+their original waits.
+
+Repeating the full dynamic image stage with warm Cargo builds and
+swapped CPU assignments took 156.4 seconds on the original version and
+123.3 with both changes. All 90 results matched again. These local
+timings exclude optional external fixtures and runner setup.
 
 On four local CPUs the 24 checks from the native loader through DTV took
 101 and 141 seconds in sequence versus 50 and 60 seconds in three

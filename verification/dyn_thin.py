@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import HERE, artifacts
 
 
@@ -118,8 +119,7 @@ def main():
         tmp = Path(td)
         probe(tmp)
         build(tmp, linker)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynThinReplay.lean",
-                        tmp], check=True)
+        subprocess.run([*lean_command("DynThinReplay"), tmp], check=True)
 
 
 if __name__ == "__main__":

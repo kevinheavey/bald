@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from dyn_flow_file import build
+from lean_replay import lean_command
 from relr_encode_mir import ROOT
 
 
@@ -31,8 +32,7 @@ def main():
             dirs.append(path)
             build(args.linker.resolve(), path, *options)
         # Only binary files cross this boundary. No readelf or trace inputs.
-        subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                        "verification/DynFlowInputReplay.lean", *dirs], cwd=ROOT, check=True)
+        subprocess.run([*lean_command("DynFlowInputReplay"), *dirs], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

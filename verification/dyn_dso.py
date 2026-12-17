@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
 from link_probe import artifacts, HERE
 
 
@@ -106,5 +107,4 @@ if __name__ == "__main__":
         tmp = Path(work)
         providers(tmp, linker)
         links(tmp, linker)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE/"DynDsoReplay.lean", tmp],
-                       check=True)
+        subprocess.run([*lean_command("DynDsoReplay"), tmp], check=True)

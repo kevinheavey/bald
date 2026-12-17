@@ -7,6 +7,8 @@ import struct
 import subprocess
 import tempfile
 
+from lean_replay import lean_command
+
 
 # The first two words report the provider's GOT address and its own
 # local storage. The rest is the entire executable's copied object.
@@ -106,8 +108,7 @@ def run(linker, tmp, style):
             raise ValueError(f"unexpected native copy at size {n}: {live.stderr!r}")
         (tmp / f"observed-{n}").write_bytes(live.stdout)
         (tmp / "provider.so").rename(tmp / f"provider-{n}")
-    subprocess.run(["lean", "-DwarningAsError=true", "--run", "verification/DynCopyReplay.lean", tmp],
-                   check=True)
+    subprocess.run([*lean_command("DynCopyReplay"), tmp], check=True)
 
 
 if __name__ == "__main__":

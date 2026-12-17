@@ -13,6 +13,7 @@ import time
 
 from dyn_ifunc import bias
 from dyn_native import LinkMap, sections
+from lean_replay import lean_command
 
 
 PROVIDER = """
@@ -310,5 +311,4 @@ if __name__ == "__main__":
         args = parser.parse_args()
         with tempfile.TemporaryDirectory() as temp:
             collect(args.linker.resolve(), Path(temp), args.clang)
-            subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                            "verification/DynMachineReplay.lean", temp], check=True)
+            subprocess.run([*lean_command("DynMachineReplay"), temp], check=True)
