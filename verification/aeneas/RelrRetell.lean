@@ -200,10 +200,10 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
 
 structure Plan where
   machine : Machine
-  exports : Option Gnu.Plan
+  dynsym : Option Dynsym.Table
+  exports : Option (Gnu.Plan dynsym)
   template : Bool
   relax : Bool
-  symbolSection : Std.U32 → Option Std.U32
   threadSlot : Std.U64 → Bool
   refills : Refills.Plan
   plt : Option (Nat × Nat)
@@ -252,19 +252,22 @@ theorem withdrawnEq (p : Plan) : withdrawn p = ok p.withdrawn := by
 
 def Plan.plain (p : Plan) := p.index.isNone && !p.template
 
+def Plan.symbolSection (p : Plan) := Dynsym.sectionAt (Dynsym.forFilter p.dynsym)
+
 def keep (p : Plan) (gone : Std.U64 → Bool) (r : Rela) : Bool :=
   let unread := p.template && p.relax && decide (r.kind = (layout p.machine).2.1) &&
     decide (r.sym ≠ 0#u32) && (p.symbolSection r.sym).any (· != 0#u32) && !p.threadSlot r.offset
   !gone r.offset && !(p.index.isSome && p.withdrawn.contains r.sym) && !unread
 
-def rowTest (p : Plan) (removed : List Std.U32) (gone : Std.U64 → Bool) (r : Rela) : Result Bool :=
+def rowTest (p : Plan) (symbols : List Candidates.Symbol) (removed : List Std.U32)
+    (gone : Std.U64 → Bool) (r : Rela) : Result Bool :=
   keep_row (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) r
     (present p.index.isSome) ⟨present p.template⟩ p.relax (layout p.machine).2.1
     (fun x => ok (gone x)) (fun x => ok (removed.contains x))
-    (fun x => ok ((p.symbolSection x).map decode.Sym.mk)) (fun x => ok (p.threadSlot x))
+    (fun x => ok ((Dynsym.sectionAt symbols x).map decode.Sym.mk)) (fun x => ok (p.threadSlot x))
 
 theorem rowTestEq (p : Plan) (gone : Std.U64 → Bool) (r : Rela) :
-    rowTest p p.withdrawn gone r = ok (keep p gone r) := by
+    rowTest p (Dynsym.forFilter p.dynsym) p.withdrawn gone r = ok (keep p gone r) := by
   simp only [rowTest, keep_row]
   simp only [keep_row.closure, keep_row.closure_1,
     keep_row.closure_2.Insts.CoreOpsFunctionFnTupleShared11RelaBool.call,
@@ -272,11 +275,11 @@ theorem rowTestEq (p : Plan) (gone : Std.U64 → Bool) (r : Rela) :
     keep_row.closure_1.Insts.CoreOpsFunctionFnTupleShared6RelaBool.call,
     core.option.Option.is_some_and, BuiltinFn,
     keep_row.closure.closure.Insts.CoreOpsFunctionFnOnceTupleTupleBool.call_once,
-    keep_row.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSymBool.call_once, keep]
+    keep_row.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSymBool.call_once, keep, Plan.symbolSection]
   cases hg : gone r.offset <;> cases hi : p.index.isSome <;> cases ht : p.template <;>
     simp [present, core.option.Option.is_some, hg]
   all_goals by_cases h : r.sym ∈ p.withdrawn <;> cases p.relax <;> simp [h]
-  all_goals cases p.symbolSection r.sym <;> simp
+  all_goals cases Dynsym.sectionAt (Dynsym.forFilter p.dynsym) r.sym <;> simp
   all_goals split_ifs <;> simp_all
   all_goals
     split <;> simp_all

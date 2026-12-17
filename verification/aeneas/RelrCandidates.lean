@@ -17,9 +17,8 @@ structure Cache where
   retired : List (Std.Usize × Text)
   existing : List Text
 
-structure Source where
+structure Request where
   strings : Text
-  symbols : Slice Symbol
   unimported : List Text
   imported : Std.Usize
   retired : List Text
@@ -28,6 +27,9 @@ structure Source where
   defined : List Text
   added : Option (List Text)
   numbered : Slice Text
+
+structure Source extends Request where
+  symbols : Slice Symbol
 
 structure Inputs extends Source where
   header : Option (Std.U32 × Std.U32)

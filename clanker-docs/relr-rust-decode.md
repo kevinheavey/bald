@@ -269,8 +269,8 @@ Lean compares every attempt and the final state.
   rows have identical bytes in identical order.
 * [rowTestEq](../verification/aeneas/RelrRetell.lean) checks the Rust
   predicates for replaced addresses, withdrawn imports and unread TLS
-  slots. The supplied symbol lookup returns the resolved 32-bit section
-  index or no symbol. After TLS edits and new rows,
+  slots. It uses the resolved section index from the same dynamic symbol
+  table as the export rebuild. After TLS edits and new rows,
   [keepSymbolEq](../verification/aeneas/RelrCaller.lean) checks the
   removed-export test. An out-of-range index survives that filter and
   causes renumbering to fail.
@@ -295,6 +295,20 @@ Lean compares every attempt and the final state.
   address calculation and failure when that row is missing. The proof
   assumes space for at most one new row per slot and bounds on the second
   word of a pair and the PLT table extent.
+* [Dynsym.readEq and atEq](../verification/aeneas/RelrSymbol.lean)
+  check Rust's `Symbol::read` and the read closure in `Elf::symbols`.
+  Each complete 24-byte ELF64 row yields the name offset, `st_info`,
+  `st_other`, section index, value and size. For `SHN_XINDEX`
+  the closure reads the 32-bit word at the same symbol index in the
+  extended table. A missing or truncated word fails the whole read.
+* [Dynsym.tableEq and indexEq](../verification/aeneas/RelrDynsym.lean)
+  use Rust's count, which ignores a partial final row. Lean models
+  ordered collection and failure propagation for the sequential and
+  parallel paths. Rust's parallel iteration and atomic flag are outside
+  the proof. On success each index refers to the original row and
+  keeps the raw name offset used by GNU hash lookup. An export rebuild
+  requires a readable table. The relocation filter uses an empty list
+  if the table is missing or unreadable.
 * [Names.readEq](../verification/aeneas/RelrNames.lean) checks the
   production `string` function on any dynamic string table and 32-bit
   offset. It returns bytes up to the first NUL, including an empty name
@@ -388,14 +402,14 @@ Lean compares every attempt and the final state.
 
 Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
-supplies the reservation, machine and relocation kind, symbol sections,
-membership predicates and optional PLT section extent. The reader uses
-current bytes at that extent. The caller supplies TLS requests, old slots
-and allocator results. For a symbol rebuild it supplies the string table,
-the symbols' section, value and name-offset fields, the patch's name lists,
-the new import count and the optional `.gnu.hash` bytes. Replay computes
-the hash header, stored hashes, retired names by index and existing-name
-lookups. Locating those sections, decoding the symbol rows, deciding
+supplies the reservation, machine and relocation kind, membership predicates
+and optional PLT section extent. The reader uses current bytes at that
+extent. The caller supplies TLS requests, old slots, allocator results
+and optional `.dynsym` and extended section-index bytes. For a symbol
+rebuild it also supplies the string table, the patch's name lists,
+the new import count and the optional `.gnu.hash` bytes. Replay decodes
+the symbols and computes the hash header, stored hashes, retired names
+by index and existing-name lookups. Locating the sections, deciding
 whether a rebuild is required, writing the symbol sections, handling
 missing RELA destinations and the unsafe row load remain outside this
 proof. Lean models the collection of holes and

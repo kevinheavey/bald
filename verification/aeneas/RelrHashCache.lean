@@ -1,4 +1,5 @@
 import RelrStored
+import RelrDynsym
 
 /-! The optional fast path for a symbol rebuild. For retired names keep
 the last name at each index. For added definitions only membership
@@ -90,26 +91,46 @@ theorem prepareEq (p : Candidates.Source) (table : Option Text) (wide : Wide) :
     simp only [prepareRust,prepare,shapeEq t wide,bind_ok]
     cases shape t <;> simp [cacheEq]
 
-structure Plan where
-  src : Candidates.Source
+def inputs (dynsym : Option Dynsym.Table) (request : Candidates.Request) (table : Option Text) :
+    Option Candidates.Inputs := do
+  let symbols ← Dynsym.rows dynsym
+  prepare ⟨request,symbols⟩ table
+
+noncomputable def runInputs (dynsym : Option Dynsym.Table) (request : Candidates.Request)
+    (table : Option Text) : Result (Option Candidates.Inputs) := do
+  let result ← Dynsym.readTable dynsym
+  match result with
+  | none => ok none
+  | some symbols => prepareRust ⟨request,symbols⟩ table
+
+theorem inputsEq (dynsym : Option Dynsym.Table) (request : Candidates.Request)
+    (table : Option Text) (wide : Wide) :
+    runInputs dynsym request table = ok (inputs dynsym request table) := by
+  simp only [runInputs,Dynsym.tableEq,bind_ok,inputs]
+  cases Dynsym.rows dynsym <;> simp [prepareEq _ _ wide]
+
+structure Plan (dynsym : Option Dynsym.Table) where
+  request : Candidates.Request
   table : Option Text
   wide : Wide
-  valid : (prepare src table).isSome
-  success : (Candidates.spec ((prepare src table).get valid)).isSome
-  checks : Selection.Checks ((Candidates.spec ((prepare src table).get valid)).get success)
+  valid : (inputs dynsym request table).isSome
+  success : (Candidates.spec ((inputs dynsym request table).get valid)).isSome
+  checks : Selection.Checks ((Candidates.spec ((inputs dynsym request table).get valid)).get success)
 
-def Plan.base (p : Plan) : Candidates.Plan :=
-  ⟨(prepare p.src p.table).get p.valid,p.success,p.checks⟩
+variable {dynsym : Option Dynsym.Table}
 
-noncomputable def build (p : Plan) : Result (Option Selection.Inputs) := do
-  let result ← prepareRust p.src p.table
+def Plan.base (p : Plan dynsym) : Candidates.Plan :=
+  ⟨(inputs dynsym p.request p.table).get p.valid,p.success,p.checks⟩
+
+noncomputable def build (p : Plan dynsym) : Result (Option Selection.Inputs) := do
+  let result ← runInputs dynsym p.request p.table
   match result with
   | none => ok none
   | some raw => Candidates.build raw
 
-theorem ready (p : Plan) : build p = ok (some p.base.selected.toInputs) := by
-  have eq : prepare p.src p.table = some p.base.raw := by simp [Plan.base]
-  simp only [build,prepareEq _ _ p.wide,eq,bind_ok]
+theorem ready (p : Plan dynsym) : build p = ok (some p.base.selected.toInputs) := by
+  have eq : inputs dynsym p.request p.table = some p.base.raw := by simp [Plan.base]
+  simp only [build,inputsEq _ _ _ p.wide,eq,bind_ok]
   exact Candidates.ready p.base
 
 #print axioms cacheEq
@@ -120,10 +141,8 @@ theorem ready (p : Plan) : build p = ok (some p.base.selected.toInputs) := by
 private def a : Text := Slice.from [97#u8] (by scalar_tac)
 private def b : Text := Slice.from [98#u8] (by scalar_tac)
 private def c : Text := Slice.from [99#u8] (by scalar_tac)
-private def sample (offset : Std.U32) : Candidates.Source :=
+private def request : Candidates.Request :=
   { strings := Slice.from [0#u8,97#u8,0#u8,98#u8,0#u8] (by scalar_tac)
-    symbols := Slice.from [(⟨0#u32,0#u64⟩,0#u32), (⟨1#u32,0#u64⟩,1#u32),
-      (⟨1#u32,0#u64⟩,offset)] (by scalar_tac)
     unimported := []
     imported := 0#usize
     retired := [b]
@@ -132,6 +151,10 @@ private def sample (offset : Std.U32) : Candidates.Source :=
     defined := [a,b,c]
     added := some [a,b,c]
     numbered := Slice.from [] (by scalar_tac) }
+
+private def sample (offset : Std.U32) : Candidates.Source :=
+  ⟨request, Slice.from [(⟨0#u32,0#u64⟩,0#u32), (⟨1#u32,0#u64⟩,1#u32),
+    (⟨1#u32,0#u64⟩,offset)] (by scalar_tac)⟩
 
 private def table (n second flag : Std.U8) : Text :=
   Slice.from [n,0#u8,0#u8,0#u8, 1#u8,0#u8,0#u8,0#u8,
@@ -144,7 +167,38 @@ private def good := table 2#u8 2#u8 7#u8
 private def repeated := table 2#u8 0#u8 6#u8
 private def header : Shape := ⟨2#u32,1#u32,1#u32,5#u32⟩
 
-#guard ((prepare (sample 3#u32) (some good)).bind Candidates.Inputs.cache).map (fun x =>
+-- A null entry, an ordinary entry, an extended entry and a partial tail.
+-- The third row must use the third extended word, even though it is
+-- the first row that needs one.
+private def image : Dynsym.Table :=
+  { data := Slice.from (List.replicate 24 0#u8 ++
+      [1#u8,0#u8,0#u8,0#u8, 18#u8,2#u8,52#u8,18#u8,
+       1#u8,0#u8,0#u8,0#u8, 0#u8,0#u8,0#u8,1#u8,
+       4#u8,0#u8,0#u8,0#u8, 0#u8,0#u8,0#u8,0#u8,
+       3#u8,0#u8,0#u8,0#u8, 17#u8,0#u8,255#u8,255#u8] ++
+      List.replicate 16 0#u8 ++ [42#u8]) (by simp; scalar_tac)
+    extended := some (Slice.from [0#u8,0#u8,0#u8,0#u8, 0#u8,0#u8,0#u8,0#u8,
+      2#u8,0#u8,1#u8,0#u8] (by scalar_tac)) }
+
+private def badIndex : Dynsym.Table := { image with extended := some a }
+
+#guard (Dynsym.entry image 1).map (fun x =>
+  (x.name.val,x.info.val,x.other.val,x.shndx.val,x.value.val,x.size.val)) ==
+  some (1,18,2,4660,72057594037927937,4)
+#guard (Dynsym.forFilter (some image)).length == 3
+#guard Dynsym.sectionAt (Dynsym.forFilter (some image)) 2#u32 == some 65538#u32
+#guard Dynsym.sectionAt (Dynsym.forFilter (some image)) 3#u32 == none
+#guard (Dynsym.rows (some { image with extended := none })).isNone
+#guard (Dynsym.forFilter (some badIndex)).isEmpty
+#guard (inputs (some badIndex) request (some good)).isNone
+#guard (inputs none request (some good)).isNone
+#guard (Dynsym.forFilter none).isEmpty
+#guard (Dynsym.rows (some ⟨a,none⟩)).isSome
+
+#guard ((inputs (some image) request (some good)).bind Candidates.spec).map (fun p =>
+  p.entries.val.map fun e => (e.old.map UScalar.val,e.hash.val)) ==
+  some [(some 1,177670),(some 2,177671),(none,177672)]
+#guard ((inputs (some image) request (some good)).bind Candidates.Inputs.cache).map (fun x =>
   (x.hashes.val.map UScalar.val, x.retired.map (fun r => r.1.val),
    Candidates.has x.existing a, Candidates.has x.existing b, Candidates.has x.existing c)) ==
   some ([177670,177671],[2],true,true,false)

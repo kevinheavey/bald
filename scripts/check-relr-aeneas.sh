@@ -385,6 +385,29 @@ RS
         sed 's/word(16 + filter + buckets \* 4 + (at - first) \* 4)/word(at)/
             s/Symbol::read(symbols, at \* SYMBOL_SIZE)/symbol(at)/
             s/string(names, symbol.name) == Some(name)/symbol/'
+
+    # Elf::symbols visits the complete entries in index order. Extract its
+    # count and read closure, including the extended section index lookup.
+    grep -Fq 'let symbols = image.elf.symbols(par, table).ok_or(' "$dynsym"
+    grep -Fq 'let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();' "$src"
+    for binding in 'let table = self.bytes(index)?;' 'return (0..count).map(read).collect();' \
+        'let symbols: Vec<Symbol> = par.into_iter(0..count).map(or_note).collect();' \
+        '(!failed.into_inner()).then_some(symbols)'; do
+        grep -Fq "$binding" "$elf" || { echo "Unexpected symbol collection at $binding" >&2; exit 1; }
+    done
+    sed -n '/^pub const SYMBOL_SIZE:/p; /^pub struct Symbol {/,/^}/p' "$elf"
+    sed -n '/^pub const SHN_XINDEX:/p' "$types"
+    echo 'impl Symbol {'
+    sed -n '/^impl Symbol {$/,/^}$/ { /^    pub fn read(/,/^    }$/p; }' "$elf"
+    echo '}'
+    echo 'fn symbol_count(table: &[u8]) -> usize {'
+    sed -n '/^    pub fn symbols(/,/^    }$/ { s/^        let count = \(.*\);$/\1/p; }' "$elf"
+    echo '}'
+    echo 'fn symbol_at(table: &[u8], extended: Option<&[u8]>, i: usize) -> Option<Symbol> {'
+    sed -n '/^        let read = |i: usize| {$/,/^        };$/ {
+        /^        let read =/d; /^        };/d; s/self.extended/extended/; p
+    }' "$elf"
+    echo '}'
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -443,7 +466,8 @@ for mode in no yes; do
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
         RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
-        RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored RelrHashCache \
+        RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored \
+        RelrSymbol RelrDynsym RelrHashCache \
         RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
@@ -460,6 +484,8 @@ for mode in no yes; do
         Changes.Names.hashEq Changes.Names.readEq Changes.Candidates.inspectEq Changes.Candidates.appendEq \
         Changes.Candidates.buildEq Changes.Gnu.shapeEq Changes.Gnu.walkEq Changes.Gnu.lookupEq \
         Changes.Gnu.recoverEq Changes.Gnu.recoverOriginal Changes.Gnu.storedEq Changes.Gnu.cacheEq Changes.Gnu.ready \
+        Changes.Dynsym.readEq Changes.Dynsym.atEq Changes.Dynsym.tableEq Changes.Dynsym.indexEq \
+        Changes.Dynsym.filterEq Changes.Dynsym.missingIndex \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
