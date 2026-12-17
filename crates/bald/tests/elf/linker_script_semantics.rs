@@ -6677,3 +6677,28 @@ fn lld_drops_a_load_without_sections() {
     assert_eq!(sections.iter().find(|s| s.0 == ".dynsym").unwrap().1, 0x40 + 4 * 0x38, "{sections:x?}");
 }
 
+/// ld.lld combines both sides of `&=`, `^=` and `|=` as plain numbers, so
+/// the result is absolute; and its early pass gives an absolute
+/// `SIZEOF(.text) + 1` its value, so dividing by it is no division by zero.
+#[test]
+fn lld_compound_bitwise_results_are_absolute_and_sizeof_divisors_link() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("c.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n");
+    let script = t.write(
+        "c.ld",
+        "SECTIONS { . = 0x10000; .text : { *(.text) a = 5; a |= _start; } .data : { *(.data) c = .; c &= ADDR(.text); }\n\
+         s6 = SIZEOF(.text) + 1; x = 0x1000 / s6; }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("c");
+    Command::new(&lld).arg("-pie").arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let symbols = Command::new("readelf").arg("-sW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&symbols.stdout);
+    for name in ["a", "c", "x"] {
+        let line = text.lines().find(|line| line.split_whitespace().nth(7) == Some(name)).unwrap();
+        assert_eq!(line.split_whitespace().nth(6), Some("ABS"), "{line}");
+    }
+    assert_eq!(sym(&exe, "a"), sym(&exe, "_start") | 5);
+    assert_eq!(sym(&exe, "x"), 0x800);
+}

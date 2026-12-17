@@ -96,6 +96,7 @@ pub fn check(
                 first_input_section: Cell::new(None),
                 zero_symbols,
                 saw_place: Cell::new(false),
+                saw_dot: Cell::new(false),
                 unknown_sections: Cell::new(0),
                 assignments: &assignments,
                 cursor: Cell::new(cursor),
@@ -130,6 +131,7 @@ struct Early<'a> {
     section_address: u64,
     first_input_section: Cell<Option<(usize, usize)>>,
     saw_place: Cell<bool>,
+    saw_dot: Cell<bool>,
     unknown_sections: Cell<u32>,
     stack: RefCell<Vec<usize>>,
     unavailable: Cell<bool>,
@@ -160,6 +162,7 @@ impl BaseEnv for Early<'_> {
     }
     fn dot(&self) -> u64 {
         self.saw_place.set(true);
+        self.saw_dot.set(true);
         0
     }
     /// GNU's first pass leaves one-operand `ALIGN` unevaluated, so it
@@ -197,18 +200,24 @@ impl BaseEnv for Early<'_> {
         }
         self.stack.borrow_mut().push(index);
         let cursor = self.cursor.replace(index);
-        let outer_place = self.saw_place.replace(false);
+        let (outer_place, outer_dot) = (self.saw_place.replace(false), self.saw_dot.replace(false));
         let evaluated = self.evaluate(&self.assignments[index].0.expr).ok();
         let dependent = self.saw_place.replace(outer_place);
+        let dotted = self.saw_dot.replace(outer_dot);
         self.saw_place.set(outer_place || dependent);
-        let relative = self.assignments[index].1 && evaluated.as_ref().is_some_and(|v| v.1 != SymbolSection::Absolute);
+        self.saw_dot.set(outer_dot || dotted);
+        let sectioned = evaluated.as_ref().is_some_and(|v| v.1 != SymbolSection::Absolute);
+        let relative = self.assignments[index].1 && sectioned;
         let value = evaluated.map(|value| value.0);
         // GNU ld has not yet run a later assignment that depends on placement
         // (or is section-relative), so the symbol is undefined and proves no zero.
         if !self.lld && index >= cursor && (dependent || relative) {
             self.unavailable.set(true);
         }
-        let value = if self.zero_symbols && dependent { value.map(|_| 0) } else { value };
+        // ld.lld's addSymbol gives a symbol with a section 0 before layout and
+        // an absolute one its value (`SIZEOF(.text) + 1` is 1). Its `.` has a
+        // section even at the top level and under ABSOLUTE.
+        let value = if self.zero_symbols && (sectioned || dotted) { value.map(|_| 0) } else { value };
         self.cursor.set(cursor);
         self.stack.borrow_mut().pop();
         value

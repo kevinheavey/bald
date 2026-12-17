@@ -574,7 +574,14 @@ impl<'a> ExprParser for Parser<'a> {
             None => rhs,
             Some(op) => {
                 let lhs = if name == "." { Expr::Dot } else { Expr::Sym(name.clone()) };
-                Expr::Bin(op, Box::new(lhs), Box::new(rhs))
+                // ld.lld's `&=`, `^=` and `|=` combine both values as plain
+                // numbers, so the result is absolute (readSymbolAssignment).
+                if self.st.lld && matches!(op, BinOp::And | BinOp::Xor | BinOp::Or) {
+                    let (lhs, rhs) = (Expr::Absolute(Box::new(lhs)), Expr::Absolute(Box::new(rhs)));
+                    Expr::Bin(op, Box::new(lhs), Box::new(rhs))
+                } else {
+                    Expr::Bin(op, Box::new(lhs), Box::new(rhs))
+                }
             }
         };
         let id = self.st.next_assign_id;
