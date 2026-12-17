@@ -7108,3 +7108,21 @@ fn lld_common_page_size_above_max_is_clamped() {
     let writable_start = *field("LOAD", 2).iter().filter(|&&start| start > field("GNU_RELRO", 2)[0]).min().unwrap();
     assert!(relro_end <= writable_start, "{headers}");
 }
+
+/// ld.lld keeps an empty `.got` an INSERT names, with its write permission,
+/// so a data-only section inserted after it stays writable in its LOAD.
+#[test]
+fn lld_insert_after_an_empty_got_keeps_data_writable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "g.s",
+        ".globl _start\n.text\n_start: movl $1, w(%rip)\nmov w(%rip), %edi\nadd $41, %edi\nmov $60, %eax\nsyscall\n\
+         .data\n.long 5\n",
+    );
+    let script = t.write("g.ld", "SECTIONS { .myrw : { w = .; LONG(0) } } INSERT AFTER .got;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("g");
+    Command::new(&lld).args(["-z", "norelro", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+}
