@@ -1,9 +1,8 @@
-import RelrResidual
-import RelrMapped
-import RelrSections
+import RelrSparseWrite
+import RelrRetell
 import RelrIdentity
 
-/-! Reopen both tables after each whole-table replacement. Look up the
+/-! Reopen both tables after each replacement. Look up the
 current RELA span in the dynamic directory, including after a failed
 edit. The reservation is the destination of the next publication. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
@@ -20,12 +19,15 @@ structure Source where
   offset : Nat
   size : Nat
   fields : Residual.Fields
+  tagged : Std.U64 × Std.U64
+  count : Option Std.U64
 
 private def source (len : Nat) (pos : Option Nat) (a z : Std.U64 × Std.U64)
     (n : Option (Std.U64 × Std.U64)) : Option Source := do
   let p ← pos
   if p + z.2.val ≤ len then
-    some ⟨p, z.2.val, a.1.val + 8, z.1.val + 8, n.map fun x => x.1.val + 8⟩
+    some ⟨p, z.2.val, ⟨a.1.val + 8, z.1.val + 8, n.map fun x => x.1.val + 8⟩,
+      (a.2, z.2), n.map Prod.snd⟩
   else none
 
 /-- First matching dynamic tags, then the first load segment mapping DT_RELA. -/
@@ -119,29 +121,127 @@ theorem readEncoded (s : Bytes) (p : Nat) (r : Rela) (a : Std.Array Std.U8 24#us
 
 #print axioms readEncoded
 
-def records (src : Source) (b : Snapshot) (e : Request) (new : List Rela) : List Rela :=
-  let old := (List.range (src.size / 24)).map fun i =>
-    readRow b.packed.input (src.offset + i * 24)
-  old.filter (fun x => !e.gone x.offset) ++ new
+structure Update extends Replay.Request where
+  plan : Changes.Plan
+
+def readRows (b : Snapshot) (p size : Nat) : List Rela :=
+  (List.range (size / 24)).map fun i => readRow b.packed.input (p + i * 24)
+
+def kept (src : Source) (b : Snapshot) (e : Update) :=
+  (readRows b src.offset src.size).filter (Changes.keep e.plan e.gone)
+
+def lazyRows (b : Snapshot) (e : Update) : Changes.LazyTable :=
+  e.plan.plt.bind fun (p, size) =>
+    if p + size ≤ b.packed.input.val.length then some (p, readRows b p size) else none
+
+def prepared (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :=
+  Changes.prepare e.plan (lazyRows b e) (kept src b e) new
+
+def before (q : Queue) (out : Residual.Output) :=
+  out.map fun (a, writes) => (a, q ++ writes)
+
+def whole (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residual.Output := do
+  let (xs, q) ← prepared src b e new
+  before q (Residual.predict b.area src.fields xs e.kind)
+
+noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
+    Result Residual.Output := do
+  let rows ← Changes.rebuild e.plan (lazyRows b e) (kept src b e) new
+  match rows with
+  | none => ok none
+  | some (xs, q) =>
+    if h : xs.length ≤ Std.Usize.max then
+      let out ← Residual.produce b.area src.fields (Slice.from xs h) e.kind
+      ok (before q out)
+    else fail .panic
+
+structure Candidate where
+  countPos : Nat
+  old : List Rela
+  coming : List Rela
+  tail : List Rela
+
+def candidate (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+    (limits : Option (Nat × Nat)) : Option Candidate := do
+  if !e.plan.plain then none else
+    let (count, n) ← limits
+    let c ← src.fields.count
+    let all := (List.range count).map fun i => readRow b.packed.input (b.area.offset.val + i * 24)
+    let others := (all.drop n).filter fun r => !e.gone r.offset
+    some ⟨c, all.take n, new.filter (Residual.first e.kind),
+      others ++ new.filter (fun r => !Residual.first e.kind r)⟩
+
+def eligible (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :=
+  candidate src b e new (InPlace.allowed b.packed.input b.area src.tagged src.count)
+
+def attempt (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residual.Output :=
+  (eligible src b e new).bind fun x =>
+    InPlace.predict b.area src.fields.size x.countPos (fun r => e.gone r.offset) x.old x.coming x.tail
+
+def trySparse (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
+    Result Residual.Output := do
+  let limits ← extent b.packed.input b.area src.tagged src.count
+  match candidate src b e new (InPlace.projectExtent limits) with
+  | none => ok none
+  | some x =>
+    InPlace.probe b.area src.fields.size x.countPos (fun r => e.gone r.offset)
+      x.old x.coming x.tail
+
+def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
+  (∀ x, eligible src b e new = some x →
+    let bytes := (x.old.length + x.coming.length + x.tail.length) * 24
+    bytes ≤ Std.Usize.max ∧ b.area.offset.val + bytes < 2^64) ∧
+  (attempt src b e new = none →
+    (∀ o ∈ e.plan.own, o.slot.val + 8 < 2^64) ∧
+    (∀ xs q, prepared src b e new = some (xs, q) →
+      xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
+
+private theorem attemptEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+    (h : Room src b e new) : trySparse src b e new = ok (attempt src b e new) := by
+  obtain ⟨_, run, eq⟩ := returned (sparseAdmission b.packed.input b.area src.tagged src.count)
+  simp only [trySparse, run, bind_ok, eq, attempt]
+  cases hx : eligible src b e new with
+  | none => unfold eligible at hx; rw [hx]; rfl
+  | some x =>
+    obtain ⟨room, small⟩ := h.1 x hx
+    unfold eligible at hx
+    rw [hx]
+    exact sparseWrites _ _ _ _ _ _ _ room small
+
+private theorem wholeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+    (h : Room src b e new) (no : attempt src b e new = none) :
+    replaceRows src b e new = ok (whole src b e new) := by
+  obtain ⟨slots, fits⟩ := h.2 no
+  simp only [replaceRows, whole, Changes.rebuildEq _ _ _ _ slots]
+  cases hx : prepared src b e new with
+  | none => unfold prepared at hx; simp [hx]
+  | some pair =>
+    obtain ⟨xs, q⟩ := pair
+    obtain ⟨room, small⟩ := fits xs q hx
+    have cap : xs.length ≤ Std.Usize.max := by omega
+    have run := residualWrites b.area src.fields (Slice.from xs cap) e.kind (by simpa using small)
+    unfold prepared at hx
+    simp [hx, cap, run]
 
 abbrev Attempt := Report × Residual.Output
 
-def predictOne (b : Snapshot) (e : Request) : Attempt :=
-  let r := Replay.predictOne b.packed e
+def predictOne (b : Snapshot) (e : Update) : Attempt :=
+  let r := Replay.predictOne b.packed e.toRequest
   (r, match r.1 with
   | .Err _ => none
   | .Ok (new, _) => (expected (imageFromBytes b.packed.input)).bind fun src =>
-      Residual.predict b.area src.fields (records src b e new) e.kind)
+      (attempt src b e new).orElse fun _ => whole src b e new)
 
-noncomputable def applyRows (src : Source) (b : Snapshot) (e : Request) (r : Report) : Result Attempt := do
+noncomputable def applyRows (src : Source) (b : Snapshot) (e : Update) (r : Report) : Result Attempt := do
   match r.1 with
   | .Err _ => ok (r, none)
   | .Ok (new, _) =>
-    let xs := records src b e new
-    if h : xs.length ≤ Std.Usize.max then
-      let out ← Residual.produce b.area src.fields (Slice.from xs h) e.kind
+    let probe ← trySparse src b e new
+    match probe with
+    | some done => ok (r, some done)
+    | none =>
+      let out ← replaceRows src b e new
       ok (r, out)
-    else fail .panic
 
 def advance (b : Snapshot) (r : Attempt) : Snapshot :=
   match r.2 with
@@ -155,7 +255,7 @@ def store (b : Snapshot) (r : Attempt) : Result Snapshot := do
     let file ← Mapped.execute b.packed.input (writes (r.1.2.2 ++ q))
     ok ⟨⟨file, r.1.2.1⟩, area⟩
 
-noncomputable def run : Snapshot → List Request → Result (List Attempt × Snapshot)
+noncomputable def run : Snapshot → List Update → Result (List Attempt × Snapshot)
   | b, [] => ok ([], b)
   | b, e :: es => do
     let accepted ← identify b.packed.input
@@ -176,18 +276,18 @@ noncomputable def run : Snapshot → List Request → Result (List Attempt × Sn
           ok (r :: later, last)
     else fail .panic
 
-def forecast : Snapshot → List Request → List Attempt × Snapshot
+def forecast : Snapshot → List Update → List Attempt × Snapshot
   | b, [] => ([], b)
   | b, e :: es =>
     let r := predictOne b e
     let later := forecast (advance b r) es
     (r :: later.1, later.2)
 
-def Fits (src : Source) (b : Snapshot) (e : Request) : Prop :=
-  ∀ new ext, (Replay.predictOne b.packed e).1 = .Ok (new, ext) →
-    (records src b e new).length * 24 ≤ Std.Usize.max ∧ (records src b e new).length * 24 < 2^64
+def Fits (src : Source) (b : Snapshot) (e : Update) : Prop :=
+  ∀ new ext, (Replay.predictOne b.packed e.toRequest).1 = .Ok (new, ext) →
+    Room src b e new
 
-def Admissible : Snapshot → List Request → Prop
+def Admissible : Snapshot → List Update → Prop
   | _, [] => True
   | b, e :: es =>
     let s := b.packed.input
@@ -203,18 +303,19 @@ def Admissible : Snapshot → List Request → Prop
 
 def Ready (b : Snapshot) : Prop := Replay.Ready b.packed ∧ identityOK b.packed.input
 
-private theorem rows (b : Snapshot) (e : Request) (src : Source)
+private theorem rows (b : Snapshot) (e : Update) (src : Source)
     (found : expected (imageFromBytes b.packed.input) = some src) (fit : Fits src b e) :
-    applyRows src b e (Replay.predictOne b.packed e) = ok (predictOne b e) := by
+    applyRows src b e (Replay.predictOne b.packed e.toRequest) = ok (predictOne b e) := by
   unfold applyRows predictOne
-  cases h : (Replay.predictOne b.packed e).1 with
+  cases h : (Replay.predictOne b.packed e.toRequest).1 with
   | Err => simp [h]
   | Ok pair =>
     obtain ⟨new, ext⟩ := pair
-    obtain ⟨room, small⟩ := fit new ext h
-    have cap : (records src b e new).length ≤ Std.Usize.max := by omega
-    have run := residualWrites b.area src.fields (Slice.from (records src b e new) cap) e.kind (by simpa using small)
-    simp [h, found, cap, run]
+    have room := fit new ext h
+    simp only [h, found, Option.bind_some, attemptEq src b e new room, bind_ok]
+    cases no : attempt src b e new with
+    | some out => rfl
+    | none => simp [wholeEq src b e new room no]
 
 private theorem storeEq (b : Snapshot) (r : Attempt) (h : Ready b)
     (bounds : ∀ a q, r.2 = some (a, q) → Allowed b.packed.input (r.1.2.2 ++ q)) :
@@ -238,7 +339,7 @@ private theorem nextReady (b : Snapshot) (r : Attempt) (h : Ready b)
     have ok := bounds a q yes
     exact ⟨⟨preserved _ _ h.1.1 ok, by simpa using h.1.2⟩, identitySaved _ _ ok h.2⟩
 
-theorem replay (b : Snapshot) (es : List Request) (start : Ready b)
+theorem replay (b : Snapshot) (es : List Update) (start : Ready b)
     (admitEdits : Admissible b es) :
     run b es = ok (forecast b es) ∧ Ready (forecast b es).2 := by
   induction es generalizing b with
@@ -253,7 +354,7 @@ theorem replay (b : Snapshot) (es : List Request) (start : Ready b)
       (rewriteFile e.gn e.g e.gone e.correct b.packed.input start.1.1 start.1.2 b.packed.layout
         areas e.rows e.kind e.asked e.prior room)
     obtain ⟨out, executed, eq⟩ := returned edit
-    change report out = Replay.predictOne b.packed e at eq
+    change report out = Replay.predictOne b.packed e.toRequest at eq
     obtain ⟨later, final⟩ := ih _ (nextReady b _ start bounds) rest
     refine ⟨?_, final⟩
     have ready := checkpointReady _ start.1.1 start.1.2

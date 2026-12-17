@@ -87,7 +87,7 @@ theorem reverse_reads (xs : List α) (n : Nat) :
     rw [present gone (by omega : i < xs.length)]
   rw [test, ← List.length_drop]
   exact congrArg List.reverse (reads gone (xs.drop n) n (fun j => xs[j]?)
-    (fun j => (List.getElem?_drop _ _ _).symm))
+    (fun j => by rw [List.getElem?_drop]))
 
 private theorem decompose (xs ys : List α) (i : Nat) :
     holes gone i (xs ++ ys) = holes gone i xs ++ holes gone (i+xs.length) ys := by
@@ -114,10 +114,14 @@ theorem remaining (xs : List α) (n filled : Nat) (fit : filled ≤ (holes gone 
   rw [splitAt, List.take_append_of_le_length fit, List.drop_append_of_le_length fit,
     List.filter_append]
   have no : ((holes gone n (xs.drop n)).filter (fun i => decide (i < n))) = [] := by
-    apply List.filter_eq_nil.mpr
-    intro i hi
-    have := bounds gone hi
-    simp; omega
+    cases eq : (holes gone n (xs.drop n)).filter (fun i => decide (i < n)) with
+    | nil => rfl
+    | cons i is =>
+      have hi : i ∈ (holes gone n (xs.drop n)).filter (fun i => decide (i < n)) := by rw [eq]; simp
+      obtain ⟨h, lt⟩ := List.mem_filter.mp hi
+      have := bounds gone h
+      simp at lt
+      omega
   rw [no, List.append_nil]
   refine ⟨rfl, List.filter_eq_self.mpr ?_⟩
   intro i hi

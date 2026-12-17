@@ -7,6 +7,12 @@ same three passes. It pairs arrivals with holes, appends any remaining
 arrivals and fills the holes that still matter by reading backwards from
 the old tail. A final contiguous write replaces the nonrelative suffix.
 
+The [Aeneas path](relr-rust-decode.md#mixed-edits) checks the admission,
+size, offset and encoding operations without the Python translator. Both
+Lean versions use the same [donor scan](../verification/RelrSparsePlan.lean)
+and [byte-level compaction proof](../verification/RelrSparseBytes.lean).
+The MIR check below independently checks the Rust iterator wiring.
+
 ## Which records move
 
 Let the original relative prefix contain six rows numbered 0 through 5.

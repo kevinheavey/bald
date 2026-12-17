@@ -280,7 +280,7 @@ check_dynamic_images() {
 if [[ "${1:-}" == --dynamic ]]; then
     (
         cd verification
-        compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStoreCore RelrStore RelrMapping \
+        compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStoreCore RelrStoreReads RelrStore RelrMapping \
             RelrMixed RelrElf RelrChecked
     )
     prepare_mir
@@ -298,17 +298,17 @@ fi
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay --exe LinkClosureReplay --exe LinkReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
-        RelrConvergence RelrStoreCore RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
+        RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
         RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
         RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
-        RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
+        RelrDualCompact RelrSparseBytes RelrDualScatter RelrDualInPlace RelrDualStrategy \
         RelrParsed RelrParsedHistory RelrParsedDual \
         RelrDecodeBounds RelrRustDecodeMir RelrRustDecode RelrRustDecodeTablesMir RelrRustDecodeTables \
         RelrOrderMir RelrOrderMirProof RelrOrderMirWire \
         RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
         RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \
-        RelrSparseMir RelrSparseIndices RelrSparse RelrSparseOrder \
+        RelrSparseIndices RelrSparsePlan RelrSparseMir RelrSparse RelrSparseOrder \
         RelrRustEditMir RelrRustEdit RelrValidateMir RelrValidateEdit RelrRustHistory RelrOrderMirHistory RelrDualRust RelrParsedRestart RelrParsedTags RelrReaderSpec RelrRustDecodeRestart \
         RelrObservations RelrPipeline RelrImageAudit \
         RelrColdRanges RelrColdRun RelrCold RelrColdUnpack RelrColdTables RelrColdParse \

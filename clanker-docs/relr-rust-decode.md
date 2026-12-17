@@ -17,9 +17,9 @@ The result does not require a second successful audit of the edited file.
 The [Aeneas proof](#independent-aeneas-proof) starts with file bytes.
 It recovers the RELR directory, decoded sites and signed addends. It
 also checks [one edit](#editing-the-reopened-table), [repeated RELR
-edits](#repeated-relr-edits) and [mixed edits with whole-table RELA
-publication](#mixed-edits) in Lean 4.36 without the Python translators.
-The separate Lean 4.12 checks still cover the sparse writer and schedules.
+edits](#repeated-relr-edits) and [mixed edits with sparse or whole-table
+RELA publication](#mixed-edits) in Lean 4.36 without the Python translators.
+The Lean 4.12 checks also inspect the sparse iterator graph and schedules.
 
 ## What is compiled
 
@@ -232,11 +232,32 @@ any finite history of admissible requests. Each step reads the current
 RELR table. `Mixed.lookupEq` uses the extracted directory search to find
 `DT_RELA`, `DT_RELASZ` and optional `DT_RELACOUNT`, then looks up the file
 offset through the first matching load segment. The RELR editor returns
-the records that still need RELA entries. A Lean adapter removes old rows
-by address and appends those records. A refusal by either table discards
-the whole attempted patch. Success commits both queues in order. Lean
-checks every attempt, the final bytes and both reservations.
+the records that still need RELA entries. The caller model tries a
+sparse update when there is no export rebuild or TLS template. If the
+probe fails, it drops all tentative RELA writes and starts the whole-table
+writer with the original RELR queue. A final refusal preserves the old
+bytes and reservations. Lean compares every attempt and the final state.
 
+* [sparseAdmission](../verification/aeneas/RelrSparseBounds.lean)
+  checks the production extent macro. A missing count, mismatched
+  address or size, invalid span, excessive relative count or more than
+  4,096 nonrelative rows rules out an in-place update.
+* [sparseWrites](../verification/aeneas/RelrSparseWrite.lean) uses the
+  extracted arithmetic, encoder and capacity check. The shared
+  [iterator model](../verification/RelrSparsePlan.lean) proves the exact
+  destinations and donor order. Success updates size and count only.
+  [sparseResult](../verification/aeneas/RelrSparseResult.lean) reads
+  the queue back from the byte store. For an initially partitioned
+  table that fits, with the two tag fields outside the new data, the
+  relative prefix is a permutation of the rebuilt prefix. The remaining
+  rows have identical bytes in identical order.
+* [symbolEq and payloadEq](../verification/aeneas/RelrChanges.lean)
+  check the Rust symbol lookup and TLS refill functions. This includes
+  the RISC-V wrapping bias, x86-64 module pairs and AArch64 descriptors.
+  [rebuildEq](../verification/aeneas/RelrRetell.lean) connects them
+  to the modeled caller. Removed symbols disappear before renumbering,
+  and an out-of-range symbol aborts the attempt. TLS edits can append,
+  remove or update local rows, or queue an addend in `.rela.plt`.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
   assume stable Boolean sorting and partition search on a partitioned
@@ -261,24 +282,26 @@ checks every attempt, the final bytes and both reservations.
   checks each piece at the copy. The parallel scheduler, pointer operations
   and file I/O remain outside Aeneas.
 
-The caller supplies the destination reservation. Each step requires a
-mapped, in-bounds RELA table with address and size tags. The old table
-may reside elsewhere. The proof covers the whole-table case without TLS
-changes or symbol renumbering. It does not establish that a given patch
-will select this path or model missing destinations.
+Each step assumes an existing mapped RELA table with address and size
+tags, valid arithmetic bounds and admissible committed writes. The caller
+supplies the reservation, machine and relocation kind, export index,
+symbol and slot predicates, TLS changes and optional PLT section extent.
+The reader uses current bytes at that extent. Construction of these inputs,
+missing RELA destinations and the unsafe row load remain outside Aeneas.
+Lean models the branch selection, filters, iterators and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
-publication sequence and the sparse in-place path. The [Rust replay
-test](../crates/bald-elf-replace-tables/src/replay.rs) exercises the
-in-place writer and compares the complete mapped file to sequential
-writes after every transition.
+publication sequence and sparse iterator graph. The [Rust replay
+test](../crates/bald-elf-replace-tables/src/replay.rs) compares the
+complete mapped file with sequential writes after every transition.
 
 ## Connecting the two Lean versions
 
 [RelrReaderSpec](../verification/RelrReaderSpec.lean) defines a table
 result from the file length and byte function. Its successful result
-contains both row offsets and the ordered sites. Both toolchains compile
-this same source. The Aeneas script renames two uses of a Lean library
-lemma in the copied mapping proof for Lean 4.36.
+contains both row offsets and the ordered sites. Both toolchains also compile
+the same compaction, scatter and byte-store proofs. The Aeneas script
+updates the names of the mapping lemma and list flat-map operations in
+temporary copies for Lean 4.36.
 
 * Under Lean 4.36, [RelrReaderBytes](../verification/aeneas/RelrReaderBytes.lean)
   and [RelrReaderTags](../verification/aeneas/RelrReaderTags.lean) relate

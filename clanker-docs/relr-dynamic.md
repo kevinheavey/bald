@@ -75,7 +75,7 @@ export LEAN_PATH="$(mktemp -d)"
 (
     cd verification
     for m in RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions \
-        RelrStore RelrMapping RelrMixed RelrElf RelrChecked RelrDynamic RelrDynamicElf
+        RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrMixed RelrElf RelrChecked RelrDynamic RelrDynamicElf
     do
         lean -DwarningAsError=true -o "$LEAN_PATH/$m.olean" "$m.lean"
     done

@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=09d7414b8f78de78eb944306a77317478cae1605
+pin=f5bb1fd1706c2ea1763ef561c7c3fcf3f5b59e9b
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -31,11 +31,15 @@ trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
 # These modules also build with Lean 4.12, which uses the older if_pos names.
-for mod in RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec; do
+for mod in RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec \
+    RelrStoreReads RelrDualCompact RelrSparseBytes RelrSparseIndices RelrSparsePlan; do
     cp "$root/verification/$mod.lean" .
     if [[ $mod == RelrMapping ]]; then
         # Lean 4.36 renamed this lemma. Only its two proof references change.
         sed -i 's/List.find?_eq_some\./List.find?_eq_some_iff_append./g' RelrMapping.lean
+    elif [[ $mod == RelrSparseBytes ]]; then
+        # Lean 4.36 calls List.bind and its two lemmas flatMap.
+        sed -i 's/xs\.bind wire/xs.flatMap wire/;s/List\.bind_/List.flatMap_/g' RelrSparseBytes.lean
     fi
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o "$mod.olean" "$mod.lean"
 done
@@ -170,6 +174,40 @@ RS
         echo "fn put_$ty(b: &mut [u8], at: usize, v: ${scalar}64) {"
         echo "$body }"
     done
+
+    tables="$root/crates/bald-elf-replace-tables/src"
+    sparse="$tables/in_place.rs"
+    # Instantiate the actual extent macro using the same wrapper as Kani.
+    echo 'use self::RELA_SIZE as SIZE;'
+    sed -n '/^macro_rules! table_extent {/,/^}/p' "$sparse" | sed 's/bald_elf_replace_elf::span/span/'
+    sed -n '/^fn extent(/,/^}/p' "$tables/proofs/compact.rs"
+
+    # Lift the arithmetic across iterator boundaries. Lengths are supplied
+    # by the list model of the parallel filter and stable partition.
+    echo 'fn sparse_shape(split: usize, holes: usize, coming: usize) -> (usize, usize) {'
+    sed -n '/let \$relatives = /p; /let filled = /p' "$sparse" | sed 's/\$//g;s/\.len()//g'
+    echo '(relatives, filled) }'
+    echo 'fn sparse_size(relatives: usize, others: usize) -> u64 {'
+    sed -n '/^    let size = /p' "$sparse" | sed 's/others.len()/others/'
+    echo 'size }'
+    echo 'fn sparse_slot(area: Area, at: usize) -> u64 {'
+    sed -n 's/.*writes.put(\(area.offset().*\), record.encode().*/\1/p' "$sparse"
+    echo '}'
+    echo 'fn sparse_tail(area: Area, relatives: usize) -> u64 {'
+    sed -n 's/^    writes.put(\(area.offset().*\), bytes);/\1/p' "$sparse"
+    echo '}'
+    sed -n '/^pub const GONE:/p; /^pub fn renumbered(/,/^}/p' "$root/crates/bald-elf-replace-dynsym/src/lib.rs"
+
+    tls="$root/crates/bald-elf-replace-tls/src/lib.rs"
+    sed -n -E '/^pub const R_(X86_64_(DTPMOD64|DTPOFF64|TPOFF64)|AARCH64_(TLS_TPREL64|TLSDESC)|RISCV_TLS_(DTPMOD64|DTPREL64|TPREL64)):/p' "$types"
+    echo '#[derive(Clone,Copy)]'
+    sed -n '/^pub enum Machine {/,/^}/p' "$root/crates/bald-elf-replace-arch/src/lib.rs"
+    echo '#[derive(Clone,Copy)]'
+    sed -n '/^pub struct Own {/,/^}/p' "$tls"
+    echo '#[derive(Clone,Copy,PartialEq)]'
+    sed -n '/^enum SlotKind {/,/^}/p' "$tls"
+    echo '#[derive(Clone,Copy,PartialEq)]'
+    sed -n '/^enum Change {/,/^}/p; /^impl Own {/,/^}/p; /^pub fn refill(/,/^}/p; /^fn told(/,/^}/p' "$tls"
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -225,7 +263,8 @@ for mode in no yes; do
         RelrFields RelrHeaders RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
-        RelrOrder RelrWire RelrResidual RelrMapped RelrSections RelrMixed; do
+        RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
+        RelrSparseBounds RelrSparseWrite RelrSparseResult RelrChanges RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -233,7 +272,9 @@ for mode in no yes; do
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
-        mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
+        mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
+        sparseAdmission sparseWrites sparseResult Changes.symbolEq Changes.payloadEq Changes.rebuildEq \
+        Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do

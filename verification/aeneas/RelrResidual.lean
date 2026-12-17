@@ -2,7 +2,7 @@ import RelrOrder
 import RelrWire
 
 /-! Whole-table RELA publication. The caller supplies the offsets of
-dynamic value fields. Symbol renumbering and TLS edits are out of scope. -/
+dynamic value fields and the rows prepared by RelrRetell. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open decode Edit Reader
@@ -27,7 +27,7 @@ def encodeAll : List Rela → Result (List Nat)
     let rest ← encodeAll xs
     ok (bs.val.map UScalar.val ++ rest)
 
-private theorem encoded (xs : List Rela) : encodeAll xs = ok (xs.flatMap wire) := by
+theorem encoded (xs : List Rela) : encodeAll xs = ok (xs.flatMap wire) := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>

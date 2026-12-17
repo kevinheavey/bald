@@ -1,5 +1,3 @@
-import RelrDual
-
 /-!
 Unbounded compaction of the relative prefix of .rela.dyn. A sparse
 write is a position and an entire record. The source is an immutable
@@ -7,8 +5,6 @@ snapshot, so donated rows are read at their old offsets. Neither values
 nor addresses of different rows are required to be distinct here.
 -/
 namespace Relr.Dual.Compact
-
-open Store History Refinement Mixed
 
 section Lists
 variable {α : Type} (gone : α → Bool)
@@ -93,7 +89,7 @@ theorem hole_balance (old coming : List α) :
   have h := balance gone old coming
   rw [replacements, List.length_append] at h
   have len : (front gone old coming).length = min (split gone old coming) old.length :=
-    List.length_take _ _
+    by rw [front, List.length_take]
   have empty (ge : old.length ≤ split gone old coming) : donors gone old coming = [] := by
     simp [donors, List.drop_eq_nil_of_le ge, survivors]
   dsimp only
@@ -147,7 +143,7 @@ private theorem scatter_exact (xs supply : List α) (i : Nat)
       obtain ⟨positions, values, perm⟩ := ih supply (i+1) (by omega)
       dsimp only
       rw [scatter.eq_def]
-      simp only [stay, dense, scatter, holes, hx, Bool.false_eq_true, if_false, List.cons_append,
+      simp only [stay, dense, holes, hx, Bool.false_eq_true, if_false, List.cons_append,
         positions, values, List.length_cons]
       refine ⟨?_, trivial, .cons _ perm⟩
       rw [show i + (xs.length + 1) = i + 1 + xs.length by omega,
