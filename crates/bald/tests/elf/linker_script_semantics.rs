@@ -6818,3 +6818,22 @@ fn lld_each_insert_takes_its_own_anchor_flags() {
     assert!(phdrs[index].trim_start().starts_with("LOAD") && phdrs[index].contains("RW"), "{text}");
     assert!(!phdrs.iter().any(|line| line.contains("LOAD") && line.contains(" 0x000000 0x000000 RW")), "{text}");
 }
+
+/// GNU ld's INFO keeps SEC_LOAD only from loadable inputs, so an INFO section
+/// of non-allocated contents takes no room in its load region.
+#[test]
+fn gnu_info_of_unloaded_inputs_takes_no_load_room() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "i.s",
+        ".text\n.globl _start\n_start: ret\n.data\n.quad 5\n.section .info,\"\",@progbits\n.quad 4\n\
+         .section .aft,\"aw\"\n.byte 1\n",
+    );
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text) }} > ROM .data : {{ *(.data) }} > RAM AT> ROM\n\
+         .inf (INFO) : {{ *(.info) }} > RAM AT> ROM .after : {{ *(.aft) }} > RAM AT> ROM\n\
+         ld = LOADADDR(.data); la = LOADADDR(.after); }}\n"
+    );
+    let exe = link_ok(&t, "i", &script, &[]);
+    assert_eq!(sym(&exe, "la") - sym(&exe, "ld"), 8);
+}
