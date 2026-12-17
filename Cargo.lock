@@ -21287,8 +21287,8 @@ name = "bald-response-bytes"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-byte-search",
  "bald-native-argv",
- "libc",
 ]
 
 [[package]]

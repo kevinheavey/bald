@@ -1,6 +1,6 @@
 // Run the same loop and frame contract over bounded storage. Every access,
 // push and pop below is checked. No index supplied by expand_all is assumed.
-use super::{Quoting, Source, Span, same_span, same_spans, token_bytes as same_bytes};
+use super::{OUTER_TEXT, Quoting, Source, Span, same_span, same_spans, token_bytes as same_bytes};
 type Result<T> = std::result::Result<T, std::convert::Infallible>;
 
 // The longest result is "a x y r z". A frame has at most three spans.

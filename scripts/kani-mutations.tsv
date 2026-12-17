@@ -14,14 +14,14 @@ DRV3.escape	response	outer_escaped_response_tokens	index += bald_response_bytes:
 DRV3.escaped	response/expansion.rs	escaped_references_preserve_expansion_order	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
 DRV3.missing	response/expansion.rs	missing_escaped_marker_stays_literal	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
 DRV3.native	response	native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename	self.expanded.push(literal);	let _ = literal;	expanded.iter().len() == usize::from(!readable)
-DRV3.nested	response	nested_response_tokens	let bytes = &data.as_bytes()[..data_len];	let bytes = &data.as_bytes()[..=data_len];	actual.start == expected.start && actual.end == expected.end
+DRV3.nested	response	nested_response_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end
 DRV3.order	response/expansion.rs	nested_response_files_splice_tokens_in_place	self.expanded.extend_from_slice(rest);	for span in rest.iter().rev() { self.expanded.push(*span); }	word.as_bytes()[0] == want.as_bytes()[0]
 DRV3.outer	response/expansion.rs	missing_outer_file_preserves_the_entire_command	self.expanded.extend_from_slice(rest);	let _ = rest;	actual.iter().len() == expected.len()
-DRV3.plain	response	outer_plain_response_tokens	let data_len = self.buffers[buffer].len();	let data_len = self.buffers[buffer].len().saturating_sub(1);	actual.len() == expected.len()
+DRV3.plain	response	outer_plain_response_tokens	let bytes = if GNU { &bytes[..nul] } else { bytes };	let bytes = if GNU { &bytes[..nul] } else { &bytes[..bytes.len().saturating_sub(1)] };	actual.len() == expected.len()
 DRV3.readable	response	decoded_child_response_has_two_words	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth + 1)))	        Ok(Some((self.escape_nested(spans, response_depth + 1), response_depth)))	*level == *target
-DRV3.retained	response	decoded_prefix_survives_child_tokens	let bytes = &data.as_bytes()[..data_len];	let bytes = &data.as_bytes()[..=data_len];	actual.start == expected.start && actual.end == expected.end
+DRV3.retained	response	decoded_prefix_survives_child_tokens	                    spans.push(Span::buffer(buffer, start, index));	                    spans.push(Span::buffer(buffer, start, index - 1));	actual.start == expected.start && actual.end == expected.end
 DRV3.word	response-bytes/quoting.rs	escaped_word_stops_at_the_outer_tail	Some(value) => Step { consumed: 2,	Some(value) => Step { consumed: 3,	actual == expected
-DRV3.zero	response	empty_child_has_no_response_tokens	let bytes = &data.as_bytes()[..data_len];	let bytes = &data.as_bytes()[..=data_len];	actual.len() == expected.len()
+DRV3.zero	response	empty_child_has_no_response_tokens	let bytes = if GNU { &bytes[..nul] } else { bytes };	let bytes = if GNU { &bytes[..nul] } else if bytes.is_empty() { b"\0" } else { bytes };	actual.len() == expected.len()
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 DRV6	bumpalloc-classes	least_sufficient_bucket	(size + 15) >> 4	(size + 16) >> 4	super::bucket_size(class - 1) < n && n <= size && size <= super::MAGAZINE_LIMIT
