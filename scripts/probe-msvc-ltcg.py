@@ -688,7 +688,10 @@ def main():
         print("Automatic /LTCG")
         # Exercise Native Tools discovery without a DLL override. The main
         # matrix also uses explicitly staged toolsets with the same headers.
-        if os.name == "nt" and Path(env.get("VCToolsInstallDir", "")) / "bin/Hostx64/x64" == tools:
+        # os.environ is case-insensitive on Windows. Its plain dict copy
+        # contains uppercase keys, so mixed-case lookups there silently fail.
+        installed = os.environ.get("VCToolsInstallDir")
+        if os.name == "nt" and installed and Path(installed) / "bin/Hostx64/x64" == tools:
             native = env.copy()
             native.pop("BALD_C2_DLL", None)
             compile_units(root, tools, native, {"f": "int entry(void) { return 42; }"}, {"f"})

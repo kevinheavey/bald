@@ -351,7 +351,33 @@ archive case. The build used the ci-test profile with opt-level 2.
 | 14.51 | 39.17 / 38.83 | 47.80 / 45.96 | 47.70 / 47.17 |
 | 14.52 | 41.23 / 41.43 | 50.63 / 47.70 | 50.21 / 49.01 |
 
-### Full and incremental code generation on Windows
+### In-process Rust backend on Windows
+
+The [Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50128020415/attempts/2)
+tested automatic `/LTCG` with the DLL selected for each toolset. It passed on
+14.35, 14.44, 14.50, 14.51 and 14.52, including rejection of mismatched
+14.50/14.44 objects. The separate compiler-bound Rust companion passed
+validation with C2 19.52.37032.0. Here are the 14.44 median milliseconds
+over eight rounds with fresh output paths.
+
+| Input | LINK full | Bald full | LINK incremental LTCG | Bald incremental LTCG |
+|---|---:|---:|---:|---:|
+| Small direct objects | 45.97 | 37.43 | 51.90 | 43.08 |
+| Small archive | 46.12 | 38.39 | 52.92 | 42.01 |
+| zlib 1.3.1 example | 1084.21 | 1088.87 | 895.49 | 881.59 |
+| Ninja 1.12.1 | 5319.32 | 5369.54 | 5088.70 | 5109.99 |
+
+In this run the small direct link saved 8.54 ms relative to LINK.
+The full application medians were within 1% of LINK. The samples overlap.
+Compare within each run because runner performance varies.
+
+A separate Wine 10.0 comparison used the same Windows Bald binary for
+both paths, alternating the prior BC25 C++ executable and the in-process
+Rust backend. Over eight measured rounds after warmup, medians fell from
+233 to 221 ms for the small direct link, 884 to 814 ms for zlib, and
+4368 to 4265 ms for Ninja. These include Wine process startup.
+
+### Earlier subprocess results on Windows
 
 Before moving C2 in process, the [BC25 run](https://github.com/kevinheavey/bald/actions/runs/50118462363)
 used the same optimized profile. On MSVC 14.44, median link times in
