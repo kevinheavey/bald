@@ -280,6 +280,14 @@ top-level MIR files and publication traces matched the original run.
 The comparisons used the same updated source and MIR checks in all
 three builds.
 
+Concurrent runs of the proof script can share a checkout. With explicit
+MIR and link filenames, rustc still wrote intermediate object files to
+the working directory. Parallel comparisons lost objects while archiving
+the COMDAT, binding and RELR encoder mutations. The probes that emit MIR
+and link together now set `--out-dir` to their private work directory.
+Four concurrent copies of each affected check passed with matching
+results after this change.
+
 For `--dynamic` and `--images`, the same Lean pass emits C for 19 dynamic
 replays and their local imports. The full `--images` run adds five image
 and link replays. The builder compiles each shared object file once with

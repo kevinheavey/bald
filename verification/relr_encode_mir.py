@@ -34,6 +34,8 @@ def compile_mir(src, out, *, mutant=False):
             "--crate-name",
             "bald_elf_relr",
             "--crate-type=rlib",
+            "--out-dir",
+            out.parent,
             f"--emit=mir={out},link={lib}",
             "-C",
             "overflow-checks=no",

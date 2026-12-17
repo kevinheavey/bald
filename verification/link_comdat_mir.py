@@ -217,6 +217,8 @@ def controls(directory, mir, types, flags, lib, program):
                 "--crate-name",
                 "bald_resolve_comdat",
                 "--crate-type=rlib",
+                "--out-dir",
+                directory,
                 f"--emit=mir={path},link={lib}",
                 src,
             ],

@@ -161,6 +161,8 @@ def controls(directory, deps, original):
         "-C",
         "overflow-checks=no",
         *deps,
+        "--out-dir",
+        directory,
         f"--emit=mir={first},link={directory}/librelr.rlib",
         path,
     ]
