@@ -8,10 +8,11 @@ are in `.github/workflows/simd-aeneas.yml`. Use a separate checkout if you
 also check RELR, which pins an earlier Aeneas commit. An absolute path in
 `FEARLESS_SIMD_ARCHIVE` selects an already downloaded crate.
 
-The workflow runs for pull requests and main pushes touching the five
-crates, dependency pins or proof inputs. Rust extraction, generated Lean and
-compiled modules live in a temporary directory. The check rejects unresolved
-externals, proof placeholders, Lean warnings and unexpected proof axioms.
+The workflow runs for pull requests and main pushes touching the SIMD
+crates, extracted helpers, dependency pins or proof inputs. Rust extraction,
+generated Lean and compiled modules live in a temporary directory. The
+check rejects unresolved externals, proof placeholders, Lean warnings and
+unexpected proof axioms.
 
 ## What the theorems cover
 
@@ -30,21 +31,46 @@ externals, proof placeholders, Lean warnings and unexpected proof axioms.
   position in a 16-byte merge block, including the no-match sentinel.
   `MaskProofs.archive32` and `archive64` establish per-byte equality with
   the repeated little-endian representation of a decoded offset. The slice
-  loads require a complete block. These theorems cover only the SIMD
-  expressions in these three callers. The surrounding loops, offset decoding,
-  dispatch, parser behavior and merge hash computation remain outside them.
+  loads require a complete block.
+* `Coff.plain` proves that `plain_len` returns the index of the first space,
+  tab, CR, LF, NUL, backslash or double quote, or the slice length. The proof
+  checks all 256 entries of the scalar lookup table and covers the SIMD loop
+  and iterator fallback.
+* `Archive.offsets` proves that `end` returns the exclusive end of the run
+  of offsets equal to the starting entry. It requires a complete starting
+  entry and a width of four or eight bytes. The proof includes decoding,
+  repeated 16-byte skips, scalar comparisons and a partial trailing entry.
+* `Merge.block` checks both little-endian words and the first NUL position.
+  `Merge.scan` assumes the slice contains a NUL and proves the returned
+  length includes the first NUL. For both settings of `H2`, the 32-byte
+  loop, 16-byte loop and scalar tail agree with sequential 16-byte rounds
+  before that NUL. The finalizers succeed on exactly the prefix through
+  the NUL. A disabled second hash returns zero. This specification uses
+  the production mixing and finishing functions, so it does not independently
+  validate the hash formulas.
+
+The three caller proofs use the same Rust slice size limit as `Scan.scanners`.
+They stop at the scanner interfaces. Higher-level parsing is outside the proofs.
 
 ## Trusted boundary
 
 `scripts/extract-simd-aeneas.py` selects production code by source markers.
-For the hash it removes the target-feature macro wrapper and evaluates the
-production constant tables with rustc before translation. The proof checks
-the resulting coefficients against the serial recurrence. The last three
-kernels receive the SSE2 token and any decoded offset as arguments. Review
-the source markers and these boundaries when changing the Rust structure.
+For the GDB hash it removes the target-feature macro wrapper. It evaluates
+the hash tables and COFF lookup table with rustc before translation. The
+proofs check the resulting values. The SSE2 callers receive a token as an
+argument. The isolated archive mask receives a decoded offset, whereas
+`Archive.offsets` starts from the input bytes.
+
+For the 64-bit merge scanner the harness wraps the returned tuple in a
+single-field struct and passes the const boolean as an ordinary parameter
+so Aeneas can translate the loops and closure. It specializes
+`Le::get_at::<u64>` to a checked eight-byte slice and little-endian decode.
+Review these transformations when changing the Rust structure.
 
 We trust the extractor, the Rust compiler, Charon, Aeneas, the standard
-library models including the local ASCII lowercase definition, and the
-fork's lane semantics for fearless_simd 1.3.0. CPU feature detection must
+library models and the fork's lane semantics for fearless_simd 1.3.0.
+`scripts/model-simd-aeneas.py` and `SimdStd.lean` supply ASCII lowercasing,
+little-endian native reads on x86-64, first/last chunk selection and
+iterator position using a checked counter. CPU feature detection must
 supply a valid token. The proofs do not establish machine-code correctness,
 runtime performance or support for other SIMD instruction families.

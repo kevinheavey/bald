@@ -12,6 +12,9 @@ on:
       - 'crates/bald-coff-directives/**'
       - 'crates/bald-input-archive-index/**'
       - 'crates/bald-layout-bin-merge-scan/**'
+      - 'crates/bald-layout-bin-merge-core/src/lib.rs'
+      - 'crates/bald-binary-read/src/nul_strings.rs'
+      - 'crates/bald-binary-read/src/endian.rs'
       - 'crates/bald-output-gdb-hash/**'
   push:
     branches: [main]

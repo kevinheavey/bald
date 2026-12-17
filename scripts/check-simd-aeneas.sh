@@ -43,33 +43,24 @@ tar xzf "$archive"
 rustc --crate-type rlib --crate-name fearless_simd --edition 2024 --cfg 'feature="std"' \
     "$crate/src/lib.rs" -o libfearless_simd.rlib
 python3 "$root/scripts/extract-simd-aeneas.py" "$root"
-for name in kernels hash masks; do
+for name in kernels hash masks callers; do
     "$fork/charon/bin/charon" rustc --preset=aeneas --sysroot "$(rustc --print sysroot)" --dest-file "$name.llbc" -- \
-        --crate-name "$name" --crate-type lib --edition 2024 -A dead_code \
+        --crate-name "$name" --crate-type lib --edition 2024 --cfg 'feature="simd"' -A dead_code \
         --extern fearless_simd=libfearless_simd.rlib "$name.rs"
     "$fork/bin/aeneas" -backend lean -checks -no-progress-bar -all-computable \
         -sequential -dest . "$name.llbc"
 done
 
-# Supply the sole missing standard-library model. All other externals must
-# resolve to definitions in the pinned backend.
-python3 - <<'PY'
-from pathlib import Path
-path = Path("Hash.lean")
-src = path.read_text()
-decl = "axiom core.num.U8.to_ascii_lowercase : Std.U8 → Result Std.U8"
-if src.count(decl) != 1:
-    raise SystemExit("Review the u8::to_ascii_lowercase model")
-path.write_text(src.replace(decl, """def core.num.U8.to_ascii_lowercase (c : Std.U8) : Result Std.U8 :=
-  ok ⟨if c.bv > 64#8 && c.bv < 91#8 then c.bv ||| 32#8 else c.bv⟩"""))
-PY
-cp "$root"/verification/aeneas/Simd{Scan,Gdb,Masks}.lean .
+python3 "$root/scripts/model-simd-aeneas.py"
+cp "$root"/verification/aeneas/Simd*.lean .
 if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; then
     exit 1
 fi
-for mod in Kernels Hash Masks SimdScan SimdGdb SimdMasks; do
+for mod in Kernels Hash Masks SimdStd Callers SimdScan SimdGdb SimdMasks \
+    SimdCommon SimdCoff SimdArchive SimdMerge; do
     "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
 done
-for theorem in Scan.scanners Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64}; do
+for theorem in Scan.scanners Gdb.equivalent MaskProofs.{directives,merge,archive32,archive64} \
+    Coff.plain Archive.offsets Merge.block Merge.scan; do
     grep -Fxq "'$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" proofs.log
 done

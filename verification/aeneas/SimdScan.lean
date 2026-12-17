@@ -72,21 +72,23 @@ theorem ctz (m : Std.U64) (hm : m ≠ 0#u64) :
   change (m.bv.ctz.setWidth 32).toNat = _
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
 
-/-- The loop invariant is that we have not advanced past the first NUL.
+/-- The loop invariant is that we have not advanced past the first matching byte.
 A zero mask preserves it. Otherwise ctz determines the exact answer. -/
-theorem locate {n : Nat} (s : Slice Std.U8) (i : Nat)
-    (hi : i ≤ first s) (he : i + n ≤ s.val.length) (hw : n ≤ 64)
+theorem locateBy {n : Nat} (p : Std.U8 → Bool) (s : Slice Std.U8) (i : Nat)
+    (hi : i ≤ s.val.findIdx p) (he : i + n ≤ s.val.length) (hw : n ≤ 64)
     (v : Fin n → Bool)
-    (hv : ∀ j, v j = true ↔ s.val[i+j.val]'(by omega) = 0#u8) :
-    (bitmask v = 0#u64 ∧ i + n ≤ first s) ∨
-    (bitmask v ≠ 0#u64 ∧ i + (offset (bitmask v)).val = first s) := by
+    (hv : ∀ j, v j = true ↔ p (s.val[i+j.val]'(by omega)) = true) :
+    (bitmask v = 0#u64 ∧ i + n ≤ s.val.findIdx p) ∨
+    (bitmask v ≠ 0#u64 ∧ i + (offset (bitmask v)).val = s.val.findIdx p) := by
+  have hitP (h : s.val.findIdx p < s.val.length) : p s.val[s.val.findIdx p] = true :=
+    ((List.findIdx_eq (p := p) h).mp rfl).1
   by_cases hm : bitmask v = 0#u64
   · left
     refine ⟨hm, ?_⟩
     by_contra! h
-    let j : Fin n := ⟨first s - i, by omega⟩
-    have hj : i + j.val = first s := by dsimp [j]; omega
-    have hx := (hv j).mpr (by simp [hj, hit s (by omega)])
+    let j : Fin n := ⟨s.val.findIdx p - i, by omega⟩
+    have hj : i + j.val = s.val.findIdx p := by dsimp [j]; omega
+    have hx := (hv j).mpr (by simp [hj, hitP (by omega)])
     have hz := lane v j.val (by omega)
     rw [hm, dite_eq_left j.isLt] at hz
     simp [hx] at hz
@@ -103,15 +105,27 @@ theorem locate {n : Nat} (s : Slice Std.U8) (i : Nat)
     have hz := (hv ⟨_, h⟩).mp t
     apply Nat.le_antisymm
     · by_contra! hlt
-      let j : Fin n := ⟨first s - i, by omega⟩
-      have hj : i + j.val = first s := by dsimp [j]; omega
-      have hx := (hv j).mpr (by simp [hj, hit s (by omega)])
+      let j : Fin n := ⟨s.val.findIdx p - i, by omega⟩
+      have hj : i + j.val = s.val.findIdx p := by dsimp [j]; omega
+      have hx := (hv j).mpr (by simp [hj, hitP (by omega)])
       have hb := BitVec.getLsbD_false_of_lt_ctz (x := (bitmask v).bv)
         (show j.val < (bitmask v).bv.ctz.toNat by omega)
       rw [lane v _ (by omega), dite_eq_left j.isLt] at hb
       exact Bool.noConfusion (hx.symm.trans hb)
-    · exact Nat.le_of_not_gt fun lt => miss s lt hz
+    · apply Nat.le_of_not_gt
+      intro lt
+      have missP := List.not_of_lt_findIdx lt
+      exact Bool.noConfusion (hz.symm.trans missP)
   · contradiction
+
+theorem locate {n : Nat} (s : Slice Std.U8) (i : Nat)
+    (hi : i ≤ first s) (he : i + n ≤ s.val.length) (hw : n ≤ 64)
+    (v : Fin n → Bool)
+    (hv : ∀ j, v j = true ↔ s.val[i+j.val]'(by omega) = 0#u8) :
+    (bitmask v = 0#u64 ∧ i + n ≤ first s) ∨
+    (bitmask v ≠ 0#u64 ∧ i + (offset (bitmask v)).val = first s) := by
+  apply locateBy (· == 0#u8) s i hi he hw v
+  simpa using hv
 
 def part (s : Slice Std.U8) (i e : Std.Usize) :=
   core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
