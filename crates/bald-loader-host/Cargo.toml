@@ -21,3 +21,4 @@ bald-error-core.workspace = true
 tempfile.workspace = true
 anyhow.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["fs"] }

@@ -3315,6 +3315,7 @@ dependencies = [
  "bald-par",
  "bald-response",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -3701,6 +3702,7 @@ dependencies = [
  "bald-output-stage",
  "bald-par",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -3747,6 +3749,7 @@ dependencies = [
  "bald-output-spare",
  "bald-par",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -3845,6 +3848,7 @@ name = "bald-path-exchange"
 version = "1.0.0"
 dependencies = [
  "libc",
+ "nix",
 ]
 
 [[package]]

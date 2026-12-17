@@ -1,7 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_input_cache_state::{CacheHandles, open_for_output, published_seal};
 use bald_output_retain::{path_beside, published, restore, retain_sealed};
-use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
 #[test]
@@ -75,8 +74,7 @@ fn a_large_snapshot_writes_over_the_previous_output() {
     // Closed again at once: an open old output is never written over.
     let (probe, source) =
         (std::fs::File::create(dir.path().join("probe")).unwrap(), std::fs::File::open(&output).unwrap());
-    // SAFETY: FICLONE takes two live descriptors and no pointers.
-    let clones = unsafe { libc::ioctl(probe.as_raw_fd(), libc::FICLONE, source.as_raw_fd()) } == 0;
+    let clones = bald_output_retain_sparse::reflink(&source, &probe).is_ok();
     drop((probe, source));
     let second = link(2).unwrap();
     // A clone costs nothing; only without one is the old file written over.

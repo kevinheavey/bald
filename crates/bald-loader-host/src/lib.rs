@@ -2,6 +2,8 @@
 #![cfg(target_os = "linux")]
 use anyhow::{Context, Result, ensure};
 use bald_response::Arguments;
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+use nix::sys::memfd::{MFdFlags, memfd_create};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::process::CommandExt;
@@ -67,19 +69,14 @@ pub fn retain(arguments: Arguments) -> Retained {
 }
 
 fn snapshot(arguments: &Arguments) -> Result<std::fs::File> {
-    // SAFETY: the name is terminated; a successful fd is immediately owned.
-    let fd = unsafe { libc::memfd_create(c"bald-expanded-arguments".as_ptr(), libc::MFD_CLOEXEC) };
-    let mut file = if fd >= 0 {
-        // SAFETY: memfd_create returned a new descriptor with no other owner.
-        unsafe { std::fs::File::from_raw_fd(fd) }
-    } else {
+    let mut file = match memfd_create(c"bald-expanded-arguments", MFdFlags::MFD_CLOEXEC) {
+        Ok(fd) => std::fs::File::from(fd),
         // Older kernels or seccomp policies may not provide memfd_create.
-        tempfile::tempfile().context("creating anonymous argument snapshot")?
+        Err(_) => tempfile::tempfile().context("creating anonymous argument snapshot")?,
     };
     if file.as_raw_fd() < 3 {
-        // SAFETY: duplicate the live file without filling a closed stdio slot.
-        let private = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
-        ensure!(private >= 0, "creating private argument descriptor");
+        // Leave closed stdio slots closed in the companion.
+        let private = fcntl(&file, FcntlArg::F_DUPFD_CLOEXEC(3)).context("creating private argument descriptor")?;
         // SAFETY: successful F_DUPFD_CLOEXEC returns an independently owned fd.
         file = unsafe { std::fs::File::from_raw_fd(private) };
     }
@@ -164,12 +161,7 @@ fn exec() -> Result<()> {
     }
     // Only this snapshot survives exec, and the companion closes it before
     // linking or forking. Large response files do not consume exec's ARG_MAX.
-    // SAFETY: this file remains owned until exec succeeds or returns an error.
-    ensure!(
-        unsafe { libc::fcntl(snapshot.as_raw_fd(), libc::F_SETFD, 0) } >= 0,
-        "preparing expanded arguments for exec: {}",
-        std::io::Error::last_os_error()
-    );
+    fcntl(&snapshot, FcntlArg::F_SETFD(FdFlag::empty())).context("preparing expanded arguments for exec")?;
     // exec preserves the process group, inherited stdio and parent-death signal.
     // It also keeps the original PID when invoked from a Linux worker thread.
     // The fork completion pipe is close-on-exec: its parent falls back to
@@ -203,7 +195,10 @@ mod tests {
         let retained = super::retain(arguments);
         assert!(matches!(retained, super::Retained::Local(_)));
         let file = super::snapshot(retained.as_ref()).unwrap();
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        assert_ne!(fcntl(&file, FcntlArg::F_GETFD).unwrap() & FdFlag::FD_CLOEXEC.bits(), 0);
         let fd = file.into_raw_fd();
+        assert!(fd >= 3);
         let command = format!("{}{fd}\0", super::REPLAY_OPTION).into_bytes();
         // SAFETY: into_raw_fd transferred ownership of the snapshot descriptor.
         let restored = unsafe {

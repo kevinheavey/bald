@@ -57,32 +57,21 @@ fn single_link(_: &std::fs::Metadata) -> bool {
 
 /// Rename `from` to `to` only if `to` does not exist.
 fn rename_new(from: &Path, to: &Path) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
+        use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
+        renameat2(AT_FDCWD, from, AT_FDCWD, to, RenameFlags::RENAME_NOREPLACE).is_ok()
+    }
+    #[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+    {
+        // nix only exposes renameat2 on glibc. Keep the no-clobber check atomic.
         use std::os::unix::ffi::OsStrExt as _;
         let (Ok(from), Ok(to)) =
             (std::ffi::CString::new(from.as_os_str().as_bytes()), std::ffi::CString::new(to.as_os_str().as_bytes()))
         else {
             return false;
         };
-        // musl lacks the renameat2 wrapper. Keep the no-clobber check atomic.
-        #[cfg(target_env = "musl")]
-        // SAFETY: two NUL-terminated paths, relative to the working directory.
-        unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            ) == 0
-        }
-        #[cfg(not(target_env = "musl"))]
-        // SAFETY: two NUL-terminated paths, relative to the working directory.
-        unsafe {
-            libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) == 0
-        }
+        interrupt::rename_new(&from, &to)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -166,27 +155,24 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
 /// The ranges of `file` that hold data, page-aligned, by `SEEK_DATA` and
 /// `SEEK_HOLE`; all of it where those are unsupported.
 fn data(file: &std::fs::File, size: u64) -> Vec<(u64, u64)> {
-    use std::os::fd::AsRawFd as _;
-    let seek = |offset: u64, whence: libc::c_int| {
-        // SAFETY: lseek on a descriptor this function borrows; the offset is
-        // read back before the descriptor is used again for positioned I/O.
-        let at = unsafe { libc::lseek(file.as_raw_fd(), offset as libc::off_t, whence) };
-        u64::try_from(at).ok()
-    };
+    use nix::errno::Errno;
+    use nix::unistd::{Whence, lseek};
     let mut ranges = Vec::new();
     let mut at = 0;
     while at < size {
-        let Some(start) = seek(at, libc::SEEK_DATA) else {
-            if ranges.is_empty() && std::io::Error::last_os_error().raw_os_error() != Some(libc::ENXIO) {
-                return vec![(0, size)];
-            }
-            break;
+        let Ok(offset) = libc::off_t::try_from(at) else {
+            return vec![(0, size)];
         };
-        let end = seek(start, libc::SEEK_HOLE).unwrap_or(size).min(size);
-        if end <= start {
-            break;
+        let start = match lseek(file, offset, Whence::SeekData) {
+            Ok(start) => start,
+            Err(Errno::ENXIO) => break,
+            Err(_) => return vec![(0, size)],
+        };
+        let end = lseek(file, start, Whence::SeekHole).map_or(size, |hole| (hole as u64).min(size));
+        if end <= start as u64 {
+            return vec![(0, size)];
         }
-        ranges.push((start, end));
+        ranges.push((start as u64, end));
         at = end;
     }
     ranges

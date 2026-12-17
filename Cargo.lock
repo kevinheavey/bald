@@ -10280,6 +10280,7 @@ dependencies = [
  "bald-par",
  "bald-response",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -14993,6 +14994,7 @@ dependencies = [
  "bald-par",
  "bald-test-support-par",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -15048,6 +15050,7 @@ dependencies = [
  "bald-par",
  "bald-test-support-par",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -15266,6 +15269,7 @@ name = "bald-path-exchange"
 version = "1.0.0"
 dependencies = [
  "libc",
+ "nix",
 ]
 
 [[package]]

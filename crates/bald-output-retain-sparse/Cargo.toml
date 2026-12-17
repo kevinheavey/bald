@@ -17,6 +17,7 @@ bald-input-name.workspace = true
 bald-output-spare.workspace = true
 bald-par.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["fs", "zerocopy"] }
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

@@ -205,58 +205,47 @@ fn verify(
 /// SEEK_DATA may conservatively report holes as data. Unsupported queries use
 /// a dense copy; an ENXIO from SEEK_DATA means the rest is a hole.
 fn data_extents(file: &File, len: u64) -> Vec<(u64, u64)> {
-    let query = |at: u64, kind| {
-        let offset = libc::off64_t::try_from(at).ok()?;
-        // SAFETY: lseek changes only this private handle's cursor. Copy uses explicit offsets.
-        let result = unsafe { libc::lseek64(file.as_raw_fd(), offset, kind) };
-        (result >= 0).then_some(result as u64)
-    };
+    use nix::errno::Errno;
+    use nix::unistd::{Whence, lseek64};
+
     let mut extents = Vec::new();
     let mut at = 0;
     while at < len {
-        let Some(start) = query(at, libc::SEEK_DATA) else {
-            if io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO) {
-                return extents;
-            }
+        let Ok(offset) = i64::try_from(at) else {
             return vec![(0, len)];
         };
-        let Some(end) = query(start, libc::SEEK_HOLE).filter(|&end| end > start) else {
+        let start = match lseek64(file, offset, Whence::SeekData) {
+            Ok(start) => start,
+            Err(Errno::ENXIO) => break,
+            Err(_) => return vec![(0, len)],
+        };
+        let Ok(end) = lseek64(file, start, Whence::SeekHole) else {
             return vec![(0, len)];
         };
-        extents.push((start.min(len), end.min(len)));
-        at = end;
+        if end <= start {
+            return vec![(0, len)];
+        }
+        extents.push(((start as u64).min(len), (end as u64).min(len)));
+        at = end as u64;
     }
     extents
 }
 
 fn copy_extent(source: &File, destination: &File, start: u64, end: u64) -> io::Result<()> {
-    let mut input = libc::loff_t::try_from(start).map_err(io::Error::other)?;
+    use nix::errno::Errno;
+    use nix::fcntl::copy_file_range;
+
+    let mut input = i64::try_from(start).map_err(io::Error::other)?;
     let mut output = input;
     let mut remaining = end - start;
     while remaining != 0 {
-        // SAFETY: live file descriptors and pointers to independent scalar
-        // offsets; the kernel copies at most the requested extent bytes.
-        let copied = unsafe {
-            libc::copy_file_range(
-                source.as_raw_fd(),
-                &mut input,
-                destination.as_raw_fd(),
-                &mut output,
-                remaining.min(1 << 30) as usize,
-                0,
-            )
-        };
-        if copied < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
+        let count = remaining.min(1 << 30) as usize;
+        match copy_file_range(source, Some(&mut input), destination, Some(&mut output), count) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "retained output was truncated")),
+            Ok(copied) => remaining -= copied as u64,
+            Err(Errno::EINTR) => continue,
+            Err(error) => return Err(error.into()),
         }
-        if copied == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "retained output was truncated"));
-        }
-        remaining -= copied as u64;
     }
     Ok(())
 }
@@ -373,6 +362,23 @@ mod tests {
         File::create(&source).unwrap().set_len(20 << 20).unwrap();
         bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false)).unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), std::fs::read(&destination).unwrap());
+    }
+
+    #[test]
+    fn copying_one_extent_preserves_both_cursors_and_the_surrounding_bytes() {
+        use std::io::{Seek as _, SeekFrom};
+        let mut source = tempfile::tempfile().unwrap();
+        let mut destination = tempfile::tempfile().unwrap();
+        source.write_all_at(b"abcdefgh", 0).unwrap();
+        destination.write_all_at(b"01234567", 0).unwrap();
+        source.seek(SeekFrom::Start(1)).unwrap();
+        destination.seek(SeekFrom::Start(7)).unwrap();
+        copy_extent(&source, &destination, 2, 5).unwrap();
+        assert_eq!(source.stream_position().unwrap(), 1);
+        assert_eq!(destination.stream_position().unwrap(), 7);
+        let mut bytes = [0; 8];
+        destination.read_exact_at(&mut bytes, 0).unwrap();
+        assert_eq!(&bytes, b"01cde567");
     }
 
     #[test]

@@ -14,9 +14,8 @@ struct Undo {
 static UNDO: AtomicPtr<Undo> = AtomicPtr::new(std::ptr::null_mut());
 
 fn stamp(path: &std::ffi::CStr) -> Option<libc::stat> {
-    let mut value = std::mem::MaybeUninit::uninit();
-    // SAFETY: lstat initializes the record on success. The path is NUL terminated.
-    unsafe { (libc::lstat(path.as_ptr(), value.as_mut_ptr()) == 0).then(|| value.assume_init()) }
+    // The handler passes a CStr so nix can call lstat without allocating.
+    nix::sys::stat::lstat(path).ok()
 }
 
 pub(super) fn remember(output: &Path, previous: &Path) -> Option<u64> {
@@ -53,16 +52,37 @@ fn restore(staged: Option<&std::ffi::CStr>) {
         && now.st_mtime == was.st_mtime
         && now.st_mtime_nsec == was.st_mtime_nsec
     {
-        // SAFETY: both paths remain live. Never overwrite a new build's file.
-        unsafe {
-            libc::syscall(
-                libc::SYS_renameat2,
-                libc::AT_FDCWD,
-                path.as_ptr(),
-                libc::AT_FDCWD,
-                undo.previous.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            );
-        }
+        rename_new(path, &undo.previous);
     }
+}
+
+// Use a direct syscall in the signal handler, including on glibc.
+pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
+    // SAFETY: both paths are NUL-terminated and live throughout the syscall.
+    unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        ) == 0
+    }
+}
+
+#[test]
+fn rollback_leaves_a_competing_dangling_symlink_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("app.tmp");
+    let previous = dir.path().join("app");
+    std::fs::write(&output, b"old").unwrap();
+    std::os::unix::fs::symlink("missing", &previous).unwrap();
+    let from = CString::new(output.as_os_str().as_bytes()).unwrap();
+    let to = CString::new(previous.as_os_str().as_bytes()).unwrap();
+    assert!(stamp(&to).is_some());
+    assert!(!super::rename_new(&output, &previous));
+    assert!(!rename_new(&from, &to));
+    assert_eq!(std::fs::read_link(&previous).unwrap(), Path::new("missing"));
+    assert_eq!(std::fs::read(&output).unwrap(), b"old");
 }
