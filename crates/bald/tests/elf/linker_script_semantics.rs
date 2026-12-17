@@ -7605,3 +7605,21 @@ fn link_order_tables_of_separate_descriptions_stay_apart() {
         assert_eq!(contents(&exe, ".m"), [0xc, 0xf, 9, 1, 2], "{name}");
     }
 }
+
+/// ld.lld's `. |= n` combines the location counter's address with `n` and
+/// moves there, as `. = . | n` does: the section's address is not added
+/// twice.
+#[test]
+fn lld_bitwise_assignment_to_dot_moves_to_the_address() {
+    let Some(t) = object_fixture() else { return };
+    for op in [". |= 0x100;", ". = . | 0x100;"] {
+        let exe = link_ok(
+            &t,
+            "dotor",
+            &format!("SECTIONS {{ .text 0x800 : {{ *(.text) }} .data 0x1000 : {{ *(.data) {op} x = .; }} }}\n"),
+            &["-flavor", "ld.lld", "--no-fork"],
+        );
+        assert_eq!(sym(&exe, "x"), 0x1108, "{op}");
+    }
+}
+
