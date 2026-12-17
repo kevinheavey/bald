@@ -139,7 +139,7 @@ private theorem window_step (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat)
         apply Nat.eq_of_testBit_eq
         intro i
         cases i with
-        | zero => simp; omega
+        | zero => simp <;> omega
         | succ i => simp [Nat.testBit_succ, Nat.or_div_two, show (2 * a + 1) / 2 = a by omega]
       simp [window, mark, lo]
     rw [mark_next w hw n c x e, window, if_neg (by simp [e]), ih]
@@ -285,7 +285,8 @@ private abbrev modulus64 : Nat := 2 ^ 64
 
 private theorem or_split (k lo hi : Nat) (small : lo < 2 ^ k) :
     (lo ||| (hi * 2^k)) = lo + hi * 2^k := by
-  rw [Nat.mul_comm hi, Nat.add_comm lo, Nat.mul_add_lt_is_or small]
+  rw [Nat.mul_comm hi, Nat.add_comm lo]
+  first | rw [Nat.two_pow_add_eq_or_of_lt small] | rw [Nat.mul_add_lt_is_or small]
   apply Nat.eq_of_testBit_eq
   intro i
   simp [Bool.or_comm]
@@ -428,7 +429,7 @@ theorem scanPack_eq (w : Nat) (hw : w = 4 ∨ w = 8) (wrap : Nat → Nat)
           rw [← eq] at rest
           simp only [Option.map_some, scanPack, pack, paired, ← eq, direct, step]
           split
-          · exact direct
+          · first | rfl | exact direct
           · rename_i nz
             have raw := Nat.lt_of_lt_of_le (less nz) hk
             have norm := rest nz
@@ -462,5 +463,61 @@ theorem machineEncode_eq (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
   scanPack_eq w hw (· % modulus64) (rotateMark w) (fun _ _ => Nat.mod_add_mod _ _ _)
     _ _ none xs [] hs (Nat.le_refl _) (Nat.le_refl _) (fun _ _ => Nat.zero_le _)
     (fun x hx c => rotateMark_eq w hw c x (hf x hx))
+
+def EvenSites (xs : List Nat) : Prop := ∀ x ∈ xs, x % 2 = 0
+
+theorem evenCons (x : Nat) (xs : List Nat) :
+    EvenSites (x :: xs) ↔ x % 2 = 0 ∧ EvenSites xs := by
+  simp only [EvenSites, List.forall_mem_cons]
+
+theorem evenSkip {x : Nat} (hx : x % 2 = 0) (xs : List Nat)
+    (ok : EvenSites (skip x xs)) : EvenSites xs := by
+  induction xs with
+  | nil => exact ok
+  | cons y ys ih =>
+    rw [skip] at ok
+    split at ok
+    · rename_i eq
+      exact (evenCons _ _).mpr ⟨eq ▸ hx, ih ok⟩
+    · exact ok
+
+private theorem evenMark (w : Nat) (hw : w = 4 ∨ w = 8) (c x b : Nat)
+    (hc : c % 2 = 0) (hx : x < 2^64) (ok : rotateMark w c x = some b) :
+    x % 2 = 0 := by
+  unfold rotateMark at ok
+  dsimp only at ok
+  rw [rotateIndex_eq w hw c x hx] at ok
+  split at ok
+  · rename_i accepted
+    change (x + 2^64 - c % 2^64) % 2^64 / w + (x + 2^64 - c % 2^64) % 2^64 % w * (2^64 / w) < slots w at accepted
+    rcases hw with rfl | rfl <;> simp [slots] at accepted <;> omega
+  · contradiction
+
+/-- The parity check lives only on literals. Show separately that
+a bitmap cannot absorb the first offending site, even after wrap. -/
+theorem evenPair (w : Nat) (hw : w = 4 ∨ w = 8) (c m : Nat) (xs : List Nat)
+    (hc : c % 2 = 0) (hx : ∀ x ∈ xs, x < 2^64)
+    (ok : EvenSites (pairScan (rotateMark w c) m xs).2) :
+    EvenSites xs := by
+  match xs with
+  | [] => exact ok
+  | [x] =>
+    rw [pairScan] at ok
+    cases a : rotateMark w c x with
+    | none => simpa [a] using ok
+    | some b =>
+      exact (evenCons _ _).mpr ⟨evenMark w hw c x b hc (hx x (by simp)) a, by simp [EvenSites]⟩
+  | x :: y :: ys =>
+    rw [pairScan] at ok
+    cases a : rotateMark w c x with
+    | none => simpa [a] using ok
+    | some b =>
+      refine (evenCons _ _).mpr ⟨evenMark w hw c x b hc (hx x (by simp)) a, ?_⟩
+      cases d : rotateMark w c y with
+      | none => simpa [a, d] using ok
+      | some e =>
+        refine (evenCons _ _).mpr ⟨evenMark w hw c y e hc (hx y (by simp)) d, ?_⟩
+        exact evenPair w hw c (m ||| b ||| e) ys hc
+          (fun z h => hx z (by simp [h])) (by simpa [a, d] using ok)
 
 end Relr

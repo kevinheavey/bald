@@ -137,10 +137,30 @@ fn the_writer_sets_each_reserved_byte_exactly_once() {
 #[cfg(test)]
 #[derive(Default)]
 struct WatchedWord {
+    offset: usize,
+    size: usize,
+    limit: usize,
+    watch: usize,
     writes: usize,
     hits: u8,
     bytes: [u8; 8],
     scratch: [u8; 8],
+}
+
+#[cfg(test)]
+impl super::RelrTarget for WatchedWord {
+    fn slot(&mut self, range: std::ops::Range<usize>) -> &mut [u8] {
+        assert!(range.start == self.offset + self.writes * self.size);
+        assert!(range.end == range.start + self.size && range.end <= self.limit);
+        // Identify the whole target as writable for Kani's loop contract.
+        *self = Self { writes: self.writes + 1, ..*self };
+        if range.contains(&self.watch) {
+            self.hits += 1;
+            &mut self.bytes[..range.len()]
+        } else {
+            &mut self.scratch[..range.len()]
+        }
+    }
 }
 
 // Track the whole slot containing an arbitrary file byte. Writes to
@@ -156,26 +176,20 @@ fn written(table: &RelrSlots, limit: usize, watch: usize, data: u64) -> (Watched
     let mask = if size == 4 { u64::from(u32::MAX) } else { u64::MAX };
     let value = if owner < count { data & mask } else { 1 };
     let expected = (original & !mask) | value;
-    let file = table.write(
-        WatchedWord { bytes: original.to_le_bytes(), ..WatchedWord::default() },
-        |file, range| {
-            assert!(range.start == offset + file.writes * size);
-            assert!(range.end == range.start + size && range.end <= limit);
-            file.writes += 1;
-            if range.contains(&watch) {
-                file.hits += 1;
-                &mut file.bytes[..range.len()]
-            } else {
-                &mut file.scratch[..range.len()]
-            }
-        },
+    let mut file = WatchedWord { offset, size, limit, watch, bytes: original.to_le_bytes(), ..WatchedWord::default() };
+    table.write(
+        &mut file,
         |i| {
             assert!(i < count);
             if i == owner { data } else { kani::any() }
         },
         |file, i| {
             let written = inside && owner < i;
-            file.writes == i
+            file.offset == offset
+                && file.size == size
+                && file.limit == limit
+                && file.watch == watch
+                && file.writes == i
                 && file.hits == u8::from(written)
                 && u64::from_le_bytes(file.bytes) == if written { expected } else { original }
         },
@@ -188,6 +202,7 @@ fn written(table: &RelrSlots, limit: usize, watch: usize, data: u64) -> (Watched
 #[cfg(test)]
 #[kani::proof]
 #[kani::unwind(9)]
+#[kani::solver(minisat)]
 fn the_production_loop_writes_the_entire_reservation() {
     let (offset, length, limit, count, watch): (usize, usize, usize, usize, usize) = kani::any();
     let size = if kani::any() { 4_usize } else { 8 };
@@ -227,6 +242,7 @@ fn the_production_loop_writes_the_entire_reservation() {
 #[cfg(test)]
 #[kani::proof]
 #[kani::unwind(9)]
+#[kani::solver(minisat)]
 fn the_written_reservation_preserves_loader_effects() {
     let (count, slots, i): (usize, usize, usize) = kani::any();
     let size = if kani::any() { 4_usize } else { 8 };

@@ -14,10 +14,10 @@ SRC = ROOT / "crates/bald-output-dyn-relocs/src/lib.rs"
 
 def extract(mir):
     # Exclude unrelated linker operations and constants, retaining the
-    # two concrete write_relr callbacks used by the generic writer.
+    # concrete slot method and word reader used by the generic writer.
     body = mir.read_text()
     selected = re.findall(
-        r"^fn (?:write_relr[^\n]*|<impl at [^\n]*>::(?:checked|write|range|emit)"
+        r"^fn (?:<impl at [^\n]*>::slot\([^\n]*|write_relr[^\n]*|<impl at [^\n]*>::(?:checked|write|range|emit)"
         r"\([^\n]*RelrSlots[^\n]*) \{\n.*?^\}",
         body,
         flags=re.DOTALL | re.MULTILINE,
@@ -94,25 +94,15 @@ def emit_word(dest, rhs, e):
 def transfer(dest, rhs, e):
     if m := re.fullmatch(r"RelrSlots::range\(copy _1, (.*)\)", rhs):
         e[dest] = f"(range t {operand(m[1], e)})"
-    elif rhs == "&mut _11":
-        e[dest] = "borrow"
-    elif m := re.fullmatch(r"\((copy _\d+), (move _\d+)\)", rhs):
-        check(operand(m[1], e) == "borrow", rhs)
-        e[dest] = operand(m[2], e)
-    elif m := re.fullmatch(
-        r"<impl Fn\(&mut T, std::ops::Range<usize>\) -> &mut \[u8\] as "
-        r"Fn<\(&mut T, std::ops::Range<usize>\)>>::call\((.*), (.*)\)",
-        rhs,
-    ):
-        check(operand(m[1], e) == "slot", rhs)
+    elif m := re.fullmatch(r"<T as RelrTarget>::slot\(copy _2, (.*)\)", rhs):
         e[dest] = "target"
-        return f"let target ← slot limit {operand(m[2], e)}\n"
+        return f"let target ← slot limit {operand(m[1], e)}\n"
     elif m := re.fullmatch(
         r"RelrSlots::emit::<&impl Fn\(usize\) -> u64>\(copy _1, (.*?), (.*?), (.*?)\)", rhs
     ):
         target, i, data = (operand(a, e) for a in m.groups())
         check(target == "target", rhs)
-        e["_11"] = f"(command :: {e['_11']})"
+        e["_2"] = f"(command :: {e['_2']})"
         return f"let command ← issue t target {i} {data}\n"
     else:
         return None
@@ -168,13 +158,13 @@ def emit(funcs, *, wrapper=True):
     )
     define(
         "slot (limit : Nat) (r : Span) : Option Span",
-        "fn write_relr::{closure#0}(_1: &Closure, _2: &mut &mut [u8], _3: std::ops::Range<usize>) -> &mut [u8]",
-        {"_2": "limit", "_3": "r"},
+        "::slot(_1: &mut [u8], _2: std::ops::Range<usize>) -> &mut [u8]",
+        {"_1": "limit", "_2": "r"},
         call=read,
     )
     define(
         "wordAt (data : List Nat) (i : Nat) : Option Nat",
-        "fn write_relr::{closure#1}(_1: &Closure, _2: usize) -> u64",
+        "fn write_relr::{closure#0}(_1: &Closure, _2: usize) -> u64",
         {"((*_1).0: &[u64])": "data", "_2": "i"},
         call=read,
     )
@@ -196,27 +186,26 @@ def emit(funcs, *, wrapper=True):
     )
     writer = only(
         funcs,
-        "::write(_1: &RelrSlots, _2: T, _3: impl Fn(&mut T, std::ops::Range<usize>) -> &mut [u8], "
-        "_4: impl Fn(usize) -> u64) -> T",
+        "::write(_1: &RelrSlots, _2: &mut T, _3: impl Fn(usize) -> u64) -> ()",
     )
 
     def cut(pc, e, visited):
         if pc == 1 and visited:
-            return f"return .again {e['_7']} {e['_6']}"
+            return f"return .again {e['_5']} {e['_2']}"
 
     def entry(pc, e, _):
         if pc == 1:
-            return f"loop t limit data (t.slots + 1) {e['_5']} {e['_7']} {e['_6']}"
+            return f"loop t limit data (t.slots + 1) {e['_4']} {e['_5']} {e['_2']}"
 
-    state = {"_3": "slot", "_4": "data", "_5": "n", "_6": "acc", "_7": "i"}
+    state = {"_2": "acc", "_3": "data", "_4": "n", "_5": "i"}
     step = paths(
         writer,
         state,
-        lambda e: f"return .stop {e['_0']}.reverse",
+        lambda e: f"return .stop {e['_2']}.reverse",
         start=1,
         call=transfer,
         stop=cut,
-        writes=("_6", "_7"),
+        writes=("_5",),
     )
     out.append(
         block(
@@ -284,8 +273,8 @@ def section_driver(funcs):
         elif m := re.fullmatch(r"Closure \{ words: (.*) \}", rhs):
             value = operand(m[1], e)
         elif m := re.fullmatch(
-            r"RelrSlots::write::<&mut \[u8\], Closure, Closure>"
-            r"\((.*), copy _1, const ZeroSized: Closure, (.*)\)",
+            r"RelrSlots::write::<\[u8\], Closure>"
+            r"\((.*), copy _1, (.*)\)",
             rhs,
         ):
             check("effect" not in e, rhs)
@@ -340,11 +329,11 @@ def section_driver(funcs):
     )
 
 
-# Compile the same generic functions with the actual two slice adapters.
+# Compile the same generic functions with the actual slot method and word reader.
 # Control runs compare resulting bytes, including those outside the table.
 PROBE = """
 fn write_relr(out: &mut [u8], table: RelrSlots, words: &[u64]) {
-    table.write(out, |out, range| &mut out[range], |i| words[i]);
+    table.write(out, |i| words[i]);
 }
 
 fn main() {

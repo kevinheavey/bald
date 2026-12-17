@@ -287,7 +287,7 @@ fi
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \
         RelrDualCompact RelrDualScatter RelrDualInPlace RelrDualStrategy \
         RelrParsed RelrParsedHistory RelrParsedDual \
-        RelrRustDecodeMir RelrRustDecode RelrRustDecodeTablesMir RelrRustDecodeTables \
+        RelrDecodeBounds RelrRustDecodeMir RelrRustDecode RelrRustDecodeTablesMir RelrRustDecodeTables \
         RelrOrderMir RelrOrderMirProof RelrOrderMirWire \
         RelrRustDecodeImageMir RelrRustDecodeImage RelrParsedRecords RelrRustDecodeRestore \
         RelrRustEncodeMir RelrRustEncode RelrRustSettleMir RelrRustSettle RelrRustEmitMir RelrRustEmit \

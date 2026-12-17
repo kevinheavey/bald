@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Check the RELR encoder, settlement, writer and decoder in both overflow modes.
+set -euo pipefail
+if (( $# != 1 )); then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
+    exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+fork=$(cd "$1" && pwd)
+pin=63f57c6643712b931b7b26ae2154cdd5d8a998ee
+if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
+      $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
+    echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
+    exit 1
+fi
+if [[ ! -x $fork/bin/aeneas || ! -x $fork/charon/bin/charon ]]; then
+    echo "Build Charon and Aeneas first. See clanker-docs/relr-rust-encode.md" >&2
+    exit 1
+fi
+
+# Resolve the fork's Lean environment before leaving the Lake project.
+cd "$fork/backends/lean"
+unset LEAN_PATH
+libs=$(lake env printenv LEAN_PATH)
+lean="$(lean --print-prefix)/bin/lean"
+"$lean" --version | grep -F 'version 4.36.0,'
+export RUSTUP_TOOLCHAIN=nightly-2026-11-25
+export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+out=$(mktemp -d)
+trap 'rm -r -- "$out"' EXIT
+cd "$out"
+export LEAN_PATH="$out"
+# These modules also build with Lean 4.12, which uses the older if_pos names.
+for mod in RelrCodec RelrHistory RelrScan RelrDecodeBounds; do
+    cp "$root/verification/$mod.lean" .
+    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o "$mod.olean" "$mod.lean"
+done
+
+# Keep the production code in each slice. The writer takes layout facts
+# from small stand-ins and keeps the distinction between success and error.
+src="$root/crates/bald-output-dyn-relocs/src/lib.rs"
+{
+    sed -n '/^struct RelrSlots {$/,/^#\[cfg(kani)\]$/{ /^#\[cfg(kani)\]$/!p; }' "$src"
+    # Use the production conversion from the transparent FileOffset newtype.
+    sed -n '/^impl TryFrom<FileOffset> for usize {$/,/^}/p' "$root/crates/bald-address-domains/src/lib.rs"
+    cat <<'RS'
+#[derive(Copy, Clone)]
+pub struct FileOffset(pub u64);
+pub struct Section { pub offset: FileOffset, pub size: u64, pub nobits: bool }
+impl Section { fn is_nobits(&self) -> bool { self.nobits } }
+pub struct Arch(pub u64);
+impl Arch { fn word_size(&self) -> u64 { self.0 } }
+pub struct Layout<'a> { pub outsecs: &'a [Section], pub arch: Arch }
+pub struct Dynamic { pub relr_dyn_sec: Option<usize> }
+pub struct Settled<'a>(pub &'a [u64]);
+impl<'a> Settled<'a> { fn words(self) -> &'a [u64] { self.0 } }
+macro_rules! bail { ($($arg:tt)*) => { return Err(()) } }
+pub fn section(out: &mut [u8], layout: Layout<'_>, dynamic: Dynamic,
+    words: Option<Settled<'_>>) -> Result<(), ()> {
+RS
+    sed -n '/^    let Some(relr_sec) = dynamic.relr_dyn_sec/,/^}/p' "$src"
+} > relr_writer.rs
+
+# The Arch constructor and compile-time layout assertions are outside the
+# decision. Instantiate the generic entry point on the production Vec<u64>.
+{
+    sed -e '/^use bald_elf_types::Arch;/d' -e '/^    pub const fn of(arch: Arch)/,/^    }$/d' \
+        -e '/^const _: () = {/,/^};/d' -e '/^#\[cfg(kani)\]/,$d' \
+        "$root/crates/bald-layout-records/src/relr.rs" | sed '/^    #\[inline\]$/ {N;/\n$/d;}'
+    cat <<'RS'
+pub fn actual(hint: &mut u64, table: Option<ReservedTable<Vec<u64>>>, size: EntrySize, others: bool) -> RelrPass<Vec<u64>> {
+    settle(hint, table, size, others)
+}
+RS
+} > layout.rs
+
+sed -n '/^struct Bitmap {/,/^pub(crate) fn decode(/p; /^pub(crate) fn decode(/,/^}/ { /^pub(crate) fn decode(/!p; }' \
+    "$root/crates/bald-elf-replace-relr/src/lib.rs" > decode.rs
+
+extract() {
+    local crate=$1 module=$2
+    "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/$crate.llbc" -- \
+        --crate-name "$crate" --crate-type lib --edition 2024 -A dead_code -C overflow-checks="$mode" \
+        "$out/$crate.rs"
+    "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$crate.llbc"
+    "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
+}
+
+for mode in no yes; do
+    echo "Checking RELR with overflow-checks=$mode"
+    mkdir -p "$out/$mode/BaldElfRelr"
+    cd "$out/$mode"
+    export LEAN_PATH="$PWD:$out:$libs"
+    "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/bald_elf_relr.llbc" -- \
+        --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
+        "$root/crates/bald-elf-relr/src/lib.rs"
+    "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
+        -dest BaldElfRelr bald_elf_relr.llbc
+
+    # The crate also has unrelated formatting and hashing declarations.
+    # Check below that none of these externals enter the proofs.
+    for mod in TypesExternal Types FunsExternal Funs; do
+        if [[ $mod == *External ]]; then
+            template="BaldElfRelr/${mod}_Template.lean"
+            [[ -f $template ]] || continue
+            cp "$template" "BaldElfRelr/$mod.lean"
+        fi
+        "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
+    done
+    extract layout Layout
+    extract relr_writer RelrWriter
+    extract decode Decode
+    : > audit.log
+    for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrFile RelrPublish RelrLoad \
+        RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen; do
+        cp "$root/verification/aeneas/$mod.lean" .
+        "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
+    done
+    for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
+        writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
+        decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished; do
+        grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+    done
+    grep -Fxq "'decode.decode' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+done

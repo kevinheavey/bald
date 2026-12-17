@@ -129,8 +129,8 @@ theorem writes_latest (w p : Nat) (rs : List Record) (m : Memory) :
     | none =>
       by_cases e : r.site = p
       · subst p
-        simp only [write, packed, Bool.and_eq_true, beq_iff_eq, and_assoc]
-        split <;> rename_i h <;> simp [h]
+        cases hr : r.relative <;> by_cases hs : r.symbol = 0 <;>
+          by_cases ha : r.site % 2 = 0 <;> simp [write, packed, hr, hs, ha]
       · by_cases hp : packed r = true <;> simp [write, hp, e, Ne.symm e]
 
 structure Image where
