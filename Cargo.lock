@@ -1357,6 +1357,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-c2"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-c2-inputs",
+ "bald-env",
+ "bald-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-c2-inputs"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-cache-codec"
 version = "4.0.0"
 dependencies = [
@@ -16023,6 +16042,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
+ "bald-c2",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",

@@ -188,9 +188,17 @@ fn lld_link_profile_sort_demangling_and_pseudo_relocations_default_on() {
 }
 
 #[test]
-fn msvc_ltcg_requires_an_explicit_tool_and_disables_relink_cache() {
+fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     let tool = std::env::current_dir().unwrap().join("link.exe");
+    for mode in ["/LTCG", "/ltcg:incremental"] {
+        let automatic = parse("lld-link", &[mode]);
+        assert!(automatic.pe.msvc_c2);
+        assert!(automatic.pe.msvc_ltcg.is_none());
+        assert_eq!(automatic.common.cache.as_deref(), Some("0"));
+    }
+    assert!(!parse("lld-link", &["/ltcg", "/ltcg:off"]).pe.msvc_c2);
     let flag = format!("--msvc-ltcg={}", tool.display());
+    assert!(!parse("lld-link", &[&flag, "/ltcg"]).pe.msvc_c2);
     let args = parse("lld-link", &[&flag]);
     assert_eq!(args.pe.msvc_ltcg.as_deref(), Some(tool.as_path()));
     assert_eq!(args.common.cache.as_deref(), Some("0"));

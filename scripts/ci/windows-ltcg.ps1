@@ -16,17 +16,13 @@ if ($version -ne [version]'19.44.35230.0') {
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   $env:PATH = "$bin;$env:PATH"
 }
-cl.exe /nologo /std:c++17 /W4 /O2 /EHsc /MT /D_CRT_SECURE_NO_WARNINGS /c scripts/bald-c2/main.cpp /Fotarget/bald-c2.obj
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& $Bald --flavor lld-link /subsystem:console /entry:wmainCRTStartup /out:target/bald-c2.exe target/bald-c2.obj version.lib
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$direct = @('--bald', $Bald, '--direct-c2', '--backend', 'target/bald-c2.exe', '--bigobj', '--pdbutil', $pdbutil)
+$direct = @('--bald', $Bald, '--direct-c2', '--bigobj', '--pdbutil', $pdbutil)
 if ($Versions) { $direct += @('--rounds', '8') }
 python -u scripts/probe-msvc-ltcg.py @direct --runtime
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 if ($Versions) {
-  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --backend target/bald-c2.exe --benchmark-projects --rounds 8
+  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --benchmark-projects --rounds 8
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   # Cover both weak search rules and each x64 IPDB layout. Keep the extra
   # runs CRT-free so no alternate compiler consumes the runner's C++ headers.

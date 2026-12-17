@@ -1,0 +1,328 @@
+//! MSVC Hostx64 private interfaces. All pointers stay on the calling
+//! thread. Only the version-checked loader can construct the first one.
+use anyhow::{Context, Result, ensure};
+use bald_c2_inputs::{Graph, Inputs, Unit};
+use rustc_hash::FxHashMap;
+use std::ffi::{OsStr, c_void};
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
+use std::ptr;
+use std::rc::Rc;
+
+#[repr(C, align(4))]
+#[derive(PartialEq)]
+struct Guid([u8; 16]);
+const GL_CLASS: Guid = Guid([56, 254, 179, 12, 165, 217, 171, 77, 172, 155, 214, 182, 34, 38, 83, 194]);
+const HANDLER_ID: Guid = Guid([216, 242, 55, 7, 108, 151, 103, 74, 169, 80, 69, 108, 197, 166, 93, 180]);
+const GENERATOR_ID: Guid = Guid([183, 121, 33, 81, 87, 174, 162, 64, 172, 30, 89, 134, 88, 106, 110, 77]);
+const EXTENDED_SYMBOL_ID: Guid = Guid([169, 175, 58, 242, 85, 54, 51, 75, 168, 77, 30, 235, 252, 226, 50, 211]);
+
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct Ptr(*mut *const *const c_void);
+
+// SAFETY: slots below are for the specific interface returned by the
+// preceding query. Each call spells out the x64 ABI including out pointers.
+// C2 returns HRESULTs, except for IUnknown::Release.
+macro_rules! call {
+    ($this:expr,$slot:expr $(,$arg:expr => $ty:ty)* $(,)?) => {{
+        let this=$this;
+        type Method=unsafe extern "system" fn(Ptr,$($ty),*)->i32;
+        let hr=unsafe{
+            let f=std::mem::transmute::<*const c_void,Method>((*this.0).add($slot).read());
+            f(this,$($arg),*)
+        };
+        ensure!(hr>=0,"C2 compiler method {} failed (HRESULT 0x{:08x})",$slot,hr);
+    }}
+}
+mod coff;
+mod loader;
+
+impl Ptr {
+    const NULL: Self = Self(ptr::null_mut());
+    fn is_null(self) -> bool {
+        self.0.is_null()
+    }
+    fn checked(self) -> Result<Self> {
+        ensure!(!self.is_null(), "missing compiler interface");
+        Ok(self)
+    }
+    fn release(self) {
+        // SAFETY: Release is the third IUnknown method on all interfaces.
+        unsafe {
+            type Release = unsafe extern "system" fn(Ptr) -> u32;
+            std::mem::transmute::<*const c_void, Release>((*self.0).add(2).read())(self);
+        }
+    }
+    fn query(self, id: &Guid) -> Result<Self> {
+        let mut p = Self::NULL;
+        call!(self,0,id=>&Guid,&mut p=>&mut Ptr);
+        p.checked()
+    }
+    fn get(self, slot: usize) -> Result<Self> {
+        let mut p = Self::NULL;
+        call!(self,slot,&mut p=>&mut Ptr);
+        p.checked()
+    }
+    fn indexed(self, slot: usize, i: u32) -> Result<Self> {
+        let mut p = Self::NULL;
+        call!(self,slot,i=>u32,&mut p=>&mut Ptr);
+        p.checked()
+    }
+    fn next(self) -> Result<Option<Self>> {
+        let mut p = Self::NULL;
+        let mut count = 0;
+        call!(self,3,1=>u32,&mut p=>&mut Ptr,&mut count=>&mut u32);
+        if count == 0 { Ok(None) } else { Ok(Some(p.checked()?)) }
+    }
+    fn value(self, slot: usize) -> Result<u32> {
+        let mut n = 0;
+        call!(self,slot,&mut n=>&mut u32);
+        Ok(n)
+    }
+    fn bytes<T>(self, read: impl FnOnce(&[u8]) -> T) -> Result<T> {
+        let mut data = ptr::null();
+        let mut length = 0;
+        call!(self,3,&mut data=>&mut *const u8,&mut length=>&mut u32);
+        ensure!(length == 0 || !data.is_null(), "null compiler buffer");
+        // SAFETY: the buffer owns this span until Release. Never let the
+        // slice escape the callback or advance an enumerator while reading.
+        let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, length as usize) } };
+        let out = read(bytes);
+        self.release();
+        Ok(out)
+    }
+    fn name(self, slot: usize) -> Result<Rc<[u8]>> {
+        self.get(slot)?.bytes(|data| Rc::from(trim(data)))
+    }
+}
+
+fn trim(data: &[u8]) -> &[u8] {
+    data.split(|&b| b == 0).next().unwrap_or_default()
+}
+fn wide(path: impl AsRef<OsStr>) -> Result<Vec<u16>> {
+    let mut out: Vec<_> = path.as_ref().encode_wide().collect();
+    ensure!(!out.contains(&0), "NUL in compiler path");
+    out.push(0);
+    Ok(out)
+}
+
+// C2 asks for a progress sink and handle buffers. Each has an IUnknown
+// prefix, but neither transfers ownership. VS 2026 adds the last sink slot.
+#[repr(C)]
+struct Vtable {
+    query: extern "system" fn(*const Host, &Guid, &mut *const Host) -> i32,
+    add_ref: extern "system" fn(*const Host) -> u32,
+    release: extern "system" fn(*const Host) -> u32,
+    report: extern "system" fn(*const Host, *const c_void) -> i32,
+    progress: extern "system" fn(*const Host, u32, u32) -> i32,
+    type_server: extern "system" fn(*const Host, *const c_void) -> i32,
+}
+#[repr(C)]
+struct Host(&'static Vtable);
+extern "system" fn query(this: *const Host, id: &Guid, out: &mut *const Host) -> i32 {
+    if *id == PROGRESS_ID {
+        *out = this;
+        0
+    } else {
+        *out = ptr::null();
+        0x80004002u32 as i32
+    }
+}
+extern "system" fn retain(_: *const Host) -> u32 {
+    2
+}
+extern "system" fn release(_: *const Host) -> u32 {
+    1
+}
+extern "system" fn report(_: *const Host, _: *const c_void) -> i32 {
+    0x80004001u32 as i32
+}
+extern "system" fn progress(_: *const Host, _: u32, _: u32) -> i32 {
+    0
+}
+static HOST: Host = Host(&Vtable { query, add_ref: retain, release, report, progress, type_server: report });
+
+#[repr(C)]
+struct Handles<'a> {
+    vtable: &'static HandleTable,
+    values: &'a [*const c_void],
+}
+#[repr(C)]
+struct HandleTable {
+    query: extern "system" fn(*const Host, &Guid, &mut *const Host) -> i32,
+    add_ref: extern "system" fn(*const Host) -> u32,
+    release: extern "system" fn(*const Host) -> u32,
+    data: extern "system" fn(&Handles, &mut *const *const c_void, &mut u32) -> i32,
+}
+extern "system" fn no_interface(_: *const Host, _: &Guid, out: &mut *const Host) -> i32 {
+    *out = ptr::null();
+    0x80004002u32 as i32
+}
+extern "system" fn data(this: &Handles, out: &mut *const *const c_void, len: &mut u32) -> i32 {
+    let Ok(size) = u32::try_from(std::mem::size_of_val(this.values)) else { return 0x8007000eu32 as i32 };
+    *len = size;
+    *out = if this.values.is_empty() { ptr::null() } else { this.values.as_ptr() };
+    0
+}
+static TABLE: HandleTable = HandleTable { query: no_interface, add_ref: retain, release, data };
+
+struct Definition {
+    key: *const c_void,
+    replaceable: bool,
+}
+#[derive(Default)]
+struct Compilation {
+    definitions: FxHashMap<Rc<[u8]>, Definition>,
+    directives: Vec<u8>,
+    paths: Vec<Vec<u16>>,
+}
+impl Compilation {
+    fn select(
+        &mut self,
+        handler: Ptr,
+        graph: &mut Graph,
+        unit: &Unit,
+        machine: u16,
+        dir: &Path,
+        object: &mut Ptr,
+    ) -> Result<()> {
+        if unit.code_import {
+            for name in &unit.defines {
+                ensure!(
+                    !self.definitions.contains_key(name),
+                    "duplicate symbol {} defined by /GL and an import library",
+                    String::from_utf8_lossy(name)
+                );
+            }
+        }
+        if !unit.ir {
+            return Ok(());
+        }
+        let ext = if unit.offset == 0 { "obj" } else { "lib" };
+        self.paths.push(wide(dir.join(format!("{}.{ext}", unit.input)))?);
+        let path = self.paths.last().unwrap().as_ptr();
+        // Unit addresses are stable until generation has finished.
+        let token = ptr::from_ref(unit);
+        call!(handler,11,path=>*const u16,machine=>u16,unit.offset=>u32,unit.size=>u32,
+            token=>*const Unit,0=>u32,object=>&mut Ptr,&mut 0=>&mut u32);
+        object.checked()?;
+        let mut options = Ptr::NULL;
+        call!(*object,8,&mut options=>&mut Ptr,token=>*const Unit);
+        if !options.is_null() {
+            options.bytes(|bytes| {
+                let text = trim(bytes);
+                self.directives.push(b' ');
+                self.directives.extend_from_slice(text);
+                graph.directives(text)
+            })??;
+        }
+        let mut symbols = Ptr::NULL;
+        call!(*object,5,&mut symbols=>&mut Ptr,token=>*const Unit);
+        symbols.checked()?;
+        while let Some(symbol) = symbols.next()? {
+            let kind = symbol.value(7)?;
+            let name = symbol.name(6)?;
+            match kind {
+                1 => graph.ir_reference(name),
+                6 | 7 => {
+                    let extended = symbol.query(&EXTENDED_SYMBOL_ID)?;
+                    let target = extended.name(8)?;
+                    extended.release();
+                    graph.weak_reference(name, if kind == 6 { 1 } else { 2 }, Some(target));
+                }
+                2 | 4 => {
+                    graph.defined.insert(name.clone());
+                    let mut key = ptr::null();
+                    let (mut comdat, mut selection) = (0, 0);
+                    call!(symbol,4,&mut key=>&mut *const c_void);
+                    call!(symbol,3,&mut comdat=>&mut i32,&mut selection=>&mut u8);
+                    let replaceable = kind == 4 || (comdat != 0 && selection == 2);
+                    let entry = self.definitions.entry(name.clone());
+                    if let std::collections::hash_map::Entry::Occupied(ref existing) = entry {
+                        ensure!(
+                            existing.get().replaceable && replaceable,
+                            "duplicate or unsupported competing /GL definition of {}",
+                            String::from_utf8_lossy(&name)
+                        );
+                    } else {
+                        entry.or_insert(Definition { key, replaceable });
+                    }
+                    if unit.eager && unit.offset != 0 {
+                        graph.external.insert(name);
+                    }
+                }
+                _ => {}
+            }
+            symbol.release();
+        }
+        symbols.release();
+        Ok(())
+    }
+}
+
+const IMAGE_ID: Guid = Guid([0xb0, 0x0b, 0x47, 0xa9, 0x1f, 0x91, 0xd1, 0x11, 0xa7, 0x12, 0, 0x60, 8, 0x3e, 0x8c, 0x78]);
+const PROGRESS_ID: Guid =
+    Guid([0x95, 0x14, 0xc2, 0xc0, 0x42, 0x76, 0x6b, 0x4e, 0x81, 0x81, 0x94, 0xca, 0x77, 0x89, 0xb2, 0x41]);
+
+pub(super) fn generate(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>) -> Result<super::Generated> {
+    let inputs = Inputs::parse(manifest)?;
+    let machine = inputs.machine;
+    let dll = super::compiler(machine)?;
+    let (handler, version) = loader::load(&dll, machine)?;
+    let minor = version[1];
+    let generator = handler.query(&GENERATOR_ID)?;
+    let pdb = wide(dll.with_file_name("mspdbcore.dll"))?;
+    if minor >= 50 {
+        call!(generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
+    }
+    let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
+    if inputs.incremental {
+        options.push(wide("-incremental")?);
+        for ext in ["ipdb", "iobj"] {
+            let mut option = std::ffi::OsString::from(format!("-{ext}"));
+            option.push(dir.join(format!("generated.{ext}")));
+            options.push(wide(option)?);
+        }
+        options.push(wide("-tsiobj0")?);
+    }
+    let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
+    call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
+    let mut graph = Graph::new(&inputs, minor < 36)?;
+    let mut job = Compilation::default();
+    let mut object = Ptr::NULL;
+    let mut select = |i: usize, g: &mut Graph| -> Result<()> {
+        let unit = &inputs.units[i];
+        if unit.ir
+            && let Some(data) = originals
+        {
+            unit.check_producer(data, version)?;
+        }
+        g.select(i, unit)?;
+        job.select(handler, g, unit, machine, dir, &mut object)
+    };
+    for (i, unit) in inputs.units.iter().enumerate() {
+        if unit.eager {
+            select(i, &mut graph)?;
+        }
+    }
+    while let Some(i) = graph.next_member(&inputs.units) {
+        select(i, &mut graph)?;
+    }
+    let selection = graph.selection(&inputs.units)?;
+    if object.is_null() {
+        return Ok(super::Generated { selection, object: None });
+    }
+    let keys: Vec<_> =
+        job.definitions.iter().filter(|(n, _)| graph.external.contains(*n)).map(|(_, d)| d.key).collect();
+    let roots = Handles { vtable: &TABLE, values: &keys };
+    let empty = Handles { vtable: &TABLE, values: &[] };
+    let arg = wide(if inputs.dll { "-GD" } else { "-GA" })?;
+    let (mut modules, mut extra, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
+    call!(generator,15,1=>u32,&arg.as_ptr()=>*const *const u16,&roots=>&Handles,
+        &empty=>&Handles,&empty=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
+        &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
+    let image = object.query(&IMAGE_ID)?;
+    let object = coff::write(image, machine, &job.directives).context("serializing generated COFF")?;
+    Ok(super::Generated { selection, object: Some(object) })
+}

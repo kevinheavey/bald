@@ -33,18 +33,15 @@ vars! {
     // Bald's user-facing settings (listed in the README).
     /// Relink cache: unset (or on), off, or a path; see [`cache`].
     Cache = "BALD_CACHE",
-    /// The LLVM LTO helper, like `--lto-adapter=PATH`.
+    /// LLVM LTO helper (`--lto-adapter=PATH`).
     LtoAdapter = "BALD_LTO_ADAPTER",
     /// Windows: off disables large pages; see [`large_pages_disabled`].
     LargePages = "BALD_LARGE_PAGES",
     /// Worker-pool size when `--threads` is absent.
     Threads = "BALD_THREADS",
-    /// `0` or `1`: `--no-incremental` or `--incremental` for links whose
-    /// command line says neither.
+    /// Default incremental mode (0 or 1) when unspecified.
     Incremental = "BALD_INCREMENTAL",
-
-    // Diagnostics and test controls. Every Bald variable outside the README
-    // is named `BALD_INTERNAL_*`, and may change or go in any release.
+    // Undocumented BALD_INTERNAL_* controls can change in any release.
     /// Resource limit on merged CTF: bytes.
     InternalCtfMaxBytes = "BALD_INTERNAL_CTF_MAX_BYTES",
     /// Resource limit on merged CTF: strings.
@@ -79,7 +76,6 @@ vars! {
     InternalTestCommitCrash = "BALD_INTERNAL_TEST_COMMIT_CRASH",
     /// A program that checks each output; see [`crate::verify_output`].
     InternalVerifyOutput = "BALD_INTERNAL_VERIFY_OUTPUT",
-
     // Handshakes between Bald processes.
     /// Control data accompanying the library's isolated link request.
     InternalLinkRequest = "BALD_INTERNAL_LINK_REQUEST",
@@ -91,7 +87,6 @@ vars! {
     InternalGccMakeRoute = "BALD_INTERNAL_GCC_MAKE_ROUTE",
     /// Windows: the handle a link worker reports completion on.
     InternalEarlyExitWorker = "BALD_INTERNAL_EARLY_EXIT_WORKER",
-
     // Toolchain and platform conventions.
     /// Program search.
     Path = "PATH",
@@ -170,8 +165,7 @@ vars! {
     CargoBinName = "CARGO_BIN_NAME",
     /// Unix terminal name used for automatic diagnostic color.
     Term = "TERM",
-    /// Windows: `0` stops the allocator faulting fresh memory in ahead of use;
-    /// see [`prefault_disabled`].
+    /// Windows: `0` disables prefaulting. See [`prefault_disabled`].
     InternalPrefault = "BALD_INTERNAL_PREFAULT",
     /// `1` checks a PE retry's replayed archive-member facts against a full parse.
     InternalTestPeReplayCheck = "BALD_INTERNAL_TEST_PE_REPLAY_CHECK",
@@ -181,6 +175,10 @@ vars! {
     RcTraceDylibSearching = "RC_TRACE_DYLIB_SEARCHING",
     /// A directory standing for the user's cache directory, for tests.
     InternalUserCache = "BALD_INTERNAL_USER_CACHE",
+    /// Optional absolute path to a trusted Hostx64 C2 compiler.
+    C2Dll = "BALD_C2_DLL",
+    /// Visual Studio Native Tools environment.
+    VcToolsInstallDir = "VCToolsInstallDir",
 }
 
 impl Var {
@@ -191,6 +189,11 @@ impl Var {
 
 pub fn get(var: Var) -> Option<OsString> {
     std::env::var_os(var.name())
+}
+
+/// The compiler override can be a Windows drive path even on a Wine host.
+pub fn c2_dll() -> Option<PathBuf> {
+    get(Var::C2Dll).map(PathBuf::from)
 }
 
 /// GNU Make uses the last jobserver option before command-line variable assignments.
@@ -205,8 +208,7 @@ pub fn jobserver_auth() -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The value as Unicode; a non-Unicode value reads as unset. For the
-/// toolchain conventions only: Bald's own variables have parsers below.
+/// Toolchain variables as Unicode. Non-Unicode values read as unset.
 pub fn get_string(var: Var) -> Option<String> {
     std::env::var(var.name()).ok()
 }
@@ -862,7 +864,6 @@ mod tests {
         assert!(level("4").is_err());
         assert!(level("00").is_err());
     }
-
     // `/opt/...` has no drive prefix, so it is not absolute on Windows.
     #[cfg(unix)]
     #[test]

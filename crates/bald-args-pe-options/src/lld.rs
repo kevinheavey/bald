@@ -281,8 +281,11 @@ pub fn handle(
             no_value()?;
             pe.print_search_paths = true;
         }
-        "ltcg" if matches!(value_lower.as_deref(), None | Some("incremental")) => {
-            pe.msvc_incremental_codegen = value.is_some();
+        "ltcg" if matches!(value_lower.as_deref(), None | Some("incremental" | "off")) => {
+            pe.msvc_incremental_codegen = value_lower.as_deref() == Some("incremental");
+            if pe.msvc_ltcg.is_none() {
+                pe.msvc_c2 = value_lower.as_deref() != Some("off");
+            }
         }
         "lldltocachepolicy" => {
             let Some(policy) = value else {

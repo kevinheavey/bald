@@ -722,6 +722,8 @@ fn msvc_ltcg_is_opt_in_and_requires_fresh_codegen() {
     let flags = ["--flavor", "lld-link", &option];
     // The backend does not exist yet. Native links must skip it.
     let image = link(root, &[&main], &flags, false);
+    let auto = link(root, &[&main], &["--flavor", "lld-link", "/ltcg"], false);
+    assert_eq!(section(&image, b".text").1, section(&auto, b".text").1);
     let gl = root.join("with spaces.obj");
     std::fs::write(&gl, include_bytes!("../../bald/tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/cl-gl.obj"))
         .unwrap();
@@ -736,7 +738,7 @@ fn msvc_ltcg_is_opt_in_and_requires_fresh_codegen() {
         assert!(!result.status.success());
         String::from_utf8_lossy(&result.stderr).into_owned()
     };
-    fail(&["/ltcg"]);
+    fail(&["/ltcg:off"]);
     std::fs::write(
         &backend,
         r#"#!/bin/sh

@@ -57,15 +57,16 @@ pub fn prepare<'a>(
     definition: Definition<'_>,
     inputs: Inputs<'_, 'a>,
 ) -> Result<Prepared> {
-    match &request.options.msvc_ltcg {
-        Some(link) => generate(link, context, request, dirs, definition, inputs),
-        None => Ok(Prepared::default()),
+    let pe = request.options;
+    if pe.msvc_ltcg.is_some() || (pe.msvc_c2 && pe.lld_link && !pe.lld_mingw) {
+        generate(context, request, dirs, definition, inputs)
+    } else {
+        Ok(Prepared::default())
     }
 }
 
 #[cold]
 fn generate<'a>(
-    link: &Path,
     context: &InputContext<'a>,
     request: &LinkRequest<'_, '_>,
     dirs: &[PathBuf],
@@ -86,11 +87,9 @@ fn generate<'a>(
     let pe = request.options;
     let machine = machine.context("missing /GL machine")?;
     ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
-    ensure!(link.is_absolute(), "MSVC LTCG requires an absolute backend path");
+    let link = pe.msvc_ltcg.as_deref();
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
-    let mut cmd = Command::new(link);
-    cmd.current_dir(work.path()).env_remove("LINK").env_remove("_LINK_");
-    let mut manifest = if pe.msvc_c2 {
+    let (mut manifest, mut command) = if pe.msvc_c2 {
         // Debug links always need C2's per-module IPDB, even with /OPT:REF.
         let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
@@ -116,8 +115,12 @@ fn generate<'a>(
                 graph.root(target)?;
             }
         }
-        Some(graph)
+        (Some(graph), None)
     } else {
+        let link = link.context("missing MSVC LINK path")?;
+        ensure!(link.is_absolute(), "MSVC LTCG requires an absolute backend path");
+        let mut cmd = Command::new(link);
+        cmd.current_dir(work.path()).env_remove("LINK").env_remove("_LINK_");
         cmd.args([
             "/nologo",
             match machine {
@@ -180,7 +183,7 @@ fn generate<'a>(
             cmd.arg(format!("/include:{}", std::str::from_utf8(name.as_bytes())?));
         }
         cmd.args(&pe.directives);
-        None
+        (None, Some(cmd))
     };
     // Stage the bytes we already loaded. Short, relative input names work
     // on Windows and with Wine, and keep all LINK side files private.
@@ -205,55 +208,42 @@ fn generate<'a>(
         files.push_str(&name);
         files.push('\n');
     }
-    if let Some(graph) = manifest {
-        fs::write(work.path().join("inputs.c2"), graph.finish())?;
-        cmd.arg("@inputs.c2");
+    let (generated, selected, log) = if let Some(graph) = manifest {
+        let result = bald_c2::generate(work.path(), &graph.finish(), link, datas)?;
+        let selected = promote(&result.selection, datas, &mut kinds)?;
+        (result.object, selected, Vec::new())
     } else {
         fs::write(work.path().join("inputs.rsp"), &files)?;
-        cmd.arg("@inputs.rsp");
-    }
-    let output = cmd.output().with_context(|| format!("starting MSVC LTCG backend {}", link.display()))?;
-    let detail = || {
-        let mut text =
-            format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        if pe.msvc_c2 && text.trim().is_empty() {
-            return "C2 exited without diagnostics. Check that all /GL inputs were built with the selected toolset"
-                .into();
-        }
-        // Show the original paths for numbered inputs in LINK diagnostics.
-        for (staged, original) in files.lines().zip(paths.iter()) {
-            let name = staged.trim_start_matches("/wholearchive:");
-            if text.contains(name) {
-                text.push_str(&format!("\n{name} = {}", original.display()));
+        let cmd = command.as_mut().context("missing MSVC LINK command")?;
+        let output = cmd.arg("@inputs.rsp").output().with_context(|| format!("starting {:?}", cmd.get_program()))?;
+        let detail = || {
+            let mut text =
+                format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            for (staged, original) in files.lines().zip(paths.iter()) {
+                let name = staged.trim_start_matches("/wholearchive:");
+                if text.contains(name) {
+                    text.push_str(&format!("\n{name} = {}", original.display()));
+                }
             }
-        }
-        text
+            text
+        };
+        ensure!(output.status.success(), "MSVC LTCG failed ({}): {}", output.status, detail());
+        let object = match fs::read(work.path().join("generated.iobj")) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !eager => None,
+            Err(e) => return Err(e).with_context(|| format!("MSVC LTCG did not produce generated.iobj: {}", detail())),
+        };
+        (object, Selection::default(), output.stdout)
     };
-    ensure!(output.status.success(), "MSVC LTCG failed ({}): {}", output.status, detail());
-    let selected = if pe.msvc_c2 {
-        let selection = work.path().join("selected.c2");
-        match fs::read(selection) {
-            Ok(records) => promote(&records, datas, &mut kinds)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Selection::default(),
-            Err(e) => return Err(e.into()),
-        }
+    if let Some(bytes) = &generated {
+        ensure!(
+            bytes.starts_with(&machine.to_le_bytes())
+                || (bald_coff_archive::is_bigobj(bytes) && bytes[6..8] == machine.to_le_bytes()),
+            "invalid MSVC LTCG output"
+        );
     } else {
-        Selection::default()
-    };
-    let generated = match fs::read(work.path().join("generated.iobj")) {
-        Ok(bytes) => {
-            ensure!(
-                bytes.starts_with(&machine.to_le_bytes())
-                    || (bald_coff_archive::is_bigobj(&bytes) && bytes[6..8] == machine.to_le_bytes()),
-                "invalid MSVC LTCG output"
-            );
-            Some(bytes)
-        }
-        // No /GL member was selected. A weak search can still have
-        // selected a native member in the same library.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !eager => None,
-        Err(e) => return Err(e).with_context(|| format!("MSVC LTCG did not produce generated.iobj: {}", detail())),
-    };
+        ensure!(!eager, "MSVC LTCG did not produce generated.iobj");
+    }
     if generated.is_none() && selected.members.is_empty() && selected.required.is_empty() {
         return Ok(Prepared::default());
     }
@@ -292,7 +282,7 @@ fn generate<'a>(
     datas.push(context.storage().retain(generated).as_slice());
     modes.push(InputMode::default());
     if !pe.no_default_libraries && !pe.msvc_c2 {
-        prepared.defaults = defaults(&output.stdout)?;
+        prepared.defaults = defaults(&log)?;
     }
     Ok(prepared)
 }

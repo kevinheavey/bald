@@ -1,17 +1,19 @@
 # Experimental MSVC LTCG
 
-Bald can optimize MSVC `/GL` objects and library members by driving
-`c2.dll` directly. The opt-in `--msvc-c2` backend runs a small Windows
-helper. It never starts `link.exe` or creates a temporary PE image.
-The older [Microsoft LINK backend](#microsoft-link-backend) remains
-available as `--msvc-ltcg`. Select one backend per link. Both require
-the toolset that compiled the inputs and disable Bald's relink cache.
-Bald skips the backend for ordinary native inputs.
+Pass `/LTCG` to optimize MSVC `/GL` objects and library members. On x64
+Windows Bald loads Microsoft's `c2.dll` directly. Linux Bald runs the same
+Rust backend in a Windows companion under Wine. Neither path runs LINK or
+creates a temporary PE image. Native-only inputs skip C2 entirely.
+
+The toolset must match the one that compiled the inputs. Requesting LTCG
+disables Bald's relink cache. The existing explicit `--msvc-c2=<helper>`
+and [`--msvc-ltcg=<link.exe>`](#microsoft-link-backend) options still take
+precedence for callers that already supply a backend.
 
 ## Direct C2 backend
 
-Use Hostx64 tools from a matching Visual Studio installation. The helper
-checks the [exact DLL file version](../scripts/bald-c2/main.cpp) and target
+Use Hostx64 tools from a matching Visual Studio installation. Bald
+checks the [exact DLL file version](../crates/bald-c2/src/windows/loader.rs) and target
 before loading C2. The toolset directory can stay the same across patches.
 For example, 14.44.35207 contains both tested 19.44 versions in different
 releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw`.
@@ -27,29 +29,39 @@ releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersi
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
 backend with its matching toolset instead. VS 2026 requires `mspdbcore.dll`
 beside C2 for type-server initialization. Other versions require separate
-validation. Keep the helper and Bald from the same
-checkout. The helper is a separate build and is not installed by Cargo.
+validation.
 
-From the repo root in an x64 Native Tools PowerShell session, compile the
-[helper](../scripts/bald-c2/main.cpp) once and link it with Bald.
+### Windows
+
+Use a matching x64 Native Tools PowerShell prompt. Bald finds the
+Hostx64 compiler under `VCToolsInstallDir` for the target encoded in the
+objects. No extra executable is required. To select a trusted installation
+outside that environment, set `BALD_C2_DLL` to the absolute path of its
+matching compiler DLL.
 
 ```powershell
 cargo build -p bald-pe --no-default-features
 $bald = (Resolve-Path target/debug/bald-pe.exe).Path
-cl.exe /nologo /std:c++17 /O2 /EHsc /MT /D_CRT_SECURE_NO_WARNINGS /c scripts/bald-c2/main.cpp /Fotarget/bald-c2.obj
-& $bald --flavor lld-link /subsystem:console /entry:wmainCRTStartup /out:target/bald-c2.exe target/bald-c2.obj version.lib
-$helper = (Resolve-Path target/bald-c2.exe).Path
-$env:BALD_C2_DLL = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\c2.dll'
-```
-
-Then link an application. Both paths must be absolute. Use only trusted
-tools and inputs. For cross-target links point `BALD_C2_DLL` at the
-matching Hostx64 x86 or ARM64 backend and use matching target libraries.
-
-```powershell
 cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
-& $bald --flavor lld-link "--msvc-c2=$helper" /debug:full /out:app.exe main.obj helper.obj
+& $bald --flavor lld-link /LTCG /debug:full /out:app.exe main.obj helper.obj
 ```
+
+### Linux
+
+Install `wine64` on PATH and place `bald-c2.exe` beside the Linux Bald
+executable. Build the companion from the same checkout on an x64 Windows
+Rust toolchain, or cross-compile with an MSVC target linker and SDK.
+
+```sh
+cargo build --release --target x86_64-pc-windows-msvc -p bald-c2
+cp target/x86_64-pc-windows-msvc/release/bald-c2.exe target/release/
+```
+
+Set `VCToolsInstallDir` to the absolute Linux toolset root or `BALD_C2_DLL`
+to the compiler path. Linux paths use Wine's standard Z: mapping.
+Bald launches the companion automatically for `/LTCG` with IR inputs.
+There is no wrapper script. Set `LIB` to semicolon-separated Linux library
+directories for Bald's native library lookup.
 
 ### Validating an installed x64 patch
 
@@ -64,30 +76,35 @@ $version = (Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw
 $helper = (Resolve-Path "target/bald-c2-x64-$version.exe").Path
 ```
 
-The script compiles a
-temporary helper restricted to the building compiler's four version fields
-and x64. It exercises the private interface in a child process, comparing
+The script builds a temporary Rust companion restricted to the installed
+DLL's four version fields and x64. It exercises the private interface in a child process, comparing
 with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
 PDBs. Only a successful run installs the versioned helper. A failure leaves
 existing helpers alone. Repeat after toolset updates. Passing these probes
-does not guarantee compatibility with all inputs. The standard helper's
-list stays unchanged and MSVC still requires matching `/GL` inputs.
+does not guarantee compatibility with all inputs. The standard version list
+stays unchanged. Use `"--msvc-c2=$helper"` for that validated patch until
+it is supported by the built-in backend.
 
 ### How it works
 
-1. Bald stages only inputs containing IR, writes a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
-   with native references, archive symbols, offsets and explicit roots, and
-   starts one helper in the private directory. The helper loads the configured
-   DLL. No compiler path from the IR is executed.
-2. The helper calls `DllGetObjHandler` with the MSVC anonymous object class
+1. Bald stages only inputs containing IR and builds a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
+   with native references, archive symbols, offsets and explicit roots.
+   On Windows the manifest, selected members and native COFF result stay
+   in memory. The [Rust backend](../crates/bald-c2/src/windows/mod.rs)
+   passes absolute paths to C2 without changing the working directory.
+   Before an in-process call, Bald checks the producer version in each
+   selected unit's recognized `.cil$gl` record against the DLL file version.
+   This catches mismatches that can terminate the compiler host. No
+   compiler path from the IR is executed.
+2. The backend calls `DllGetObjHandler` with the MSVC anonymous object class
    and a version-specific interface ID. It reads eager objects and follows
    undefined references through the archive index. For each selected IR
    unit, C2 supplies the public symbols, opaque handles and directives.
-3. The helper asks C2 to optimize the selected units together. Native
+3. The backend asks C2 to optimize the selected units together. Native
    references, explicit roots, CRT entry candidates and forced archive
    members constrain which symbols must stay externally callable.
 4. C2 supplies the generated sections, relocations, symbol table and
-   auxiliary records through in-memory interfaces. The [COFF writer](../scripts/bald-c2/coff.h)
+   auxiliary records through in-memory interfaces. The [COFF writer](../crates/bald-c2/src/windows/coff.rs)
    preserves their indices and restores the IR directives in `.drectve`.
    Ordinary links use full LTCG. For the previous code generation strategy,
    pass `/LTCG:INCREMENTAL`. This can reduce optimization time on larger
@@ -98,7 +115,7 @@ list stays unchanged and MSVC still requires matching `/GL` inputs.
 
 ### Weak externals and large objects
 
-The [selection pass](../scripts/bald-c2/selection.h) reads native COFF
+The [selection pass](../crates/bald-c2-inputs/src/lib.rs) reads native COFF
 weak search policies and asks C2 for the defaults of weak IR symbols.
 An explicit definition overrides a weak default. A weak reference alone
 searches archives for its own name only with SEARCH_LIBRARY. A strong
@@ -108,23 +125,23 @@ also triggers the search. SEARCH_ALIAS suppresses that search. For competing
 defaults, Bald keeps the first one unless a SEARCH_ALIAS replaces an
 anti-dependency. A later alias with a different default can be an error.
 
-The helper processes `/include` and `/alternatename` from the command line
+The backend processes `/include` and `/alternatename` from the command line
 and from selected native and IR objects. A chain such as
 `/alternatename:hook=step /alternatename:step=alt` needs an independent
 reference to `step` to activate the second rule. Defining `step` directly
 also works. COFF weak alias chains have separate rules.
 
-The helper reports native overrides by input number and member offset.
+The backend reports native overrides by input number and member offset.
 Bald validates the offsets and splits those members out of the lazy
 archive. When a weak default cannot satisfy an independent reference,
-the helper records the name for a check after native library selection.
+the backend records the name for a check after native library selection.
 Ordinary links skip this check. Rebuild the helper and Bald together for
 the BC25 manifest. Native-only links keep the selected driver's rules.
 
 For a function import, `hook` is executable code and `__imp_hook` is the
 address slot read by an indirect call. A code import can satisfy both
 names. A data import provides only its slot. When an anti-dependency
-precedes a strong reference to a function, the helper looks for a code
+precedes a strong reference to a function, the backend looks for a code
 import under the slot name. If necessary Bald requests that slot from a
 default library. A real slot takes precedence over an anti-dependency.
 An anti-dependency from the slot to its own function uses an imported or
@@ -137,8 +154,9 @@ accepts bigobj input and can generate bigobj debug objects per module.
 
 ### Direct backend limits
 
-- The compiler ABI is undocumented. The helper runs once per link and
-  reports failure to Bald. There is no automatic fallback to LINK.
+- The compiler ABI is undocumented. A crash inside C2 can terminate the
+  Windows linker. The Wine companion isolates C2 in its own process.
+  There is no automatic fallback to LINK.
 - The selection pass handles ordinary indexed libraries, mixed archives,
   `/wholearchive`, local exports and explicit includes. Some CRT startup
   rules and anti-dependencies involving delay-loaded DLLs remain unverified.
@@ -148,11 +166,9 @@ accepts bigobj input and can generate bigobj debug objects per module.
 - The writer does not support long section names, uncommon auxiliary
   symbol types or objects of 4 GiB or larger. The incremental compiler
   settings provide module information for PDBs. Each link starts fresh.
-- Use `--direct-c2 --backend "$helper"` in the probe below. The probe
-  itself also runs LINK for independent comparison builds. Under Wine,
-  Linux Bald needs an executable wrapper that runs `wine64 /absolute/path/to/bald-c2.exe "$@"`.
-  The probe sets `BALD_C2_DLL` from the selected toolset. Outside the
-  probe set it to the Windows absolute path seen by Wine.
+- Use `--direct-c2` in the probe below to test automatic selection. The
+  probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`
+  to the matching compiler for its staged-toolset tests.
 
 ## Microsoft LINK backend
 
@@ -247,7 +263,7 @@ with `--pdbutil` to compile 34,000 functions across 17 `/GL /Z7` modules,
 call through a native function table and compare PDB counts against LINK.
 
 ```powershell
-python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --backend "$helper" --pdbutil llvm-pdbutil.exe --bigobj
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --pdbutil llvm-pdbutil.exe --bigobj
 ```
 
 On Linux use a Linux Bald binary and a working wine64 environment with the
@@ -288,7 +304,7 @@ probe executes just the CRT-free entry in Unicorn.
 Use Python 3.12 or later in an x64 Native Tools environment.
 
 ```powershell
-python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --backend "$helper" --benchmark-projects --rounds 8
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --benchmark-projects --rounds 8
 ```
 
 This downloads SHA-256 checked releases of zlib 1.3.1 and Ninja 1.12.1
@@ -337,7 +353,7 @@ archive case. The build used the ci-test profile with opt-level 2.
 
 ### Full and incremental code generation on Windows
 
-The [BC25 run](https://github.com/kevinheavey/bald/actions/runs/50118462363)
+Before moving C2 in process, the [BC25 run](https://github.com/kevinheavey/bald/actions/runs/50118462363)
 used the same optimized profile. On MSVC 14.44, median link times in
 milliseconds over eight rounds after a warmup were
 

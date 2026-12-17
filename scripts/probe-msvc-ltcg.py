@@ -162,7 +162,7 @@ def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify):
     commands = {"link": [tools / "link.exe", "/ltcg"],
                 "incremental": [tools / "link.exe", "/ltcg:incremental"],
                 "bald": driver}
-    if any(str(arg).startswith("--msvc-c2=") for arg in driver):
+    if "/ltcg" in driver or any(str(arg).startswith("--msvc-c2=") for arg in driver):
         commands["bald-incremental"] = [*driver, "/ltcg:incremental"]
     times = {label: [] for label in commands}
     order = list(commands)
@@ -225,7 +225,7 @@ def integrated(directory, tools, bald, env, backend, rounds):
         benchmark(directory, tools, driver, inputs, FLAGS, rounds, env,
                   lambda exe: run(directory, [exe], env, 42))
     if directory.name == "direct":
-        if backend.startswith("--msvc-c2="):
+        if backend == "/ltcg" or backend.startswith("--msvc-c2="):
             compile_units(directory, tools, env, {"duplicate": "int f(int x) { return x; }"}, {"duplicate"})
             for extras, settings, expected in [
                 (["duplicate.obj"], env, b"duplicate"),
@@ -632,7 +632,7 @@ def main():
     parser.add_argument("--work-dir", type=Path, help="parent directory for a fresh run and its logs")
     parser.add_argument("--backend", type=Path, help="also exercise --msvc-ltcg with LINK or a Wine launcher")
     parser.add_argument("--direct-c2", action="store_true",
-                        help="use --backend as the bald-c2 helper with the selected toolset's c2.dll")
+                        help="test automatic /LTCG or use --backend to test a specific C2 companion")
     parser.add_argument("--incompatible-cl", type=Path, help="also test a known-incompatible x64 CL against direct C2")
     parser.add_argument("--rounds", type=int, default=0, help="compare integrated links to LINK /LTCG")
     parser.add_argument("--benchmark-projects", action="store_true",
@@ -642,10 +642,11 @@ def main():
     parser.add_argument("--bigobj", action="store_true", help="exercise 34,000 functions and 32-bit COFF indices")
     parser.add_argument("--zlib", type=Path, help="also build and run the example from a zlib 1.3.1 source tree")
     args = parser.parse_args()
-    if (args.runtime or args.pdbutil or args.zlib or args.direct_c2) and not args.backend:
-        parser.error("--runtime, --zlib, --direct-c2 and --pdbutil require --backend")
-    if args.rounds < 0 or (args.rounds and not args.backend):
-        parser.error("--rounds requires --backend and a nonnegative count")
+    integrated_link = args.direct_c2 or args.backend
+    if (args.runtime or args.pdbutil or args.zlib or args.rounds) and not integrated_link:
+        parser.error("integrated tests require --direct-c2 or --backend")
+    if args.rounds < 0:
+        parser.error("--rounds requires a nonnegative count")
     if args.benchmark_projects and not (args.direct_c2 and args.rounds):
         parser.error("--benchmark-projects requires --direct-c2 and positive --rounds")
     bald = shutil.which(args.bald)
@@ -673,6 +674,7 @@ def main():
         parser.error("Cross targets run the debug probes only and require --backend and --pdbutil")
     for key in ("CL", "_CL_", "LINK", "_LINK_"):
         env.pop(key, None)
+    backend = "/ltcg"
     if args.backend:
         option = "--msvc-c2" if args.direct_c2 else "--msvc-ltcg"
         backend = f"{option}={backend_path(bald, args.backend)}"
@@ -682,6 +684,17 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="bald-ltcg-", dir=args.work_dir)).resolve()
     print("Results and logs in", root, flush=True)
     print("MSVC toolset", tools)
+    if args.direct_c2 and not args.backend:
+        print("Automatic /LTCG")
+        # Exercise Native Tools discovery without a DLL override. The main
+        # matrix also uses explicitly staged toolsets with the same headers.
+        if os.name == "nt" and Path(env.get("VCToolsInstallDir", "")) / "bin/Hostx64/x64" == tools:
+            native = env.copy()
+            native.pop("BALD_C2_DLL", None)
+            compile_units(root, tools, native, {"f": "int entry(void) { return 42; }"}, {"f"})
+            run(root, [bald, "--flavor", "lld-link", "/ltcg", *FLAGS, "/out:auto.exe", "f.obj"], native)
+            run(root, [root / "auto.exe"], native, 42)
+            print("Native Tools C2 discovery passed")
     if args.benchmark_projects:
         from msvc_ltcg_bench import projects
         projects(root, tools, [bald, "--flavor", "lld-link", backend], env, args.rounds, run, benchmark)
@@ -697,12 +710,12 @@ def main():
                 split_link(directory, tools, bald, env)
             else:
                 case(directory, tools, bald, env, name == "archive")
-            if args.backend:
+            if integrated_link:
                 integrated(directory, tools, bald, env, backend, args.rounds)
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
             failures += 1
             print(name, "failed", error)
-    if args.backend:
+    if integrated_link:
         driver = [bald, "--flavor", "lld-link", backend]
         if args.incompatible_cl:
             directory = root / "incompatible"
