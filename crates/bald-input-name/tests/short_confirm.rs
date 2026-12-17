@@ -59,3 +59,17 @@ fn short_confirmation_keeps_scalar_nh_bits_for_all_byte_values_and_offsets() {
         }
     }
 }
+
+#[test]
+fn confirmation_matches_scalar_pairs_across_blocks_and_tails() {
+    let words = std::array::from_fn(|i| (i as u64).wrapping_mul(0x9e3779b97f4a7c15));
+    let context = NameHashContext::default();
+    assert!(context.install(&words));
+    let bytes: Vec<_> = (0..8208).map(|i| (i * 73 + 11) as u8).collect();
+    for offset in 0..16 {
+        for len in (16..=145).chain(8176..=8192) {
+            let name = &bytes[offset..offset + len];
+            assert_eq!(name_confirm(context.keys(), name), scalar_nh(&words, name), "{offset}, {len}");
+        }
+    }
+}

@@ -709,40 +709,42 @@ fn nh_push(w: u64, wi: &mut usize, pending: &mut Option<u64>, acc: &mut u128, ke
 /// NH over one <= NH_CHUNK_WORDS chunk of 8-byte LE words (the final
 /// partial word zero-padded), with `tag` appended as one more word. One
 /// widening multiply per word pair, summed mod 2^128.
+#[inline(always)]
 fn nh_chunk(bytes: &[u8], keys: &NameHashKeys, tag: u64) -> u128 {
     debug_assert!(bytes.len() <= NH_CHUNK_WORDS * 8);
-    let mut acc: u128 = 0;
-    let mut wi = 0usize; // word index (key position)
-    let mut i = 0usize;
-    unsafe {
-        let p = bytes.as_ptr();
-        while i + 16 <= bytes.len() {
-            // SAFETY: i + 16 <= len bounds both reads. NH consumes pairs,
-            // so keep the pair together instead of representing its midpoint
-            // with an Option on every word.
-            let w0 = u64::from_le(p.add(i).cast::<u64>().read_unaligned());
-            let w1 = u64::from_le(p.add(i + 8).cast::<u64>().read_unaligned());
-            let a = w0.wrapping_add(keys.0[wi]);
-            let b = w1.wrapping_add(keys.0[wi + 1]);
-            acc = acc.wrapping_add((a as u128).wrapping_mul(b as u128));
-            wi += 2;
-            i += 16;
-        }
+    #[inline(always)]
+    fn pair(block: &[u8; 16], key: &[u64; 2]) -> u128 {
+        let a = Le::get_at::<u64>(block, 0).wrapping_add(key[0]);
+        let b = Le::get_at::<u64>(block, 8).wrapping_add(key[1]);
+        (a as u128).wrapping_mul(b as u128)
     }
 
-    // The final 0..15 bytes are not a bulk pair. Keep the compact shared tail
-    // for them; short C names should not pay for a branchy pair synthesizer.
-    let mut pending: Option<u64> = None;
-    unsafe {
-        if i + 8 <= bytes.len() {
-            // SAFETY: the guard bounds the read.
-            let w = u64::from_le(bytes.as_ptr().add(i).cast::<u64>().read_unaligned());
-            nh_push(w, &mut wi, &mut pending, &mut acc, keys);
-            i += 8;
-        }
+    // Each input pair consumes two consecutive key words. Grouping four
+    // products per iteration keeps two independent sums in flight.
+    let (pairs, tail) = bytes.as_chunks::<16>();
+    let (groups, rest) = pairs.as_chunks::<4>();
+    let key_pairs = &keys.0.as_chunks::<2>().0[..pairs.len()];
+    let (key_groups, remaining_keys) = key_pairs.as_chunks::<4>();
+    let (mut acc, mut alternate) = (0u128, 0u128);
+    for (p, k) in groups.iter().zip(key_groups) {
+        acc = acc.wrapping_add(pair(&p[0], &k[0]));
+        alternate = alternate.wrapping_add(pair(&p[1], &k[1]));
+        acc = acc.wrapping_add(pair(&p[2], &k[2]));
+        alternate = alternate.wrapping_add(pair(&p[3], &k[3]));
     }
-    if i < bytes.len() {
-        let x = load_partial_word(bytes, i);
+    acc = acc.wrapping_add(alternate);
+    for (p, k) in rest.iter().zip(remaining_keys) {
+        acc = acc.wrapping_add(pair(p, k));
+    }
+    // Only the final 0..15 bytes need the word-at-a-time tag and padding logic.
+    let mut wi = pairs.len() * 2;
+    let mut pending = None;
+    if let Some(word) = tail.first_chunk() {
+        nh_push(u64::from_le_bytes(*word), &mut wi, &mut pending, &mut acc, keys);
+    }
+    let remainder = bytes.len() % 8;
+    if remainder != 0 {
+        let x = load_partial_word(bytes, bytes.len() - remainder);
         nh_push(x, &mut wi, &mut pending, &mut acc, keys);
     }
     nh_push(tag, &mut wi, &mut pending, &mut acc, keys);
