@@ -1,7 +1,7 @@
 //! Exports and imports of names with signature variants, a missing --wrap
 //! wrapper, and debug references wasm-ld accepts: compared with wasm-ld.
 
-use crate::harness::{BALD, LLD, W, execute, listing, p};
+use crate::harness::{BALD, LLD, W, execute, execute_with, listing, p};
 
 /// The variant that holds a name keeps its `export_name`, as in wasm-ld,
 /// when it is the one the link selects.
@@ -70,4 +70,79 @@ fn debug_references_to_tls_symbols_link() {
         [BALD, LLD].map(|linker| execute(&t.link(&[p(&tls), p(&debug)], &["--export=get"], linker), "e.get()"));
     assert_eq!(results[0], 7);
     assert_eq!(results[0], results[1]);
+}
+
+/// An import keeps the spelling of the declaration whose type it takes: a
+/// later direct call of another type respells it, as in wasm-ld.
+#[test]
+fn an_import_is_spelled_by_the_declaration_it_is_typed_by() {
+    let Some(t) = W::new() else { return };
+    let source = |attribute: &str| format!("{attribute} int g(int); void* use_a(void){{ return g; }}");
+    let weak = t.obj("spell_weak", &source("__attribute__((weak,import_name(\"z\")))"), &[]);
+    let module = t.obj("spell_module", &source("__attribute__((import_module(\"m1\")))"), &[]);
+    let strong = t.obj("spell_strong", &source("__attribute__((import_name(\"z\")))"), &[]);
+    let call = t.obj("spell_call", "int g(void); int use_b(void){ return g(); }", &[]);
+    let named = t.obj("spell_named", "__attribute__((import_name(\"q\"))) int g(void); int use_b(void){ return g(); }", &[]);
+    let flags = ["--export=use_a", "--export=use_b", "--allow-undefined"];
+    for inputs in [[p(&weak), p(&call)], [p(&module), p(&call)], [p(&strong), p(&named)]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&inputs, &flags, linker)));
+        assert_eq!(bald, lld, "{inputs:?}");
+    }
+}
+
+/// wasm-ld checks the import attributes of references it met before a
+/// definition of another type, though they end up trapping stubs.
+#[test]
+fn import_attributes_are_checked_before_signature_stubs() {
+    let Some(t) = W::new() else { return };
+    let plain = t.obj("attr_plain", "int k(int); int use_a(void){ return k(1); }", &[]);
+    let moved = t.obj("attr_moved", "__attribute__((import_module(\"m1\"))) int k(int); int use_b(void){ return k(2); }", &[]);
+    let other = t.obj("attr_void", "void k(int x){}", &[]);
+    for linker in [BALD, LLD] {
+        let out = t.try_link(linker, &[p(&plain), p(&moved), p(&other)], &[], &t.path("attr.wasm"));
+        assert!(out.failed() && out.stderr.contains("import module mismatch for symbol: k"), "{linker:?}: {}", out.stderr);
+    }
+}
+
+/// --wrap redirects the references of the variant that holds the name. When
+/// that variant loses to another signature, its references reach the wrapper
+/// and the selected definition's stay unwrapped.
+#[test]
+fn wrap_redirects_the_primary_variant() {
+    let Some(t) = W::new() else { return };
+    let call = t.obj("wrapv_a", "int f(int); int use_a(void){ return f(3); }", &[]);
+    let weak = t.obj("wrapv_b", "__attribute__((weak)) int f(int x){ return x+10; }", &[]);
+    let other = t.obj("wrapv_c", "__attribute__((noinline)) int f(void){ return 77; } int use_c(void){ return f(); }", &[]);
+    let wrapper = t.obj("wrapv_w", "int __real_f(int); int __wrap_f(int x){ return __real_f(x)+1000; }", &[]);
+    let flags = ["--export=use_a", "--export=use_c", "--allow-undefined", "--wrap=f"];
+    let (a, b, c, w) = (p(&call), p(&weak), p(&other), p(&wrapper));
+    for inputs in [vec![&a, &b, &c], vec![&a, &c, &b], vec![&a, &b, &c, &w], vec![&a, &c, &b, &w]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.link(&inputs, &flags, linker);
+            let call = "(()=>{try{return e.use_a()}catch(x){return 'trap'}})()";
+            (listing(&out), execute_with(&out, call, "{env:{__wrap_f:x=>x+5000}}"))
+        });
+        assert_eq!(bald, lld, "{inputs:?}");
+    }
+}
+
+/// wasm-ld meets an IR definition where its bitcode file is, untyped: a
+/// weak definition of another type after it joins it instead of becoming a
+/// variant, and LTO's code keeps the name.
+#[test]
+fn an_ir_definition_is_met_where_its_bitcode_is() {
+    let Some(t) = W::new() else { return };
+    let ir = t.obj("ir_def", "int f(int x){ return 100; }", &["-flto"]);
+    let weak = t.obj("ir_weak", "__attribute__((weak)) int f(void){ return 300; }\nvoid* use_f_3(void){ return f; }", &[]);
+    let call = t.obj("ir_call", "int f(int x);\nint use_f_2(void){ return f(3); }", &[]);
+    let flags = ["--export=use_f_2", "--export=use_f_3"];
+    let (ir, weak, call) = (p(&ir), p(&weak), p(&call));
+    for inputs in [[&ir, &weak, &call], [&weak, &ir, &call], [&call, &weak, &ir], [&ir, &call, &weak]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.link(&inputs, &flags, linker);
+            let call = "(()=>{try{return e.use_f_2()}catch(x){return 'trap'}})()";
+            (listing(&out), execute(&out, call))
+        });
+        assert_eq!(bald, lld, "{inputs:?}");
+    }
 }

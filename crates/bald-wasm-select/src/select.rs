@@ -90,6 +90,7 @@ pub fn definitions<'a>(
     lto: &crate::lto::Lto,
     pool: Option<&rayon::ThreadPool>,
     suspensions: &[(usize, usize, usize)],
+    bitcode_positions: &[(usize, usize)],
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
     if let Some(pool) = pool.filter(|pool| {
         pool.current_num_threads() > 1
@@ -107,7 +108,9 @@ pub fn definitions<'a>(
     if let ControlFlow::Continue(defs) = select_definitions(objects, active, opts, warnings, lto, Pass::Ordinary(()))? {
         return Ok((defs, BTreeMap::new()));
     }
-    let variants = crate::variants::analyze(objects, active, opts, warnings, suspensions)?;
+    // wasm-ld meets a prevailing IR definition where its bitcode file is.
+    let position = |name: &str| lto.winning_inputs.get(name).and_then(|&i| bitcode_positions.get(i)).map(|p| p.0);
+    let variants = crate::variants::analyze(objects, active, opts, warnings, suspensions, (&position, &lto.generated))?;
     let pass = Pass::<std::convert::Infallible>::Resolved(&variants);
     let defs = match select_definitions(objects, active, opts, warnings, lto, pass)? {
         ControlFlow::Continue(defs) => defs,
@@ -448,11 +451,18 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
         crate::discarded::normalize(object, defs, |name, si| groups.entry(name).or_default().push((oi, si)));
     }
     let mut changes = Vec::new();
+    let mut respelled = Vec::new();
     for refs in groups.values() {
         if refs.iter().all(|&r| same_function_type(objects, r, refs[0]).unwrap_or(false)) {
             continue;
         }
         let selected = refs.iter().copied().find(|&(oi, si)| objects[oi].is_called_directly(si)).unwrap_or(refs[0]);
+        // As in wasm-ld, a direct call of another type replaces an undefined
+        // function only named by address so far, import name and module too.
+        // An IR reference is a call to it, so a name LTO objects use is not.
+        if !same_function_type(objects, refs[0], selected)? && !refs.iter().any(|&(oi, _)| objects[oi].name.starts_with("<LTO object ")) {
+            respelled.extend(refs.iter().take_while(|&&r| r != selected).map(|&r| (r, selected)));
+        }
         for &r in refs {
             if !objects[r.0].is_called_directly(r.1) && !same_function_type(objects, r, selected)? {
                 changes.push((r, selected));
@@ -460,6 +470,15 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
         }
     }
     drop(groups);
+    for ((oi, si), (so, ss)) in respelled {
+        let source = &objects[so].symbols[ss];
+        let (flag, import) = (source.flags & 0x40, objects[so].imports[source.index as usize].clone());
+        let symbol = &mut objects[oi].symbols[si];
+        symbol.flags = symbol.flags & !0x40 | flag;
+        let index = symbol.index as usize;
+        let target = &mut objects[oi].imports[index];
+        (target.module, target.name) = (import.module, import.name);
+    }
     for ((oi, si), selected) in changes {
         let source = &objects[selected.0];
         let import = &source.imports[source.symbols[selected.1].index as usize];
@@ -593,6 +612,22 @@ pub fn recover_signature_mismatches<'a>(
         }
     }
     Ok(signature_stubs)
+}
+
+/// A definition met while an IR definition held the name untyped binds to it
+/// whatever its type, as in wasm-ld: one of another type becomes a reference.
+pub fn declare_absorbed_definitions(objects: &mut [Object<'_>], selected: Ref, refs: &[Ref]) -> Result<()> {
+    let mut absorbed: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &(oi, si) in refs {
+        let s = &objects[oi].symbols[si];
+        if (oi, si) != selected && !s.undefined() && !same_function_type(objects, (oi, si), selected)? {
+            absorbed.entry(oi).or_default().push(si);
+        }
+    }
+    for (oi, symbols) in absorbed {
+        crate::discarded::declare(&mut objects[oi], &symbols);
+    }
+    Ok(())
 }
 
 pub fn make_signature_stub<'a>(

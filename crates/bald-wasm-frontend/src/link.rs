@@ -8,7 +8,7 @@ use bald_wasm_partial::partial;
 use bald_wasm_report_files as report_files;
 use bald_wasm_reports::reports;
 use bald_wasm_resolution::link::signature_mismatch;
-use bald_wasm_select::select::{make_signature_stub, normalize_import_signatures, recover_signature_mismatches};
+use bald_wasm_select::select::{declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches};
 use bald_wasm_wrap::wrap;
 use hashbrown::HashSet;
 
@@ -261,7 +261,22 @@ fn link_impl<'a>(
     for warning in duplicate_warnings {
         diagnostics.warn(format_args!("{warning}"));
     }
+    // Import spellings are checked against the definitions wasm-ld met, before
+    // losing variants become stubs; the stubs' references are then unconstrained.
+    let constrained = |o: &bald_wasm_object::object::Object, si: usize| variants.contains_key(o.symbols[si].name);
+    if (objects.iter().zip(&active)).any(|(o, &a)| a && o.import_constraints.iter().any(|&si| constrained(o, si))) {
+        bald_wasm_import_names::check_before_stubs(&objects, &active, &defs, |name| variants.contains_key(name))?;
+        for object in &mut objects {
+            let keep: Vec<usize> = object.import_constraints.iter().copied().filter(|&si| !constrained(object, si)).collect();
+            object.import_constraints = keep;
+        }
+    }
+    // wasm-ld's --wrap redirects the references bound to the variant that held
+    // the name before LTO. When it loses, they reach the wrapper, not a
+    // trap, the selected variant's stay put, and __real_ reaches the trap.
+    let (mut kept, mut trapped_reals) = (HashSet::new(), Vec::new());
     for (name, resolution) in variants {
+        let split = resolution.wrapped_stub.is_some() && wrapped.names().contains(&name);
         // wasm-ld keeps the exports of the variant that holds the name, unless
         // that variant loses to the first definition.
         let losing: HashSet<(usize, usize)> =
@@ -281,9 +296,17 @@ fn link_impl<'a>(
         if resolution.primary_loses {
             suppressed_exports.insert(name.clone());
         }
-        for (variant, refs) in resolution.stubs {
+        declare_absorbed_definitions(&mut objects, resolution.selected, &resolution.selected_refs)?;
+        if split {
+            kept.extend(resolution.selected_refs);
+            trapped_reals.push(format!("__real_{name}"));
+        }
+        for (k, (variant, refs)) in resolution.stubs.into_iter().enumerate() {
             let message = signature_mismatch(&objects, &name, variant, resolution.selected)?;
             diagnostics.warn(format_args!("{message}"));
+            if split && resolution.wrapped_stub == Some(k) {
+                continue;
+            }
             for r in refs {
                 make_signature_stub(&mut objects, r, storage)?;
                 definition_stubs.insert(r);
@@ -300,7 +323,17 @@ fn link_impl<'a>(
     {
         bald_wasm_import_names::import_names(&objects, &active, &defs)?;
     }
-    wrap::apply(&wrapped, opts.relocatable(), &mut objects, &mut active, &mut defs, storage)?;
+    wrap::apply(&wrapped, opts.relocatable(), &mut objects, &mut active, &mut defs, storage, &kept)?;
+    for oi in (0..objects.len()).filter(|&oi| active[oi] && !trapped_reals.is_empty()) {
+        for si in 0..objects[oi].symbols.len() {
+            let s = &objects[oi].symbols[si];
+            let alias = defs.get(s.name) == Some(&(oi, si));
+            if s.kind == 0 && s.undefined() && !s.local() && !alias && trapped_reals.iter().any(|real| real == s.name) {
+                make_signature_stub(&mut objects, (oi, si), storage)?;
+                definition_stubs.insert((oi, si));
+            }
+        }
+    }
     normalize_import_signatures(&mut objects, &active, &defs)?;
     if opts.relocatable() {
         recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, None, None)?;

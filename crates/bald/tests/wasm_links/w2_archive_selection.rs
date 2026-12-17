@@ -358,12 +358,13 @@ fn member_extracted_first_leaves_other_providers_lazy() {
     assert_eq!(results, BTreeSet::from(["120".to_owned()]));
 }
 
-/// wasm-ld 23 keeps a bitcode weak definition met first and then writes an
-/// invalid module when a native weak definition of the same function has
-/// another signature. bald keeps the native definition in either order and
-/// traps the bitcode module's mismatched call.
+/// wasm-ld 23 keeps the weak definition it meets first, bitcode or native,
+/// and then writes an invalid module when the other has another signature:
+/// the IR definition is untyped when met, so the native one joins it rather
+/// than becoming a variant. bald keeps the same definition and traps the
+/// mismatched call.
 #[test]
-fn weak_native_definition_wins_over_mismatched_bitcode() {
+fn the_first_weak_definition_wins_over_a_mismatched_one() {
     let Some(w) = W::new() else { return };
     bald_test_support_host_tools::skip_unless!(lto_helper());
     let bitcode = w.obj(
@@ -375,9 +376,9 @@ fn weak_native_definition_wins_over_mismatched_bitcode() {
         "weak_sig_native",
         "__attribute__((weak)) long long f(long long x,int y){return x+y+100;} int wide(void){return (int)f(1,2);}",
     );
-    let expression = "[(()=>{try{return e.narrow()}catch(_){return \"trap\"}})(),e.wide()]";
-    for order in [[&bitcode, &native], [&native, &bitcode]] {
+    let expression = "[e.narrow,e.wide].map(f=>{try{return f()}catch(_){return \"trap\"}})";
+    for (order, expected) in [([&bitcode, &native], json!([2, "trap"])), ([&native, &bitcode], json!(["trap", 103]))] {
         let out = w.link(&order, &["--export=narrow", "--export=wide"], BALD);
-        assert_eq!(execute(&out, expression), json!(["trap", 103]), "{order:?}");
+        assert_eq!(execute(&out, expression), expected, "{order:?}");
     }
 }
