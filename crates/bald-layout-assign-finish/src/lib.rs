@@ -423,8 +423,9 @@ pub fn missing_entry(
     }) {
         return addr;
     }
-    let section: &[u8] = if arch == Arch::Ppc64V1 { b".opd" } else { b".text" };
-    match outsecs.iter().find(|o| o.name.as_ref() == section) {
+    // ELFv1 starts at `.opd` when the image has descriptors, else `.text`.
+    let named = |name: &[u8]| outsecs.iter().find(|o| o.name.as_ref() == name);
+    match (arch == Arch::Ppc64V1).then(|| named(b".opd")).flatten().or_else(|| named(b".text")) {
         Some(text) if !shared => {
             warn(format_args!("defaulting to {:016x}", text.addr));
             text.addr

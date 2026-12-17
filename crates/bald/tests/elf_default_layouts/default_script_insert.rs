@@ -340,3 +340,37 @@ fn gnu_ppc64_plt_slots_out_of_toc_reach_are_refused() {
         assert_eq!(stderr.contains("linkage table error"), far, "{stderr}");
     }
 }
+
+/// ld starts an ELFv1 executable with no entry symbol at `.opd` when it has
+/// function descriptors, and otherwise at `.text`, as on other targets.
+#[test]
+fn gnu_ppc64_elfv1_without_descriptors_starts_at_text() {
+    skip_unless!(tools_available(&["powerpc64-linux-gnu-as"]));
+    let dir = tempfile::tempdir().unwrap();
+    let bin = bald_bin(dir.path(), &["ld"]);
+    let script =
+        write_fixture(dir.path().join("t.ld"), "SECTIONS { .text 0x10000000 : { *(.text) } .data : { *(.data) } }\n");
+    for (name, body, entry) in [
+        ("text", ".text\nnop\nnop\n", 0x1000_0000),
+        ("opd", ".section .opd,\"aw\"\n.p2align 3\n.quad 0\n.text\nnop\n", 0x1000_0008),
+    ] {
+        let source = write_fixture(dir.path().join(format!("{name}.s")), body);
+        let object = source.with_extension("o");
+        Command::new("powerpc64-linux-gnu-as")
+            .arg("-a64")
+            .input_output(&source, &object)
+            .checked_as("assemble ELFv1 fixture");
+        let out = dir.path().join(name);
+        let output = Command::new(bin.join("ld"))
+            .args(["-flavor", "ld.bfd", "-T"])
+            .arg(&script)
+            .arg(&object)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let header = std::fs::read(&out).unwrap();
+        assert_eq!(u64::from_be_bytes(header[24..32].try_into().unwrap()), entry, "{name}");
+    }
+}
