@@ -926,6 +926,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
         && bald_wasm_select::select::reselect_comdats(objects, active, &order.parse);
     if order.list.layout().is_sorted() {
         *first_definitions = first(&|object| object);
+        record_suspensions(objects, suspensions);
         return rebound.then(|| (order.list.into_layout(), true));
     }
     let mut position = vec![0; objects.len()];
@@ -933,7 +934,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
         position[object] = index;
     }
     *first_definitions = first(&|object| position[object]);
-    for (object, _, _) in suspensions {
+    for (object, _, _) in suspensions.iter_mut() {
         *object = position[*object];
     }
     // Follow each cycle of the permutation with swaps, in place.
@@ -954,5 +955,12 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     for object in &mut lto.generated {
         *object = position[*object];
     }
+    record_suspensions(objects, suspensions);
     Some((order.list.into_layout(), rebound))
+}
+fn record_suspensions(objects: &mut [Object<'_>], suspensions: &[(usize, usize, usize)]) {
+    objects.iter_mut().for_each(|object| object.suspensions.clear());
+    for &(object, trigger, done) in suspensions {
+        objects[object].suspensions.push((trigger, done));
+    }
 }

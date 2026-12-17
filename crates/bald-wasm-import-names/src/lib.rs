@@ -6,7 +6,7 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::{Import, Object};
-use bald_wasm_resolution::link::{same_function_type, signature_mismatch};
+use bald_wasm_resolution::link::{encounter, same_function_type, signature_mismatch};
 use hashbrown::{HashMap, HashSet};
 
 /// Kind, TLS attribute, import module, explicit name and first referring input.
@@ -52,17 +52,25 @@ fn collect_names<'a, const ORDERED: bool>(
     constrained: &HashSet<&str>,
 ) -> Result<ImportNames<'a>> {
     let mut names = ImportNames::new();
-    let mut defined = HashSet::new();
+    // Where wasm-ld first meets a definition of each constrained name: a
+    // reference it meets later binds to that definition, unchecked.
+    let mut defined = HashMap::new();
+    for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| ORDERED && active[oi]) {
+        for (si, s) in o.symbols.iter().enumerate() {
+            if !s.undefined() && !s.local() && constrained.contains(s.name) {
+                let key = encounter(objects, (oi, si));
+                defined.entry(s.name).and_modify(|first| *first = key.min(*first)).or_insert(key);
+            }
+        }
+    }
     for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
         for (si, s) in o.symbols.iter().enumerate() {
-            if ORDERED && !s.undefined() && !s.local() && constrained.contains(s.name) {
-                defined.insert(s.name);
-            }
             if !s.undefined()
                 || s.local()
                 || (ORDERED && o.redirected_imports.contains(&si))
                 || if ORDERED {
-                    defined.contains(s.name) || (defs.contains_key(s.name) && !constrained.contains(s.name))
+                    defined.get(s.name).is_some_and(|&first| encounter(objects, (oi, si)) > first)
+                        || (defs.contains_key(s.name) && !constrained.contains(s.name))
                 } else {
                     defs.contains_key(s.name)
                 }

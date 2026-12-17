@@ -240,6 +240,8 @@ pub struct Object<'a> {
     pub lazy: bool,
     /// Weak definitions encountered after a shared definition of their name.
     pub shared_weak: Vec<usize>,
+    /// Replayed stops of wasm-ld's parse to extract: trigger symbol, objects finished.
+    pub suspensions: Vec<(usize, usize)>,
     /// Undefined declarations with an explicit import field or module.
     pub import_constraints: Vec<usize>,
     /// References redirected by --wrap or an earlier original IR definition;

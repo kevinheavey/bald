@@ -99,3 +99,12 @@ pub fn signature_mismatch(objects: &[Object<'_>], name: &str, a: Ref, b: Ref) ->
         member(&objects[b.0].name)
     ))
 }
+
+/// Where wasm-ld meets symbol `r`, as a key that orders symbols across
+/// objects: by the objects finished by then (see [`Object::suspensions`]),
+/// the outermost parse first, then symbol order.
+pub fn encounter(objects: &[Object<'_>], (index, symbol): Ref) -> (usize, std::cmp::Reverse<usize>, usize) {
+    let stops = &objects[index].suspensions;
+    let done = stops.iter().find(|&&(trigger, _)| trigger >= symbol).map_or(index, |&(_, done)| done);
+    (done, std::cmp::Reverse(index), symbol)
+}

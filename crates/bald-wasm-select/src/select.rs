@@ -7,7 +7,7 @@ use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::ComdatKind;
-use bald_wasm_resolution::link::{function_type_index, resolve, same_function_type, signature_mismatch};
+use bald_wasm_resolution::link::{encounter, function_type_index, resolve, same_function_type, signature_mismatch};
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -549,6 +549,30 @@ pub fn recover_signature_mismatches<'a>(
                     inspect(i, si, object, symbol)?;
                 }
             }
+        }
+    }
+    // wasm-ld binds a reference to the symbol its name has when it meets the
+    // reference: before a definition, the undefined one its first direct call
+    // types. A definition of another type becomes a new variant instead, and
+    // the references already met, address-only ones too, keep the trapping one.
+    let names: HashSet<&str> = mismatched_declarations.iter().map(|&(i, si)| objects[i].symbols[si].name).collect();
+    for name in names {
+        let (mut definition, mut call, mut addresses) = (None, None, Vec::new());
+        for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
+            for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.local() && s.name == name) {
+                let key = Some((encounter(objects, (i, si)), (i, si)));
+                if !s.undefined() && !o.discarded(s) {
+                    definition = definition.min(key).or(key);
+                } else if s.undefined() && o.is_called_directly(si) {
+                    call = call.min(key).or(key);
+                } else if s.undefined() {
+                    addresses.extend(key);
+                }
+            }
+        }
+        let (Some((first, d)), Some((called, c))) = (definition, call) else { continue };
+        if called < first && !same_function_type(objects, c, d)? {
+            mismatched_declarations.extend(addresses.into_iter().filter(|(key, _)| *key < first).map(|(_, r)| r));
         }
     }
     // Keep each declaration's type and symbol index, replacing its resolution
