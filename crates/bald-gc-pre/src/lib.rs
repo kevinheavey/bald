@@ -253,9 +253,7 @@ impl<'link> GcPre<'link> {
 
 #[inline]
 fn symbol_ids(words: &[u32]) -> &[SymbolId] {
-    // SAFETY: `SymbolId` is `repr(transparent)` over u32, with identical
-    // size/alignment, and this immutable view cannot manufacture new values.
-    unsafe { std::slice::from_raw_parts(words.as_ptr().cast(), words.len()) }
+    bytemuck::cast_slice(words)
 }
 
 mod directory;

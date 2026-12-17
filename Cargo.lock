@@ -5145,6 +5145,7 @@ dependencies = [
  "bald-script-sections",
  "bald-test-support-par",
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]

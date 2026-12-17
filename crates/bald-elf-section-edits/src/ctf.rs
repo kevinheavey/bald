@@ -22,11 +22,11 @@ pub fn merge<'link>(context: &InputContext<'link>, files: &mut [FileRef<'link>])
         headers[si].sh_size = replacement.len() as u64;
         let mut data = object.decompressed.cloned().unwrap_or_default();
         data.insert(si as u32, (replacement, 1));
-        // SAFETY: these collections and ObjectFile only borrow link-owned
-        // storage, and their destructors do not access the borrowed contents.
+        object.sections = storage.retain(headers);
+        // SAFETY: the map and ObjectFile only borrow link-owned storage,
+        // and their destructors do not access the borrowed contents.
         unsafe {
             object.decompressed = Some(storage.retain_borrowed(data));
-            object.sections = storage.retain_borrowed(headers);
             files[fi] = storage.retain_borrowed(object);
         }
     }

@@ -183,11 +183,7 @@ fn load_partial_word(bytes: &[u8], start: usize) -> u64 {
     let n = bytes.len() - start;
     debug_assert!(n > 0 && n < 8);
     if bytes.len() >= 8 {
-        // SAFETY: the unaligned word is exactly the last eight bytes of the
-        // slice. After little-endian conversion, its high `n` bytes are the
-        // requested tail.
-        let word = unsafe { u64::from_le(bytes.as_ptr().add(bytes.len() - 8).cast::<u64>().read_unaligned()) };
-        word >> ((8 - n) * 8)
+        u64::from_le_bytes(*bytes.last_chunk().unwrap()) >> ((8 - n) * 8)
     } else {
         // Overlapping reads cover exactly the short suffix, without overread.
         let tail = &bytes[start..];
@@ -212,8 +208,7 @@ fn short_confirm(keys: &NameHashKeys, name: &[u8]) -> u64 {
     let len = name.len();
     debug_assert!(len < 16);
     let first = if len >= 8 {
-        // SAFETY: the branch proves the first complete word is in bounds.
-        u64::from_le(unsafe { name.as_ptr().cast::<u64>().read_unaligned() })
+        u64::from_le_bytes(*name.first_chunk().unwrap())
     } else if len != 0 {
         load_partial_word(name, 0)
     } else {

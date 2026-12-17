@@ -8,7 +8,6 @@
 //! the small ranges then sort independently.
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
-use std::mem::MaybeUninit;
 
 /// Below this, rayon's own sort is faster than distributing.
 const DIRECT: usize = 1 << 18;
@@ -72,13 +71,11 @@ fn serial_ranges<T: Ord + Copy>(items: &[T], position: &impl Fn(&T) -> u64) -> O
         at += length;
     }
     starts.push(items.len());
-    let mut sorted = Vec::<MaybeUninit<T>>::with_capacity(items.len());
-    // SAFETY: each bucket's prefix-sum range is disjoint and the counts
-    // exactly match the items scattered below, initializing every slot once.
-    unsafe { sorted.set_len(items.len()) };
+    let mut sorted = Vec::with_capacity(items.len());
+    let slots = &mut sorted.spare_capacity_mut()[..items.len()];
     for item in items {
         let slot = &mut next[bucket(item)];
-        sorted[*slot].write(*item);
+        slots[*slot].write(*item);
         *slot += 1;
     }
     // A safe key closure can change its answers between passes. Only matched
@@ -86,9 +83,8 @@ fn serial_ranges<T: Ord + Copy>(items: &[T], position: &impl Fn(&T) -> u64) -> O
     if next.iter().zip(&starts[1..]).any(|(end, wanted)| end != wanted) {
         return None;
     }
-    let mut sorted = std::mem::ManuallyDrop::new(sorted);
     // SAFETY: matching final cursors prove every slot was initialized once.
-    let mut sorted = unsafe { Vec::from_raw_parts(sorted.as_mut_ptr().cast::<T>(), sorted.len(), sorted.capacity()) };
+    unsafe { sorted.set_len(items.len()) };
     for range in starts.windows(2) {
         let range = &mut sorted[range[0]..range[1]];
         if !range.is_sorted() {

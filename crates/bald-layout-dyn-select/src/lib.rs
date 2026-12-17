@@ -45,8 +45,7 @@ impl RefFlags {
     }
     /// A table of flags built with atomic bit updates.
     pub fn from_atomic(flags: Vec<std::sync::atomic::AtomicU16>) -> Vec<Self> {
-        let mut flags = std::mem::ManuallyDrop::new(flags);
-        unsafe { Vec::from_raw_parts(flags.as_mut_ptr().cast::<Self>(), flags.len(), flags.capacity()) }
+        flags.into_iter().map(|flag| Self(flag.into_inner())).collect()
     }
 }
 pub enum ImportFlags {
@@ -233,4 +232,21 @@ pub fn settled_without_selection(
                 }
             }
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RefFlags;
+    use std::sync::atomic::AtomicU16;
+
+    #[test]
+    fn consuming_atomic_flags_reuses_the_table() {
+        let values = [0, RefFlags::DIRECT | RefFlags::WEAK_CODE_ZERO, u16::MAX];
+        let mut flags = Vec::with_capacity(8);
+        flags.extend(values.map(AtomicU16::new));
+        let allocation = flags.as_ptr().cast::<RefFlags>();
+        let flags = RefFlags::from_atomic(flags);
+        assert_eq!(flags.as_ptr(), allocation);
+        assert!(flags.iter().map(|flag| flag.0).eq(values));
+    }
 }

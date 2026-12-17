@@ -218,10 +218,8 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
     // Each chunk's task clears its own slots before resolving them, rather
     // than a parallel pass of its own first: one thread faulting it all in
     // is slow, and a separate pass is another wait on the extraction path.
-    let mut entries: Vec<std::mem::MaybeUninit<Option<EntryRef<'table>>>> = Vec::with_capacity(total);
-    // SAFETY: every bit pattern is a valid MaybeUninit.
-    unsafe { entries.set_len(total) };
-    let mut rest = entries.as_mut_slice();
+    let mut entries = Vec::with_capacity(total);
+    let mut rest = &mut entries.spare_capacity_mut()[..total];
     let mut slots = Vec::with_capacity(files.len());
     for &(metadata, _) in resolver.lazy_metadata {
         let (head, tail) = std::mem::take(&mut rest).split_at_mut(metadata.len());
@@ -236,17 +234,13 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
         for slot in slots.iter_mut() {
             slot.write(None);
         }
-        // SAFETY: every slot of the chunk was just initialized, and
-        // MaybeUninit<T> has T's layout.
-        let slots = unsafe { &mut *(std::ptr::from_mut(slots) as *mut [Option<EntryRef<'table>>]) };
+        // SAFETY: every slot of the chunk was just initialized.
+        let slots = unsafe { slots.assume_init_mut() };
         resolver.resolve(index, start, lazy_syms(&files[index]), slots);
     });
     // SAFETY: the chunks cover every member's slots, and each chunk's task
     // initialized all of its slots.
-    let mut entries = std::mem::ManuallyDrop::new(entries);
-    // SAFETY: as above; the allocation is handed over whole, with its
-    // length and capacity, and MaybeUninit<T> has T's layout.
-    let entries = unsafe { Vec::from_raw_parts(entries.as_mut_ptr().cast(), entries.len(), entries.capacity()) };
+    unsafe { entries.set_len(total) };
     ResolvedMembers { starts, entries, published: None, on_demand: None }
 }
 

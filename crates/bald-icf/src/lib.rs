@@ -153,10 +153,10 @@ pub fn compute(
     // Millions of candidate records own small vectors. Freeing them, even in
     // the background, competed with the fold collection and layout's start;
     // the link storage keeps them instead, and a one-shot link exits first.
-    match files.first() {
-        // SAFETY: candidate destructors free owned vectors and read no borrow.
-        Some(file) => drop(unsafe { file.storage.retain_borrowed(candidates) }),
-        None => drop(candidates),
+    if let Some(file) = files.first() {
+        file.storage.retain(candidates);
+    } else {
+        drop(candidates);
     }
     // LLD retains the first member's identity, including ARM unwind ownership.
     // The finish phase raises that member's alignment to the class maximum.

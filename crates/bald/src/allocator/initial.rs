@@ -34,8 +34,7 @@ pub(super) fn defer() {
     }
     // Main-thread startup has already touched this huge page. Preserve it,
     // and avoid partially populated huge pages in later workers' blocks.
-    // SAFETY: KEEP is page aligned and strictly inside the retained mapping.
-    let tail = unsafe { address.byte_add(KEEP) };
+    let tail = address.wrapping_byte_add(KEEP);
     // SAFETY: the tail is page aligned and contained in the retained mapping.
     if unsafe { libc::madvise(tail, bytes - KEEP, libc::MADV_NOHUGEPAGE) } == 0 {
         bald_memory_advice::process_heap::install(restore);

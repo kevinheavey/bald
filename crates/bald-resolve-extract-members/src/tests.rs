@@ -411,3 +411,26 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
         }
     }
 }
+
+#[test]
+fn eager_slots_cover_empty_members_and_a_partial_last_chunk() {
+    let context = NameHashContext::default();
+    let keys = context.keys();
+    let mut symbols = vec![LazySym::StrongUndef(b"missing"); 4097];
+    symbols[0] = LazySym::StrongDef(b"provided");
+    symbols[4096] = LazySym::StrongUndef(b"provided");
+    let meta = metadata(keys, &symbols);
+    let members = [lazy_member("empty", &[], &[]), lazy_member("large", &symbols, &meta)];
+    let files = members.each_ref().map(LoadedFile::Lazy);
+    let lazy_metadata = [(&[][..], 0), (&meta[..], 1)];
+    let table = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &lazy_metadata));
+    let shadows = DsoShadows::default();
+    let resolved = resolve_eagerly(&files, plain_resolver(keys, &lazy_metadata, &table, &shadows));
+    assert!(resolved.member(0).is_empty());
+    let rows = resolved.member(1);
+    assert_eq!(rows.len(), symbols.len());
+    let provided = table.entry_by_name(keys, b"provided").unwrap().key();
+    assert_eq!(rows[0].unwrap().key(), provided);
+    assert!(rows[1..4096].iter().all(Option::is_none));
+    assert_eq!(rows[4096].unwrap().key(), provided);
+}

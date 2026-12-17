@@ -7,7 +7,7 @@ use bald_output_apply_merge::{self as merge, MergeSlot};
 use bald_output_apply_riscv64 as riscv64;
 use bald_output_apply_routing::{discarded, tls};
 use bald_output_apply_types::{Job, RelocationLayout};
-use bald_output_apply_util::{pc32_value, write32_at_off, write64_at_off};
+use bald_output_apply_util::pc32_value;
 use bald_output_apply_x86_64 as x86_64;
 use bald_resolve_types::Resolution;
 use bald_veneer_routes::calls::{Backend, Visitor};
@@ -441,8 +441,7 @@ fn apply_relocations_loop<
                             .as_ref()
                             .is_none_or(|debug| debug.value(obj, layout, resolution, job, sym_idx).is_none())
                     );
-                    // SAFETY: the field was bounds-checked just above.
-                    unsafe { write64_at_off(dst, off, ((value as i64) + rela.r_addend) as u64) };
+                    dst[off..off + 8].copy_from_slice(&((value as i64) + rela.r_addend).to_le_bytes());
                     continue;
                 }
             }
@@ -593,10 +592,7 @@ fn apply_relocations_loop<
                         "out of range for R_X86_64_32",
                     )?;
                 }
-                unsafe {
-                    // SAFETY: the relocation dispatch checked the complete written field.
-                    write32_at_off(dst, off, merged as u32)
-                };
+                dst[off..off + 4].copy_from_slice(&(merged as u32).to_le_bytes());
                 continue;
             }
             s = merged as i64;
@@ -607,10 +603,7 @@ fn apply_relocations_loop<
             if off + 8 > dst.len() {
                 return Err(err("has out-of-bounds offset"));
             }
-            unsafe {
-                // SAFETY: the relocation dispatch checked the complete written field.
-                write64_at_off(dst, off, (s + a) as u64)
-            };
+            dst[off..off + 8].copy_from_slice(&(s + a).to_le_bytes());
             continue;
         }
         if matches!(T::FAMILY, Arch::Aarch64)

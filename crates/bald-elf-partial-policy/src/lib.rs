@@ -122,9 +122,8 @@ pub fn version_exports<'link>(
         }
         if let Some(sections) = sections {
             let mut object = (**file).clone();
-            // SAFETY: all borrowed input slices and the replacement headers
-            // belong to this storage, which outlives both retained containers.
-            object.sections = unsafe { storage.retain_borrowed(sections) }.as_slice();
+            object.sections = storage.retain(sections);
+            // SAFETY: the original slices and replacement headers belong to this storage.
             *file = unsafe { storage.retain_borrowed(object) };
         }
     }

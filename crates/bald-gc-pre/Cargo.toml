@@ -16,6 +16,7 @@ bald-cache-gc-codec.workspace = true
 bald-gc-edges.workspace = true
 bald-gc-section-scan.workspace = true
 anyhow.workspace = true
+bytemuck.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true

@@ -134,7 +134,7 @@ fn write_all(file: &File, writes: &[(u64, &[u8])]) -> io::Result<()> {
     let mut iovecs = Vec::new();
     let mut next = 0;
     while next < writes.len() {
-        let start = writes[next].0;
+        let (start, first_bytes) = writes[next];
         let mut end = start;
         iovecs.clear();
         while let Some(&(at, bytes)) = writes.get(next)
@@ -145,10 +145,8 @@ fn write_all(file: &File, writes: &[(u64, &[u8])]) -> io::Result<()> {
             end += bytes.len() as u64;
             next += 1;
         }
-        if let [only] = iovecs[..] {
-            // SAFETY: the iovec was built from a live slice just above.
-            let bytes = unsafe { std::slice::from_raw_parts(only.iov_base.cast(), only.iov_len) };
-            file.write_all_at(bytes, start)?;
+        if iovecs.len() == 1 {
+            file.write_all_at(first_bytes, start)?;
         } else {
             write_vectored_all_at(file, &mut iovecs, start)?;
         }
@@ -183,8 +181,7 @@ fn write_vectored_all_at(file: &File, iovecs: &mut [libc::iovec], mut at: u64) -
         while written > 0 {
             let iovec = &mut iovecs[first];
             if written < iovec.iov_len {
-                // SAFETY: advancing within the iovec's own slice.
-                iovec.iov_base = unsafe { iovec.iov_base.cast::<u8>().add(written) }.cast();
+                iovec.iov_base = iovec.iov_base.wrapping_byte_add(written);
                 iovec.iov_len -= written;
                 written = 0;
             } else {

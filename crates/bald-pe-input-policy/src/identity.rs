@@ -13,13 +13,9 @@ pub(super) fn file_identity(path: &Path) -> Option<(u64, u64)> {
     if bytes.contains(&0) {
         return None;
     }
-    let mut name = std::mem::MaybeUninit::<[u8; 512]>::uninit();
-    // SAFETY: the checked length leaves room for NUL, and libc reads only
-    // this initialized prefix through its terminating NUL.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), name.as_mut_ptr().cast(), bytes.len());
-        name.as_mut_ptr().cast::<u8>().add(bytes.len()).write(0);
-    }
+    let mut name = [std::mem::MaybeUninit::<u8>::uninit(); 512];
+    name[..bytes.len()].write_copy_of_slice(bytes);
+    name[bytes.len()].write(0);
     let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: name is NUL-terminated and metadata points to writable storage.
     if unsafe { libc::stat(name.as_ptr().cast(), metadata.as_mut_ptr()) } != 0 {
