@@ -292,6 +292,43 @@ RS
             /^            continue;$/d
             s/hashed.get_or_insert(i);/Ok(Import::Export)/'
     echo '}'
+    # Keep the four-byte GNU hash loop and the tail loop. Model memchr by
+    # the position of the first requested byte in a fresh slice iterator.
+    sed -n '/^pub fn gnu_hash(/,/^}/p' "$root/crates/bald-elf-hash/src/lib.rs" | sed 's/\bname\b/data/g'
+    echo 'fn find_byte(b: u8, s: &[u8]) -> Option<usize> { s.iter().position(|x| *x == b) }'
+    sed -n '/^pub fn string(/,/^}/p' "$elf" | sed 's/memchr::memchr/find_byte/'
+
+    # The Lean driver supplies name-set membership and models the two
+    # insertion paths. Check the inputs to those paths against rewrite.
+    for binding in \
+        'let name = string(names, symbol.name).ok_or("an exported name is malformed")?;' \
+        'Some((*hashes.get(i.checked_sub(*first)?)?, retired.get(&i).copied()))' \
+        'present.insert(name);' '(bald_elf_hash::gnu_hash(name), name)' \
+        'entries.push(Entry { numbered: None, old: Some(i), symbol: *symbol, hash: stored });' \
+        'entries.push(Entry { numbered: None, old: Some(i), symbol, hash: stored });' \
+        'let had = || told.as_ref().is_some_and(|_| image.exported(name) != Ok(None));' \
+        'let numbered = exports.numbered.iter().position(|numbered| numbered == name);' \
+        'hash: bald_elf_hash::gnu_hash(name),'; do
+        grep -Fq "$binding" "$dynsym" || { echo "Unexpected export projection at $binding" >&2; exit 1; }
+    done
+    # A resized definition retains its old source position.
+    echo 'fn keep_export(unexported: bool, retired: bool, defined: Option<()>, adding: bool, unused: bool) -> bool {'
+    sed -n '/^pub fn rewrite(/,$p' "$dynsym" |
+        sed -n '/^        if exports.unexported.iter()/,/^        entries.push(Entry { numbered: None, old: Some(i), symbol, hash: stored });/p' |
+        sed 's/exports.unexported.iter().any(|goes| goes == name)/unexported/
+            s/exports.retired.contains(name)/retired/
+            s/defined.get(name)/defined/
+            s/exports.added.is_some()/adding/
+            s/exports.unused.contains(name)/unused/
+            /removed.push(name.to_vec());/d
+            s/continue;/return false;/
+            /Some(now) => {/,/^                }$/c\                Some(()) => {}
+            /entries.push(Entry/d'
+    echo '    true }'
+    echo 'fn add_export(added: bool, had: bool, fresh: bool) -> bool {'
+    sed -n '/^        if exports.added.is_some_and.*present.insert(name) {$/p' "$dynsym" |
+        sed 's/^        if //;s/exports.added.is_some_and(|added| added.contains(name))/added/;s/had()/had/;s/present.insert(name) {$/fresh/'
+    echo '}'
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -329,8 +366,8 @@ for mode in no yes; do
             [[ -f $template ]] || continue
             if [[ $mod == FunsExternal ]]; then
                 # Keep only the unrelated hash declaration. Supply local
-                # contracts for ordering, vector operations and slice searches.
-                sed '/^axiom Isize.Insts.CoreHashHash.hash/{n;q;}' "$template" > "BaldElfRelr/$mod.lean"
+                # contracts for ordering, vectors, slice searches and offset conversion.
+                sed -n '1,/^open bald_elf_relr$/p; /^axiom Isize.Insts.CoreHashHash.hash/,+1p' "$template" > "BaldElfRelr/$mod.lean"
                 cat "$root/verification/aeneas/"Relr{Ordering,Plan}Std.lean >> "BaldElfRelr/$mod.lean"
             else
                 cp "$template" "BaldElfRelr/$mod.lean"
@@ -349,7 +386,8 @@ for mode in no yes; do
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
-        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection RelrRetell RelrMixed; do
+        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
+        RelrGnuHash RelrNames RelrCandidates RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -362,6 +400,8 @@ for mode in no yes; do
         Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq \
         Changes.Refills.chooseEq Changes.Refills.releaseEq Changes.Refills.buildEq \
         Changes.Selection.orderEq Changes.Selection.classifyEq Changes.Selection.collectEq Changes.Selection.buildEq \
+        Changes.Names.hashEq Changes.Names.readEq Changes.Candidates.inspectEq Changes.Candidates.appendEq \
+        Changes.Candidates.buildEq \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log

@@ -189,36 +189,39 @@ def Inputs.start (p : Inputs) := p.imports.stay.length + p.added.val
 
 /-- Replay consumes successful plans. The hash header and source symbols
 must describe a valid table, and the assigned numbers must fit. -/
+structure Checks (p : Inputs) : Prop where
+  valid : p.selection.isSome
+  header : match p.hash with
+    | none => p.entries.val = []
+    | some (first,n) => n.val ≠ 0 ∧ first.val = (p.imports.hashed.getD p.symbols.len).val
+  fits : p.symbols.val.length ≤ Std.U32.max
+  sizeFit : p.start + p.ordered.val.length ≤ Std.Usize.max
+  idsFit : p.start + p.ordered.val.length ≤ Std.U32.max
+  space : p.symbols.val.length + p.added.val + p.numbered.val ≤ Std.Usize.max
+
 structure Plan extends Inputs where
-  valid : toInputs.selection.isSome
-  header : match hash with
-    | none => entries.val = []
-    | some (first,n) => n.val ≠ 0 ∧ first.val = (toInputs.imports.hashed.getD symbols.len).val
-  fits : symbols.val.length ≤ Std.U32.max
-  oldFit : Indices.Valid decode.Entry.old toInputs.ordered.val symbols.val.length
-  namesFit : Indices.Valid decode.Entry.numbered toInputs.ordered.val numbered.val
-  sizeFit : toInputs.start + toInputs.ordered.val.length ≤ Std.Usize.max
-  idsFit : toInputs.start + toInputs.ordered.val.length ≤ Std.U32.max
-  space : symbols.val.length + added.val + numbered.val ≤ Std.Usize.max
+  checks : Checks toInputs
+  oldFit : Indices.Valid decode.Entry.old toInputs.ordered.val toInputs.symbols.val.length
+  namesFit : Indices.Valid decode.Entry.numbered toInputs.ordered.val toInputs.numbered.val
 
 theorem selected (p : Plan) :
     collect (p.hash.map Prod.fst) p.symbols.val 0 {} = ok (some p.imports) := by
   rw [collectEq]
   change ok p.selection = _
-  have h := p.valid
+  have h := p.checks.valid
   unfold Inputs.imports
   cases he : p.selection <;> simp_all
 
 theorem positions (p : Plan) : ∀ x ∈ p.imports.stay, x.val < p.symbols.val.length := by
   have h : p.selection = some p.imports := by
-    have v := p.valid
+    have v := p.checks.valid
     unfold Inputs.imports
     cases he : p.selection <;> simp_all
   simpa using bounded (p.hash.map Prod.fst) p.symbols.val 0 {} p.imports
     (by simp) (by simp) h
 
 def indices (p : Plan) : Indices.Inputs :=
-  have size := p.sizeFit
+  have size := p.checks.sizeFit
   have base := idxVal p.start (by omega)
   have le : p.imports.stay.length ≤ p.start := Nat.le_add_right _ _
   { count := p.symbols.len
@@ -230,13 +233,13 @@ def indices (p : Plan) : Indices.Inputs :=
     survivorsFit := by simpa using positions p
     oldFit := by simpa using p.oldFit
     namesFit := p.namesFit
-    sizeFit := by rw [base]; exact p.sizeFit
-    idsFit := by rw [base]; exact p.idsFit
-    space := by rw [base]; simpa [Inputs.start] using p.space }
+    sizeFit := by rw [base]; exact p.checks.sizeFit
+    idsFit := by rw [base]; exact p.checks.idsFit
+    space := by rw [base]; simpa [Inputs.start] using p.checks.space }
 
 def spec (p : Plan) := Indices.spec (indices p)
 
-noncomputable def build (p : Plan) : Result (Slice Std.U32) := do
+noncomputable def build (p : Inputs) : Result (Slice Std.U32) := do
   let found ← collect (p.hash.map Prod.fst) p.symbols.val 0 {}
   match found with
   | none => fail .panic
@@ -252,11 +255,11 @@ noncomputable def build (p : Plan) : Result (Slice Std.U32) := do
       | none => fail .panic
     else fail .panic
 
-theorem buildEq (p : Plan) : build p = ok (spec p) := by
+theorem buildEq (p : Plan) : build p.toInputs = ok (spec p) := by
   have order : (match p.hash with
     | none => ok p.entries
     | some (_,n) => order_exports p.entries n) = ok p.ordered := by
-    have h := p.header
+    have h := p.checks.header
     unfold Inputs.ordered
     cases he : p.hash with
     | none => rfl
@@ -264,10 +267,10 @@ theorem buildEq (p : Plan) : build p = ok (spec p) := by
       obtain ⟨f,n⟩ := pair
       rw [he] at h
       exact orderEq _ _ h.1
-  have size := p.sizeFit
+  have size := p.checks.sizeFit
   have le : p.imports.stay.length ≤ p.start := Nat.le_add_right _ _
   have room : p.imports.stay.length ≤ Std.Usize.max := by omega
-  simp only [build, selected, bind_ok, order, dite_eq_left room]
+  simp only [build, selected p, bind_ok, order, dite_eq_left room]
   exact Indices.buildEq (indices p)
 
 #print axioms buildEq

@@ -27,3 +27,8 @@ noncomputable def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorShare
       ok (some (Usize.ofNatCore n (by have := i.slice.property; scalar_tac)), ⟨i.slice, n + 1⟩)
     else ok (none, ⟨i.slice, i.slice.val.length⟩)
   else fail .panic
+
+-- Lean's usize has 32 or 64 bits, so every u32 offset fits.
+def Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from (x : Std.U32) :
+    Result (core.result.Result Std.Usize core.num.error.TryFromIntError) :=
+  ok (.Ok (Usize.ofNatCore x.val (by scalar_tac)))

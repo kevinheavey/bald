@@ -1,4 +1,4 @@
-import RelrSelection
+import RelrCandidates
 import RelrRefills
 
 /-! Apply the extracted row predicates, TLS payload generator and symbol
@@ -200,7 +200,7 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
 
 structure Plan where
   machine : Machine
-  exports : Option Selection.Plan
+  exports : Option Candidates.Plan
   template : Bool
   relax : Bool
   symbolSection : Std.U32 → Option Std.U32
@@ -208,35 +208,47 @@ structure Plan where
   refills : Refills.Plan
   plt : Option (Nat × Nat)
 
-def Plan.index (p : Plan) := p.exports.map Selection.spec
+def Plan.index (p : Plan) := p.exports.map fun e => Selection.spec e.selected
 
 noncomputable def buildIndex (p : Plan) : Result (Option (Slice Std.U32)) := do
   match p.exports with
   | none => ok none
   | some inputs => do
-    let index ← Selection.build inputs
-    ok (some index)
+    let result ← Candidates.build inputs.raw
+    match result with
+    | none => fail .panic
+    | some plan => do
+      let index ← Selection.build plan
+      ok (some index)
 
 theorem buildIndexEq (p : Plan) : buildIndex p = ok p.index := by
   unfold buildIndex Plan.index
-  cases p.exports <;> simp [Selection.buildEq]
+  cases p.exports with
+  | none => rfl
+  | some e => simp [Candidates.ready e, Selection.buildEq e.selected]
 
 def Plan.own (p : Plan) := Refills.spec p.refills
 
-def Plan.withdrawn (p : Plan) := (p.exports.map fun e => e.imports.gone).getD []
+def Plan.withdrawn (p : Plan) := (p.exports.map fun e => e.selected.imports.gone).getD []
 
-def withdrawn (p : Plan) : Result (List Std.U32) := do
+noncomputable def withdrawn (p : Plan) : Result (List Std.U32) := do
   match p.exports with
   | none => ok []
   | some e => do
-    let found ← Selection.collect (e.hash.map Prod.fst) e.symbols.val 0 {}
-    match found with
+    let result ← Candidates.build e.raw
+    match result with
     | none => fail .panic
-    | some imports => ok imports.gone
+    | some plan => do
+      let found ← Selection.collect (plan.hash.map Prod.fst) plan.symbols.val 0 {}
+      match found with
+      | none => fail .panic
+      | some imports => ok imports.gone
 
 theorem withdrawnEq (p : Plan) : withdrawn p = ok p.withdrawn := by
   unfold withdrawn Plan.withdrawn
-  cases p.exports <;> simp [Selection.selected]
+  cases p.exports with
+  | none => rfl
+  | some e => simp [Candidates.ready e, Selection.selected e.selected]
 
 def Plan.plain (p : Plan) := p.index.isNone && !p.template
 

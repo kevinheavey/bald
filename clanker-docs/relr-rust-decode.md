@@ -295,6 +295,29 @@ Lean compares every attempt and the final state.
   address calculation and failure when that row is missing. The proof
   assumes space for at most one new row per slot and bounds on the second
   word of a pair and the PLT table extent.
+* [Names.readEq](../verification/aeneas/RelrNames.lean) checks the
+  production `string` function on any dynamic string table and 32-bit
+  offset. It returns bytes up to the first NUL, including an empty name
+  when the first byte is NUL. An invalid offset or missing terminator
+  returns no name. Extraction models `memchr` by a fresh slice iterator's
+  first matching position. The 32-bit offset fits both supported pointer
+  widths.
+* [Names.hashEq](../verification/aeneas/RelrGnuHash.lean) proves that
+  Rust's `gnu_hash` computes the GNU hash for every byte slice. Starting
+  at 5381, each byte multiplies the accumulator by 33 and adds the byte
+  modulo 2³². The proof covers both the four-byte loop and the tail,
+  including the bounds on the intermediate products in checked builds.
+* [Candidates.buildEq](../verification/aeneas/RelrCandidates.lean)
+  constructs the inputs to import selection and export ordering.
+  Extraction keeps the Rust conditions for retaining an old definition
+  and adding a new one. Lean models the symbol and definition loops,
+  name-set membership, cache lookup and candidate insertion. A cached
+  hash with no retired definition bypasses the name test. For an
+  uncached export, the old name is recorded even if that export goes.
+  A new definition is inserted at most once and takes the first matching
+  position in the patch's numbered names. The projection checks the
+  source bindings for the cache, name lookup and entry fields. It omits
+  symbol payload changes and new string offsets.
 * [Selection.buildEq](../verification/aeneas/RelrSelection.lean) derives
   the surviving and withdrawn import indices and orders export candidates
   before renumbering. Extraction turns the import branch of Rust
@@ -311,8 +334,9 @@ Lean compares every attempt and the final state.
   Rust loops that build the renumbering map. They number surviving
   imports, append new import indices and map both old symbols and
   newly numbered names to their final export positions. Unmapped
-  entries retain `GONE`. Source positions must be in bounds, assigned
-  numbers below `GONE` and table lengths representable as `usize`.
+  entries retain `GONE`. The candidate proof shows that old symbol and
+  numbered-name positions remain in bounds through insertion and sorting.
+  Assigned numbers must be below `GONE` and table lengths must fit `usize`.
   Extraction keeps each candidate’s hash and two source positions.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
   to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
@@ -347,12 +371,14 @@ tags, valid arithmetic bounds and admissible committed writes. The caller
 supplies the reservation, machine and relocation kind, symbol sections,
 membership predicates and optional PLT section extent. The reader uses
 current bytes at that extent. The caller supplies TLS requests, old slots
-and allocator results. For a symbol rebuild it supplies the original
-symbols’ section and value fields, import name lookup and withdrawal
-results, new import and numbered-name counts, the hash header and unsorted
-export candidates. Resolving names, selecting export candidates, computing
-their hashes, handling missing RELA destinations and the unsafe row load
-remain outside Aeneas. Lean models the collection of holes and
+and allocator results. For a symbol rebuild it supplies the string table,
+the symbols' section, value and name-offset fields, the patch's name lists,
+the new import count and the hash header. When the optional fast path
+applies, the caller supplies the stored hashes, retired names by index
+and existing-name lookup results. Reading those from the image's GNU hash
+table, deciding whether a rebuild is required, writing the symbol sections,
+handling missing RELA destinations and the unsafe row load remain outside
+this proof. Lean models the collection of holes and
 arrivals, iteration over whole-table filters and TLS requests, the PLT
 scan, tag setters and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
