@@ -7580,3 +7580,28 @@ fn lld_untyped_tls_script_symbol_words_hold_addresses() {
     assert_ne!(address, 0);
     assert_eq!(contents(&exe, ".data"), address.to_le_bytes());
 }
+
+/// Each input description's SHF_LINK_ORDER sections sort among themselves,
+/// as in GNU ld and lld: two tables in one output section stay apart, even
+/// with nothing between their descriptions.
+#[test]
+fn link_order_tables_of_separate_descriptions_stay_apart() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "lo.s",
+        ".globl _start\n.section .text.f,\"ax\"\n_start: .byte 0xf0\n.section .text.g,\"ax\"\n.byte 0x90\n\
+         .section .text.h,\"ax\"\n.byte 0xcc\n\
+         .section meta,\"ao\",@progbits,.text.f\n.byte 0xf\n.section meta,\"ao\",@progbits,.text.g\n.byte 9\n\
+         .section meta,\"ao\",@progbits,.text.h\n.byte 0xc\n\
+         .section pfe,\"ao\",@progbits,.text.g\n.byte 2\n.section pfe,\"ao\",@progbits,.text.f\n.byte 1\n",
+    );
+    for (name, flavor) in [("lo_gnu", &[][..]), ("lo_lld", &["-flavor", "ld.lld", "--no-fork"][..])] {
+        let exe = link_ok(
+            &t,
+            name,
+            "SECTIONS { .text : { *(.text.h) *(.text.f) *(.text.g) } .m : { *(meta) *(pfe) } }\n",
+            flavor,
+        );
+        assert_eq!(contents(&exe, ".m"), [0xc, 0xf, 9, 1, 2], "{name}");
+    }
+}

@@ -7,9 +7,9 @@ use bald_layout_bin_names::{empty_output_type, linker_made_type};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_flags::{addressed_outputs, script_only_flags};
-use bald_layout_script_input_order::sort_gnu_contributions;
-use bald_layout_script_input_order::sort_pattern_contributions;
-use bald_layout_script_input_order::{init_priority_of, tree_order};
+use bald_layout_script_input_order::{
+    init_priority_of, sort_gnu_contributions, sort_pattern_contributions, tree_order,
+};
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::output_description;
 use bald_layout_script_types::{
@@ -198,6 +198,7 @@ pub fn apply_script_order(
 ) -> Result<Vec<ScriptSecPlan>> {
     let cenv = bald_script_expr::ConstEnv { lld, max_page_size: page_size, common_page_size: sc.common_page_size() };
     validate_script_specs(sc)?;
+    let link_order: FxHashSet<InputSectionId> = link_order_inputs.iter().copied().collect();
     let relocation_slots = bald_script_relocation_inputs::slots(sc, files, relocatable || lld);
     let empty_retention = bald_script_empty_policy::Retention::default();
     bald_layout_script_flags::orphans::add_backend_tables(
@@ -596,7 +597,7 @@ pub fn apply_script_order(
         }
         let claims_relocations =
             os.body.iter().any(|c| c.input().is_some_and(|s| relocation_slots.contains_key(&s.rank)));
-        let mut kept_inputs = false;
+        let (mut kept_inputs, mut linked) = (false, false); // `linked`: a description held link-order inputs.
         // Dynamic relocation inputs follow the dynobj's matching sections.
         let mut own = own_orphan.map(|&(name, _)| name);
         for c in &os.body {
@@ -634,8 +635,14 @@ pub fn apply_script_order(
                         items.push(ScriptItem::ClassSlot { rank, end: true });
                         continue;
                     }
-                    let begin = items.len();
                     let run = &contribs[spec_range(rank)];
+                    if !link_order.is_empty()
+                        && run.iter().any(|c| link_order.contains(&c.section))
+                        && std::mem::replace(&mut linked, true)
+                    {
+                        items.push(ScriptItem::Advance(0));
+                    }
+                    let begin = items.len();
                     kept_inputs |= spec.keep && !run.is_empty();
                     for c in run {
                         sec_align = sec_align.max(header_align(c.align, subalign));

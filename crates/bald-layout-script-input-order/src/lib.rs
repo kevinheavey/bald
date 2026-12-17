@@ -674,10 +674,11 @@ pub fn compare_contributions(
 /// The script's wildcards collect in file order, which is usually already
 /// the order of the text — but a `SORT_BY_NAME(.text.*)` in the same script
 /// moves the functions and not the table that describes them, and then entry
-/// i no longer belongs to function i. Only the link-order items move, and
-/// only among the positions they already occupy, so anything the script
-/// interleaved with them (a symbol assignment, a data command) stays where
-/// the script put it.
+/// i no longer belongs to function i. As in GNU ld and LLD, each input
+/// description's link-order items sort among themselves: an assignment,
+/// data or a move of `.` between them (an empty `. += 0` separates adjacent
+/// descriptions) starts another table. Only the link-order items move, and
+/// only among the positions they already occupy.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn order_link_order_items(
     files: &[FileRef],
@@ -699,12 +700,22 @@ pub fn order_link_order_items(
         }
     }
     for plan in plans {
-        let slots: Vec<(usize, InputSectionId)> = plan
+        let mut table = 0;
+        let slots: Vec<(usize, InputSectionId, usize)> = plan
             .items
             .iter()
             .enumerate()
             .filter_map(|(ii, item)| match item {
-                ScriptItem::Input { section, .. } if marked.contains(section) => Some((ii, *section)),
+                ScriptItem::Input { section, .. } if marked.contains(section) => Some((ii, *section, table)),
+                ScriptItem::Symbol { .. }
+                | ScriptItem::Data { .. }
+                | ScriptItem::Align(_)
+                | ScriptItem::Advance(_)
+                | ScriptItem::SetDot { .. }
+                | ScriptItem::Fill { .. } => {
+                    table += 1;
+                    None
+                }
                 _ => None,
             })
             .collect();
@@ -712,7 +723,7 @@ pub fn order_link_order_items(
             continue;
         }
         let mut moved = Vec::with_capacity(slots.len());
-        for &(item_index, section) in &slots {
+        for &(item_index, section, table) in &slots {
             let file = section.file().index();
             let section_index = section.section().index();
             let obj = files.get(file).ok_or_else(|| {
@@ -729,11 +740,11 @@ pub fn order_link_order_items(
                 .sh_link;
             let target = InputSectionId::from_u32(section.file().get(), link);
             let target_position = pos.get(&target).copied();
-            let key = (target_position.is_none(), target_position.unwrap_or_default(), section);
+            let key = (table, target_position.is_none(), target_position.unwrap_or_default(), section);
             moved.push((plan.items[item_index].clone(), key));
         }
         moved.sort_by_key(|(_, key)| *key);
-        for (&(ii, _), (item, _)) in slots.iter().zip(moved) {
+        for (&(ii, ..), (item, _)) in slots.iter().zip(moved) {
             plan.items[ii] = item;
         }
     }
