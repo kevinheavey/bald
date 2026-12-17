@@ -942,6 +942,15 @@ IR input that no plugin claims. Plugins are never ignored silently:
   constructor sections; merges involving `.rsrc` or `.reloc` are rejected.
 - Images match lld-link in instruction graphs and directories but are not
   byte-identical, because section layout differs.
+- An object (or `/WHOLEARCHIVE` member) given after an archive defines its
+  names before that archive's members load. lld-link 23 queues a member as
+  soon as an earlier object references a name the archive offers, so
+  `a.lib main.obj b.obj`, where `b.obj` and a member of `a.lib` both define
+  a name `main.obj` uses, is a duplicate-symbol error there; Bald, like
+  link.exe, links `b.obj`'s definition (found by the 2026-12 `/DEFAULTLIB`
+  fuzzing, left as is).
+- GNU-style links reject duplicate resource leaves, as lld does; GNU ld 2.44
+  prints ".rsrc merge failure: duplicate leaf" and writes both.
 
 ### DLLs and exports
 
