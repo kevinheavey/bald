@@ -325,15 +325,18 @@ def main() -> int:
     for name, path in ({} if args.no_rivals else rivals(args.rival, system)).items():
         arms[name] = {'command': [path]}
 
-    outputs, logs = work / 'outputs', work / 'logs'
-    for directory in (outputs, logs):
+    # Each run starts with empty relink caches: they live under the user
+    # cache root, keyed by output path, so an earlier run's refusal record
+    # and patch ledger would otherwise decide this run's first attempts.
+    outputs, logs, caches = work / 'outputs', work / 'logs', work / 'caches'
+    for directory in (outputs, logs, caches):
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir()
     wrapper = work / 'ld-wrapper'
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{Path(__file__).resolve()}" "$@"\n')
     wrapper.chmod(0o755)
     state = work / 'state.json'
-    build_step = BUILDS[series['script']](series, source, work, wrapper, system, dict(os.environ, **{STATE: str(state)}))
+    build_step = BUILDS[series['script']](series, source, work, wrapper, system, dict(os.environ, **{STATE: str(state), 'XDG_CACHE_HOME': str(caches)}))
 
     report = {'series': args.series, 'host': platform.node(), 'system': system, 'machine': platform.machine(),
               'started': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'bald': str(bald),
