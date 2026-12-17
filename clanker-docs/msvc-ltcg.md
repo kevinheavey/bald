@@ -239,6 +239,18 @@ and matching launcher, install Unicorn 2.1.4 in the Python environment,
 and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
 probe executes just the CRT-free entry in Unicorn.
 
+### Native Windows x64 results
+
+The [focused Windows job](../.github/workflows/ci-msvc-ltcg.yml) builds
+`bald-pe` without the LLVM adapter on pushes to `ci-ltcg/**`. It shares
+[the probe script](../scripts/ci/windows-ltcg.ps1) with Windows acceptance.
+In the [Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50102020126)
+both backends passed the archive, callback, DLL, PDB and C++ runtime tests
+with MSVC 14.44.35207. Direct C2 matched LINK on 44 successful weak links
+and 15 expected rejections. The bigobj test validated the image and unwind
+data and found 34,000 line ranges in each of the two PDBs. This job uses a
+debug build and checks correctness only.
+
 ### Results with MSVC 19.44.35230 under Wine 10.0
 
 The direct C2 and LINK backends both passed the integrated probe. A
@@ -282,8 +294,8 @@ On all three targets the debug test retained three line ranges with
 `/opt:noref` and one with `/opt:ref`. LLVM reported the expected GUID and
 age for each image. Both Linux and Windows x64 builds of bald-pe passed
 under Wine, including the three-module `/Zi` case. The x86 and ARM64
-entry points each returned 42 in Unicorn. Native Windows execution
-remains unverified.
+entry points each returned 42 in Unicorn. Native Windows execution of those two
+targets remains unverified.
 
 Median wall time across nine links per case on Linux x64, using the
 optimized `ci-test` build of bald-pe with `--no-default-features` and
