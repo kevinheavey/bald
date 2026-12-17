@@ -3619,6 +3619,7 @@ dependencies = [
  "bald-rayon",
  "libc",
  "memmap2",
+ "nix",
 ]
 
 [[package]]
@@ -3675,8 +3676,8 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
- "libc",
  "memmap2",
+ "nix",
 ]
 
 [[package]]

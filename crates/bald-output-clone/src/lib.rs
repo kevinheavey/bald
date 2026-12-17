@@ -201,8 +201,8 @@ pub fn write(file: &File, source: &File, writes: &[(u64, &[u8])], len: u64) -> i
     }
     // Split references and order each page's fragments by original write
     // order, preserving last-write-wins with only two page-sized buffers.
-    // SAFETY: sysconf has no pointer arguments; invalid results use 4 KiB.
-    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096).max(4096);
+    use nix::unistd::{SysconfVar, sysconf};
+    let page = sysconf(SysconfVar::PAGE_SIZE).ok().flatten().unwrap_or(4096).max(4096) as u64;
     let mut pieces = Vec::new();
     for (order, &(mut at, mut bytes)) in writes.iter().enumerate() {
         while !bytes.is_empty() {
@@ -270,11 +270,9 @@ pub fn warm(path: &std::path::Path) {
         && let Ok(metadata) = file.metadata()
         && metadata.len() <= 64 << 20
     {
-        use std::os::fd::AsRawFd as _;
         let len = metadata.len();
         let advice = libc::radvisory { ra_offset: 0, ra_count: len as libc::c_int };
-        // SAFETY: an open descriptor and a valid advisory record.
-        unsafe { libc::fcntl(file.as_raw_fd(), libc::F_RDADVISE, &advice) };
+        let _ = nix::fcntl::fcntl(&file, nix::fcntl::FcntlArg::F_RDADVISE(advice));
     }
     #[cfg(not(target_os = "macos"))]
     let _ = path;

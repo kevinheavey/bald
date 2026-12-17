@@ -17,6 +17,6 @@ workspace = true
 bald-test-support-par.workspace = true
 tempfile.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+nix = { workspace = true, features = ["uio"] }
 

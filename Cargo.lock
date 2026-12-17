@@ -13811,6 +13811,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
@@ -14625,8 +14626,8 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 

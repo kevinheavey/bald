@@ -1,5 +1,7 @@
 use std::fs::File;
 use std::io;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::io::IoSlice;
 use std::ops::Range;
 
 /// Batch writable faults for adjacent patch contributions. Advice preserves
@@ -126,69 +128,79 @@ pub fn write_ranges<'a>(
     Ok(dirty)
 }
 
+// Both Linux and Darwin accept at most 1024 vectors per write.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const MAX_IOVECS: usize = 1024;
+
 #[cfg(target_os = "linux")]
 fn write_all(file: &File, writes: &[(u64, &[u8])]) -> io::Result<()> {
     use std::os::unix::fs::FileExt as _;
-    // Linux's UIO_MAXIOV.
-    const MAX_IOVECS: usize = 1024;
-    let mut iovecs = Vec::new();
+    // Keep short runs on the stack and reuse the allocation for longer ones.
+    let mut local = [IoSlice::new(&[]); 8];
+    let mut large = Vec::new();
     let mut next = 0;
     while next < writes.len() {
-        let (start, first_bytes) = writes[next];
-        let mut end = start;
-        iovecs.clear();
+        let first = next;
+        let (start, first_bytes) = writes[first];
+        let mut end = start + first_bytes.len() as u64;
+        next += 1;
         while let Some(&(at, bytes)) = writes.get(next)
             && at == end
-            && iovecs.len() < MAX_IOVECS
+            && next - first < MAX_IOVECS
         {
-            iovecs.push(libc::iovec { iov_base: bytes.as_ptr().cast_mut().cast(), iov_len: bytes.len() });
             end += bytes.len() as u64;
             next += 1;
         }
-        if iovecs.len() == 1 {
+        let run = &writes[first..next];
+        if run.len() == 1 {
             file.write_all_at(first_bytes, start)?;
-        } else {
-            write_vectored_all_at(file, &mut iovecs, start)?;
+            continue;
         }
+        let buffers = if let Some(buffers) = local.get_mut(..run.len()) {
+            for (slot, &(_, bytes)) in buffers.iter_mut().zip(run) {
+                *slot = IoSlice::new(bytes);
+            }
+            buffers
+        } else {
+            large.clear();
+            large.extend(run.iter().map(|&(_, bytes)| IoSlice::new(bytes)));
+            &mut large[..]
+        };
+        write_vectored_all_at(file, buffers, start)?;
     }
     Ok(())
 }
 
-/// `pwritev` until every byte of `iovecs` is written at `at`.
-#[cfg(target_os = "linux")]
-fn write_vectored_all_at(file: &File, iovecs: &mut [libc::iovec], mut at: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
-    let mut first = 0;
-    while first < iovecs.len() {
-        let pending = &iovecs[first..];
-        // SAFETY: each iovec names a live slice of a caller's write; the
-        // kernel only reads them.
-        let written = unsafe {
-            libc::pwritev(file.as_raw_fd(), pending.as_ptr(), pending.len() as libc::c_int, at as libc::off_t)
-        };
-        let mut written = match written {
-            -1 => {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(error);
+/// Write all buffers at `at` without moving the file cursor. A short write
+/// may advance a buffer in place, but never copies the underlying bytes.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn write_vectored_all_at(file: &File, buffers: &mut [IoSlice<'_>], at: u64) -> io::Result<()> {
+    write_vectors(buffers, at, |batch, offset| nix::sys::uio::pwritev(file, batch, offset))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn write_vectors(
+    mut pending: &mut [IoSlice<'_>],
+    at: u64,
+    mut write: impl FnMut(&[IoSlice<'_>], nix::libc::off_t) -> nix::Result<usize>,
+) -> io::Result<()> {
+    use nix::libc::off_t;
+    let overflow = || io::Error::new(io::ErrorKind::InvalidInput, "patch offset exceeds off_t");
+    let mut offset = off_t::try_from(at).map_err(|_| overflow())?;
+    while !pending.is_empty() {
+        let count = pending.len().min(MAX_IOVECS);
+        let written = match write(&pending[..count], offset) {
+            Err(nix::errno::Errno::EINTR) => continue,
+            Err(error) => return Err(error.into()),
+            Ok(0) if pending[..count].iter().all(|buf| buf.is_empty()) => {
+                pending = &mut pending[count..];
+                continue;
             }
-            0 => return Err(io::ErrorKind::WriteZero.into()),
-            written => written as usize,
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => written,
         };
-        at += written as u64;
-        while written > 0 {
-            let iovec = &mut iovecs[first];
-            if written < iovec.iov_len {
-                iovec.iov_base = iovec.iov_base.wrapping_byte_add(written);
-                iovec.iov_len -= written;
-                written = 0;
-            } else {
-                written -= iovec.iov_len;
-                first += 1;
-            }
-        }
+        offset = offset.checked_add(written as off_t).ok_or_else(overflow)?;
+        IoSlice::advance_slices(&mut pending, written);
     }
     Ok(())
 }
@@ -218,6 +230,61 @@ fn write_all(file: &File, writes: &[(u64, &[u8])]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::write_ranges;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn vectored_retries_resume_within_a_buffer_and_keep_the_offset() {
+        use super::{IoSlice, write_vectors};
+        let mut buffers = [IoSlice::new(b"ab"), IoSlice::new(b"cdef"), IoSlice::new(b"gh")];
+        let mut calls = 0;
+        write_vectors(&mut buffers, 17, |batch, offset| {
+            calls += 1;
+            match calls {
+                1 | 2 => {
+                    assert_eq!(offset, 17);
+                    assert_eq!(&*batch[0], b"ab");
+                    if calls == 1 { Err(nix::errno::Errno::EINTR) } else { Ok(3) }
+                }
+                3 => {
+                    assert_eq!(offset, 20);
+                    assert_eq!(&*batch[0], b"def");
+                    assert_eq!(&*batch[1], b"gh");
+                    Ok(5)
+                }
+                _ => unreachable!(),
+            }
+        })
+        .unwrap();
+        assert_eq!(calls, 3);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn vectored_batches_respect_the_limit_and_report_no_progress() {
+        use super::{IoSlice, MAX_IOVECS, write_vectors};
+        let mut buffers = vec![IoSlice::new(b"x"); MAX_IOVECS + 1];
+        let mut batches = Vec::new();
+        let err = write_vectors(&mut buffers, 0, |batch, offset| {
+            batches.push((batch.len(), offset));
+            Ok(if offset == 0 { batch.len() } else { 0 })
+        })
+        .unwrap_err();
+        assert_eq!(batches, [(MAX_IOVECS, 0), (1, MAX_IOVECS as nix::libc::off_t)]);
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn vectored_writes_skip_empty_batches_and_reject_unrepresentable_offsets() {
+        use super::{IoSlice, MAX_IOVECS, write_vectored_all_at};
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut buffers = vec![IoSlice::new(&[]); MAX_IOVECS];
+        buffers.push(IoSlice::new(b"abc"));
+        write_vectored_all_at(file.as_file(), &mut buffers, 1).unwrap();
+        let err = write_vectored_all_at(file.as_file(), &mut [IoSlice::new(b"x")], u64::MAX).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(std::fs::read(file.path()).unwrap(), b"\0abc");
+    }
 
     /// Large disjoint writes, copied in parallel, and overlapping ones,
     /// copied in order, land as writing each in turn does.

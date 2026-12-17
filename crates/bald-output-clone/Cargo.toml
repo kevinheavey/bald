@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-patch-write.workspace = true
 bald-par.workspace = true
 memmap2.workspace = true
 bald-output-stage.workspace = true
@@ -23,5 +24,5 @@ tempfile.workspace = true
 [lints]
 workspace = true
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-bald-output-patch-write.workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["feature", "fs"] }
