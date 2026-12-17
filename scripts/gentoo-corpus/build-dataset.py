@@ -174,6 +174,37 @@ def base_object(store: Path, base: Path, scratch: Path) -> tuple[str, int]:
         tar.unlink()
 
 
+SCRUB_DIRS: list[str] = []  # host directories, set from --results
+
+
+def scrub_host(text: str) -> tuple[str, bool]:
+    """Remove the build host's name, kernel build and corpus directory from
+    probe output (`uname -a`, banners, `ps` listings) before publication.
+    Output truncated mid-hostname is caught by matching any 8+ character
+    prefix at the end of the text. Such a probe's output depends on the
+    host, so it is marked reference_flaky."""
+    u = os.uname()
+    out = text
+    for value, label in ((u.version, "<kernel-version>"), (u.release, "<kernel-release>"),
+                         (u.nodename, "<hostname>"), *((d, "<corpus>") for d in SCRUB_DIRS)):
+        if value:
+            out = out.replace(value, label)
+    name = u.nodename
+    for n in range(len(name) - 1, 7, -1):
+        if out.endswith(name[:n]):
+            out = out[: -n] + "<hostname>"
+            break
+    return out, out != text
+
+
+def public_path(path, results) -> str:
+    """A record path relative to the results directory: no host paths."""
+    try:
+        return str(Path(path).relative_to(results))
+    except ValueError:
+        return Path(path).name
+
+
 def write_card(args, package_rows, case_rows, object_rows, exclusions, packages_by_cpv,
                runtime_rows) -> None:
     """Write README.md (dataset card) and LICENSES.md."""
@@ -303,7 +334,7 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
 
         def exclude(reason: str) -> None:
             exclusions.append({"kind": "runtime", "id": done["cpv"], "cp": done["cp"], "reason": reason,
-                               "record": str(smoke_path)})
+                               "record": public_path(smoke_path, args.results)})
 
         outputs, unpublished = [], []
         for elf in installed.get("target_elf", []):
@@ -339,12 +370,13 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
             pkg_objects[done["cp"]].add(digest)
         probes = []
         for key, p in sorted(smoke.get("probes", {}).items()):
+            text, host_dependent = scrub_host(p["ref"].get("text", ""))
             path, _, rest = key.partition(" ")
             argv = [path, rest] if rest != "dlopen" else ["/usr/bin/python3", "-c", sc.LIB_PROBE, path]
             ref = p["ref"]
             probes.append({"key": key, "argv": argv, "exit": str(ref.get("exit")),
                            "stdout_sha256_16": ref.get("stdout", ""), "stderr_sha256_16": ref.get("stderr", ""),
-                           "text": ref.get("text", ""), "reference_flaky": p["verdict"] == "flaky"})
+                           "text": text, "reference_flaky": p["verdict"] == "flaky" or host_dependent})
         rows.append({
             "cp": done["cp"], "cpv": done["cpv"], "base_sha256": base_digest,
             "target_binpkgs": [d for d, _ in own],
@@ -380,6 +412,7 @@ def main() -> int:
     ap.add_argument("--licenses-dir", type=Path,
                     default=Path("/root/gentoo-corpus/base/var/db/repos/gentoo/licenses"))
     args = ap.parse_args()
+    SCRUB_DIRS.append(str(Path(args.results).resolve().parent))
     (args.out / "data").mkdir(parents=True, exist_ok=True)
 
     package_rows, case_rows, exclusions = [], [], []
@@ -459,7 +492,7 @@ def main() -> int:
                         reason = f"reference replay {rr['status']}"
                 if reason:
                     exclusions.append({"kind": "case", "id": cid, "cp": done["cp"], "reason": reason,
-                                       "record": str(rpath)})
+                                       "record": public_path(rpath, args.results)})
                     continue
                 input_rows = []
                 for i in inputs:

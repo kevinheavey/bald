@@ -51,16 +51,12 @@ Revise concurrency and capacity after the first large builds.
    `pkg_*` phases from about 16,000 upstreams. Since 2026-12-17 jobs run in
    `systemd-nspawn --private-users` (container root is host uid
    0x60000000, `run-builds.py USERNS_BASE`) on a base copy and layers owned
-   by that range (`shift-owner.py`), with ID-mapped bind mounts. The full
-   run, the backfills before it and the part 2 test runs used nspawn as
-   host root, with the host's network and writable shared caches: a
-   container escape would have been host root. Portage's own `userpriv`,
-   `network-sandbox` and `pid-sandbox` covered compile and test phases.
-   Replays and startup checks always ran in read-only, network-less
-   bubblewrap. Still open: jobs keep the host network (fetches) and write
-   the shared store and binary-package cache, so a hostile build could
-   tamper with other packages' inputs; check stored objects against their
-   hashes before a release.
+   by that range (`shift-owner.py`), with ID-mapped bind mounts. Earlier
+   runs used nspawn without a user namespace. Replays and startup checks
+   run in read-only, network-less bubblewrap. Check stored objects against
+   their hashes before a release. Publish no host details: `build-dataset.py
+   scrub_host` replaces hostname, kernel build and corpus paths in probe
+   output.
 2. Observe the final linker after compiler-driver expansion. Start from
    [the argv recorder](../scripts/capture-linker-invocation.py) and the
    [application benchmark's input tracing](../scripts/bench-captured-apps.py).
