@@ -123,15 +123,21 @@ impl<'a> RelocContext<'a> {
         // As for a plain pointer, a C-string symbol plus an addend that
         // reaches another string resolves through the atom holding it. The
         // field holds that addend less the place's offset past the
-        // subtrahend: `.` is written as its atom's symbol plus the offset,
-        // and a relative pointer is relative to its own place.
+        // subtrahend when `.` is written as its atom's symbol plus the
+        // offset (`l_str - .` inside a descriptor), but all of it for an
+        // explicit `l_str - _desc`: the object cannot tell them apart.
+        // Either reading that stays in the string's own atom resolves the
+        // same without a retarget, so retarget only when both leave it,
+        // reading the field as relative to its place.
         let (place, size) = place;
         let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
         let behind = subtrahend.map_or(0, |symbol| i128::from(place) - i128::from(symbol.n_value));
         let behind = if (0..i128::from(size)).contains(&behind) { behind } else { 0 };
+        let minuend = Some(SymbolId::from_raw(to.symbolnum()));
         if to.is_extern()
             && let Ok(offset) = i64::try_from(addend + behind)
-            && let Some(target) = self.symbol_plus(oi, Some(SymbolId::from_raw(to.symbolnum())), offset)
+            && let Some(target) = self.symbol_plus(oi, minuend, offset)
+            && (behind == 0 || i64::try_from(addend).is_ok_and(|field| self.symbol_plus(oi, minuend, field).is_some()))
         {
             let own = reloc_target(&self.target_context(), oi, to)?;
             span += i128::from(target) - i128::from(own);

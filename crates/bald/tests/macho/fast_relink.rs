@@ -2904,21 +2904,35 @@ fn search_dylib(p: &Project, out: &Path, install: &str, objects: &[&Path], extra
     link_stats(command.arg("-lSystem").output_file(out).args(objects), None, "dylib");
 }
 
-/// Lookups whose answer moves without any file the link read changing: an
-/// SDK copy of a `-L` directory appearing, a framework's `Versions/Current`
-/// retargeted under `-framework Foo,_suffix`, a `-dylib_file` replacement
-/// appearing, an `@loader_path` re-export's source reached through a
-/// retargeted symlink or renamed. Each relinks as a scratch link does.
-#[test]
-fn moved_lookups_do_not_null_link() {
-    let Some(p) = Project::new() else { return };
-    let os = |path: &Path| path.as_os_str().to_owned();
-    let main = p.object("main.c", CALL_F);
-    let f1 = p.object("f1.c", "int f(int x) { return x + 1; }\n");
-    let f2 = p.object("f2.c", "int f(int x) { return x + 2; }\n");
-    let other = p.object("g.c", "int g(int x) { return x; }\n");
-    let dir = |name: &str| p.t.path(name);
+/// Lookups whose answer moves without any file the link read changing:
+/// each relinks as a scratch link does.
+struct Moved {
+    p: Project,
+    main: PathBuf,
+    f1: PathBuf,
+    f2: PathBuf,
+    other: PathBuf,
+}
 
+impl Moved {
+    fn new() -> Option<Self> {
+        let p = Project::new()?;
+        let main = p.object("main.c", CALL_F);
+        let f1 = p.object("f1.c", "int f(int x) { return x + 1; }\n");
+        let f2 = p.object("f2.c", "int f(int x) { return x + 2; }\n");
+        let other = p.object("g.c", "int g(int x) { return x; }\n");
+        Some(Self { p, main, f1, f2, other })
+    }
+}
+
+fn os(path: &Path) -> std::ffi::OsString {
+    path.as_os_str().to_owned()
+}
+
+#[test]
+fn an_sdk_copy_of_a_search_directory_appearing_does_not_null_link() {
+    let Some(Moved { p, main, f1, f2, .. }) = Moved::new() else { return };
+    let dir = |name: &str| p.t.path(name);
     // An empty SDK copy of the first -L directory hides it.
     search_dylib(&p, &dir("host/libfoo.dylib"), "/host/libfoo.dylib", &[&f1], &[]);
     search_dylib(&p, &dir("other/libfoo.dylib"), "/other/libfoo.dylib", &[&f2], &[]);
@@ -2933,7 +2947,12 @@ fn moved_lookups_do_not_null_link() {
     assert!(cached_agrees(&p, &args, &[&main]).contains("null-link"));
     std::fs::create_dir_all(root.join(dir("host").strip_prefix("/").unwrap())).unwrap();
     assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
+}
 
+#[test]
+fn a_retargeted_framework_version_does_not_null_link() {
+    let Some(Moved { p, main, f1, .. }) = Moved::new() else { return };
+    let dir = |name: &str| p.t.path(name);
     // -framework Foo,_debug follows Foo.framework/Foo to its version.
     let framework = dir("fw/Foo.framework");
     for version in ["A", "B"] {
@@ -2950,7 +2969,12 @@ fn moved_lookups_do_not_null_link() {
     std::fs::remove_file(framework.join("Versions/Current")).unwrap();
     std::os::unix::fs::symlink("B", framework.join("Versions/Current")).unwrap();
     assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
+}
 
+#[test]
+fn a_dylib_file_replacement_appearing_does_not_null_link() {
+    let Some(Moved { p, main, f1, f2, other, .. }) = Moved::new() else { return };
+    let dir = |name: &str| p.t.path(name);
     // A -dylib_file replacement, missing at first, then present.
     let lib_b = dir("dylib_file/libB.dylib");
     let lib_a = dir("dylib_file/libA.dylib");
@@ -2964,7 +2988,12 @@ fn moved_lookups_do_not_null_link() {
     assert!(cached_agrees(&p, &args, &[&main, &lib_a]).contains("null-link"));
     search_dylib(&p, &replacement, "/repl/libB.dylib", &[&f2], &[]);
     assert!(!cached_agrees(&p, &args, &[&main, &lib_a]).contains("null-link"));
+}
 
+#[test]
+fn a_moved_loader_path_source_does_not_null_link() {
+    let Some(Moved { p, main, f1, f2, other, .. }) = Moved::new() else { return };
+    let dir = |name: &str| p.t.path(name);
     // An @loader_path re-export beside a symlinked, then a renamed, source.
     for d in ["d1", "d2"] {
         let b = dir(&format!("{d}/libB.dylib"));

@@ -147,6 +147,8 @@ fn relative_pointers_past_a_string_follow_the_folded_next_string() {
 /// A relative pointer to a C string from inside its atom (a Swift type
 /// descriptor's name, `.long l_name - .` at offset 8): the field holds the
 /// string's addend less the place's offset, which names no other string.
+/// An explicit `l_name - _desc2` there stores the same symbols with no such
+/// offset, and stays relative to `_desc2`.
 #[test]
 fn relative_pointers_from_inside_an_atom_name_their_string() {
     let Some(t) = DylibLinks::with_tools() else { return };
@@ -156,12 +158,17 @@ fn relative_pointers_from_inside_an_atom_name_their_string() {
         let descriptor = t.cc(
             arch,
             ".section __TEXT,__cstring,cstring_literals\nl_a:.asciz \"AlphaType\"\nl_b:.asciz \"Beta\"\n\
+             l_c:.asciz \"GammaGamma\"\n\
              .section __TEXT,__const\n.globl _desc\n.p2align 2\n_desc:.long 0x51\n.long 0\n.long l_b - .\n.long 0\n\
+             .globl _desc2\n_desc2:.long 0x51\n.long 0\n.long l_b - _desc2\n.long 0\n\
              .subsections_via_symbols\n",
         );
         let image = Image::read(&t.link(arch, &[other.as_path(), descriptor.as_path()], &[], false, false));
         let field = image.value("_desc") + 8;
         let target = field.wrapping_add_signed(i64::from(image.u32(field) as i32));
         assert_eq!(image.bytes(target, 5), b"Beta\0", "{arch}: the relative pointer missed its string");
+        let base = image.value("_desc2");
+        let target = base.wrapping_add_signed(i64::from(image.u32(base + 8) as i32));
+        assert_eq!(image.bytes(target, 5), b"Beta\0", "{arch}: the descriptor-relative pointer missed its string");
     }
 }
