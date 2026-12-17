@@ -3030,25 +3030,43 @@ rested 88 of 91 links and rust-analyzer 53 (6 before, patches 47 to
 proof. Whatever skips attempts must keep something that ends a rest.
 
 A ledger of what attempts won or lost against the last full link
-(branch `claude/patch-ledger`, d8e282ccaf, not merged) paused attempts
-once they had lost a full link on balance. A paused link did no change
-detection either. Incremental ÷ full, against main (bald-now9):
+(`bald-patch-ledger`, merged as dd84c5f17a) pauses attempts once they
+have lost a full link on balance: 4 links, doubling up to 64 while
+pauses repeat. A paused link does no change detection either. It is
+active only under the default `Spaced` spacing.
+
+Separate runs of the series against main (bald-now9) first gave
+ruff 0.616 vs 0.580, typst 1.148 vs 1.215 and rust-analyzer 1.211 vs
+0.951 (incremental ÷ full). Those were not comparable: run-to-run
+variation was as large as the change, rust-analyzer's run had one plain
+patch that waited 5.2 s at 0.02 CPUs, and the series bench gave the
+first arm after a long compile a 2-3x slower link (below).
+
+Paired in one run each (`--bald` ledger, `--baseline` main), after the
+bench read its inputs ahead:
 
 | | main | ledger |
 |---|---:|---:|
-| ruff | 0.580 | 0.616 |
-| typst | 1.215 | 1.148 |
-| rust-analyzer | 0.951 | 1.211 |
+| ruff | 0.563 | 0.570 |
+| typst | 1.136 | 1.029 |
+| rust-analyzer | 0.929 | 0.944 |
 
-typst's 22 paused links each beat a plain full link by ~27 ms. Its
-resting links still cost ~63 ms each, as the record's own rests decide
-those. rust-analyzer's run had one plain patch that waited 5.2 s at
-0.02 CPUs; without it the ratio is ~1.04. Its general patches' median
-also rose from 278 to 321 ms. The same build varies by about as much
-from run to run as the ledger changes, so this needs repeated runs
-before it can be judged. A first rust-analyzer run of the branch with
-the disk nearly full is void: one link spent 227 ms in `macho-write`
-at 0.01 CPUs.
+The same-code full arms differed by 0.6-1.4% within each run, so ruff
+and rust-analyzer are ties. On typst the ledger paused every attempt
+and never patched; main patched 17 links (median 143 ms) and lost
+more on the refusals. typst's incremental arm is still ~3% slower than
+full: a paused or resting link still writes the incremental layout and
+records state.
+
+Series bench artifact (fixed in 0f65856108): Clang runs the script as
+the linker, and the arms run one after another in rotating order. After
+a 20-second typst compile on a 16 GB Mac, ~0.9 GB of the link's unchanged
+inputs had left the page cache (file-backed pages ~5.0 GB against ~5.9
+before the second arm). The first arm read them back from disk: parse
+below one CPU, even `dylibs`, and 450-1100 ms instead of ~190. Nothing
+else used the CPU (`ps` before each arm), and `sync` first did not help.
+The script now reads every input once, untimed, before the arms. A real
+build pays that read in its link whichever linker it runs.
 
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
