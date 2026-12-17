@@ -167,8 +167,7 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
     // SAFETY: the loop above wrote every fragment's order entry.
     let order = order.map(|order| unsafe { assume_init_prefix(order, v.len()) });
-    // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-    let offsets = storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(offsets) });
+    let offsets = storage.with_arena(|arena| &*arena.boxed(offsets));
     ((sorted, offsets), order)
 }
 

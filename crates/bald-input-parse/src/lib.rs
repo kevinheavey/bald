@@ -683,8 +683,7 @@ fn parse_comdat_tables<'link>(
     Ok(ComdatTables {
         groups: &out[..n],
         order: &*order,
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        offsets: storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(offsets) }),
+        offsets: storage.with_arena(|arena| &*arena.boxed(offsets)),
         signatures: &sig_out[..n.min(sig_out.len())],
     })
 }

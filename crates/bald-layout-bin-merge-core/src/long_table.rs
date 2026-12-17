@@ -17,8 +17,7 @@ struct Slot {
 /// `buckets` slots, none initialized.
 fn empty_slots(buckets: usize) -> Vec<std::mem::MaybeUninit<Slot>> {
     let mut slots = Vec::with_capacity(buckets);
-    // SAFETY: every bit pattern, initialized or not, is a valid MaybeUninit.
-    unsafe { slots.set_len(buckets) };
+    slots.resize_with(buckets, std::mem::MaybeUninit::uninit);
     slots
 }
 

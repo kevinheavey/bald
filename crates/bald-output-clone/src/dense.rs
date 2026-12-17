@@ -53,9 +53,7 @@ pub(crate) fn write(file: &File, base: u64, pieces: &[Piece<'_>], zero: &[u8]) -
             first += 1;
         }
         if remaining != 0 {
-            // SAFETY: a short write consumed only this prefix of the live
-            // vector; the remaining view stays within its original bounds.
-            vectors[first].iov_base = unsafe { vectors[first].iov_base.byte_add(remaining) };
+            vectors[first].iov_base = vectors[first].iov_base.wrapping_byte_add(remaining);
             vectors[first].iov_len -= remaining;
         }
     }
