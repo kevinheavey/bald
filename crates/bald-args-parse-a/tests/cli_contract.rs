@@ -134,6 +134,7 @@ impl Contract {
             Quiet => {
                 self.quiet = true;
                 self.keep |= !lld;
+                self.fatal &= lld;
             }
             Library => self.operands.push(self.search_archive),
             Push => self.saved.push(self.search_archive),
