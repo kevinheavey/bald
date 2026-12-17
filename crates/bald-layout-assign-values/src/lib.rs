@@ -600,10 +600,10 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 None
             }
             Definition::WeakUndef => {
-                if self
-                    .inactive_provides
-                    .as_ref()
-                    .is_some_and(|names| names.contains(&GlobalId::from_usize_unchecked(global_index)))
+                let id = GlobalId::from_usize_unchecked(global_index);
+                // ld.lld never declares a name only a dropped ONLY_IF body assigns.
+                if self.inactive_provides.as_ref().is_some_and(|names| names.contains(&id))
+                    || self.lld && self.rejected.get(&id).is_some_and(|original| original.original.is_none())
                 {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);

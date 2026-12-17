@@ -7486,3 +7486,22 @@ fn lld_orphan_precedes_an_empty_section_kept_by_addr() {
     assert!(address(".rodata") < address(".e"), "{table:?}");
     assert_eq!(sym(&exe, "e_a"), address(".e"));
 }
+
+/// ld.lld declares a name a constrained description assigns only once the
+/// description is kept: a dropped body leaves no undefined weak behind,
+/// in `.symtab` or, for a shared object, in `.dynsym`.
+#[test]
+fn lld_dropped_only_if_body_leaves_no_symbol() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n");
+    let script = "SECTIONS { . = 0x10000; .text : { *(.text) }\n\
+                  .m : ONLY_IF_RW { *(.rodata) q3 = .; } .m : ONLY_IF_RO { *(.rodata) q2 = .; } }\n";
+    for (name, extra) in [("onlyif_exe", None), ("onlyif_so", Some("-shared"))] {
+        let mut args = vec!["-flavor", "ld.lld", "--no-fork"];
+        args.extend(extra);
+        let out = link_ok(&t, name, script, &args);
+        let table = readelf_ok(&["-sW"], &out);
+        let named = |symbol: &str| table.lines().any(|line| line.split_whitespace().last() == Some(symbol));
+        assert!(named("q2") && !named("q3"), "{table}");
+    }
+}

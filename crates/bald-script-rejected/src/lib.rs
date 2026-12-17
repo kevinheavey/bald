@@ -146,7 +146,8 @@ pub fn restore_late(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::Share
         if matches!(global.def, Definition::Common { .. }) {
             resolution.has_common = true;
         }
-        if global.rank != RANK_UNDEF {
+        // A name only the dropped body assigned stays out of every table.
+        if global.rank != RANK_UNDEF || original.original.is_none() {
             continue;
         }
         // The script override prevented the ordinary DSO classification.

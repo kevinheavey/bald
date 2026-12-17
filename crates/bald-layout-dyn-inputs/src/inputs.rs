@@ -344,6 +344,7 @@ pub fn collect(
                 let global = &resolution.globals[id.index()];
                 !global.version_alias
                     && global.visibility() == 0
+                    && !resolution.rejected_symbols.get(id).is_some_and(|original| original.original.is_none())
                     && matches!(
                         global.def,
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { weak: true, .. }
