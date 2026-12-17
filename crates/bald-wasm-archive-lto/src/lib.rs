@@ -45,6 +45,8 @@ pub struct Round<'view, 'ctx, 'a> {
     pub input_order: &'view HashMap<String, usize>,
     /// See bald_wasm_lto::lto::Resolution::first_met.
     pub first_met: &'view HashMap<String, Option<usize>>,
+    /// See bald_wasm_lto::lto::Resolution::met.
+    pub met: &'view HashMap<String, bald_wasm_lto::lto::MetVerdict>,
     pub shared_weak: &'view HashSet<String>,
     pub file_parse: &'view [usize],
     pub bitcode_parse: &'view [usize],
@@ -72,6 +74,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         shared_definitions,
         input_order,
         first_met,
+        met,
         shared_weak,
         file_parse,
         bitcode_parse,
@@ -146,7 +149,8 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
     select_comdats(objects, active, &mut HashSet::new());
     // Recompute after retiring generated objects: the previous merged
     // symbol table can hide a native definition behind an LTO winner.
-    let (native_defs, _) = definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[], &[])?;
+    let (native_defs, _) =
+        definitions(par, objects, active, opts, &mut Vec::new(), lto, archive_pool.as_deref(), &[], &[], (&[], &[]))?;
     let symbol_groups: Vec<HashMap<_, _>> = objects
         .iter()
         .map(|object| {
@@ -267,6 +271,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
             native_comdats: &native_comdats,
             input_order,
             first_met,
+            met,
             shared_weak,
             module_order: bitcode_parse,
             comdat_order: &parse_rank[objects.len()..],

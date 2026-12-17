@@ -9,8 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-load-symbols.workspace = true
 bald-wasm-signature-variants.workspace = true
-twox-hash = { workspace = true, features = ["xxhash3_64"] }
 
 [lints]
 workspace = true

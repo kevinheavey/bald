@@ -23,7 +23,10 @@ Findings stay in WORK/seed-N with a replay.sh; agreeing cases are removed.
 fails the same way. Cases where wasm-ld crashes, writes a module that does
 not validate, or refuses a relocation against an undefined symbol that Bald
 can link are wasm-ld's faults and are counted, not reported. Needs a clang
-with the wasm32 target, llvm-ar beside it, and node.
+with the wasm32 target, llvm-ar beside it, and node. --clang defaults to
+$CLANG, then clang on PATH: use the reference wasm-ld's LLVM release, as
+an older clang's bitcode can compile differently (undefined behaviour in a
+generated case then shows as a difference).
 """
 import argparse
 import os
@@ -213,7 +216,9 @@ def generate(seed, d, clang, ar):
 
 def link(command, d, output):
     try:
-        result = subprocess.run(command + ["-o", output], cwd=d, capture_output=True, text=True, timeout=60)
+        # bald's output cache would answer for an earlier bald build.
+        env = {**os.environ, "BALD_CACHE": "0"}
+        result = subprocess.run(command + ["-o", output], cwd=d, env=env, capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
         return None, "timed out"
     (d / f"{output}.err").write_text(result.stderr)
@@ -252,7 +257,7 @@ def classify(d, args, tools):
 
 def replay_script(tools):
     return (f"#!/bin/sh\n# Relink with both linkers and compare: diff r.wasm.out b.wasm.out\ncd \"$(dirname \"$0\")\"\n"
-            f"{tools.bald} -flavor wasm --no-incremental $(cat args) -o b.wasm; echo bald: $?\n"
+            f"BALD_CACHE=0 {tools.bald} -flavor wasm --no-incremental $(cat args) -o b.wasm; echo bald: $?\n"
             f"{tools.wasm_ld} $(cat args) -o r.wasm; echo wasm-ld: $?\n"
             f"{tools.node} summary.js r.wasm > r.wasm.out; {tools.node} summary.js b.wasm > b.wasm.out\n"
             "diff r.wasm.out b.wasm.out && echo same\n")
@@ -332,7 +337,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--work", type=Path, help="where findings stay (default: a new temporary directory)")
     parser.add_argument("--bald", default=str(ROOT / "target" / "release" / "bald"))
-    parser.add_argument("--clang", default=shutil.which("clang") or "clang")
+    parser.add_argument("--clang", default=os.environ.get("CLANG") or shutil.which("clang") or "clang")
     parser.add_argument("--reduce", type=int, metavar="SEED", help="shrink WORK/seed-SEED and stop")
     options = parser.parse_args()
     ar = shutil.which("llvm-ar", path=str(Path(options.clang).resolve().parent)) or shutil.which("llvm-ar")

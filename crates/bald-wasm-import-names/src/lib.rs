@@ -40,13 +40,14 @@ pub fn import_names<'a>(objects: &[Object<'a>], active: &[bool], defs: &Definiti
 /// turns the references it met into trapping stubs: check them while they
 /// are still references, when a name `applies`. Names that LTO objects
 /// define are left to [`import_names`]: wasm-ld forgets their spelling at
-/// the IR definition.
-pub fn check_before_stubs(
-    objects: &[Object<'_>],
+/// the IR definition, and checks LTO's references to them again. Returns
+/// those names.
+pub fn check_before_stubs<'a>(
+    objects: &[Object<'a>],
     active: &[bool],
-    defs: &Definitions<'_>,
+    defs: &Definitions<'a>,
     applies: impl Fn(&str) -> bool,
-) -> Result<()> {
+) -> Result<HashSet<&'a str>> {
     let ir: HashSet<&str> = (objects.iter().zip(active))
         .filter(|(o, a)| **a && o.name.starts_with(LTO_OBJECT))
         .flat_map(|(o, _)| o.symbols.iter().filter(|s| !s.local() && !s.undefined()).map(|s| s.name))
@@ -56,7 +57,7 @@ pub fn check_before_stubs(
     }) {
         names_except(objects, active, defs, &ir)?;
     }
-    Ok(())
+    Ok(ir)
 }
 
 fn names_except<'a>(
@@ -74,11 +75,22 @@ fn names_except<'a>(
         .flat_map(|(_, object)| object.import_constraints.iter().map(|&si| object.symbols[si].name))
         .filter(|name| defs.contains_key(name))
         .collect();
-    if constrained.is_empty() {
+    // A reference wasm-ld meets while an archive member only offers the name
+    // (a LazySymbol) records no import attributes either.
+    let lazy = (objects.iter().zip(active)).any(|(o, &a)| a && !o.lazy_offers.is_empty());
+    if constrained.is_empty() && !lazy {
         collect_names::<false>(objects, active, defs, &constrained, skip)
     } else {
         collect_names::<true>(objects, active, defs, &constrained, skip)
     }
+}
+
+/// [`import_names`] as wasm-ld checks them before `--wrap` renames: a direct
+/// call of another type resets the attributes of the address-only
+/// declarations met before it (`addUndefinedFunction`'s `replaceSym`),
+/// which `normalize_import_signatures` only applies later.
+pub fn check_retyped<'a>(objects: &[Object<'a>], active: &[bool], defs: &Definitions<'a>) -> Result<()> {
+    collect_names::<true>(objects, active, defs, &HashSet::new(), &HashSet::new()).map(drop)
 }
 
 fn collect_names<'a, const ORDERED: bool>(
@@ -92,12 +104,36 @@ fn collect_names<'a, const ORDERED: bool>(
     // Where wasm-ld first meets a definition of each constrained name: a
     // reference it meets later binds to that definition, unchecked.
     let mut defined = HashMap::new();
+    // A prevailing IR definition holds the name from its bitcode file until
+    // LTO undefines it, attributes and all (LTO.cpp `undefine`): LTO
+    // objects' references are checked again among themselves, up to the
+    // compiled definition, apart from the native references met before.
+    let lto_won = |name: &str| defs.get(name).is_some_and(|&(d, _)| objects[d].name.starts_with(LTO_OBJECT));
+    let lto_epoch = |o: &Object<'_>, name: &str| ORDERED && o.name.starts_with(LTO_OBJECT) && lto_won(name);
+    let (mut lto_defined, mut lto_names) = (HashMap::new(), ImportNames::new());
     for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| ORDERED && active[oi]) {
         for (si, s) in o.symbols.iter().enumerate() {
             if !s.undefined() && !s.local() && constrained.contains(s.name) {
                 let key = encounter(objects, (oi, si));
-                defined.entry(s.name).and_modify(|first| *first = key.min(*first)).or_insert(key);
+                let first = |map: &mut HashMap<_, _>| {
+                    map.entry(s.name).and_modify(|first| *first = key.min(*first)).or_insert(key);
+                };
+                first(&mut defined);
+                if lto_epoch(o, s.name) {
+                    first(&mut lto_defined);
+                }
             }
+        }
+    }
+    // From the first lazy offer of a name on, wasm-ld's references meet a
+    // LazySymbol, or the definition its extraction adds, and record no
+    // import name or module (SymbolTable::addUndefinedFunction, addLazy),
+    // until LTO undefines a prevailing IR definition for LTO's objects.
+    let mut offered = HashMap::new();
+    for (o, _) in objects.iter().zip(active).filter(|(_, a)| ORDERED && **a) {
+        for &(si, listed) in &o.lazy_offers {
+            let key = (listed, std::cmp::Reverse(usize::MAX), 0);
+            offered.entry(o.symbols[si].name).and_modify(|first| *first = key.min(*first)).or_insert(key);
         }
     }
     // Each name's declaration type and whether a direct call has fixed it:
@@ -110,77 +146,94 @@ fn collect_names<'a, const ORDERED: bool>(
         .filter(|(o, a)| ORDERED && **a && o.name.starts_with(LTO_OBJECT))
         .flat_map(|(o, _)| o.symbols.iter().filter(|s| s.kind == 0 && s.undefined()).map(|s| s.name))
         .collect();
-    for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
-        for (si, s) in o.symbols.iter().enumerate() {
-            if !s.undefined()
-                || s.local()
-                || (!skip.is_empty() && skip.contains(s.name))
-                || (ORDERED && o.redirected_imports.contains(&si))
-                || if ORDERED {
-                    defined.get(s.name).is_some_and(|&first| encounter(objects, (oi, si)) > first)
-                        || (defs.contains_key(s.name) && !constrained.contains(s.name))
-                } else {
-                    defs.contains_key(s.name)
-                }
-            {
-                continue;
+    // The retyping reset and the first spelling follow wasm-ld's encounter
+    // order, which lists an extracted member before the file that extracted
+    // it although its symbols are met later.
+    let references = || {
+        (objects.iter().enumerate())
+            .filter(|&(oi, _)| active[oi])
+            .flat_map(|(oi, o)| (0..o.symbols.len()).map(move |si| (oi, si)))
+            .filter(|&(oi, si)| objects[oi].symbols[si].undefined() && !objects[oi].symbols[si].local())
+    };
+    let mut sorted: Vec<(usize, usize)> = if ORDERED { references().collect() } else { Vec::new() };
+    sorted.sort_by_cached_key(|&r| encounter(objects, r));
+    for (oi, si) in sorted.into_iter().chain((!ORDERED).then(references).into_iter().flatten()) {
+        let (o, s) = (&objects[oi], &objects[oi].symbols[si]);
+        if !s.undefined()
+            || s.local()
+            || (!skip.is_empty() && skip.contains(s.name))
+            || (ORDERED && o.redirected_imports.contains(&si))
+            || if ORDERED {
+                let at = || encounter(objects, (oi, si));
+                let defined = if lto_epoch(o, s.name) { &lto_defined } else { &defined };
+                defined.get(s.name).is_some_and(|&first| at() > first)
+                    || (defs.contains_key(s.name) && !constrained.contains(s.name))
+                    || (offered.get(s.name)).is_some_and(|&first| {
+                        at() > first && !(o.name.starts_with(LTO_OBJECT) && lto_won(s.name))
+                    })
+            } else {
+                defs.contains_key(s.name)
             }
-            let imports: &[_] = match s.kind {
-                0 => &o.imports,
-                2 => &o.globals,
-                4 => &o.tag_imports,
-                5 => &o.tables,
-                _ => &[],
-            };
-            let import = imports.get(s.index as usize);
-            let import_module = import.map_or("", |i| i.module);
-            let name = import.filter(|_| s.flags & 0x40 != 0).map(|i| i.name);
-            let tls = s.kind == 1 && s.flags & 0x100 != 0;
-            if ORDERED && s.kind == 0 {
-                let called = o.is_called_directly(si);
-                match typed.get_mut(s.name) {
-                    Some((ty, was_called)) => {
-                        if called
-                            && !*was_called
-                            && !ir_referenced.contains(s.name)
-                            && !same_function_type(objects, *ty, (oi, si))?
-                        {
-                            names.remove(s.name);
-                            *ty = (oi, si);
-                        }
-                        *was_called |= called;
+        {
+            continue;
+        }
+        let imports: &[_] = match s.kind {
+            0 => &o.imports,
+            2 => &o.globals,
+            4 => &o.tag_imports,
+            5 => &o.tables,
+            _ => &[],
+        };
+        let import = imports.get(s.index as usize);
+        let import_module = import.map_or("", |i| i.module);
+        let name = import.filter(|_| s.flags & 0x40 != 0).map(|i| i.name);
+        let tls = s.kind == 1 && s.flags & 0x100 != 0;
+        if ORDERED && s.kind == 0 {
+            let called = o.is_called_directly(si);
+            match typed.get_mut(s.name) {
+                Some((ty, was_called)) => {
+                    if called
+                        && !*was_called
+                        && !ir_referenced.contains(s.name)
+                        && !same_function_type(objects, *ty, (oi, si))?
+                    {
+                        names.remove(s.name);
+                        *ty = (oi, si);
                     }
-                    None => drop(typed.insert(s.name, ((oi, si), called))),
+                    *was_called |= called;
                 }
+                None => drop(typed.insert(s.name, ((oi, si), called))),
             }
-            let (kind, first_tls, module, first_name, first) =
-                names.entry(s.name).or_insert((s.kind, tls, import_module, name, oi));
-            ensure!(*kind == s.kind, "symbol kind mismatch for {}", s.name);
-            ensure!(*first_tls == tls, "TLS attribute mismatch for {}", s.name);
-            if let Some(name) = name {
-                let existing = *first_name.get_or_insert(name);
-                ensure!(
-                    existing == name,
-                    "import name mismatch for symbol: {}\n>>> defined as {existing} in {}\n\
-                     >>> defined as {name} in {}",
-                    s.name,
-                    member(&objects[*first].name),
-                    member(&o.name)
-                );
-            }
+        }
+        let names = if lto_epoch(o, s.name) { &mut lto_names } else { &mut names };
+        let (kind, first_tls, module, first_name, first) =
+            names.entry(s.name).or_insert((s.kind, tls, import_module, name, oi));
+        ensure!(*kind == s.kind, "symbol kind mismatch for {}", s.name);
+        ensure!(*first_tls == tls, "TLS attribute mismatch for {}", s.name);
+        if let Some(name) = name {
+            let existing = *first_name.get_or_insert(name);
             ensure!(
-                *module == import_module,
-                "import module mismatch for symbol: {}\n>>> defined as {module} in {}\n\
-                 >>> defined as {} in {}",
+                existing == name,
+                "import name mismatch for symbol: {}\n>>> defined as {existing} in {}\n\
+                 >>> defined as {name} in {}",
                 s.name,
                 member(&objects[*first].name),
-                import_module,
                 member(&o.name)
             );
         }
+        ensure!(
+            *module == import_module,
+            "import module mismatch for symbol: {}\n>>> defined as {module} in {}\n\
+             >>> defined as {} in {}",
+            s.name,
+            member(&objects[*first].name),
+            import_module,
+            member(&o.name)
+        );
     }
     if ORDERED {
-        names.retain(|name, _| !defs.contains_key(name));
+        // A name still lazy when wasm-ld demotes it keeps no attributes.
+        names.retain(|name, _| !defs.contains_key(name) && !offered.contains_key(name));
     }
     Ok(names)
 }
@@ -377,9 +430,12 @@ pub fn direct_calls(
 
 /// What wasm-ld's one symbol for each unresolved function says that its
 /// references do not: hidden, if the reference it met first is; called, if
-/// IR refers to it, wherever LTO's code then takes only its address.
-/// wasm-ld meets IR's references where their bitcode is (`ir_references`:
-/// how many objects precede it), not where LTO's objects are.
+/// IR refers to it (even where LTO's code then takes only its address or
+/// drops it), or any object calls it, in dead code too: wasm-ld marks a
+/// symbol called from every R_WASM_FUNCTION_INDEX_LEB relocation it parses
+/// (InputFiles.cpp `isCalledDirectly`). wasm-ld meets IR's references where
+/// their bitcode is (`ir_references`: how many objects precede it), not
+/// where LTO's objects are.
 pub fn undefined_function_traits<'a>(
     objects: &[Object<'a>],
     active: &[bool],
@@ -388,13 +444,18 @@ pub fn undefined_function_traits<'a>(
     let (mut first, mut ir) = (HashMap::new(), HashSet::new());
     for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
         let lto = o.name.starts_with(LTO_OBJECT);
+        for rel in o.code.iter().flat_map(|chunk| o.relocs(chunk).iter()).filter(|rel| rel.kind == 0) {
+            if let Some(s) = o.symbols.get(rel.index()).filter(|s| s.undefined() && !s.local()) {
+                ir.insert(s.name);
+            }
+        }
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.undefined() && !s.local()) {
             let bitcode = ir_references.get(s.name).filter(|_| lto);
             let at = bitcode.map_or_else(|| encounter(objects, (oi, si)), |&p| (p, std::cmp::Reverse(usize::MAX), si));
             let met = (at, s.flags & 4 != 0);
             let entry = first.entry(s.name).or_insert(met);
             *entry = met.min(*entry);
-            if lto {
+            if lto || ir_references.contains_key(s.name) {
                 ir.insert(s.name);
             }
         }

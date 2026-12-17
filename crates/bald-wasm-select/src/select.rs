@@ -91,9 +91,14 @@ pub fn definitions<'a>(
     pool: Option<&rayon::ThreadPool>,
     suspensions: &[(usize, usize, usize)],
     bitcode_positions: &[(usize, usize)],
+    replayed: bald_wasm_ir_positions::Replayed<'_>,
 ) -> Result<(Definitions<'a>, BTreeMap<String, crate::variants::Resolution>)> {
+    // Empty unless LTO compiled a definition of another type than a native
+    // reference (see `variants::ir_mismatches`).
+    let wrapped_ir = crate::variants::ir_mismatches(objects, active, &lto.generated)?;
     if let Some(pool) = pool.filter(|pool| {
-        pool.current_num_threads() > 1
+        wrapped_ir.is_empty()
+            && pool.current_num_threads() > 1
             && !opts.relocatable()
             && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
     }) && let Some(defs) =
@@ -105,12 +110,29 @@ pub fn definitions<'a>(
     // signatures agree. Avoid building another full name table just to find
     // that there are no variants. Exceptional inputs retain the variant pass
     // first, including its precedence over ordinary duplicate diagnostics.
-    if let ControlFlow::Continue(defs) = select_definitions(objects, active, opts, warnings, lto, Pass::Ordinary(()))? {
+    if wrapped_ir.is_empty()
+        && let ControlFlow::Continue(defs) =
+            select_definitions(objects, active, opts, warnings, lto, Pass::Ordinary(()))?
+    {
         return Ok((defs, BTreeMap::new()));
     }
-    // wasm-ld meets a prevailing IR definition where its bitcode file is.
-    let position = |name: &str| lto.winning_inputs.get(name).and_then(|&i| bitcode_positions.get(i)).map(|p| p.0);
-    let variants = crate::variants::analyze(objects, active, opts, warnings, suspensions, (&position, &lto.generated))?;
+    // wasm-ld meets a prevailing IR definition where its bitcode file is,
+    // past what earlier symbols of that file extracted.
+    let ir = bald_wasm_ir_positions::IrPositions::new(lto, bitcode_positions, replayed);
+    let variants = crate::variants::analyze(
+        objects,
+        active,
+        opts,
+        warnings,
+        suspensions,
+        crate::variants::Bitcode {
+            position: &|name| ir.position(name),
+            holder: &|name| ir.holder(name),
+            reference: &|name| ir.reference(name),
+            generated: &lto.generated,
+        },
+        &wrapped_ir,
+    )?;
     let pass = Pass::<std::convert::Infallible>::Resolved(&variants);
     let defs = match select_definitions(objects, active, opts, warnings, lto, pass)? {
         ControlFlow::Continue(defs) => defs,
@@ -452,10 +474,13 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
     }
     let mut changes = Vec::new();
     let mut respelled = Vec::new();
-    for refs in groups.values() {
+    for refs in groups.values_mut() {
         if refs.iter().all(|&r| same_function_type(objects, r, refs[0]).unwrap_or(false)) {
             continue;
         }
+        // wasm-ld meets references in its encounter order, not the listed
+        // one: a member extracted mid-parse is listed before its extractor.
+        refs.sort_by_cached_key(|&r| encounter(objects, r));
         // wasm-ld meets an IR reference as a call: LTO's code, which comes
         // last, cannot retype what native declarations typed.
         let ir = refs.iter().any(|&(oi, _)| objects[oi].name.starts_with("<LTO object "));
@@ -467,18 +492,22 @@ pub fn normalize_import_signatures(objects: &mut [Object<'_>], active: &[bool], 
         if !same_function_type(objects, refs[0], selected)? && !ir {
             respelled.extend(refs.iter().take_while(|&&r| r != selected).map(|&r| (r, selected)));
         }
-        for &r in refs {
+        for &r in refs.iter() {
             if !objects[r.0].is_called_directly(r.1) && !same_function_type(objects, r, selected)? {
                 changes.push((r, selected));
             }
         }
     }
     drop(groups);
+    // replaceSym builds a new UndefinedFunction from the call's flags: its
+    // binding, visibility and explicit name replace those of the
+    // declarations met before it, as its import spelling does.
+    const REPLACED: u32 = 0x01 | 0x04 | 0x40;
     for ((oi, si), (so, ss)) in respelled {
         let source = &objects[so].symbols[ss];
-        let (flag, import) = (source.flags & 0x40, objects[so].imports[source.index as usize].clone());
+        let (flags, import) = (source.flags & REPLACED, objects[so].imports[source.index as usize].clone());
         let symbol = &mut objects[oi].symbols[si];
-        symbol.flags = symbol.flags & !0x40 | flag;
+        symbol.flags = symbol.flags & !REPLACED | flags;
         let index = symbol.index as usize;
         let target = &mut objects[oi].imports[index];
         (target.module, target.name) = (import.module, import.name);
@@ -508,10 +537,15 @@ pub fn recover_signature_mismatches<'a>(
     defs: &Definitions<'_>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     storage: &'a bald_input_storage::LinkStorage,
-    cache: Option<&crate::values::ResolutionCache>,
-    aliases: Option<&[Ref]>,
+    // The resolution cache to update, and the explicitly resolved aliases.
+    (cache, aliases): (Option<&crate::values::ResolutionCache>, Option<&[Ref]>),
+    ir_references: &HashMap<String, usize>,
 ) -> Result<HashSet<Ref>> {
     let mut mismatched_declarations = Vec::new();
+    // Names IR refers to with an address-only reference of another type than
+    // their definition: IR's untyped call may have left that reference on a
+    // trapping symbol.
+    let mut ir_retyped = Vec::new();
     // wasm-ld warns once for each signature the name is called with, naming
     // the first object that calls it so.
     let mut warned: Vec<Ref> = Vec::new();
@@ -550,6 +584,9 @@ pub fn recover_signature_mismatches<'a>(
                 s.name
             );
             if !called {
+                if s.undefined() && !ir_references.is_empty() && ir_references.contains_key(s.name) {
+                    ir_retyped.push((i, si));
+                }
                 return Ok(());
             }
             if !(warned.iter()).any(|&r| {
@@ -582,29 +619,62 @@ pub fn recover_signature_mismatches<'a>(
         }
     }
     // wasm-ld binds a reference to the symbol its name has when it meets the
-    // reference: before a definition, the undefined one its first direct call
-    // types. A definition of another type becomes a new variant instead, and
-    // the references already met, address-only ones too, keep the trapping one.
-    let names: HashSet<&str> = mismatched_declarations.iter().map(|&(i, si)| objects[i].symbols[si].name).collect();
+    // reference. Before a definition that is the undefined symbol, typed by
+    // the first reference and retyped by a direct call of another type while
+    // nothing has called it (SymbolTable.cpp addUndefinedFunction). IR's
+    // references, met where their bitcode is, call it without typing it. A
+    // definition of another type than a called symbol becomes a new variant,
+    // and the references already met, address-only ones too, keep the
+    // trapping one (addDefinedFunction, handleSymbolVariants).
+    let names: HashSet<&str> =
+        (mismatched_declarations.iter().chain(&ir_retyped)).map(|&(i, si)| objects[i].symbols[si].name).collect();
     for name in names {
-        let (mut definition, mut call, mut addresses) = (None, None, Vec::new());
+        let ir = ir_references.get(name).map(|&p| (p, std::cmp::Reverse(usize::MAX), 0));
+        let (mut definition, mut refs, mut compiled) = (None, Vec::new(), false);
         for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
             for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.local() && s.name == name) {
-                let key = Some((encounter(objects, (i, si)), (i, si)));
+                let key = encounter(objects, (i, si));
                 if !s.undefined() && !o.discarded(s) {
-                    definition = definition.min(key).or(key);
-                } else if s.undefined() && o.is_called_directly(si) {
-                    call = call.min(key).or(key);
-                } else if s.undefined() {
-                    addresses.extend(key);
+                    compiled |= o.name.starts_with("<LTO object ");
+                    definition = definition.min(Some((key, (i, si)))).or(Some((key, (i, si))));
+                } else if s.undefined() && !(ir.is_some() && o.name.starts_with("<LTO object ")) {
+                    refs.push((key, (i, si)));
                 }
             }
         }
-        let (Some((first, d)), Some((called, c))) = (definition, call) else { continue };
-        if called < first && !same_function_type(objects, c, d)? {
-            mismatched_declarations.extend(addresses.into_iter().filter(|(key, _)| *key < first).map(|(_, r)| r));
+        // A compiled definition is the IR one that prevailed, met where its
+        // bitcode is, not where LTO's object is: native definitions met after
+        // it bound to it whatever their type, and the variant pass (see
+        // `variants::ir_mismatches`) already bound every native reference.
+        let Some((first, d)) = definition.filter(|_| !compiled) else { continue };
+        refs.sort_unstable();
+        let (mut ty, mut called) = (None::<Ref>, false);
+        for &(key, r) in refs.iter().take_while(|(key, _)| *key < first) {
+            called |= ir.is_some_and(|ir| ir < key);
+            // The reference that extracted the definition met a lazy symbol:
+            // it neither types nor calls it.
+            if objects[r.0].suspensions.iter().any(|&(trigger, _)| trigger == r.1) {
+                continue;
+            }
+            let direct = objects[r.0].is_called_directly(r.1);
+            match ty {
+                Some(t) if !(direct && !called && !same_function_type(objects, t, r)?) => {}
+                _ => ty = Some(r),
+            }
+            called |= direct;
+        }
+        called |= ir.is_some_and(|ir| ir < first);
+        let Some(ty) = ty.filter(|_| called) else { continue };
+        if !same_function_type(objects, ty, d)? {
+            for &(_, r) in refs.iter().take_while(|(key, _)| *key < first) {
+                if !objects[r.0].is_called_directly(r.1) {
+                    mismatched_declarations.push(r);
+                }
+            }
         }
     }
+    mismatched_declarations.sort_unstable();
+    mismatched_declarations.dedup();
     // Keep each declaration's type and symbol index, replacing its resolution
     // with a local function. Existing GC, tables, GOT, compression and relocation
     // handling then treat the stub like any other defined function.
@@ -634,6 +704,72 @@ pub fn declare_absorbed_definitions(objects: &mut [Object<'_>], selected: Ref, r
     Ok(())
 }
 
+/// wasm-ld's --wrap moves only the references bound to the symbol that holds
+/// the name when the wraps are added (Driver.cpp addWrappedSymbols and
+/// wrapSymbols). A direct call of another type than the definition met that
+/// symbol as a variant of its own (SymbolTable.cpp addUndefinedFunction and
+/// addDefinedFunction, getFunctionVariant), which handleSymbolVariants made a
+/// trap before the wrap: it reaches neither the wrapper nor an import of it.
+/// Only a call that met the name lazy (the reference that extracted the
+/// definition, or a weak one before it) was bound to the definition unchecked
+/// and moves; with no wrapper defined to take it, wasm-ld writes a call that
+/// does not validate, so it traps here as such calls do elsewhere.
+pub fn stub_unwrapped_variants<'a>(
+    objects: &mut [Object<'a>],
+    active: &[bool],
+    defs: &Definitions<'a>,
+    wrapped: &[&str],
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    storage: &'a bald_input_storage::LinkStorage,
+    definition_stubs: &mut HashSet<Ref>,
+) -> Result<()> {
+    // Each wrapped function name's definition, and whether a wrapper is defined.
+    let mut definitions = HashMap::new();
+    for &name in wrapped {
+        let Some(&definition) = defs.get(name) else { continue };
+        let d = &objects[definition.0].symbols[definition.1];
+        if d.kind == 0 && !d.undefined() {
+            let wrapper = defs.get(&format!("__wrap_{name}")).copied();
+            let wrapper_defined = wrapper.is_some_and(|(o, s)| !objects[o].symbols[s].undefined());
+            definitions.insert(name, (definition, encounter(objects, definition), wrapper_defined));
+        }
+    }
+    if definitions.is_empty() {
+        return Ok(());
+    }
+    let mut stubs = Vec::new();
+    for (oi, o) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
+        for (si, s) in o.symbols.iter().enumerate() {
+            if s.kind != 0 || !s.undefined() || s.local() || !o.is_called_directly(si) {
+                continue;
+            }
+            let Some(&(definition, defined_at, wrapper_defined)) = definitions.get(s.name) else { continue };
+            if same_function_type(objects, (oi, si), definition)? {
+                continue;
+            }
+            let lazy = encounter(objects, (oi, si)) < defined_at
+                && (s.weak() || o.suspensions.iter().any(|&(trigger, _)| trigger == si));
+            if !(lazy && wrapper_defined) {
+                stubs.push(((oi, si), definition));
+            }
+        }
+    }
+    // wasm-ld warns once for each variant, that is each name and signature.
+    // Stubs keep their type but not their name, so the warned keep theirs.
+    let mut warned: Vec<(&str, Ref)> = Vec::new();
+    for (r, definition) in stubs {
+        let name = objects[r.0].symbols[r.1].name;
+        if !(warned.iter()).any(|&(n, w)| n == name && same_function_type(objects, w, r).unwrap_or(false)) {
+            warned.push((name, r));
+            let message = signature_mismatch(objects, name, r, definition)?;
+            diagnostics.warn(format_args!("{message}"));
+        }
+        objects[r.0].import_constraints.retain(|&si| si != r.1);
+        make_signature_stub(objects, r, storage)?;
+        definition_stubs.insert(r);
+    }
+    Ok(())
+}
 pub fn make_signature_stub<'a>(
     objects: &mut [Object<'a>],
     (oi, si): Ref,

@@ -10,6 +10,7 @@ use bald_wasm_reports::reports;
 use bald_wasm_resolution::link::signature_mismatch;
 use bald_wasm_select::select::{
     declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches,
+    stub_unwrapped_variants,
 };
 use bald_wasm_wrap::wrap;
 use hashbrown::HashSet;
@@ -268,10 +269,12 @@ fn link_impl<'a>(
     // losing variants become stubs; the stubs' references are then unconstrained.
     let constrained = |o: &bald_wasm_object::object::Object, si: usize| variants.contains_key(o.symbols[si].name);
     if (objects.iter().zip(&active)).any(|(o, &a)| a && o.import_constraints.iter().any(|&si| constrained(o, si))) {
-        bald_wasm_import_names::check_before_stubs(&objects, &active, &defs, |name| variants.contains_key(name))?;
+        let ir =
+            bald_wasm_import_names::check_before_stubs(&objects, &active, &defs, |name| variants.contains_key(name))?;
         for object in &mut objects {
-            let keep: Vec<usize> =
-                object.import_constraints.iter().copied().filter(|&si| !constrained(object, si)).collect();
+            let keep: Vec<usize> = (object.import_constraints.iter().copied())
+                .filter(|&si| !constrained(object, si) || ir.contains(object.symbols[si].name))
+                .collect();
             object.import_constraints = keep;
         }
     }
@@ -318,15 +321,29 @@ fn link_impl<'a>(
         }
     }
     roots.retain(|name| !suppressed_exports.contains(name));
-    // LLD checks the original declarations before wrapping redirects them.
+    // LLD checks the original declarations before wrapping redirects them,
+    // after a call of another type reset the declarations met before it.
     // A redirected reference then takes the wrapper's import attributes.
     if !opts.wrap.is_empty()
         && objects.iter().zip(&active).any(|(object, &active)| {
             active && object.import_constraints.iter().any(|&si| opts.wrap.contains(object.symbols[si].name))
         })
     {
-        bald_wasm_import_names::import_names(&objects, &active, &defs)?;
+        bald_wasm_import_names::check_retyped(&objects, &active, &defs)?;
     }
+    // So too it fails a wrapped name that nothing defines and code calls
+    // with two signatures (handleSymbolVariants before wrapSymbols).
+    if !opts.wrap.is_empty() {
+        let names: HashSet<&str> = wrapped.names().iter().map(String::as_str).collect();
+        bald_wasm_import_names::signature_conflicts(&objects, &active, |r| {
+            let name = objects[r.0].symbols[r.1].name;
+            if names.contains(name) && !defs.contains_key(name) { r } else { (usize::MAX, usize::MAX) }
+        })?;
+    }
+    // Variants that split before LTO are resolved above: their __real_ traps.
+    let split = |name: &str| trapped_reals.iter().any(|real| real.strip_prefix("__real_") == Some(name));
+    let unsplit: Vec<&str> = wrapped.names().iter().map(String::as_str).filter(|name| !split(name)).collect();
+    stub_unwrapped_variants(&mut objects, &active, &defs, &unsplit, diagnostics, storage, &mut definition_stubs)?;
     wrap::apply(&wrapped, opts.relocatable(), &mut objects, &mut active, &mut defs, storage, &kept)?;
     for oi in (0..objects.len()).filter(|&oi| active[oi] && !trapped_reals.is_empty()) {
         for si in 0..objects[oi].symbols.len() {
@@ -340,7 +357,7 @@ fn link_impl<'a>(
     }
     normalize_import_signatures(&mut objects, &active, &defs)?;
     if opts.relocatable() {
-        recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, None, None)?;
+        recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, (None, None), &ir_references)?;
         // As in wasm-ld, a partial link holds --export to the same
         // unresolved-symbol policy as a final link.
         let mut export_errors = Vec::new();
@@ -372,6 +389,7 @@ fn link_impl<'a>(
             storage,
             suppressed_exports,
             timer,
+            ir_references: &ir_references,
         },
     )?;
     let bald_wasm_gc_types::Live {

@@ -5,12 +5,13 @@ use crate::{
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
+use bald_wasm_got_module::GotModule;
 use bald_wasm_import_names::synthetic::synthetic_global;
 use bald_wasm_import_names::{
     check_tls_signature, import_names, reached_absolutely, signature_conflicts, spelling, undefined_function_traits,
 };
 use bald_wasm_metadata::metadata::display_name;
-use bald_wasm_object::object::{GotModule, Object};
+use bald_wasm_object::object::Object;
 use bald_wasm_options::SyntheticGlobal;
 use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use bald_wasm_select::select::{add_export, function_signature_is};

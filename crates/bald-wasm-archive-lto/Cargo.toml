@@ -9,8 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-load-symbols.workspace = true
 bald-par.workspace = true
-bald-wasm-load-order.workspace = true
 bald-llvm-wasm-metadata.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-resolution.workspace = true

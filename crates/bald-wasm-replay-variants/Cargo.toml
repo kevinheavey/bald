@@ -1,0 +1,23 @@
+[package]
+name = "bald-wasm-replay-variants"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-wasm-load-symbols.workspace = true
+bald-wasm-load-order.workspace = true
+bald-wasm-lto.workspace = true
+bald-wasm-names.workspace = true
+bald-wasm-object.workspace = true
+bald-wasm-resolution.workspace = true
+bald-wasm-signature-variants.workspace = true
+anyhow.workspace = true
+hashbrown.workspace = true
+
+[lints]
+workspace = true

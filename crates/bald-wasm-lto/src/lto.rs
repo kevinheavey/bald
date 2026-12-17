@@ -73,6 +73,8 @@ pub struct Resolution<'a> {
     /// input wasm-ld meets defining it first: Some LTO input, or None for a
     /// native object. Equally weak definitions keep that one.
     pub first_met: &'a hashbrown::HashMap<String, Option<usize>>,
+    /// Names whose signature variants decide the IR winner and duplicates.
+    pub met: &'a hashbrown::HashMap<String, MetVerdict>,
     /// Weak IR definitions encountered after a shared-library provider.
     pub shared_weak: &'a HashSet<String>,
     /// LTO input indices in wasm-ld parse order.
@@ -80,6 +82,17 @@ pub struct Resolution<'a> {
     /// Joint native/bitcode parse rank for each LTO input.
     pub comdat_order: &'a [usize],
     pub visible: &'a hashbrown::HashSet<String>,
+}
+
+/// How wasm-ld meets the definitions of a function name whose native
+/// symbols have more than one signature (see
+/// bald_wasm_signature_variants::MetVariants): a bitcode definition is checked
+/// against the symbol the table holds, not the strongest native one.
+pub struct MetVerdict {
+    /// The LTO input whose definition prevails, if any.
+    pub prevailing: Option<usize>,
+    /// The first duplicate wasm-ld reports: the file it met, the new one.
+    pub duplicate: Option<(String, String)>,
 }
 
 /// An LTO input's name and its symbols with libLTO's flags.
@@ -367,6 +380,22 @@ impl<'a> Lto<'a> {
     pub fn raw_inputs(&self) -> impl Iterator<Item = (&str, &'a [u8])> {
         self.names.iter().zip(&self.inputs).map(|(n, (b, _))| (n.as_str(), *b))
     }
+    /// Names of the functions the LTO inputs define.
+    pub fn function_definitions(&self) -> impl Iterator<Item = &[u8]> {
+        use bald_llvm_wasm_metadata::wasm_metadata::FUNCTION;
+        (self.input_symbols().flatten())
+            .filter(|(_, flags)| flags & FUNCTION != 0 && !matches!(flags & 0x700, 0x400 | 0x500))
+            .map(|(name, _)| name.as_ref())
+    }
+    /// Each function an LTO input defines, by input and symbol index, and
+    /// whether the definition is weak.
+    pub fn input_function_definitions(&self) -> impl Iterator<Item = ((usize, usize), &[u8], bool)> {
+        use bald_llvm_wasm_metadata::wasm_metadata::FUNCTION;
+        (self.input_symbols().enumerate())
+            .flat_map(|(i, symbols)| symbols.iter().enumerate().map(move |(k, (name, flags))| ((i, k), name, *flags)))
+            .filter(|&(_, _, flags)| flags & FUNCTION != 0 && !matches!(flags & 0x700, 0x400 | 0x500))
+            .map(|(at, name, flags)| (at, name.as_ref(), flags & 0x700 != 0x100))
+    }
     pub fn input_count(&self) -> usize {
         self.inputs.len()
     }
@@ -522,6 +551,13 @@ impl<'a> Lto<'a> {
                             && std::str::from_utf8(name)
                                 .is_ok_and(|name| resolution.first_met.get(name) == Some(&Some(input)))
                     };
+                    if let Some(verdict) = std::str::from_utf8(name).ok().and_then(|name| resolution.met.get(name)) {
+                        // Variants decide the winner; duplicates are raised below.
+                        if verdict.prevailing == Some(i) {
+                            selected.insert(name, (i, weak));
+                        }
+                        continue;
+                    }
                     if let Some(&(previous, was_weak)) = selected.get(name.as_ref()) {
                         ensure!(
                             weak || was_weak || opts.allow_multiple_definition || opts.no_inhibit_exec,
@@ -547,6 +583,21 @@ impl<'a> Lto<'a> {
                     } else {
                         selected.insert(name, (i, weak));
                     }
+                }
+            }
+            let mut met: Vec<_> =
+                resolution.met.iter().filter_map(|(name, v)| Some((name, v.duplicate.as_ref()?))).collect();
+            met.sort_unstable();
+            for (name, (existing, new)) in met {
+                let message = format!(
+                    "duplicate symbol {} in {} and {}",
+                    bald_args_diagnostics::symbol_name(name.as_bytes(), opts.diagnostics.demangle, true),
+                    member(existing),
+                    member(new)
+                );
+                ensure!(opts.allow_multiple_definition || opts.no_inhibit_exec, "{message}");
+                if !opts.allow_multiple_definition {
+                    diagnostics.warn(format_args!("{message}"));
                 }
             }
             let mut worker_modules = Vec::with_capacity(self.inputs.len());
@@ -576,7 +627,19 @@ impl<'a> Lto<'a> {
                         self.winning_bitcode.insert(name.to_owned());
                         self.winning_inputs.insert(name.to_owned(), i);
                     }
+                    // A compiled definition of another type than what the IR
+                    // one took is a variant, met where its bitcode is.
+                    if prevailing && !coalesced && flags & bald_llvm_wasm_metadata::wasm_metadata::FUNCTION != 0 {
+                        self.winning_inputs.insert(name.to_owned(), i);
+                    }
+                    let met = resolution.met.get(name);
+                    if prevailing && met.is_some() && !coalesced && resolution.native.contains_key(name) {
+                        // A native definition may be another variant.
+                        self.winning_bitcode.insert(name.to_owned());
+                        self.winning_inputs.insert(name.to_owned(), i);
+                    }
                     if prevailing
+                        && met.is_none()
                         && !coalesced
                         && let Some(native) = resolution.native.get(name)
                     {

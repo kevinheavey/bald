@@ -375,6 +375,9 @@ bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0"
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "3.0.0" }
 bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "2.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "5.0.0" }
+bald-wasm-got-module = { path = "crates/bald-wasm-got-module", version = "1.0.0" }
+bald-wasm-ir-positions = { path = "crates/bald-wasm-ir-positions", version = "1.0.0" }
+bald-wasm-load-symbols = { path = "crates/bald-wasm-load-symbols", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "2.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "7.0.0" }
@@ -655,6 +658,7 @@ bald-llvm-lto-core = { path = "crates/bald-llvm-lto-core", version = "5.0.0" }
 bald-llvm-lto-output = { path = "crates/bald-llvm-lto-output", version = "5.0.0" }
 bald-llvm-lto-policy = { path = "crates/bald-llvm-lto-policy", version = "7.0.0" }
 bald-llvm-lto-types = { path = "crates/bald-llvm-lto-types", version = "4.0.0" }
+bald-llvm-string-set = { path = "crates/bald-llvm-string-set", version = "1.0.0" }
 bald-llvm-wasm-metadata = { path = "crates/bald-llvm-wasm-metadata", version = "5.0.0" }
 bald-llvm-yaml = { path = "crates/bald-llvm-yaml", version = "1.1.0" }
 bald-llvm-yaml-scanner = { path = "crates/bald-llvm-yaml-scanner", version = "2.0.0" }
@@ -1444,6 +1448,7 @@ bald-wasm-inputs = { path = "crates/bald-wasm-inputs", version = "3.0.0" }
 bald-wasm-instructions = { path = "crates/bald-wasm-instructions", version = "7.0.0" }
 bald-wasm-load = { path = "crates/bald-wasm-load", version = "2.0.0" }
 bald-wasm-load-order = { path = "crates/bald-wasm-load-order", version = "4.2.0" }
+bald-wasm-replay-variants = { path = "crates/bald-wasm-replay-variants", version = "1.0.0" }
 bald-wasm-signature-variants = { path = "crates/bald-wasm-signature-variants", version = "1.0.0" }
 bald-wasm-lto = { path = "crates/bald-wasm-lto", version = "4.0.0" }
 bald-wasm-memory-layout = { path = "crates/bald-wasm-memory-layout", version = "2.0.0" }

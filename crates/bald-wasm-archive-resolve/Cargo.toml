@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-load-symbols.workspace = true
+bald-llvm-string-set.workspace = true
+bald-wasm-got-module.workspace = true
 bald-par.workspace = true
 bald-wasm-why-replay.workspace = true
 bald-archive-providers.workspace = true
@@ -30,8 +33,8 @@ bald-wasm-names.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
+bald-wasm-replay-variants.workspace = true
 bald-wasm-reports.workspace = true
-bald-wasm-resolution.workspace = true
 bald-wasm-select.workspace = true
 bald-wasm-signature-variants.workspace = true
 bald-wasm-variants.workspace = true

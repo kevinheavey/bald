@@ -16,6 +16,8 @@ enum ExportSymbol {
     First(usize),
     RetainedAlias(usize),
     Nominated(usize),
+    /// A body only a local symbol names (see the LLD #44867 note in walk).
+    Local(usize),
 }
 const _: () = assert!(std::mem::size_of::<ExportSymbol>() == std::mem::size_of::<Option<usize>>());
 
@@ -142,6 +144,9 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     let mut live_globals = BTreeSet::new();
     let mut live_tags = BTreeSet::new();
     let mut pending = Vec::new();
+    // Export names of bodies only local symbols name, offered once every
+    // global symbol has claimed its export name.
+    let mut local_exports = Vec::new();
     for (i, o) in selection.objects.iter().enumerate().filter(|(i, _)| selection.active[*i]) {
         // Explicit export indices include imported functions. Preserve the
         // first matching alias, including symbols skipped by the root scan.
@@ -160,19 +165,26 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                         {
                             *slot = ExportSymbol::RetainedAlias(si);
                         }
-                        ExportSymbol::First(_) | ExportSymbol::RetainedAlias(_) | ExportSymbol::Nominated(_) => {}
+                        ExportSymbol::First(_)
+                        | ExportSymbol::RetainedAlias(_)
+                        | ExportSymbol::Nominated(_)
+                        | ExportSymbol::Local(_) => {}
                     }
                 }
             }
             // A body only a local symbol names (a `static` function with
             // `export_name`) is still exported under that name: the object
             // asks for the export whatever the symbol's binding (LLD #44867).
+            // It yields the name to a body a global symbol exports, as LLVM
+            // copies `export_name` onto the local `.L<f>_bitcast*` wrapper of
+            // a function called with another signature; wasm-ld 23 exports
+            // only the global one.
             for (si, symbol) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.local()) {
                 if let Some(slot @ ExportSymbol::Empty) = export_symbols.get_mut(symbol.index as usize)
                     && !symbol.undefined()
                     && !o.discarded(symbol)
                 {
-                    *slot = ExportSymbol::First(si);
+                    *slot = ExportSymbol::Local(si);
                 }
             }
         }
@@ -210,12 +222,15 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 && !s.local()
                 && resolve((i, si)) == (i, si)
                 && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name)))
-                || (!opts.module.gc.enabled() && (!s.undefined() || s.kind == 5));
+                || (!opts.module.gc.enabled()
+                    && (!s.undefined() || s.kind == 5 || bald_wasm_wrap::wrap::is_missing_wrapper(o)));
             if !export && !keep {
                 continue;
             }
             let original = original_export((i, si));
             let r = original.or(dynamic_definition).unwrap_or_else(|| resolve((i, si)));
+            // A missing wrapper is live without --gc-sections, as wasm-ld's
+            // __wrap_ symbol is (Driver.cpp addWrappedSymbols), so imported.
             // A --wrap'ed definition now names a wrapper that may be missing.
             // As in wasm-ld, which exports only definitions, that does not
             // export or pull in the undefined wrapper.
@@ -255,6 +270,10 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
         }
         for (name, index) in &o.exports {
             let (si, retained_alias) = match export_symbols.get(*index as usize) {
+                Some(ExportSymbol::Local(si)) => {
+                    local_exports.push(((*name).to_owned(), (i, *si)));
+                    continue;
+                }
                 Some(ExportSymbol::First(si)) => (*si, false),
                 Some(ExportSymbol::RetainedAlias(si) | ExportSymbol::Nominated(si)) => (*si, true),
                 // Signature recovery may remove this body and its old index.
@@ -331,6 +350,12 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                     push_relocs(&mut queue, o, i, d);
                 }
             }
+        }
+    }
+    for (name, r) in local_exports {
+        if !selection.exports.contains_key(&name) {
+            add_function_export(&mut selection.exports, &selection.objects, name, r)?;
+            queue.push(r);
         }
     }
     let mut live_symbols =

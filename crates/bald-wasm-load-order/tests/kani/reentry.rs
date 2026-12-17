@@ -29,6 +29,8 @@ fn competing_offer(
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None; 3],
         selected_for: &[None, Some(2), None],
         roots: &[],

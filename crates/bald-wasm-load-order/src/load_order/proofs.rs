@@ -221,6 +221,8 @@ fn extraction_suspends_the_innermost_file_at_its_actual_symbol() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None, None],
         selected_for: &[Some(first), Some(second)],
         roots: &[],

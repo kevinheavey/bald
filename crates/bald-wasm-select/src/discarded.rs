@@ -71,8 +71,11 @@ pub(crate) fn declare(object: &mut Object<'_>, missing: &[usize]) {
         r.index = remap(r.kind, r.index);
     }
     object.initializer_symbols.take();
+    // A losing body takes its export_name with it: wasm-ld exports the
+    // prevailing function under that function's own name only.
+    object.exports.retain(|&(_, index)| !moved.contains_key(&(0, index)));
     for (_, index) in &mut object.exports {
-        *index = remap(0, *index);
+        *index = shift(0, *index);
     }
     for (kind, index) in object.comdats.iter_mut().flat_map(|g| &mut g.entries) {
         match *kind {

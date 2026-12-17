@@ -1,0 +1,15 @@
+[package]
+name = "bald-llvm-string-set"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+twox-hash = { workspace = true, features = ["xxhash3_64"] }
+
+[lints]
+workspace = true

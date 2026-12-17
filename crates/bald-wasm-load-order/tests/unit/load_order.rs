@@ -28,6 +28,8 @@ fn extracted_members_precede_the_file_that_needs_them() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None, None],
         selected_for: &[Some(2), Some(1)],
         roots: &[],
@@ -66,6 +68,8 @@ fn a_reference_extracts_before_a_later_definition() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None],
         selected_for: &[None],
         roots: &[],
@@ -94,6 +98,8 @@ fn members_another_member_supersedes_are_unreached() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None, None],
         selected_for: &[Some(0), Some(1)],
         roots: &[],
@@ -133,6 +139,8 @@ fn members_only_unreached_members_need_are_unreached() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None; 4],
         selected_for: &[Some(1), Some(2), Some(0), Some(4)],
         roots: &[1],
@@ -161,6 +169,8 @@ fn bitcode_references_extract_where_the_bitcode_file_is() {
         symbols: &symbols,
         bitcode: &table(&[&[(0, false)]]),
         bitcode_positions: &[(0, 0)],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None],
         selected_for: &[Some(0)],
         roots: &[],
@@ -192,6 +202,8 @@ fn a_library_defines_its_names_where_it_is() {
             symbols: &symbols,
             bitcode: &Symbols::default(),
             bitcode_positions: &[],
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
             bitcode_members: &[None],
             selected_for: &[None],
             roots: &[],
@@ -241,6 +253,8 @@ fn a_weak_definition_meeting_another_variant_leaves_the_name_undefined() {
             symbols: &symbols,
             bitcode: &Symbols::default(),
             bitcode_positions: &[],
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
             bitcode_members: &[None; 3],
             selected_for: &[Some(0), Some(1), None],
             roots: &[],
@@ -260,17 +274,6 @@ fn a_weak_definition_meeting_another_variant_leaves_the_name_undefined() {
     assert_eq!(unselected(&variants), [(2, 0)]);
 }
 
-#[test]
-fn string_set_order_is_deterministic_and_deduplicated() {
-    let keys: Vec<String> = (0..100).map(|i| format!("symbol{i}")).collect();
-    let order = string_set_order(keys.iter().map(String::as_str).chain(["symbol3"]));
-    assert_eq!(order.len(), 100);
-    let mut sorted = order.clone();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(sorted.len(), 100);
-    assert_eq!(string_set_order(["only"]), ["only"]);
-}
 
 #[test]
 fn signature_miss_extracts_a_provider_without_a_pending_reference() {
@@ -301,6 +304,8 @@ fn signature_miss_extracts_a_provider_without_a_pending_reference() {
             symbols: &symbols,
             bitcode: &Symbols::default(),
             bitcode_positions: &[],
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
             bitcode_members: &[None; 3],
             selected_for: &[Some(1), Some(2), None],
             roots: &[],
@@ -353,6 +358,8 @@ fn a_long_offer_chooses_one_trigger_and_then_extracts_earlier_providers() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[None; LAST + 1],
         selected_for: &selected_for,
         roots: &[],
@@ -405,6 +412,8 @@ fn a_nested_reference_neither_reopens_the_caller_nor_extracts_a_competing_provid
                     symbols: &symbols,
                     bitcode: &Symbols::default(),
                     bitcode_positions: &[],
+                    met: &[],
+                    met_names: &std::collections::HashSet::new(),
                     bitcode_members: &[None; 3],
                     selected_for: &[None, Some(2), Some(trigger)],
                     roots: &[],

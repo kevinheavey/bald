@@ -17,7 +17,8 @@
 //! a name is its first provider, so a reference extracts that provider when
 //! it has been offered, and otherwise marks it to check its names when it is.
 
-use bald_wasm_signature_variants::{Variant, Variants};
+use bald_wasm_load_symbols::{Symbol, Symbols};
+use bald_wasm_signature_variants::{MetVariants, UNTYPED, Variant, Variants};
 
 /// What the replay knows of a name so far.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,92 +46,6 @@ impl Name {
         if !matches!(self, Self::Defined(_)) {
             *self = Self::Provided;
         }
-    }
-}
-
-/// A global symbol: its name ID, its index in its file and whether it is a
-/// definition (otherwise a strong reference).
-#[derive(Clone, Copy)]
-pub struct Symbol {
-    pub id: u32,
-    pub index: u32,
-    pub definition: bool,
-    weak: bool,
-}
-impl Symbol {
-    pub fn with_weak(mut self, weak: bool) -> Self {
-        self.weak = weak;
-        self
-    }
-    pub fn new(id: usize, index: usize, definition: bool) -> Self {
-        Self { id: id as u32, index: index as u32, definition, weak: false }
-    }
-}
-
-/// Files' global symbols in one allocation.
-#[derive(Default)]
-pub struct Symbols {
-    symbols: Vec<Symbol>,
-    ranges: Vec<(u32, u32)>,
-}
-impl Symbols {
-    fn file_count(&self) -> usize {
-        self.ranges.len()
-    }
-    /// Start recording `file`'s symbols again, discarding earlier ones.
-    pub fn start(&mut self, file: usize) -> FileSymbols<'_> {
-        if self.ranges.len() <= file {
-            self.ranges.resize(file + 1, (0, 0));
-        }
-        let start = self.symbols.len() as u32;
-        self.ranges[file] = (start, start);
-        FileSymbols { symbols: self, file }
-    }
-    /// A file's symbols; files never started have none.
-    pub fn get(&self, file: usize) -> &[Symbol] {
-        let (start, end) = self.ranges.get(file).copied().unwrap_or((0, 0));
-        &self.symbols[start as usize..end as usize]
-    }
-    /// Apply a permutation to definition slots when each name has one winner.
-    #[inline(always)]
-    pub fn move_definitions(&self, slots: &mut [Option<(&str, (usize, usize))>], order: &[usize]) {
-        // Each name has one definition: follow the moved objects' own. Match
-        // against the old positions only: a moved slot can equal another
-        // object's old position, such as a discarded COMDAT copy at the same
-        // symbol index, so collect the moves before applying any.
-        let mut moves = Vec::new();
-        for (index, &old) in order.iter().enumerate().filter(|(index, old)| index != *old) {
-            for symbol in self.get(old).iter() {
-                if symbol.definition
-                    && let Some(Some((_, definition))) = slots.get(symbol.id as usize)
-                    && *definition == (old, symbol.index as usize)
-                {
-                    moves.push((symbol.id as usize, index));
-                }
-            }
-        }
-        for (id, index) in moves {
-            if let Some(Some((_, definition))) = slots.get_mut(id) {
-                definition.0 = index;
-            }
-        }
-    }
-    /// Every recorded symbol, including ones of files started again.
-    pub fn all(&self) -> &[Symbol] {
-        &self.symbols
-    }
-}
-
-/// Records one file's symbols, which stay contiguous because no other
-/// file can be recorded meanwhile.
-pub struct FileSymbols<'s> {
-    symbols: &'s mut Symbols,
-    file: usize,
-}
-impl FileSymbols<'_> {
-    pub fn push(&mut self, symbol: Symbol) {
-        self.symbols.symbols.push(symbol);
-        self.symbols.ranges[self.file].1 = self.symbols.symbols.len() as u32;
     }
 }
 
@@ -167,6 +82,11 @@ pub struct Input<'x> {
     pub libraries: &'x [Library],
     /// Function symbols of names defined with more than one signature.
     pub variants: &'x [Variant],
+    /// With bitcode: native function symbols of names a bitcode file defines and native
+    /// symbols give more than one signature, sorted by object and position, and those
+    /// names, whose bitcode symbols are met untyped (see MetVariants). Empty otherwise.
+    pub met: &'x [Variant],
+    pub met_names: &'x std::collections::HashSet<usize>,
 }
 
 /// How many command-line objects, lazy members and command-line bitcode
@@ -198,6 +118,11 @@ impl Order {
         self.object_end_ranks.get(object).copied().filter(|&rank| rank != usize::MAX)
     }
 }
+/// Where wasm-ld met a bitcode file: how many objects were listed, and the native object and
+/// symbol whose reference extracted it, if one did (the IR definitions follow that symbol).
+pub type BitcodeMet = (usize, Option<(usize, usize)>);
+/// Order::bitcode_met and Order::bitcode_suspensions, kept together.
+pub type BitcodeReplay = (Vec<Option<BitcodeMet>>, Vec<Vec<(usize, usize)>>);
 /// Object indices in wasm-ld's parse order, which selects COMDATs, and in its
 /// object list order, which lays out the output.
 pub struct Order {
@@ -206,6 +131,15 @@ pub struct Order {
     pub trace: Vec<Trace>,
     /// Lazy offers (None) and extractions (Some triggering name) in replay order.
     pub extractions: Vec<(usize, Option<usize>)>,
+    /// For each lazy member, how many objects were listed when it was
+    /// offered; usize::MAX if never offered.
+    pub offered: Vec<usize>,
+    /// For each bitcode file, where wasm-ld met it, if it did.
+    pub bitcode_met: Vec<Option<BitcodeMet>>,
+    /// For each bitcode file, its parse's stops to extract a member (its
+    /// triggering symbol and how many objects were listed), and if there
+    /// were any, (usize::MAX, objects listed) at the end of its parse.
+    pub bitcode_suspensions: Vec<Vec<(usize, usize)>>,
     pub parse: ParseOrder,
     pub list: ListOrder,
     /// Definitions that wasm-ld met first although their object is listed
@@ -224,6 +158,11 @@ pub struct Order {
     pub contested: Vec<(usize, usize)>,
     pub shared_weak: Vec<(usize, usize)>,
     pub bitcode_parse: Vec<usize>,
+    /// Names in Input::met_names: each strong definition wasm-ld reports as a
+    /// duplicate (name, file it met, its file), and at the end the files
+    /// whose definitions the name's variants hold (objects, then bitcode).
+    pub met_duplicates: Vec<(usize, usize, usize)>,
+    pub met_holders: Vec<(usize, Vec<usize>)>,
     /// Native and bitcode files in their joint parse chronology (LTO only).
     pub file_parse: Vec<usize>,
     /// Lazy members wasm-ld extracts that the link has not selected, in the
@@ -320,6 +259,8 @@ struct Replay<'x, const TRACE: bool> {
     next_symbol_rank: usize,
     /// wasm-ld's variants of names in Input::variants.
     variants: std::collections::HashMap<usize, Variants>,
+    /// The same for Input::met_names, bitcode symbols included.
+    met: std::collections::HashMap<usize, MetVariants>,
     order: Order,
 }
 
@@ -347,6 +288,19 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     }
 
     fn begin_bitcode(&mut self, file: usize) {
+        let objects = self.input.active.len();
+        let listed = self.order.list.0.len();
+        let met = match self.stack.last() {
+            Some(&(outer, next)) if outer < objects => {
+                Some((listed, Some((outer, self.input.symbols.get(outer)[next - 1].index as usize))))
+            }
+            // Within another bitcode file's parse: where that one was met.
+            Some(&(outer, _)) => self.order.bitcode_met.get(outer - objects).copied().flatten(),
+            None => Some((listed, None)),
+        };
+        if let Some(slot) = self.order.bitcode_met.get_mut(file) {
+            *slot = met;
+        }
         self.order.bitcode_parse.push(file);
         self.order.file_parse.push(self.input.active.len() + file);
         if TRACE {
@@ -371,6 +325,10 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                     self.order.object_end_ranks[*file] = self.next_symbol_rank;
                     self.order.list.0.push(*file);
                     self.progress[*file] = Parse::Listed;
+                } else if let Some(stops) = self.order.bitcode_suspensions.get_mut(*file - objects)
+                    && !stops.is_empty()
+                {
+                    stops.push((usize::MAX, self.order.list.0.len()));
                 }
                 self.stack.pop();
                 continue;
@@ -382,11 +340,40 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 self.order.trace.push(Trace::Symbols(file, index as usize + 1));
             }
             self.note_symbol(id as usize);
-            if !self.input.variants.is_empty() && file < objects {
-                let key = (file as u32, position);
-                if let Ok(found) = self.input.variants.binary_search_by_key(&key, |v| (v.file, v.position)) {
-                    let Variant { class, called, .. } = self.input.variants[found];
-                    self.variants.entry(id as usize).or_default().add(class, called, definition, weak);
+            if !self.input.variants.is_empty()
+                && file < objects
+                && let Some(&Variant { class, called, .. }) = Variant::find(self.input.variants, file, position)
+            {
+                self.variants.entry(id as usize).or_default().add(class, called, definition, weak);
+            }
+            let met_name = !self.input.met_names.is_empty() && self.input.met_names.contains(&(id as usize));
+            // A reference that meets a LazySymbol only extracts it or marks
+            // it weak: it neither types nor calls it (addUndefinedFunction).
+            let lazy = met_name
+                && !definition
+                && !self.state[id as usize].defined()
+                && (self.input.provider)(id as usize).is_some_and(|m| self.members[m] == Member::Lazy);
+            if lazy && weak && file < objects {
+                // A weak reference retypes the LazySymbol (`lazy->signature`).
+                if let Some(found) = Variant::find(self.input.met, file, position) {
+                    self.met.entry(id as usize).or_default().lazy(Some(found.class));
+                }
+            }
+            if met_name && !lazy {
+                // A bitcode symbol is untyped; an undefined one is called.
+                let met = if file < objects {
+                    Variant::find(self.input.met, file, position).map(|found| (found.class, found.called))
+                } else {
+                    Some((UNTYPED, true))
+                };
+                if let Some((class, called)) = met
+                    && let Some(existing) = (self.met.entry(id as usize).or_default()).add(
+                        class,
+                        called,
+                        definition.then_some((weak, file as u32)),
+                    )
+                {
+                    self.order.met_duplicates.push((id as usize, existing as usize, file));
                 }
             }
             if definition {
@@ -430,11 +417,17 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         if !self.members[member].extract() {
             return;
         }
-        if let Some(&(file, next)) = self.stack.last()
-            && file < self.input.active.len()
-        {
-            let trigger = self.input.symbols.get(file)[next - 1].index as usize;
-            self.order.suspensions.push((file, trigger, self.order.list.0.len()));
+        let (objects, listed) = (self.input.active.len(), self.order.list.0.len());
+        match self.stack.last() {
+            Some(&(file, next)) if file < objects => {
+                let trigger = self.input.symbols.get(file)[next - 1].index as usize;
+                self.order.suspensions.push((file, trigger, listed));
+            }
+            Some(&(file, next)) => {
+                let trigger = self.input.bitcode.get(file - objects)[next - 1].index as usize;
+                self.order.bitcode_suspensions[file - objects].push((trigger, listed));
+            }
+            None => {}
         }
         self.order.extractions.push((member, Some(id)));
         if let Some(object) = self.input.members[member] {
@@ -451,10 +444,17 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     }
 
     fn offer(&mut self, member: usize) {
+        self.order.offered[member] = self.order.list.0.len();
         let pending = self.members[member].begin_offer();
         let has_variants = !self.variants.is_empty();
         for &id in self.input.definitions[member] {
             self.note_symbol(id);
+            // addLazy replaces a weak undefined symbol, keeping its signature.
+            if self.state[id] == Name::Absent
+                && let Some(met) = self.met.get_mut(&id)
+            {
+                met.lazy(None);
+            }
             // Once extracted, the rest of the offer only records symbol
             // ranks. Nested parses cannot change the triggering name.
             let variants = has_variants.then_some(|| self.variants.get(&id).is_some_and(Variants::undefined));
@@ -486,11 +486,15 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         contested: vec![false; input.names],
         next_symbol_rank: 0,
         variants: std::collections::HashMap::new(),
+        met: std::collections::HashMap::new(),
         order: Order {
             symbol_ranks: vec![usize::MAX; input.names],
             object_end_ranks: vec![usize::MAX; objects],
             trace: Vec::new(),
             extractions: Vec::new(),
+            offered: vec![usize::MAX; input.positions.len()],
+            bitcode_met: vec![None; input.bitcode.file_count()],
+            bitcode_suspensions: vec![Vec::new(); input.bitcode.file_count()],
             parse: ParseOrder(Vec::with_capacity(objects)),
             list: ListOrder(Vec::with_capacity(objects)),
             first_definitions: Vec::new(),
@@ -498,6 +502,8 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             contested: Vec::new(),
             shared_weak: Vec::new(),
             bitcode_parse: Vec::new(),
+            met_duplicates: Vec::new(),
+            met_holders: Vec::new(),
             file_parse: Vec::new(),
             unselected: Vec::new(),
             unreached: Vec::new(),
@@ -570,9 +576,16 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             parsed[file] = true;
         }
         for (file, _) in parsed.into_iter().enumerate().filter(|&(_, parsed)| !parsed) {
+            replay.order.bitcode_met[file] = Some((replay.order.list.0.len(), None));
             replay.order.bitcode_parse.push(file);
             replay.order.file_parse.push(objects + file);
         }
+    }
+    if !replay.met.is_empty() {
+        let mut holders: Vec<_> =
+            (replay.met.iter()).map(|(&id, variants)| (id, variants.holders().map(|f| f as usize).collect())).collect();
+        holders.sort_unstable_by_key(|&(id, _)| id);
+        replay.order.met_holders = holders;
     }
     replay.order
 }
@@ -641,42 +654,6 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
         }
     }
     (0..unreached.len()).filter(|&m| unreached[m]).collect()
-}
-
-/// The iteration order of an LLVM `StringSet` built by inserting `keys` in
-/// order: buckets indexed by the low 32 bits of the XXH3 hash, linear
-/// probing, starting at 16 buckets and doubling when more than 3/4 full.
-pub fn string_set_order<'s>(keys: impl IntoIterator<Item = &'s str>) -> Vec<&'s str> {
-    fn place<'s>(buckets: &mut [Option<(u32, &'s str)>], hash: u32, key: &'s str) -> bool {
-        let mask = buckets.len() - 1;
-        let mut bucket = hash as usize & mask;
-        loop {
-            match buckets[bucket] {
-                None => {
-                    buckets[bucket] = Some((hash, key));
-                    return true;
-                }
-                Some((h, k)) if h == hash && k == key => return false,
-                _ => bucket = (bucket + 1) & mask,
-            }
-        }
-    }
-    let mut buckets: Vec<Option<(u32, &str)>> = vec![None; 16];
-    let mut items = 0;
-    for key in keys {
-        let hash = twox_hash::XxHash3_64::oneshot(key.as_bytes()) as u32;
-        if place(&mut buckets, hash, key) {
-            items += 1;
-            if items * 4 > buckets.len() * 3 {
-                let mut grown = vec![None; buckets.len() * 2];
-                for &(hash, key) in buckets.iter().flatten() {
-                    place(&mut grown, hash, key);
-                }
-                buckets = grown;
-            }
-        }
-    }
-    buckets.into_iter().flatten().map(|(_, key)| key).collect()
 }
 
 #[cfg(test)]

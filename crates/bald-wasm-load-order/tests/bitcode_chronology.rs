@@ -1,4 +1,5 @@
-use bald_wasm_load_order::load_order::{Input, Symbol, Symbols, order};
+use bald_wasm_load_order::load_order::{Input, order};
+use bald_wasm_load_symbols::{Symbol, Symbols};
 
 fn table(files: &[&[(usize, bool)]]) -> Symbols {
     let mut symbols = Symbols::default();
@@ -26,6 +27,8 @@ fn extracted_bitcode_joins_before_the_later_eager_bitcode() {
         symbols: &symbols,
         bitcode: &bitcode,
         bitcode_positions: &[(1, 1)],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[Some(1)],
         selected_for: &[Some(0)],
         roots: &[],
@@ -77,6 +80,8 @@ fn file_claims_groups_before_extracting_a_member_of_either_format() {
             symbols: &symbols,
             bitcode: &bitcode,
             bitcode_positions: &bitcode_positions,
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
             bitcode_members: &bitcode_members,
             selected_for: &[Some(0)],
             roots: &[],
@@ -105,6 +110,8 @@ fn native_only_replay_keeps_no_joint_chronology_allocation() {
         symbols: &symbols,
         bitcode: &Symbols::default(),
         bitcode_positions: &[],
+        met: &[],
+        met_names: &std::collections::HashSet::new(),
         bitcode_members: &[],
         selected_for: &[],
         roots: &[],
@@ -139,6 +146,8 @@ fn preselected_runtime_bitcode_completes_the_replayed_prefix_in_original_order()
             symbols: &symbols,
             bitcode: &bitcode,
             bitcode_positions: &[(1, 2)],
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
             bitcode_members: &[Some(2), Some(1)],
             selected_for: &[Some(0), Some(2)],
             roots: &[],

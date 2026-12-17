@@ -222,6 +222,13 @@ impl IdMemberOrder {
         self.selected[index] = false;
     }
 
+    /// The first member that provides `id`, selected or not.
+    pub fn first_provider(&self, id: usize) -> Option<usize> {
+        match &self.providers {
+            IdProviders::Single(providers) => providers.get(id).copied().filter(|&member| member != usize::MAX),
+            IdProviders::Multiple(providers) => providers.get(id).and_then(|row| row.first().copied()),
+        }
+    }
     pub fn first_unselected_provider(&self, id: &usize) -> Option<usize> {
         match &self.providers {
             IdProviders::Single(providers) => {

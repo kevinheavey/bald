@@ -49,14 +49,10 @@ fn validate_exports(exports: &[(String, u32)], function_count: usize) -> Result<
     for (_, index) in exports {
         ensure!((*index as usize) < function_count, "invalid exported function index");
     }
-    // Most relocatable objects export nothing. Check names only when there
-    // can be a collision, leaving that common case allocation-free.
-    if exports.len() > 1 {
-        let mut names = hashbrown::HashSet::with_capacity(exports.len());
-        for (name, _) in exports {
-            ensure!(names.insert(name), "duplicate export name {name}");
-        }
-    }
+    // Names may repeat, as in wasm-ld (libObject does not check them): LLVM
+    // copies `export_name` onto the local `.L<f>_bitcast*` wrapper it makes
+    // when f is called with another signature, so an LTO object can name
+    // two bodies f_x. Export selection decides which body gets the name.
     Ok(())
 }
 

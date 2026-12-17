@@ -14,6 +14,13 @@ pub struct Variant {
     pub called: bool,
 }
 
+impl Variant {
+    /// The symbol at `position` in `file` of `list`, sorted by file and position.
+    pub fn find(list: &[Self], file: usize, position: u32) -> Option<&Self> {
+        list.binary_search_by_key(&(file as u32, position), |v| (v.file, v.position)).ok().map(|found| &list[found])
+    }
+}
+
 /// A wasm-ld symbol variant of a name: undefined (weak, called directly) or
 /// defined (weak), with its signature class.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,9 +121,160 @@ impl Variants {
     }
 }
 
+/// Signature class of a bitcode symbol in [`MetVariants`]: it has no
+/// signature, so it matches every one.
+pub const UNTYPED: u32 = u32::MAX;
+
+/// What holds one of [`MetVariants`]' variants: an undefined symbol (called
+/// directly or not), or a definition and the file it is in (objects, then
+/// bitcode files after them).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Holder {
+    Undefined { called: bool },
+    Defined { weak: bool, file: u32 },
+}
+
+/// wasm-ld's variants of a function name as it meets the name's symbols
+/// before LTO, bitcode ones included (SymbolTable::addDefinedFunction and
+/// addUndefinedFunction). A bitcode symbol has no signature: it matches the
+/// table's symbol whatever its signature, so a bitcode definition is checked
+/// for replacement against the table's symbol, and the table's symbol keeps
+/// its signature. An untyped table symbol takes the signature of the first
+/// native reference that meets it, or of a native definition replacing it.
+/// A native definition whose signature differs from the table symbol's
+/// becomes a new variant (never a duplicate) or fills the variant of its
+/// signature, after a replacement check against the table's symbol.
+#[derive(Default)]
+pub struct MetVariants {
+    variants: Vec<(u32, Holder)>,
+    primary: usize,
+}
+
+impl MetVariants {
+    /// Meet a symbol: `class` is UNTYPED for a bitcode one; `definition` is
+    /// its weakness and file. Returns the file of the strong definition the
+    /// table held when a strong definition meets it: wasm-ld reports a
+    /// duplicate symbol (and the new definition replaces it).
+    pub fn add(&mut self, class: u32, called: bool, definition: Option<(bool, u32)>) -> Option<u32> {
+        let Some(&(primary_class, primary)) = self.variants.get(self.primary) else {
+            let holder = match definition {
+                Some((weak, file)) => Holder::Defined { weak, file },
+                None => Holder::Undefined { called },
+            };
+            self.variants.push((class, holder));
+            return None;
+        };
+        let Some((weak, file)) = definition else {
+            let index = self.primary;
+            // An untyped table symbol takes the reference's signature.
+            if primary_class == UNTYPED {
+                self.variants[index].0 = class;
+            }
+            let current = self.variants[index].0;
+            if called && class != UNTYPED && current != class {
+                if matches!(primary, Holder::Undefined { called: false }) {
+                    // An uncalled reference keeps no signature: replaced.
+                    self.variants[index].0 = class;
+                } else if !self.variants.iter().any(|&(c, _)| c == class) {
+                    self.variants.push((class, Holder::Undefined { called: true }));
+                }
+            }
+            if let Holder::Undefined { called: was } = &mut self.variants[index].1 {
+                *was |= called;
+            }
+            return None;
+        };
+        let new = Holder::Defined { weak, file };
+        // An undefined symbol not called directly has no signature to keep.
+        let check = !matches!(primary, Holder::Undefined { called: false });
+        if check && class != UNTYPED && primary_class != UNTYPED && class != primary_class {
+            let Some(target) = self.variants.iter().position(|&(c, _)| c == class) else {
+                self.variants.push((class, new));
+                self.primary = self.variants.len() - 1;
+                return None;
+            };
+            let (replace, duplicate) = should_replace(primary, weak);
+            if replace {
+                self.variants[target].1 = new;
+            }
+            self.primary = target;
+            return duplicate;
+        }
+        let (replace, duplicate) = should_replace(primary, weak);
+        if replace {
+            let entry = &mut self.variants[self.primary];
+            entry.1 = new;
+            if class != UNTYPED {
+                entry.0 = class;
+            }
+        }
+        duplicate
+    }
+
+    /// The name became a LazySymbol (addLazy over a weak undefined one), or
+    /// a weak reference met it lazy: it keeps only a signature, which the
+    /// definition its extraction adds replaces unchecked.
+    pub fn lazy(&mut self, class: Option<u32>) {
+        let class = class.or_else(|| self.variants.get(self.primary).map(|&(c, _)| c)).unwrap_or(UNTYPED);
+        self.variants = vec![(class, Holder::Undefined { called: false })];
+        self.primary = 0;
+    }
+
+    /// The files whose definitions the variants hold.
+    pub fn holders(&self) -> impl Iterator<Item = u32> + '_ {
+        self.variants.iter().filter_map(|&(_, holder)| match holder {
+            Holder::Defined { file, .. } => Some(file),
+            Holder::Undefined { .. } => None,
+        })
+    }
+}
+
+/// SymbolTable.cpp shouldReplace for a new definition: whether it replaces
+/// the table's symbol, and the file of a strong definition it duplicates.
+fn should_replace(existing: Holder, weak: bool) -> (bool, Option<u32>) {
+    match existing {
+        Holder::Undefined { .. } => (true, None),
+        Holder::Defined { .. } if weak => (false, None),
+        Holder::Defined { weak: true, .. } => (true, None),
+        Holder::Defined { weak: false, file } => (true, Some(file)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Binding, Variants};
+
+    #[test]
+    fn bitcode_definitions_meet_the_table_symbol() {
+        use super::{MetVariants, UNTYPED};
+        // Weak native A, strong native B (a new variant, the table's),
+        // then strong bitcode: a duplicate of B (seed 244).
+        let mut v = MetVariants::default();
+        assert_eq!(v.add(0, false, Some((true, 0))), None);
+        assert_eq!(v.add(1, false, Some((false, 1))), None);
+        assert_eq!(v.add(UNTYPED, false, Some((false, 9))), Some(1));
+        // Bitcode typed by a native call, then a strong native definition
+        // of another signature: a variant, not a duplicate (seed 20).
+        let mut v = MetVariants::default();
+        v.add(UNTYPED, false, Some((false, 9)));
+        v.add(0, true, None);
+        assert_eq!(v.add(1, false, Some((false, 1))), None);
+        assert_eq!(v.holders().collect::<Vec<_>>(), [9, 1]);
+        // Untyped, the bitcode definition keeps a weak native one out
+        // whatever its signature (seed 111).
+        let mut v = MetVariants::default();
+        v.add(UNTYPED, false, Some((false, 9)));
+        assert_eq!(v.add(1, false, Some((true, 1))), None);
+        assert_eq!(v.holders().collect::<Vec<_>>(), [9]);
+        // A second bitcode definition replaces a weak native variant that
+        // became the table's symbol: both bitcode files hold one (seed 155).
+        let mut v = MetVariants::default();
+        v.add(UNTYPED, false, Some((false, 9)));
+        v.add(0, true, None);
+        v.add(1, false, Some((true, 1)));
+        assert_eq!(v.add(UNTYPED, false, Some((false, 10))), None);
+        assert_eq!(v.holders().collect::<Vec<_>>(), [9, 10]);
+    }
 
     #[test]
     fn reselecting_many_classes_preserves_unrelated_calls() {

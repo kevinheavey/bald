@@ -244,6 +244,15 @@ pub struct Object<'a> {
     pub suspensions: Vec<(usize, usize)>,
     /// Undefined declarations with an explicit import field or module.
     pub import_constraints: Vec<usize>,
+    /// Those of `import_constraints` whose name an archive member or
+    /// `--start-lib` file offered lazily, with how many objects wasm-ld had
+    /// listed by then: references it meets later record no import attributes.
+    pub lazy_offers: Vec<(usize, usize)>,
+    /// Weak undefined functions whose name an archive member or
+    /// `--start-lib` file offered lazily, with how many objects wasm-ld had
+    /// listed by then: a weak reference meets that LazySymbol, or is replaced
+    /// by it, and neither types nor calls the definition it extracts.
+    pub weak_offers: Vec<(usize, usize)>,
     /// References redirected by --wrap or an earlier original IR definition: their import fields constrain nothing.
     pub redirected_imports: Vec<usize>,
     pub relocations: Relocations,
@@ -523,33 +532,6 @@ impl FeaturePolicy {
         match prefix {
             b'+' => Some(Self::Used),
             b'-' => Some(Self::Disallowed),
-            _ => None,
-        }
-    }
-}
-
-/// A global import's module in the dynamic-linking ABI: an address the
-/// loader puts in the GOT.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GotModule {
-    /// `GOT.mem`: a data address.
-    Mem,
-    /// `GOT.func`: a function's table index.
-    Func,
-}
-
-impl GotModule {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Mem => "GOT.mem",
-            Self::Func => "GOT.func",
-        }
-    }
-    /// The GOT module an import names, if it names one.
-    pub fn of(module: &str) -> Option<Self> {
-        match module {
-            "GOT.mem" => Some(Self::Mem),
-            "GOT.func" => Some(Self::Func),
             _ => None,
         }
     }

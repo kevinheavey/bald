@@ -333,7 +333,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     if opts.diagnostics.check_features && !features.contains("mutable-globals") {
         for import in global_imports {
             ensure!(
-                import.ty & 0x100 == 0 || bald_wasm_object::object::GotModule::of(import.module).is_some(),
+                import.ty & 0x100 == 0 || bald_wasm_got_module::GotModule::of(import.module).is_some(),
                 "mutable global imported but 'mutable-globals' feature not present in inputs: `{}`. \
                  Use --no-check-features to suppress.",
                 import.name

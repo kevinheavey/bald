@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_dwarf::dwarf;
-use bald_wasm_object::object::GotModule;
+use bald_wasm_got_module::GotModule;
 use bald_wasm_object::object::{Import, Object, Symbol};
 use bald_wasm_partial_types::{ImportKind, MemoryWidth, Plan, Resolution, TableWidth};
 use bald_wasm_values::values::IndexedValues;

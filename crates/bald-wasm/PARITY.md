@@ -381,6 +381,14 @@ as well as numeric diagnostics and information requests.
   such calls happen to balance the stack. Bald warns "function signature
   mismatch" and sends the call to a typed trap stub, as it does when the
   definition comes first (`calls_that_extract_a_mismatched_definition_trap`).
+- **GOT import of an unextracted weak data symbol.** When a weak data
+  reference addressed through the GOT (`-fPIC` code, imported with
+  `--unresolved-symbols=import-dynamic` or in PIC output) names a definition
+  that an archive member or `--start-lib` object offers but nothing
+  extracts, wasm-ld 23 imports the entry from `GOT.func`, the module for
+  function table slots: the name is still a lazy symbol, which it does not
+  take for data (`ImportSection::writeBody`). Bald imports it from
+  `GOT.mem`, as it does for other undefined data.
 - **Cooperative threading.** In PIC output, wasm-ld 23 sets TLS GOT entries only in
   `__wasm_init_tls` and stores TLS-held pointers relative to
   `__init_tls_base`, the main thread's block; Bald also sets the main

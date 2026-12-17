@@ -3,14 +3,13 @@ use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
 use bald_wasm_archive_lto::order::{extract_as_wasm_ld, replay_definitions};
 use bald_wasm_definitions::definitions::Definitions;
+use bald_wasm_got_module::GotModule;
 use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
 use bald_wasm_load_order::load_order;
-use bald_wasm_object::object::GotModule;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
-use bald_wasm_resolution::link::same_function_type;
 use bald_wasm_select::select::{definitions, keep_first_definitions, record_definition, select_comdats};
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
@@ -49,7 +48,8 @@ pub struct Resolved<'a> {
     pub shared_definitions: HashMap<String, usize>,
     pub variants: BTreeMap<String, bald_wasm_variants::variants::Resolution>,
     /// Where wasm-ld first meets each name IR refers to without defining
-    /// it: how many objects precede its first bitcode file.
+    /// it: how many objects precede its first bitcode file (usize::MAX if
+    /// the replay did not place it).
     pub ir_references: HashMap<String, usize>,
     /// The --wrap names wasm-ld wraps, in command-line order.
     pub wrapped: bald_wasm_names::wrapping::ResolvedWraps,
@@ -77,7 +77,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut referrers = reports::Referrers::default();
     let mut active = vec![true; objects.len()];
     let eager = objects.len();
-    let mut symbol_ids = load_order::Symbols::default();
+    let mut symbol_ids = bald_wasm_load_symbols::Symbols::default();
     let mut member_objects = vec![None; lazy.len()];
     let mut member_bitcode = bald_wasm_archive_lto::SelectedBitcode::new(lazy.len());
     let mut member_ids = Vec::new();
@@ -154,6 +154,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut unselected: Vec<(usize, usize)> = Vec::new();
     let mut selected_for = vec![None; lazy.len()];
     let mut wraps = opts.wrap.resolve();
+    // Where the last replay met each bitcode file (Order::bitcode_met).
+    let mut met_bitcode = Vec::new();
     let resolved = scoped(par, parse_pool.map(|pool| &**pool), |parallel| {
         // Keep resolution on the caller while scoped jobs fill ordered slots.
         // Scope completion joins unused speculative work on every return path.
@@ -193,6 +195,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     archive_pool.as_deref(),
                     &[],
                     &bitcode_positions,
+                    (&[], &[]),
                 )?;
                 break (defs, variants, duplicate_warnings, HashSet::new());
             }
@@ -210,11 +213,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         if record_lazy_data && s.kind == 1 {
                             weak_data.push((id, s.name));
                         }
-                        file_ids.push(load_order::Symbol::new(id, si, false).with_weak(true));
+                        file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, false).with_weak(true));
                     }
                     if s.undefined() && !s.weak() {
                         let id = names.intern(s.name);
-                        file_ids.push(load_order::Symbol::new(id, si, false));
+                        file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, false));
                         if native.reference(id)? {
                             referenced.push(id);
                         }
@@ -224,14 +227,14 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         // catalog without letting it satisfy today's demands.
                         if o.discarded(s) {
                             let id = names.intern_input(s.name);
-                            file_ids.push(load_order::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
                             continue;
                         }
                         let id = if let Some(provider_ids) = &mut provider_ids {
                             let id = provider_ids
                                 .next()
                                 .ok_or_else(|| anyhow::anyhow!("archive provider list is incomplete"))?;
-                            file_ids.push(load_order::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
                             if retained_definitions.is_none() {
                                 continue;
                             }
@@ -246,7 +249,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                                     .first_unselected_provider(&id)
                                     .is_some_and(|member| lazy_positions[member] <= i);
                             }
-                            file_ids.push(load_order::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
                             native.add_definitions([id])?;
                             needed.remove(&id);
                             id
@@ -398,7 +401,13 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     queue.push(&extraction, id);
                 }
             } else {
-                let variants = signature_variants(&objects, &symbol_ids, lto.input_count() > 0)?;
+                let variants =
+                    bald_wasm_replay_variants::signature_variants(&objects, &symbol_ids, lto.input_count() > 0)?;
+                let (met, met_names) = if lto.dirty() {
+                    bald_wasm_replay_variants::met_variants(&objects, &symbol_ids, &lto, &names)?
+                } else {
+                    Default::default()
+                };
                 let sources = Sources {
                     opts,
                     names: &names,
@@ -415,6 +424,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     runtime_roots: &runtime.selected_roots,
                     wrapped: wraps.names(),
                     variants: &variants,
+                    met: &met,
+                    met_names: &met_names,
                 };
                 if lto.dirty() {
                     if bald_wasm_archive_lto::stubs::preserve_runtime(&lto, &mut stubs, &mut roots)? {
@@ -422,6 +433,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     }
                     use bald_wasm_archive_lto::{Action, Round};
                     let (first_met, shared_weak, order) = first_met(&sources, &active, &lto);
+                    let met = bald_wasm_replay_variants::met_verdicts(&order, &objects, &lto, &names);
                     if !order.unselected.is_empty() {
                         unselected.extend(order.unselected.into_iter().rev());
                         continue;
@@ -466,6 +478,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                             shared_definitions: &shared_definitions,
                             input_order: &parsed_order,
                             first_met: &first_met,
+                            met: &met,
                             shared_weak: &shared_weak,
                             file_parse: &order.file_parse,
                             bitcode_parse: &order.bitcode_parse,
@@ -481,6 +494,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 }
                 let mut first_definitions = Vec::new();
                 let mut suspensions = Vec::new();
+                let mut bitcode_met = (Vec::new(), Vec::new());
                 let mut unreached = Vec::new();
                 // wasm-ld extracts a member for a reference it meets before
                 // another file defines the name, which selection skips: replay
@@ -492,11 +506,22 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                                 && extraction.first_unselected_provider(&id).is_some()
                         })
                 };
+                // A name an explicit import spelling constrains may be offered
+                // lazily before references that then record no spelling.
+                let lazy_constraints = || {
+                    (objects.iter().zip(&active)).any(|(o, &a)| {
+                        a && o.import_constraints.iter().any(|&si| {
+                            (names.find(o.symbols[si].name))
+                                .is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
+                        })
+                    })
+                };
                 if (!shared_definitions.is_empty()
                     || member_objects.iter().any(Option::is_some)
                     || (ordered_exports && lazy_symbol_order)
                     || contested()
-                    || !opts.trace_symbols.is_empty())
+                    || !opts.trace_symbols.is_empty()
+                    || lazy_constraints())
                     && let Some((order, rebound)) = wasm_ld_order(Reorder {
                         sources,
                         report_order: &mut report_order,
@@ -507,6 +532,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         lto: &mut lto,
                         first_definitions: &mut first_definitions,
                         suspensions: &mut suspensions,
+                        bitcode_met: &mut bitcode_met,
                         unselected: &mut unselected,
                         unreached: &mut unreached,
                     })
@@ -553,11 +579,21 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     }
                 }
                 let mut duplicate_warnings = Vec::new();
+                met_bitcode.clone_from(&bitcode_met.0);
                 if let Some(slots) = retained_definitions {
                     let mut defs = Definitions::Interned { names, slots };
                     keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
                     break (defs, BTreeMap::new(), duplicate_warnings, lazy_data);
                 }
+                // An archive member's bitcode has no command-line position:
+                // wasm-ld meets it once the objects listed before it finished.
+                let met_positions: Vec<_> = (0..lto.input_count())
+                    .map(|i| {
+                        (bitcode_positions.get(i).copied())
+                            .or_else(|| bitcode_met.0.get(i).copied().flatten().map(|(at, _)| (at, 0)))
+                            .unwrap_or((objects.len(), 0))
+                    })
+                    .collect();
                 let (mut defs, variants) = definitions(
                     par,
                     &objects,
@@ -567,7 +603,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     &lto,
                     archive_pool.as_deref(),
                     &suspensions,
-                    &bitcode_positions,
+                    &met_positions,
+                    (&bitcode_met.0, &bitcode_met.1),
                 )?;
                 keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
                 break (defs, variants, duplicate_warnings, lazy_data);
@@ -584,7 +621,14 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     bald_wasm_archive_lto::shared::resolve(&mut objects, &mut active, &mut defs)?;
     reports::archives(opts, &report_order, &lazy, &objects, &lto.named_inputs(), &mut extraction_rows);
     let mut ir_references = HashMap::new();
-    for ((_, symbols), &(position, _)) in lto.named_inputs().iter().zip(&bitcode_positions) {
+    // An archive member's bitcode has no command-line position: it is met
+    // where the replay met it.
+    let met = |i: usize| {
+        (bitcode_positions.get(i).map(|p| p.0)).or_else(|| met_bitcode.get(i).copied().flatten().map(|(at, _)| at))
+    };
+    for (i, (_, symbols)) in lto.named_inputs().iter().enumerate() {
+        // Unknown without a replay: after the objects, as LTO's own are.
+        let position = met(i).unwrap_or(usize::MAX);
         // libLTO's undefined symbols, weak or not.
         for (name, _) in symbols.iter().filter(|(_, flags)| flags & 0x600 == 0x400) {
             let met = ir_references.entry(String::from_utf8_lossy(name).into_owned()).or_insert(position);
@@ -621,6 +665,8 @@ struct Reorder<'x, 'a> {
     /// of their name is listed before them, at the new object indices.
     first_definitions: &'x mut Vec<(usize, usize)>,
     suspensions: &'x mut Vec<(usize, usize, usize)>,
+    /// Set to Order::bitcode_met (at the new object indices) and Order::bitcode_suspensions.
+    bitcode_met: &'x mut load_order::BitcodeReplay,
     /// Set to Order::unselected, leaving the objects unchanged, when wasm-ld
     /// extracts members the link has not selected.
     unselected: &'x mut Vec<(usize, usize)>,
@@ -639,7 +685,7 @@ struct Sources<'x, 'a> {
     definitions: &'x [&'x [usize]],
     providers: &'x bald_archive_providers::IdMemberOrder,
     members: &'x [Option<usize>],
-    symbols: &'x load_order::Symbols,
+    symbols: &'x bald_wasm_load_symbols::Symbols,
     bitcode_positions: &'x [(usize, usize)],
     bitcode_members: &'x [Option<usize>],
     selected_for: &'x [Option<usize>],
@@ -647,64 +693,9 @@ struct Sources<'x, 'a> {
     runtime_roots: &'x [usize],
     wrapped: &'x [String],
     variants: &'x [bald_wasm_signature_variants::Variant],
-}
-/// Function symbols of names that objects define with more than one
-/// signature, for the replay to follow wasm-ld's variants of them. None when
-/// bitcode takes part, since the replay does not know its signatures.
-fn signature_variants(
-    objects: &[Object<'_>],
-    symbols: &load_order::Symbols,
-    bitcode: bool,
-) -> Result<Vec<bald_wasm_signature_variants::Variant>> {
-    if bitcode {
-        return Ok(Vec::new());
-    }
-    let function = |file: usize, symbol: &load_order::Symbol| {
-        let object = &objects[file];
-        let s = &object.symbols[symbol.index as usize];
-        (s.kind == 0 && !object.discarded(s)).then_some((file, symbol.index as usize))
-    };
-    let mut first = HashMap::new();
-    let mut candidates = HashSet::new();
-    for file in 0..objects.len() {
-        for symbol in symbols.get(file).iter().filter(|symbol| symbol.definition) {
-            if let Some(r) = function(file, symbol) {
-                let first = *first.entry(symbol.id).or_insert(r);
-                if first != r && !candidates.contains(&symbol.id) && !same_function_type(objects, first, r)? {
-                    candidates.insert(symbol.id);
-                }
-            }
-        }
-    }
-    let mut variants = Vec::new();
-    if candidates.is_empty() {
-        return Ok(variants);
-    }
-    let mut classes: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
-    for file in 0..objects.len() {
-        for (position, symbol) in symbols.get(file).iter().enumerate() {
-            let Some(r) = function(file, symbol).filter(|_| candidates.contains(&symbol.id)) else { continue };
-            let classes = classes.entry(symbol.id).or_default();
-            let mut class = None;
-            for (index, &other) in classes.iter().enumerate() {
-                if same_function_type(objects, other, r)? {
-                    class = Some(index);
-                    break;
-                }
-            }
-            let class = class.unwrap_or_else(|| {
-                classes.push(r);
-                classes.len() - 1
-            });
-            variants.push(bald_wasm_signature_variants::Variant {
-                file: file as u32,
-                position: position as u32,
-                class: class as u32,
-                called: !symbol.definition && objects[file].is_called_directly(r.1),
-            });
-        }
-    }
-    Ok(variants)
+    /// See load_order::Input::met; empty unless LTO is about to run.
+    met: &'x [bald_wasm_signature_variants::Variant],
+    met_names: &'x std::collections::HashSet<usize>,
 }
 /// Replay wasm-ld's load order, with `generated` LTO objects last.
 fn replay(
@@ -730,10 +721,13 @@ fn replay(
         runtime_roots,
         wrapped,
         variants,
+        met,
+        met_names,
     } = sources;
     // Replay post-input roots before wrapping, in wasm-ld order.
     let ctors = "__wasm_call_ctors";
-    let exports = load_order::string_set_order(opts.export_if_defined.iter().chain(&opts.exports).map(String::as_str));
+    let exports =
+        bald_llvm_string_set::string_set_order(opts.export_if_defined.iter().chain(&opts.exports).map(String::as_str));
     let mut roots: Vec<&str> = opts.undefined.iter().map(String::as_str).collect();
     roots.extend(&exports);
     if !opts.relocatable() {
@@ -755,7 +749,7 @@ fn replay(
     // Bitcode symbols in libLTO's order; names nothing else spells cannot
     // extract a member. `spelled` collects bitcode definitions of such names,
     // given IDs after the interned ones, when asked.
-    let mut bitcode = load_order::Symbols::default();
+    let mut bitcode = bald_wasm_load_symbols::Symbols::default();
     let mut spelled_ids = HashMap::new();
     for (file, symbols) in lto.input_symbols().enumerate() {
         let mut file_symbols = bitcode.start(file);
@@ -773,7 +767,7 @@ fn replay(
                 }
                 None => continue,
             };
-            file_symbols.push(load_order::Symbol::new(id, index, definition).with_weak(weak));
+            file_symbols.push(bald_wasm_load_symbols::Symbol::new(id, index, definition).with_weak(weak));
         }
     }
     // A library defines, at its position, the names no earlier one does.
@@ -786,14 +780,7 @@ fn replay(
         eager,
         positions,
         definitions,
-        provider: &|id| match &providers.providers {
-            bald_archive_providers::IdProviders::Single(providers) => {
-                providers.get(id).copied().filter(|&member| member != usize::MAX)
-            }
-            bald_archive_providers::IdProviders::Multiple(providers) => {
-                providers.get(id).and_then(|row| row.first().copied())
-            }
-        },
+        provider: &|id| providers.first_provider(id),
         members,
         symbols,
         bitcode: &bitcode,
@@ -806,6 +793,8 @@ fn replay(
         names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
         libraries: &libraries,
         variants,
+        met,
+        met_names,
     })
 }
 /// For each name that wasm-ld meets defined more than once, a bitcode file
@@ -857,11 +846,14 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
         lto,
         first_definitions,
         suspensions,
+        bitcode_met,
         unselected,
         unreached,
     } = input;
     let order = replay(&sources, active, lto, &lto.generated, None);
-    let Sources { opts, names, symbols, members, bitcode_members, .. } = sources;
+    bitcode_met.0.clone_from(&order.bitcode_met);
+    bitcode_met.1.clone_from(&order.bitcode_suspensions);
+    let Sources { opts, names, symbols, members, bitcode_members, providers, .. } = sources;
     if !order.unselected.is_empty() {
         *unselected = order.unselected;
         return None;
@@ -895,6 +887,28 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
                 id.and_then(|id| order.symbol_ranks.get(id).copied()).unwrap_or(usize::MAX)
             })
             .collect();
+        object.lazy_offers.clear();
+        for &si in &object.import_constraints {
+            let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX))
+                .or_else(|| names.find(object.symbols[si].name));
+            if let Some(member) = id.and_then(|id| providers.first_provider(id))
+                && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
+            {
+                object.lazy_offers.push((si, listed));
+            }
+        }
+        object.weak_offers.clear();
+        for (si, symbol) in object.symbols.iter().enumerate() {
+            if symbol.kind != 0 || !symbol.undefined() || !symbol.weak() || symbol.local() {
+                continue;
+            }
+            let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(symbol.name));
+            if let Some(member) = id.and_then(|id| providers.first_provider(id))
+                && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
+            {
+                object.weak_offers.push((si, listed));
+            }
+        }
     }
     for object in objects.iter_mut() {
         object.shared_weak.clear();
@@ -926,6 +940,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     *unreached = (order.unreached.into_iter()).filter(|&member| members[member].is_some()).collect();
     extract_as_wasm_ld(active, members, unreached);
     *suspensions = order.suspensions;
+    *bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
     let first = |position: &dyn Fn(usize) -> usize| {
         (order.first_definitions.iter())
             .filter_map(|&(id, object)| {
@@ -949,6 +964,9 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     }
     *first_definitions = first(&|object| position[object]);
     for (object, _, _) in suspensions.iter_mut() {
+        *object = position[*object];
+    }
+    for (object, _) in bitcode_met.0.iter_mut().flatten().filter_map(|(_, outer)| outer.as_mut()) {
         *object = position[*object];
     }
     // Follow each cycle of the permutation with swaps, in place.

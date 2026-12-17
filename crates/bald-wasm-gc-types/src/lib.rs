@@ -17,6 +17,9 @@ pub struct LiveInputs<'ctx, 'a> {
     pub storage: &'a bald_input_storage::LinkStorage,
     pub suppressed_exports: hashbrown::HashSet<String>,
     pub timer: &'ctx mut bald_timing::Timer,
+    /// Where wasm-ld first meets each name IR refers to (see
+    /// `bald_wasm_archive_resolve::archive_resolve::Resolved`).
+    pub ir_references: &'ctx hashbrown::HashMap<String, usize>,
 }
 
 /// Selected inputs and bindings carried through garbage collection.

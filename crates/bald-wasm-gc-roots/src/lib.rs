@@ -30,6 +30,7 @@ pub fn prepare<'ctx, 'a>(
         storage,
         suppressed_exports,
         timer,
+        ir_references,
     } = input;
     let memory64 = opts.memory64.unwrap_or(false);
     for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -258,8 +259,8 @@ pub fn prepare<'ctx, 'a>(
         &defs,
         diagnostics,
         storage,
-        Some(&resolution_cache),
-        resolved_aliases.as_deref(),
+        (Some(&resolution_cache), resolved_aliases.as_deref()),
+        ir_references,
     )?;
     drop(resolved_aliases);
     signature_stubs.extend(definition_stubs);

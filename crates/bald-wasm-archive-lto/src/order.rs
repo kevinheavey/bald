@@ -1,5 +1,4 @@
 //! Apply replayed input order to live objects and selected native definitions.
-use bald_wasm_load_order::load_order;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_select::select::record_definition;
@@ -23,7 +22,7 @@ pub fn replay_definitions<'a>(
     slots: &mut Vec<Option<(&'a str, (usize, usize))>>,
     order: &[usize],
     rebind: bool,
-    symbols: &load_order::Symbols,
+    symbols: &bald_wasm_load_symbols::Symbols,
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
