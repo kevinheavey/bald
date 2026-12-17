@@ -810,7 +810,9 @@ pub fn update_output_size(
         }
         return;
     }
-    output.flags = bald_elf_types::SHF_WRITE
+    // LLD keeps the write permission it inherited from the section before:
+    // padding after code is read-only rather than making code writable.
+    output.flags = if script.lld { output.flags & SHF_WRITE } else { SHF_WRITE }
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
     // The declared READONLY type still applies (GNU ld PR 30875).

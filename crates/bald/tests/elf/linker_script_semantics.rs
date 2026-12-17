@@ -7933,3 +7933,22 @@ fn lld_overwrite_only_script_relro_stops_before_data() {
     let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
     assert!(field(2) + field(5) <= data.1, "{headers}");
 }
+
+/// LLD gives a section that only moves `.` the write permission of the
+/// section before it: padding after code stays read-only instead of turning
+/// the code's LOAD into a writable one.
+#[test]
+fn lld_padding_after_code_keeps_the_code_read_only() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "pad",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .pad : { . = ALIGN(0x1000); } .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD")) {
+        assert!(!(load.contains('W') && load.contains('E')), "{headers}");
+    }
+}
