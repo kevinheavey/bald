@@ -197,6 +197,23 @@ fn a34_lldlinkopts_07_resource_data_is_16_aligned_and_8_padded() {
     assert_eq!(section_extent(&image, b".rsrc").1, 0x68, ".rsrc VirtualSize");
 }
 
+/// LLVM checks only a `.res` file's magic and skips the rest of its null
+/// entry: memory flags there leave the file one bald converts itself, so
+/// `/FORCE:MULTIPLERES` still keeps the first of two duplicates.
+#[test]
+fn res_files_with_flagged_null_entries_merge_like_others() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object = x64(&t, "a", MAIN);
+    let mut flagged = res_file(&[(10, 1, b"other")]);
+    flagged[20] = 0x30;
+    let first = write_fixture(t.path("first.res"), res_file(&[(10, 1, b"first")]));
+    let flagged = write_fixture(t.path("flagged.res"), flagged);
+    let image = link(&t, "r.exe", &[&object, &first, &flagged], &["/force:multipleres"]);
+    let (_, rsrc) = pe_section(&image, b".rsrc");
+    assert!(rsrc.windows(5).any(|bytes| bytes == b"first"), "the first leaf is kept");
+    assert!(!rsrc.windows(5).any(|bytes| bytes == b"other"), "its duplicate is dropped");
+}
+
 /// LLD's `EdataContents` places the DLL name right after the export directory,
 /// then the address, name-pointer and ordinal tables, then the export names
 /// (LLD 18 and 23).
