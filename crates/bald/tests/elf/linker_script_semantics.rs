@@ -7841,3 +7841,47 @@ fn gnu_orphan_among_overlay_members_follows_its_member() {
     let addr = |name: &str| secs.iter().find(|(n, ..)| n == name).map(|s| s.1).unwrap();
     assert_eq!((addr(".rodata"), addr(".data")), (0x20010, 0x20020), "{secs:?}");
 }
+
+/// GNU ld defines a present section's `__start_`/`__stop_` bounds before
+/// PROVIDEs run, so a PROVIDE of one stays unused and a PIE still
+/// relocates the section address.
+#[test]
+fn gnu_section_bound_outranks_provide() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.quad 7\n.data\n.quad __start_foo\n",
+    );
+    let exe = link_ok(
+        &t,
+        "bound",
+        "PROVIDE(__start_foo = 0x111);\nSECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(0x1000);\n\
+         .data : { *(.data) } foo : { *(foo) } }\n",
+        &["-flavor", "ld.bfd", "-pie", "--no-dynamic-linker"],
+    );
+    let foo = section_table(&exe).into_iter().find(|(name, ..)| name == "foo").unwrap().1;
+    assert_eq!(sym(&exe, "__start_foo"), foo);
+    let relocations = String::from_utf8(Command::new("readelf").arg("-rW").arg(&exe).checked_output().stdout).unwrap();
+    let relative = format!("{foo:x}");
+    assert!(
+        relocations.lines().any(|line| line.contains("R_X86_64_RELATIVE") && line.trim_end().ends_with(&relative)),
+        "{relocations}"
+    );
+}
+
+/// An OVERWRITE_SECTIONS-only script keeps ld.lld's default layout, so the
+/// linker still defines `_etext`, `_edata`, `_end` and the like.
+#[test]
+fn lld_overwrite_only_script_keeps_reserved_symbols() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _etext, _edata, _end, __bss_start\n");
+    let exe = link_ok(
+        &t,
+        "overwrite",
+        "OVERWRITE_SECTIONS { .text : { *(.text) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
+    assert_eq!(sym(&exe, "_edata"), data.1 + data.2);
+    assert_ne!(sym(&exe, "_etext"), 0);
+}

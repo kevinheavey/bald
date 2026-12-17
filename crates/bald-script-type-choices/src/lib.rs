@@ -17,9 +17,11 @@ pub fn active_provides(
         .effective_assignments()
         .filter(|a| a.provide)
         .filter(|a| {
-            resolution
-                .lookup(a.name.as_bytes())
-                .is_some_and(|g| matches!(g.def, bald_resolve_types::Definition::LinkerDefined))
+            // A section's start/stop bound is the linker's, not the PROVIDE's.
+            resolution.lookup_idx(a.name.as_bytes()).is_some_and(|id| {
+                matches!(resolution.globals[id.index()].def, bald_resolve_types::Definition::LinkerDefined)
+                    && !resolution.start_stop_defined.contains(&id)
+            })
         })
         .map(|a| a.id)
         .collect()

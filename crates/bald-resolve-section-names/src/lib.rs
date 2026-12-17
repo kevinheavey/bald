@@ -183,6 +183,18 @@ pub fn dso_markers<'a, 'link: 'a>(
     markers.into_iter().map(|(name, _)| name).collect()
 }
 
+/// Some input of this name stays in an output section of its own name.
+pub fn output_present(files: &[FileRef<'_>], script: Option<&bald_script_sections::Sections>, name: &[u8]) -> bool {
+    files.iter().any(|file| {
+        file.sections.iter().any(|section| {
+            file.section_name(section) == name
+                && script.and_then(|sc| sc.place(file.origin.source(file.name), name, section.sh_flags)).is_none_or(
+                    |place| matches!(place, bald_script_sections::Place::Into { name: output, .. } if output == name),
+                )
+        })
+    })
+}
+
 /// In LLD an explicit C-identifier description is a marker target even empty.
 pub fn script_present(script: Option<&bald_script_sections::Sections>, name: &[u8]) -> bool {
     script.is_some_and(|script| {

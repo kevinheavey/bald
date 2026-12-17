@@ -679,7 +679,11 @@ impl<'link> Resolution<'link> {
             }
             ProvideActivation::Resolved => {}
         }
-        self.lookup(name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined))
+        // A section's `__start_`/`__stop_` bound is the linker's own and
+        // outranks a PROVIDE, as in ld; LLD lets a script definition win.
+        lookup_gidx(&self.shards, self.name_hash_keys, name).is_some_and(|id| {
+            matches!(self.globals[id.index()].def, Definition::LinkerDefined) && !self.start_stop_defined.contains(&id)
+        })
     }
 
     pub fn lookup(&self, name: &[u8]) -> Option<&Global<'link>> {

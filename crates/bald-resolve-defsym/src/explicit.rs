@@ -280,6 +280,14 @@ pub fn inject<'link>(
                 if inputs.lld && !provides.as_ref().is_some_and(|names| names.contains(name)) {
                     continue;
                 }
+                // ld defines a present output section's bounds itself, before PROVIDE.
+                if !inputs.lld
+                    && bald_resolve_types::start_stop_target(name).is_some_and(|section| {
+                        bald_resolve_section_names::output_present(inputs.files, inputs.script, section)
+                    })
+                {
+                    continue;
+                }
                 if lookup_gidx(shards, name_hash_keys, name).is_none()
                     && inputs.dsos.iter().chain(inputs.needed).any(|d| {
                         inputs.lld && d.defs.contains_key(name)
