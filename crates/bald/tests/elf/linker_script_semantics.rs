@@ -6946,3 +6946,63 @@ fn gnu_orphan_note_after_at_section_keeps_its_load_offset() {
     let exe = link_ok(&t, "n", "SECTIONS { . = 0x400123; .text : AT(0xd00000) { *(.text) } }\n", &[]);
     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(7));
 }
+
+/// A PT_PHDR must be mapped by a LOAD. ld.lld cannot allocate requested
+/// headers below a section at address 0, and GNU ld refuses a PIE whose only
+/// LOAD covers the PT_PHDR's addresses but not its bytes.
+#[test]
+fn uncovered_pt_phdr_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("p.s", ".globl _start\n.text\n_start: mov $60, %eax\nsyscall\n");
+    let script = "PHDRS { phdr PT_PHDR PHDRS; text PT_LOAD; }\nSECTIONS { .text : { *(.text) } :text }\n";
+    let error = link_err(&t, "p", script, &["-pie"]);
+    assert!(error.contains("PHDR segment not covered by LOAD segment"), "{error}");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let script = t.write("p.ld", script);
+    let out = Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(t.path("q")).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not allocate headers"));
+}
+
+/// A GNU PROVIDE that a later self-update reads still fires when another
+/// assignment read the symbol in between: the self-update cannot define the
+/// symbol first, so it starts from the PROVIDE's value.
+#[test]
+fn gnu_provide_read_before_its_self_update_still_fires() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("p.s", ".globl _start\n.text\n_start: ret\n.data\n.quad y9\n");
+    let exe = link_ok(
+        &t,
+        "p",
+        "PROVIDE(y9 = 1); s1 = y9; y9 += 4;\nSECTIONS { .text : { *(.text) } .data : { *(.data) } }\n",
+        &[],
+    );
+    assert_eq!((sym(&exe, "s1"), sym(&exe, "y9")), (1, 5));
+}
+
+/// GNU ld applies an empty output section's ALIGN for the symbols it
+/// assigns, and later assignments see the aligned `.`, even when the body
+/// also moves `.` by nothing.
+#[test]
+fn gnu_removed_symbol_body_keeps_its_align_for_later_assignments() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("e.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } . = 0x1001;\n\
+                  .e2 : ALIGN(0x40) { y1 = 0; . += 0; } s0 = .; .data : { *(.data) } }\n";
+    let exe = link_ok(&t, "e", script, &["-static"]);
+    assert_eq!((sym(&exe, "y1"), sym(&exe, "s0")), (0x1040, 0x1040));
+}
+
+/// GNU ld moves `.` to a removed empty section's explicit address without
+/// the ALIGN it would have applied, so the next section starts there.
+#[test]
+fn gnu_removed_addressed_section_moves_dot_unaligned() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("e.s", ".globl _start\n.text\n_start: ret\n");
+    let script = "SECTIONS { . = 0x1000; .text : { *(.text) } .e3 . + 0x103 : ALIGN(0x10) { }\n\
+                  . += 1; .e4 : { BYTE(1) } }\n";
+    let exe = link_ok(&t, "e", script, &["-static"]);
+    let e4 = section_table(&exe).into_iter().find(|(name, ..)| name == ".e4").unwrap();
+    assert_eq!(e4.1, 0x1105);
+}

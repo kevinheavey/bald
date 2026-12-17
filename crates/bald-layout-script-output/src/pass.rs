@@ -82,8 +82,9 @@ pub fn absent_header(
     lld: bool,
     at_required: bool,
     mut eval: impl FnMut(&bald_script_expr::Expr, u64, bool) -> anyhow::Result<u64>,
-) -> anyhow::Result<(u64, u64, Option<u64>)> {
+) -> anyhow::Result<(u64, u64, Option<u64>, u64)> {
     let address = output.addr.as_ref().map_or(Ok(start), |e| eval(e, dot, true))?;
+    let raw = address;
     let alignment = output.align.as_ref().map_or(Ok(1), |e| eval(e, dot, false));
     let alignment = if lld { alignment? } else { alignment.unwrap_or(1) }.max(1);
     if lld && let Some(expression) = &output.subalign {
@@ -114,7 +115,7 @@ pub fn absent_header(
     } else {
         None
     };
-    Ok((address, alignment, at))
+    Ok((address, alignment, at, raw))
 }
 /// GNU retains zero-sized input descriptions in the per-region LMA history.
 fn note_load(

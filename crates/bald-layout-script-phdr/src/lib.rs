@@ -542,13 +542,23 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             header.p_memsz = header.p_memsz.max(end.saturating_sub(header.p_vaddr));
         }
     }
+    // lld allocates requested headers below the lowest section, or fails.
+    if lld
+        && decls.iter().any(|d| d.filehdr || d.phdrs)
+        && outsecs.iter().filter(|o| o.flags & SHF_ALLOC != 0 && o.size != 0).any(|o| o.addr < headers_size)
+    {
+        return Err(bald_error::implementation::literal("could not allocate headers"));
+    }
     if !lld {
+        // A LOAD must map the headers' bytes at the PT_PHDR's address.
         for phdr in out.iter().filter(|header| header.p_type == PT_PHDR) {
             if !out.iter().any(|load| {
                 load.p_type == PT_LOAD
                     && load.p_vaddr <= phdr.p_vaddr
                     && u128::from(phdr.p_vaddr) + u128::from(phdr.p_memsz)
                         <= u128::from(load.p_vaddr) + u128::from(load.p_memsz)
+                    && phdr.p_offset.checked_sub(load.p_offset) == Some(phdr.p_vaddr - load.p_vaddr)
+                    && phdr.p_offset + phdr.p_filesz <= load.p_offset + load.p_filesz
             }) {
                 return Err(bald_error::implementation::literal("PHDR segment not covered by LOAD segment"));
             }

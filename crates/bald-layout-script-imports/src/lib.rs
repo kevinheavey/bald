@@ -184,6 +184,7 @@ pub fn provided(
         }
     }
     let mut visited = vec![false; events.len()];
+    let mut woken: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
     while let Some(std::cmp::Reverse((pass, index))) = queue.pop() {
         let (names, assignment) = &events[index];
         // A first self-update reads the old value before publishing its write.
@@ -191,8 +192,10 @@ pub fn provided(
         if let Some(a) = assignment.filter(|a| !a.provide)
             && !seen.contains(a.name.as_bytes())
             && names.contains(&a.name.as_bytes())
-            && let Some(providers) = waiting.remove(a.name.as_bytes())
         {
+            // A read may already have woken them for a later pass.
+            let mut providers = waiting.remove(a.name.as_bytes()).unwrap_or_default();
+            providers.extend(woken.get(a.name.as_bytes()).into_iter().flatten().filter(|&&next| !visited[next]));
             let mut resume = false;
             for next in providers.into_iter().filter(|&next| next < index) {
                 queue.push(std::cmp::Reverse((pass, next)));
@@ -219,6 +222,7 @@ pub fn provided(
             if reads.insert(name)
                 && let Some(providers) = waiting.remove(name)
             {
+                woken.entry(name).or_default().extend_from_slice(&providers);
                 for next in providers {
                     queue.push(std::cmp::Reverse((pass + usize::from(next <= index), next)));
                 }

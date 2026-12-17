@@ -34,10 +34,17 @@ pub fn absent_dot(
     assignments: bool,
     addressed: bool,
     before: u64,
-    body: u64,
+    (body, raw): (u64, u64),
     ignored: Option<u64>,
 ) -> (u64, Option<u64>) {
-    let dot = if (lld && !assignments) || (!lld && !addressed) { before } else { body };
+    // GNU ld moves `.` to a removed symbol-free section's address, unaligned.
+    let dot = if (lld && !assignments) || (!lld && !addressed) {
+        before
+    } else if !lld && !assignments {
+        raw
+    } else {
+        body
+    };
     // Named assignments instantiate the new body's counter. A removed body
     // containing only selectors or empty dot markers keeps the prior live dot.
     let ignored = if assignments {
@@ -56,4 +63,18 @@ pub fn absent_dot(
 /// `ALIGN` it applied for the removed section's assignments.
 pub fn resumes_next(lld: bool, assignments: bool, output: &bald_script_sections::OutputSection) -> bool {
     output.addr.is_some() || !lld && assignments && output.align.is_some()
+}
+
+/// A removed GNU body that assigns symbols leaves `.` where its ALIGN or
+/// region put it, as an absent one does; any other resumes the prior dot.
+pub fn removed_dot(
+    lld: bool,
+    output: Option<&bald_script_sections::OutputSection>,
+    used: impl Fn(&bald_script_expr::Assign) -> bool,
+    (before, address): (u64, u64),
+) -> u64 {
+    let named = |o: &bald_script_sections::OutputSection| {
+        o.body.iter().filter_map(bald_script_sections::SecCommand::assign).any(|a| !a.is_dot() && used(a))
+    };
+    if !lld && output.is_some_and(|o| (o.align.is_some() || o.region.is_some()) && named(o)) { address } else { before }
 }
