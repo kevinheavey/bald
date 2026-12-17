@@ -247,10 +247,11 @@ phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
 
-For `--dynamic` and `--images`, the same Lean pass emits C for 14 dynamic
+For `--dynamic` and `--images`, the same Lean pass emits C for 19 dynamic
 replays and their local imports. The full `--images` run adds five image
 and link replays. The builder compiles each shared object file once with
-`leanc` and checks each entry point with `nm`. Without a local `main`,
+`leanc`, then uses the same three workers to check each entry point
+with `nm` and link independent executables. Without a local `main`,
 `leanc` can link Lake's entry point and return success without checking
 any images. [Standalone replays](../verification/lean_replay.py) still
 use `lean --run` when the script has not supplied its temporary binaries.
@@ -261,7 +262,9 @@ that build in the temporary proof directory. [Probes](../verification/link_probe
 reuse those paths for the same build. Probes with their own target or
 feature selection supply their own artifact messages. The runtime,
 thread and full-link fixtures read the executable in private directories.
-The [reference linker](dyn-shard.md) has its own Cargo target directory.
+The [reference linker](dyn-shard.md) rebuilds the substituted crate
+and all its callers in a private directory. Its MIR and table probes
+still use a separate Cargo target directory.
 The script waits for each background group by PID so a failed replay
 fails the job even when the foreground checks pass.
 
@@ -292,6 +295,23 @@ CPU assignments and reused the main Cargo build directories. Each run
 built a fresh reference linker and returned the same 55 result lines.
 The group still waits for both background processes and checks their
 exit statuses.
+
+On `7419adef88` the private reference build cut the same 35 checks
+from 160.1 to 105.9 seconds on four local logical CPUs. Repeating with
+warm production builds took 157.4 seconds with the full Cargo reference
+and 97.5 seconds with the private build. Moving export, restart and
+variant checks into the reference group took 106.1 seconds in the first
+comparison, so the three groups kept their original assignments.
+
+Compiling the MIR, placement, merge, order and backend replays reduced
+a warm run with the private build from 99.5 to 86.6 seconds. The paired
+proof builds took 177.4 and 179.7 seconds with serial linking. All 370
+existing Lean modules and 19 existing executables matched byte for byte.
+Adding export, restart and region saved only another 3.5 seconds in
+the checks and required more native imports. All runs returned the same
+55 sorted result lines. In the larger trial, linking all 27 executables
+in three workers took 1.7 seconds twice, compared with 4.6 and 4.4
+seconds serially. Every executable matched byte for byte.
 
 On four local CPUs the 24 checks from the native loader through DTV took
 101 and 141 seconds in sequence versus 50 and 60 seconds in three

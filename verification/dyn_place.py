@@ -9,6 +9,7 @@ import tempfile
 
 from dyn_flow import walk
 from dyn_writer import graphs
+from lean_replay import lean_command
 from relr_encode_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynPlaceMir.lean")
@@ -209,7 +210,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         if args.linker:
             fixtures(args.linker.resolve(), Path(temp))
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", DEST.with_name("DynPlaceReplay.lean"),
-                            temp], check=True)
+            subprocess.run([*lean_command("DynPlaceReplay"), temp], check=True)
         else:
             guard(Path(temp), args.generate)

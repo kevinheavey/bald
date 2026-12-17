@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from lean_replay import lean_command
+from link_observed_build import rebuild
 from link_probe import HERE, artifacts
 
 
@@ -201,7 +202,10 @@ def replay(tmp, ref, linker, exact=None, build_exact=False):
     for mode, root in [("fast", HERE.parent), ("exact", ref)]:
         check_mir(tmp, mode, root)
         probe(tmp, mode, root)
-    if build_exact:
+    if build_exact and os.environ.get("BALD_ELF_ARTIFACTS"):
+        crate = "bald-layout-bin-merge-core"
+        exact = rebuild(tmp, {crate: ref / "crates" / crate / "src"})
+    elif build_exact:
         target = ref / "target"
         subprocess.run(["cargo", "build", "--locked", "-p", "bald-elf", "--no-default-features",
                         "--target-dir", target], cwd=ref, check=True)

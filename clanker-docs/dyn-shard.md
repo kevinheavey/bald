@@ -156,10 +156,21 @@ python3 verification/dyn_shard.py --linker target/debug/bald-elf --build-exact
 ```
 
 The harness copies the crates into a temporary workspace and substitutes
-only the reference table there. Set `TMPDIR` to a directory large enough
-for a separate Cargo build. Use `--exact-linker PATH` to supply a
-prebuilt reference. Omitting both options still runs both Rust probes
-and checks the production images against Lean.
+only the reference table there. The standalone command above needs
+space under `TMPDIR` for a separate Cargo build. Use `--exact-linker PATH`
+to supply a prebuilt reference. Omitting both options still runs both
+Rust probes and checks the production images against Lean.
+
+The proof script supplies `BALD_ELF_ARTIFACTS` from the same run's Linux
+build without default features. Both MIR checks and both probes still
+use their respective Cargo workspaces. For the reference executable,
+the [private builder](../verification/link_observed_build.py) recompiles
+`bald-layout-bin-merge-core` from the substituted sources and rebuilds
+its transitive callers through `bald-elf`. It reads the remaining libraries
+from the production build. On `7419adef88` the 67 rebuilt crates matched
+the reverse dependencies in `cargo tree -p bald-elf --no-default-features
+-e normal`, including the changed crate. Disabling hits in the temporary
+reference table caused the one-worker LLD image comparison to fail.
 
 ## Scope
 

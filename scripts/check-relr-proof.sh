@@ -37,6 +37,8 @@ if [[ -n "${1:-}" ]]; then
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
+        --exe DynMirReplay --exe DynPlaceReplay --exe DynMergeReplay
+        --exe DynOrderReplay --exe DynBackendReplay
     )
 fi
 
@@ -187,9 +189,9 @@ check_dynamic_images() {
     python3 verification/dyn_parity.py --linker "$linker"
     wait "$runtime"
     wait "$threads"
-    # Keep the reference build in its own target directory. Follow it
-    # with the publication and GC fixtures while the archive replays
-    # and compiler probes run independently in private directories.
+    # The reference linker reuses the production libraries outside
+    # the changed table's dependency chain. Keep each group's rebuilt
+    # crates and fixtures in private directories.
     local shard links
     (
         python3 verification/dyn_shard.py --linker "$linker" --build-exact

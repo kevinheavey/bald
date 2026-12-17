@@ -1,4 +1,4 @@
-"""Recompile the observers and all their callers in a private directory."""
+"""Recompile modified crates and all their callers in a private directory."""
 from graphlib import TopologicalSorter
 import os
 from pathlib import Path
@@ -16,7 +16,7 @@ OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald
             "bald-resolve-extract-pipeline", "bald-elf-archive-prepare", MOVES, *ROOMS, *link_stores.SITES}
 
 
-def graph(events):
+def graph(events, changed):
     """Follow normal dependencies in the pinned Linux no-default-features build."""
     manifests = {}
     deps = {}
@@ -29,19 +29,19 @@ def graph(events):
         manifests[crate] = (manifest["package"]["version"], event["features"])
         direct = set(manifest.get("dependencies", {}))
         for target, table in manifest.get("target", {}).items():
-            if target in ('cfg(target_os = "linux")', 'cfg(unix)'):
+            if target in ('cfg(target_os = "linux")', 'cfg(unix)', 'cfg(not(target_os = "macos"))'):
                 direct.update(table.get("dependencies", {}))
         if crate == "bald-elf-driver":
             direct.add("bald-script-expr")
         deps[crate] = direct
     order = {}
     for name in TopologicalSorter(deps).static_order():
-        if name in OBSERVED or (name in deps and deps[name].intersection(order)):
+        if name in deps and (name in changed or deps[name].intersection(order)):
             if manifests[name][1]:
                 raise ValueError(f"unexpected features on {name}")
             order[name] = (manifests[name][0], sorted(deps[name]))
-    if not OBSERVED.issubset(order) or "bald-elf" not in order:
-        raise ValueError("incomplete observer build graph")
+    if not changed <= order.keys() or "bald-elf" not in order:
+        raise ValueError("incomplete private build graph")
     return order
 
 
@@ -49,27 +49,34 @@ def build(root, instrument):
     from link_rooms import instrument as rooms
     from link_rounds import instrument as rounds
 
+    sources = {}
+    for crate in OBSERVED:
+        src = shutil.copytree(ROOT / "crates" / crate / "src", root / crate)
+        sources[crate] = src
+        file = src / "lib.rs"
+        source = file.read_text()
+        if crate == MOVES:
+            file.write_text(rounds(source))
+        elif crate in link_stores.SITES:
+            file.write_text(link_stores.instrument(crate, source))
+        elif crate in ROOMS:
+            file.write_text(rooms(crate, source))
+        else:
+            file.write_text(instrument(crate, source))
+    return rebuild(root, sources)
+
+
+def rebuild(root, sources):
+    """Use replacement source directories and reuse only unaffected Cargo libraries."""
     events = cargo_artifacts()
-    order = graph(events)
+    order = graph(events, sources.keys())
     external = {d.replace("-", "_") for _, deps in order.values() for d in deps if d not in order}
     libs, dirs = artifacts(external, consumer="bald_native_runtime", events=events)
     common = ["rustc", "--edition=2024", "-Cstrip=debuginfo", "-Cmetadata=bald_observed",
               f"-Ldependency={root}", *(f"-Ldependency={d}" for d in sorted(dirs))]
     for crate, (version, direct) in order.items():
         name = crate.replace("-", "_")
-        src = ROOT / "crates" / crate / "src"
-        if crate in OBSERVED:
-            src = shutil.copytree(src, root / crate)
-            file = src / "lib.rs"
-            source = file.read_text()
-            if crate == MOVES:
-                file.write_text(rounds(source))
-            elif crate in link_stores.SITES:
-                file.write_text(link_stores.instrument(crate, source))
-            elif crate in ROOMS:
-                file.write_text(rooms(crate, source))
-            else:
-                file.write_text(instrument(crate, source))
+        src = sources.get(crate, ROOT / "crates" / crate / "src")
         flags = [*common, "--crate-name", name]
         for dep in direct:
             key = dep.replace("-", "_")

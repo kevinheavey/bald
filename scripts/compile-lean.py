@@ -50,6 +50,15 @@ def build(modules, executables):
     def depth(name):
         return 1 + max((depth(user) for user in imports if name in imports[user]), default=0)
 
+    def link_executable(name):
+        # Without its own main, leanc can pull in Lake's entry point and
+        # exit successfully without running the checker.
+        symbols = subprocess.check_output(["nm", "-g", "--defined-only", out / f"{name}.o"], text=True)
+        if not any(line.endswith(" T main") for line in symbols.splitlines()):
+            raise ValueError(f"{name} did not define a main function")
+        objects = [out / f"{n}.o" for n in sorted(closure(name))]
+        subprocess.run(["leanc", "-o", out / name, *objects], check=True)
+
     ready = []
     running = {}
     # On failure, join active compilers before the caller removes LEAN_PATH.
@@ -67,14 +76,7 @@ def build(modules, executables):
 
         # Compile shared imports once. Link each main with only its own imports.
         list(pool.map(compile_object, (out / f"{n}.c" for n in native)))
-    for name in executables:
-        # Without its own main, leanc can pull in Lake's entry point and
-        # exit successfully without running the checker.
-        symbols = subprocess.check_output(["nm", "-g", "--defined-only", out / f"{name}.o"], text=True)
-        if not any(line.endswith(" T main") for line in symbols.splitlines()):
-            raise ValueError(f"{name} did not define a main function")
-        objects = [out / f"{n}.o" for n in sorted(closure(name))]
-        subprocess.run(["leanc", "-o", out / name, *objects], check=True)
+        list(pool.map(link_executable, dict.fromkeys(executables)))
 
 
 if __name__ == "__main__":
