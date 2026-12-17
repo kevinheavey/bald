@@ -246,8 +246,26 @@ def cargo(series: dict, source: Path, work: Path, wrapper: Path, system: str, en
         process = subprocess.run(['cargo', *build], cwd=source, env=environment, capture_output=True, text=True,
                                  errors='replace')
         compiled = [line.split()[1] for line in process.stderr.splitlines() if line.strip().startswith('Compiling')]
+        prune_build_scripts(work / 'target')
         return process, compiled
     return step
+
+
+def prune_build_scripts(target: Path, keep: int = 4):
+    """Delete all but each package's newest `keep` build-script
+    directories. Every commit that rebuilds a build script leaves another
+    one, with its output: typst's series grew its target directory by
+    ~150 GB a day. Cargo rebuilds one it still needs."""
+    for build in target.glob('*/build'):
+        packages: dict[str, list[Path]] = {}
+        for directory in build.iterdir():
+            name, _, digest = directory.name.rpartition('-')
+            if name and len(digest) == 16:
+                packages.setdefault(name, []).append(directory)
+        for directories in packages.values():
+            directories.sort(key=lambda directory: directory.stat().st_mtime, reverse=True)
+            for stale in directories[keep:]:
+                shutil.rmtree(stale, ignore_errors=True)
 
 
 def cmake(series: dict, source: Path, work: Path, wrapper: Path, system: str, environment: dict):
