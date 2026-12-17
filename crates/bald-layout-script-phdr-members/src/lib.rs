@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, SHF_ALLOC};
+use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_sections::{Command, Sections};
 
@@ -234,6 +234,11 @@ fn collect_for<const LLD: bool>(
             // `.eh_frame_hdr` that merely inherits the tag must not widen it
             // (LLD #47031).
             if sc.phdrs()[d].p_type == PT_GNU_EH_FRAME && own.is_none() && output.name.as_ref() != b".eh_frame_hdr" {
+                continue;
+            }
+            // PT_TLS is the thread-block template: an orphan after `.tbss`
+            // that merely inherits it would become initial TLS data.
+            if sc.phdrs()[d].p_type == PT_TLS && output.flags & SHF_TLS == 0 && own.is_none() {
                 continue;
             }
             // LLD keeps a script's PT_ARM_EXIDX (PT_X86_64_UNWIND has the same

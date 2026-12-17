@@ -7795,3 +7795,25 @@ fn gnu_init_array_of_ctors_takes_the_orphan_init_array() {
     assert_eq!(arrays.len(), 1, "{arrays:?}");
     assert_eq!(arrays[0].2, 16);
 }
+
+/// An orphan after `.tbss` that only inherits its `:tls` header stays out
+/// of PT_TLS: the template's file bytes would otherwise run into `.data`,
+/// and every thread's `.tbss` would start with those bytes, not zeros.
+#[test]
+fn orphan_after_tbss_stays_out_of_pt_tls() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .tdata,\"awT\"\n.long 1\n\
+         .section .tbss,\"awT\",@nobits\n.zero 64\n.data\n.quad 5\n",
+    );
+    let script = "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; tls PT_TLS; }\n\
+                  SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } :text . = ALIGN(0x1000);\n\
+                  .tdata : { *(.tdata) } :data :tls .tbss : { *(.tbss) } :data :tls }\n";
+    for (name, flavor) in [("tls_gnu", &[][..]), ("tls_lld", &["-flavor", "ld.lld", "--no-fork"][..])] {
+        let exe = link_ok(&t, name, script, flavor);
+        let phdrs = readelf_ok(&["-lW"], &exe);
+        let tls = phdrs.lines().find(|line| line.trim_start().starts_with("TLS")).unwrap();
+        assert_eq!(tls.split_whitespace().nth(4), Some("0x000004"), "{name}: {phdrs}");
+    }
+}
