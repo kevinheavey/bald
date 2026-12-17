@@ -159,6 +159,20 @@ impl JobGap {
     pub fn set_trailing(&mut self, trailing: u32) {
         self.trailing = trailing;
     }
+
+    /// The whole interval owned by a job, including its validated padding.
+    #[inline]
+    pub fn padded_range(self, output: OutputRange) -> std::ops::Range<usize> {
+        output.start() - self.leading()..output.end() + self.trailing()
+    }
+
+    /// Split a job's padded range into its leading gap, section bytes and trailing gap.
+    #[inline]
+    pub fn split_mut(self, bytes: &mut [u8]) -> (&mut [u8], &mut [u8], &mut [u8]) {
+        let (leading, rest) = bytes.split_at_mut(self.leading());
+        let (section, trailing) = rest.split_at_mut(rest.len() - self.trailing());
+        (leading, section, trailing)
+    }
 }
 
 const _: [(); 8] = [(); std::mem::size_of::<JobGap>()];
@@ -683,4 +697,29 @@ fn narrow_unapplied_fields_preserve_the_adjacent_word() {
     let before = pair;
     UnappliedValue::Clear.write(pair[..3].first_chunk_mut::<4>());
     assert_eq!(pair, before);
+}
+
+#[test]
+fn job_padding_partitions_only_the_reserved_bytes() {
+    for leading in [0, 1, 5] {
+        for trailing in [0, 1, 7] {
+            for len in [0, 1, 11] {
+                let mut bytes = [0xff; 32];
+                let mut gap = JobGap::new(leading);
+                gap.set_trailing(trailing);
+                let output = OutputRange { start: 8, len };
+                let range = gap.padded_range(output);
+                let (before, body, after) = gap.split_mut(&mut bytes[range]);
+                before.fill(1);
+                body.fill(2);
+                after.fill(3);
+
+                let mut expected = [0xff; 32];
+                expected[8 - leading as usize..8].fill(1);
+                expected[8..8 + len].fill(2);
+                expected[8 + len..8 + len + trailing as usize].fill(3);
+                assert_eq!(bytes, expected);
+            }
+        }
+    }
 }

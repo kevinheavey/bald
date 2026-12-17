@@ -37,8 +37,6 @@ impl<'link> JobWriter<'_, 'link> {
     /// A reused output's gaps are cleared, or given `code_fill`'s padding in
     /// executable sections.
     unsafe fn run(&self, par: &Par, job: &Job, mode: CopyMode<'link>) {
-        let start = job.output.start();
-        let end = job.output.end();
         let object = self.context.files[job.section.file().index()];
         let section_index = job.section.section().index();
         // Check the job against its source here, where the copy reads the
@@ -63,27 +61,30 @@ impl<'link> JobWriter<'_, 'link> {
                 return;
             }
         };
-        if let CopyMode::Reused(gap, code) = mode {
+        let range = match mode {
+            CopyMode::Reused(gap, _) => gap.padded_range(job.output),
+            CopyMode::Ordinary | CopyMode::Supplied(_) => job.output.start()..job.output.end(),
+        };
+        let start = range.start;
+        // SAFETY: the worker owns this job and, for reused outputs, its
+        // validated gaps. The range is in bounds and disjoint from other jobs.
+        let bytes = unsafe { self.output.range(range) };
+        let destination = if let CopyMode::Reused(gap, code) = mode {
             let fill = |range: &mut [u8], at: usize| match code {
                 Some((arch, traps)) => bald_elf_code_fill::code_fill_for(arch, traps, range, at as u64),
                 None => range.fill(0),
             };
-            // SAFETY: validated jobs and their recorded gaps form disjoint,
-            // in-bounds ranges, and this worker owns this job.
-            unsafe {
-                if gap.leading() > 0 {
-                    let at = start - gap.leading();
-                    fill(self.output.range(at..start), at);
-                }
-                if gap.trailing() > 0 {
-                    fill(self.output.range(end..end + gap.trailing()), end);
-                }
+            let (leading, section, trailing) = gap.split_mut(bytes);
+            if !leading.is_empty() {
+                fill(leading, start);
             }
-        }
-        // SAFETY: `validate_jobs` proved the jobs are in bounds and disjoint,
-        // the check above that this one matches its source, and the
-        // parallel iterator assigns this job to one worker.
-        let destination = unsafe { self.output.range(start..end) };
+            if !trailing.is_empty() {
+                fill(trailing, job.output.end());
+            }
+            section
+        } else {
+            bytes
+        };
         let relaxed = self.context.layout.deletions.relaxed(job.section, source);
         let result = self.context.materialize::<true>(par, job, object, destination, source, &relaxed, |to, from| {
             copy_section_bytes(par, to, from, self.cache);
@@ -338,7 +339,10 @@ pub(super) fn run<'a>(
         let arch = layout.relocation.arch;
         // A job clears the gaps on either side of its bytes: those are its
         // piece of a chunk the gate hashes once every writer is done.
-        let piece = |job: &Job, gap: JobGap| (job.output.start() - gap.leading(), job.output.end() + gap.trailing());
+        let piece = |job: &Job, gap: JobGap| {
+            let range = gap.padded_range(job.output);
+            (range.start, range.end)
+        };
         if let Some(gate) = gate {
             gate.register(request.plan.jobs.iter().zip(request.plan.job_gaps).map(|(job, &gap)| piece(job, gap)));
         }
