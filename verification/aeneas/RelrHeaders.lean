@@ -15,7 +15,7 @@ def HeaderRoom (s : Slice Std.U8) : Prop :=
 
 private abbrev callback := headers.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionSegment
 
-private theorem one (s : Slice Std.U8) (base i : Std.Usize)
+theorem headerEntry (s : Slice Std.U8) (base i : Std.Usize)
     (room : base.val + i.val * 56 + 56 ≤ s.val.length) :
     headers.closure.Insts.CoreOpsFunctionFnMutTupleUsizeOptionSegment.call_mut (s, base) i =
       ok (some (segment s (base.val + i.val * 56)), (s, base)) := by
@@ -51,36 +51,37 @@ theorem endIndex (n : Std.Usize) :
     core.iter.range.IteratorRange.next StepUsize ⟨n, n⟩ = ok (none, ⟨n, n⟩) := by
   simp [core.iter.range.IteratorRange.next, UScalarStep, core.cmp.impls.PartialOrdUsize.lt]
 
-private abbrev collection := core.option.collectVec (IteratorMap rangeIt callback)
+theorem mappedIndex {T C : Type} (fn : core.ops.function.FnMut C Std.Usize T)
+    (f : C) (i n j : Std.Usize) (out : T)
+    (step : core.iter.range.IteratorRange.next StepUsize ⟨i, n⟩ = ok (some i, ⟨j, n⟩))
+    (call : fn.call_mut f i = ok (out, f)) :
+    (IteratorMap rangeIt fn).next ⟨⟨i, n⟩, f⟩ = ok (some out, ⟨⟨j, n⟩, f⟩) := by
+  simp [core.iter.adapters.map.Map.next, step, call]
 
-private theorem gatherHeaders (s : Slice Std.U8) (base i n : Std.Usize)
-    (k : Nat) (acc : List Segment) (eq : i.val + k = n.val)
-    (len : acc.length = i.val) (room : base.val + n.val * 56 ≤ s.val.length) :
-    ∃ v, collection ⟨⟨i,n⟩, (s,base)⟩ acc = ok (some v) ∧
-      v.val = acc.reverse ++ ((List.range' i.val k).map fun j => segment s (base.val + j*56)) := by
+/-- Both program headers and RELA records use a range mapped to optional
+records, then collect into Option<Vec<_>>. Every in-range read must succeed. -/
+theorem gatherSome {T C : Type} (fn : core.ops.function.FnMut C Std.Usize (Option T))
+    (f : C) (get : Nat → T) (n : Std.Usize)
+    (valid : ∀ j : Std.Usize, j.val < n.val → fn.call_mut f j = ok (some (get j.val), f))
+    (i : Std.Usize) (k : Nat) (acc : List T) (eq : i.val + k = n.val) (len : acc.length = i.val) :
+    ∃ v, core.option.collectVec (IteratorMap rangeIt fn) ⟨⟨i, n⟩, f⟩ acc = ok (some v) ∧
+      v.val = acc.reverse ++ (List.range' i.val k).map get := by
   induction k generalizing i acc with
   | zero =>
     have same : i = n := UScalar.val_eq_imp _ _ (by omega)
     subst i
     have size : acc.reverse.length ≤ Std.Usize.max := by simp [len]; scalar_tac
     refine ⟨.from acc.reverse size, ?_, by simp⟩
-    unfold collection
     rw [core.option.collectVec.eq_1]
     simp [IteratorMap, core.iter.adapters.map.Map.next, endIndex, show acc.length ≤ Std.Usize.max by simpa using size]
   | succ k ih =>
     obtain ⟨j, hj, step⟩ := nextIndex i n (by omega)
-    have read := one s base i (by omega)
-    obtain ⟨v, run, vals⟩ := ih j (segment s (base.val + i.val * 56) :: acc)
+    have read := valid i (by omega)
+    obtain ⟨v, run, vals⟩ := ih j (get i.val :: acc)
       (by omega) (by simp [len, hj])
     refine ⟨v, ?_, by simp [vals, hj, List.range']⟩
-    unfold collection
     rw [core.option.collectVec.eq_1]
-    have mapped : (IteratorMap rangeIt callback).next ⟨⟨i,n⟩, (s,base)⟩ =
-        ok (some (some (segment s (base.val + i.val * 56))), ⟨⟨j,n⟩, (s,base)⟩) := by
-      simp [core.iter.adapters.map.Map.next, step, read]
-      erw [bind_ok]
-      rfl
-    rw [mapped, bind_ok]
+    rw [mappedIndex fn f i n j _ step read, bind_ok]
     exact run
 
 theorem readHeaders (s : Slice Std.U8) (room : HeaderRoom s) :
@@ -97,11 +98,11 @@ theorem readHeaders (s : Slice Std.U8) (room : HeaderRoom s) :
   obtain ⟨b, rfl, hb⟩ := good (by omega)
   let n := core.convert.num.FromUsizeU16.from count
   have hn : n.val = phnum s := by simp [n, vc]
-  obtain ⟨v, run, vals⟩ := gatherHeaders s b 0#usize n n.val [] (by simp) (by simp) (by omega)
+  obtain ⟨v, run, vals⟩ := gatherSome callback (s, b) (fun i => segment s (b.val + i * 56)) n
+    (fun i hi => headerEntry s b i (by omega)) 0#usize n.val [] (by simp) (by simp)
   simp only [core.result.Result.ok, bind_ok,
     Iterator.map.default, Iterator.collect.default, core.option.FromIteratorOptionVec.from_iter,
     core.iter.traits.collect.IntoIterator.Blanket.into_iter]
-  unfold collection at run
   rw [run]
   simp [vals, programs, hn, hb, vb]
 end Relr.Extracted.Reader

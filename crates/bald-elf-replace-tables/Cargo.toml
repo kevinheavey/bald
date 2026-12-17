@@ -25,5 +25,8 @@ bald-elf-types.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+bald-input-name.workspace = true
+
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-import RelrFields
+import RelrProgramBounds
 import RelrLookup
 
 /-! Follow the first PT_DYNAMIC segment. Read only complete 16-byte rows,
@@ -37,16 +37,29 @@ private theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
 abbrev runRows :=
   scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop
 
+-- Rust reads both fields before checking DT_NULL. Only complete records
+-- promised by p_filesz have to be read, and none after the terminator.
+def readable (s : Slice Std.U8) : Nat → Nat → Bool
+  | _, 0 => true
+  | p, n + 1 => decide (p + 16 ≤ s.val.length) && (field s p 8 == 0 || readable s (p + 16) n)
+
+theorem readableInBounds (s : Slice Std.U8) (p n : Nat) (fits : p + n * 16 ≤ s.val.length) :
+    readable s p n = true := by
+  induction n generalizing p with
+  | zero => rfl
+  | succ n ih =>
+    simp [readable, show p + 16 ≤ s.val.length by omega, ih (p + 16) (by omega)]
+
 set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 4096 in
 theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
     (v : alloc.vec.Vec Entry) (n : Nat)
-    (small : s.val.length + 16 < 2^64)
-    (room : start.val + size.val ≤ s.val.length)
+    (room : start.val + size.val + 16 < 2^64)
     (count : (start.val + size.val - p.val) / 16 = n)
     (pos : p.val ≤ start.val + size.val) (len : v.val.length ≤ p.val) :
-    ∃ d, runRows s start size v p = ok (some d) ∧
-      d.entries.val = v.val ++ rows s p.val n := by
+    ∃ out, runRows s start size v p = ok out ∧
+      out.map (·.entries.val) =
+        if readable s p.val n then some (v.val ++ rows s p.val n) else none := by
   induction n generalizing p v with
   | zero =>
     obtain ⟨step, next⟩ := add64 p 16#u64 (by simp; omega)
@@ -55,7 +68,7 @@ theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
       change (Std.U64.wrapping_add p 16#u64).val = p.val + 16 at next
       change ¬ (Std.U64.wrapping_add p 16#u64).val ≤ (Std.U64.wrapping_add start size).val
       omega
-    refine ⟨⟨v⟩, ?_, by simp [rows]⟩
+    refine ⟨some ⟨v⟩, ?_, by simp [readable, rows]⟩
     unfold runRows scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop
     rw [loop.eq_1]
     have width : UScalar.cast .U64 DYN_SIZE = 16#u64 := by
@@ -72,6 +85,35 @@ theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
     have le : Std.U64.wrapping_add p 16#u64 ≤ Std.U64.wrapping_add start size := by
       change (Std.U64.wrapping_add p 16#u64).val ≤ (Std.U64.wrapping_add start size).val
       omega
+    have width : UScalar.cast .U64 DYN_SIZE = 16#u64 := by
+      rw [DYN_SIZE]
+      apply UScalar.val_eq_imp
+      scalar_tac
+    by_cases fits : p.val + 16 ≤ s.val.length
+    case neg =>
+      refine ⟨none, ?_, by simp [readable, fits]⟩
+      unfold runRows scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop
+      rw [loop.eq_1]
+      simp only [scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop.body,
+        width, lift, step, endAdd, le, ite_true, bind_ok]
+      by_cases index : p.val ≤ Std.Usize.max
+      case neg =>
+        have spec := core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from.step_spec p
+        cases cast : core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from p <;>
+          rw [cast] at spec <;> simp at spec
+        have bad := spec.2
+        rw [bad (by omega)]
+        simp [core.result.Result.ok, core.option.Try.branch, core.option.FromResidual.from_residual]
+      obtain ⟨i, cast, hi⟩ := castPos p index
+      by_cases keyFits : i.val + 8 ≤ s.val.length
+      · obtain ⟨t, key, _⟩ := read64 s i keyFits
+        obtain ⟨plus, vi⟩ := plusSize i 8#usize (by simp; omega)
+        change (Std.Usize.wrapping_add i 8#usize).val = i.val + 8 at vi
+        have short := short64 s (i.wrapping_add 8#usize) (by omega)
+        simp [cast, core.result.Result.ok, core.option.Try.branch, key, plus, short,
+          core.option.FromResidual.from_residual]
+      · simp [cast, core.result.Result.ok, core.option.Try.branch, short64 s i (by omega),
+          core.option.FromResidual.from_residual]
     obtain ⟨i, cast, hi⟩ := castPos p (by omega)
     obtain ⟨t, key, tag⟩ := read64 s i (by omega)
     obtain ⟨plus, vi⟩ := plusSize i 8#usize (by simp; omega)
@@ -79,10 +121,6 @@ theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
     obtain ⟨a, word, val⟩ := read64 s (Std.Usize.wrapping_add i 8#usize) (by omega)
     rw [hi] at tag
     rw [vi, hi] at val
-    have width : UScalar.cast .U64 DYN_SIZE = 16#u64 := by
-      rw [DYN_SIZE]
-      apply UScalar.val_eq_imp
-      scalar_tac
     have null : IScalar.hcast .U64 bald_elf_types.DT_NULL = 0#u64 := by
       rw [bald_elf_types.DT_NULL]; rfl
     unfold runRows scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop
@@ -92,7 +130,7 @@ theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
       core.option.Try.branch, key, plus, word, null, bind_ok]
     by_cases z : t = 0#u64
     · subst t
-      exact ⟨⟨v⟩, by simp, by simp [rows, ← tag]⟩
+      exact ⟨some ⟨v⟩, by simp, by simp [rows, readable, fits, ← tag]⟩
     · have nz : t.val ≠ 0 := by scalar_tac
       have push := alloc.vec.Vec.push_spec v (p, (⟨t,a⟩ : Dyn)) (by omega)
       cases e : alloc.vec.Vec.push v (p, (⟨t,a⟩ : Dyn)) <;> rw [e] at push <;> simp at push
@@ -103,6 +141,8 @@ theorem scanRows (s : Slice Std.U8) (start size p : Std.U64)
       · unfold runRows scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop at run
         simpa [scan.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SegmentOptionDynamic.call_once_loop.body,
           z, e, step, width, endAdd, null, lift, core.result.Result.ok, core.option.Try.branch] using run
-      · simp [eq, push, rows, next, ← tag, ← val, nz, asScalar]
+      · simp [eq, push, rows, readable, fits, next, ← tag, ← val, nz, asScalar]
+
+#print axioms scanRows
 
 end Relr.Extracted.Reader

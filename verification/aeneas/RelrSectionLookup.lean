@@ -108,6 +108,9 @@ theorem pltEq (s : Bytes) (row : Option Row) : readPlt s row = ok (pltData s row
 #print axioms pltEq
 
 structure Parts where
+  /-- A missing header skips the rebuild. A present header with an
+  unreadable span rejects it. -/
+  symbolHeader : Option Row
   dynsym : Option Dynsym.Table
   strings : Option Bytes
   /-- An absent section permits an empty export list. A matching section
@@ -118,16 +121,17 @@ structure Parts where
 def linked (t : Table) (sym : Option Row) :=
   sym.bind fun r => t.rows.val[r.link.val]?
 
-def assemble (syms ext strs : Option Bytes) (hashRow : Option Row) (hashBytes : Option Bytes)
+def assemble (sym : Option Row) (syms ext strs : Option Bytes) (hashRow : Option Row) (hashBytes : Option Bytes)
     (plt : Plt) : Parts :=
-  ⟨syms.map (fun data => ⟨data,ext⟩), strs, if hashRow.isSome then hashBytes.map some else some none, plt⟩
+  ⟨sym, syms.map (fun data => ⟨data, ext⟩), strs,
+    if hashRow.isSome then hashBytes.map some else some none, plt⟩
 
 def parts (s : Bytes) (t : Table) : Parts :=
   let sym := byKind t.rows 11#u32
   let ext := byKind t.rows 18#u32
   let names := t.rows.val[t.names.val]?.bind (contents s)
   let hashRow := byName t names gnuHash
-  assemble (sym.bind (contents s)) (ext.bind (contents s)) ((linked t sym).bind (contents s))
+  assemble sym (sym.bind (contents s)) (ext.bind (contents s)) ((linked t sym).bind (contents s))
     hashRow (hashRow.bind (contents s)) (pltData s (byName t names relaPlt))
 
 noncomputable def gather (s : Bytes) (t : Table) : Result Parts := do
@@ -141,7 +145,7 @@ noncomputable def gather (s : Bytes) (t : Table) : Result Parts := do
   let hashBytes ← fetch s hashRow
   let pltRow ← search t names relaPlt
   let plt ← readPlt s pltRow
-  ok (assemble syms indices strs hashRow hashBytes plt)
+  ok (assemble sym syms indices strs hashRow hashBytes plt)
 
 theorem gatherEq (s : Bytes) (t : Table) : gather s t = ok (parts s t) := by
   simp only [gather,parts,symbolsEq,extendedEq,fetchEq,bind_ok,searchEq,pltEq]

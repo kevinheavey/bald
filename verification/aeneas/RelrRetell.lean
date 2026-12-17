@@ -50,9 +50,29 @@ def TableRoom (plt : LazyTable) : Prop :=
 def SlotRoom (os : List Own) (xs : List Rela) : Prop :=
   (∀ o ∈ os, o.slot.val + 8 < 2^64) ∧ xs.length + os.length ≤ Std.Usize.max
 
+abbrev ActualRows := List Rela × Writes
+
+def view (st : ActualRows) : Rows := (st.1, queue st.2)
+
+theorem putLazy (w : Writes) (base : Std.U64) (i : Std.Usize) (a : Std.I64)
+    (room : i.val * 24 + 16 ≤ Std.Usize.max) (small : base.val + (i.val * 24 + 16) < 2^64)
+    (space : w.bytes.val.length < Std.Usize.max) :
+    put_lazy w base i a ⦃ out => queue out =
+      queue w ++ [(base.val + (i.val * 24 + 16), octets 8 a.bv.toNat)] ⦄ := by
+  simp only [put_lazy, lift, bind_ok]
+  apply WP.spec_bind (lazyOffset _ _ room small)
+  intro p hp
+  apply WP.spec_bind (copyWord _)
+  intro v hv
+  apply WP.spec_mono (enqueue w p v space)
+  intro out h
+  simp [h, hp, Edit.bytes, hv, put, signed, octets]
+
+#print axioms putLazy
+
 open scoped Classical
-noncomputable def applySlot (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : Rows) :
-    Result (Option Rows) := do
+noncomputable def applySlot (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : ActualRows) :
+    Result (Option ActualRows) := do
   let localResult ← localEdit m o rs st.1
   let xs := localResult.2
   match localResult.1 with
@@ -64,27 +84,29 @@ noncomputable def applySlot (m : Machine) (plt : LazyTable) (o : Own) (rs : List
     | some (base, entries) =>
       let j := entries.findIdx (fun r => decide (matches_slot r o.slot k = ok true))
       if j < entries.length then
-        let dest ← lazy_offset (scalar base) (InPlace.idx j)
-        ok (some (xs, st.2 ++ [(dest.val, octets 8 addend.bv.toNat)]))
+        let w ← put_lazy st.2 (scalar base) (InPlace.idx j) addend
+        ok (some (xs, w))
       else ok none
 
-theorem slotEq (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : Rows)
-    (room : st.1.length + rs.length ≤ Std.Usize.max) (fits : TableRoom plt) :
-    applySlot m plt o rs st = ok (update m plt o rs st) := by
+theorem slotEq (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : ActualRows)
+    (room : st.1.length + rs.length ≤ Std.Usize.max) (fits : TableRoom plt)
+    (space : st.2.bytes.val.length < Std.Usize.max) :
+    applySlot m plt o rs st ⦃ out => out.map view = update m plt o rs (view st) ⦄ := by
   obtain ⟨xs,q⟩ := st
   rw [applySlot, localEditEq _ _ _ _ room, bind_ok]
-  simp only [localPlan, update, matchesSlot]
+  simp only [localPlan, update, matchesSlot, view]
   cases o.change with
-  | Created => rfl
-  | Removed => dsimp; split_ifs <;> simp [*]
+  | Created => simp [view]
+  | Removed => dsimp; split_ifs <;> simp [*, view]
   | Existing _ =>
     cases rs with
-    | nil => rfl
+    | nil => simp [view]
     | cons r _ =>
       dsimp
       by_cases hx : xs.findIdx (same o.slot (slotKind m o.kind)) < xs.length <;> simp only [hx, ↓reduceIte]
+      · simp [view]
       cases plt with
-      | none => rfl
+      | none => simp
       | some pair =>
         obtain ⟨base, entries⟩ := pair
         obtain ⟨cap, small⟩ := fits _ _ rfl
@@ -100,10 +122,10 @@ theorem slotEq (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : 
           have bb : (scalar (ty := .U64) base).val = base := by
             change (BitVec.ofNat 64 base).toNat = base
             exact Nat.mod_eq_of_lt (show base < 2^64 by omega)
-          obtain ⟨p, run, val⟩ := returned
-            (lazyOffset (scalar base) (InPlace.idx j) (by omega) (by omega))
-          rw [run, bind_ok, val, ib, bb]
-          simp_all [j]
+          obtain ⟨w, run, val⟩ := returned
+            (putLazy q (scalar base) (InPlace.idx j) r.addend (by omega) (by omega) space)
+          rw [run, bind_ok]
+          simp_all [view, j]
         · simp_all
 
 #print axioms slotEq
@@ -113,7 +135,8 @@ private theorem payloadLength (m : Machine) (o : Own) : (payload m o).1.length �
   cases m <;> cases k <;> cases c <;> simp [payload, layout]
 
 private theorem growth (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st next : Rows)
-    (h : update m plt o rs st = some next) : next.1.length ≤ st.1.length + rs.length := by
+    (h : update m plt o rs st = some next) : next.1.length ≤ st.1.length + rs.length ∧
+      next.2.length ≤ st.2.length + 1 := by
   obtain ⟨xs,q⟩ := st
   simp only [update, Option.bind_eq_bind] at h
   split at h
@@ -121,7 +144,7 @@ private theorem growth (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela
   · split at h
     · contradiction
     cases h
-    exact (List.length_filter_le _ xs).trans (Nat.le_add_right _ _)
+    exact ⟨(List.length_filter_le _ xs).trans (Nat.le_add_right _ _), by simp⟩
   · split at h
     · cases h; simp
     split at h
@@ -135,7 +158,7 @@ private theorem growth (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela
       · cases h; simp
       contradiction
 
-noncomputable def execute (m : Machine) (plt : LazyTable) : List Own → Rows → Result (Option Rows)
+noncomputable def execute (m : Machine) (plt : LazyTable) : List Own → ActualRows → Result (Option ActualRows)
   | [], st => ok (some st)
   | o :: os, st => do
     let p ← generate m o
@@ -144,22 +167,26 @@ noncomputable def execute (m : Machine) (plt : LazyTable) : List Own → Rows �
     | none => ok none
     | some next => execute m plt os next
 
-theorem retellEq (m : Machine) (plt : LazyTable) (os : List Own) (st : Rows)
-    (room : SlotRoom os st.1) (cap : TableRoom plt) :
-    execute m plt os st = ok (retell m plt os st) := by
+theorem retellEq (m : Machine) (plt : LazyTable) (os : List Own) (st : ActualRows)
+    (room : SlotRoom os st.1) (cap : TableRoom plt)
+    (space : st.2.bytes.val.length + os.length ≤ Std.Usize.max) :
+    execute m plt os st ⦃ out => out.map view = retell m plt os (view st) ⦄ := by
   induction os generalizing st with
-  | nil => rfl
+  | nil => cases st; simp [execute, retell]
   | cons o os ih =>
     obtain ⟨slots,len⟩ := room
-    rw [List.length_cons] at len
+    rw [List.length_cons] at len space
     have limit := payloadLength m o
-    simp only [execute, payloadEq m o (slots _ List.mem_cons_self), bind_ok, retell,
-      slotEq m plt o (payload m o).1 st (by omega) cap]
-    cases run : update m plt o (payload m o).1 st with
-    | none => rfl
+    simp only [execute, payloadEq m o (slots _ List.mem_cons_self), bind_ok, retell]
+    apply WP.spec_bind (slotEq m plt o (payload m o).1 st (by omega) cap (by omega))
+    intro out eq
+    rw [← eq]
+    cases out with
+    | none => simp
     | some next =>
-      have := growth _ _ _ _ _ _ run
-      exact ih next ⟨fun x hx => slots _ (List.mem_cons_of_mem _ hx), by omega⟩
+      obtain ⟨rows, writes⟩ := growth _ _ _ _ _ _ eq.symm
+      simp only [view, queueLength] at rows writes
+      exact ih next ⟨fun x hx => slots _ (List.mem_cons_of_mem _ hx), by omega⟩ (by omega)
 
 #print axioms retellEq
 
@@ -213,7 +240,7 @@ structure Plan extends Settings where
 
 -- Check the same arithmetic and selection hypotheses as before, now
 -- against the tables found in the current file.
-private def exportPlan (parts : Directory.Parts) (patch : Candidates.Patch) :
+def exportPlan (parts : Directory.Parts) (patch : Candidates.Patch) :
     Option (Gnu.Plan parts.dynsym) := do
   let strings ← parts.strings
   let table ← parts.hash
@@ -230,9 +257,12 @@ private def exportPlan (parts : Directory.Parts) (patch : Candidates.Patch) :
     else none
   else none
 
+def requested (parts : Directory.Parts) (patch : Option Candidates.Patch) :=
+  if parts.symbolHeader.isSome then patch else none
+
 def resolve (settings : Settings) (patch : Option Candidates.Patch) (parts : Directory.Parts) :
     Option Plan :=
-  match patch with
+  match requested parts patch with
   | none => some ⟨settings,parts.plt,parts.dynsym,none⟩
   | some change => (exportPlan parts change).map fun p => ⟨settings,parts.plt,parts.dynsym,some p⟩
 
@@ -330,20 +360,21 @@ theorem selectEq (f : Rela → Result Bool) (g : Rela → Bool) (h : ∀ x, f x 
   | nil => rfl
   | cons x xs ih => simp [select, h, ih, List.filter_cons]
 
-def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) : Option Rows := do
+def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) (prior : Queue) : Option Rows := do
   let slots ← p.own
-  let (xs, q) ← retell p.machine plt slots (kept, [])
+  let (xs, q) ← retell p.machine plt slots (kept, prior)
   let all := xs ++ new
   match p.index with
   | none => some (all, q)
   | some indices => (rename indices all).map (·, q)
 
-noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : Result (Option Rows) := do
+noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) (w : Writes) :
+    Result (Option ActualRows) := do
   let index ← buildIndex p
   let slots ← Refills.build p.refills
   let out ← match slots with
     | none => ok none
-    | some os => execute p.machine plt os (kept, [])
+    | some os => execute p.machine plt os (kept, w)
   match out with
   | none => ok none
   | some (xs, q) =>
@@ -355,28 +386,32 @@ noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : 
       let rows ← renumber indices keptRows
       ok (rows.map (·, q))
 
-theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
-    (room : SlotRoom (p.own.getD []) kept) (cap : TableRoom plt) :
-    rebuild p plt kept new = ok (prepare p plt kept new) := by
+theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela) (w : Writes)
+    (room : SlotRoom (p.own.getD []) kept) (cap : TableRoom plt)
+    (space : w.bytes.val.length + (p.own.getD []).length ≤ Std.Usize.max) :
+    rebuild p plt kept new w ⦃ out => out.map view = prepare p plt kept new (queue w) ⦄ := by
   have requests : Refills.build p.refills = ok p.own := Refills.buildEq _
   simp only [rebuild, buildIndexEq, prepare, requests, bind_ok]
   cases slots : p.own with
   | none => simp
   | some os =>
-    rw [slots] at room
-    simp only [retellEq p.machine plt os (kept, []) room cap, bind_ok, Option.bind_eq_bind, Option.bind_some]
-    cases retell p.machine plt os (kept, []) with
+    rw [slots] at room space
+    obtain ⟨res, run, eq⟩ := returned (retellEq p.machine plt os (kept, w) room cap space)
+    simp only [view] at eq
+    simp only [run, bind_ok, Option.bind_eq_bind, Option.bind_some, ← eq]
+    cases res with
     | none => simp
     | some st =>
       obtain ⟨rs, q⟩ := st
       cases p.index with
       | none =>
         have filt := selectEq (keep_symbol none) (fun _ => true) (keepSymbolEq none) (rs ++ new)
-        simp [filt]
+        simp [filt, view]
       | some i =>
         have filt : select (keep_symbol (some i)) (rs ++ new) = ok (retain i (rs ++ new)) :=
           selectEq _ _ (keepSymbolEq (some i)) _
-        simp [filt, renameEq]
+        simp [filt, renameEq, view]
+        cases rename i (rs ++ new) <;> rfl
 
 #print axioms rebuildEq
 

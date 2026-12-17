@@ -1,43 +1,44 @@
 import RelrChanges
 import RelrSparseWrite
 
-/-! The extracted caller sees the entire queue even on refusal. The
-adapter appends the probe's tentative writes to the prior queue. Rust
-must keep that prefix and discard exactly the attempted suffix. -/
+/-! The extracted caller passes a vector of real pending writes through
+the checkpoint. A refused probe loses exactly its tentative suffix. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Changes
 open decode Reader Edit alloc.vec
 
 def present (b : Bool) : Option Unit := if b then some () else none
 
-abbrev Batch := Vec (Nat × List Nat)
+abbrev TrialResult := Option (Area × Std.U64) × Writes
 
-def batch (q : Queue) : Result Batch :=
-  if h : q.length ≤ Std.Usize.max then ok (Vec.from q h) else fail .panic
+def routeRows (exports template : Bool) (prior : Writes) (probe : Unit → Result TrialResult) :
+    Result TrialResult := do
+  let (result, writes) ← choose (BuiltinFnOnce _ _) (present exports) ⟨present template⟩
+    ⟨prior.bytes⟩ fun _ => do
+      let (out, staged) ← probe ()
+      ok (out, staged.bytes)
+  ok (result, ⟨writes.bytes⟩)
 
-def routeRows (exports template : Bool) (prior : Queue) (probe : Unit → Result InPlace.Staged) :
-    Result InPlace.Staged := do
-  let w ← batch prior
-  let (result, writes) ← choose (BuiltinFnOnce _ _) (present exports) ⟨present template⟩ ⟨w⟩ fun _ => do
-    let (out, tentative) ← probe ()
-    let v ← batch (prior ++ tentative)
-    ok (out, v)
-  ok (result, writes.bytes.val)
-
-theorem bypass (exports template : Bool) (prior : Queue) (probe : Unit → Result InPlace.Staged)
-    (fits : prior.length ≤ Std.Usize.max) (skip : exports || template) :
+theorem bypass (exports template : Bool) (prior : Writes) (probe : Unit → Result TrialResult)
+    (skip : exports || template) :
     routeRows exports template prior probe = ok (none, prior) := by
   cases exports <;> cases template <;>
-    simp [routeRows, choose, batch, fits, present, core.option.Option.is_none,
-      Vec.truncate] at *
+    simp [routeRows, choose, present, core.option.Option.is_none, Vec.truncate] at *
 
-theorem checkpoint (prior : Queue) (probe : Unit → Result InPlace.Staged) (out : Option (Area × Std.U64))
-    (tentative : Queue) (run : probe () = ok (out, tentative))
-    (fits : prior.length + tentative.length ≤ Std.Usize.max) :
-    routeRows false false prior probe = ok (out, if out.isSome then prior ++ tentative else prior) := by
-  have room : prior.length ≤ Std.Usize.max := by omega
-  cases out <;> simp [routeRows, choose, batch, fits, room, present, core.option.Option.is_none,
-    BuiltinFnOnce, run, Vec.truncate]
+theorem checkpoint (prior : Writes) (probe : Unit → Result TrialResult) (out : Option (Area × Std.U64))
+    (staged : Writes) (delta : Queue) (run : probe () = ok (out, staged))
+    (eq : queue staged = queue prior ++ delta) :
+    ∃ w, routeRows false false prior probe = ok (out, w) ∧
+      queue w = if out.isSome then queue prior ++ delta else queue prior := by
+  cases out with
+  | none =>
+    have restored : (queue staged).take prior.bytes.val.length = queue prior := by
+      rw [eq, ← queueLength]
+      simp
+    simp [routeRows, choose, present, core.option.Option.is_none, BuiltinFnOnce, run, Vec.truncate]
+    simpa [queue, List.map_take] using restored
+  | some r =>
+    exact ⟨staged, by simp [routeRows, choose, present, core.option.Option.is_none, BuiltinFnOnce, run], eq⟩
 
 theorem keepSymbolEq (index : Option (Slice Std.U32)) (r : Rela) :
     keep_symbol index r = ok (match index with

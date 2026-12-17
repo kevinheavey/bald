@@ -85,9 +85,12 @@ growth policy. It cannot guarantee successful allocation.
 Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 [building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 It extracts the Rust reader from `Bitmap` through `relatives` together
-with the ELF header and directory readers and the RELR editor. It checks
-both overflow modes and audits the resulting theorems and translated
-entry points for extra axioms.
+with the ELF readers, RELR editor and the RELA paths described below.
+It checks both overflow modes and audits the resulting theorems and
+translated entry points for extra axioms. The pinned fork warns about
+missing iterator methods. This script supplies local Lean definitions
+for [position](../verification/aeneas/RelrPlanStd.lean),
+[flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 without using the Python-generated decoder.
@@ -149,11 +152,11 @@ connects these two Rust paths in Lean. The slices retain the production
 
 The harness lifts the relevant parts of `Elf::parse` and
 `Image::parse_with_rewrites` into functions. It supplies reduced structs,
-binds the header count to a local, and keeps only the dynamic scan's error
-text. The cold reader assumes an accepted little-endian ELF64 file.
-The mixed replay also checks the identity and section bounds described
-below. Full ELF admission, symbol handling, architecture selection and
-initialization of unrelated caches remain outside this proof.
+binds the header count to a local and retains the dynamic scan and the
+Android relocation check as separate functions. The cold reader assumes
+an accepted little-endian ELF64 file. Mixed replay checks admission for
+the fields it uses. Architecture selection, unrelated ELF checks and
+cache initialization remain outside this proof.
 
 ## Editing the reopened table
 
@@ -227,23 +230,61 @@ needs an independent safety assumption.
 
 ## Mixed edits
 
-[Mixed.replay](../verification/aeneas/RelrMixed.lean) compares two runs for
-any finite history of admissible requests. Each step reads the current
-RELR table and binds the patch to the section directory in the current
-file. A queued change to a section header or name therefore affects the
-next step. `Mixed.lookupEq` uses the extracted dynamic tag search to find
-`DT_RELA`, `DT_RELASZ` and optional `DT_RELACOUNT`, then looks up the file
-offset through the first matching load segment. The RELR editor returns
-the records that still need RELA entries. The extracted caller tries a
-sparse update only when there is neither an export rebuild nor a TLS
-template. A final refusal preserves the old bytes and reservations.
-Lean compares every attempt and the final state.
+[Mixed.replay](../verification/aeneas/RelrMixed.lean) compares the Aeneas
+run with an executable specification for any finite list of admissible
+edits. Each attempt reopens the current bytes. A commit can change which
+sections, tags and relocations the next attempt sees. The theorem compares
+every outcome, the final file and the reservations.
 
+[Mixed.stepEq](../verification/aeneas/RelrMixed.lean) distinguishes an
+invalid image, a rejected plan and an edit that reached the RELR writer.
+[Mixed.editEq](../verification/aeneas/RelrRelaStep.lean) follows the
+remaining rows through sparse or whole-table publication. The caller
+applies a successful queue once, including the supplied prefix. It
+discards the working state and queue on failure, then processes the next
+request. A failed Rust call can still have writes in its temporary queue.
+
+* [checkHeaderEq and checkImageEq](../verification/aeneas/RelrRelaOpen.lean)
+  check the ELF identity, complete 64-byte header, section extent and
+  program headers. [programBounds](../verification/aeneas/RelrProgramBounds.lean)
+  covers checked offset failures and the first incomplete segment.
+  [reopenExact](../verification/aeneas/RelrColdRead.lean) follows the
+  first dynamic segment. Rust reads both words of an entry before
+  stopping at a zero tag. An incomplete read fails. Fewer than 16 bytes
+  left in the declared segment end the scan. Either Android packed
+  relocation tag before the terminator rejects the image.
+* [inspectEq](../verification/aeneas/RelrRelaOpen.lean) checks slot
+  allocation and binds the requested patch to the current directory.
+  [readRequestEq and checkExportsEq](../verification/aeneas/RelrResolve.lean)
+  follow the early return in the symbol writer and the requested rebuild.
+  An absent `SHT_DYNSYM` skips the rebuild. An unreadable first match
+  rejects it. A failed slot request, malformed symbol name or rejected
+  import selection stops the attempt before the RELR writer, even if no
+  RELA entries would remain.
+* [readAt and roundTrip](../verification/aeneas/RelrRelaRead.lean)
+  cover `Rela::read` for every byte slice and `usize` offset. A short
+  or overflowing range returns `None`. Otherwise the low and high halves
+  of `r_info` give the type and symbol, and all signed addend bits
+  survive a round trip. The [extraction](../scripts/extract-relr-rela.sh)
+  keeps Rust's checked slice, conversions and field projections. It
+  checks the packed ABI and models the unaligned bytemuck copy by three
+  little-endian word loads on a little-endian host.
+* [lookupEq](../verification/aeneas/RelrRelaTags.lean) finds the first
+  address, size and optional count tags. The sparse path uses the
+  reservation's file offset. Only a whole-table retry calls
+  [Image::rela_dyn](../verification/aeneas/RelrRelaDestination.lean).
+  It uses the first matching load mapping and reads complete 24-byte
+  rows from the checked span. A missing tag, unmapped address or bad
+  span leaves no usable table. [fallbackEq](../verification/aeneas/RelrRelaDestination.lean)
+  checks the resulting branch. With no residual rows the caller commits
+  the packed work alone and preserves the RELA reservation. Otherwise
+  it refuses the edit.
 * [bypass and checkpoint](../verification/aeneas/RelrCaller.lean)
   check the Rust branch, queue length and `truncate` in `rela_dyn`.
+  Export rebuilds and TLS templates bypass the sparse path.
   The extraction uses a callback for `in_place`. On the bypass path
   the callback need not succeed or even terminate. On the sparse path,
-  [routeEq](../verification/aeneas/RelrMixed.lean) supplies the staged
+  [routeEq](../verification/aeneas/RelrSparseRoute.lean) supplies the staged
   writes from the transfer and encoding proofs. Even when capacity runs
   out after staging, the whole-table writer starts with exactly the
   original RELR queue. The prior and tentative writes must fit in a Rust
@@ -252,6 +293,13 @@ Lean compares every attempt and the final state.
   checks the production extent macro. A missing count, mismatched
   address or size, invalid span, excessive relative count or more than
   4,096 nonrelative rows rules out an in-place update.
+* [holesEq, incomingEq and othersEq](../verification/aeneas/RelrSparseCollect.lean)
+  derive the ascending hole indices, incoming relative and nonrelative
+  groups, and surviving old tail from the Rust read and filter closures.
+  The extraction models ordered Rayon collection by a sequential range.
+  The [partition contract](../verification/aeneas/RelrRelaStd.lean)
+  requires a fresh slice and a pure predicate. Lean models prepending
+  the survivors with `splice` as concatenation.
 * [sparseTransfers](../verification/aeneas/RelrSparseFill.lean) checks
   the production `fill_relatives!` macro with a slice for old rows and
   a log for writes. Given the ascending indices of the removed rows and
@@ -261,9 +309,11 @@ Lean compares every attempt and the final state.
   strictly increasing, as required by the trusted `usize` binary search.
   The first two loops use `for` because Aeneas cannot yet translate
   `for_each` borrowing a writer that already holds a mutable borrow.
-* [sparseWrites](../verification/aeneas/RelrSparseWrite.lean) uses that
-  log with the extracted arithmetic, encoder and capacity check.
-  Success updates size and count only among the directory tags.
+* [sparseStageInto](../verification/aeneas/RelrSparseWrite.lean) applies
+  the log and the serialized tail to Rust's `Writes` and checks capacity.
+  [stageSliceEq and routeEq](../verification/aeneas/RelrSparseRoute.lean)
+  connect collection, staging, checkpoint and tag updates. A successful
+  sparse edit changes only the size and count tags.
   [sparseResult](../verification/aeneas/RelrSparseResult.lean) reads
   the queue back from the byte store. For an initially partitioned
   table that fits, with the two tag fields outside the new data, the
@@ -287,15 +337,15 @@ Lean compares every attempt and the final state.
   The extracted release loop appends removals for the unused suffix
   of each old slot list. Lean models the binding maps, inserts, allocator
   calls and iteration over requests. A rejected request or allocation
-  aborts the modeled rebuild.
+  aborts the attempt.
 * [localEditEq](../verification/aeneas/RelrSlot.lean) checks the Rust
   decision for each TLS slot. Creation appends the refill rows. Removal
   deletes every matching local row and fails if there are none. An update
   with a relocation changes only the first match. If it finds none,
   [slotEq and retellEq](../verification/aeneas/RelrRetell.lean) check the
   fallback to the first matching `.rela.plt` row, including the Rust addend
-  address calculation and failure when that row is missing. The proof
-  assumes space for at most one new row per slot and a bound on the
+  address calculation, `Writes::put` and failure when that row is missing.
+  The proof assumes space for at most one new row per slot and a bound on the
   second word of a pair. Replay derives the PLT bounds from the file.
 * [Directory.readEq](../verification/aeneas/RelrDirectory.lean) reads
   the section table offset, count and section-name index. It handles
@@ -315,11 +365,12 @@ Lean compares every attempt and the final state.
 * [Directory.pltEq](../verification/aeneas/RelrSectionLookup.lean)
   follows the TLS caller's `unwrap_or_default`. A missing header gives
   no table. An unreadable section keeps its file offset and has no rows.
-  [Mixed.pltRows and pltRoom](../verification/aeneas/RelrMixed.lean)
+  [Mixed.pltRows and pltRoom](../verification/aeneas/RelrRelaWhole.lean)
   show that each complete 24-byte record in the slice agrees with the
   record at its absolute file offset and that the addend address fits.
-  The scan ignores a partial trailing record. A queued change to a
-  section header or its name affects lookup on the next edit.
+  [readChunks](../verification/aeneas/RelrRelaRead.lean) checks the
+  extracted reader at offset zero in each complete chunk. The scan
+  ignores a partial trailing record.
 * [Dynsym.readEq and atEq](../verification/aeneas/RelrSymbol.lean)
   check Rust's `Symbol::read` and the read closure in `Elf::symbols`.
   Each complete 24-byte ELF64 row yields the name offset, `st_info`,
@@ -386,9 +437,9 @@ Lean compares every attempt and the final state.
   the scan. Lean models iteration and proves the surviving indices are
   in bounds. The proof checks the Rust sort key `hash % buckets` for
   nonzero bucket counts. The [stable sort contract](../verification/aeneas/RelrOrderingStd.lean)
-  preserves candidate order within each bucket. Mixed replay assumes a
-  successful scan, a matching hash header or no hashed exports, and
-  representable table sizes.
+  preserves candidate order within each bucket. Replay checks the scan
+  result. The model also checks hash header compatibility, index limits
+  and table sizes before constructing the renumbering plan.
 * [Indices.buildEq](../verification/aeneas/RelrIndex.lean) checks the
   Rust loops that build the renumbering map. They number surviving
   imports, append new import indices and map both old symbols and
@@ -408,16 +459,17 @@ Lean compares every attempt and the final state.
   captured state, and proves the exact order in each group.
 * [encodeRow](../verification/aeneas/RelrWire.lean) checks the 24-byte
   ELF64 encoding. Extraction specializes the generic little-endian stores
-  to unsigned and signed 64-bit words. `Mixed.readEncoded` proves that
-  reading the stored bytes recovers every field.
-* [residualWrites](../verification/aeneas/RelrResidual.lean) uses the
-  extracted ordering, encoder and capacity check. Lean assembles the
-  write queue and the values for address, size and optional relative count.
-* [elfIdentity](../verification/aeneas/RelrIdentity.lean) covers every
-  input length. [sectionBounds](../verification/aeneas/RelrSections.lean)
-  composes the extracted field and array checks for a complete header,
-  including extended counts in section zero. Mixed replay requires a
-  valid section extent at each step.
+  to unsigned and signed 64-bit words.
+  [serializeEq](../verification/aeneas/RelrRelaEncode.lean) checks the
+  shared `flat_map` and collection used by both writers.
+* [residualWrites](../verification/aeneas/RelrResidual.lean) combines
+  Rust's stable ordering, serialization, capacity check and publication.
+  If the rebuilt table exceeds capacity the writer refuses before appending
+  its data. [setTag, wholeTags and sparseTags](../verification/aeneas/RelrRelaTags.lean)
+  check the setter's lookup, value offset, bytes and queue order. A
+  whole-table commit publishes data, address, size and the relative
+  prefix length if `DT_RELACOUNT` exists. [wholeEq](../verification/aeneas/RelrRelaWhole.lean)
+  ties this to the filtered, edited and renumbered rows.
 * [mappedStore](../verification/aeneas/RelrMapped.lean) checks a sequential
   execution against the byte-level queue, including overlapping writes.
   Each operation calls the extracted Rust bounds check. A slice replacement
@@ -425,24 +477,37 @@ Lean compares every attempt and the final state.
   checks each piece at the copy. The parallel scheduler, pointer operations
   and file I/O remain outside Aeneas.
 
-Each step assumes an existing mapped RELA table with address and size
-tags, valid arithmetic bounds and admissible committed writes. The caller
-supplies the reservation, machine and relocation kind, membership predicates,
-TLS requests, old slots and allocator results. For a symbol rebuild it
-also supplies the patch's name lists and new import count. Replay locates
-the PLT relocations, dynamic symbols, linked strings, extended indices and
-GNU hash table in the current file. It decodes the symbols and computes
-the stored hashes, retired names by index and existing-name lookups. Admissibility
-requires a successful plan for each requested rebuild using those bytes.
-Deciding whether a rebuild is required, writing the symbol sections, handling
-missing RELA destinations and the unsafe row load remain outside this
-proof. Lean models the collection of holes and
-arrivals, iteration over whole-table filters and TLS requests, the PLT
-scan, tag setters and queue assembly.
-The [older pipeline](relr-pipeline.md) still checks the Rust caller's
-publication sequence and sparse iterator graph. The [Rust replay
-test](../crates/bald-elf-replace-tables/src/replay.rs) compares the
-complete mapped file with sequential writes after every transition.
+### Assumptions and checks
+
+[Mixed.Ready and Admissible](../verification/aeneas/RelrMixed.lean)
+require the decoder budget after the ELF header checks and room for
+the dynamic scan's unchecked additions after the program headers pass.
+For an accepted image, the shared reader conditions still require a
+bounded load layout, program header array and first dynamic segment.
+Each reachable editor path needs room for its byte offsets, slot
+arithmetic and vectors. Committed writes must fit the file and avoid
+the ELF header and program headers. The proof carries these reader
+conditions forward. Neither a usable RELA table nor a successful
+rebuild is a premise.
+
+The caller supplies the reservation, machine, relocation kind, membership
+predicates, TLS requests, old slots and allocator results. It chooses
+whether to request a symbol rebuild and supplies the patch's name lists
+and new import count. Deciding when unchanged names permit an in-place
+symbol edit, writing symbol and string sections, and deriving these
+inputs from the full planner remain separate work. Lean composes
+the extracted functions and models iteration over the whole-table filters,
+TLS requests and PLT search. The byte-copy, standard library and ordered
+parallel collection contracts above remain trusted.
+
+[Executable histories](../verification/aeneas/RelrRelaTests.lean) cover
+invalid images, rejected plans, retries and packed-only publication.
+[Production caller tests](../crates/bald-elf-replace-tables/tests/unit/rela.rs)
+exercise the Rust parser, `rela_dyn`, real write queue and mapped bytes.
+The [Rust replay test](../crates/bald-elf-replace-tables/src/replay.rs)
+compares the complete mapped file with sequential writes after every
+transition. The [older pipeline](relr-pipeline.md) still runs its own
+checks of the caller and sparse iterator graph.
 
 ## Connecting the two Lean versions
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the RELR encoder, settlement, writer, reader and editor in both overflow modes.
+# Check RELR and mixed RELR/RELA replay in both overflow modes.
 set -euo pipefail
 if (( $# != 1 )); then
     echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
@@ -450,8 +450,8 @@ RS
     grep -Fq '[b".dynsym", b".dynstr", b".gnu.hash",' "$dynsym"
     grep -Fq 'let shape = match image.elf.find(NAMES[2])' "$dynsym"
     grep -Fq 'image.elf.find(b".rela.plt").map(|i| (image.elf.sections[i].offset, image.elf.bytes(i).unwrap_or_default()))' "$tls"
-    grep -Fq 'table.as_chunks::<RELA_SIZE>().0.iter().map(|record| Rela::read(record, 0))' "$tls"
     grep -Fq 'first.u64_le::<32>()' "$view"
+    bash "$root/scripts/extract-relr-rela.sh" "$root"
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -468,6 +468,14 @@ extract() {
         "$out/$crate.rs"
     "$fork/bin/aeneas" -backend lean -sequential -no-progress-bar -abort-on-error "$@" "$crate.llbc"
     "$lean" -DwarningAsError=true -o "$module.olean" "$module.lean"
+}
+
+check_axioms() {
+    local name="$1"
+    grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log || {
+        echo "Missing or unexpected axiom report for $name (overflow-checks=$mode)" >&2
+        exit 1
+    }
 }
 
 for mode in no yes; do
@@ -491,9 +499,13 @@ for mode in no yes; do
                 # Keep only the unrelated hash declaration. Supply local
                 # contracts for ordering, vectors, slice searches and offset conversion.
                 sed -n '1,/^open bald_elf_relr$/p; /^axiom Isize.Insts.CoreHashHash.hash/,+1p' "$template" > "BaldElfRelr/$mod.lean"
-                cat "$root/verification/aeneas/"Relr{Ordering,Plan}Std.lean >> "BaldElfRelr/$mod.lean"
+                cat "$root/verification/aeneas/"Relr{Ordering,Plan,Rela}Std.lean >> "BaldElfRelr/$mod.lean"
             else
-                cp "$template" "BaldElfRelr/$mod.lean"
+                # The flat-map and array iterator states are concrete. Only
+                # the unrelated MaybeUninit placeholder remains opaque.
+                sed -n '1,/^set_option maxRecDepth /p; /^axiom core.mem.maybe_uninit.MaybeUninit /p' \
+                    "$template" > "BaldElfRelr/$mod.lean"
+                cat "$root/verification/aeneas/RelrRelaIter.lean" >> "BaldElfRelr/$mod.lean"
             fi
         fi
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
@@ -504,15 +516,17 @@ for mode in no yes; do
     for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrFile RelrPublish RelrLoad \
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen \
         RelrLookup RelrImage RelrCollect RelrRelatives \
-        RelrFields RelrHeaders RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
+        RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
-        RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
+        RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
         RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
         RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored \
         RelrSymbol RelrDynsym RelrHashCache \
-        RelrDirectory RelrSectionLookup RelrRetell RelrMixed; do
+        RelrDirectory RelrSectionLookup RelrRetell RelrResolve \
+        RelrRelaRead RelrRelaDestination RelrRelaWhole RelrSparseCollect RelrSparseRoute \
+        RelrRelaStep RelrRelaOpen RelrMixed RelrRelaTests; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -521,7 +535,7 @@ for mode in no yes; do
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
-        sparseAdmission sparseTransfers sparseStage sparseWrites sparseResult Changes.symbolEq Changes.payloadEq \
+        sparseAdmission sparseTransfers sparseStageInto sparseStage sparseWrites sparseResult Changes.symbolEq Changes.payloadEq \
         Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq \
         Changes.Refills.chooseEq Changes.Refills.releaseEq Changes.Refills.buildEq \
         Changes.Selection.orderEq Changes.Selection.classifyEq Changes.Selection.collectEq Changes.Selection.buildEq \
@@ -530,16 +544,23 @@ for mode in no yes; do
         Changes.Gnu.recoverEq Changes.Gnu.recoverOriginal Changes.Gnu.storedEq Changes.Gnu.cacheEq Changes.Gnu.ready \
         Changes.Dynsym.readEq Changes.Dynsym.atEq Changes.Dynsym.tableEq Changes.Dynsym.indexEq \
         Changes.Dynsym.filterEq Changes.Dynsym.missingIndex \
-        Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
+        Changes.localEditEq Changes.putLazy Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq \
         Directory.rowEq Directory.readEq Directory.findNamedEq Directory.pltEq \
         Directory.gatherEq Directory.locateEq Directory.complete \
-        Mixed.lookupEq Mixed.readEncoded Mixed.pltRows Mixed.pltRoom Mixed.replay; do
-        grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+        Reader.shortSegment Reader.programBounds Reader.scanRows Reader.directoryExact Reader.reopenExact \
+        Changes.checkExportsEq Changes.readRequestEq Changes.resolveEq Residual.serializeEq \
+        Mixed.lookupEq Mixed.tagRoom Mixed.setTag Mixed.setMissing Mixed.sparseTags Mixed.fullTable Mixed.wholeTags \
+        Mixed.readAt Mixed.readEncoded Mixed.roundTrip Mixed.readChunks Mixed.relaDynEq Mixed.fallbackEq \
+        Mixed.pltRows Mixed.pltRoom Mixed.readLazyEq Mixed.wholeEq \
+        InPlace.holesEq InPlace.incomingEq InPlace.othersEq Mixed.stageSliceEq Mixed.trySparseEq Mixed.routeEq \
+        Mixed.rows Mixed.editEq Mixed.checkHeaderEq Mixed.supportedEq Mixed.checkImageEq \
+        Mixed.inspectEq Mixed.stepEq Mixed.replay; do
+        check_axioms "Relr.Extracted.$name"
     done
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do
-        grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+        check_axioms "$name"
     done
     for name in decode table relatives Table.rewrite rewrite; do
-        grep -Fxq "'bald_elf_relr.decode.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+        check_axioms "bald_elf_relr.decode.$name"
     done
 done

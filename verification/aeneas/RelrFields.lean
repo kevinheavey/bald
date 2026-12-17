@@ -72,6 +72,19 @@ theorem asScalar {ty : UScalarTy} (x : UScalar ty) : scalar x.val = x := by
   unfold scalar
   rw [UScalar.val, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
+theorem timesSize (x y : Std.Usize) (fits : x.val * y.val ≤ Std.Usize.max) :
+    (x * y : Result Std.Usize) = ok (x.wrapping_mul y) ∧ (x.wrapping_mul y).val = x.val * y.val := by
+  have val : (x.wrapping_mul y).val = x.val * y.val := by
+    rw [Std.Usize.wrapping_mul_val_eq, Nat.mod_eq_of_lt]
+    rw [UScalar.size_def]
+    rw [Std.Usize.max_def, Std.Usize.numBits_def] at fits
+    have : 0 < 2 ^ UScalarTy.Usize.numBits := by positivity
+    omega
+  have spec := UScalar.mul_spec (x := x) (y := y) (by rw [UScalar.max_USize_eq]; exact fits)
+  refine ⟨?_, val⟩
+  cases e : (x * y : Result Std.Usize) <;> rw [e] at spec <;> simp at spec
+  exact congrArg ok (UScalar.val_eq_imp _ _ (by omega))
+
 theorem plusSize (x y : Std.Usize) (h : x.val + y.val ≤ Std.Usize.max) :
     (x + y : Result Std.Usize) = ok (Std.Usize.wrapping_add x y) ∧
     (Std.Usize.wrapping_add x y).val = x.val + y.val := by

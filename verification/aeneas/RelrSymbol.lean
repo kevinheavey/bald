@@ -42,18 +42,6 @@ theorem readEq (s : Text) (p : Std.Usize) (fits : p.val + 24 ≤ s.val.length) :
     a4,a5,a6,a8,a16,b4,b5,List.getElem?_eq_getElem f4,List.getElem?_eq_getElem f5,
     r,r6,r8,r16,← v,← v6,← v8,← v16,asScalar,widen]
 
-private theorem times (x y : Std.Usize) (fits : x.val * y.val ≤ Std.Usize.max) :
-    (x * y : Result Std.Usize) = ok (x.wrapping_mul y) ∧ (x.wrapping_mul y).val = x.val * y.val := by
-  have val : (x.wrapping_mul y).val = x.val * y.val := by
-    rw [Std.Usize.wrapping_mul_val_eq, Nat.mod_eq_of_lt]
-    rw [UScalar.size_def]
-    rw [Std.Usize.max_def, Std.Usize.numBits_def] at fits
-    have : 0 < 2 ^ UScalarTy.Usize.numBits := by positivity
-    omega
-  obtain ⟨r,run,prod⟩ := returned (UScalar.mul_spec (x := x) (y := y)
-    (by rw [UScalar.max_USize_eq]; exact fits))
-  exact ⟨run.trans (congrArg ok (UScalar.eq_of_val_eq (prod.trans val.symm))),val⟩
-
 def count (t : Table) := t.data.val.length / 24
 
 theorem countEq (t : Table) : symbol_count t.data = ok (idx (count t)) := by
@@ -74,8 +62,8 @@ theorem atEq (t : Table) (i : Std.Usize) (h : i.val < count t) :
     symbol_at t.data t.extended i = ok (entry t i.val) := by
   unfold count at h
   have bound := t.data.property
-  obtain ⟨a,b⟩ := times i 24#usize (by simp; omega)
-  obtain ⟨c,d⟩ := times i 4#usize (by simp; omega)
+  obtain ⟨a, b⟩ := timesSize i 24#usize (by simp; omega)
+  obtain ⟨c, d⟩ := timesSize i 4#usize (by simp; omega)
   have row := readEq t.data (i.wrapping_mul 24#usize) (by simp [b]; omega)
   have sentinel : core.convert.num.FromU32U16.from SHN_XINDEX = 65535#u32 := by
     rw [SHN_XINDEX]; rfl

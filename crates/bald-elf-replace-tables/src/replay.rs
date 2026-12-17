@@ -185,3 +185,5 @@ fn all_mixed_three_slot_transitions_reopen_the_intended_records() {
         }
     });
 }
+
+include!("../tests/unit/rela.rs");
