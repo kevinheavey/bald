@@ -42,3 +42,6 @@ workspace = true
 bald-test-support-par.workspace = true
 bald-input-parse = { path = "../bald-input-parse" }
 tempfile.workspace = true
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+fearless_simd.workspace = true

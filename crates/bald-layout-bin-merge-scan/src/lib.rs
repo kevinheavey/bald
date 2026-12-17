@@ -192,46 +192,31 @@ const FX_MERGE_SEED2: u64 = 0x1319_8a2e_0370_7344;
 #[cfg(target_pointer_width = "64")]
 const FX_MERGE_ZERO_GUARD: u64 = 0xa409_3822_299f_31d0;
 
-#[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
+#[cfg(target_pointer_width = "64")]
 #[inline]
-fn load_merge_hash_scan_16(data: *const u8) -> (u64, u64, usize) {
-    use core::arch::x86_64::{
-        __m128i, _mm_cmpeq_epi8, _mm_cvtsi128_si64, _mm_loadu_si128, _mm_movemask_epi8, _mm_setzero_si128,
-        _mm_unpackhi_epi64,
+fn load_merge_hash_scan_16(data: &[u8; 16]) -> (u64, u64, usize) {
+    let x = u64::from_le_bytes(data[..8].try_into().unwrap());
+    let y = u64::from_le_bytes(data[8..].try_into().unwrap());
+    #[cfg(target_arch = "x86_64")]
+    let zero = {
+        use fearless_simd::{Level, SimdBase, SimdMask, u8x16};
+        let s = Level::baseline().as_sse2().expect("SSE2 is baseline on x86-64");
+        let mask = u8x16::from_slice(s, data).simd_eq(0u8).to_bitmask();
+        if mask == 0 { 16 } else { mask.trailing_zeros() as usize }
     };
-
-    // SAFETY: the caller proves that 16 bytes are available. SSE2 is part of
-    // the x86-64 baseline, so this needs no runtime feature dispatch.
-    unsafe {
-        let block = _mm_loadu_si128(data.cast::<__m128i>());
-        let hi = _mm_unpackhi_epi64(block, block);
-        let mask = _mm_movemask_epi8(_mm_cmpeq_epi8(block, _mm_setzero_si128())) as u32;
-        (
-            u64::from_le(_mm_cvtsi128_si64(block) as u64),
-            u64::from_le(_mm_cvtsi128_si64(hi) as u64),
-            if mask == 0 { 16 } else { mask.trailing_zeros() as usize },
-        )
-    }
-}
-
-#[cfg(all(target_pointer_width = "64", not(target_arch = "x86_64")))]
-#[inline]
-fn load_merge_hash_scan_16(data: *const u8) -> (u64, u64, usize) {
-    // SAFETY: the caller proves that 16 bytes are available.
-    unsafe {
-        let x = u64::from_le(data.cast::<u64>().read_unaligned());
-        let y = u64::from_le(data.add(8).cast::<u64>().read_unaligned());
+    #[cfg(not(target_arch = "x86_64"))]
+    let zero = {
         let zx = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
         let zy = y.wrapping_sub(0x0101_0101_0101_0101) & !y & 0x8080_8080_8080_8080;
-        let zero = if zx != 0 {
+        if zx != 0 {
             zx.trailing_zeros() as usize / 8
         } else if zy != 0 {
             8 + zy.trailing_zeros() as usize / 8
         } else {
             16
-        };
-        (x, y, zero)
-    }
+        }
+    };
+    (x, y, zero)
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -293,11 +278,8 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
     // Two rustc-hash rounds at a time. With no NUL they are independent:
     // round two consumes the old s1 while round one consumes the old s0.
     while pos + 32 <= data.len() {
-        // SAFETY: the loop guard bounds both 16-byte loads.
-        let ((w0, w1, z0), (w2, w3, z1)) = unsafe {
-            let p = data.as_ptr().add(pos);
-            (load_merge_hash_scan_16(p), load_merge_hash_scan_16(p.add(16)))
-        };
+        let (w0, w1, z0) = load_merge_hash_scan_16(data[pos..pos + 16].try_into().unwrap());
+        let (w2, w3, z1) = load_merge_hash_scan_16(data[pos + 16..pos + 32].try_into().unwrap());
         if z0 != 16 || z1 != 16 {
             let rel = if z0 != 16 {
                 z0
@@ -327,8 +309,7 @@ fn scan_merge_string_hash<const H2: bool>(strings: MergeStringData<'_>) -> (usiz
     }
 
     while pos + 16 <= data.len() {
-        // SAFETY: the loop guard bounds the 16-byte load.
-        let (x, y, zero) = unsafe { load_merge_hash_scan_16(data.as_ptr().add(pos)) };
+        let (x, y, zero) = load_merge_hash_scan_16(data[pos..pos + 16].try_into().unwrap());
         if zero != 16 {
             return finish(pos + zero + 1, s0, s1, u0, u1);
         }

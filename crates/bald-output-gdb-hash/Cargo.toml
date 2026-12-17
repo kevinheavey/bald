@@ -10,3 +10,7 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+bald-par.workspace = true
+fearless_simd.workspace = true

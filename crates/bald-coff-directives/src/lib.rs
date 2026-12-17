@@ -122,18 +122,16 @@ static SPECIAL: [bool; 256] = {
 #[inline]
 fn plain_len(data: &[u8]) -> usize {
     let at = 0;
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     let mut at = at;
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", feature = "simd"))]
     while at + 16 <= data.len() {
-        use core::arch::x86_64::{_mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8};
-        // SAFETY: SSE2 is part of x86-64, and the load reads data[at..at + 16].
-        let mask = unsafe {
-            let bytes = _mm_loadu_si128(data.as_ptr().add(at).cast());
-            let is = |byte: u8| _mm_cmpeq_epi8(bytes, _mm_set1_epi8(byte as i8));
-            let blank = _mm_or_si128(_mm_or_si128(is(b' '), is(b'\t')), _mm_or_si128(is(b'\r'), is(b'\n')));
-            _mm_movemask_epi8(_mm_or_si128(blank, _mm_or_si128(is(0), _mm_or_si128(is(b'\\'), is(b'"'))))) as u32
-        };
+        use fearless_simd::{Level, SimdBase, SimdMask, u8x16};
+        let s = Level::baseline().as_sse2().expect("SSE2 is baseline on x86-64");
+        let bytes = u8x16::from_slice(s, &data[at..at + 16]);
+        let blank = (bytes.simd_eq(b' ') | bytes.simd_eq(b'\t')) | (bytes.simd_eq(b'\r') | bytes.simd_eq(b'\n'));
+        let quoted = bytes.simd_eq(b'\\') | bytes.simd_eq(b'"');
+        let mask = (blank | (bytes.simd_eq(0u8) | quoted)).to_bitmask();
         if mask != 0 {
             return at + mask.trailing_zeros() as usize;
         }

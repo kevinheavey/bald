@@ -6,9 +6,10 @@ mod avx2;
 #[inline]
 pub fn symbol_hash(name: &[u8]) -> u32 {
     #[cfg(target_arch = "x86_64")]
-    if name.len() >= 32 && std::arch::is_x86_feature_detected!("avx2") {
-        // SAFETY: the feature check covers every vector instruction.
-        return unsafe { avx2::hash(name) };
+    if name.len() >= 32
+        && let Some(s) = avx2::token()
+    {
+        return avx2::hash(s, name);
     }
     scalar_hash(name)
 }
