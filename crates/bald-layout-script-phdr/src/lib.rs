@@ -684,6 +684,35 @@ pub fn validate_relocatable_flags(
     Ok(warnings.into_inner())
 }
 
+/// ld.lld's removeEmptyPTLoad drops a declared LOAD that no section,
+/// header or table is assigned to, though the header room stays reserved: kept, it maps at
+/// address zero past the other LOADs and the loader rejects the image.
+/// Returns how many it dropped.
+pub fn drop_memberless_loads(
+    sc: Option<&Sections>,
+    outputs: &[OutputSection],
+    order: &[OutputSectionId],
+    headers: Option<&mut Vec<Phdr>>,
+) -> Result<u64> {
+    let (Some(sc), Some(headers)) = (sc.filter(|sc| sc.lld), headers) else {
+        return Ok(0);
+    };
+    let members = phdr_members(sc, outputs, order)?;
+    let before = headers.len();
+    // A statement naming the segment keeps it even when its section is
+    // dropped as empty (LLD #94668).
+    let outputs = sc.commands().iter().filter_map(bald_script_sections::Command::output);
+    let mut kept = members.iter().zip(sc.phdrs()).map(|(members, decl)| {
+        decl.p_type != PT_LOAD
+            || decl.filehdr
+            || decl.phdrs
+            || !members.is_empty()
+            || outputs.clone().any(|output| output.phdrs.contains(&decl.name))
+    });
+    headers.retain(|_| kept.next().unwrap_or(true));
+    Ok((before - headers.len()) as u64)
+}
+
 /// Nonallocated file offsets settle after the loaded layout and its PHDRs.
 pub fn refresh_nonallocated(
     arch: bald_elf_types::Arch,

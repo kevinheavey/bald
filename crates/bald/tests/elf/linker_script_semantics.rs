@@ -6651,3 +6651,29 @@ fn lld_empty_input_output_starts_its_load() {
     Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
     assert_eq!(sym(&exe, "l2"), sym(&exe, "l1"));
 }
+
+/// ld.lld drops a declared LOAD no section is assigned to (removeEmptyPTLoad)
+/// but keeps its header room. Kept, it mapped address zero after the other
+/// LOADs, and the dynamic loader refused the library.
+#[test]
+fn lld_drops_a_load_without_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("f.s", ".text\n.globl foo\nfoo: mov $42, %eax\nret\n");
+    let script = t.write(
+        "e.ld",
+        "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; empty PT_LOAD; dyn PT_DYNAMIC; }\n\
+         SECTIONS { . = SIZEOF_HEADERS; .dynsym : { *(.dynsym) } :text .text : { *(.text*) }\n\
+         . = ALIGN(0x1000); .dynamic : { *(.dynamic) } :data :dyn .data : { *(.data*) } :data }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let lib = t.path("libe.so");
+    Command::new(&lld).args(["-shared", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&lib).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&lib).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    assert_eq!(text.lines().filter(|line| line.trim_start().starts_with("LOAD")).count(), 2, "{text}");
+    assert!(text.contains("There are 3 program headers"), "{text}");
+    let sections = section_table(&lib);
+    assert_eq!(sections.iter().find(|s| s.0 == ".dynsym").unwrap().1, 0x40 + 4 * 0x38, "{sections:x?}");
+}
+
