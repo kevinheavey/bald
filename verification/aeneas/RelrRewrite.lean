@@ -52,7 +52,7 @@ theorem rewriteFile {G : Type} (gn : GoneFn G) (g : G) (gone : Std.U64 → Bool)
   have ready := checkpointReady input safe budget
   have mapping (x) : fn.call (image, st) x = ok (locate image st x) :=
     mapped image st x ready.fits bounds
-  have resume := restartEdit fn gn (image, st) g (locate image st) gone mapping goneEq
+  have resume := restartEdit fn (core.ops.function.FnShared gn) (image, st) g (locate image st) gone mapping goneEq
     input safe budget st.relr s k w room
   obtain ⟨_, cold, rfl⟩ := returned (coldRead input ready.small ready.ph ready.dyn)
   rw [cold, WP.spec_ok] at resume ⊢

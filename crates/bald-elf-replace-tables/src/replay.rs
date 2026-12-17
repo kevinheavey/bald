@@ -140,7 +140,15 @@ fn walk(par: &Par, machine: u16, sequence: &[usize]) {
         writes.put(216, updated.used().to_le_bytes().to_vec());
         writes.put(248, count.to_le_bytes().to_vec());
         drop(image);
+        // Compare every byte, including padding and stale table tails,
+        // with the sequential queue semantics used by the replay proof.
+        let mut expected_file = file;
+        for (at, bytes) in &writes.bytes {
+            let start = usize::try_from(*at).unwrap();
+            expected_file[start..start + bytes.len()].copy_from_slice(bytes);
+        }
         writes.store_in(par, &mut file).unwrap();
+        assert_eq!(file, expected_file);
 
         let image = Image::parse(&file, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         assert_eq!(image.relative_count(), Some(count));

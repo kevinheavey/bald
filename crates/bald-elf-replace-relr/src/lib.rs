@@ -176,7 +176,7 @@ fn route<'a>(record: &'a Rela, relative: u32, file_offset: &impl Fn(u64) -> Opti
 pub fn rewrite(
     image: &Image<'_>,
     state: &mut State,
-    gone: &dyn Fn(u64) -> bool,
+    gone: &(impl Fn(u64) -> bool + ?Sized),
     new: &[Rela],
     relative: u32,
     asked: bool,

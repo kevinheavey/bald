@@ -193,13 +193,18 @@ macro_rules! store_overlaps {
     }};
 }
 
+#[inline]
+fn write_fits(length: usize, at: u64, size: usize) -> bool {
+    let end = usize::try_from(at).ok().and_then(|at| at.checked_add(size));
+    !end.is_none_or(|end| end > length)
+}
+
 // Keep the admission check and the raw copy together. This macro
 // requires an unsafe call site with an exclusive destination range.
 // Kani substitutes only the error payload.
 macro_rules! mapped_write {
     ($base:ident, $length:ident, $bytes:ident, $at:ident, $error:expr) => {{
-        let end = usize::try_from($at).ok().and_then(|at| at.checked_add($bytes.len()));
-        if end.is_none_or(|end| end > $length) {
+        if !$crate::write_fits($length, $at, $bytes.len()) {
             return Err($error);
         }
         std::ptr::copy_nonoverlapping($bytes.as_ptr(), ($base + $at as usize) as *mut u8, $bytes.len());
@@ -232,7 +237,7 @@ impl Writes {
     /// at a time).
     pub fn store_in(&self, par: &Par, file: &mut [u8]) -> std::io::Result<()> {
         let (base, length) = (file.as_mut_ptr() as usize, file.len());
-        self.store(par, &|bytes, at| {
+        self.store(par, length, &|bytes, at| {
             // SAFETY: this call borrows the whole file alone. `store`
             // sends overlapping ranges to one thread in their order.
             unsafe {
@@ -248,6 +253,7 @@ impl Writes {
     fn store(
         &self,
         par: &bald_par::Par,
+        length: usize,
         put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync),
     ) -> std::io::Result<()> {
         use rayon::iter::ParallelIterator as _;
@@ -259,6 +265,11 @@ impl Writes {
         let (mut reach, mut furthest) = (0u64, None);
         for &i in &by_place {
             let (at, bytes) = &self.bytes[i];
+            // Check the complete range before computing its end or
+            // dispatching any piece. Keep the check at the raw copy too.
+            if !write_fits(length, *at, bytes.len()) {
+                return Err(std::io::Error::other("a write is past the end of the output"));
+            }
             extend_sweep!(alone, reach, furthest, i, *at, bytes.len());
         }
         let pieces: Vec<(u64, &[u8])> = isolated_pieces!(self.bytes, alone).collect();
@@ -286,12 +297,55 @@ fn writes_that_meet_are_stored_in_their_order() {
         file.with(|file| file[at as usize..at as usize + bytes.len()].copy_from_slice(bytes));
         Ok(())
     };
-    bald_test_support_par::par(|par| writes.store(par, &put)).unwrap();
+    bald_test_support_par::par(|par| writes.store(par, 14 << 20, &put)).unwrap();
     let mut expected = vec![0u8; 14 << 20];
     for (at, bytes) in &writes.bytes {
         expected[*at as usize..*at as usize + bytes.len()].copy_from_slice(bytes);
     }
     assert!(file.into_inner() == expected);
+    let mut mapped = vec![0; expected.len()];
+    bald_test_support_par::par(|par| writes.store_in(par, &mut mapped)).unwrap();
+    assert!(mapped == expected);
+}
+
+#[test]
+fn invalid_range_is_rejected_before_any_mapped_copy() {
+    bald_test_support_par::par(|par| {
+        for at in [7, 8, u64::MAX - 1, u64::MAX] {
+            let mut writes = Writes::default();
+            writes.put(0, vec![1]);
+            writes.put(at, vec![2, 3]);
+            let mut file = [0; 8];
+            assert!(writes.store_in(par, &mut file).is_err());
+            assert_eq!(file, [0; 8]);
+        }
+    });
+}
+
+#[test]
+fn header_identity_and_section_table_bounds() {
+    let mut file = [0; 192];
+    file[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    for n in 0..64 {
+        assert!(Elf::parse(&file[..n]).is_none());
+    }
+    assert!(Elf::parse(&file[..64]).is_some());
+    for i in 0..6 {
+        file[i] ^= 1;
+        assert!(Elf::parse(&file).is_none());
+        file[i] ^= 1;
+    }
+    file[40] = 64;
+    // The extended count needs all of section zero even when it is zero.
+    assert!(Elf::parse(&file[..127]).is_none());
+    assert!(Elf::parse(&file[..128]).is_some());
+    file[96] = 2;
+    assert!(Elf::parse(&file[..191]).is_none());
+    assert_eq!(Elf::parse(&file).unwrap().sections.len(), 2);
+    file[96..104].fill(255);
+    assert!(Elf::parse(&file).is_none());
+    file[60] = 1;
+    assert_eq!(Elf::parse(&file[..128]).unwrap().sections.len(), 1);
 }
 
 pub fn string(table: &[u8], at: u32) -> Option<&[u8]> {

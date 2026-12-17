@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=6d5e0760eed2de7949d64fec61e065064a059119
+pin=09d7414b8f78de78eb944306a77317478cae1605
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -139,9 +139,37 @@ RS
         /^fn packable(/,/^}/p; /^fn retained(/,/^}/p
         /^enum Route/,/^}/p; /^fn route/,/^}/p' "$relr/lib.rs"
     sed '/^use super::/d; /^\/\/\/ Observe the appended/,$d; s/pub(super) fn rewrite/pub fn rewrite/' "$relr/edit.rs"
-    # Aeneas cannot translate a trait object. Keep the body and require
-    # the same Fn contract of a generic callback at this boundary.
-    sed -n '/^pub fn rewrite(/,/^}/p' "$relr/lib.rs" | sed 's/gone: \&dyn Fn/gone: impl Fn/'
+    sed -n '/^pub fn rewrite(/,/^}/p' "$relr/lib.rs"
+
+    # The identity gate, checked file spans and mapped-write guard.
+    echo 'pub fn identify(data: &[u8]) -> Option<()> {'
+    sed -n '/^        if data.get(\.\.4)/,/^        }/p' "$elf"
+    echo 'Some(()) }'
+    sed -n '/^pub fn range_end(/,/^}/p; /^pub fn array_end(/,/^}/p' "$root/crates/bald-binary-read/src/lib.rs"
+    sed -n '/^fn write_fits(/,/^}/p' "$elf"
+
+    # Whole-table RELA ordering and row encoding. Specialize Le::put_at
+    # to the two 8-byte little-endian primitives used by Rela::encode.
+    sed -n '/^struct Ordered</,/^}/p; /^impl.* Ordered</,/^}/p' "$root/crates/bald-elf-replace-tables/src/lib.rs"
+    # The Lean lookup adapter uses these ELF64 ABI constants.
+    types="$root/crates/bald-elf-types/src/lib.rs"
+    grep -Fxq 'pub const DT_RELA: i64 = 7;' "$types"
+    grep -Fxq 'pub const DT_RELASZ: i64 = 8;' "$types"
+    grep -Fxq 'pub const DT_RELACOUNT: i64 = 0x6fff_fff9;' "$types"
+    echo 'pub const RELA_SIZE: usize = 24;'
+    echo 'impl Rela {'
+    sed -n '/^    pub fn encode(self) -> \[u8; RELA_SIZE\]/,/^    }/p' "$elf" |
+        sed 's/Le::put_at::<u64>/put_unsigned/g;s/Le::put_at/put_signed/g'
+    echo '}'
+    endian="$root/crates/bald-binary-read/src/endian.rs"
+    grep -Fxq 'pub type Le = Order<false>;' "$endian"
+    body=$(sed -n '/^    fn put_at<T: Int>(/,/^    }$/p' "$endian" |
+        sed '1d;$d;s/^ *//;s/T::SIZE/8/g;s/v.to_bytes(Self::ENDIAN).as_ref()/\&v.to_le_bytes()/g')
+    for ty in unsigned signed; do
+        if [[ $ty == unsigned ]]; then scalar=u; else scalar=i; fi
+        echo "fn put_$ty(b: &mut [u8], at: usize, v: ${scalar}64) {"
+        echo "$body }"
+    done
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -177,7 +205,14 @@ for mode in no yes; do
         if [[ $mod == *External ]]; then
             template="BaldElfRelr/${mod}_Template.lean"
             [[ -f $template ]] || continue
-            cp "$template" "BaldElfRelr/$mod.lean"
+            if [[ $mod == FunsExternal ]]; then
+                # Keep only the unrelated hash declaration. Supply local
+                # contracts for Ordered's two standard-library calls.
+                sed '/^axiom Isize.Insts.CoreHashHash.hash/{n;q;}' "$template" > "BaldElfRelr/$mod.lean"
+                cat "$root/verification/aeneas/RelrOrderingStd.lean" >> "BaldElfRelr/$mod.lean"
+            else
+                cp "$template" "BaldElfRelr/$mod.lean"
+            fi
         fi
         "$lean" -DwarningAsError=true -o "BaldElfRelr/$mod.olean" "BaldElfRelr/$mod.lean"
     done
@@ -189,14 +224,16 @@ for mode in no yes; do
         RelrLookup RelrImage RelrCollect RelrRelatives \
         RelrFields RelrHeaders RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
-        RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay; do
+        RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
+        RelrOrder RelrWire RelrResidual RelrMapped RelrSections RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
     for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
-        tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits; do
+        tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
+        mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do

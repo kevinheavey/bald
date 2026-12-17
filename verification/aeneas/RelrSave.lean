@@ -42,6 +42,13 @@ private theorem unchanged (f : Store.File) (p : Nat) (ws : List Store.Write)
       rfl
     · rfl
 
+theorem savedByte (s : Bytes) (q : Queue) (h : Allowed s q) (p : Nat)
+    (hp : protectedByte (file s) p) (lt : p < s.val.length) :
+    (save s q).val[p]'(by simpa) = s.val[p] := by
+  have eq := unchanged (file s) p (writes q) fun w hw => (h w hw).2 p hp
+  simp only [save, Slice.from_val, List.getElem_ofFn, eq]
+  simp [Reader.file, lt, asScalar]
+
 open ReaderSpec in
 theorem preserved (s : Bytes) (q : Queue) (ok : Safe s.val.length (file s)) (h : Allowed s q) :
     Safe (save s q).val.length (file (save s q)) := by
@@ -50,10 +57,7 @@ theorem preserved (s : Bytes) (q : Queue) (ok : Safe s.val.length (file s)) (h :
   have equal (p : Nat) (hp : protectedByte (file s) p) :
       file (save s q) p = file s p := by
     have lt : p < s.val.length := by unfold protectedByte at hp; omega
-    have eq := unchanged (file s) p (writes q) fun w hw => (h w hw).2 p hp
-    rw [Reader.file, List.getElem?_eq_getElem (by simpa), Option.map_some, Option.getD_some]
-    simp only [save, Slice.from_val, List.getElem_ofFn, eq]
-    simp [Reader.file, lt, asScalar]
+    simp [Reader.file, lt, savedByte s q h p hp lt]
   have fields (p n : Nat) (fit : ∀ i < n, protectedByte (file s) (p + i)) :
       ReaderSpec.field (file (save s q)) p n = ReaderSpec.field (file s) p n := by
     unfold ReaderSpec.field ReaderSpec.read

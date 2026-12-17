@@ -16,10 +16,10 @@ The result does not require a second successful audit of the edited file.
 
 The [Aeneas proof](#independent-aeneas-proof) starts with file bytes.
 It recovers the RELR directory, decoded sites and signed addends. It
-also checks [one edit](#editing-the-reopened-table) and
-[repeated edits](#repeated-relr-edits) in Lean 4.36 without the Python
-translators. The existing mixed RELR and RELA history
-and the separate textual MIR checks still run under Lean 4.12.
+also checks [one edit](#editing-the-reopened-table), [repeated RELR
+edits](#repeated-relr-edits) and [mixed edits with whole-table RELA
+publication](#mixed-edits) in Lean 4.36 without the Python translators.
+The separate Lean 4.12 checks still cover the sparse writer and schedules.
 
 ## What is compiled
 
@@ -150,9 +150,10 @@ connects these two Rust paths in Lean. The slices retain the production
 The harness lifts the relevant parts of `Elf::parse` and
 `Image::parse_with_rewrites` into functions. It supplies reduced structs,
 binds the header count to a local, and keeps only the dynamic scan's error
-text. It assumes an accepted little-endian ELF64 file. It does not check
-admission of arbitrary files, section or symbol handling, architecture
-selection, or initialization of unrelated caches.
+text. The cold reader assumes an accepted little-endian ELF64 file.
+The mixed replay also checks the identity and section bounds described
+below. Full ELF admission, symbol handling, architecture selection and
+initialization of unrelated caches remain outside this proof.
 
 ## Editing the reopened table
 
@@ -199,9 +200,11 @@ every corresponding addend is queued in input order.
 
 The harness keeps just the four relevant reservations in `State` and
 the byte queue in `Writes`. It lifts the private edit module into its
-parent scope and replaces the outer `&dyn Fn` argument with a generic
-`impl Fn` having the same signature. The proof assumes a total removal
-predicate and leaves dynamic dispatch outside the model.
+parent scope. Production `rewrite` borrows a generic removal predicate
+and forwards it to `Table::rewrite`. The fork models calling through
+that reference. Extraction keeps the production signature and the
+proof requires the predicate to return its specified result on every
+address. No dynamic dispatch is needed for the production closures.
 
 ## Repeated RELR edits
 
@@ -222,10 +225,52 @@ and the program header array. [preserved](../verification/aeneas/RelrSave.lean)
 then proves the reader conditions survive all edits. No later file
 needs an independent safety assumption.
 
-The store models byte writes in a fixed-size file. This proof leaves
-file I/O, copy operations, scheduling, and processing residual RELA
-records outside the model. The [mixed-table history](relr-pipeline.md)
-still uses the separate Lean 4.12 pipeline.
+## Mixed edits
+
+[Mixed.replay](../verification/aeneas/RelrMixed.lean) compares two runs for
+any finite history of admissible requests. Each step reads the current
+RELR table. `Mixed.lookupEq` uses the extracted directory search to find
+`DT_RELA`, `DT_RELASZ` and optional `DT_RELACOUNT`, then looks up the file
+offset through the first matching load segment. The RELR editor returns
+the records that still need RELA entries. A Lean adapter removes old rows
+by address and appends those records. A refusal by either table discards
+the whole attempted patch. Success commits both queues in order. Lean
+checks every attempt, the final bytes and both reservations.
+
+* [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
+  sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
+  assume stable Boolean sorting and partition search on a partitioned
+  slice. The proof checks both callbacks are total and preserve their
+  captured state, and proves the exact order in each group.
+* [encodeRow](../verification/aeneas/RelrWire.lean) checks the 24-byte
+  ELF64 encoding. Extraction specializes the generic little-endian stores
+  to unsigned and signed 64-bit words. `Mixed.readEncoded` proves that
+  reading the stored bytes recovers every field.
+* [residualWrites](../verification/aeneas/RelrResidual.lean) uses the
+  extracted ordering, encoder and capacity check. Lean assembles the
+  write queue and the values for address, size and optional relative count.
+* [elfIdentity](../verification/aeneas/RelrIdentity.lean) covers every
+  input length. [sectionBounds](../verification/aeneas/RelrSections.lean)
+  composes the extracted field and array checks for a complete header,
+  including extended counts in section zero. Mixed replay requires a
+  valid section extent at each step.
+* [mappedStore](../verification/aeneas/RelrMapped.lean) checks a sequential
+  execution against the byte-level queue, including overlapping writes.
+  Each operation calls the extracted Rust bounds check. A slice replacement
+  models the unsafe copy. Rust checks complete ranges before dispatch, then
+  checks each piece at the copy. The parallel scheduler, pointer operations
+  and file I/O remain outside Aeneas.
+
+The caller supplies the destination reservation. Each step requires a
+mapped, in-bounds RELA table with address and size tags. The old table
+may reside elsewhere. The proof covers the whole-table case without TLS
+changes or symbol renumbering. It does not establish that a given patch
+will select this path or model missing destinations.
+The [older pipeline](relr-pipeline.md) still checks the Rust caller's
+publication sequence and the sparse in-place path. The [Rust replay
+test](../crates/bald-elf-replace-tables/src/replay.rs) exercises the
+in-place writer and compares the complete mapped file to sequential
+writes after every transition.
 
 ## Connecting the two Lean versions
 
