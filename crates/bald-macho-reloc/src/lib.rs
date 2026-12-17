@@ -427,19 +427,19 @@ pub fn apply_relocs_arm64(
                 let off = (s & 0xfff) as u32;
                 let mut output = relocation_field32(out, field, &obj.name)?;
                 let insn = output.read_le();
-                // A thread variable this image defines, with no __thread_ptrs
-                // slot (an incremental patch adds none), is addressed directly,
-                // as ld64 relaxes it: `ldr xT, [xN, slot]` becomes
-                // `add xT, xN, descriptor`.
+                // A thread variable defined here with no __thread_ptrs slot (an
+                // incremental patch adds none), or a GOT load of a definition here
+                // with no slot, is addressed directly: `ldr x` becomes `add x`.
                 let direct = match rtype {
                     ARM64_RELOC_TLVP_LOAD_PAGEOFF12 => tlv_target.is_none(),
-                    // A GOT load of a definition here with no slot: lld's
-                    // `ldr` to `add` relaxation.
                     ARM64_RELOC_GOT_LOAD_PAGEOFF12 => import_target.is_none() && local_got_target.is_none(),
                     _ => false,
                 };
                 if direct && insn & 0xffc0_0000 == 0xf940_0000 {
                     output.write_le(0x9100_0000 | (off << 10) | (insn & 0x3ff));
+                } else if direct {
+                    // Any other load would read the target, not its address.
+                    bail!("{}: GOT or TLV load at {p:#x} is not a 64-bit LDR", obj.name);
                 } else {
                     // The imm12 of an unsigned-offset LDR/STR counts ACCESS UNITS,
                     // not bytes, so the byte offset has to be shifted down by the

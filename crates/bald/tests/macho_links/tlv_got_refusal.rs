@@ -66,3 +66,25 @@ fn bundle_loader_exports_keep_their_thread_local_kind() {
     let (_, out) = t.link_to("plugin.bundle", &[&tlv], &sdk.with(&["-bundle", "-bundle_loader", host]));
     assert_success(&out, "a TLV load of the loader's thread-local variable");
 }
+
+/// A GOT load must be a 64-bit `ldr`: a narrower load of a slot the image
+/// defines cannot be relaxed to an `add`, and kept as a load it read the
+/// definition's bytes, not its address. Refused like ld64.lld's
+/// "invalid LDR" check.
+#[test]
+fn got_loads_narrower_than_a_pointer_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    for (name, load) in [("w.s", "ldr w0"), ("sw.s", "ldrsw x0")] {
+        let object = t.cc(
+            name,
+            &format!(
+                ".globl _main\n.p2align 2\n_main: adrp x8, _gv@GOTPAGE\n\
+                 {load}, [x8, _gv@GOTPAGEOFF]\nret\n.data\n.globl _gv\n.p2align 3\n_gv: .quad 1\n"
+            ),
+        );
+        let (_, out) = t.link_to(&format!("{name}.out"), &[&object], &["--no-fork", "-static", "-e", "_main"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{load} GOT load linked");
+        assert!(stderr.contains("is not a 64-bit LDR"), "{stderr}");
+    }
+}
