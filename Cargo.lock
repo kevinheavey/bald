@@ -11022,6 +11022,7 @@ dependencies = [
  "bald-macho-driver-paths",
  "bald-macho-input",
  "bald-macho-load-types",
+ "bald-macho-lto-weak",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -12195,6 +12196,17 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-lto-weak"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-lto",
+ "bald-macho-load-types",
+ "bald-macho-types",
  "rustc-hash",
 ]
 

@@ -122,11 +122,18 @@ pub fn indices<'a, 'link>(
     }
     // Keep every selected module even if weak-definition selection removed the
     // reference that originally brought it in. This is also stable for cycles.
+    // Inputs the walk did not reach (a member only generated code calls, as
+    // for a libcall) follow the reached ones in input order: left unranked,
+    // they would sort before every ranked input.
     for (index, node) in nodes.iter().enumerate() {
-        if !loaded[index]
-            && let Some(module) = node.module
-        {
-            result.push(module);
+        if !loaded[index] {
+            if let Some(ranks) = &mut ranks {
+                let rank = ranks.len();
+                ranks.entry(node.data).or_insert(rank);
+            }
+            if let Some(module) = node.module {
+                result.push(module);
+            }
         }
     }
     Ok(result)

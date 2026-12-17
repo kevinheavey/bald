@@ -4,7 +4,6 @@ mod archive;
 pub mod settings;
 #[cfg(test)]
 mod tests;
-mod weak;
 use bald_macho_driver_archive::lto::{Symbols as LtoModuleSymbols, select as select_lto_members};
 
 use anyhow::{Context, Result};
@@ -134,10 +133,11 @@ pub fn run_lto<'link>(
         let mut read_ranks = FxHashMap::default();
         if !index_only && let Some(eager) = &eager {
             order::indices(state, &lto, eager, roots, request.options.objc_load, Some(&mut read_ranks))?;
-            state.bitcode.sort_by_key(|input| read_ranks.get(&(input.bytes().as_ptr() as usize)).copied());
-            state.objects.sort_by_key(|object| read_ranks.get(&(object.data.as_ptr() as usize)).copied());
+            let rank = |data: *const u8| read_ranks.get(&(data as usize)).copied().unwrap_or(usize::MAX);
+            state.bitcode.sort_by_key(|input| rank(input.bytes().as_ptr()));
+            state.objects.sort_by_key(|object| rank(object.data.as_ptr()));
         }
-        let (visible_weak, strong_references) = weak::select(
+        let (visible_weak, strong_references) = bald_macho_lto_weak::select(
             state,
             &lto,
             (!read_ranks.is_empty()).then_some(&read_ranks),

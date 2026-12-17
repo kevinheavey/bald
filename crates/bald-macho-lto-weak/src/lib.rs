@@ -15,6 +15,10 @@ pub fn select(
     record_incremental: bool,
 ) -> Result<(NameSet, NameSet)> {
     let mut visible = FxHashSet::default();
+    // A copy from a -load_hidden archive is hidden whatever its visibility:
+    // it keeps no name visible, as `visibility::hidden_definitions` decides.
+    let prefixes: Vec<_> = state.hidden_archives.iter().map(|path| format!("{}(", path.display())).collect();
+    let from_hidden_archive = |name: &str| prefixes.iter().any(|prefix| name.starts_with(prefix.as_str()));
     let order = state.input_order.as_ref();
     let position = |data: &[u8]| {
         ranks
@@ -32,6 +36,7 @@ pub fn select(
     let mut private_defs: FxHashMap<&[u8], (u32, bool)> = FxHashMap::default();
     for input in &state.bitcode {
         let position = position(input.bytes());
+        let hidden_archive = input.name().is_some_and(from_hidden_archive);
         for (name, flags) in &input.metadata(session)?.symbols {
             let kind = flags & 0x700;
             if record_incremental && matches!(kind, 0x100 | 0x200 | 0x300) {
@@ -59,7 +64,7 @@ pub fn select(
             if flags & 0x700 == 0x400 {
                 strong.insert(name.to_vec());
             }
-            if kind == 0x300 && !matches!(flags & 0x3800, 0x800 | 0x1000 | 0x2800) {
+            if kind == 0x300 && !hidden_archive && !matches!(flags & 0x3800, 0x800 | 0x1000 | 0x2800) {
                 visible_ir_weak.insert(name.as_slice());
             }
             if flags & 0x700 == 0x300 && order.is_some() {
@@ -76,6 +81,7 @@ pub fn select(
     }
     for object in &mut state.objects {
         let position = position(object.data);
+        let hidden_archive = from_hidden_archive(&object.name);
         let losers: Vec<_> = (0..object.symbols.len())
             .filter(|&index| {
                 let symbol = object.symbols[index];
@@ -104,7 +110,11 @@ pub fn select(
                     object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
                     object.symbols[index].n_desc &= !N_WEAK_REF;
                     visible.insert(object.sym_name(&symbol).to_vec());
-                } else if weak_external && !symbol.is_private_ext() && symbol.n_desc & N_WEAK_REF == 0 {
+                } else if weak_external
+                    && !hidden_archive
+                    && !symbol.is_private_ext()
+                    && symbol.n_desc & N_WEAK_REF == 0
+                {
                     visible.insert(object.sym_name(&symbol).to_vec());
                 }
                 weak_external && weak.get(object.sym_name(&symbol)).is_some_and(|&ir| ir < position)

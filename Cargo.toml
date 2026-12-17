@@ -771,6 +771,7 @@ bald-macho-linkedit = { path = "crates/bald-macho-linkedit", version = "2.0.0" }
 bald-macho-literal-fold = { path = "crates/bald-macho-literal-fold", version = "4.0.0" }
 bald-macho-live = { path = "crates/bald-macho-live", version = "4.0.0" }
 bald-macho-live-state = { path = "crates/bald-macho-live-state", version = "6.0.0" }
+bald-macho-lto-weak = { path = "crates/bald-macho-lto-weak", version = "1.0.0" }
 bald-macho-load-types = { path = "crates/bald-macho-load-types", version = "5.0.0" }
 bald-macho-loh = { path = "crates/bald-macho-loh", version = "5.0.0" }
 bald-macho-map = { path = "crates/bald-macho-map", version = "4.0.0" }

@@ -217,3 +217,85 @@ fn hidden_archive_bitcode_does_not_hide_visible_weak_copies() {
         }
     }
 }
+
+/// The converse: when the only visible weak copy comes from a `-load_hidden`
+/// archive, the name is hidden, as in an all-native link, whichever copy is
+/// bitcode. A bitcode member's copy used to count as visible, and so did a
+/// native member's beside bitcode, which exported the name.
+#[test]
+fn hidden_archive_weak_copies_do_not_make_a_hidden_name_visible() {
+    let Some(t) = Md::with_tools() else { return };
+    let own_src = "__attribute__((weak, visibility(\"hidden\"))) long hv(void) { return 1; }\n\
+                   long needed(void);\nlong user(void) { return hv() + needed(); }\n";
+    let member_src = "__attribute__((weak)) long hv(void) { return 2; }\nlong needed(void) { return hv(); }\n";
+    for arch in ["arm64", "x86_64"] {
+        let tgt = target(arch);
+        for (own_lto, member_lto) in [("", ""), ("", "-flto"), ("-flto", ""), ("-flto", "-flto")] {
+            let tag = format!("{arch}{own_lto}{member_lto}");
+            let cc = |name: &str, src: &str, lto: &str| {
+                let flags: Vec<&str> = ["-O2", lto].into_iter().filter(|flag| !flag.is_empty()).collect();
+                t.compile(&["clang", "-target", &tgt], &format!("{name}{tag}.c"), src, &flags)
+            };
+            let own = cc("own", own_src, own_lto);
+            let member = cc("member", member_src, member_lto);
+            let archive = t.archive(&format!("libhv{tag}.a"), &[&member]);
+            let (path, out) = link(
+                &t,
+                &format!("libhv{tag}.dylib"),
+                arch,
+                &[&own],
+                &["-dylib", "-install_name", "@rpath/libhv.dylib", "-load_hidden", archive.to_str().unwrap()],
+            );
+            assert!(out.status.success(), "{tag}: {}", String::from_utf8_lossy(&out.stderr));
+            let exports = exports_text(&path);
+            assert!(!exports.contains("_hv"), "{tag}:\n{exports}");
+            let image = std::fs::read(&path).unwrap();
+            let hv: Vec<_> = symbol_table(&image).into_iter().filter(|s| s.name == "_hv").collect();
+            assert!(hv.iter().all(|s| s.n_type & N_EXT == 0), "{tag}: {hv:?}");
+        }
+    }
+}
+
+/// An archive member that only LTO's generated code calls (`___divti3` for a
+/// 128-bit division) loads after the command-line objects, so their weak
+/// definition prevails over the member's. With an object after the archive
+/// (an interleaved link), the member went unranked and sorted first.
+#[test]
+fn members_only_generated_code_calls_order_after_the_command_line() {
+    let Some(t) = Md::with_tools() else { return };
+    for arch in ["arm64", "x86_64"] {
+        let tgt = target(arch);
+        let cc = |name: &str, src: &str, flags: &[&str]| {
+            t.compile(&["clang", "-target", &tgt], &format!("{name}{arch}.c"), src, &[&["-O2"], flags].concat())
+        };
+        let main = cc(
+            "main",
+            "volatile long va = 1000, vb = 7;\nextern long wsel;\n\
+             long quotient(void) { __int128 a = va, b = vb; return (long)(a / b); }\n\
+             long *selected(void) { return &wsel; }\n",
+            &["-flto"],
+        );
+        let own = cc("own", "__attribute__((weak)) long wsel = 2;\n", &[]);
+        let runtime = cc(
+            "runtime",
+            "__int128 __divti3(__int128 a, __int128 b) { return a + b; }\n__attribute__((weak)) long wsel = 3;\n",
+            &[],
+        );
+        let after = cc("after", "int unrelated(void) { return 0; }\n", &[]);
+        let archive = t.archive(&format!("librt{arch}.a"), &[&runtime]);
+        for inputs in [vec![main.as_path(), &own, &archive], vec![&main, &own, &archive, &after]] {
+            let (path, out) = link(
+                &t,
+                &format!("libsel{arch}.dylib"),
+                arch,
+                &inputs,
+                &["-dylib", "-install_name", "@rpath/libsel.dylib"],
+            );
+            assert!(out.status.success(), "{arch}: {}", String::from_utf8_lossy(&out.stderr));
+            let image = std::fs::read(&path).unwrap();
+            let address = bald_test_support_macho::macho::sym_addr(&path, "_wsel");
+            let value = bald_test_support_macho::image::read_at_vmaddr(&image, address, 8).unwrap();
+            assert_eq!(Le::get_at::<u64>(&value, 0), 2, "{arch}, {} inputs", inputs.len());
+        }
+    }
+}
