@@ -17,11 +17,9 @@ impl<'a> Reader<'a> {
                 par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * bs)
                     .zip(par.chunks(pages, group))
                     .for_each(|(chunk, pages)| {
-                        // SAFETY: zeroed, every byte of the chunk is initialized.
-                        let chunk: &mut [u8] = unsafe {
-                            std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
-                            std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
-                        };
+                        chunk.fill(std::mem::MaybeUninit::new(0));
+                        // SAFETY: the fill initialized the entire destination.
+                        let chunk = unsafe { chunk.assume_init_mut() };
                         let mut first = 0;
                         while first < pages.len() {
                             let mut end = first + 1;
@@ -44,49 +42,33 @@ impl<'a> Reader<'a> {
                         }
                     });
                 ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
-                // SAFETY: construction checked exactly ceil(size/block_size)
-                // pages. The joined jobs initialized every byte of 0..size.
-                unsafe { out.set_len(*size) };
-                return Ok(Some(out));
-            }
-            par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size.0)
-                .zip(par.chunks(pages, group))
-                .for_each(|(chunk, pages)| {
-                    #[cfg(kani)]
-                    let mut initialized = 0;
-                    let mut first = 0;
-                    while first < pages.len() {
-                        let mut end = first + 1;
-                        while end < pages.len() && pages[end] == pages[end - 1] + 1 {
-                            end += 1;
-                        }
-                        let start = first * self.block_size.0;
-                        let len = (end * self.block_size.0).min(chunk.len()) - start;
-                        let at = pages[first] as usize * self.block_size.0;
-                        let source = &self.bytes[at..at + len];
-                        // SAFETY: Reader::new checked every source page. The
-                        // run ends at a gap or this group's last page. Rayon
-                        // lends disjoint destination chunks, and `len` is
-                        // bounded by this chunk, including a partial last page.
-                        unsafe {
-                            std::ptr::copy_nonoverlapping(
-                                source.as_ptr(),
-                                chunk[start..].as_mut_ptr().cast::<u8>(),
-                                len,
-                            );
+            } else {
+                par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size.0)
+                    .zip(par.chunks(pages, group))
+                    .for_each(|(chunk, pages)| {
+                        let mut start = 0;
+                        let mut first = 0;
+                        while first < pages.len() {
+                            let mut end = first + 1;
+                            while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                                end += 1;
+                            }
+                            #[cfg(kani)]
+                            assert_eq!(start, first * self.block_size.0);
+                            let stop = (end * self.block_size.0).min(chunk.len());
+                            let at = pages[first] as usize * self.block_size.0;
+                            let destination = &mut chunk[start..stop];
+                            destination.write_copy_of_slice(&self.bytes[at..at + destination.len()]);
+                            start = stop;
+                            first = end;
                         }
                         #[cfg(kani)]
-                        {
-                            assert!(initialized == start);
-                            initialized += len;
-                        }
-                        first = end;
-                    }
-                    #[cfg(kani)]
-                    assert!(initialized == chunk.len());
-                });
-            // SAFETY: construction checked exactly ceil(size/block_size)
-            // pages. The joined jobs initialized every byte of 0..size once.
+                        assert_eq!(start, chunk.len());
+                    });
+            }
+            // SAFETY: the stream has exactly ceil(size/block_size) pages.
+            // The joined jobs filled every chunk by reading or copying its
+            // page runs. A failed read returned before publication.
             unsafe { out.set_len(*size) };
             return Ok(Some(out));
         }
