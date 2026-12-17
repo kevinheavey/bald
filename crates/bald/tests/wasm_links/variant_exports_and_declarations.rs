@@ -82,7 +82,8 @@ fn an_import_is_spelled_by_the_declaration_it_is_typed_by() {
     let module = t.obj("spell_module", &source("__attribute__((import_module(\"m1\")))"), &[]);
     let strong = t.obj("spell_strong", &source("__attribute__((import_name(\"z\")))"), &[]);
     let call = t.obj("spell_call", "int g(void); int use_b(void){ return g(); }", &[]);
-    let named = t.obj("spell_named", "__attribute__((import_name(\"q\"))) int g(void); int use_b(void){ return g(); }", &[]);
+    let named =
+        t.obj("spell_named", "__attribute__((import_name(\"q\"))) int g(void); int use_b(void){ return g(); }", &[]);
     let flags = ["--export=use_a", "--export=use_b", "--allow-undefined"];
     for inputs in [[p(&weak), p(&call)], [p(&module), p(&call)], [p(&strong), p(&named)]] {
         let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&inputs, &flags, linker)));
@@ -96,11 +97,16 @@ fn an_import_is_spelled_by_the_declaration_it_is_typed_by() {
 fn import_attributes_are_checked_before_signature_stubs() {
     let Some(t) = W::new() else { return };
     let plain = t.obj("attr_plain", "int k(int); int use_a(void){ return k(1); }", &[]);
-    let moved = t.obj("attr_moved", "__attribute__((import_module(\"m1\"))) int k(int); int use_b(void){ return k(2); }", &[]);
+    let moved =
+        t.obj("attr_moved", "__attribute__((import_module(\"m1\"))) int k(int); int use_b(void){ return k(2); }", &[]);
     let other = t.obj("attr_void", "void k(int x){}", &[]);
     for linker in [BALD, LLD] {
         let out = t.try_link(linker, &[p(&plain), p(&moved), p(&other)], &[], &t.path("attr.wasm"));
-        assert!(out.failed() && out.stderr.contains("import module mismatch for symbol: k"), "{linker:?}: {}", out.stderr);
+        assert!(
+            out.failed() && out.stderr.contains("import module mismatch for symbol: k"),
+            "{linker:?}: {}",
+            out.stderr
+        );
     }
 }
 
@@ -112,7 +118,8 @@ fn wrap_redirects_the_primary_variant() {
     let Some(t) = W::new() else { return };
     let call = t.obj("wrapv_a", "int f(int); int use_a(void){ return f(3); }", &[]);
     let weak = t.obj("wrapv_b", "__attribute__((weak)) int f(int x){ return x+10; }", &[]);
-    let other = t.obj("wrapv_c", "__attribute__((noinline)) int f(void){ return 77; } int use_c(void){ return f(); }", &[]);
+    let other =
+        t.obj("wrapv_c", "__attribute__((noinline)) int f(void){ return 77; } int use_c(void){ return f(); }", &[]);
     let wrapper = t.obj("wrapv_w", "int __real_f(int); int __wrap_f(int x){ return __real_f(x)+1000; }", &[]);
     let flags = ["--export=use_a", "--export=use_c", "--allow-undefined", "--wrap=f"];
     let (a, b, c, w) = (p(&call), p(&weak), p(&other), p(&wrapper));
@@ -133,7 +140,8 @@ fn wrap_redirects_the_primary_variant() {
 fn an_ir_definition_is_met_where_its_bitcode_is() {
     let Some(t) = W::new() else { return };
     let ir = t.obj("ir_def", "int f(int x){ return 100; }", &["-flto"]);
-    let weak = t.obj("ir_weak", "__attribute__((weak)) int f(void){ return 300; }\nvoid* use_f_3(void){ return f; }", &[]);
+    let weak =
+        t.obj("ir_weak", "__attribute__((weak)) int f(void){ return 300; }\nvoid* use_f_3(void){ return f; }", &[]);
     let call = t.obj("ir_call", "int f(int x);\nint use_f_2(void){ return f(3); }", &[]);
     let flags = ["--export=use_f_2", "--export=use_f_3"];
     let (ir, weak, call) = (p(&ir), p(&weak), p(&call));
@@ -168,6 +176,25 @@ fn an_undefined_function_is_hidden_by_its_first_reference() {
     }
 }
 
+/// wasm-ld meets an IR reference to an unresolved function where its
+/// bitcode file is: a default IR reference before a hidden native one
+/// leaves the function visible, as the loader's to provide.
+#[test]
+fn ir_references_are_met_where_their_bitcode_is() {
+    let Some(t) = W::new() else { return };
+    let ir = t.obj("ir_default_k", "int k(int x); void* use_k(void){ return k; }", &["-flto"]);
+    let hidden = t.obj(
+        "native_hidden_k",
+        "__attribute__((weak,visibility(\"hidden\"))) int k(int x); void* use_h(void){ return k; }",
+        &["-fPIC"],
+    );
+    for inputs in [[p(&ir), p(&hidden)], [p(&hidden), p(&ir)]] {
+        let flags = ["--no-entry", "--export-all", "--unresolved-symbols=import-dynamic"];
+        let [bald, lld] = [BALD, LLD].map(|linker| listing(&t.link(&inputs, &flags, linker)));
+        assert_eq!(bald, lld, "{inputs:?}");
+    }
+}
+
 /// wasm-ld meets an IR reference to an unresolved function as a call: LTO's
 /// call of another type cannot retype a native declaration, and LTO's code
 /// that only takes the address still imports the function in PIC output.
@@ -180,7 +207,11 @@ fn ir_references_are_calls() {
         for linker in [BALD, LLD] {
             let flags = ["--export=k", "--export=use_g", "--allow-undefined"];
             let out = t.try_link(linker, &inputs, &flags, &t.path("ir_calls.wasm"));
-            assert!(out.failed() && out.stderr.contains("function signature mismatch: g"), "{linker:?}: {}", out.stderr);
+            assert!(
+                out.failed() && out.stderr.contains("function signature mismatch: g"),
+                "{linker:?}: {}",
+                out.stderr
+            );
         }
     }
     let ir_address = t.obj("ir_address_k", "int k(int x);\nvoid* use_k(void){ return k; }", &["-flto", "-fPIC"]);

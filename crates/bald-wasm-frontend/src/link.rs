@@ -8,7 +8,9 @@ use bald_wasm_partial::partial;
 use bald_wasm_report_files as report_files;
 use bald_wasm_reports::reports;
 use bald_wasm_resolution::link::signature_mismatch;
-use bald_wasm_select::select::{declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches};
+use bald_wasm_select::select::{
+    declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches,
+};
 use bald_wasm_wrap::wrap;
 use hashbrown::HashSet;
 
@@ -225,6 +227,7 @@ fn link_impl<'a>(
         variants,
         wrapped,
         lto_toolchain,
+        ir_references,
     }) = bald_wasm_archive_resolve::archive_resolve::run(
         par,
         bald_wasm_archive_resolve::archive_resolve::ResolvedInputs {
@@ -267,7 +270,8 @@ fn link_impl<'a>(
     if (objects.iter().zip(&active)).any(|(o, &a)| a && o.import_constraints.iter().any(|&si| constrained(o, si))) {
         bald_wasm_import_names::check_before_stubs(&objects, &active, &defs, |name| variants.contains_key(name))?;
         for object in &mut objects {
-            let keep: Vec<usize> = object.import_constraints.iter().copied().filter(|&si| !constrained(object, si)).collect();
+            let keep: Vec<usize> =
+                object.import_constraints.iter().copied().filter(|&si| !constrained(object, si)).collect();
             object.import_constraints = keep;
         }
     }
@@ -419,6 +423,7 @@ fn link_impl<'a>(
         get_tls_base_type,
         stubs,
         constructors: &constructors,
+        ir_references: &ir_references,
     })?;
     let bald_wasm_gc_types::SelectionState {
         linker_names,

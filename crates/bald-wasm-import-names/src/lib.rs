@@ -378,14 +378,23 @@ pub fn direct_calls(
 /// What wasm-ld's one symbol for each unresolved function says that its
 /// references do not: hidden, if the reference it met first is; called, if
 /// IR refers to it, wherever LTO's code then takes only its address.
-pub fn undefined_function_traits<'a>(objects: &[Object<'a>], active: &[bool]) -> [HashSet<&'a str>; 2] {
+/// wasm-ld meets IR's references where their bitcode is (`ir_references`:
+/// how many objects precede it), not where LTO's objects are.
+pub fn undefined_function_traits<'a>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    ir_references: &HashMap<String, usize>,
+) -> [HashSet<&'a str>; 2] {
     let (mut first, mut ir) = (HashMap::new(), HashSet::new());
     for (oi, o) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
+        let lto = o.name.starts_with(LTO_OBJECT);
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.undefined() && !s.local()) {
-            let met = (encounter(objects, (oi, si)), s.flags & 4 != 0);
+            let bitcode = ir_references.get(s.name).filter(|_| lto);
+            let at = bitcode.map_or_else(|| encounter(objects, (oi, si)), |&p| (p, std::cmp::Reverse(usize::MAX), si));
+            let met = (at, s.flags & 4 != 0);
             let entry = first.entry(s.name).or_insert(met);
             *entry = met.min(*entry);
-            if o.name.starts_with(LTO_OBJECT) {
+            if lto {
                 ir.insert(s.name);
             }
         }
@@ -401,7 +410,8 @@ pub fn reached_absolutely(
     data: impl Iterator<Item = (usize, usize)>,
     resolve: impl Fn((usize, usize)) -> (usize, usize),
 ) -> HashSet<(usize, usize)> {
-    let chunks = code.map(|(oi, ci)| (oi, &objects[oi].code[ci])).chain(data.map(|(oi, di)| (oi, &objects[oi].data[di])));
+    let chunks =
+        code.map(|(oi, ci)| (oi, &objects[oi].code[ci])).chain(data.map(|(oi, di)| (oi, &objects[oi].data[di])));
     let mut reached = HashSet::new();
     for (oi, chunk) in chunks {
         for rel in objects[oi].relocs(chunk).iter().filter(|rel| rel.kind != 23) {

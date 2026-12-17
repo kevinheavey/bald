@@ -6,7 +6,9 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_import_names::synthetic::synthetic_global;
-use bald_wasm_import_names::{check_tls_signature, import_names, reached_absolutely, signature_conflicts, spelling, undefined_function_traits};
+use bald_wasm_import_names::{
+    check_tls_signature, import_names, reached_absolutely, signature_conflicts, spelling, undefined_function_traits,
+};
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::{GotModule, Object};
 use bald_wasm_options::SyntheticGlobal;
@@ -33,6 +35,8 @@ pub struct ImportsInputs<'ctx, 'a> {
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
     /// The constructors `__wasm_call_ctors` calls, by priority.
     pub constructors: &'ctx [(u32, (usize, usize))],
+    /// Where wasm-ld first meets each name IR refers to without defining it.
+    pub ir_references: &'ctx hashbrown::HashMap<String, usize>,
 }
 pub struct Imports<'a> {
     /// Collected TLS synthetics, named as in wasm-ld's --print-gc-sections.
@@ -64,6 +68,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         get_tls_base_type,
         stubs,
         constructors,
+        ir_references,
     } = input;
     let inputs = selection.objects.view();
     let objects = inputs.objects();
@@ -150,7 +155,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // A hidden unresolved function needs no GOT.func; one IR refers to is called.
     let traits_cell = std::cell::OnceCell::new();
     let traits = |i: usize, s: &bald_wasm_object::object::Symbol<'_>| {
-        s.kind == 0 && s.undefined() && traits_cell.get_or_init(|| undefined_function_traits(objects, active))[i].contains(s.name)
+        s.kind == 0
+            && s.undefined()
+            && traits_cell.get_or_init(|| undefined_function_traits(objects, active, ir_references))[i].contains(s.name)
     };
     let hidden = |s: &bald_wasm_object::object::Symbol<'_>| traits(0, s);
     let absolute = std::cell::OnceCell::new();
@@ -391,7 +398,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             (1, _)
                 if dynamic
                     && !opts.pic()
-                    && !absolute.get_or_init(|| reached_absolutely(objects, live_code.iter(), live_data.iter(), resolve)).contains(r) =>
+                    && !absolute
+                        .get_or_init(|| reached_absolutely(objects, live_code.iter(), live_data.iter(), resolve))
+                        .contains(r) =>
             {
                 values.insert(*r, 0);
             }

@@ -48,6 +48,9 @@ pub struct Resolved<'a> {
     pub roots: Vec<String>,
     pub shared_definitions: HashMap<String, usize>,
     pub variants: BTreeMap<String, bald_wasm_variants::variants::Resolution>,
+    /// Where wasm-ld first meets each name IR refers to without defining
+    /// it: how many objects precede its first bitcode file.
+    pub ir_references: HashMap<String, usize>,
     /// The --wrap names wasm-ld wraps, in command-line order.
     pub wrapped: bald_wasm_names::wrapping::ResolvedWraps,
 }
@@ -580,7 +583,16 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     };
     bald_wasm_archive_lto::shared::resolve(&mut objects, &mut active, &mut defs)?;
     reports::archives(opts, &report_order, &lazy, &objects, &lto.named_inputs(), &mut extraction_rows);
+    let mut ir_references = HashMap::new();
+    for ((_, symbols), &(position, _)) in lto.named_inputs().iter().zip(&bitcode_positions) {
+        // libLTO's undefined symbols, weak or not.
+        for (name, _) in symbols.iter().filter(|(_, flags)| flags & 0x600 == 0x400) {
+            let met = ir_references.entry(String::from_utf8_lossy(name).into_owned()).or_insert(position);
+            *met = position.min(*met);
+        }
+    }
     Ok(Some(Resolved {
+        ir_references,
         lazy_data,
         lto_toolchain: lto.toolchain(),
         stubs,
