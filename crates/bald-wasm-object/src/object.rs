@@ -385,10 +385,9 @@ impl<'a> Object<'a> {
                     && matches!(name.as_str(), "gc" | "typed-function-references" | "function-references")
             })
     }
-    /// ref.func needs declarations even with only the reference-types feature,
-    /// independently of the GC/typed-reference data-segment policy.
+    /// Only ref.func (in code or a global's initializer) needs declarations: LLVM rejects one without a table.
     pub fn declares_functions(&self) -> bool {
-        self.code_ref_funcs || self.modern_types()
+        self.code_ref_funcs || self.global_refs.iter().flatten().any(|r| r.kind == 0)
     }
     /// Address-only declarations need not have the selected definition's type.
     /// Function-index LEB relocations require it for module validation, matching
