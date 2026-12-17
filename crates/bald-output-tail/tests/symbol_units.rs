@@ -8,13 +8,14 @@ fn render(arch: Arch, entries: &[(Sym, &[u8])], extended: bool, reused: bool, ta
     let fixture = [section(b"x", 0, 1, 0, 1, 0)];
     let count = if extended { usize::from(bald_elf_types::SHN_LORESERVE) } else { 0 };
     let order = vec![OutputSectionId::from_u32(0); count];
-    render_tables(arch, entries, (&fixture, &order), (false, true), reused, tail)?;
+    render_tables(arch, entries, &[entries.len() / 3; 2], (&fixture, &order), (false, true), reused, tail)?;
     Ok(())
 }
 
 fn render_tables(
     arch: Arch,
     entries: &[(Sym, &[u8])],
+    local_sizes: &[usize],
     (outsecs, order): (&[OutputSection], &[OutputSectionId]),
     (strip, no_shdrs): (bool, bool),
     reused: bool,
@@ -27,12 +28,10 @@ fn render_tables(
     let names = section_names(outsecs, order, !strip);
     let sections = names.headers(strings_end, (symbol_bytes / stride) as u64, no_shdrs);
     let geometry = (sections.shoff() as usize, sections.has_symtab_shndx());
-    let first = entries.len() / 3;
-    let second = first * 2;
-    let locals = [&entries[..first], &entries[first..second]];
+    let mut globals = entries;
+    let locals: Vec<_> = local_sizes.iter().map(|&n| globals.split_off(..n).unwrap()).collect();
     let totals = |entries: &[(Sym, &[u8])]| entries.iter().map(|(_, name)| name.len() + 1).sum();
-    let local_meta = [totals(locals[0]), totals(locals[1])];
-    let globals = &entries[second..];
+    let local_meta: Vec<_> = locals.iter().copied().map(totals).collect();
     let global_meta: Vec<_> = globals.chunks(2).map(totals).collect();
     bald_test_support_par::par(|par| {
         write_tail(
@@ -55,13 +54,13 @@ fn render_tables(
                     global_syms: globals,
                     local_meta: &local_meta,
                     global_meta: &global_meta,
-                    gchunk: 2,
+                    gchunk: globals.len().min(2),
                     strip,
                     symtab_off: 0,
                     symtab_size: symbol_bytes as u64,
                     strtab_off: symbol_bytes as u64,
                     strtab_size: string_bytes as u64,
-                    first_global: second as u32 + 1,
+                    first_global: (entries.len() - globals.len()) as u32 + 1,
                 },
                 sections,
                 mode: TailMode {
@@ -167,6 +166,58 @@ fn symbol_units_preserve_exact_bytes_across_formats_offsets_and_reuse() {
             render(arch, &entries, extended, true, &mut backing[1..]).unwrap();
             assert_eq!(&backing[1..], wanted, "changed name reuse {arch:?} extended={extended}");
         }
+    }
+}
+
+#[test]
+fn local_groups_and_global_chunks_preserve_all_three_tables() {
+    let fixture = [section(b"x", 0, 1, 0, 1, 0)];
+    let order = vec![OutputSectionId::from_u32(0); usize::from(bald_elf_types::SHN_LORESERVE)];
+    // Empty inputs, many tiny files, a large unit and one long name.
+    let mut sizes = vec![1; 130];
+    sizes.extend([0, 2, 300, 0, 1, 4]);
+    let count = sizes.iter().sum::<usize>();
+    let long = vec![b'x'; 17_000];
+    let entries: Vec<_> = (0..count + 7)
+        .map(|i| {
+            let sym = Sym {
+                st_name: 0x10000 + i as u32,
+                st_info: 2,
+                st_other: 0,
+                st_shndx: if i % 3 == 0 { SHN_XINDEX } else { 4 },
+                st_value: i as u64,
+                st_size: 1,
+            };
+            let name = if i == 432 { long.as_slice() } else { b"sym" };
+            (sym, name)
+        })
+        .collect();
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |_| {
+            for arch in [Arch::X86_64, Arch::ArmBe] {
+                for entries in [&entries[..count], &entries[..]] {
+                    let wanted = expected(arch, entries, true);
+                    let mut tail = vec![0xa5; wanted.len()];
+                    for reused in [false, true] {
+                        if reused {
+                            // Force one rewrite after several unchanged units.
+                            let stride = if arch.is_32bit() { 16 } else { 24 };
+                            tail[65 * stride] ^= 1;
+                            // A retained non-extended entry needs a zero index
+                            // even if its symbol and name are unchanged.
+                            let end = (entries.len() + 1) * stride
+                                + 1
+                                + entries.iter().map(|(_, name)| name.len() + 1).sum::<usize>();
+                            tail[end.next_multiple_of(4) + 2 * 4] = 0xff;
+                        }
+                        render_tables(arch, entries, &sizes, (&fixture, &order), (false, true), reused, &mut tail)
+                            .unwrap();
+                        assert!(tail == wanted, "{arch:?}, workers={workers}, reused={reused}");
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -297,7 +348,7 @@ fn headers_use_their_own_offsets_for_equal_length_name_tables() {
             let headers = count + if strip { 2 } else { 4 } + usize::from(extended);
             let mut tail = vec![0xa5; shoff + headers * 64];
             let geometry =
-                render_tables(Arch::X86_64, &[], (&outputs, &order), (strip, false), false, &mut tail).unwrap();
+                render_tables(Arch::X86_64, &[], &[], (&outputs, &order), (strip, false), false, &mut tail).unwrap();
             assert_eq!(geometry, (shoff, extended));
             assert_eq!(&tail[start..start + names.len()], names);
             let header = |index: usize| &tail[shoff + index * 64..shoff + (index + 1) * 64];

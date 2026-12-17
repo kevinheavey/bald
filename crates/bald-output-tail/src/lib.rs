@@ -303,13 +303,13 @@ pub fn write_tail(
         let (sym_region, str_region) = table_region.split_at_mut(symtab_size);
         let strtab_len = usize::try_from(strtab_size).map_err(|e| int_context(e, "string-table size exceeds usize"))?;
         let (str_region, shndx_region) = str_region.split_at_mut(strtab_len.min(str_region.len()));
-        // The padding up to `.symtab_shndx` and its entries, zero but for
-        // the `SHN_XINDEX` ones: none at all in an ordinary link.
-        shndx_region.fill(0);
-        let rest = shndx_region.len();
+        // Clear the padding and null index here. Each writer clears its
+        // remaining indices before comparing or replacing its symbols.
         let shndx_region = shndx_table.map(|table| {
             let pad = (table.offset - strtab_end) as usize;
-            &mut shndx_region[pad.min(rest)..]
+            let (padding, indices) = shndx_region.split_at_mut(pad.min(shndx_region.len()));
+            padding.fill(0);
+            indices
         });
         // One entry's width in the FILE, which is the only place the two
         // ELF classes differ here: the table is built out of 64-bit
@@ -322,7 +322,8 @@ pub fn write_tail(
         if gchunk == 0 && !global_syms.is_empty() {
             return Err(literal("global symbol chunk size is zero"));
         }
-        let global_chunk_count = if global_syms.is_empty() { 0 } else { global_syms.len().div_ceil(gchunk) };
+        let gchunk = gchunk.max(1);
+        let global_chunk_count = global_syms.len().div_ceil(gchunk);
         if global_meta.len() != global_chunk_count {
             return Err(literal("global symbol metadata count does not match the global chunks"));
         }
@@ -370,109 +371,138 @@ pub fn write_tail(
         // `st_name` is u32 in both ELF classes. Validate the largest
         // possible offset once before writing either class.
         u32::try_from(str_region.len().saturating_sub(1)).map_err(|_| Elf32RangeError::new("symbol-name offset"))?;
-        struct SymtabUnit<'a, 'link> {
-            entries: &'a [(Sym, &'link [u8])],
-            symbol_index: usize,
-            string_offset: usize,
-            name_bytes: usize,
+        #[derive(Default)]
+        struct Output<'a> {
+            symbols: &'a mut [u8],
+            strings: &'a mut [u8],
+            indices: Option<&'a mut [u8]>,
+            start: usize,
         }
-        // Many small local chunks can cause Rayon to group the following
-        // large global chunks into one leaf. Keep large string-table batches
-        // independently stealable so their copying can use idle workers.
-        // On unprepared mappings content copying is still the bottleneck;
-        // finer symbol scheduling can compete with it without saving time.
-        let max_units = if prepared_covers_output && str_region.len() >= 1 << 20 { 1 } else { usize::MAX };
-        let view = (
-            bald_parallel_write::SharedMut::new(sym_region),
-            bald_parallel_write::SharedMut::new(str_region),
-            shndx_region.map(bald_parallel_write::SharedMut::new),
-        );
-        let big_endian = layout.arch.big_endian();
-        let (mut si, mut so) = (1usize, 1usize);
-        let units: Vec<_> = local_chunks
-            .iter()
-            .copied()
-            .zip(local_meta)
-            .chain(global_syms.chunks(gchunk).zip(global_meta))
-            .map(|(entries, &name_bytes)| {
-                let unit = SymtabUnit { entries, symbol_index: si, string_offset: so, name_bytes };
-                // The checked totals above bound every prefix of these same chunks.
-                si += entries.len();
-                so += name_bytes;
-                unit
-            })
-            .collect();
-        // The global chunks always stay separately stealable: grouped into
-        // one leaf behind Chrome's 40k file units, they ran alone for 18 ms.
-        let (local_units, global_units) = units.split_at(local_chunks.len());
-        let write_unit = |unit: &SymtabUnit| -> Result<(), Elf32RangeError> {
-            // Only generated section-symbol units use the leading NUL.
-            // Empty FILE scope markers retain their allocated string offset.
-            let unnamed = unit.name_bytes == unit.entries.len()
-                && unit.entries.iter().all(|(symbol, _)| symbol.sym_type() == bald_elf_types::STT_SECTION);
-            let first = unit.symbol_index;
-            let end = first + unit.entries.len();
-            let start = unit.string_offset;
-            // SAFETY: each table has its checked total length. Prefix sums partition it by unit.
-            // Each worker borrows only its unit, including during comparison.
-            let (symbols, strings, indices) = unsafe {
-                (
-                    view.0.range(first * stride..end * stride),
-                    view.1.range(start..start + unit.name_bytes),
-                    view.2.map(|table| table.range(first * 4..end * 4)),
-                )
-            };
-            if compare_reused && !big_endian {
-                let compare =
-                    if unnamed { bald_output_tail_compare::unnamed } else { bald_output_tail_compare::unchanged };
-                if compare(unit.entries, symbols, strings, indices.as_deref(), start, class32)? {
-                    return Ok(());
+
+        impl<'a> Output<'a> {
+            // The totals checked above bound every prefix of these same chunks.
+            fn take(&mut self, count: usize, stride: usize, name_bytes: usize) -> Output<'a> {
+                let start = self.start;
+                self.start += name_bytes;
+                Output {
+                    symbols: self.symbols.split_off_mut(..count * stride).unwrap(),
+                    strings: self.strings.split_off_mut(..name_bytes).unwrap(),
+                    indices: self.indices.as_mut().map(|table| table.split_off_mut(..count * 4).unwrap()),
+                    start,
                 }
             }
-            // Until st_name is replaced it carries the extended section index.
-            if let Some(indices) = indices {
-                for ((sym, _), slot) in unit.entries.iter().zip(indices.as_chunks_mut::<4>().0) {
-                    if sym.st_shndx == SHN_XINDEX {
-                        *slot = if big_endian { sym.st_name.to_be_bytes() } else { sym.st_name.to_le_bytes() };
-                    }
-                }
-            }
-            if !class32 {
-                let batch = symbols64::Batch::new(unit.entries, symbols);
-                if staged {
-                    if unnamed {
-                        batch.write_entries::<true>(start);
-                    } else {
-                        batch.write_entries::<false>(start);
-                    }
-                } else if unnamed {
-                    batch.write::<true>(strings, start);
-                } else {
-                    batch.write::<false>(strings, start);
-                }
-                return Ok(());
-            }
-            let symbols: &mut [Sym32] = bytemuck::cast_slice_mut(symbols);
-            assert_eq!(symbols.len(), unit.entries.len());
-            let mut strings = strings;
-            let mut offset = start;
-            for (&(mut sym, name), slot) in unit.entries.iter().zip(symbols) {
-                sym.st_name = if unnamed { 0 } else { offset as u32 };
-                *slot = Sym32::try_from(&sym)?;
-                let (output, rest) = strings.split_at_mut(name.len() + 1);
-                strings = rest;
-                symbols64::copy_name(name, &mut output[..name.len()]);
-                output[name.len()] = 0;
-                offset += name.len() + 1;
-            }
-            Ok(())
+        }
+
+        let mut output = Output {
+            symbols: &mut sym_region[stride..],
+            strings: &mut str_region[1..],
+            indices: shndx_region.map(|table| {
+                table[..4].fill(0);
+                &mut table[4..]
+            }),
+            start: 1,
         };
-        let (locals, globals) = par.join(
-            |par| par.iter(local_units).with_max_len(max_units).try_for_each(write_unit),
-            |par| par.iter(global_units).with_max_len(1).try_for_each(write_unit),
-        );
-        locals?;
-        globals?;
+        let big_endian = layout.arch.big_endian();
+        let write_units = |out: &mut Output<'_>, chunks: &[SymChunk<'_>], sizes: &[usize]| {
+            // Keep the three slice cursors local across the whole group.
+            let mut job = std::mem::take(out);
+            for (&entries, &size) in chunks.iter().zip(sizes) {
+                let Output { symbols, strings, mut indices, start } = job.take(entries.len(), stride, size);
+                // Only generated section-symbol units use the leading NUL.
+                // Empty FILE scope markers retain their allocated string offset.
+                let unnamed = strings.len() == entries.len()
+                    && entries.iter().all(|(symbol, _)| symbol.sym_type() == bald_elf_types::STT_SECTION);
+                if let Some(indices) = &mut indices {
+                    indices.fill(0);
+                }
+                if compare_reused && !big_endian {
+                    let compare =
+                        if unnamed { bald_output_tail_compare::unnamed } else { bald_output_tail_compare::unchanged };
+                    if compare(entries, symbols, strings, indices.as_deref(), start, class32)? {
+                        continue;
+                    }
+                }
+                // Until st_name is replaced it carries the extended section index.
+                if let Some(indices) = indices {
+                    for ((sym, _), slot) in entries.iter().zip(indices.as_chunks_mut::<4>().0) {
+                        if sym.st_shndx == SHN_XINDEX {
+                            *slot = if big_endian { sym.st_name.to_be_bytes() } else { sym.st_name.to_le_bytes() };
+                        }
+                    }
+                }
+                if !class32 {
+                    let batch = symbols64::Batch::new(entries, symbols);
+                    if staged {
+                        if unnamed {
+                            batch.write_entries::<true>(start);
+                        } else {
+                            batch.write_entries::<false>(start);
+                        }
+                    } else if unnamed {
+                        batch.write::<true>(strings, start);
+                    } else {
+                        batch.write::<false>(strings, start);
+                    }
+                    continue;
+                }
+                let symbols: &mut [Sym32] = bytemuck::cast_slice_mut(symbols);
+                assert_eq!(symbols.len(), entries.len());
+                let mut strings = strings;
+                let mut offset = start;
+                for (&(mut sym, name), slot) in entries.iter().zip(symbols) {
+                    sym.st_name = if unnamed { 0 } else { offset as u32 };
+                    *slot = Sym32::try_from(&sym)?;
+                    let (output, rest) = strings.split_at_mut(name.len() + 1);
+                    strings = rest;
+                    symbols64::copy_name(name, &mut output[..name.len()]);
+                    output[name.len()] = 0;
+                    offset += name.len() + 1;
+                }
+            }
+            *out = job;
+            Ok::<_, Elf32RangeError>(())
+        };
+        if rayon::current_num_threads() == 1 {
+            write_units(&mut output, local_chunks, local_meta)?;
+            for (entries, &bytes) in global_syms.chunks(gchunk).zip(global_meta) {
+                write_units(&mut output, std::slice::from_ref(&entries), &[bytes])?;
+            }
+        } else {
+            // Amortize slice setup across small files. Close the group at a
+            // large input so two large chunks never have to run on one worker.
+            let max_units = if prepared_covers_output && strtab_len >= 1 << 20 { 1 } else { usize::MAX };
+            let mut locals = Vec::with_capacity(local_chunks.len().div_ceil(64));
+            let (mut from, mut count, mut bytes) = (0, 0, 0);
+            for (i, (entries, &size)) in local_chunks.iter().zip(local_meta).enumerate() {
+                count += entries.len();
+                bytes += size;
+                let to = i + 1;
+                if to - from == 64 || count >= 256 || bytes >= 16 << 10 || to == local_chunks.len() {
+                    locals.push((from..to, output.take(count, stride, bytes)));
+                    (from, count, bytes) = (to, 0, 0);
+                }
+            }
+            // Global chunks are large enough to keep independently stealable.
+            let mut globals: Vec<_> = global_syms
+                .chunks(gchunk)
+                .zip(global_meta)
+                .map(|(entries, &size)| output.take(entries.len(), stride, size))
+                .collect();
+            let (locals, globals) = par.join(
+                |par| {
+                    par.iter_mut(&mut locals).with_max_len(max_units).try_for_each(|(range, job)| {
+                        write_units(job, &local_chunks[range.clone()], &local_meta[range.clone()])
+                    })
+                },
+                |par| {
+                    par.iter_mut(&mut globals).zip(par.chunks(global_syms, gchunk)).with_max_len(1).try_for_each(
+                        |(job, entries)| write_units(job, std::slice::from_ref(&entries), &[job.strings.len()]),
+                    )
+                },
+            );
+            locals?;
+            globals?;
+        }
         if big_endian {
             bald_elf_byteorder::swap_records(par, sym_region, bald_elf_byteorder::Class::of(class32).sym);
         }
@@ -481,8 +511,18 @@ pub fn write_tail(
             let end = usize::try_from(strtab_end).map_err(|e| int_context(e, "string-table end exceeds usize"))?;
             let chunks = start.div_ceil(DIGEST_CHUNK)..end / DIGEST_CHUNK;
             let staged_hashes = staged.then(|| {
-                let names: Vec<bald_output_strtab::NameUnit> =
-                    units.iter().map(|unit| (unit.string_offset, unit.entries)).collect();
+                let mut offset = 1;
+                let names: Vec<_> = local_chunks
+                    .iter()
+                    .copied()
+                    .zip(local_meta)
+                    .chain(global_syms.chunks(gchunk).zip(global_meta))
+                    .map(|(entries, &bytes)| {
+                        let start = offset;
+                        offset += bytes;
+                        (start, entries)
+                    })
+                    .collect();
                 bald_output_strtab::write(par, &names, str_region, start, hash_id).1
             });
             // Both cuts are digest boundaries inside the checked string table.
