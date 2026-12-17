@@ -5,9 +5,9 @@ import tarfile
 import urllib.request
 
 
-def fetch(root, repo, version, digest):
+def fetch(root, repo, version, digest, *, tag_prefix="v"):
     archive = root / (repo.split("/")[-1] + ".tar.gz")
-    url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/v{version}"
+    url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{tag_prefix}{version}"
     with urllib.request.urlopen(url, timeout=60) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != digest:
@@ -15,7 +15,7 @@ def fetch(root, repo, version, digest):
     archive.write_bytes(data)
     with tarfile.open(archive) as source:
         source.extractall(root, filter="data")
-    return root / f"{repo.split('/')[-1]}-{version}"
+    return root / f"{repo.split('/')[-1]}-{tag_prefix.removeprefix('v')}{version}"
 
 
 def projects(root, tools, driver, env, rounds, run, benchmark):
