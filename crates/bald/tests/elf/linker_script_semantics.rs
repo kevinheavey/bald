@@ -7736,3 +7736,24 @@ fn gnu_pie_script_symbol_relocates_as_its_taken_branch() {
     assert_eq!(relative.len(), 1, "{relocations}");
     assert!(relative[0].trim_end().ends_with(&format!("{:x}", sym(&exe, "moved"))), "{relocations}");
 }
+
+/// SHF_LINK_ORDER tables follow the linked sections' addresses: GNU ld
+/// sorts by load address, ld.lld by run-time address, whatever the order
+/// of the output sections in the script.
+#[test]
+fn link_order_sorts_by_the_address_each_linker_uses() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "lo.s",
+        ".globl _start\n.section .text.f,\"ax\"\n_start: .byte 0xf0\n.section .text.g,\"ax\"\n.byte 0x90\n\
+         .section .text.h,\"ax\"\n.byte 0xcc\n\
+         .section meta,\"ao\",@progbits,.text.f\n.byte 0xf\n.section meta,\"ao\",@progbits,.text.g\n.byte 9\n\
+         .section meta,\"ao\",@progbits,.text.h\n.byte 0xc\n",
+    );
+    let script = "SECTIONS { . = 0x10000; .tg : { *(.text.g) } .tf 0x500 : AT(0x15000) { *(.text.f) }\n\
+                  .th : { *(.text.h) } meta : { *(meta) } }\n";
+    let exe = link_ok(&t, "lo_lma", script, &["-flavor", "ld.bfd"]);
+    assert_eq!(contents(&exe, "meta"), [9, 0xf, 0xc]);
+    let exe = link_ok(&t, "lo_vma", script, &["-flavor", "ld.lld", "--no-fork"]);
+    assert_eq!(contents(&exe, "meta"), [0xf, 0xc, 9]);
+}
