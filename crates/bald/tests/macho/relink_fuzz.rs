@@ -15,9 +15,9 @@ use bald_test_support_macho::image::{
 use bald_test_support_macho::macho::{can_execute_macho, have_tools, objdump, sdk_path};
 use bald_test_support_relink::exec::checked;
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
+use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_relink_dialect::HIDDEN_VISIBILITIES;
 use bald_test_support_relink_program::edits::Edit;
-use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_relink_program::program::Kind;
 
 const MAIN: &str = "int printf(const char *, ...);\n\

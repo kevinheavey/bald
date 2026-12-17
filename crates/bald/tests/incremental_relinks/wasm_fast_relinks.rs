@@ -3739,3 +3739,48 @@ fn rebuilt_rlibs_whose_units_took_new_suffixes_patch() {
         assert_eq!(ran, fresh);
     }
 }
+
+/// Members of a rebuilt rlib that change order change which one a link
+/// selects for a name two of them define: the first in the archive wins,
+/// and a weak definition there leaves a strong one later unselected.
+#[test]
+fn rlib_members_that_change_order_select_as_a_link_would() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let a1 = "int f(int);\nint g(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return f(2) + g(3); }\n";
+    let a2 = "int f(int);\nint g(int);\nint h(int x) { return g(x) * 5; }\n\
+              __attribute__((export_name(\"t_a\"))) int t_a(void) { return f(2) + h(4); }\n";
+    let strong = "int f(int x) { return x * 100; }\n";
+    let weak = "__attribute__((weak)) int f(int x) { return x + 1; }\nint g(int x) { return x * 3; }\n";
+    let rlib = t.path("libdep-a8ad5cf6355cea55.rlib");
+    let pack = |t: &Relink, first: (&str, &str), second: (&str, &str)| {
+        let one = t.compile(&format!("dep-a8ad5cf6355cea55.{}.rcgu.c", first.0), first.1, &["-O1"]);
+        let two = t.compile(&format!("dep-a8ad5cf6355cea55.{}.rcgu.c", second.0), second.1, &["-O1"]);
+        let _ = std::fs::remove_file(&rlib);
+        pack_archive(&rlib, &[one, two])
+    };
+    let (s, w) = (("0eop9ftowezjzfyliwsq4dlzm", strong), ("1kq0wd8hd5c3dsdg5nb81w3ce", weak));
+    let a = t.compile("a.rcgu.c", a1, &["-O1"]).to_string_lossy().into_owned();
+    if !pack(&t, s, w) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    t.inputs = vec![a, rlib.to_string_lossy().into_owned()];
+    // A re-place first, then the members swap places.
+    let steps = [(None, None, Verdict::Full), (Some(a2), None, Verdict::Replace), (None, Some((w, s)), Verdict::Full)];
+    for (step, (a, order, want)) in steps.into_iter().enumerate() {
+        if let Some(a) = a {
+            t.compile("a.rcgu.c", a, &["-O1"]);
+        }
+        if let Some((first, second)) = order {
+            assert!(pack(&t, first, second));
+        }
+        let log = t.link("out.wasm", &[]);
+        let stderr = String::from_utf8_lossy(&log.stderr).into_owned();
+        assert_eq!(verdict(&log), want, "step {step}: {stderr}");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+            assert_eq!(ran, fresh, "step {step}: {stderr}");
+        }
+    }
+}

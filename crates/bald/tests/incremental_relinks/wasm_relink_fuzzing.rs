@@ -13,9 +13,9 @@ use std::process::Command;
 use bald_test_support_base::bald_executable;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
+use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_relink_dialect::HIDDEN_VISIBILITIES;
 use bald_test_support_relink_program::edits::Edit;
-use bald_test_support_relink_dialect::Dialect;
 use bald_test_support_verdict::Verdict;
 
 struct Wasm {

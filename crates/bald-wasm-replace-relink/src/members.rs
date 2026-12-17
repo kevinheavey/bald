@@ -16,6 +16,11 @@ pub(crate) fn recorded(state: &State) -> HashMap<String, Option<usize>> {
     keys
 }
 
+/// The header offset in a member's unique name (`archive(at OFFSET:member)`).
+fn offset(name: &str) -> Option<usize> {
+    name.strip_suffix(')')?.rsplit_once("(at ")?.1.split_once(':')?.0.parse().ok()
+}
+
 /// What changed in the rebuilt archives a relink re-places.
 #[derive(Default)]
 pub(crate) struct Rebuilt<'a> {
@@ -44,6 +49,9 @@ impl<'a> Rebuilt<'a> {
             bald_wasm_replace_state::archive_members(bytes).ok_or_else(|| format!("{path} does not parse"))?;
         let mut matched = HashSet::new();
         let (mut fresh, mut changed) = (HashSet::new(), HashMap::new());
+        // Whether the members the link had keep their order: the first
+        // member that defines a name is the one a link selects for it.
+        let (mut reordered, mut last) = (false, 0);
         for (at, name, data) in members {
             let key = key(&format!("{path}(at {at}:{name})")).ok_or("a member name has no key")?;
             let hash = bald_wasm_replace_state::member_content(data);
@@ -54,6 +62,9 @@ impl<'a> Rebuilt<'a> {
                 Some(&Some(o)) => {
                     matched.insert(o);
                     let old = &state.objects[o];
+                    let was = offset(&old.name).ok_or("a member name has no offset")?;
+                    reordered |= was < last;
+                    last = was;
                     if old.content != hash {
                         changed.insert(at, old.name.clone());
                         self.inputs.push((old.name.clone(), data));
@@ -76,6 +87,14 @@ impl<'a> Rebuilt<'a> {
             self.replaced.push(state.objects[o].name.clone());
         }
         let map = crate::inputs::symbol_map(bytes).ok_or_else(|| format!("{path} has no symbol map"))?;
+        if reordered {
+            let mut first: HashMap<&str, usize> = HashMap::new();
+            for &(name, at) in &map {
+                if *first.entry(name).or_insert(at) != at {
+                    return Err(format!("{path}'s members changed order and two define `{name}`"));
+                }
+            }
+        }
         for (name, at) in map {
             if fresh.contains(&at) {
                 self.fresh.push(name);
