@@ -42,6 +42,14 @@ date +%s > "$rec/deps.end"
 fi
 [ "$stage" = deps ] && exit 0
 
+# Another LLVM slot a dependency brought in (Thunderbird's LLVM 22) has its
+# own ld.lld, which that slot's clang runs for -fuse-ld=lld: point it at the
+# shim too, which runs the reference LLD (run-builds.py wrap_linkers covers
+# the base's slot).
+for lld in /usr/lib/llvm/*/bin/ld.lld; do
+	[ -f "$lld" ] && [ ! -L "$lld" ] && ln -sf /usr/lib/corpus/ld-capture "$lld"
+done
+
 for mode in lld bfd; do
 	echo "$mode" > /etc/corpus/mode
 	mkdir -p -m 1777 "$rec/links"
