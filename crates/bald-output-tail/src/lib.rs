@@ -534,7 +534,7 @@ fn finish_tail(
         mode: TailMode { compare_reused, hash_id, tail_chunk, streaming_write, giant_write, .. },
     } = request;
     #[cfg(not(target_os = "linux"))]
-    let _ = (streaming_write, giant_write);
+    let _ = (streaming_write, giant_write, compare_reused);
     let base = symtab_off + suffix_start as u64;
     // -z nosectionheader: the file ends with the last section. No
     // header table, and none of the name and symbol tables that only
