@@ -73,3 +73,18 @@ fn table_symbols_referenced_from_other_objects_are_refused() {
         );
     }
 }
+
+/// x86_64 names a local label of the table by section: that reference
+/// reached the converted 4-byte offsets, read as pointers, unrefused.
+#[test]
+fn section_references_to_converted_tables_are_refused() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O compiler or LLVM tools unavailable");
+    let t = Md::new();
+    let source = ".text\n.globl _main\n_main: leaq Ltab(%rip), %rax\nretq\n_f: retq\n\
+                  .section __DATA,__mod_init_func,mod_init_funcs\n.p2align 3\nLtab: .quad _f\n";
+    let object = t.cc_for("x86_64-apple-macos14", "local.s", source);
+    let output = link(&t, "x86_64", &[object]);
+    assert!(!output.status.success(), "a section reference to a converted table linked");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot reference __mod_init_func"), "{stderr}");
+}

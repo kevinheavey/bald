@@ -507,6 +507,32 @@ fn icf_safe_folds_what_no_addrsig_table_observes() {
     }
 }
 
+/// Deduplication folds weak definitions only when no image can see them,
+/// but read that from each copy alone: where a hidden copy won coalescing,
+/// two exported weak functions whose addresses another object returns
+/// were folded onto one address. A weak name is exported if any copy is.
+#[test]
+fn deduplication_keeps_weak_functions_any_copy_exports() {
+    let Some(t) = Md::with_tools() else { return };
+    let hidden = t.cc_with(
+        "hidden.c",
+        "__attribute__((weak, noinline, visibility(\"hidden\"))) long w1(long x) { return x * 8 + 1; }\n\
+         __attribute__((weak, noinline, visibility(\"hidden\"))) long w2(long x) { return x * 8 + 1; }\n\
+         long use(void) { return w1(1) + w2(2); }\n",
+        &["-O2"],
+    );
+    let exported = t.cc_with(
+        "exported.c",
+        "typedef long (*fp)(long);\n__attribute__((weak, noinline)) long w1(long x) { return x * 8 + 1; }\n\
+         __attribute__((weak, noinline)) long w2(long x) { return x * 8 + 1; }\n\
+         fp pa(void) { return &w1; }\nfp pb(void) { return &w2; }\n",
+        &["-O2"],
+    );
+    let base = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-dylib", "-O1"];
+    let dylib = t.link_to_ok("dedup.dylib", &[&hidden, &exported], &base);
+    assert_ne!(sym_addr(&dylib, "_w1"), sym_addr(&dylib, "_w2"), "exported weak functions were folded");
+}
+
 /// `-r` merging an object without an address-significance table with one
 /// that has one kept the table: it then spoke for both, leaving the first
 /// object's symbols unlisted, and `--icf=safe` folded two of its functions

@@ -113,9 +113,6 @@ pub fn convert(
             let in_table: Vec<bool> = (object.symbols.iter().zip(&object.sym_sect))
                 .map(|(symbol, &section)| symbol.is_defined_sect() && is_table.get(section.index()) == Some(&true))
                 .collect();
-            if !in_table.contains(&true) {
-                return Ok(tables);
-            }
             for (si, section) in object.sections.iter().enumerate() {
                 if live.is_some_and(|live| live.get(AtomId::from_indices_unchecked(oi, si)) != Some(true)) {
                     continue;
@@ -127,6 +124,18 @@ pub fn convert(
                             "{}: cannot reference {} defined in __mod_init_func when -init_offsets is used",
                             object.name,
                             String::from_utf8_lossy(object.sym_name(&object.symbols[index]))
+                        )));
+                    }
+                    // A section-based reference (x86_64 names a local label
+                    // so) reaches the table as surely; an ARM64 addend's
+                    // symbol number is its addend.
+                    if !relocation.is_extern()
+                        && !(arch == Arch::Arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND)
+                        && index.checked_sub(1).is_some_and(|table| is_table.get(table) == Some(&true))
+                    {
+                        return Err(message(format!(
+                            "{}: cannot reference __mod_init_func ({},{}) when -init_offsets is used",
+                            object.name, section.segname, section.sectname
                         )));
                     }
                 }
