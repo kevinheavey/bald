@@ -6837,3 +6837,30 @@ fn gnu_info_of_unloaded_inputs_takes_no_load_room() {
     let exe = link_ok(&t, "i", &script, &[]);
     assert_eq!(sym(&exe, "la") - sym(&exe, "ld"), 8);
 }
+
+/// ld.lld keeps a NOLOAD section's segment apart from the next loaded one in
+/// the same region even when the script placed code above them: one LOAD
+/// over both would fill the NOLOAD memory from the file.
+#[test]
+fn lld_noload_stays_unloaded_below_later_code() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "n.s",
+        ".globl _start\n.text\n_start: nop\n.data\n.quad 5\n.section .n1,\"aw\"\n.quad 1,2\n.section .c1,\"aw\"\n.quad 6\n",
+    );
+    let script = t.write(
+        "n.ld",
+        "MEMORY { ram (rwx) : ORIGIN = 0x500000, LENGTH = 1M  rom (rx) : ORIGIN = 0x600000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } >rom .data : { *(.data) } >ram AT>rom\n\
+         .n1 (NOLOAD) : { *(.n1) } >ram AT>rom .c1 : { *(.c1) } >ram AT>rom }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("n");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let data = text.lines().find(|line| line.contains("LOAD") && line.contains(" 0x0000000000500000 ")).unwrap();
+    let words: Vec<&str> = data.split_whitespace().collect();
+    assert_eq!((words[4], words[5]), ("0x000008", "0x000018"), "{text}");
+}
