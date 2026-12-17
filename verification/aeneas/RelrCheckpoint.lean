@@ -2,7 +2,7 @@ import RelrRestart
 
 /-! A retained header certificate from the history proof is enough.
 No need to validate the modified dynamic table or payload again. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader decode RustDecode
 

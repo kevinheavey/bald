@@ -2,7 +2,7 @@ import RelrLookup
 import RelrDecode
 
 /-! Resolve the dynamic table and run the checked decoder on its file bytes. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader RustDecode decode
 

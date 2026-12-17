@@ -1,5 +1,11 @@
 # Kernel checks for the Rust RELR edit path
 
+The [Aeneas edit proof](relr-rust-decode.md#editing-the-reopened-table)
+now covers the behavior of all seven functions below in the context of
+the reader and editor. It runs without the Python translators. The
+separate check described here still binds the Lean 4.12 history to
+the exact text of the workspace compiler's MIR.
+
 Seven functions have a second, independent translation check against
 the dev MIR emitted by rustc 1.100.0. The [original path
 reader](../verification/relr_edit_mir.py) substitutes locals, follows

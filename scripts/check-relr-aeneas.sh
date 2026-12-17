@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the RELR encoder, settlement, writer, decoder and table lookup in both overflow modes.
+# Check the RELR encoder, settlement, writer, reader and editor in both overflow modes.
 set -euo pipefail
 if (( $# != 1 )); then
     echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=1e400446207352d4b2797d79e913f8a14d4a132f
+pin=6d5e0760eed2de7949d64fec61e065064a059119
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -31,7 +31,7 @@ trap 'rm -r -- "$out"' EXIT
 cd "$out"
 export LEAN_PATH="$out"
 # These modules also build with Lean 4.12, which uses the older if_pos names.
-for mod in RelrCodec RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec; do
+for mod in RelrCodec RelrStoreCore RelrHistory RelrScan RelrDecodeBounds RelrMapping RelrReaderSpec; do
     cp "$root/verification/$mod.lean" .
     if [[ $mod == RelrMapping ]]; then
         # Lean 4.36 renamed this lemma. Only its two proof references change.
@@ -96,6 +96,7 @@ impl Elf<'_> {
 RS
     sed -n '/^    pub fn offset_of(/,/^    }/p' "$elf"
     echo '}'
+    echo '#[derive(Clone, Copy)]'
     sed -n '/^pub struct Rela {/,/^}/p' "$elf"
     echo '#[derive(Clone, Copy)]'
     sed -n '/^pub struct Dyn {/,/^}/p; /^pub fn span(/,/^}/p' "$elf"
@@ -118,7 +119,36 @@ RS
         /^        let phoff = usize::try_from(phoff)/,/collect::<Option<Vec<_>>>()?/p' "$elf" |
         sed 's/header.phnum/phnum/'
     echo '    Some(segments) }'
+
+    # Retain the production queue operation and Area accessors. Only the
+    # byte queue is touched by the editor. Lift the edit module to this
+    # scope so the extracted Table methods share the reader's types.
+    relr="$root/crates/bald-elf-replace-relr/src"
+    echo '#[derive(Clone, Copy)]'
+    sed -n '/^pub struct Area {/,/^}/p; /^impl Area {$/p
+        /^    pub const fn vaddr(/,/^    pub const fn end(/{ /^    pub const fn end(/!p; }
+        /^    pub fn with_used(/,/^    }/p' "$root/crates/bald-elf-replace-spans/src/cursor.rs"
+    echo '}'
+    echo 'pub struct Writes { bytes: Vec<(u64, Vec<u8>)> } impl Writes {'
+    sed -n '/^    pub fn put(/,/^    }/p' "$elf"
+    echo '}'
+    echo 'pub struct State {'
+    sed -n -E '/^    pub (code|rodata|data|relr): Area,$/p' "$root/crates/bald-elf-replace-state/src/lib.rs"
+    echo '}'
+    sed -n '/^pub type Extent =/p; /^fn offset(/,/^}/p; /^fn without_table(/,/^}/p
+        /^fn packable(/,/^}/p; /^fn retained(/,/^}/p
+        /^enum Route/,/^}/p; /^fn route/,/^}/p' "$relr/lib.rs"
+    sed '/^use super::/d; /^\/\/\/ Observe the appended/,$d; s/pub(super) fn rewrite/pub fn rewrite/' "$relr/edit.rs"
+    # Aeneas cannot translate a trait object. Keep the body and require
+    # the same Fn contract of a generic callback at this boundary.
+    sed -n '/^pub fn rewrite(/,/^}/p' "$relr/lib.rs" | sed 's/gone: \&dyn Fn/gone: impl Fn/'
 } > decode.rs
+
+# A single extraction links EditPlan::finish to the same encode definition
+# as the encoder proofs. Keep lib.rs and all its submodules intact.
+cp -R "$root/crates/bald-elf-relr/src" encoder
+mv decode.rs encoder/decode.rs
+printf '\nextern crate self as bald_elf_relr;\npub mod decode;\n' >> encoder/lib.rs
 
 extract() {
     local crate=$1 module=$2
@@ -137,9 +167,9 @@ for mode in no yes; do
     export LEAN_PATH="$PWD:$out:$libs"
     "$fork/charon/bin/charon" rustc --preset=aeneas --dest-file "$PWD/bald_elf_relr.llbc" -- \
         --crate-name bald_elf_relr --crate-type lib --edition 2024 -C overflow-checks="$mode" \
-        "$root/crates/bald-elf-relr/src/lib.rs"
+        -A dead_code "$out/encoder/lib.rs"
     "$fork/bin/aeneas" -backend lean -split-files -sequential -no-progress-bar -abort-on-error \
-        -dest BaldElfRelr bald_elf_relr.llbc
+        -filter-trait-methods -checks -dest BaldElfRelr bald_elf_relr.llbc
 
     # The crate also has unrelated formatting and hashing declarations.
     # Check below that none of these externals enter the proofs.
@@ -153,26 +183,26 @@ for mode in no yes; do
     done
     extract layout Layout
     extract relr_writer RelrWriter
-    # Bitmap implements Iterator. Keep only the fields modeled by the Lean trait.
-    extract decode Decode -filter-trait-methods -checks
     : > audit.log
     for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrFile RelrPublish RelrLoad \
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen \
         RelrLookup RelrImage RelrCollect RelrRelatives \
-        RelrFields RelrHeaders RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint; do
+        RelrFields RelrHeaders RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \
+        RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
+        RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
     for name in pending sort bitmap fillPairs fill encodeSites rejectOdd settleTable \
         writeStep writeAll admission skipped writeFile onePass publication readPublished settledLoader \
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
-        tableLookup relativeRecords restartTable restartRecords checkpointTable; do
+        tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do
         grep -Fxq "'$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
-    for name in decode table relatives; do
-        grep -Fxq "'decode.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
+    for name in decode table relatives Table.rewrite rewrite; do
+        grep -Fxq "'bald_elf_relr.decode.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
 done

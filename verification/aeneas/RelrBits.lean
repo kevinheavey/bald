@@ -1,9 +1,9 @@
-import Decode
+import BaldElfRelr.Funs
 import RelrCodec
 
 /-! The inner Rust iterator clears the lowest set bit. Relate each
 iteration to the specification's left-to-right scan of individual bits. -/
-open Aeneas Aeneas.Std Result ControlFlow
+open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
 namespace Relr.Extracted.Reader
 
 abbrev Places := alloc.vec.Vec Std.U64

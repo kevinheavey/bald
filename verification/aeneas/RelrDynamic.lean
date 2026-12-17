@@ -3,7 +3,7 @@ import RelrLookup
 
 /-! Follow the first PT_DYNAMIC segment. Read only complete 16-byte rows,
 and stop before the first zero tag. -/
-open Aeneas Aeneas.Std Result ControlFlow
+open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
 abbrev Entry := Std.U64 × Dyn
@@ -15,7 +15,7 @@ def rows (s : Slice Std.U8) : Nat → Nat → List Entry
     if tag = 0 then []
     else (scalar p, ⟨scalar tag, scalar (field s (p+8) 8)⟩) :: rows s (p+16) n
 
-private theorem add64 (x y : Std.U64) (h : x.val + y.val < 2^64) :
+theorem add64 (x y : Std.U64) (h : x.val + y.val < 2^64) :
     (x + y : Result Std.U64) = ok (Std.U64.wrapping_add x y) ∧
     (Std.U64.wrapping_add x y).val = x.val + y.val := by
   have v : (Std.U64.wrapping_add x y).val = x.val + y.val := by

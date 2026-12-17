@@ -3,7 +3,7 @@ import RelrPublish
 
 /-! Read back the bytes written by a successful ELF64 placement. The
 incremental reader also checks each exclusive end, including padding. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader History RustDecode
 

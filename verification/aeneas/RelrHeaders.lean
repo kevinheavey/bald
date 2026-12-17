@@ -1,7 +1,7 @@
 import RelrFields
 
 /-! Read the ELF64 program-header array from the file. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode core.iter.traits.iterator core.iter.range
 

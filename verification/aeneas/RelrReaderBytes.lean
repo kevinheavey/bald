@@ -2,7 +2,7 @@ import RelrColdRead
 import RelrReaderSpec
 
 /-! Relate bounded machine words to the shared byte-level contract. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
 

@@ -3,7 +3,7 @@ import RelrRelatives
 
 /-! The shared table result suffices to start the next transaction.
 The file supplies the program headers, tags, table and implicit addends. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader decode
 

@@ -163,10 +163,11 @@ Lean 4.12 proofs above.
   visits each distinct site once and agrees with fresh relocation.
   Both four- and eight-byte output are little-endian.
 
-The script extracts the encoder crate and isolates the production
-settlement, section writer and ELF64 replacement reader. Small Rust
-stand-ins supply layout facts, the architecture width and the settled
-slice. The reader reconstructs program headers and dynamic rows from
+The script adds the ELF64 reader and editor to a temporary copy of the
+encoder crate. Extracting them together links the editor's call to
+the verified encoder. It also isolates the production settlement and
+section writer. Small Rust stand-ins supply layout facts, the architecture
+width and the settled slice. The reader reconstructs program headers and dynamic rows from
 file bytes using reduced image structs. Writer errors keep their control
 flow and discard their messages. Layout generation, section ID validity
 and the surrounding linker are outside
@@ -189,7 +190,7 @@ Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 1e400446207352d4b2797d79e913f8a14d4a132f
+git -C ../aeneas checkout --detach 6d5e0760eed2de7949d64fec61e065064a059119
 (
   set -e
   cd ../aeneas
@@ -205,6 +206,5 @@ scripts/check-relr-aeneas.sh ../aeneas
 
 The script runs the fork's Lean 4.36 with Rust overflow checks off and
 on, generating fresh files in temporary storage. It checks the named
-proofs and the translated `decode`, `table` and `relatives` functions for
-dependencies beyond Lean's standard axioms. This catches any use of the
+proofs and the translated reader and edit functions for dependencies beyond Lean's standard axioms. This catches any use of the
 generated crate's external declarations for formatting and hashing.

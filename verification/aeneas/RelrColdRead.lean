@@ -3,7 +3,7 @@ import RelrHeaders
 
 /-! Reconstruct the two reader inputs from the bytes, without retaining
 any state from the link that produced the file. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
 

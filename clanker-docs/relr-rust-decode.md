@@ -15,10 +15,11 @@ conditions and preservation of the ELF header and program header array.
 The result does not require a second successful audit of the edited file.
 
 The [Aeneas proof](#independent-aeneas-proof) starts with file bytes.
-It recovers the RELR directory, decoded sites and signed addends without
-the Python translators. The [shared reader contract](#connecting-the-two-lean-versions)
-links this result to the history proof. The edit, validation and history
-proofs still use Python-generated programs.
+It recovers the RELR directory, decoded sites and signed addends. It
+also checks [one edit](#editing-the-reopened-table) and
+[repeated edits](#repeated-relr-edits) in Lean 4.36 without the Python
+translators. The existing mixed RELR and RELA history
+and the separate textual MIR checks still run under Lean 4.12.
 
 ## What is compiled
 
@@ -84,8 +85,9 @@ growth policy. It cannot guarantee successful allocation.
 Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 [building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 It extracts the Rust reader from `Bitmap` through `relatives` together
-with the ELF header and directory readers, checks both overflow modes and audits the
-resulting theorems and reader functions for extra axioms.
+with the ELF header and directory readers and the RELR editor. It checks
+both overflow modes and audits the resulting theorems and translated
+entry points for extra axioms.
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
 without using the Python-generated decoder.
@@ -151,6 +153,79 @@ binds the header count to a local, and keeps only the dynamic scan's error
 text. It assumes an accepted little-endian ELF64 file. It does not check
 admission of arbitrary files, section or symbol handling, architecture
 selection, or initialization of unrelated caches.
+
+## Editing the reopened table
+
+[rewriteTable](../verification/aeneas/RelrEdit.lean) checks the Rust
+`Table::rewrite` loop with any total address lookup and removal predicate.
+[The loop proof](../verification/aeneas/RelrEditLoop.lean) compares the
+result against `predict`, which starts with the original queue and
+specifies both refusals directly. In particular, even if a late record
+cannot be mapped, Rust's `truncate` restores the exact preexisting writes.
+
+* Keep old sites unless removed. A new record is packed exactly when
+  its kind matches, its symbol is zero and its address is even. Other
+  records survive in input order. Each packed record queues its signed
+  addend in little-endian order, including repeated sites.
+* [Finish](../verification/aeneas/RelrEditFinish.lean) uses the same
+  extracted encoder as the full link. It sorts and deduplicates sites.
+  Insufficient room restores the original queue. Otherwise the editor
+  appends the address and byte count at the two tag value slots, then
+  the encoded table. An empty table still updates both tags.
+* [restartEdit](../verification/aeneas/RelrEditRestart.lean) starts from
+  file bytes under the reader conditions below. It proves that the old
+  sites are even. The tag additions must fit, and the number of old sites
+  plus incoming records times eight must fit both `usize` and `u64`.
+  The queue needs room for at most one write per input record and three
+  publication writes. These conservative arithmetic bounds allow either
+  outcome of the actual capacity and mapping checks.
+
+[rewriteFile](../verification/aeneas/RelrRewrite.lean) checks the outer
+`rewrite` body. It instantiates the address callback with the extracted
+[lookup](../verification/aeneas/RelrEditOffset.lean). Existing load segments
+take priority, then the patch's code, rodata and data reservations, whose
+file ends must be representable. The result includes the updated RELR
+extent, residual rows, error message on failure and entire byte queue.
+When the table is absent, [withoutTable](../verification/aeneas/RelrEditAbsent.lean)
+rejects exactly when packing was requested and a row is eligible. A
+malformed table propagates the reader error. Both errors leave the input
+state and queue alone.
+
+The final specification uses `History.targets` and `History.publish`
+from [RelrHistory](../verification/RelrHistory.lean). The lemma `historyEq`
+relates the loop to filtering the entire input and publishing once. This
+lets Lean check that duplicate sites appear just once in the table while
+every corresponding addend is queued in input order.
+
+The harness keeps just the four relevant reservations in `State` and
+the byte queue in `Writes`. It lifts the private edit module into its
+parent scope and replaces the outer `&dyn Fn` argument with a generic
+`impl Fn` having the same signature. The proof assumes a total removal
+predicate and leaves dynamic dispatch outside the model.
+
+## Repeated RELR edits
+
+[replayEdits](../verification/aeneas/RelrReplay.lean) compares two runs
+over any finite list of admissible requests. One reopens the current
+bytes and calls the extracted Rust editor each time. The other uses the
+reader specification and the history model's publication rule. Lean
+proves equality of every report, the final bytes and the reservations.
+Each refusal preserves the file and reservations for the next attempt.
+A later table can be missing or malformed.
+
+On success both runs apply the complete queue, including the supplied
+prefix, in order with [Store.queue](../verification/RelrStoreCore.lean).
+The initial file must satisfy the shared reader conditions and decoder
+budget. Check the arithmetic bounds above against the forecast, and
+require successful writes to fit the file and avoid the first 64 bytes
+and the program header array. [preserved](../verification/aeneas/RelrSave.lean)
+then proves the reader conditions survive all edits. No later file
+needs an independent safety assumption.
+
+The store models byte writes in a fixed-size file. This proof leaves
+file I/O, copy operations, scheduling, and processing residual RELA
+records outside the model. The [mixed-table history](relr-pipeline.md)
+still uses the separate Lean 4.12 pipeline.
 
 ## Connecting the two Lean versions
 

@@ -4,7 +4,7 @@ open Aeneas Aeneas.Std Result relr_writer
 
 namespace Relr.Extracted
 
-private theorem little {w : Nat} (b : BitVec w) (n : Nat) (le : n * 8 ≤ w) :
+theorem little {w : Nat} (b : BitVec w) (n : Nat) (le : n * 8 ≤ w) :
     (b.toLEBytes.take n).map BitVec.toNat = octets n b.toNat := by
   induction n generalizing w with
   | zero => simp [octets]

@@ -280,7 +280,7 @@ check_dynamic_images() {
 if [[ "${1:-}" == --dynamic ]]; then
     (
         cd verification
-        compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStore RelrMapping \
+        compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStoreCore RelrStore RelrMapping \
             RelrMixed RelrElf RelrChecked
     )
     prepare_mir
@@ -298,7 +298,7 @@ fi
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay --exe LinkClosureReplay --exe LinkReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrOrder \
-        RelrConvergence RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
+        RelrConvergence RelrStoreCore RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
         RelrMixed RelrElf RelrChecked RelrComparison RelrCorpus RelrObjects \
         RelrRaw RelrRawHistory RelrRawTrace RelrRawReuse RelrRawEpoch \
         RelrDualCodec RelrDualDisk RelrDualHistory RelrDualLoad RelrDual RelrDualWriter \

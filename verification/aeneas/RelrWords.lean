@@ -3,7 +3,7 @@ import RelrDecodeBounds
 
 /-! Simulate the outer slice iterator, including late rejection after
 successful pushes. The first entry is handled outside the Rust loop. -/
-open Aeneas Aeneas.Std Result ControlFlow
+open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
 namespace Relr.Extracted.Reader
 open RustDecode
 
@@ -22,7 +22,7 @@ private theorem enlarge {run expected small big} (h : Outcome run expected small
   · exact .inl ⟨r, e, v, fun x hx => Nat.le_trans (n x hx) le⟩
   · exact .inr ⟨e, Nat.lt_of_lt_of_le n le⟩
 
-private theorem next (s : Slice Chunk) (i : Nat) (x : Chunk) (xs : List Chunk)
+theorem nextItem {α : Type} (s : Slice α) (i : Nat) (x : α) (xs : List α)
     (eq : s.val.drop i = x :: xs) :
     core.slice.iter.IteratorSliceIter.next ⟨s, i⟩ = ok (some x, ⟨s, i+1⟩) := by
   have lt : i < s.val.length := by
@@ -51,7 +51,7 @@ theorem words (s : Slice Chunk) (i : Nat) (c : decode.Cursor) (out : Places)
     rw [loop.eq_1]
     simp [decode.decode_loop0.body, stop]
   | cons x xs ih =>
-    have step := next s i x xs eq
+    have step := nextItem s i x xs eq
     have tail : s.val.drop (i+1) = xs := by rw [← List.drop_drop, eq]; rfl
     simp only [numbers, List.map_cons, List.length_cons]
     rcases read c x (numbers xs) with ⟨bad, reject⟩ |

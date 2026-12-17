@@ -3,7 +3,7 @@ import RelrCollect
 
 /-! The replacement reader takes the signed little-endian addend from
 the image for each decoded address. Missing words skip just that record. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader RustDecode decode
 

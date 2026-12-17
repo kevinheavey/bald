@@ -2,7 +2,7 @@ import RelrWords
 
 /-! Convert the actual eight-byte chunks into the codec's little-endian
 words, account for the initial reservation, and start the iterator. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open RustDecode
 

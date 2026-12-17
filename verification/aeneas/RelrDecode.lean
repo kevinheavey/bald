@@ -1,7 +1,7 @@
 import RelrTable
 
 /-! The checked incremental ELF64 reader on arbitrary byte slices. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
 open Reader RustDecode
 

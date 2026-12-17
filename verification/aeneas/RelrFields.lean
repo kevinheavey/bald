@@ -2,7 +2,7 @@ import RelrCursor
 
 /-! Fixed-width little-endian fields in the ELF64 header, program headers
 and dynamic rows. The bounds are on the file, before conversion to usize. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
 

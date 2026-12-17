@@ -1,7 +1,7 @@
 import RelrReaderBytes
 
 /-! Match the dynamic row offsets and values to the shared contract. -/
-open Aeneas Aeneas.Std
+open Aeneas Aeneas.Std bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
 

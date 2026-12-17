@@ -2,7 +2,7 @@ import RelrBits
 
 /-! Connect the mutable cursor and both uses of Rust's question-mark
 operator to the checked decoder, including rejection after earlier words. -/
-open Aeneas Aeneas.Std Result
+open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 
 abbrev Chunk := Std.Array Std.U8 8#usize
