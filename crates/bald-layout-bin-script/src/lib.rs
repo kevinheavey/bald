@@ -818,7 +818,10 @@ pub fn apply_backend_inputs(
     sc: &Sections,
     (relocatable, lld, omagic): (bool, bool, bool),
 ) {
-    if !plan.items.iter().any(|item| matches!(item, ScriptItem::Input { .. } | ScriptItem::Commons { size: 1.., .. })) {
+    // Merged inputs type the output as raw ones do: a later note does not.
+    if !plan.items.iter().any(|item| {
+        matches!(item, ScriptItem::Input { .. } | ScriptItem::Merged { .. } | ScriptItem::Commons { size: 1.., .. })
+    }) {
         let mut flags = None;
         for item in &plan.items {
             if let ScriptItem::Synthetic { name } = item
@@ -885,7 +888,7 @@ pub fn apply_backend_inputs(
                     ScriptItem::Input { .. } | ScriptItem::Commons { size: 1.., .. } => Some(None),
                     // Merged ordinary inputs keep PROGBITS after a data prefix.
                     // Synthetic-only hosts retain their earlier orphan contract.
-                    ScriptItem::Merged { .. } if data => Some(Some(bald_elf_types::SHT_PROGBITS)),
+                    ScriptItem::Merged { .. } => Some(data.then_some(bald_elf_types::SHT_PROGBITS)),
                     ScriptItem::Synthetic { name } if !data => {
                         linker_made.iter().find(|input| input.name == *name && input.size != 0).map(|input| {
                             (input.name == b".note.gnu.build-id" && input.sh_type == bald_elf_types::SHT_NOTE)

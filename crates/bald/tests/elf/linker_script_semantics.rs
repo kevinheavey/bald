@@ -7505,3 +7505,26 @@ fn lld_dropped_only_if_body_leaves_no_symbol() {
         assert!(named("q2") && !named("q3"), "{table}");
     }
 }
+
+/// Merged strings that lead an output description give it their type, as
+/// raw inputs do: a build ID placed after them leaves it PROGBITS, with no
+/// PT_NOTE reading the strings as notes.
+#[test]
+fn merged_strings_type_an_output_before_a_build_id() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"not a note\"\n",
+    );
+    let exe = link_ok(
+        &t,
+        "merged_note",
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
+         .rodata : { *(.rodata .rodata.*) *(.note.gnu.build-id) } }\n",
+        &["--build-id"],
+    );
+    let sections = readelf_ok(&["-SW"], &exe);
+    let rodata = sections.lines().find(|line| line.contains(" .rodata ")).unwrap();
+    assert!(rodata.contains("PROGBITS"), "{sections}");
+    assert!(!readelf_ok(&["-lW"], &exe).contains("NOTE"));
+}
