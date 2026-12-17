@@ -13,6 +13,11 @@ impl Routing<'_> {
         }
     }
 
+    /// The segment `-rename_segment` sends `segment` to.
+    pub fn segment<'b>(&'b self, segment: &'b str) -> &'b str {
+        self.segments.get(segment).copied().unwrap_or(segment)
+    }
+
     /// A section rename overrides automatic classification; segment renames
     /// see the resulting name, including __DATA_CONST.
     pub fn input<'b>(&'b self, segment: &'b str, section: &'b str) -> (&'b str, &'b str) {

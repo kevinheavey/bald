@@ -191,7 +191,12 @@ pub fn prepare<'link>(
     // A `section$end$` bound takes in any room left inside its section.
     let mut bounded: Vec<(&str, &str)> = (boundary_names.iter())
         .filter_map(|&(_, name)| bald_macho_link_synthetics::boundaries::parse(name))
-        .map(|(segment, section, _)| (segment, section))
+        // Bounds name their inputs' section, which merging routes.
+        .map(
+            |(segment, section, _)| {
+                if routing.active() { routing.input(segment, section) } else { routing.unrouted(segment, section) }
+            },
+        )
         .chain(opts.sectcreate.iter().map(|(segment, section, _)| {
             if routing.active() { routing.input(segment, section) } else { (segment.as_str(), section.as_str()) }
         }))

@@ -227,3 +227,77 @@ fn thread_local_descriptors_renamed_into_text_are_refused() {
         t.fails(false, &[&obj], &[&["-undefined", "dynamic_lookup", "-no_fixup_chains"], renames].concat());
     }
 }
+
+/// The `(start, end)` a `bounds` array of two pointers holds.
+fn bounds(image: &Image) -> (u64, u64) {
+    let at = image.value("_bounds");
+    (image.u64(at), image.u64(at + 8))
+}
+
+/// Bounds of the synthetic GOT, by its pre-`__DATA_CONST` name, are the GOT
+/// itself. Matching that name against routed output names never succeeded:
+/// each bound added its own empty `__got`, and the range came out empty.
+#[test]
+fn section_bounds_of_the_synthetic_got_are_the_got() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let obj = t.c(
+        "arm64",
+        "extern char b0[] __asm(\"section$start$__DATA$__got\");\n\
+         extern char b1[] __asm(\"section$end$__DATA$__got\");\n\
+         extern int imported;\nvoid *const bounds[2] = {b0, b1};\n\
+         int *get(void) { return &imported; }\n",
+        &[],
+    );
+    let image = t.link(false, &[&obj], &["-dylib", "-no_fixup_chains", "-undefined", "dynamic_lookup"]);
+    let gots: Vec<_> = image.sections().into_iter().filter(|s| s.name == "__got").collect();
+    assert_eq!(gots.len(), 1, "{gots:?}");
+    assert_eq!(bounds(&image), (gots[0].address, gots[0].address + gots[0].size));
+}
+
+/// `section$start..end$__DATA$__const` holds only its inputs, as in a full
+/// link, also under incremental layout: its bound is routed to
+/// `__DATA_CONST,__const` before layout decides which sections get room to
+/// grow, so a registry walked between the bounds reads no zero gaps.
+#[test]
+fn incremental_layout_leaves_no_room_inside_routed_bounds() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let table = |name: &str| {
+        let words: String = (1..=600).map(|i| format!(".quad {i}\n")).collect();
+        t.asm(&format!(".section __DATA,__const\n.globl _{name}\n.p2align 3\n_{name}:\n{words}"))
+    };
+    let (first, second) = (table("first"), table("second"));
+    let obj = t.c(
+        "arm64",
+        "extern char b0[] __asm(\"section$start$__DATA$__const\");\n\
+         extern char b1[] __asm(\"section$end$__DATA$__const\");\n\
+         void *const bounds[2] = {b0, b1};\n",
+        &[],
+    );
+    let flags = ["-dylib", "-no_fixup_chains"];
+    let full = bounds(&t.link(false, &[&first, &second, &obj], &flags));
+    let incremental = bounds(&t.link(false, &[&first, &second, &obj], &[&flags[..], &["--incremental"]].concat()));
+    assert_eq!(incremental.1 - incremental.0, full.1 - full.0, "full {full:x?}, incremental {incremental:x?}");
+}
+
+/// `segment$start$__DATA` under `-rename_segment __DATA __D2` names `__D2`,
+/// as `section$` bounds follow renames; it named an empty `__DATA` segment
+/// emitted for it.
+#[test]
+fn segment_bounds_follow_segment_renames() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let obj = t.c(
+        "arm64",
+        "extern char b0[] __asm(\"segment$start$__DATA\");\n\
+         extern char b1[] __asm(\"segment$end$__DATA\");\n\
+         int x = 42;\nvoid *bounds[2] = {b0, b1};\n",
+        &[],
+    );
+    let flags = ["-dylib", "-no_fixup_chains", "-rename_segment", "__DATA", "__D2"];
+    for reference in [false, true] {
+        let image = t.link(reference, &[&obj], &flags);
+        let segments = image.segments();
+        assert!(!segments.iter().any(|s| s.name == "__DATA"), "reference={reference}: {segments:?}");
+        let renamed = segments.iter().find(|s| s.name == "__D2").unwrap();
+        assert_eq!(bounds(&image), (renamed.vmaddr, renamed.vmaddr + renamed.vmsize), "reference={reference}");
+    }
+}

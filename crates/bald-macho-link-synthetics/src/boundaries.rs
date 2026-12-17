@@ -51,18 +51,15 @@ impl Boundaries {
     ) -> anyhow::Result<()> {
         let routing = bald_macho_section_renames::Routing::new(header)?;
         for (name, segment, section, end) in self.deferred.drain(..) {
-            let index = out_secs
-                .iter()
-                .position(|out| {
-                    let (seg, sect) = if routing.active() {
-                        (out.segname.as_str(), out.sectname.as_str())
-                    } else {
-                        routing.input(&out.segname, &out.sectname)
-                    };
-                    seg == segment && sect == section
-                })
+            // Route the requested name as `bind` does; a synthetic section
+            // may still await its __DATA_CONST classification, so compare
+            // classified names on both sides.
+            let wanted =
+                if routing.active() { routing.input(&segment, &section) } else { routing.unrouted(&segment, &section) };
+            let index = (out_secs.iter())
+                .position(|out| routing.unrouted(&out.segname, &out.sectname) == wanted)
                 .unwrap_or_else(|| {
-                    out_secs.push(crate::section(&segment, &section, S_REGULAR, 0, 0));
+                    out_secs.push(crate::section(wanted.0, wanted.1, S_REGULAR, 0, 0));
                     out_secs.len() - 1
                 });
             self.sections.push(SectionBoundary { name, section: OutputSectionId::from_usize_unchecked(index), end });
@@ -137,7 +134,9 @@ pub fn plan(
                 );
             }
             globals.insert(name, Def::Common { addr: 0 });
-            boundaries.segments.push(SegmentBoundary { name, segment: segment.to_string(), end });
+            // A renamed segment's bounds are its destination's, as lld's.
+            let segment = routing.segment(segment).to_string();
+            boundaries.segments.push(SegmentBoundary { name, segment, end });
             continue;
         }
         let Some((segment, section, end)) = parse(bytes) else {
