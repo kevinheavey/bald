@@ -131,7 +131,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         // after `BYTE(1)` as in a fresh output.
         for write in job_layout.script_writes {
             let output = &job_layout.outsecs[write.out_sec];
-            if output.flags & bald_elf_types::SHF_EXECINSTR == 0 || write.pattern.is_empty() {
+            if output.flags & bald_elf_types::SHF_EXECINSTR == 0 || write.pattern.is_empty() && write.len != 0 {
                 continue;
             }
             let start = output.offset + write.offset;

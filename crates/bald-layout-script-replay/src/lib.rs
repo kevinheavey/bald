@@ -38,9 +38,16 @@ pub fn replay_script_section(
         }
         Ok(target - sec_addr)
     };
+    let lld = plan.input_policy & 0x80 != 0;
+    // GNU ld pads code statement by statement, each run of no-ops starting
+    // afresh: an empty write marks where one statement's padding ends.
+    let statement_end = |from: u64, to: u64, fill: &Option<&Vec<u8>>, out: &mut ReplayOut| {
+        if to > from && fill.is_none() && !lld {
+            out.fills.push(ScriptWrite { out_sec: plan.out_sec, offset: to, len: 0, pattern: Vec::new() });
+        }
+    };
     let mut out = ReplayOut::default();
     let mut rel = 0u64;
-    let lld = plan.input_policy & 0x80 != 0;
     // Each FILL covers the holes after it, as GNU ld documents; LLD
     // applies the last one to every hole (LLD #130058), which Bald does not.
     let mut fill = None;
@@ -118,11 +125,13 @@ pub fn replay_script_section(
                 }
                 let to = target - sec_addr;
                 pad(rel, to, &fill, &mut out);
+                statement_end(rel, to, &fill, &mut out);
                 rel = to;
             }
             ScriptItem::Advance(n) => {
                 let to = add(rel, n)?;
                 pad(rel, to, &fill, &mut out);
+                statement_end(rel, to, &fill, &mut out);
                 rel = to;
             }
             ScriptItem::SetDot { id } => {
@@ -138,6 +147,7 @@ pub fn replay_script_section(
                     continue;
                 }
                 pad(rel, to, &fill, &mut out);
+                statement_end(rel, to, &fill, &mut out);
                 rel = to;
             }
             ScriptItem::Data { id, size } => {

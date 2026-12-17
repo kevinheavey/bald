@@ -162,7 +162,8 @@ pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: Cod
     // pattern's phase. The auxiliary script writer runs after content joins.
     if !layout.lld {
         for write in layout.script_writes {
-            if exec.get(write.out_sec.index()).is_some_and(|&e| e) && !write.pattern.is_empty() {
+            // An empty write ends a padding statement: the no-ops restart there.
+            if exec.get(write.out_sec.index()).is_some_and(|&e| e) && (!write.pattern.is_empty() || write.len == 0) {
                 let at = (layout.outsecs[write.out_sec].offset + write.offset).get() as usize;
                 veneer_spans.push((at, at + write.len as usize));
             }

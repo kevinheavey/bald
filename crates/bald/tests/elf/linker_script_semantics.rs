@@ -7175,3 +7175,20 @@ fn relocatable_bounds_of_a_moved_section_stay_undefined() {
         }
     }
 }
+
+/// GNU ld pads code statement by statement: a symbol between two padding
+/// statements starts a fresh no-op, so code may jump to it.
+#[test]
+fn code_padding_restarts_at_each_script_statement() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.section .text,\"ax\"\n_start: jmp mid\n.fill 12,1,0x90\n\
+         .section .text.exit,\"ax\"\n.p2align 4\nmov $60, %eax\nmov $42, %edi\nsyscall\n",
+    );
+    for body in ["*(.text) . = ALIGN(4); mid = .; . = ALIGN(16);", "*(.text) . = ALIGN(4); mid = .;"] {
+        let script = format!("SECTIONS {{ . = 0x10000; .text : {{ {body} *(.text.exit) }} }}\n");
+        let exe = link_ok(&t, "pad", &script, &[]);
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42), "{body}");
+    }
+}

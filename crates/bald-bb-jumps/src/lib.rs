@@ -150,7 +150,7 @@ pub fn plan<'link>(
                 return Ok(None);
             }
             let end = pair[0].1 + bytes.len() as u64 - view.deletions.total(id);
-            if next_offset != end && !layout.script.script_writes.is_empty() {
+            if next_offset != end && layout.script.script_writes.iter().any(|write| !write.pattern.is_empty()) {
                 return Ok(None);
             }
             let relas = file.relas_for(id.section().index())?;
