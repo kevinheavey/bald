@@ -137,10 +137,7 @@ pub fn merge(
         parsed.sort_by_key(|(section, _)| section.file());
     }
     for (section, properties) in parsed {
-        debug_assert!(section.file().get() < u32::MAX);
-        // SAFETY: finish_link_expanded bounds the finalized file count to
-        // u32::MAX, so every zero-based FileId is at most u32::MAX - 1.
-        let fi = unsafe { std::num::NonZeroU32::new_unchecked(section.file().get() + 1) };
+        let fi = section.file().get();
         let (properties, input_metadata) = properties?;
         if let Some(core) = input_metadata.pauth {
             if pauth_inputs.is_empty() {
@@ -234,7 +231,7 @@ pub fn merge(
     };
     for (index, donor) in just_symbols.iter().enumerate() {
         let properties = &donor.properties;
-        let fi = std::num::NonZeroU32::new(u32::try_from(files.len() + index + 1)?).expect("one more than an index");
+        let fi = u32::try_from(files.len() + index)?;
         let (mut aarch64_value, mut feature_value) = (None, 0);
         for &(kind, value) in properties {
             match merged.add(fi, kind, value, (x86, aarch64, riscv)) {
@@ -379,36 +376,34 @@ struct Merged {
 struct AndFold {
     earlier: u32,
     files: usize,
-    current: Option<(std::num::NonZeroU32, u32)>,
+    file: u32,
+    bits: u32,
 }
 
 impl AndFold {
-    fn add(&mut self, fi: std::num::NonZeroU32, value: u32) {
-        match &mut self.current {
-            Some((file, bits)) if *file == fi => *bits |= value,
-            current => {
-                if let Some((_, bits)) = *current {
-                    self.earlier &= bits;
-                }
-                self.files += 1;
-                *current = Some((fi, value));
-            }
+    fn add(&mut self, fi: u32, value: u32) {
+        if self.file == fi {
+            self.bits |= value;
+        } else {
+            self.earlier &= self.bits;
+            self.files += 1;
+            self.file = fi;
+            self.bits = value;
         }
     }
 
     /// The value over every file so far, and how many there were.
     fn finish(&self) -> (u32, usize) {
-        (self.earlier & self.current.map_or(0, |(_, bits)| bits), self.files)
+        (self.earlier & self.bits, self.files)
     }
 }
 
 /// An OR_AND property: the OR of every value, the distinct files counted,
 /// and the last file counted.
-#[derive(Default)]
 struct OrAndFold {
     value: u32,
     files: usize,
-    last: Option<std::num::NonZeroU32>,
+    last: u32,
 }
 
 /// What an input's property added that its caller tracks per input.
@@ -421,13 +416,7 @@ enum Contribution {
 
 impl Merged {
     #[inline(always)]
-    fn add(
-        &mut self,
-        fi: std::num::NonZeroU32,
-        kind: u32,
-        value: u32,
-        (x86, aarch64, riscv): (bool, bool, bool),
-    ) -> Contribution {
+    fn add(&mut self, fi: u32, kind: u32, value: u32, (x86, aarch64, riscv): (bool, bool, bool)) -> Contribution {
         if aarch64 && kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND {
             return Contribution::Aarch64(value);
         }
@@ -435,17 +424,25 @@ impl Merged {
             return Contribution::Other;
         }
         if is_and_property(kind) || (riscv && kind == 0xc000_0000) {
-            let fold = self.and_props.entry(kind).or_insert(AndFold { earlier: u32::MAX, files: 0, current: None });
-            fold.add(fi, value);
+            self.and_props.entry(kind).and_modify(|fold| fold.add(fi, value)).or_insert(AndFold {
+                earlier: u32::MAX,
+                files: 1,
+                file: fi,
+                bits: value,
+            });
             return Contribution::And(kind, value);
         }
         if is_or_and_property(kind) {
-            let fold = self.or_and_props.entry(kind).or_default();
-            fold.value |= value;
-            if fold.last != Some(fi) {
-                fold.files += 1;
-                fold.last = Some(fi);
-            }
+            self.or_and_props
+                .entry(kind)
+                .and_modify(|fold| {
+                    fold.value |= value;
+                    if fold.last != fi {
+                        fold.files += 1;
+                        fold.last = fi;
+                    }
+                })
+                .or_insert(OrAndFold { value, files: 1, last: fi });
         } else if is_or_property(kind) {
             *self.or_props.entry(kind).or_insert(0) |= value;
         }
@@ -878,16 +875,17 @@ mod tests {
 #[cfg(test)]
 mod repeated_properties {
     use super::Merged;
-    use bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND;
+    use bald_elf_types::{GNU_PROPERTY_X86_FEATURE_1_AND, GNU_PROPERTY_X86_ISA_1_USED};
+
     #[test]
     fn repeated_notes_or_within_each_file_then_and_across_files() {
         let mut merged = Merged::default();
-        let one = std::num::NonZeroU32::new(1).unwrap();
-        let two = std::num::NonZeroU32::new(2).unwrap();
-        merged.add(one, GNU_PROPERTY_X86_FEATURE_1_AND, 1, (true, false, false));
-        merged.add(one, GNU_PROPERTY_X86_FEATURE_1_AND, 2, (true, false, false));
-        merged.add(two, GNU_PROPERTY_X86_FEATURE_1_AND, 3, (true, false, false));
-        merged.add(two, GNU_PROPERTY_X86_FEATURE_1_AND, 1, (true, false, false));
-        assert_eq!(merged.and_props[&GNU_PROPERTY_X86_FEATURE_1_AND].finish(), (3, 2));
+        for (file, value) in [(0, 1), (0, 2), (u32::MAX, 2), (u32::MAX, 4)] {
+            merged.add(file, GNU_PROPERTY_X86_FEATURE_1_AND, value, (true, false, false));
+            merged.add(file, GNU_PROPERTY_X86_ISA_1_USED, value, (true, false, false));
+        }
+        assert_eq!(merged.and_props[&GNU_PROPERTY_X86_FEATURE_1_AND].finish(), (2, 2));
+        let used = &merged.or_and_props[&GNU_PROPERTY_X86_ISA_1_USED];
+        assert_eq!((used.value, used.files), (7, 2));
     }
 }
