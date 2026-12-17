@@ -143,7 +143,15 @@ pub fn order_sections(
             if let Some(sc) = script {
                 insert_order(sc, (opts.arch, control.script_separate_code(opts.arch)), outsecs, &mut order)?;
                 if !opts.lld {
-                    let fed = fed_sections(outsecs, placements);
+                    let mut fed = fed_sections(outsecs, placements);
+                    // Merged strings fill a default section as surely as
+                    // inputs do: a script section of its name does not
+                    // absorb it (`.rodata` INSERTed beside the default one).
+                    for map in merge.iter().filter(|map| !map.fragments().is_empty()) {
+                        if let Some(slot) = fed.get_mut(map.outsec.index()) {
+                            *slot = true;
+                        }
+                    }
                     bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
                 }
             }

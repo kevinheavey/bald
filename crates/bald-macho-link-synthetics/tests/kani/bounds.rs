@@ -95,6 +95,8 @@ fn routed_section_bounds_bracket_the_same_output() {
         sections: Map(rename_section.then_some((("__DATA", "__const"), ("__OTHER", "__dst")))),
         segments: Map(rename_segment.then_some(("__DATA_CONST", "__FINAL"))),
     };
+    assert!(routing.segment("__DATA_CONST") == if rename_segment { "__FINAL" } else { "__DATA_CONST" });
+    assert!(routing.segment("__DATA") == "__DATA");
     let raw = "__const";
     let implicit = !rename_section && data_const.unwrap_or(data_const_default);
     let (seg, sect) = if rename_section {

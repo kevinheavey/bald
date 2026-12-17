@@ -7147,3 +7147,72 @@ fn lld_merged_strings_sit_at_their_first_script_statement() {
     assert_eq!(sym(&exe, "end_b") - sym(&exe, "start_b"), 14);
     assert_eq!(sym(&exe, "start_a"), sym(&exe, "end_b") + 1);
 }
+
+/// ld -r leaves `__start_`/`__stop_` of a section a script renames or
+/// discards undefined, for the final link to settle, instead of refusing them.
+#[test]
+fn relocatable_bounds_of_a_moved_section_stay_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea __start_foo(%rip), %rax\nlea __stop_foo(%rip), %rdx\nret\n\
+         .section foo,\"a\"\n.quad 1\n",
+    );
+    for (name, rule) in [("moved", ".rodata : { *(foo) }"), ("discarded", "/DISCARD/ : { *(foo) }")] {
+        let script = t.write(&format!("{name}.ld"), format!("SECTIONS {{ .text : {{ *(.text) }} {rule} }}\n"));
+        let out = t.path(&format!("{name}.o"));
+        Command::new(bald_bfd_executable())
+            .args(["-r", "-T"])
+            .arg(&script)
+            .arg(&obj)
+            .arg("-o")
+            .arg(&out)
+            .checked_output();
+        let symbols = readelf_ok(&["-sW"], &out);
+        for bound in ["__start_foo", "__stop_foo"] {
+            let line = symbols.lines().find(|line| line.ends_with(bound)).unwrap_or_else(|| panic!("{symbols}"));
+            assert!(line.contains(" UND ") && line.contains("DEFAULT"), "{line}");
+        }
+    }
+}
+
+/// GNU ld pads code statement by statement: a symbol between two padding
+/// statements starts a fresh no-op, so code may jump to it.
+#[test]
+fn code_padding_restarts_at_each_script_statement() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.section .text,\"ax\"\n_start: jmp mid\n.fill 12,1,0x90\n\
+         .section .text.exit,\"ax\"\n.p2align 4\nmov $60, %eax\nmov $42, %edi\nsyscall\n",
+    );
+    for body in ["*(.text) . = ALIGN(4); mid = .; . = ALIGN(16);", "*(.text) . = ALIGN(4); mid = .;"] {
+        let script = format!("SECTIONS {{ . = 0x10000; .text : {{ {body} *(.text.exit) }} }}\n");
+        let exe = link_ok(&t, "pad", &script, &[]);
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42), "{body}");
+    }
+}
+
+/// An INSERTed description named like a default one (`.rodata`) leaves the
+/// default section's merged strings in place under GNU ld, and takes them
+/// in under ld.lld; either way the string is still there to be read.
+#[test]
+fn inserted_rodata_keeps_merged_strings() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea msg(%rip), %rsi\nmov $1, %edi\nmov $6, %edx\nmov $1, %eax\nsyscall\n\
+         xor %edi, %edi\nmov $60, %eax\nsyscall\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\nmsg: .asciz \"hello\\n\"\n\
+         .section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n",
+    );
+    let script = t.write("i.ld", "SECTIONS { .rodata : { *(.rodata) } } INSERT AFTER .data;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    for linker in [bald_bfd_executable(), lld] {
+        let exe = t.path("i");
+        Command::new(&linker).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+        let run = Command::new(&exe).output().unwrap();
+        assert_eq!(run.stdout, b"hello\n", "{}", linker.display());
+    }
+}

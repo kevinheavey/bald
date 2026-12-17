@@ -63,6 +63,14 @@ clean copy of the frozen revision and again with that change. Select
 `--tests` for the stub encoders, automatic image base, X17 and X19. The catalog
 runner selects the appropriate target for its own cases.
 
+The current [Mach-O stub harnesses](../crates/bald-macho-stubs/src/proofs.rs)
+exercise the encoder directly. Arm64 and x86-64 check both rejection of
+out-of-range slots and decoding of representable displacements. The public
+wrapper formats diagnostics and has native tests for both outcomes. On
+four local CPUs, checking through the diagnostic path was still running
+after two minutes. All four encoder harnesses completed in 16 seconds
+with the reachability decision separated from formatting.
+
 | Fix | Harness or catalog entry | Fault restored |
 | --- | --- | --- |
 | 9aae0f2051 | `objc_stub_reaches_its_selector_and_dispatcher_from_any_address` | Add eight to the dispatcher PC without wrapping |

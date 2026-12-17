@@ -217,8 +217,8 @@ than 128 commits behind, it selects every check.
 Update shard estimates in [kani-timings.toml](../scripts/kani-timings.toml).
 Timing changes and line-number corrections to roadmap links leave the
 selection unchanged. The planner still validates the roadmap and catalog.
-Add `--matrix` to preview job assignments. For smaller changes the planner
-tries up to nine jobs each for proofs and mutations. It keeps mutations
+Add `--matrix` to preview job assignments. For smaller mixed changes the
+planner tries up to nine jobs each for proofs and mutations. It keeps mutations
 that share a baseline together and chooses the fewest runners within two
 minutes of the fastest estimated plan. The slowest job must also fit the
 time estimate for the previous split of six suites or five cases per job.
@@ -259,10 +259,22 @@ planner tries every split between proof and mutation jobs and minimizes
 the longest estimated job. It compares packing by total replay time
 with charging exclusive replays once per worker since they occupy the whole runner.
 Each runner's estimate adds exclusive replay time to the slowest worker's
-load. Proof-only sweeps keep nine jobs. In runs 49110011036 and
+load. In runs 49110011036 and
 49113448224 the proofs used 250–269 runner minutes and the mutations
 245–248. With six proof jobs and twelve mutation jobs, the slowest proof
 job took 68–71 minutes while every mutation job finished in under 29 minutes.
+
+When no mutations are selected, the planner can spend the same 18-job
+budget on proofs. It still chooses the fewest jobs within two minutes
+of the fastest estimate. For the 333-suite catalog that gives 16 jobs
+and 287 Kani invocations, up from nine jobs and 286 invocations. Replaying
+nine Actions timing histories from runs 49626612068 through 49968694707
+reduced the median longest shard from 32m52s to 18m48s in simulation.
+The comparison distributes each batch's time equally among its members,
+uses the planner's estimates for missing or failed suites and excludes
+queueing, setup and changes in repeated dependency builds. The extra
+jobs each need their own container and toolchain setup.
+
 CI uses `--parallel` to replay independent mutations in up to three copies of
 the same archive, each with a separate Cargo target directory. Workers
 take the next harness from a shared queue, longest estimate first. Each

@@ -72,14 +72,7 @@ impl Pattern {
         if lld || !bytes.contains(&b'\\') {
             return Self::parse_bytes(bytes, lld);
         }
-        let mut literal = Vec::with_capacity(bytes.len() * 2);
-        for &byte in bytes {
-            literal.push(byte);
-            if byte == b'\\' {
-                literal.push(byte);
-            }
-        }
-        Self::parse_bytes(&literal, false)
+        gnu_section_backslashes(bytes)
     }
     pub fn exact_bytes(bytes: &[u8]) -> Self {
         match std::str::from_utf8(bytes) {
@@ -223,6 +216,37 @@ impl Pattern {
             | Pattern::LlvmGlob(_) => self.text().into(),
         }
     }
+}
+
+/// GNU ld's `spec_match` compares a section pattern's text before its first
+/// `?*[` and after its last `?*]` byte for byte, and hands the rest to
+/// `fnmatch` with escapes on; a lone `*` between them skips `fnmatch`.
+/// Spell that as one escaped glob: literal backslashes doubled. Where a
+/// suffix backslash must hold both ways, the literal reading is kept.
+#[cold]
+fn gnu_section_backslashes(bytes: &[u8]) -> Result<Pattern, &'static str> {
+    let literal = |out: &mut Vec<u8>, part: &[u8]| {
+        for &byte in part {
+            out.extend_from_slice(if byte == b'\\' { b"\\\\" } else { std::slice::from_ref(&byte) });
+        }
+    };
+    let prefix = bytes.iter().position(|c| matches!(c, b'?' | b'*' | b'[')).unwrap_or(bytes.len());
+    let rest = &bytes[prefix..];
+    let suffix = rest.iter().rev().position(|c| matches!(c, b'?' | b'*' | b']')).unwrap_or(rest.len());
+    let mut glob = Vec::with_capacity(bytes.len() * 2);
+    literal(&mut glob, &bytes[..prefix]);
+    if &rest[..rest.len() - suffix] == b"*" {
+        glob.push(b'*');
+        literal(&mut glob, &rest[1..]);
+    } else if rest[rest.len() - suffix..].contains(&b'\\')
+        // A dangling escape fails `fnmatch` whatever the name.
+        && rest.iter().rev().take_while(|&&c| c == b'\\').count() % 2 == 0
+    {
+        literal(&mut glob, rest);
+    } else {
+        glob.extend_from_slice(rest);
+    }
+    Pattern::parse_bytes(&glob, false)
 }
 
 /// `a\*b` or `fo\o`: backslashes but no wildcard they leave unescaped. GNU

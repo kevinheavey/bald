@@ -11,7 +11,7 @@ mutually disjoint.
 from `bald-layout-assign-sections` and the BFD and LLD lists from
 `bald-output-patch` separately. It also extracts the ELF32 and ELF64
 record widths, table alignment constants and section-count increments.
-It checks source fingerprints for seven crate roots. The generator,
+It checks source fingerprints for nine source files. The generator,
 its mapping from Rust expressions to feature inputs, and the translation
 of the placement and allocation rules are trusted. The hashes detect
 source drift.
@@ -59,7 +59,9 @@ disjointness from PT_TLS is needed.
 These placement results use a header-bearing first LOAD, a successful
 placement walk, normal header count and checked arithmetic. They take
 the groups, TLS layout inputs and tail metadata as given. A script
-replacing PHDRS supplies its own order. The TLS byte result requires
+replacing PHDRS supplies its own order and final count. In particular,
+LLD's removal of memberless script LOADs happens after reservation and
+leaves the ordinary count projection unchanged. The TLS byte result requires
 representable effective fields from the TLS layout, including agreement
 after physical-address or file-size adjustments. It does not prove those
 adjustments, section discovery, arbitrary streaming schedules or the

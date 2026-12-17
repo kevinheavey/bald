@@ -378,6 +378,15 @@ struct Walk<'script, 'link> {
     fragment: Option<&'script bald_script_sections::Sections>,
 }
 
+/// ld.lld places an orphan in an INSERTed description of its output name,
+/// so its strings merge in that description's body, not the built-in one.
+#[inline]
+pub fn inserted_host(lld: bool, script: Option<&bald_script_sections::Sections>, in_name: &[u8]) -> bool {
+    lld && script.is_some_and(|script| {
+        script.insert().is_some() && script.output(bald_layout_bin_names::output_name(in_name)).is_some()
+    })
+}
+
 impl<'script, 'link> Walk<'script, 'link> {
     #[inline(always)]
     fn decide<const COMMON: bool>(
@@ -424,6 +433,7 @@ impl<'script, 'link> Walk<'script, 'link> {
                 && naming.merge_sections
                 && !naming.replacing_script
                 && shdr.sh_flags & SHF_MERGE != 0
+                && !inserted_host(naming.lld, script, in_name)
                 && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
                 Decision::Merge

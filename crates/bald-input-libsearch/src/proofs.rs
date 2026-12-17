@@ -8,6 +8,9 @@ mod bald_par {
 }
 struct Path;
 impl Path {
+    fn as_os_str(&self) -> &Self {
+        self
+    }
     fn display(&self) -> u8 {
         0
     }
@@ -18,6 +21,10 @@ impl PathBuf {
     fn join(&self, _: &Path) -> Self {
         self.clone()
     }
+}
+// Both directory joins produce the path ID of that directory's candidate.
+fn gnu_candidate_path(dir: &PathBuf, _: &Path) -> PathBuf {
+    dir.clone()
 }
 struct InputContext<'a> {
     lld: bool,

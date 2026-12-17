@@ -3,6 +3,7 @@
 //! tables, index offsets and checksum production are test collaborators.
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::num::NonZeroU64;
 mod rustc_hash {
     pub type FxHashMap<K, V> = std::collections::HashMap<K, V>;
     pub type FxHashSet<K> = std::collections::HashSet<K>;
@@ -102,7 +103,9 @@ fn check(
         .collect();
     let loaded = Loaded { index, intact };
     let mut cursor = CacheNotesCursor { paths: old, at: 0 };
-    let plan = decode_rename(&loaded, &mut files, &mut cursor, count, 11, 22, &|| new.to_vec());
+    let strict = NonZeroU64::new(11).unwrap();
+    let rename = NonZeroU64::new(22).unwrap();
+    let plan = decode_rename(&loaded, &mut files, &mut cursor, count, strict, rename, &|| new.to_vec());
 
     // Pairwise equality of the incidence relations is the declarative
     // one-to-one criterion, independent of the two hash maps in production.

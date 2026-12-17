@@ -194,8 +194,10 @@ pub fn classify<'link, const HEADER_START: bool>(
             }
         } else if start_stop_target(global.name()).is_some_and(|name| {
             let found = have_section(name);
+            // ld -r leaves the bounds of a moved section undefined, as any other.
             if !found
                 && !inputs.symbols.ld_lld
+                && !inputs.relocatable
                 && inputs.script_layout.is_some()
                 && section_names::present(par, inputs.files, &[name]).contains(name)
             {
@@ -277,7 +279,7 @@ pub fn classify<'link, const HEADER_START: bool>(
             global.def = Definition::DeferredUndef;
         } else if (global.visibility == 0 || inputs.relocatable)
             && inputs.shared
-            && (inputs.script_layout.is_none() || inputs.symbols.ld_lld || weak_ref || start_stop_target(global.name()).is_none_or(|name| !section_names::renamed(inputs.files, inputs.script_layout, name)))
+            && (inputs.relocatable || inputs.script_layout.is_none() || inputs.symbols.ld_lld || weak_ref || start_stop_target(global.name()).is_none_or(|name| !section_names::renamed(inputs.files, inputs.script_layout, name)))
             && (inputs.symbols.ld_lld || global.lost_copy != bald_resolve_types::LostCopy::Strong || global.strong_ref().is_some())
             // A versioned reference names a version no provider defined,
             // so it cannot become an import (its verneed has no file). A

@@ -44,6 +44,7 @@ def generate(out):
     emit("miss", "fast-relink-plan/src/lib", "pub enum FastRelinkMiss")
     emit("sweep", "fast-relink-cache/src/stat_sweep", "pub(crate) fn sweep", "fn file_verdict", "fn directory_verdict")
     emit("candidate", "fast-relink-inspect/src/lib", "fn inspect_candidate")
+    emit("command", "fast-relink-cache/src/manifest", "pub(super) enum CommandMatch", "impl CommandMatch")
     emit("rename", "fast-relink-cache/src/manifest", "fn decode_rename")
     emit("stable", "input-name/src/lib", "pub fn stable_input_name")
     emit("unit", "rustc-unit-name/src/lib", "pub fn unit_name", "fn session_head")
@@ -77,6 +78,8 @@ def main():
         command = ["kani", "link_cache.rs", "--output-format", "terse"]
         if args.harness:
             command.extend(["--harness", args.harness])
+        else:
+            command.extend(["--jobs", "4"])
         # Kani can report success for a partial CBMC run after resource
         # exhaustion. Require every selected proof to have completed.
         result = subprocess.run(command, cwd=out, env=dict(os.environ, RUSTFLAGS="--edition=2024"),
