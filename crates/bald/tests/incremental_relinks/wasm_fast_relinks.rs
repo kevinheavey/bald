@@ -2099,6 +2099,21 @@ fn a_member_an_edit_loads_overrides_weak_definitions() {
     relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], &[&[STRONG_MEMBER]]);
 }
 
+/// Two units' copies of `g`, a weak and a strong one, both left out as
+/// unused. An edit comes to use another definition of the weak copy's unit:
+/// pulling that unit in must not bind `g` to its weak copy, as a full link
+/// loads the strong one.
+#[test]
+fn a_pulled_units_weak_copy_does_not_win_over_a_strong_one_left_out() {
+    let a = "int ga = -66551;\nint g __attribute__((weak)) = -35417;\nint *g_p = &g;\n";
+    let b = "int gb = 92230;\nint g = 1122;\n";
+    let c1 = "__attribute__((export_name(\"t_c\"))) int t_c(void) { return 0; }\n";
+    // `q`, whose first name is `ga`, is the data the re-place looks at first.
+    let c2 = "extern int ga, g, gb;\nint *p[] = {&g, &ga};\nint *q[] = {&ga, &gb};\n\
+              __attribute__((export_name(\"t_c\"))) int t_c(void) { int r = *p[0]; *p[0] += 7; *q[1] += 7; return r * 10 + g; }\n";
+    relinks_as_scratch(&[], &[("a", a, a), ("b", b, b), ("c", c1, c2)], &[]);
+}
+
 /// A unit's weak `g` loses to another unit's strong one, which an unchanged
 /// unit uses. The edit drops the strong one: the weak one takes its place,
 /// so the unchanged unit reads it, as a fresh link binds it.

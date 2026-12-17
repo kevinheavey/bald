@@ -25,41 +25,14 @@ fn placing<'a>(
 ) -> Result<Placing<'a>, String> {
     let object = bald_wasm_parse::parse::parse_for_link(opts, path.clone(), bytes)
         .map_err(|_| format!("{path} does not parse"))?;
-    let mut functions = HashMap::new();
-    let mut data = HashMap::new();
-    if let Some(record) = pull.record.map(|o| &state.objects[o]) {
-        for f in &record.functions {
-            bald_wasm_replace_image::unique(&mut functions, (f.name.as_str(), f.local), f.body);
-        }
-        for d in &record.data {
-            bald_wasm_replace_image::unique(&mut data, (d.name.as_str(), d.local), d.address);
-        }
-    } else {
+    let record = pull.record.map(|o| &state.objects[o]);
+    if record.is_none() {
         let exported = adds_exports(&object, opts);
         if exported || !object.constructors.is_empty() || !object.comdats.is_empty() {
             return Err(format!("{} would bring constructors, exports or COMDATs", pull.name));
         }
     }
-    let mut bodies = vec![None; object.code.len()];
-    let mut segments = vec![None; object.data.len()];
-    for s in object.symbols.iter().filter(|s| !s.undefined() && !s.name.is_empty()) {
-        match s.kind {
-            0 => {
-                let Some(ci) = (s.index as usize).checked_sub(object.imports.len()) else { continue };
-                if let (Some(slot), Some(&Some(body))) = (bodies.get_mut(ci), functions.get(&(s.name, s.local()))) {
-                    *slot = Some(crate::Placement::Retained(crate::BodyIndex(body)));
-                }
-            }
-            1 => {
-                if let (Some(slot), Some(&Some(at))) =
-                    (segments.get_mut(s.index as usize), data.get(&(s.name, s.local())))
-                {
-                    *slot = Some(crate::SegmentPlacement::Existing(at - s.offset));
-                }
-            }
-            _ => {}
-        }
-    }
+    let (bodies, segments) = bald_wasm_replace_old::retained(record, &object);
     let (code, data) = (object.code.len(), object.data.len());
     Ok(Placing {
         object,
@@ -99,6 +72,9 @@ pub(crate) fn pull<'a>(
     }
     let records: HashMap<&str, usize> = (state.objects.iter().enumerate()).map(|(o, r)| (r.name.as_str(), o)).collect();
     let mut pulled: hashbrown::HashSet<String> = hashbrown::HashSet::new();
+    // Which unchanged inputs define each global name, placed or left out:
+    // made once something is pulled.
+    let mut definers: Option<std::collections::HashMap<&str, Vec<usize>>> = None;
     while let Some(current) = work.pop() {
         let p = current.object();
         let object = &placings[p].object;
@@ -165,6 +141,16 @@ pub(crate) fn pull<'a>(
             }
             let at = placings.len();
             let added = placing(opts, state, pull, input)?;
+            // As with a placed input, a name another input defines too, even
+            // left out, is the link's to choose: a weak copy pulled in for
+            // another name loses to a strong one the link would load.
+            let definers = definers.get_or_insert_with(|| state.definers(|o| old.replaced.contains(&o)));
+            let own = added.pulled.as_ref().and_then(|p| p.record);
+            let elsewhere = |n: &str| definers.get(n).is_some_and(|os| os.iter().any(|&o| Some(o) != own));
+            let mut defined = added.object.symbols.iter().filter(|s| s.kind <= 1 && !s.local() && !s.undefined());
+            if let Some(s) = defined.find(|s| elsewhere(s.name)) {
+                return Err(format!("`{}` has several definitions for the link to choose among", s.name));
+            }
             if let Some(member) = added.pulled.as_ref().filter(|p| p.record.is_none()) {
                 // Even a weak definition would shadow an existing one; and the
                 // link extracts members in archive symbol-table order: a name

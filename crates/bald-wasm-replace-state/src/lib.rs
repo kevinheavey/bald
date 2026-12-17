@@ -163,6 +163,23 @@ impl State {
         dead
     }
 
+    /// The objects but those `skip` names that define each global name,
+    /// placed or left out.
+    pub fn definers(&self, skip: impl Fn(usize) -> bool) -> std::collections::HashMap<&str, Vec<usize>> {
+        let mut definers: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+        for (o, r) in self.objects.iter().enumerate().filter(|&(o, _)| !skip(o)) {
+            let functions = r.functions.iter().filter(|f| !f.local).map(|f| f.name.as_str());
+            let data = r.data.iter().filter(|d| !d.local).map(|d| d.name.as_str());
+            for name in functions.chain(data).chain(r.dead.iter().chain(&r.bound).map(String::as_str)) {
+                let os = definers.entry(name).or_default();
+                if os.last() != Some(&o) {
+                    os.push(o);
+                }
+            }
+        }
+        definers
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut out = Checksum::new(&[]);
         out.bytes(MAGIC);

@@ -252,3 +252,44 @@ fn byte_matching_requires_a_relocation_free_constant() {
     object.data[0].relocs = 0..1;
     assert!(ReusableConstant::of(&object, 0).is_none());
 }
+
+/// A pulled object's chunks that keep the places its `record` gives them,
+/// if it has one: (function bodies, data segments).
+pub fn retained(
+    record: Option<&bald_wasm_replace_state::Object>,
+    object: &bald_wasm_object::object::Object<'_>,
+) -> (
+    Vec<Option<bald_wasm_replace_check::indices::Placement>>,
+    Vec<Option<bald_wasm_replace_check::indices::SegmentPlacement>>,
+) {
+    use bald_wasm_replace_check::indices::{Placement, SegmentPlacement};
+    let mut functions = HashMap::new();
+    let mut data = HashMap::new();
+    for f in record.iter().flat_map(|r| &r.functions) {
+        bald_wasm_replace_image::unique(&mut functions, (f.name.as_str(), f.local), f.body);
+    }
+    for d in record.iter().flat_map(|r| &r.data) {
+        bald_wasm_replace_image::unique(&mut data, (d.name.as_str(), d.local), d.address);
+    }
+    let mut bodies = vec![None; object.code.len()];
+    let mut segments = vec![None; object.data.len()];
+    for s in object.symbols.iter().filter(|s| !s.undefined() && !s.name.is_empty()) {
+        match s.kind {
+            0 => {
+                let Some(ci) = (s.index as usize).checked_sub(object.imports.len()) else { continue };
+                if let (Some(slot), Some(&Some(body))) = (bodies.get_mut(ci), functions.get(&(s.name, s.local()))) {
+                    *slot = Some(Placement::Retained(BodyIndex(body)));
+                }
+            }
+            1 => {
+                if let (Some(slot), Some(&Some(at))) =
+                    (segments.get_mut(s.index as usize), data.get(&(s.name, s.local())))
+                {
+                    *slot = Some(SegmentPlacement::Existing(at - s.offset));
+                }
+            }
+            _ => {}
+        }
+    }
+    (bodies, segments)
+}
