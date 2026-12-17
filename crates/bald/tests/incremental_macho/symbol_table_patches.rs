@@ -108,3 +108,86 @@ fn patches_replace_labels_at_the_end_of_changed_atoms() {
         assert_eq!(gend, dstart + 16, "{changed_last}");
     }
 }
+
+/// [`link`] with `extra` flags after the dylib's.
+fn link_flags(t: &Md, inputs: &[&std::path::Path], extra: &[&str], cold: bool) -> String {
+    let mut command = bald_test_support_macho::macho::link_command();
+    command
+        .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+        .args(bald_test_support_incremental::dylib_args("arm64", "11", "/symtab"))
+        .args(extra)
+        .args(inputs);
+    crate::link_edit(t, &mut command, cold)
+}
+
+/// A patch that moves a function leaves a thunk, which keeps its global,
+/// where the function was. When a later patch re-places the object laid
+/// out just before it, the thunk sits at that object's old end, which only
+/// unchanged atoms marked as another object's: the global was dropped, and
+/// the export trie named an address no symbol had.
+#[test]
+fn thunks_keep_their_globals_when_the_object_before_them_changes() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-O1", "-fno-stack-protector"])
+    };
+    let a = compile("a.c", "__attribute__((noinline)) long ea(void) { return 1; }\n");
+    let c = compile("c.c", "int f(int);\n__attribute__((noinline)) long ec(void) { return f(41); }\n");
+    let b = compile("b.c", "__attribute__((noinline)) int f(int x) { return x + 1; }\n");
+    link(&t, &[&a, &b, &c], false);
+    // `f` outgrows its slot and moves, leaving a thunk.
+    let b = compile(
+        "b.c",
+        "__attribute__((noinline)) int f(int x) { volatile int a[64]; for (int i = 0; i < 64; i++) a[i] = i ^ x;\n\
+         int s = 0; for (int i = 0; i < 64; i += 3) s += a[i] * (i + 1); return x + 1 + (s & 0) + a[0] - (0 ^ x); }\n",
+    );
+    let log = link(&t, &[&a, &b, &c], false);
+    assert!(log.contains("patch-"), "{log}");
+    let a = compile(
+        "a.c",
+        "long g(void);\n__attribute__((noinline)) long ea(void) { return g() + 2; }\nlong g(void) { return 3; }\n",
+    );
+    let log = link(&t, &[&a, &b, &c], false);
+    assert!(log.contains("patch-link:"), "{log}");
+    let external = |path| -> usize {
+        symbols(&t, path).into_iter().filter(|symbol| symbol.name == "_f" && symbol.n_type & 0x01 != 0).count()
+    };
+    assert_eq!(external("out"), 1, "the thunk's global `_f` is gone");
+}
+
+/// Exporting every global keeps what the image defines, not its imports:
+/// with -dead_strip, a patch that leaves `maybe` reached only by a dead
+/// hidden function kept its bind, which a full link drops.
+#[test]
+fn dead_strip_patches_drop_imports_only_dead_code_used() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |call: &str| {
+        t.compile(
+            &["clang", "-target", "arm64-apple-macos11"],
+            "a.c",
+            &format!(
+                "long maybe(long);\n__attribute__((visibility(\"hidden\"), noinline)) long h(int x) {{ return maybe(x) + 1; }}\n\
+                 __attribute__((noinline)) long ea(int x) {{ return {call}; }}\n"
+            ),
+            &["-O1"],
+        )
+    };
+    let flags = ["-dead_strip", "-U", "_maybe"];
+    link_flags(&t, &[&compile("h(x) + 5")], &flags, false);
+    let object = compile("x + 6");
+    link_flags(&t, &[&object], &flags, false);
+    link_flags(&t, &[&object], &flags, true);
+    let undefined = |path| -> Vec<String> {
+        let mut names: Vec<String> = (symbols(&t, path).into_iter())
+            .filter(|s| s.n_type & 0x0e == 0 && s.n_type & 0xe0 == 0)
+            .map(|s| s.name)
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(undefined("out"), undefined("fresh/out"));
+}

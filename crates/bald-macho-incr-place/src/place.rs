@@ -453,9 +453,14 @@ pub fn prepare(
             visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
             visibility.1.map(bald_symbol_pattern::bytes::PatternSet::new),
         );
+        // Exporting keeps only what this image defines: an import nothing
+        // reaches any more is still stale.
+        let defined =
+            |name: &[u8]| state.global_index_bytes(name).is_some_and(|index| state.global_at(index).definer.is_some());
         let rooted = |name: &[u8]| {
             std::str::from_utf8(name).is_ok_and(required)
-                || ((split.keep_all_globals || exported.is_some())
+                || (defined(name)
+                    && (split.keep_all_globals || exported.is_some())
                     && exported.as_ref().is_none_or(|patterns| patterns.matches(name))
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };

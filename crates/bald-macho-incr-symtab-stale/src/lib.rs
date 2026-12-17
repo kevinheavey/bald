@@ -85,16 +85,25 @@ impl<'a> Freed<'a> {
         })
     }
 
-    /// Each boundary of the changed ranges an unchanged atom starts at,
-    /// ends at or covers.
+    /// Each boundary of the changed ranges an unchanged atom, or an
+    /// unchanged object's thunk (left where a patch moved its function
+    /// from), starts at, ends at or covers.
     fn shared_boundaries(&self) -> Vec<u64> {
+        use bald_macho_incr_state::GlobalState;
         let bounds: Vec<u64> = self.ranges.bounds().flat_map(|(from, to)| [from, to]).collect();
         let mut shared = Vec::new();
+        let mut cover = |start: u64, end: u64| {
+            let first = bounds.partition_point(|&bound| bound < start);
+            shared.extend(bounds[first..].iter().take_while(|&&bound| bound <= end));
+        };
         for object in (0..self.state.object_count()).filter(|&object| !(self.changed)(object)) {
             for atom in self.state.atoms(object) {
-                let end = atom.addr.saturating_add(atom.slot.max(atom.size));
-                let first = bounds.partition_point(|&bound| bound < atom.addr);
-                shared.extend(bounds[first..].iter().take_while(|&&bound| bound <= end));
+                cover(atom.addr, atom.addr.saturating_add(atom.slot.max(atom.size)));
+            }
+            for global in self.state.defines(object).map(|index| self.state.global_at(index)) {
+                if global.flags & GlobalState::THUNK != 0 {
+                    cover(global.addr, global.addr);
+                }
             }
         }
         shared.sort_unstable();
