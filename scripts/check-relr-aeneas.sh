@@ -263,10 +263,35 @@ RS
     sed -n '/^enum Change {/,/^}/p; /^impl Own {/,/^}/p; /^pub fn refill(/,/^}/p; /^fn told(/,/^}/p' "$tls"
     # Local TLS row edits and the addend address of an out-of-line edit.
     sed -n '/^enum SlotEdit {/,/^}/p; /^fn matches_slot(/,/^}/p; /^fn edit_slot(/,/^}/p; /^fn lazy_offset(/,/^}/p' "$tls"
-    # The two optional positions are the only Entry fields used after sorting.
+    echo '#[derive(Clone,Copy)]'
+    sed -n '/^pub enum Refill {/,/^}/p; /^fn slot_key(/,/^}/p; /^enum Choice {/,/^}/p;
+        /^fn choose_slot(/,/^}/p; /^fn remove_unused(/,/^}/p' "$tls"
+    # Keep the hash and both source positions. Symbol contents play no role in sorting.
     dynsym="$root/crates/bald-elf-replace-dynsym/src/lib.rs"
-    sed -n '/^struct Entry {/,/^}/ { /symbol: /d; /hash: /d; p; }
+    sed -n '/^struct Entry {/,/^}/ { /symbol: /d; p; }
         /^fn map_exports(/,/^}/p; /^fn symbol_indices(/,/^}/p' "$dynsym"
+    echo 'fn order_exports(entries: &mut [Entry], buckets: u32) {'
+    sed -n '/^            entries.sort_by_key(/s/shape.buckets/buckets/p' "$dynsym"
+    echo '}'
+    # Extract one iteration up to the export path. The name lookup supplies
+    # membership in the withdrawal list, or None for a malformed name.
+    sed -n '/^pub const SHN_UNDEF:/p' "$types"
+    echo 'struct ImportSymbol {'
+    sed -n '/^pub struct Symbol {/,/^}/ { /^    pub shndx:/p; /^    pub value:/p; }' "$elf"
+    cat <<'RS'
+}
+enum Import { Export, Stay(usize), Gone(u32) }
+fn classify(symbol: &ImportSymbol, i: usize, first: Option<u32>, hashed: Option<usize>,
+    withdrawn: Option<bool>) -> Result<Import, String> {
+RS
+    sed -n '/^        let canonical = symbol.value/,/^        hashed.get_or_insert(i);/p' "$dynsym" |
+        sed 's/string(names, symbol.name)/withdrawn/
+            s/unimported.iter().any(|goes| goes == name)/name/
+            s/gone.push(\(.*\))/return Ok(Import::Gone(\1))/
+            s/stay.push(\(.*\))/return Ok(Import::Stay(\1))/
+            /^            continue;$/d
+            s/hashed.get_or_insert(i);/Ok(Import::Export)/'
+    echo '}'
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -324,7 +349,7 @@ for mode in no yes; do
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
-        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrIndex RelrRetell RelrMixed; do
+        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -335,6 +360,8 @@ for mode in no yes; do
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
         sparseAdmission sparseTransfers sparseStage sparseWrites sparseResult Changes.symbolEq Changes.payloadEq \
         Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq \
+        Changes.Refills.chooseEq Changes.Refills.releaseEq Changes.Refills.buildEq \
+        Changes.Selection.orderEq Changes.Selection.classifyEq Changes.Selection.collectEq Changes.Selection.buildEq \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log

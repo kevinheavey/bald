@@ -146,7 +146,8 @@ def whole (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residua
 
 noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
     Result Residual.Output := do
-  let keepers ← Changes.select (Changes.rowTest e.plan e.gone) (readRows b src.offset src.size)
+  let withdrawn ← Changes.withdrawn e.plan
+  let keepers ← Changes.select (Changes.rowTest e.plan withdrawn e.gone) (readRows b src.offset src.size)
   let rows ← Changes.rebuild e.plan (lazyRows b e) keepers new
   match rows with
   | none => ok none
@@ -191,7 +192,7 @@ def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
     let bytes := (x.old.length + x.coming.length + x.tail.length) * 24
     bytes ≤ Std.Usize.max ∧ b.area.offset.val + bytes < 2^64) ∧
   (attempt src b e new = none →
-    Changes.SlotRoom (lazyRows b e) e.plan.own (kept src b e) ∧
+    Changes.SlotRoom (lazyRows b e) (e.plan.own.getD []) (kept src b e) ∧
     (∀ xs q, prepared src b e new = some (xs, q) →
       xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
 
@@ -256,9 +257,9 @@ private theorem wholeEq (src : Source) (b : Snapshot) (e : Update) (new : List R
     (h : Room src b e new) (no : attempt src b e new = none) :
     replaceRows src b e new = ok (whole src b e new) := by
   obtain ⟨slots, fits⟩ := h.2 no
-  have filterEq : Changes.select (Changes.rowTest e.plan e.gone) (readRows b src.offset src.size) =
+  have filterEq : Changes.select (Changes.rowTest e.plan e.plan.withdrawn e.gone) (readRows b src.offset src.size) =
       ok (kept src b e) := Changes.selectEq _ _ (Changes.rowTestEq _ _) _
-  simp only [replaceRows, whole, filterEq, Changes.rebuildEq _ _ _ _ slots, bind_ok]
+  simp only [replaceRows, Changes.withdrawnEq, whole, filterEq, Changes.rebuildEq _ _ _ _ slots, bind_ok]
   cases hx : prepared src b e new with
   | none => unfold prepared at hx; simp [hx]
   | some pair =>

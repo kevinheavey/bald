@@ -1,4 +1,5 @@
-import RelrIndex
+import RelrSelection
+import RelrRefills
 
 /-! Apply the extracted row predicates, TLS payload generator and symbol
 lookup to the supplied plans. Lean models iteration over slots and directory lookup. -/
@@ -199,43 +200,59 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
 
 structure Plan where
   machine : Machine
-  exports : Option Indices.Inputs
+  exports : Option Selection.Plan
   template : Bool
-  unimported : Std.U32 → Bool
   relax : Bool
   symbolSection : Std.U32 → Option Std.U32
   threadSlot : Std.U64 → Bool
-  own : List Own
+  refills : Refills.Plan
   plt : Option (Nat × Nat)
 
-def Plan.index (p : Plan) := p.exports.map Indices.spec
+def Plan.index (p : Plan) := p.exports.map Selection.spec
 
-def buildIndex (p : Plan) : Result (Option (Slice Std.U32)) := do
+noncomputable def buildIndex (p : Plan) : Result (Option (Slice Std.U32)) := do
   match p.exports with
   | none => ok none
   | some inputs => do
-    let index ← Indices.build inputs
+    let index ← Selection.build inputs
     ok (some index)
 
 theorem buildIndexEq (p : Plan) : buildIndex p = ok p.index := by
   unfold buildIndex Plan.index
-  cases p.exports <;> simp [Indices.buildEq]
+  cases p.exports <;> simp [Selection.buildEq]
+
+def Plan.own (p : Plan) := Refills.spec p.refills
+
+def Plan.withdrawn (p : Plan) := (p.exports.map fun e => e.imports.gone).getD []
+
+def withdrawn (p : Plan) : Result (List Std.U32) := do
+  match p.exports with
+  | none => ok []
+  | some e => do
+    let found ← Selection.collect (e.hash.map Prod.fst) e.symbols.val 0 {}
+    match found with
+    | none => fail .panic
+    | some imports => ok imports.gone
+
+theorem withdrawnEq (p : Plan) : withdrawn p = ok p.withdrawn := by
+  unfold withdrawn Plan.withdrawn
+  cases p.exports <;> simp [Selection.selected]
 
 def Plan.plain (p : Plan) := p.index.isNone && !p.template
 
 def keep (p : Plan) (gone : Std.U64 → Bool) (r : Rela) : Bool :=
   let unread := p.template && p.relax && decide (r.kind = (layout p.machine).2.1) &&
     decide (r.sym ≠ 0#u32) && (p.symbolSection r.sym).any (· != 0#u32) && !p.threadSlot r.offset
-  !gone r.offset && !(p.index.isSome && p.unimported r.sym) && !unread
+  !gone r.offset && !(p.index.isSome && p.withdrawn.contains r.sym) && !unread
 
-def rowTest (p : Plan) (gone : Std.U64 → Bool) (r : Rela) : Result Bool :=
+def rowTest (p : Plan) (removed : List Std.U32) (gone : Std.U64 → Bool) (r : Rela) : Result Bool :=
   keep_row (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) (BuiltinFn _ _) r
     (present p.index.isSome) ⟨present p.template⟩ p.relax (layout p.machine).2.1
-    (fun x => ok (gone x)) (fun x => ok (p.unimported x))
+    (fun x => ok (gone x)) (fun x => ok (removed.contains x))
     (fun x => ok ((p.symbolSection x).map decode.Sym.mk)) (fun x => ok (p.threadSlot x))
 
 theorem rowTestEq (p : Plan) (gone : Std.U64 → Bool) (r : Rela) :
-    rowTest p gone r = ok (keep p gone r) := by
+    rowTest p p.withdrawn gone r = ok (keep p gone r) := by
   simp only [rowTest, keep_row]
   simp only [keep_row.closure, keep_row.closure_1,
     keep_row.closure_2.Insts.CoreOpsFunctionFnTupleShared11RelaBool.call,
@@ -246,7 +263,7 @@ theorem rowTestEq (p : Plan) (gone : Std.U64 → Bool) (r : Rela) :
     keep_row.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSymBool.call_once, keep]
   cases hg : gone r.offset <;> cases hi : p.index.isSome <;> cases ht : p.template <;>
     simp [present, core.option.Option.is_some, hg]
-  all_goals cases p.unimported r.sym <;> cases p.relax <;> simp
+  all_goals by_cases h : r.sym ∈ p.withdrawn <;> cases p.relax <;> simp [h]
   all_goals cases p.symbolSection r.sym <;> simp
   all_goals split_ifs <;> simp_all
   all_goals
@@ -271,7 +288,8 @@ theorem selectEq (f : Rela → Result Bool) (g : Rela → Bool) (h : ∀ x, f x 
   | cons x xs ih => simp [select, h, ih, List.filter_cons]
 
 def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) : Option Rows := do
-  let (xs, q) ← retell p.machine plt p.own (kept, [])
+  let slots ← p.own
+  let (xs, q) ← retell p.machine plt slots (kept, [])
   let all := xs ++ new
   match p.index with
   | none => some (all, q)
@@ -279,7 +297,10 @@ def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) : Option Rows :=
 
 noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : Result (Option Rows) := do
   let index ← buildIndex p
-  let out ← execute p.machine plt p.own (kept, [])
+  let slots ← Refills.build p.refills
+  let out ← match slots with
+    | none => ok none
+    | some os => execute p.machine plt os (kept, [])
   match out with
   | none => ok none
   | some (xs, q) =>
@@ -292,21 +313,27 @@ noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : 
       ok (rows.map (·, q))
 
 theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
-    (room : SlotRoom plt p.own kept) :
+    (room : SlotRoom plt (p.own.getD []) kept) :
     rebuild p plt kept new = ok (prepare p plt kept new) := by
-  simp only [rebuild, buildIndexEq, prepare, retellEq p.machine plt p.own (kept, []) room, bind_ok]
-  cases retell p.machine plt p.own (kept, []) with
-  | none => rfl
-  | some st =>
-    obtain ⟨rs, q⟩ := st
-    cases p.index with
-    | none =>
-      have filt := selectEq (keep_symbol none) (fun _ => true) (keepSymbolEq none) (rs ++ new)
-      simp [filt]
-    | some i =>
-      have filt : select (keep_symbol (some i)) (rs ++ new) = ok (retain i (rs ++ new)) :=
-        selectEq _ _ (keepSymbolEq (some i)) _
-      simp [filt, renameEq]
+  have requests : Refills.build p.refills = ok p.own := Refills.buildEq _
+  simp only [rebuild, buildIndexEq, prepare, requests, bind_ok]
+  cases slots : p.own with
+  | none => simp
+  | some os =>
+    rw [slots] at room
+    simp only [retellEq p.machine plt os (kept, []) room, bind_ok, Option.bind_eq_bind, Option.bind_some]
+    cases retell p.machine plt os (kept, []) with
+    | none => simp
+    | some st =>
+      obtain ⟨rs, q⟩ := st
+      cases p.index with
+      | none =>
+        have filt := selectEq (keep_symbol none) (fun _ => true) (keepSymbolEq none) (rs ++ new)
+        simp [filt]
+      | some i =>
+        have filt : select (keep_symbol (some i)) (rs ++ new) = ok (retain i (rs ++ new)) :=
+          selectEq _ _ (keepSymbolEq (some i)) _
+        simp [filt, renameEq]
 
 #print axioms rebuildEq
 

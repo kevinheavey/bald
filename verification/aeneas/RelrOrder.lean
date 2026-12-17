@@ -62,7 +62,8 @@ theorem orderedRows (s : Slice Rela) (k : Std.U32) :
   have ⟨t, f⟩ := Residual.prefixOf (first k) s.val
   unfold key at a pa
   unfold pred at b pb
-  unfold Ordered.new alloc.slice.Slice.sort_by_key
+  unfold Ordered.new
+  simp only [alloc.slice.Slice.sort_by_key, RelrSort.sort, relrBoolSort]
   simp only [a, Bool.not_not, pa, cmp, true_and, forall_const]
   unfold stableRows at len
   rw [dite_eq_left len]

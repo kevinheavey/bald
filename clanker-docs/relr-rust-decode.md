@@ -277,6 +277,15 @@ Lean compares every attempt and the final state.
 * [symbolEq and payloadEq](../verification/aeneas/RelrChanges.lean)
   check the Rust symbol lookup and TLS refill functions. This includes
   the RISC-V wrapping bias, x86-64 module pairs and AArch64 descriptors.
+* [Refills.buildEq](../verification/aeneas/RelrRefills.lean) derives
+  the TLS edits from ordered access requests and the old pair and offset
+  slots. The extracted Rust chooses a cached slot, rejects conflicting
+  access kinds, takes the next old slot or requests 16 or 8 bytes.
+  A module request and a variable at offset zero have distinct keys.
+  The extracted release loop appends removals for the unused suffix
+  of each old slot list. Lean models the binding maps, inserts, allocator
+  calls and iteration over requests. A rejected request or allocation
+  aborts the modeled rebuild.
 * [localEditEq](../verification/aeneas/RelrSlot.lean) checks the Rust
   decision for each TLS slot. Creation appends the refill rows. Removal
   deletes every matching local row and fails if there are none. An update
@@ -286,13 +295,25 @@ Lean compares every attempt and the final state.
   address calculation and failure when that row is missing. The proof
   assumes space for at most one new row per slot and bounds on the second
   word of a pair and the PLT table extent.
+* [Selection.buildEq](../verification/aeneas/RelrSelection.lean) derives
+  the surviving and withdrawn import indices and orders export candidates
+  before renumbering. Extraction turns the import branch of Rust
+  `rewrite` into one decision per symbol. A canonical PLT entry in the
+  hashed region counts as an export. Symbol zero stays even if its name
+  is withdrawn. A malformed import name or an import among exports fails
+  the scan. Lean models iteration and proves the surviving indices are
+  in bounds. The proof checks the Rust sort key `hash % buckets` for
+  nonzero bucket counts. The [stable sort contract](../verification/aeneas/RelrOrderingStd.lean)
+  preserves candidate order within each bucket. Mixed replay assumes a
+  successful scan, a matching hash header or no hashed exports, and
+  representable table sizes.
 * [Indices.buildEq](../verification/aeneas/RelrIndex.lean) checks the
   Rust loops that build the renumbering map. They number surviving
   imports, append new import indices and map both old symbols and
   newly numbered names to their final export positions. Unmapped
   entries retain `GONE`. Source positions must be in bounds, assigned
   numbers below `GONE` and table lengths representable as `usize`.
-  Extraction keeps only the two source positions of each sorted entry.
+  Extraction keeps each candidate’s hash and two source positions.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
   to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
   cover vector extension and retention, slice head lookup and position
@@ -324,11 +345,14 @@ Lean compares every attempt and the final state.
 Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
 supplies the reservation, machine and relocation kind, symbol sections,
-membership predicates, TLS slot requests and optional PLT section extent.
-The reader uses current bytes at that extent. The caller also supplies
-the surviving import indices, symbol counts and exports in final hash
-order. Choosing these inputs, missing RELA destinations and the unsafe
-row load remain outside Aeneas. Lean models the collection of holes and
+membership predicates and optional PLT section extent. The reader uses
+current bytes at that extent. The caller supplies TLS requests, old slots
+and allocator results. For a symbol rebuild it supplies the original
+symbols’ section and value fields, import name lookup and withdrawal
+results, new import and numbered-name counts, the hash header and unsorted
+export candidates. Resolving names, selecting export candidates, computing
+their hashes, handling missing RELA destinations and the unsafe row load
+remain outside Aeneas. Lean models the collection of holes and
 arrivals, iteration over whole-table filters and TLS requests, the PLT
 scan, tag setters and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's

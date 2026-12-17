@@ -184,6 +184,52 @@ pub struct Refills {
     filled: Vec<Own>,
 }
 
+fn slot_key(request: Refill) -> (SlotKind, Option<u64>) {
+    match request {
+        Refill::GeneralDynamic(at) => (SlotKind::Pair, Some(at)),
+        Refill::InitialExec(at) => (SlotKind::Offset, Some(at)),
+        Refill::LocalDynamic => (SlotKind::Pair, None),
+    }
+}
+
+enum Choice {
+    Reuse(u64),
+    Conflict,
+    Existing(Own),
+    Allocate(u64, u64),
+}
+
+fn choose_slot(
+    kind: SlotKind,
+    key: Option<u64>,
+    cached: Option<u64>,
+    other: impl FnOnce() -> bool,
+    slots: &[u64],
+    used: usize,
+) -> Choice {
+    if let Some(slot) = cached {
+        return Choice::Reuse(slot);
+    }
+    // A GNU link reads by its offset what any object reads so: one
+    // variable read both ways is a full link's to settle.
+    if key.is_some() && other() {
+        return Choice::Conflict;
+    }
+    let at = key.unwrap_or(0);
+    match slots.get(used) {
+        Some(&slot) => Choice::Existing(Own { slot, kind, change: Change::Existing(at) }),
+        None => Choice::Allocate(if kind == SlotKind::Pair { 16 } else { 8 }, at),
+    }
+}
+
+fn remove_unused(filled: &mut Vec<Own>, kind: SlotKind, slots: &[u64], used: usize) {
+    if used < slots.len() {
+        for &slot in &slots[used..] {
+            filled.push(Own { slot, kind, change: Change::Removed });
+        }
+    }
+}
+
 impl Refills {
     /// Reuse a slot or ask the patch for the space to make one.
     pub fn take(
@@ -192,39 +238,27 @@ impl Refills {
         request: Refill,
         more: impl FnOnce(u64) -> Result<u64, String>,
     ) -> Result<u64, String> {
-        let (kind, key) = match request {
-            Refill::GeneralDynamic(at) => (SlotKind::Pair, Some(at)),
-            Refill::InitialExec(at) => (SlotKind::Offset, Some(at)),
-            Refill::LocalDynamic => (SlotKind::Pair, None),
-        };
+        let (kind, key) = slot_key(request);
         let which = kind as usize;
-        if let Some(&slot) = self.given[which].get(&key) {
-            return Ok(slot);
-        }
-        // A GNU link reads by its offset what any object reads so: one
-        // variable read both ways is a full link's to settle.
-        if key.is_some() && self.given[1 - which].contains_key(&key) {
-            return Err("a thread-local of the library's own is read two ways".into());
-        }
-        let (slot, made) = match slots.own[which].get(self.given[which].len()) {
-            Some(&slot) => (slot, false),
-            None => (more(if kind == SlotKind::Pair { 16 } else { 8 })?, true),
+        let given = &self.given[which];
+        let other = || self.given[1 - which].contains_key(&key);
+        let change = choose_slot(kind, key, given.get(&key).copied(), other, &slots.own[which], given.len());
+        let own = match change {
+            Choice::Reuse(slot) => return Ok(slot),
+            Choice::Conflict => return Err("a thread-local of the library's own is read two ways".into()),
+            Choice::Existing(own) => own,
+            Choice::Allocate(bytes, at) => Own { slot: more(bytes)?, kind, change: Change::Created(at) },
         };
-        self.given[which].insert(key, slot);
-        self.filled.push(Own {
-            slot,
-            kind,
-            change: if made { Change::Created(key.unwrap_or(0)) } else { Change::Existing(key.unwrap_or(0)) },
-        });
-        Ok(slot)
+        self.given[which].insert(key, own.slot);
+        self.filled.push(own);
+        Ok(own.slot)
     }
 
     /// Every such slot, with those of the link's that nothing took.
     pub fn done(mut self, slots: &Slots<'_>) -> Vec<Own> {
         for kind in [SlotKind::Pair, SlotKind::Offset] {
             let which = kind as usize;
-            let left = slots.own[which].iter().skip(self.given[which].len());
-            self.filled.extend(left.map(|&slot| Own { slot, kind, change: Change::Removed }));
+            remove_unused(&mut self.filled, kind, &slots.own[which], self.given[which].len());
         }
         self.filled
     }
@@ -565,7 +599,49 @@ impl Rebuilt {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, Machine, Own, Rebuilt, Rela, SlotEdit, SlotKind, edit_slot, lazy_offset, refill, told};
+    use super::{
+        Change, Machine, Own, Rebuilt, Refill, Refills, Rela, SlotEdit, SlotKind, Slots, edit_slot, lazy_offset,
+        refill, told,
+    };
+
+    #[test]
+    fn reuse_slots_in_order_and_release_only_the_unused_suffixes() {
+        let slots = Slots { own: [vec![16, 32, 48, 64], vec![80, 88]], ..Slots::default() };
+        let mut r = Refills::default();
+        let no_space = |_| panic!("an old slot is available");
+        assert_eq!(r.take(&slots, Refill::LocalDynamic, no_space), Ok(16));
+        assert_eq!(r.take(&slots, Refill::InitialExec(8), no_space), Ok(80));
+        assert_eq!(r.take(&slots, Refill::GeneralDynamic(0), no_space), Ok(32));
+        assert_eq!(r.take(&slots, Refill::GeneralDynamic(0), no_space), Ok(32));
+        assert!(r.take(&slots, Refill::GeneralDynamic(8), no_space).is_err());
+        assert_eq!(
+            r.done(&slots),
+            [
+                Own { slot: 16, kind: SlotKind::Pair, change: Change::Existing(0) },
+                Own { slot: 80, kind: SlotKind::Offset, change: Change::Existing(8) },
+                Own { slot: 32, kind: SlotKind::Pair, change: Change::Existing(0) },
+                Own { slot: 48, kind: SlotKind::Pair, change: Change::Removed },
+                Own { slot: 64, kind: SlotKind::Pair, change: Change::Removed },
+                Own { slot: 88, kind: SlotKind::Offset, change: Change::Removed },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_allocation_leaves_the_slot_available_for_retry() {
+        let slots = Slots::default();
+        let mut r = Refills::default();
+        let request = Refill::InitialExec(9);
+        assert!(r.take(&slots, request, |_| Err("full".into())).is_err());
+        assert_eq!(
+            r.take(&slots, request, |size| {
+                assert_eq!(size, 8);
+                Ok(64)
+            }),
+            Ok(64)
+        );
+        assert_eq!(r.done(&slots), [Own { slot: 64, kind: SlotKind::Offset, change: Change::Created(9) }]);
+    }
 
     #[test]
     fn update_the_first_local_match_but_remove_all_local_matches() {
