@@ -37,7 +37,7 @@ checksum = "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1"
 
 [[package]]
 name = "bald-aarch64-auth-relr"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-aliases"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-sections",
@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-merge-types"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -2998,7 +2998,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-records"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-types",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4135,7 +4135,7 @@ version = "2.1.0"
 
 [[package]]
 name = "bald-plt-unwind-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -4483,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-early"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -4526,7 +4526,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-fill-eval"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-error",
  "bald-script-decls",
@@ -4549,7 +4549,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-inserts"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-error",
  "bald-gnu-default-order",
@@ -4567,7 +4567,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-locations"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-name",
@@ -4761,7 +4761,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-id",
@@ -5084,7 +5084,7 @@ dependencies = [
 
 [[package]]
 name = "bald-tlsdesc-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
