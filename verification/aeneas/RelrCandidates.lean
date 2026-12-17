@@ -17,11 +17,9 @@ structure Cache where
   retired : List (Std.Usize × Text)
   existing : List Text
 
-structure Inputs where
+structure Source where
   strings : Text
   symbols : Slice Symbol
-  header : Option (Std.U32 × Std.U32)
-  cache : Option Cache
   unimported : List Text
   imported : Std.Usize
   retired : List Text
@@ -30,6 +28,10 @@ structure Inputs where
   defined : List Text
   added : Option (List Text)
   numbered : Slice Text
+
+structure Inputs extends Source where
+  header : Option (Std.U32 × Std.U32)
+  cache : Option Cache
 
 def has (xs : List Text) (key : Text) := xs.any fun x => x.val == key.val
 

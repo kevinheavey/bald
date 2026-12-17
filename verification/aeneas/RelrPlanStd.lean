@@ -32,3 +32,6 @@ noncomputable def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorShare
 def Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from (x : Std.U32) :
     Result (core.result.Result Std.Usize core.num.error.TryFromIntError) :=
   ok (.Ok (Usize.ofNatCore x.val (by scalar_tac)))
+
+def core.option.Option.replace {T : Type _} (old : Option T) (v : T) :
+    Result (Option T × Option T) := ok (old, some v)

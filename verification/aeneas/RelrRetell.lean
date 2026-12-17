@@ -1,4 +1,4 @@
-import RelrCandidates
+import RelrHashCache
 import RelrRefills
 
 /-! Apply the extracted row predicates, TLS payload generator and symbol
@@ -200,7 +200,7 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
 
 structure Plan where
   machine : Machine
-  exports : Option Candidates.Plan
+  exports : Option Gnu.Plan
   template : Bool
   relax : Bool
   symbolSection : Std.U32 → Option Std.U32
@@ -208,13 +208,13 @@ structure Plan where
   refills : Refills.Plan
   plt : Option (Nat × Nat)
 
-def Plan.index (p : Plan) := p.exports.map fun e => Selection.spec e.selected
+def Plan.index (p : Plan) := p.exports.map fun e => Selection.spec e.base.selected
 
 noncomputable def buildIndex (p : Plan) : Result (Option (Slice Std.U32)) := do
   match p.exports with
   | none => ok none
   | some inputs => do
-    let result ← Candidates.build inputs.raw
+    let result ← Gnu.build inputs
     match result with
     | none => fail .panic
     | some plan => do
@@ -225,17 +225,17 @@ theorem buildIndexEq (p : Plan) : buildIndex p = ok p.index := by
   unfold buildIndex Plan.index
   cases p.exports with
   | none => rfl
-  | some e => simp [Candidates.ready e, Selection.buildEq e.selected]
+  | some e => simp [Gnu.ready e, Selection.buildEq e.base.selected]
 
 def Plan.own (p : Plan) := Refills.spec p.refills
 
-def Plan.withdrawn (p : Plan) := (p.exports.map fun e => e.selected.imports.gone).getD []
+def Plan.withdrawn (p : Plan) := (p.exports.map fun e => e.base.selected.imports.gone).getD []
 
 noncomputable def withdrawn (p : Plan) : Result (List Std.U32) := do
   match p.exports with
   | none => ok []
   | some e => do
-    let result ← Candidates.build e.raw
+    let result ← Gnu.build e
     match result with
     | none => fail .panic
     | some plan => do
@@ -248,7 +248,7 @@ theorem withdrawnEq (p : Plan) : withdrawn p = ok p.withdrawn := by
   unfold withdrawn Plan.withdrawn
   cases p.exports with
   | none => rfl
-  | some e => simp [Candidates.ready e, Selection.selected e.selected]
+  | some e => simp [Gnu.ready e, Selection.selected e.base.selected]
 
 def Plan.plain (p : Plan) := p.index.isNone && !p.template
 

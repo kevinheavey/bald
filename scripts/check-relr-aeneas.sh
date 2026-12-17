@@ -306,6 +306,11 @@ RS
         'present.insert(name);' '(bald_elf_hash::gnu_hash(name), name)' \
         'entries.push(Entry { numbered: None, old: Some(i), symbol: *symbol, hash: stored });' \
         'entries.push(Entry { numbered: None, old: Some(i), symbol, hash: stored });' \
+        'let (first, hashes) = hash::stored(image.elf.bytes(image.elf.find(NAMES[2])?)?, count)?;' \
+        'for &name in &exports.retired {' 'if let Some(at) = image.exported(name).ok()? {' \
+        'retired.insert(at, name);' \
+        'exports.defined.iter().filter(|(name, _)| exports.added.is_some_and(|added| added.contains(name)))' \
+        'defined.map(|(name, _)| image.exported(name).ok()).collect::<Option<Vec<_>>>()?;' \
         'let had = || told.as_ref().is_some_and(|_| image.exported(name) != Ok(None));' \
         'let numbered = exports.numbered.iter().position(|numbered| numbered == name);' \
         'hash: bald_elf_hash::gnu_hash(name),'; do
@@ -329,6 +334,57 @@ RS
     sed -n '/^        if exports.added.is_some_and.*present.insert(name) {$/p' "$dynsym" |
         sed 's/^        if //;s/exports.added.is_some_and(|added| added.contains(name))/added/;s/had()/had/;s/present.insert(name) {$/fresh/'
     echo '}'
+
+    # Read the GNU hash header and recover the low bit replaced by the
+    # end-of-chain flag. Split the fixed two-element find into its candidates
+    # and its predicate. Lean checks the candidates in Rust iteration order.
+    cache="$root/crates/bald-elf-replace-dynsym/src/hash.rs"
+    # Guard the offsets and loop bindings supplied by the Lean driver.
+    for binding in \
+        'let (first, buckets) = (shape.first as usize, 16 + shape.filter_words as usize * 8);' \
+        'let chains = buckets + shape.buckets as usize * 4;' \
+        'let mut hashes = vec![0; count.checked_sub(first)?];' \
+        'for bucket in 0..shape.buckets {' 'while at != 0 {' \
+        'let mut at = u32_at(table, buckets + bucket as usize * 4)? as usize;' \
+        'let chain = u32_at(table, chains + at.checked_sub(first)? * 4)?;' \
+        '*hashes.get_mut(at - first)? = hash;' 'found += 1;'; do
+        grep -Fq "$binding" "$cache" || { echo "Unexpected hash projection at $binding" >&2; exit 1; }
+    done
+    for binding in \
+        'let (buckets, first, filter) = (word(0)? as usize, word(4)? as usize, word(8)? as usize * 8);' \
+        'let wanted = bald_elf_hash::gnu_hash(name);' \
+        'let mut at = word(16 + filter + (wanted as usize).checked_rem(buckets)? * 4)? as usize;'; do
+        grep -Fq "$binding" "$elf" || { echo "Unexpected lookup projection at $binding" >&2; exit 1; }
+    done
+    sed -n '/^pub struct Shape {/,/^}/p; /^impl Shape {/,/^    }$/p' "$cache"
+    echo '}'
+    echo 'fn hash_pair(chain: u32) -> (u32,u32) {'
+    sed -n 's/^ .*let hash = \[\(.*\)\].into_iter().find(.*$/(\1)/p' "$cache"
+    echo '}'
+    echo 'fn in_bucket(hash: u32, buckets: u32, bucket: u32) -> bool {'
+    sed -n 's/^ .*\.find(|hash| \(.*\))?;$/\1/p' "$cache" | sed 's/shape.buckets/buckets/'
+    echo '}'
+    echo 'fn cacheable(shape: &Shape) -> bool {'
+    sed -n 's/^ .*Shape::read(table).filter(|shape| \(.*\))?;$/\1/p' "$cache"
+    echo '}'
+    echo 'fn covered(found: usize, len: usize) -> bool {'
+    sed -n 's/^    (\(found .*\)).then_some.*$/\1/p' "$cache" | sed 's/hashes.len()/len/'
+    echo '}'
+    echo 'fn advance(chain: u32, at: usize) -> usize {'
+    sed -n 's/^            at = \(if chain .*\);$/\1/p' "$cache"
+    echo '}'
+    # The callbacks supply a chain word and a name comparison at the
+    # current symbol index. Preserve the production lookup loop and its
+    # distinction between no match, one match and a required scan.
+    cat <<'RS'
+fn walk(mut at: usize, first: usize, wanted: u32,
+        word: impl Fn(usize) -> Option<u32>, symbol: impl Fn(usize) -> Option<bool>) -> Option<Option<usize>> {
+RS
+    sed -n '/^fn lookup(hash:/,/^}/p' "$elf" |
+        sed -n '/^    let mut found = None;/,$p' |
+        sed 's/word(16 + filter + buckets \* 4 + (at - first) \* 4)/word(at)/
+            s/Symbol::read(symbols, at \* SYMBOL_SIZE)/symbol(at)/
+            s/string(names, symbol.name) == Some(name)/symbol/'
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -387,7 +443,8 @@ for mode in no yes; do
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
         RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
-        RelrGnuHash RelrNames RelrCandidates RelrRetell RelrMixed; do
+        RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored RelrHashCache \
+        RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -401,7 +458,8 @@ for mode in no yes; do
         Changes.Refills.chooseEq Changes.Refills.releaseEq Changes.Refills.buildEq \
         Changes.Selection.orderEq Changes.Selection.classifyEq Changes.Selection.collectEq Changes.Selection.buildEq \
         Changes.Names.hashEq Changes.Names.readEq Changes.Candidates.inspectEq Changes.Candidates.appendEq \
-        Changes.Candidates.buildEq \
+        Changes.Candidates.buildEq Changes.Gnu.shapeEq Changes.Gnu.walkEq Changes.Gnu.lookupEq \
+        Changes.Gnu.recoverEq Changes.Gnu.recoverOriginal Changes.Gnu.storedEq Changes.Gnu.cacheEq Changes.Gnu.ready \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log

@@ -307,6 +307,26 @@ Lean compares every attempt and the final state.
   at 5381, each byte multiplies the accumulator by 33 and adds the byte
   modulo 2³². The proof covers both the four-byte loop and the tail,
   including the bounds on the intermediate products in checked builds.
+* [Gnu.shapeEq](../verification/aeneas/RelrHashTable.lean) checks the
+  extracted `Shape::read` on arbitrary section bytes. It requires a
+  `usize` wide enough for the largest ELF64 bloom filter. A missing
+  section and a malformed header have distinct outcomes.
+* [Gnu.storedEq](../verification/aeneas/RelrStored.lean) reconstructs
+  hashes from the bucket heads and chain words. Rust supplies the byte
+  reads, two candidate hashes, bucket predicate, cursor update and
+  coverage check. Lean models the loops, indexing and vector updates.
+  `recoverOriginal` proves that for at least two buckets the correct
+  bucket and upper 31 bits determine the original hash. This result
+  assumes those bits and the bucket are correct for the name.
+* [Gnu.lookupEq](../verification/aeneas/RelrHashWalk.lean) checks the
+  extracted name search loop. Lean computes the bucket and chain offsets
+  and looks up symbol rows. The callbacks use the Rust word and string
+  readers. A second match or unreadable chain or symbol requests a scan.
+  An invalid name offset fails the name comparison.
+  [Gnu.cacheEq](../verification/aeneas/RelrHashCache.lean) models `told`
+  for retired names and added definitions. Any scan request discards
+  the whole cache. A miss leaves it usable. The extraction script checks
+  the source bindings for the modeled offsets and queries.
 * [Candidates.buildEq](../verification/aeneas/RelrCandidates.lean)
   constructs the inputs to import selection and export ordering.
   Extraction keeps the Rust conditions for retaining an old definition
@@ -373,12 +393,12 @@ membership predicates and optional PLT section extent. The reader uses
 current bytes at that extent. The caller supplies TLS requests, old slots
 and allocator results. For a symbol rebuild it supplies the string table,
 the symbols' section, value and name-offset fields, the patch's name lists,
-the new import count and the hash header. When the optional fast path
-applies, the caller supplies the stored hashes, retired names by index
-and existing-name lookup results. Reading those from the image's GNU hash
-table, deciding whether a rebuild is required, writing the symbol sections,
-handling missing RELA destinations and the unsafe row load remain outside
-this proof. Lean models the collection of holes and
+the new import count and the optional `.gnu.hash` bytes. Replay computes
+the hash header, stored hashes, retired names by index and existing-name
+lookups. Locating those sections, decoding the symbol rows, deciding
+whether a rebuild is required, writing the symbol sections, handling
+missing RELA destinations and the unsafe row load remain outside this
+proof. Lean models the collection of holes and
 arrivals, iteration over whole-table filters and TLS requests, the PLT
 scan, tag setters and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
