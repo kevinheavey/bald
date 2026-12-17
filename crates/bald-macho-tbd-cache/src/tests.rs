@@ -19,6 +19,7 @@ fn row() -> MachoDylib {
             install_name: "/usr/lib/libinner.dylib".into(),
             exports: 3..5,
             weak_exports: 1..2,
+            thread_local_exports: 0..1,
             compatibility_version: 0x30405,
             current_version: 0x40506,
             reexported: true,
@@ -42,6 +43,7 @@ fn rows_preserve_versions_weak_tls_ownership_and_clients() {
     assert!(parsed.inlined[0].reexported && parsed.inlined[0].allowable_clients);
     assert_eq!(parsed.inlined[0].exports, 3..5);
     assert_eq!(parsed.inlined[0].weak_exports, 1..2);
+    assert_eq!(parsed.inlined[0].thread_local_exports, 0..1);
 }
 
 #[test]
@@ -74,6 +76,9 @@ fn checksummed_rows_still_bound_counts_flags_and_inlined_ranges() {
     }
     let mut bad = row();
     bad.inlined[0].exports = 3..6;
+    assert!(wire::decode(&wire::encode(&bad, 17, &[3; 32]), 17, &[3; 32]).is_none());
+    let mut bad = row();
+    bad.inlined[0].thread_local_exports = 0..2;
     assert!(wire::decode(&wire::encode(&bad, 17, &[3; 32]), 17, &[3; 32]).is_none());
     let mut bad = row();
     bad.inlined.push(bad.inlined[0].clone());

@@ -2,7 +2,7 @@
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
 use bald_macho_dylib::{Inlined, MachoDylib};
 
-const MAGIC: &[u8; 8] = b"BTBDWIRE";
+const MAGIC: &[u8; 8] = b"BTBDWIR2";
 
 pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8> {
     let mut payload = Vec::new();
@@ -31,9 +31,9 @@ pub(crate) fn encode(row: &MachoDylib, identity: u64, key: &[u8; 32]) -> Vec<u8>
     write_usize(&mut payload, row.inlined.len());
     for library in &row.inlined {
         write_blob(&mut payload, library.install_name.as_bytes());
-        for value in [library.exports.start, library.exports.end, library.weak_exports.start, library.weak_exports.end]
-        {
-            write_usize(&mut payload, value);
+        for range in [&library.exports, &library.weak_exports, &library.thread_local_exports] {
+            write_usize(&mut payload, range.start);
+            write_usize(&mut payload, range.end);
         }
         write_u64(&mut payload, u64::from(library.compatibility_version));
         write_u64(&mut payload, u64::from(library.current_version));
@@ -75,32 +75,32 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
     let thread_local_exports = input.list::<8, _>(|input| Some(input.blob()?.to_vec()))?;
     let reexported = input.list::<8, _>(Cursor::string)?;
     let allowable_clients = input.list::<8, _>(Cursor::string)?;
-    let inlined = input.list::<72, _>(|input| {
+    let inlined = input.list::<88, _>(|input| {
         let install_name = input.string()?;
         let exports = input.num()?..input.num()?;
         let weak_exports = input.num()?..input.num()?;
+        let thread_local_exports = input.num()?..input.num()?;
         Some(Inlined {
             install_name,
             exports,
             weak_exports,
+            thread_local_exports,
             compatibility_version: u32::try_from(input.word()?).ok()?,
             current_version: u32::try_from(input.word()?).ok()?,
             reexported: input.flag()?,
             allowable_clients: input.flag()?,
         })
     })?;
-    let mut last = (0, 0);
+    let mut last = [0; 3];
     for library in &inlined {
-        if library.exports.start < last.0
-            || library.exports.start > library.exports.end
-            || library.exports.end > exports.len()
-            || library.weak_exports.start < last.1
-            || library.weak_exports.start > library.weak_exports.end
-            || library.weak_exports.end > weak_exports.len()
-        {
-            return None;
+        let ranges = [&library.exports, &library.weak_exports, &library.thread_local_exports];
+        let lens = [exports.len(), weak_exports.len(), thread_local_exports.len()];
+        for ((range, len), last) in ranges.into_iter().zip(lens).zip(&mut last) {
+            if range.start < *last || range.start > range.end || range.end > len {
+                return None;
+            }
+            *last = range.end;
         }
-        last = (library.exports.end, library.weak_exports.end);
     }
     if input.remaining_len() != 0 {
         return None;

@@ -64,9 +64,10 @@ impl ExternalStub {
 #[derive(Clone, Debug, Default)]
 pub struct Inlined {
     pub install_name: String,
-    /// Where its exports, and weak exports, sit in the stub's lists.
+    /// Where its exports, weak and thread-local exports, sit in the stub's lists.
     pub exports: std::ops::Range<usize>,
     pub weak_exports: std::ops::Range<usize>,
+    pub thread_local_exports: std::ops::Range<usize>,
     pub compatibility_version: u32,
     pub current_version: u32,
     /// The stub re-exports it: one of its documents lists it.

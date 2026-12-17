@@ -23,11 +23,13 @@ pub fn prepare(
     }
     let strong =
         if dylib.inlined.is_empty() { FxHashSet::default() } else { strong_own_exports(dylib, &dylib.weak_exports) };
+    let plain = own_plain_exports_of_merged_thread_locals(dylib);
     for (inlined, (original, public)) in std::mem::take(&mut dylib.inlined).into_iter().zip(locations).rev() {
         let external = inlined.reexported && external(&original);
         if !inlined.reexported || external {
             dylib.exports.drain(inlined.exports);
             dylib.weak_exports.drain(inlined.weak_exports);
+            dylib.thread_local_exports.drain(inlined.thread_local_exports);
             if external {
                 dylib.reexported.push(original);
             }
@@ -37,6 +39,9 @@ pub fn prepare(
     }
     if !strong.is_empty() {
         dylib.weak_exports.retain(|name| !strong.contains(name.as_slice()));
+    }
+    if !plain.is_empty() {
+        dylib.thread_local_exports.retain(|name| !plain.contains(name.as_slice()));
     }
     (implicit, hidden, redirected)
 }
@@ -48,7 +53,7 @@ fn split_inlined(stub: &mut MachoDylib, inlined: bald_macho_dylib::Inlined) -> M
         app_extension_unsafe: stub.app_extension_unsafe,
         warnings: Vec::new(),
         dead_strippable: false,
-        thread_local_exports: stub.thread_local_exports.iter().filter(|name| exports.contains(name)).cloned().collect(),
+        thread_local_exports: stub.thread_local_exports.drain(inlined.thread_local_exports).collect(),
         install_name: inlined.install_name,
         own_exports: exports.len(),
         exports,
@@ -59,6 +64,26 @@ fn split_inlined(stub: &mut MachoDylib, inlined: bald_macho_dylib::Inlined) -> M
         inlined: Vec::new(),
         allowable_clients: Vec::new(),
     }
+}
+
+/// The library's own exports that are not thread-local but that an inlined
+/// document lists as thread-local: its own definition is the one bound.
+fn own_plain_exports_of_merged_thread_locals(dylib: &MachoDylib) -> FxHashSet<Vec<u8>> {
+    let Some(first) = dylib.inlined.first() else {
+        return FxHashSet::default();
+    };
+    let own_tls = first.thread_local_exports.start;
+    if own_tls == dylib.thread_local_exports.len() {
+        return FxHashSet::default();
+    }
+    let inlined: FxHashSet<&[u8]> = dylib.thread_local_exports[own_tls..].iter().map(Vec::as_slice).collect();
+    let own: FxHashSet<&[u8]> = dylib.thread_local_exports[..own_tls].iter().map(Vec::as_slice).collect();
+    let end = first.exports.start.min(dylib.exports.len());
+    dylib.exports[..end]
+        .iter()
+        .filter(|name| inlined.contains(name.as_slice()) && !own.contains(name.as_slice()))
+        .cloned()
+        .collect()
 }
 
 /// Own strong exports outrank weak copies reexported by this library.

@@ -130,6 +130,7 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
                 install_name: bald_macho_tbd_json_schema::install_name(library).unwrap_or_default().to_owned(),
                 exports: dylib.exports.len()..0,
                 weak_exports: dylib.weak_exports.len()..0,
+                thread_local_exports: dylib.thread_local_exports.len()..0,
                 compatibility_version,
                 current_version,
                 reexported: false,
@@ -177,6 +178,7 @@ pub(crate) fn parse_value<const EXPORTS: bool, const JSON: bool>(
         {
             library.exports.end = dylib.exports.len();
             library.weak_exports.end = dylib.weak_exports.len();
+            library.thread_local_exports.end = dylib.thread_local_exports.len();
         }
     }
     // Validate every document before rejecting the root architecture.

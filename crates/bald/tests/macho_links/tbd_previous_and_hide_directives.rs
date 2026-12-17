@@ -224,3 +224,59 @@ fn inlined_directives_preserve_umbrella_ownership() {
         }
     }
 }
+
+/// A second stub document installed as `/<name>`, listing `contents`.
+fn document(arch: &str, name: &str, contents: &str) -> String {
+    format!("--- !tapi-tbd\ntbd-version: 4\ntargets: [ {arch}-macos ]\ninstall-name: /{name}\n{contents}")
+}
+
+#[test]
+fn directives_of_an_inlined_document_act_on_its_exports_only() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _foo\n");
+        for directive in ["$ld$hide$os11.0$_foo", "$ld$previous$/prior$2.0$1$10.0$12.0$_foo$"] {
+            let sibling = document(arch, "unrelated", &exports(arch, &format!("_zz, \"{directive}\"")));
+            let stub = t.stub(arch, "scoped", &format!("{}{sibling}", exports(arch, "_foo, _bar")));
+            let [reference, bald] = [true, false].map(|reference| {
+                let path = t.link(arch, &[&caller, &stub], &["-no_fixup_chains"], reference, false);
+                (libraries(&path), binds(&path, &["_foo"]))
+            });
+            assert_eq!(bald.1, [["/scoped", "_foo"]], "{arch} {directive}");
+            assert_eq!(bald, reference, "{arch} {directive}");
+        }
+    }
+}
+
+#[test]
+fn thread_local_kinds_stay_with_the_document_listing_them() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let (got, tlv) = if arch == "arm64" {
+            (
+                "adrp x0, _val@GOTPAGE\nldr x0, [x0, _val@GOTPAGEOFF]",
+                "adrp x0, _val@TLVPPAGE\nldr x0, [x0, _val@TLVPPAGEOFF]",
+            )
+        } else {
+            ("movq _val@GOTPCREL(%rip), %rax", "movq _val@TLVP(%rip), %rdi")
+        };
+        let thread_local = format!("exports:\n  - targets: [ {arch}-macos ]\n    thread-local-symbols: [ _val ]\n");
+        // An unrelated document's thread-local `_val` leaves the library's
+        // own `_val` an ordinary symbol.
+        let unrelated =
+            t.stub(arch, "plain", &format!("{}{}", exports(arch, "_val"), document(arch, "other", &thread_local)));
+        // The library's own `_val` outranks a re-exported thread-local one.
+        let reexports = format!("reexported-libraries:\n  - targets: [ {arch}-macos ]\n    libraries: [ /sub ]\n");
+        let merged = t.stub(
+            arch,
+            "merged",
+            &format!("{reexports}{}{}", exports(arch, "_val"), document(arch, "sub", &thread_local)),
+        );
+        for (stub, code, success) in [(&unrelated, got, true), (&merged, tlv, false)] {
+            let caller = t.cc(arch, &format!(".text\n.globl _f\n_f:\n{code}\nret\n"));
+            for reference in [true, false] {
+                t.link_expecting(arch, &[&caller, stub], &[], reference, false, success);
+            }
+        }
+    }
+}

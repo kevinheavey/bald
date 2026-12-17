@@ -56,7 +56,6 @@ struct Document {
     inlined: Inlined,
     install_name: Option<String>,
     live: bool,
-    tls_start: usize,
     reexport_start: usize,
     /// Which spelling the objc-class lists use: see `objc_name`.
     tbd_version: u32,
@@ -70,6 +69,7 @@ impl Document {
         let inlined = Inlined {
             exports: lists.exports.len()..0,
             weak_exports: lists.weak_exports.len()..0,
+            thread_local_exports: lists.thread_local_exports.len()..0,
             compatibility_version: 0x1_0000,
             current_version: 0x1_0000,
             ..Inlined::default()
@@ -78,7 +78,6 @@ impl Document {
             inlined,
             install_name: None,
             live: true,
-            tls_start: lists.thread_local_exports.len(),
             reexport_start: lists.reexported.len(),
             tbd_version,
             schema_section: bald_macho_tbd_syntax::schema::Section::Root,
@@ -108,7 +107,7 @@ impl Document {
         if !self.live {
             lists.exports.truncate(self.inlined.exports.start);
             lists.weak_exports.truncate(self.inlined.weak_exports.start);
-            lists.thread_local_exports.truncate(self.tls_start);
+            lists.thread_local_exports.truncate(self.inlined.thread_local_exports.start);
             lists.reexported.truncate(self.reexport_start);
         }
         let Some(name) = self.install_name else {
@@ -123,6 +122,7 @@ impl Document {
             inlined.install_name = name;
             inlined.exports.end = lists.exports.len();
             inlined.weak_exports.end = lists.weak_exports.len();
+            inlined.thread_local_exports.end = lists.thread_local_exports.len();
             stub.inlined.push(inlined);
         }
     }

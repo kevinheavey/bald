@@ -82,7 +82,10 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
     if !dylib.exports.iter().any(|name| name.starts_with(b"$ld$")) {
         return (Vec::new(), FxHashSet::default());
     }
-    let mut hidden: FxHashSet<Vec<u8>> = FxHashSet::default();
+    // Names hidden by the library's own directives, which hide them
+    // throughout, then by each inlined document's, which hide only that
+    // document's exports.
+    let mut hidden: Vec<FxHashSet<Vec<u8>>> = vec![FxHashSet::default(); dylib.inlined.len() + 1];
     let mut added: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut moved: Vec<MachoDylib> = Vec::new();
     // Which document lists the export: None for the library's own.
@@ -118,7 +121,7 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
         match action {
             Action::Hide => {
                 let name = if rest.starts_with("os") { for_target(rest, target) } else { Some(rest) };
-                hidden.extend(name.map(|name| name.as_bytes().to_vec()));
+                hidden[doc.map_or(0, |doc| doc + 1)].extend(name.map(|name| name.as_bytes().to_vec()));
             }
             Action::Add => added.extend(for_target(rest, target).map(|name| (index, name.into()))),
             Action::InstallName => {
@@ -129,9 +132,18 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
                     }
                 }
             }
-            Action::Previous => previous(dylib, doc, rest, target, &mut hidden, &mut moved),
+            Action::Previous => {
+                previous(dylib, doc, rest, target, &mut hidden[doc.map_or(0, |doc| doc + 1)], &mut moved)
+            }
         }
     }
+    let (own, scoped) = hidden.split_first().expect("the library's own set");
+    let inlined = &dylib.inlined;
+    // Whether the inlined document listing the export at `index` of
+    // `range_of` hides `name`.
+    let hidden_by = |name: &[u8], index: usize, range_of: fn(&bald_macho_dylib::Inlined) -> &Range<usize>| {
+        scoped.iter().zip(inlined).any(|(set, inlined)| range_of(inlined).contains(&index) && set.contains(name))
+    };
     let add_at: Vec<usize> = added.iter().map(|(index, _)| *index).collect();
     let mut names = added.into_iter().map(|(_, name)| name);
     let exports = std::mem::take(&mut dylib.exports);
@@ -143,7 +155,7 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
         if add_at.contains(&index) {
             kept.extend(names.next());
         }
-        if !name.starts_with(b"$ld$") && !hidden.contains(&name) {
+        if !name.starts_with(b"$ld$") && !own.contains(&name) && !hidden_by(&name, index, |doc| &doc.exports) {
             kept.push(name);
         }
     }
@@ -152,19 +164,22 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
     let remap = |range: &Range<usize>, map: &[usize]| map[range.start]..map[range.end];
     dylib.own_exports = map[dylib.own_exports.min(map.len() - 1)];
     let weak = std::mem::take(&mut dylib.weak_exports);
+    let mut weak_kept = Vec::with_capacity(weak.len());
     let mut weak_map = Vec::with_capacity(weak.len() + 1);
-    for name in weak {
-        weak_map.push(dylib.weak_exports.len());
-        if !hidden.contains(&name) {
-            dylib.weak_exports.push(name);
+    for (index, name) in weak.into_iter().enumerate() {
+        weak_map.push(weak_kept.len());
+        if !own.contains(&name) && !hidden_by(&name, index, |doc| &doc.weak_exports) {
+            weak_kept.push(name);
         }
     }
-    weak_map.push(dylib.weak_exports.len());
+    weak_map.push(weak_kept.len());
+    dylib.weak_exports = weak_kept;
     for inlined in &mut dylib.inlined {
         inlined.exports = remap(&inlined.exports, &map);
         inlined.weak_exports = remap(&inlined.weak_exports, &weak_map);
     }
-    (moved, hidden)
+    let own = hidden.swap_remove(0);
+    (moved, own)
 }
 
 // VersionTuple accepts up to four decimal components, with unsigned wrapping.
