@@ -334,7 +334,6 @@ pub enum ElfOnlyOption {
     SpareProgramHeaders,
     PrintSymbolCounts,
 }
-
 impl ElfOnlyOption {
     pub fn spelling(self) -> &'static str {
         match self {
@@ -690,8 +689,9 @@ pub struct OptimizationArgs {
     pub print_memory_usage: bool,
     /// `--emit-relocs`/`-q`: emit rewritten relocation tables.
     pub emit_relocs: bool,
-    /// Reject overlapping allocated sections (default, as in GNU ld).
+    /// Reject overlapping allocated sections (GNU ld's default); `gold` exempts shared starts.
     pub check_sections: bool,
+    pub gold: bool,
 }
 pub type InputRemap = Box<dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync>;
 impl OptimizationArgs {

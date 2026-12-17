@@ -88,6 +88,8 @@ pub struct ImageOptions<'a> {
     pub relocatable: bool,
     pub image_base: Option<u64>,
     pub check_sections: bool,
+    /// gold reads sections that start together as overlays, as GNU ld does.
+    pub gold: bool,
     pub control: &'a bald_layout_control::LayoutControl,
 }
 

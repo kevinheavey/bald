@@ -341,6 +341,7 @@ impl ParseState<'_> {
             self.common.mode.check_shared_pie(false)?;
         }
         self.input.finish_default_dirlist();
+        self.optimization.args.gold = self.common.gold;
         if self.common.mode.relocatable() {
             if self.common.mode.lld() {
                 if !self.common.gold_or_mold || self.common.gold {

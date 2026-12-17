@@ -517,6 +517,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             .image_base
             .or_else(|| bare_image.then_some(if arch.is_arm() { 0x8000 } else { 0x400000 })),
         check_sections: args.elf.optimization.check_sections,
+        gold: args.elf.optimization.gold,
         control: &args.elf.layout.control,
     };
     let stripped_relocations = !args.elf.linking.ld_lld
