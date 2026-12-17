@@ -1582,3 +1582,42 @@ fn ld_lld_auto_export_skips_the_load_configuration() {
         assert!(!exports.contains("load_config"), "{emulation}: {exports}");
     }
 }
+
+/// GNU ld merges resource names that differ only in case, as it orders
+/// them: one name directory holds both languages.
+#[test]
+fn gnu_resource_merge_folds_names_differing_in_case() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let res = |name: &str, language: u16, data: &[u8]| {
+        let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
+        out.resize(32, 0);
+        let mut header: Vec<u8> = [0xffffu16, 10].iter().flat_map(|w| w.to_le_bytes()).collect();
+        header.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        header.resize(header.len().next_multiple_of(4), 0);
+        header.extend([0, 0, 0, 0, 0x30, 0]);
+        header.extend(language.to_le_bytes());
+        header.extend([0; 8]);
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend((header.len() as u32 + 8).to_le_bytes());
+        out.extend(header);
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out
+    };
+    write_fixture(t.path("upper.res"), res("A_", 1033, b"upper"));
+    write_fixture(t.path("lower.res"), res("a_", 9, b"lower"));
+    t.assemble("main", "x86_64-w64-mingw32", ".text\n.globl main\nmain: ret\n");
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pep", "--entry=main", "-o", "r.exe", "main.obj", "upper.res", "lower.res"])
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let rsrc = bald_test_support_pe::pe::pe_section_bytes(&t.path("r.exe"), b".rsrc");
+    let word = |at: usize| u32::from_le_bytes(rsrc[at..at + 4].try_into().unwrap()) as usize;
+    let half = |at: usize| u16::from_le_bytes(rsrc[at..at + 2].try_into().unwrap());
+    let names = word(16 + 4) & 0x7fff_ffff;
+    assert_eq!((half(names + 12), half(names + 14)), (1, 0), "one name entry");
+    let languages = word(names + 16 + 4) & 0x7fff_ffff;
+    assert_eq!(half(languages + 14), 2, "with both languages");
+}
