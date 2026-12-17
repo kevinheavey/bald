@@ -63,6 +63,22 @@ pub fn declared_in(
     bald_layout_script_state::declared_region(inputs.layout.sections, regions, output)
 }
 
+/// GNU ld gives a description with no inputs its default region (address 0)
+/// until a pass's dot advance allocates it; its attributes then pick a region.
+pub fn gnu_default(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    regions: &[Region],
+    output: &bald_script_sections::OutputSection,
+    section: &bald_layout_merge_types::OutputSection,
+) -> bool {
+    !inputs.lld
+        && !regions.is_empty()
+        && output.region.is_none()
+        && output.addr.is_none()
+        && !section.inputs.any()
+        && inputs.previous_sections.get(&section.name[..]).is_none_or(|previous| previous.size == 0)
+}
+
 /// The first MEMORY filter matching an allocated or memory-eligible output.
 pub fn implicit_region(
     script: &bald_script_sections::Sections,

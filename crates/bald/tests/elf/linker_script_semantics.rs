@@ -7413,3 +7413,22 @@ fn lld_discard_commands_leave_the_location_counter() {
         assert_eq!(data, Some(0x1001), "{body}");
     }
 }
+
+/// A description that only reserves space takes the MEMORY region its
+/// attributes select, as GNU ld gives it once the reservation allocates it.
+#[test]
+fn reserved_space_takes_the_region_its_attributes_select() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "reserve",
+        "MEMORY { R (rwx) : ORIGIN = 0x40000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } .e : { x = .; . = . + 0x20; } .data : { *(.data) } }\n",
+        &[],
+    );
+    assert_eq!(sym(&exe, "x"), 0x40001);
+    let table = section_table(&exe);
+    let address = |name: &str| table.iter().find(|s| s.0 == name).map(|s| s.1);
+    assert_eq!((address(".e"), address(".data")), (Some(0x40001), Some(0x40021)), "{table:?}");
+}
