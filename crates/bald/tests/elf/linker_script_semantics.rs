@@ -6783,3 +6783,105 @@ fn gnu_copy_section_takes_room_in_the_load_region() {
     let exe = link_ok(&t, "c", &script, &[]);
     assert_eq!((sym(&exe, "ld"), sym(&exe, "ln"), sym(&exe, "lr")), (0x10000001, 0x10000005, 0x10000009));
 }
+
+/// Each ld.lld INSERT gives its data-only descriptions its own anchor's
+/// flags: data inserted before `.bss` is writable even after another INSERT
+/// put a table after `.rodata`.
+#[test]
+fn lld_each_insert_takes_its_own_anchor_flags() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("i.s", ".text\n.globl f\nf: ret\n.section .rodata\n.byte 1\n.data\n.quad 2\n");
+    let script = t.write(
+        "i.ld",
+        "SECTIONS { .mytbl : { LONG(0) } } INSERT AFTER .rodata;\n\
+         SECTIONS { .mydata : { md = .; QUAD(0) } } INSERT BEFORE .bss;\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let lib = t.path("libi.so");
+    Command::new(&lld).args(["-shared", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&lib).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&lib).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let phdrs: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !line.contains("Type"))
+        .skip(1)
+        .take_while(|line| !line.trim().is_empty())
+        .filter(|line| !line.contains("[Requesting"))
+        .collect();
+    let mapping = text.lines().skip_while(|line| !line.contains("Segment Sections")).skip(1);
+    let (index, _) = mapping
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .find(|words| words.contains(&".mydata"))
+        .map(|words| (words[0].parse::<usize>().unwrap(), ()))
+        .unwrap();
+    assert!(phdrs[index].trim_start().starts_with("LOAD") && phdrs[index].contains("RW"), "{text}");
+    assert!(!phdrs.iter().any(|line| line.contains("LOAD") && line.contains(" 0x000000 0x000000 RW")), "{text}");
+}
+
+/// GNU ld's INFO keeps SEC_LOAD only from loadable inputs, so an INFO section
+/// of non-allocated contents takes no room in its load region.
+#[test]
+fn gnu_info_of_unloaded_inputs_takes_no_load_room() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "i.s",
+        ".text\n.globl _start\n_start: ret\n.data\n.quad 5\n.section .info,\"\",@progbits\n.quad 4\n\
+         .section .aft,\"aw\"\n.byte 1\n",
+    );
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text) }} > ROM .data : {{ *(.data) }} > RAM AT> ROM\n\
+         .inf (INFO) : {{ *(.info) }} > RAM AT> ROM .after : {{ *(.aft) }} > RAM AT> ROM\n\
+         ld = LOADADDR(.data); la = LOADADDR(.after); }}\n"
+    );
+    let exe = link_ok(&t, "i", &script, &[]);
+    assert_eq!(sym(&exe, "la") - sym(&exe, "ld"), 8);
+}
+
+/// ld.lld keeps a NOLOAD section's segment apart from the next loaded one in
+/// the same region even when the script placed code above them: one LOAD
+/// over both would fill the NOLOAD memory from the file.
+#[test]
+fn lld_noload_stays_unloaded_below_later_code() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "n.s",
+        ".globl _start\n.text\n_start: nop\n.data\n.quad 5\n.section .n1,\"aw\"\n.quad 1,2\n.section .c1,\"aw\"\n.quad 6\n",
+    );
+    let script = t.write(
+        "n.ld",
+        "MEMORY { ram (rwx) : ORIGIN = 0x500000, LENGTH = 1M  rom (rx) : ORIGIN = 0x600000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } >rom .data : { *(.data) } >ram AT>rom\n\
+         .n1 (NOLOAD) : { *(.n1) } >ram AT>rom .c1 : { *(.c1) } >ram AT>rom }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("n");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let data = text.lines().find(|line| line.contains("LOAD") && line.contains(" 0x0000000000500000 ")).unwrap();
+    let words: Vec<&str> = data.split_whitespace().collect();
+    assert_eq!((words[4], words[5]), ("0x000008", "0x000018"), "{text}");
+}
+
+/// A second TLS NOBITS output an ld.lld INSERT adds follows `.tbss` in the
+/// thread block, with no page step from the load before them.
+#[test]
+fn lld_inserted_tbss_follows_tbss() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "t.s",
+        ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.section .tbss,\"awT\",@nobits\n.zero 32\n\
+         .section .tbss.extra,\"awT\",@nobits\n.zero 8\n.section .init_array,\"aw\"\n.quad 0\n",
+    );
+    let script = t.write("t.ld", "SECTIONS { .tbss.extra : { *(.tbss.extra) } } INSERT BEFORE .init_array;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("t");
+    Command::new(&lld).arg("-pie").arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let tls = text.lines().find(|line| line.trim_start().starts_with("TLS")).unwrap();
+    assert_eq!(tls.split_whitespace().nth(5), Some("0x000028"), "{text}");
+}

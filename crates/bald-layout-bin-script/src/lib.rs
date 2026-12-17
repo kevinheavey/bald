@@ -423,7 +423,7 @@ pub fn apply_script_order(
     let empty_sets = bald_layout_script_flags::empty_sets(sc, files, lld);
     // LLD's empty copy-relocation BSS is an input even in static links.
     let lld_bss = (lld && !relocatable).then(|| sc.place(sc.linker_file(), b".bss", SHF_ALLOC | SHF_WRITE)).flatten();
-    let mut inherited_flags = bald_layout_script_flags::insert_flags(sc, &outsecs.secs);
+    let mut inherited_flags = SHF_ALLOC;
     for (ci, cmd) in sc.commands().iter().enumerate() {
         let Command::Output(os) = cmd else {
             continue;
@@ -431,6 +431,7 @@ pub fn apply_script_order(
         if sc.dropped(ci) {
             continue;
         }
+        inherited_flags = bald_layout_script_flags::insert_flags(sc, &outsecs.secs, ci).unwrap_or(inherited_flags);
         // Keep an own-name orphan unless data commands would create an absent table.
         let own_orphan = (own_orphans.iter())
             .position(|(name, _)| *name == os.name.as_bytes())

@@ -1,4 +1,5 @@
 //! Physical overlap diagnostics and page-consistent implicit script LOAD groups.
+use bald_elf_types::{SHF_EXECINSTR, SHF_WRITE};
 use bald_layout_merge_types::OutputSection;
 
 /// Backwards script order cannot allocate a second file page over bytes
@@ -59,7 +60,14 @@ pub fn backwards_pages(
                     apart != delta && other != index && !own.contains(&other) && start < high && low < end
                 })
             };
+            // lld keeps script-adjacent groups of one permission apart: no
+            // loader conflict, and a NOLOAD between them stays unloaded.
+            let perm = |g: &[(usize, usize)]| {
+                g.iter().fold(0, |p, &(_, s)| p | outputs[s].flags & (SHF_WRITE | SHF_EXECINSTR))
+            };
+            let adjacent = own.last().is_some_and(|&last| last + 1 == index) && perm(previous) == perm(&group);
             if same_page
+                && !adjacent
                 && lead.lma.get().wrapping_sub(lead.addr) == first.lma.get().wrapping_sub(first.addr)
                 && !covers()
             {

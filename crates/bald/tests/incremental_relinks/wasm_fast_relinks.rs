@@ -2051,6 +2051,21 @@ fn a_member_an_edit_loads_overrides_weak_definitions() {
     relinks_as_scratch(&[], &[("a", WEAK_USER, WEAK_USER), ("b", b1, b2)], &[&[STRONG_MEMBER]]);
 }
 
+/// A unit's weak `g` loses to another unit's strong one, which an unchanged
+/// unit uses. The edit drops the strong one: the weak one takes its place,
+/// so the unchanged unit reads it, as a fresh link binds it.
+#[test]
+fn a_weak_copy_that_takes_over_a_dropped_strong_one_keeps_its_place() {
+    let weak =
+        |k: i32| format!("int g __attribute__((weak)) = 39447;\nint *g_p = &g;\nint fa(int x) {{ return x * {k}; }}\n");
+    let (a1, a2) = (weak(62), weak(68));
+    let b1 = "int g = 4141;\nint fb(int x) { return x * 81 + 87; }\n";
+    let b2 = "int fb(int x) { return x * 81 + 87; }\n";
+    let user = "extern int g;\nstatic int *const p[] = {&g};\n\
+                __attribute__((export_name(\"t_a\"))) int t_a(void) { int r = g; *p[0] += 7; return r * 10 + g; }\n";
+    relinks_as_scratch(&["--no-gc-sections"], &[("a", &a1, &a2), ("b", b1, b2), ("c", user, user)], &[]);
+}
+
 /// A loaded member's weak definition that lost to a unit's strong one wins
 /// once an edit drops the strong one, for the member's own calls too.
 #[test]
@@ -3218,7 +3233,6 @@ fn grown_data_no_other_unit_refers_to_moves() {
     }
 }
 
- 
 /// A unit's weak copy of `g` comes first and loses to the strong one in a
 /// later unit, yet the link keeps both copies' data where they were placed:
 /// the re-placed unit that starts using `g` uses the strong one, as a

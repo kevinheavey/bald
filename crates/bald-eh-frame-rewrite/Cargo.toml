@@ -1,6 +1,6 @@
 [package]
 name = "bald-eh-frame-rewrite"
-version = "2.1.0"
+version = "3.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true

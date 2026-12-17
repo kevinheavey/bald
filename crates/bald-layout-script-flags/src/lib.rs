@@ -192,13 +192,16 @@ pub fn discards_needed_got(script: Option<&Sections>, entries: bool) -> bool {
         && script.is_some_and(|script| matches!(script.place(script.linker_file(), b".got", 0), Some(Place::Discard)))
 }
 
-/// INSERT data-only descriptions take the anchor's allocation/write policy.
-pub fn insert_flags(script: &Sections, sections: &[OutputSection]) -> u64 {
-    script
-        .insert()
-        .filter(|_| script.lld)
-        .and_then(|insert| sections.iter().find(|section| section.name.as_ref() == insert.anchor_bytes()))
-        .map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE))
+/// INSERT data-only descriptions take their own INSERT's anchor allocation/write
+/// policy: `Some` only for the first command of an LLD INSERT group.
+pub fn insert_flags(script: &Sections, sections: &[OutputSection], command: usize) -> Option<u64> {
+    let (insert, _) = script.insert_groups().filter(|_| script.lld).find(|(_, range)| range.start == command)?;
+    Some(
+        sections
+            .iter()
+            .find(|section| section.name.as_ref() == insert.anchor_bytes())
+            .map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE)),
+    )
 }
 
 /// Referenced encapsulation markers retain a C-identifier description even
