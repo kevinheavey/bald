@@ -269,7 +269,7 @@ fn link_inner(
                     match bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path()) {
                         // A link not tried is still patched in place where the plain proof
                         // takes its edit, as a resting one is: rust-analyzer's waited.
-                        Err(why) => quiet(par, input_context, cache_commit, output, output_transaction, &changes)
+                        Err(why) => plain(par, input_context, cache_commit, output, output_transaction, &changes)
                             .map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
                         Ok(attempt) => {
                             let patched = {
@@ -341,11 +341,8 @@ fn link_inner(
                             patched
                         }
                     }
-                } else if incremental || !bald_elf_replace_spaced::resting() {
-                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
-                        .map_err(bald_relink_reason::Decline::proof)
                 } else {
-                    quiet(par, input_context, cache_commit, output, output_transaction, &changes)
+                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
                         .map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
@@ -908,26 +905,6 @@ fn plain(
 ) -> Result<(), String> {
     let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction };
     bald_macho_patch::incremental::keeping_state(par, &request, changes)
-}
-
-/// [`plain`], for a link whose attempts rest or wait: spaced out once such
-/// patches keep being refused (`bald_elf_replace_spaced::Quiet`).
-#[cfg(unix)]
-fn quiet(
-    par: &bald_par::Par,
-    context: &bald_input_load::InputContext<'_>,
-    cache: bald_input_cache_state::CacheCommit<'_>,
-    output: &std::path::Path,
-    transaction: &bald_output_io::OutputTransaction,
-    changes: &bald_fast_relink_plan::ForeignChanges,
-) -> Result<(), String> {
-    let count = || bald_elf_replace_spaced::Quiet::of(context.cache_read().cache_path());
-    if let Some(why) = count().skips() {
-        return Err(why);
-    }
-    let patched = plain(par, context, cache, output, transaction, changes);
-    count().ended(patched.is_ok());
-    patched
 }
 
 /// Why a patch could not report what a full link would: a patch replays the

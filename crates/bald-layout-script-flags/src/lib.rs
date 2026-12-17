@@ -203,7 +203,10 @@ pub fn insert_flags(script: &Sections, sections: &[OutputSection], command: usiz
         sections
             .iter()
             .find(|section| section.name.as_ref() == insert.anchor_bytes())
-            .map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE)),
+            // An anchor ld.lld keeps empty (`.got`) carries its own flags.
+            .map_or(SHF_ALLOC | bald_gnu_section_policy::name_flags(insert.anchor_bytes(), true, false), |section| {
+                section.flags & (SHF_ALLOC | SHF_WRITE)
+            }),
     )
 }
 

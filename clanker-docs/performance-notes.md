@@ -3007,6 +3007,28 @@ step until the bench runs every arm after the host settles. The earlier
 series this evening (ratios 0.86-1.06) ran beside a crates.io publish
 on the same host. Take their ratios as rough.
 
+**Incremental against full on the same build (2026-12-17).** The ratios
+above compare Bald builds. Bald's own incremental arm against its full
+arm (bald-now9, quiet host): ruff 0.58, rust-analyzer 0.95, typst 1.22.
+On typst and rust-analyzer a general patch costs about what a full link
+does (180 against 191 ms, 278 against 275). The losses are the links
+that are not patched:
+- An attempt refused after `patch-load` costs 80-130 ms more than a
+  full link. Most are the dependency-closure check. Warm, the attempt
+  is 35-50 ms (proof 15-24, state 6-10, diff 7-9, closure 4-6). After a
+  20-40 s build the state is cold and `patch-load` takes ~80 ms.
+- Every link that is not patched pays ~30 ms in `parse`: change
+  detection (17-20 ms for rust-analyzer's 12 changed rlibs) and the
+  in-place proof (14-16 ms, of which 3.5 read and decode the snapshot).
+  A resting link pays this too, because its patch in place is what ends
+  the rest.
+
+Spacing out a resting link's patches in place once they kept failing
+(772cfddcb5, reverted) made it worse. Rests stopped ending: typst
+rested 88 of 91 links and rust-analyzer 53 (6 before, patches 47 to
+19). A resting link still cost 43 ms over a full link without the
+proof. Whatever skips attempts must keep something that ends a rest.
+
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
   and asynchronously (`F_RDADVISE`). A plain patch after a patch went

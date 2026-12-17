@@ -155,7 +155,6 @@ impl Record {
             .checked_sub(1)
             .filter(|&left| left != 0 && self.backoff.words().0 >= if eager() { 3 } else { RESTED })?;
         RESTING.store(true, std::sync::atomic::Ordering::Relaxed);
-        RESTS.store(true, std::sync::atomic::Ordering::Relaxed);
         Some(left)
     }
 
@@ -440,61 +439,6 @@ pub fn waiting() -> Result<(), String> {
     }
 }
 
-/// The in-place patches a Mach-O link tries while its attempts rest or
-/// wait, spaced out once they keep being refused, as attempts are. One is
-/// tried there because a small edit is patched in place and ends the rest
-/// (rust-analyzer's resting links were); but where every edit changes an
-/// object's shape, the proof is refused each time: 49 of typst's 50 resting
-/// links paid 29 ms for it. A patch made starts the count again.
-pub struct Quiet {
-    path: Option<PathBuf>,
-    backoff: RefusalBackoff,
-}
-
-impl Quiet {
-    /// The count beside `cache`, spaced as [`Record::of`] is.
-    pub fn of(cache: Option<&Path>) -> Self {
-        let spaced = bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off;
-        Self::at(cache.filter(|_| spaced))
-    }
-
-    fn at(cache: Option<&Path>) -> Self {
-        let path = cache.map(|cache| bald_input_cache_io::side_file(cache, ".quiet-refused"));
-        let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).filter(|bytes| bytes.len() == 8);
-        let word = |at: usize| {
-            bytes.as_deref().and_then(|bytes| bytes.get(at..at + 4)?.try_into().ok()).map_or(0, u32::from_le_bytes)
-        };
-        Self { path, backoff: RefusalBackoff::decode(word(0), word(4)) }
-    }
-
-    fn write(&self) {
-        if let Some(path) = &self.path {
-            let (_, skip) = self.backoff.words();
-            let _ = std::fs::write(path, [self.backoff.word(), skip].map(u32::to_le_bytes).concat());
-        }
-    }
-
-    /// Why this link tries no patch in place, counting it: the refusals in
-    /// a row, and the links after it not to try either.
-    pub fn skips(mut self) -> Option<String> {
-        let (refused, left) = self.backoff.advance()?.words();
-        self.write();
-        Some(format!("its last {refused} patches in place were refused: {left} more links before the next"))
-    }
-
-    /// An in-place patch was tried, and `patched`.
-    pub fn ended(mut self, patched: bool) {
-        let before = self.backoff;
-        match patched {
-            true => self.backoff = RefusalBackoff::default(),
-            false => self.backoff.reject(false, false),
-        }
-        if self.backoff != before {
-            self.write();
-        }
-    }
-}
-
 /// When this process's link began to look for a patch, what the attempt
 /// took before it was refused, and whether a patch was made instead.
 static LINK: Mutex<Option<(Instant, Duration, bool)>> = Mutex::new(None);
@@ -515,14 +459,6 @@ static EDIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::ne
 
 /// Whether this process's link is one [`Record::rests`] said rests.
 static RESTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether this process's link rests ([`Record::rests`]), after
-/// [`rested`] has counted it too.
-pub fn resting() -> bool {
-    RESTS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-static RESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Count this link, which no patch in place served, as one not tried, if
 /// it rests.
@@ -920,27 +856,6 @@ mod tests {
         assert!(of().large(8 << 20) && !of().large(7 << 20));
         assert_eq!((0..31).filter_map(|_| of().learned()).count(), 30);
         assert!(!of().large(8 << 20));
-    }
-
-    #[test]
-    fn patches_in_place_refused_in_a_row_are_spaced_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path().join("out.bald-cache");
-        let quiet = || super::Quiet::at(Some(&cache));
-        // Two refusals are tried again; the third spaces out four links.
-        for _ in 0..3 {
-            assert!(quiet().skips().is_none());
-            quiet().ended(false);
-        }
-        let skipped = (0..5).map(|_| quiet().skips()).collect::<Vec<_>>();
-        assert!(skipped[..4].iter().all(Option::is_some) && skipped[4].is_none());
-        assert!(skipped[0].as_deref().is_some_and(|why| why.contains("last 3 ") && why.contains("3 more links")));
-        // Refused again, eight; a patch made starts over.
-        quiet().ended(false);
-        assert_eq!((0..9).filter(|_| quiet().skips().is_some()).count(), 8);
-        quiet().ended(true);
-        quiet().ended(false);
-        assert!(quiet().skips().is_none());
     }
 
     #[test]

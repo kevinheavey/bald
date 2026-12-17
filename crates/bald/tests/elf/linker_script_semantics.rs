@@ -7108,3 +7108,42 @@ fn lld_common_page_size_above_max_is_clamped() {
     let writable_start = *field("LOAD", 2).iter().filter(|&&start| start > field("GNU_RELRO", 2)[0]).min().unwrap();
     assert!(relro_end <= writable_start, "{headers}");
 }
+
+/// ld.lld keeps an empty `.got` an INSERT names, with its write permission,
+/// so a data-only section inserted after it stays writable in its LOAD.
+#[test]
+fn lld_insert_after_an_empty_got_keeps_data_writable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "g.s",
+        ".globl _start\n.text\n_start: movl $1, w(%rip)\nmov w(%rip), %edi\nadd $41, %edi\nmov $60, %eax\nsyscall\n\
+         .data\n.long 5\n",
+    );
+    let script = t.write("g.ld", "SECTIONS { .myrw : { w = .; LONG(0) } } INSERT AFTER .got;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("g");
+    Command::new(&lld).args(["-z", "norelro", "-T"]).arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+}
+
+/// ld.lld places an output section's merged strings at the first statement
+/// in script order that selects them, whatever the command-line order.
+#[test]
+fn lld_merged_strings_sit_at_their_first_script_statement() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let strings = |name: &str| format!(".section .rodata.str1.1,\"aMS\",@progbits,1\n.asciz \"from-{name}\"\n");
+    let a = t.add_source("a.s", &format!(".globl _start\n.text\n_start: ret\n{}", strings("a")));
+    let b = t.add_source("b.s", &strings("b"));
+    let script = t.write(
+        "m.ld",
+        "SECTIONS { . = 0x1000; .text : { *(.text) }\n\
+         .rodata : { start_b = .; *b.o(.rodata.str1.1) end_b = .; BYTE(0x7e) start_a = .; *a.o(.rodata.str1.1) } }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("m");
+    Command::new(&lld).arg("-T").arg(&script).arg(&a).arg(&b).arg("-o").arg(&exe).checked_output();
+    assert_eq!(sym(&exe, "end_b") - sym(&exe, "start_b"), 14);
+    assert_eq!(sym(&exe, "start_a"), sym(&exe, "end_b") + 1);
+}
