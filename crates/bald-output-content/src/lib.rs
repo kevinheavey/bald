@@ -194,13 +194,9 @@ pub struct CopyMode {
 /// names the type.
 type CopyError = bald_par::Mutex<Option<anyhow::Error>>;
 
-pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
+pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
     let copy_error = CopyError::new(None);
-    let output_view = SharedMut::new(output);
-    // SAFETY: this arm writes GOT, discovered merge, and synthetic ranges;
-    // the sibling arm owns code-fill ranges only.
-    let output = unsafe { output_view.as_mut_slice() };
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
     // run after those stores, rather than racing their default trap fill.
     let fill = copy.inputs.layout.code_fill();
@@ -212,109 +208,93 @@ pub fn write_content(par: &bald_par::Par, request: ContentRequest<'_, '_>, outpu
     // An ordered copy, or a reused output's copy, whose jobs also clear the
     // gaps between them, writes every byte of the chunks it owns.
     let gated = copy.plan.ordered_chunk_bytes.is_some() || (copy.mode.reused && !copy.mode.compare_reused);
-    let gate = copy.early_digest.zip(chunks.as_ref()).filter(|_| gated).map(
-        |(digest, chunks)| {
-            let outsecs = copy.inputs.layout.relocation.outsecs;
-            ChunkGate::new(chunks, digest, outsecs, output_view.as_mut_ptr() as usize)
-        },
-    );
-    let fill_code = |par: &Par| {
-        // SAFETY: code-fill and filler ranges contain no copied input
-        // content and are disjoint from the copy arm's writes.
-        let output = unsafe { output_view.as_mut_slice() };
+    let gated_digest = copy.early_digest.zip(chunks.as_ref()).filter(|_| gated);
+    let files = copy.inputs.files;
+    let copy_run = if gated_digest.is_some() || copy.mode.reused {
+        // Gated chunks need their padding before the copy starts. Reused
+        // outputs have no parallel gap work: the copy fills its own gaps.
         if !defer_fill {
-            bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, copy.mode.reused);
+            bald_output_code_fill::write_code_fill(par, output, files, fill, copy.mode.reused);
         }
-        if let Some(gate) = &gate {
+        let view = SharedMut::new(output);
+        let gate = gated_digest.map(|(digest, chunks)| {
+            let gate = ChunkGate::new(chunks, digest, fill.outsecs, view.as_mut_ptr() as usize);
             gate.fill_done(par);
-        }
+            gate
+        });
+        copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, view)?
+    } else {
+        bald_output_code_fill::copy_with_code_fill(par, output, files, fill, |par, view| {
+            copy::run(par, &copy, chunks.as_ref(), None, &copy_error, view)
+        })?
     };
-    // A gated executable chunk waits for code fill. Joined beside the copy,
-    // fill's split work runs only once workers run out of copy pieces, which
-    // would leave all of .text for the digest after the copy: fill first.
-    let result = {
-        if gate.is_some() {
-            fill_code(par);
-        }
-        par.join(
-            |par| {
-                if gate.is_none() {
-                    fill_code(par);
-                }
-            },
-            |par| -> Result<()> {
-                let copy_run = copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, output_view)?;
-                let layout = &copy.inputs.layout;
-                got::write(output, copy.inputs.resolution, &layout.relocation, layout.got_sec)?;
-                if layout.merge_writes.is_empty() {
-                    merge::write_discovered(
-                        par,
-                        output_view,
-                        copy.inputs.files,
-                        layout.merge,
-                        layout.relocation.outsecs,
-                    )?;
-                } else if !copy_run.overlapped_merge() {
-                    copy::write_retained_merge(
-                        par,
-                        layout.merge_writes.groups(),
-                        layout.relocation.outsecs,
-                        output_view,
-                        copy.early_digest.zip(chunks.as_ref()),
-                        copy_run,
-                    );
-                }
-                // Every cached link records where its erratum fixes went (an in-place
-                // patch needs them; Ubuntu's AArch64 GCC asks for them by default).
-                let a53 = (copy.inputs.record_a53 && layout.relocation.arch.is_aarch64())
-                    .then(|| {
-                        copy.inputs.reuse.and_then(|_| {
-                            bald_elf_incr_errata::record::Capture::new(
-                                output,
-                                copy.inputs.files,
-                                copy.inputs.cache,
-                                (layout.relocation.placements, layout.relocation.outsecs, copy.inputs.slots),
-                                layout.stubs.patches,
-                            )
-                        })
-                    })
-                    .flatten();
-                write_synthetic(
-                    par,
+    // No parallel copy or fill is still running. Borrow the full output now,
+    // and limit the merge writers' shared view to their own pass.
+    let layout = &copy.inputs.layout;
+    got::write(output, copy.inputs.resolution, &layout.relocation, layout.got_sec)?;
+    if layout.merge_writes.is_empty() {
+        merge::write_discovered(
+            par,
+            SharedMut::new(output),
+            copy.inputs.files,
+            layout.merge,
+            layout.relocation.outsecs,
+        )?;
+    } else if !copy_run.overlapped_merge() {
+        copy::write_retained_merge(
+            par,
+            layout.merge_writes.groups(),
+            layout.relocation.outsecs,
+            SharedMut::new(output),
+            copy.early_digest.zip(chunks.as_ref()),
+            copy_run,
+        );
+    }
+    // Every cached link records where its erratum fixes went (an in-place
+    // patch needs them; Ubuntu's AArch64 GCC asks for them by default).
+    let a53 = (copy.inputs.record_a53 && layout.relocation.arch.is_aarch64())
+        .then(|| {
+            copy.inputs.reuse.and_then(|_| {
+                bald_elf_incr_errata::record::Capture::new(
                     output,
-                    debug_blobs,
-                    layout.relocation.outsecs,
-                    layout.iplt,
-                    layout.stubs,
-                    layout.notes,
-                    layout.linker_contents,
-                )?;
-                if let Some(a53) = a53
-                    && let Some(reuse) = copy.inputs.reuse
-                {
-                    let _ = a53.finish(output, &reuse.session);
-                }
-                if let Some(sframe) = layout.sframe {
-                    let outsecs = layout.relocation.outsecs;
-                    let section = &outsecs[sframe.section];
-                    let (files, values) = (copy.inputs.files, layout.relocation.values);
-                    bald_sframe::write(
-                        par,
-                        output,
-                        &sframe.value,
-                        section,
-                        outsecs,
-                        files,
-                        values,
-                        layout.relocation.symbol_flags,
-                    )?;
-                }
-                Ok(())
-            },
-        )
-        .1
-    };
-    result?;
+                    copy.inputs.files,
+                    copy.inputs.cache,
+                    (layout.relocation.placements, layout.relocation.outsecs, copy.inputs.slots),
+                    layout.stubs.patches,
+                )
+            })
+        })
+        .flatten();
+    write_synthetic(
+        par,
+        output,
+        debug_blobs,
+        layout.relocation.outsecs,
+        layout.iplt,
+        layout.stubs,
+        layout.notes,
+        layout.linker_contents,
+    )?;
+    if let Some(a53) = a53
+        && let Some(reuse) = copy.inputs.reuse
+    {
+        let _ = a53.finish(output, &reuse.session);
+    }
+    if let Some(sframe) = layout.sframe {
+        let outsecs = layout.relocation.outsecs;
+        let section = &outsecs[sframe.section];
+        let (files, values) = (copy.inputs.files, layout.relocation.values);
+        bald_sframe::write(
+            par,
+            output,
+            &sframe.value,
+            section,
+            outsecs,
+            files,
+            values,
+            layout.relocation.symbol_flags,
+        )?;
+    }
     if defer_fill {
         bald_output_code_fill::write_code_fill(par, output, copy.inputs.files, fill, true);
     }

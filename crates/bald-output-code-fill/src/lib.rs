@@ -1,5 +1,6 @@
 use bald_address_domains::FileOffset;
 use bald_par::Par;
+use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
@@ -23,7 +24,7 @@ pub struct CodeFillLayout<'view, 'link> {
     pub deletions: &'view Deletions,
     pub image: &'view ImageLayout,
     /// Range-extension veneers and erratum stubs sit in exactly the kind of
-    /// gap this fills, and the closure that writes them runs beside it.
+    /// gap this fills. Keep those bytes for the synthetic writer.
     pub stubs: bald_output_synthetic::VeneerLayout<'view>,
     /// The linker's own contents ahead of input sections of their name
     /// (`.plt` with an input `.plt`): their writer's bytes, not padding.
@@ -36,9 +37,43 @@ pub struct CodeFillLayout<'view, 'link> {
 /// no-ops, and under `--filler` the gaps between sections with its byte. A
 /// reused output already has the first: its copy jobs rewrite that padding.
 pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
+    write_gaps(par, prepare(out, &layout), files, layout, reused);
+}
+
+/// On a fresh output, copy alongside executable gap writes. Neither branch gets
+/// the full output slice, and the shared view cannot escape the join.
+///
+/// ```compile_fail
+/// use bald_output_code_fill::{CodeFillLayout, copy_with_code_fill};
+/// use bald_parallel_write::SharedMut;
+///
+/// fn escape<'a>(
+///     par: &bald_par::Par,
+///     out: &'a mut [u8],
+///     layout: CodeFillLayout<'_, '_>,
+/// ) -> SharedMut<'a, u8> {
+///     copy_with_code_fill(par, out, &[], layout, |_, view| view)
+/// }
+/// ```
+pub fn copy_with_code_fill<R: Send>(
+    par: &Par,
+    out: &mut [u8],
+    files: &[FileRef],
+    layout: CodeFillLayout<'_, '_>,
+    copy: impl FnOnce(&Par, SharedMut<'_, u8>) -> R + Send,
+) -> R {
+    let output = prepare(out, &layout);
+    par.join(|par| write_gaps(par, output, files, layout, false), |par| copy(par, output)).1
+}
+
+fn prepare<'a>(out: &'a mut [u8], layout: &CodeFillLayout<'_, '_>) -> SharedMut<'a, u8> {
     if let Some(byte) = layout.image.filler {
-        write_filler(out, &layout, byte);
+        write_filler(out, layout, byte);
     }
+    SharedMut::new(out)
+}
+
+fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
     let relaxed_x86 = layout.lld && matches!(layout.arch, Arch::X86 | Arch::X86_64) && !layout.deletions.is_empty();
     if reused && !relaxed_x86 {
         return;
@@ -230,7 +265,6 @@ pub fn write_code_fill(par: &Par, out: &mut [u8], files: &[FileRef], layout: Cod
         }
     }
     fallthrough.sort_unstable();
-    let output = bald_parallel_write::SharedMut::new(out);
     let out_len = output.len();
     let arch = layout.arch;
     let outsecs = &layout.outsecs;
