@@ -242,6 +242,10 @@ fn write_imports_and_ifuncs(
     let copy =
         |r_offset, symbol: u64| Rela { r_offset, r_info: (symbol << 32) | r_copy(layout.arch) as u64, r_addend: 0 };
     for record in dynamic.copies.iter().filter(|record| !record.duplicate) {
+        if record.address == 0 {
+            let name = String::from_utf8_lossy(resolution.globals[record.global.index()].name());
+            return Err(bald_error::invalid_invocation(format!("a script discarded the COPY storage of `{name}'")));
+        }
         let symbol = dynamic.dynsym_map.index(record.global).get() as u64;
         layout.put(out, offset, copy(record.address, symbol))?;
     }

@@ -7362,3 +7362,17 @@ fn compressed_debug_sections_keep_script_fill() {
         assert_eq!(dump(&packed), dump(&plain), "{section}");
     }
 }
+
+/// Discarding the IFUNC slots leaves IRELATIVE records with nowhere to write:
+/// refuse it rather than write them at address 0.
+#[test]
+fn discarding_ifunc_slots_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "i.s",
+        ".globl _start\n.type f, @gnu_indirect_function\n.text\nf: lea r(%rip), %rax\nret\nr: ret\n\
+         _start: call f\nret\n",
+    );
+    let error = link_err(&t, "igot", "SECTIONS { /DISCARD/ : { *(.igot) } } INSERT BEFORE .text;\n", &[]);
+    assert!(error.contains("discarded output section: `.igot'"), "{error}");
+}
