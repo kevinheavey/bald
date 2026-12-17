@@ -91,6 +91,9 @@ pub fn run_lto<'link>(
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
     let mut objc_members: Option<Box<FxHashMap<(usize, usize), u8>>> = request.options.objc_load.then(Default::default);
     let mut native_visible = FxHashSet::default();
+    // libLTO's C API does not know codegen's libcalls: keep what an earlier
+    // round's generated code referenced, which can name a bitcode member.
+    let mut generated_references = std::collections::BTreeSet::new();
     loop {
         select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
         if bald_macho_lto_tentative::load_overrides(state, &lto)? {
@@ -214,6 +217,9 @@ pub fn run_lto<'link>(
             Err(error) => return Err(error),
         };
         let mut auto_hidden: FxHashMap<&[u8], bool> = FxHashMap::default();
+        // libLTO's module merge gives a name its most restrictive visibility,
+        // but a strong default definition prevails over weak hidden copies.
+        let mut strong_default: FxHashSet<&[u8]> = FxHashSet::default();
         let objects = {
             let preserve = lto_preserve_set(state, request, roots, &lto)?;
             let mut visible =
@@ -223,6 +229,12 @@ pub fn run_lto<'link>(
             let mut interposable = Vec::new();
             for module in &state.bitcode {
                 for (name, flags) in &module.metadata(&lto)?.symbols {
+                    if flags & 0x700 == 0x100
+                        && matches!(flags & 0x3800, 0x1800 | 0x2000)
+                        && visible_names.contains(name.as_slice())
+                    {
+                        strong_default.insert(name.as_slice());
+                    }
                     if flags & 0x700 == 0x300 {
                         let may_hide = !native_visible.contains(name.as_slice())
                             && matches!(flags & 0x3800, 0x800 | 0x1000 | 0x2800);
@@ -248,8 +260,10 @@ pub fn run_lto<'link>(
                     },
                 )?,
                 // Keep native definitions external for final arbitration.
-                None => compilation
-                    .compile_liblto(&visible.iter().chain(&native).map(|name| name.as_bytes()).collect::<Vec<_>>())?,
+                None => {
+                    let keep = visible.iter().chain(&native).chain(&generated_references);
+                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())?
+                }
             }
         };
         // An index-only link may still emit a regular native object.
@@ -306,6 +320,15 @@ pub fn run_lto<'link>(
                 }
                 let symbol = &object.symbols[index];
                 if symbol.is_ext()
+                    && symbol.is_private_ext()
+                    && !symbol.is_weak_def()
+                    && symbol.is_defined_sect()
+                    && strong_default.contains(object.sym_name(symbol))
+                {
+                    object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
+                }
+                let symbol = &object.symbols[index];
+                if symbol.is_ext()
                     && (symbol.is_defined_sect() || symbol.is_common() || symbol.is_absolute())
                     && hidden.contains(object.sym_name(symbol))
                 {
@@ -321,7 +344,13 @@ pub fn run_lto<'link>(
             break;
         }
         // Reoptimize with newly selected native inputs; replace only generated objects.
-        state.objects.drain(native_count..generated_end);
+        for object in state.objects.drain(native_count..generated_end) {
+            for symbol in
+                object.symbols.iter().filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
+            {
+                generated_references.insert(std::str::from_utf8(object.sym_name(symbol))?.to_owned());
+            }
+        }
         state.lto_objects.clear();
     }
     phase("lto");

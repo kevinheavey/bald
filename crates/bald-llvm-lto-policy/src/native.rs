@@ -134,9 +134,12 @@ pub fn plan(
                 let in_native = native.contains(symbol.name.as_ref());
                 // Mach-O selects native weak winners before invoking LLVM. This
                 // also covers weak IR aliases emitted as strong private externs.
+                // A variable's IR copy still prevails: ThinLTO would otherwise
+                // fold reads of a copy it treats as read-only, missing native
+                // writes; the native body still wins the final link.
                 let prevailing = !symbol.undefined()
                     && winner == Some(&(i, j))
-                    && !(mode == Mode::NativePrevailing && symbol.weak() && in_native);
+                    && !(mode == Mode::NativePrevailing && symbol.weak() && in_native && symbol.flags & 32 == 0);
                 let selected_group = symbol.comdat >= 0 && file.groups[symbol.comdat as usize].flags & 6 == 4;
                 let visible = probe
                     || visible.contains(symbol.name.as_ref())

@@ -86,14 +86,18 @@ pub fn compile(
             ensure!(strong.insert(name), "duplicate LLVM symbol: {}", String::from_utf8_lossy(name));
         }
     }
-    let thin_defined: std::collections::HashSet<&[u8]> = inspected
-        .iter()
-        .filter(|module| module.thin)
-        .flat_map(|module| module.defined.iter().map(Vec::as_slice))
-        .collect();
+    let mut thin_defined = std::collections::HashMap::<&[u8], usize>::new();
+    for name in inspected.iter().filter(|module| module.thin).flat_map(|module| &module.defined) {
+        *thin_defined.entry(name.as_slice()).or_default() += 1;
+    }
+    // A name two ThinLTO modules define is resolved between them: each copy
+    // must stay visible until codegen, or the prevailing one is internalized
+    // away and the other module's reference goes undefined.
+    let shared_thin: Vec<Vec<u8>> =
+        thin_defined.iter().filter(|&(_, &count)| count > 1).map(|(name, _)| name.to_vec()).collect();
     let shared = inspected
         .iter()
-        .any(|module| !module.thin && module.defined.iter().any(|name| thin_defined.contains(name.as_slice())));
+        .any(|module| !module.thin && module.defined.iter().any(|name| thin_defined.contains_key(name.as_slice())));
     // Full LTO first, then ThinLTO.
     let mut groups: [Group<'_>; 2] = Default::default();
     for (module, inspected) in modules.iter().zip(inspected) {
@@ -111,7 +115,9 @@ pub fn compile(
     let mut objects = Vec::new();
     if !thin.is_empty() {
         let keep = keep(full_undefined)?;
-        objects.extend(compile_thin(lib, handle, thin, (&keep, thin_undefined), options, cache_policy)?);
+        let mut cross = thin_undefined.clone();
+        cross.extend(shared_thin);
+        objects.extend(compile_thin(lib, handle, thin, (&keep, &cross), options, cache_policy)?);
     }
     if !full.is_empty() {
         objects.extend(compile_full(lib, handle, full, &keep(thin_undefined)?, options)?);

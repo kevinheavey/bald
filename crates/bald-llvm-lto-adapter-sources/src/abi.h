@@ -22,7 +22,7 @@ struct RunRequest {
 // 8=an assembly or saved native task's number and module name, NUL-separated.
 using Emit = void (*)(void *, uint32_t, const char *, size_t);
 // Group flags: non-ANY=1. Rust tracks rejection. Symbol flags: undefined=1, weak=2,
-// common=4, used=8. A negative comdat index means no group.
+// common=4, used=8, COFF=16, data=32. A negative comdat index means no group.
 struct NativeGroup { RunInputBytes name; uint32_t flags; };
 struct NativeSymbol { RunInputBytes name; uint64_t common_size; int64_t comdat; uint32_t flags; };
 struct NativeFile { Array<NativeGroup> groups; Array<NativeSymbol> symbols; };

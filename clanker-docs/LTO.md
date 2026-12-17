@@ -28,5 +28,12 @@ strict. A prebuilt helper installed beside the runtime or linker can be used
 without a writable extraction/build cache. `--verbose` reports helper failures
 and the Mach-O C API fallback.
 
+The C API has no symbol resolutions, so Bald compensates around it: names
+that several ThinLTO modules define are passed as cross-referenced (or the
+prevailing copy is internalized away); libcalls that an earlier LTO round's
+code referenced stay preserved when the round is rerun with the bitcode
+member that defines them; and a strong default-visibility definition stays
+exported after libLTO's module merge hides it for a weak hidden copy.
+
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
