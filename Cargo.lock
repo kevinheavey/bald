@@ -1362,6 +1362,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-c2-inputs",
+ "bald-coff-types",
  "bald-env",
  "bald-par",
  "rustc-hash",

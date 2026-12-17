@@ -169,8 +169,10 @@ accepts bigobj input and can generate bigobj debug objects per module.
   List libraries containing IR explicitly. Native default libraries are
   resolved by Bald after code generation. Competing IR definitions beyond
   simple pick-any COMDATs and common symbols may be rejected.
-- The writer does not support long section names, uncommon auxiliary
-  symbol types or objects of 4 GiB or larger. The incremental compiler
+- The COFF writer stores long section and symbol names in one string
+  table. The final PE truncates mapped section names to eight bytes.
+  Uncommon auxiliary symbol types and objects of 4 GiB or larger remain
+  unsupported. The incremental compiler
   settings provide module information for PDBs. Each link starts fresh.
 - Use `--direct-c2` in the probe below to test automatic selection. The
   probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`

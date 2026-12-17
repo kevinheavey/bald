@@ -250,6 +250,19 @@ def integrated(directory, tools, bald, env, backend, rounds):
                 if (directory / "invalid.exe").exists():
                     raise RuntimeError("C2 failure left an output")
             print("direct C2 rejects duplicate definitions and invalid compiler paths")
+            # CPython places its runtime state in a nine-byte section. The
+            # two COFF names must stay distinct until the final PE headers.
+            compile_units(directory, tools, env, {"sections": """
+#pragma section("PyRuntime", read, write)
+__declspec(allocate("PyRuntime")) volatile int _PyRuntime = 42;
+#pragma section("PyRuntimeData", read, write)
+__declspec(allocate("PyRuntimeData")) volatile int _PyOtherGlobal = 17;
+int entry(void) { return _PyRuntime + _PyOtherGlobal - 17; }
+"""}, {"sections"})
+            check_image("long-sections", ["sections.obj"])
+            sections = Image((directory / "long-sections.exe").read_bytes()).sections
+            if sum(s["name"] == "PyRuntim" for s in sections) != 2:
+                raise RuntimeError("Long COFF section names collided before PE output")
         compile_units(directory, tools, env, {"caller": SOURCES["caller"]}, {"caller"})
         check_image("all-gl", inputs)
         compile_units(directory, tools, env, {"g": "int g(int x) { return 3*x; }"}, {"g"})

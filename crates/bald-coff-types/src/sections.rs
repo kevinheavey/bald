@@ -9,6 +9,22 @@ pub fn lto_bitcode(data: &[u8]) -> Option<&[u8]> {
     }
 }
 
+/// Encode a section header reference to the COFF string table. Large
+/// offsets use six base-64 digits after the double slash.
+pub fn long_section_name(offset: usize) -> Vec<u8> {
+    if offset <= 9_999_999 {
+        return format!("/{offset}").into_bytes();
+    }
+    let mut name = b"//AAAAAA".to_vec();
+    let mut offset = offset;
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for digit in name[2..].iter_mut().rev() {
+        *digit = DIGITS[offset & 63];
+        offset >>= 6;
+    }
+    name
+}
+
 /// A long section name's string-table offset, after the header's first
 /// `/`: decimal, or past 9,999,999 another `/` and six base-64 digits, as
 /// MSVC and LLVM write it.

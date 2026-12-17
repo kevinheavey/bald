@@ -17,5 +17,6 @@ bald-env.workspace = true
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 bald-c2-inputs.workspace = true
+bald-coff-types.workspace = true
 bald-par.workspace = true
 rustc-hash.workspace = true

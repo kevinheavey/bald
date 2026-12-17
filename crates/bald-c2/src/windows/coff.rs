@@ -29,13 +29,21 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8]) -> Result<Vec<u
     let start = header + HEADER * count as usize;
     ensure!(u32::try_from(start).is_ok(), "too many COFF sections");
     let mut bytes = vec![0; start];
+    // Section names and symbol names share one length-prefixed table.
+    let mut strings = vec![0; 4];
     let mut added = false;
     for i in 0..count {
         let s = image.indexed(10, i + 1)?;
         let name = s.name(14)?;
-        ensure!(name.len() <= 8, "unsupported long COFF section name");
         let at = header + i as usize * HEADER;
-        bytes[at..at + name.len()].copy_from_slice(&name);
+        if name.len() <= 8 {
+            bytes[at..at + name.len()].copy_from_slice(&name);
+        } else {
+            let field = bald_coff_types::sections::long_section_name(strings.len());
+            bytes[at..at + field.len()].copy_from_slice(&field);
+            strings.extend_from_slice(&name);
+            strings.push(0);
+        }
         let flags = s.value(4)?;
         put(&mut bytes, at + 36, flags);
         let mut size = s.value(3)?;
@@ -82,7 +90,6 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8]) -> Result<Vec<u
     }
     let records = image.get(13)?;
     let width = if big { 20 } else { 18 };
-    let mut strings = vec![0; 4];
     let mut i = 0;
     while i < symbols {
         let symbol = records.indexed(4, i)?;
