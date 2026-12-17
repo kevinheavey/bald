@@ -228,6 +228,65 @@ fn x86_64_relocation_handlers_check_their_own_field_widths() {
     }
 }
 
+#[test]
+fn x86_64_unaligned_fields_fit_exactly_or_report_truncation() {
+    let Some((t, image)) = test_dir().map(with_image) else { return };
+    for (kind, width, symbol) in [
+        ("PC8", 1, "start"),
+        ("PC16", 2, "start"),
+        ("PC32", 4, "start"),
+        ("PC64", 8, "start"),
+        ("GOTPC32", 4, "_GLOBAL_OFFSET_TABLE_"),
+        ("GOTPC64", 8, "_GLOBAL_OFFSET_TABLE_"),
+        ("TPOFF32", 4, "tls"),
+        ("TPOFF64", 8, "tls"),
+    ] {
+        for len in [width, width - 1] {
+            let source = format!(
+                ".text\n.globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\ntls: .byte 0\n\
+                 .data\n.globl start\nstart: .byte 0xab\n.reloc ., R_X86_64_{kind}, {symbol}\n.zero {len}\n"
+            );
+            let object = x86_64_object(&t, "field.s", &source);
+            let out = link(&image, &[&object], &[]);
+            if len < width {
+                let error = String::from_utf8_lossy(&out.stderr);
+                assert!(!out.status.success() && error.contains("out-of-bounds offset"), "{kind}: {error}");
+                continue;
+            }
+            success(out);
+            let start = sym_addr(&image, "start");
+            let bytes = read_at_va(&image, start, 1 + width);
+            assert_eq!(bytes[0], 0xab, "{kind}");
+            let value = if symbol == "_GLOBAL_OFFSET_TABLE_" {
+                sym_addr(&image, symbol).wrapping_sub(start + 1)
+            } else {
+                // Both the PC-relative displacement and the single TLS byte's TP offset are -1.
+                u64::MAX
+            };
+            assert_eq!(&bytes[1..], &value.to_le_bytes()[..width], "{kind}");
+        }
+    }
+}
+
+#[test]
+fn x86_64_relaxed_got_branches_keep_their_six_byte_slots() {
+    let Some((t, image)) = test_dir().map(with_image) else { return };
+    let object = x86_64_object(
+        &t,
+        "branch.s",
+        ".text\n.globl _start\n_start: .byte 0xcc\ncall *target@GOTPCREL(%rip)\njmp *target@GOTPCREL(%rip)\ntarget: ret\n",
+    );
+    for (padding, call) in
+        [("call-nop=prefix-0x2e", [0x2e, 0xe8, 6, 0, 0, 0]), ("call-nop=suffix-nop", [0xe8, 7, 0, 0, 0, 0x90])]
+    {
+        success(link(&image, &[&object], &["-z", padding]));
+        let bytes = read_at_va(&image, sym_addr(&image, "_start"), 14);
+        assert_eq!(bytes[0], 0xcc);
+        assert_eq!(bytes[1..7], call, "{padding}");
+        assert_eq!(bytes[7..], [0xe9, 1, 0, 0, 0, 0x90, 0xc3], "{padding}");
+    }
+}
+
 /// (relocation, directive, S+A-P or S+A, GNU ld's bytes, lld's bytes)
 type NarrowCase = (&'static str, &'static str, i64, Option<&'static [u8]>, Option<&'static [u8]>);
 /// GNU ld's bitfield check takes -2^n..2^n-1 for R_X86_64_16/8/PC16 (and

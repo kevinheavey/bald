@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod riscv;
 use bald_elf_types::{
     R_X86_64_8, R_X86_64_16, R_X86_64_64, R_X86_64_DTPOFF64, R_X86_64_GOT64, R_X86_64_GOTOFF64, R_X86_64_GOTPC64,

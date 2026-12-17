@@ -1,5 +1,3 @@
-use std::cell::Cell;
-
 type Result<T> = std::result::Result<T, u8>;
 trait Diagnostic<T> {
     fn with_context(self, message: impl FnOnce() -> String) -> Self;
@@ -50,45 +48,20 @@ impl Par {
     }
 }
 impl<'a> Tasks<'_, 'a> {
-    fn enumerate(self) -> Self {
-        self
-    }
-    fn for_each_init_par(
+    // Workers may finish in any order. Indexed collection yields results
+    // in input order, including errors and unusable inputs.
+    fn map_init_par<T>(
         self,
         init: impl Fn() -> Scratch,
-        mut work: impl FnMut(&Par, &mut Scratch, (usize, &'a Source<'a>)),
-    ) {
+        mut work: impl FnMut(&Par, &mut Scratch, &'a Source<'a>) -> T,
+    ) -> impl Iterator<Item = T> {
         let mut scratch = init();
+        let mut slots = [None, None, None];
         for at in self.0.0 {
-            work(self.0, &mut scratch, (at, &self.1[at]));
+            assert!(slots[at].is_none());
+            slots[at] = Some(work(self.0, &mut scratch, &self.1[at]));
         }
-    }
-}
-
-// Monitor every real write, including writes after the earliest parse
-// error, before permitting the real assume_init conversion.
-struct UninitVec<T>(bald_parallel_write::UninitVec<T>, Cell<u8>);
-struct Writer<'a, T>(bald_parallel_write::SharedInit<'a, T>, &'a Cell<u8>);
-impl<T> UninitVec<T> {
-    fn new(count: usize) -> Self {
-        assert!(count == 3);
-        Self(bald_parallel_write::UninitVec::new(count), Cell::new(0))
-    }
-    fn writer(&mut self) -> Writer<'_, T> {
-        Writer(self.0.writer(), &self.1)
-    }
-    unsafe fn assume_init(self) -> Vec<T> {
-        assert!(self.1.get() == 7);
-        // SAFETY: every slot was written exactly once.
-        unsafe { self.0.assume_init() }
-    }
-}
-impl<T> Writer<'_, T> {
-    unsafe fn write(&self, at: usize, value: T) {
-        assert!(at < 3 && self.1.get() & (1 << at) == 0);
-        self.1.set(self.1.get() | (1 << at));
-        // SAFETY: the bit was clear and this scheduler is sequential.
-        unsafe { self.0.write(at, value) }
+        slots.into_iter().map(Option::unwrap)
     }
 }
 

@@ -18,17 +18,14 @@ impl<'a> Buffers<'a> {
                 .filter(|source| matches!(source.input, Input::Embedded(bytes) if bytes.len() >= giant::MIN_BYTES))
                 .nth(workers - 1)
                 .is_none();
-        // `map_init`, written in place: parsing a giant stream starts
-        // parallel work of its own, so the closure needs a `Par`.
-        let mut slots = UninitVec::<Result<Option<SourceBuffers<'a>>>>::new(sources.len());
-        let writer = slots.writer();
-        par.iter(sources).enumerate().for_each_init_par(Scratch::default, |par, scratch, (at, source)| {
-            let parsed = outcome(source, parse_source(par, source, scratch, split));
-            // SAFETY: each index is written once, by the job that has it.
-            unsafe { writer.write(at, parsed) };
-        });
-        // SAFETY: `for_each_init_par` returned, so every slot was written.
-        let outcomes = unsafe { slots.assume_init() };
+        // Collect every result in source order before choosing the first error.
+        // Giant streams can start nested work with the worker's Par.
+        let outcomes: Vec<_> = par
+            .iter(sources)
+            .map_init_par(Scratch::default, |par, scratch, source| {
+                outcome(source, parse_source(par, source, scratch, split))
+            })
+            .collect();
         let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
         let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod basic;
 mod got;
 mod tls;

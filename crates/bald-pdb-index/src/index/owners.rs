@@ -1,6 +1,7 @@
 {
-    let mut first = vec![0u32; candidates.len()];
-    let shared = SharedMut::new(&mut first);
+    // Shards fill interleaved positions. The join publishes all owners
+    // before any caller can read them.
+    let first: Vec<_> = (0..candidates.len()).map(|_| AtomicU32::new(0)).collect();
     par.into_iter(0..SHARDS).for_each(|index| {
         let order = shard_order(&buckets, index);
         let mut seen = Slots::with_capacity(order.len());
@@ -11,9 +12,8 @@
                 Some(j) => j,
                 None => seen.insert(hash, i, bytes),
             };
-            // SAFETY: every candidate index belongs to exactly one shard.
-            unsafe { shared.write(i as usize, owner) };
+            first[i as usize].store(owner, std::sync::atomic::Ordering::Relaxed);
         }
     });
-    first
+    first.into_iter().map(AtomicU32::into_inner).collect::<Vec<_>>()
 }

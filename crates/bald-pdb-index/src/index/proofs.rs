@@ -104,22 +104,20 @@ impl Par {
 
 // Zero is a valid first owner, so inspecting only the result would
 // miss a missing write at the first slot. Record all four writes.
-struct SharedMut<'a>(super::SharedMut<'a, u32>, std::cell::Cell<u8>);
-impl<'a> SharedMut<'a> {
-    fn new(s: &'a mut [u32]) -> Self {
-        assert!(s.len() == 4);
-        s.copy_from_slice(&[u32::MAX; 4]);
-        Self(super::SharedMut::new(s), std::cell::Cell::new(0))
+struct AtomicU32(std::cell::Cell<Option<u32>>);
+impl AtomicU32 {
+    fn new(_: u32) -> Self {
+        Self(std::cell::Cell::new(None))
     }
-    unsafe fn write(&self, index: usize, value: u32) {
-        assert!(index < 4 && self.1.get() & (1 << index) == 0);
-        self.1.set(self.1.get() | (1 << index));
-        // SAFETY: prior writes are disjoint and the array has four slots.
-        unsafe { self.0.write(index, value) }
+    fn store(&self, value: u32, _: std::sync::atomic::Ordering) {
+        assert!(self.0.replace(Some(value)).is_none());
+    }
+    fn into_inner(self) -> u32 {
+        self.0.into_inner().unwrap()
     }
 }
 #[kani::proof]
-#[kani::unwind(4)]
+#[kani::unwind(6)]
 fn collision_owners_compare_complete_names() {
     const SHARDS: usize = 2;
     let par = Par(kani::any());

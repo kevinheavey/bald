@@ -61,24 +61,14 @@ impl<'a> Reader<'a> {
                             end += 1;
                         }
                         let start = first * self.block_size.0;
-                        let len = (end * self.block_size.0).min(chunk.len()) - start;
+                        let stop = (end * self.block_size.0).min(chunk.len());
+                        let dest = &mut chunk[start..stop];
                         let at = pages[first] as usize * self.block_size.0;
-                        let source = &self.bytes[at..at + len];
-                        // SAFETY: Reader::new checked every source page. The
-                        // run ends at a gap or this group's last page. Rayon
-                        // lends disjoint destination chunks, and `len` is
-                        // bounded by this chunk, including a partial last page.
-                        unsafe {
-                            std::ptr::copy_nonoverlapping(
-                                source.as_ptr(),
-                                chunk[start..].as_mut_ptr().cast::<u8>(),
-                                len,
-                            );
-                        }
+                        dest.write_copy_of_slice(&self.bytes[at..at + dest.len()]);
                         #[cfg(kani)]
                         {
                             assert!(initialized == start);
-                            initialized += len;
+                            initialized += dest.len();
                         }
                         first = end;
                     }

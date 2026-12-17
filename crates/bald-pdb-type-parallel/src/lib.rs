@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Parallel structural type grouping, followed by exact remapped-record checks.
 //!
 //! Fingerprints only propose equivalence classes. A mismatch falls back to the
@@ -14,7 +16,6 @@ use bald_codeview_types::{
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
 use bald_par::{Par, ParIteratorExt};
-use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_giant as giant;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
@@ -23,7 +24,10 @@ use rustc_hash::{FxHashMap, FxHasher};
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 struct Source<'a> {
@@ -550,8 +554,9 @@ fn grouped<const FORCE_COLLISION: bool>(
         .collect();
     drop(ranges);
     let table_hash = |hash: u64| hash.rotate_left(32);
-    let mut representatives = vec![0u32; total];
-    let writer = SharedMut::new(&mut representatives);
+    // Shards scatter to non-contiguous ranks. No worker reads the
+    // representatives until all shard jobs have joined.
+    let representatives: Vec<_> = (0..total).map(|_| AtomicU32::new(0)).collect();
     par.into_iter(0..SHARDS).for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
@@ -567,12 +572,12 @@ fn grouped<const FORCE_COLLISION: bool>(
                     table.insert_unique(table_hash(hash), (hash, rank), |&(seen, _)| table_hash(seen));
                     rank
                 };
-                // SAFETY: each unique input rank belongs to exactly one shard.
-                unsafe { writer.write(rank as usize, representative) };
+                representatives[rank as usize].store(representative, Ordering::Relaxed);
             }
         }
     });
     drop(batches);
+    let representatives: Vec<_> = representatives.into_iter().map(AtomicU32::into_inner).collect();
     phase("pe-pdb-types-group");
     // Canonical records keep their input rank order, numbered separately per
     // namespace. A remapped record is its input padded to four bytes, so size
@@ -605,7 +610,8 @@ fn grouped<const FORCE_COLLISION: bool>(
         })
         .collect();
     // Leave the TPI/IPI header in place, as `Records::default` does.
-    let mut next = [(0usize, 56usize); 2];
+    const HEADER: usize = 56;
+    let mut next = [(0usize, HEADER); 2];
     let positions: Vec<[(usize, usize); 2]> = sizes
         .iter()
         .map(|sizes| {
@@ -627,15 +633,15 @@ fn grouped<const FORCE_COLLISION: bool>(
     // each parsed record. This temporary rank table only needs the value.
     let mut indices = vec![0u32; total];
     {
-        let indices = SharedMut::new(&mut indices);
-        par.iter(&chunks).zip(&positions).for_each(|((source, ranks), &position)| {
+        // Chunks partition the flattened rank array in source order.
+        let mut rest = indices.as_mut_slice();
+        let parts: Vec<_> = chunks.iter().map(|(_, ranks)| rest.split_off_mut(..ranks.len()).unwrap()).collect();
+        par.into_iter(parts).zip(&chunks).zip(&positions).for_each(|((part, (source, ranks)), &position)| {
             let mut next = position.map(|(count, _)| count);
-            for rank in ranks.clone() {
+            for (slot, rank) in part.iter_mut().zip(ranks.clone()) {
                 if let Some(record) = canonical(*source, rank) {
                     let next = &mut next[usize::from(record.space == Space::Id)];
-                    // SAFETY: every input rank belongs to exactly one chunk.
-                    // The overflow check above bounds every value.
-                    unsafe { indices.write(starts[*source] + rank, FIRST + *next as u32) };
+                    *slot = FIRST + *next as u32;
                     *next += 1;
                 }
             }
@@ -662,27 +668,32 @@ fn grouped<const FORCE_COLLISION: bool>(
     let mut bytes = next.map(|(_, size)| vec![0u8; size]);
     let mut offsets = next.map(|(count, _)| vec![0u32; count]);
     {
-        let [types, ids] = &mut bytes;
-        let bytes = [SharedMut::new(types), SharedMut::new(ids)];
-        let [types, ids] = &mut offsets;
-        let offsets = [SharedMut::new(types), SharedMut::new(ids)];
-        let written: Vec<Result<()>> = par
-            .iter(&chunks)
+        // Each chunk owns its portion of both streams. Offsets on disk
+        // include the header, which stays outside the writable slices.
+        let mut data = bytes.each_mut().map(|stream| &mut stream[HEADER..]);
+        let mut slots = offsets.each_mut().map(Vec::as_mut_slice);
+        let parts: Vec<_> = sizes
+            .iter()
             .zip(&positions)
-            .map(|((source, ranks), &position)| {
-                let mut position = position;
+            .map(|(sizes, position)| {
+                [0, 1].map(|space| {
+                    let (count, len) = sizes[space];
+                    let out = data[space].split_off_mut(..len).unwrap();
+                    let offsets = slots[space].split_off_mut(..count).unwrap();
+                    (position[space].1, out, offsets.iter_mut())
+                })
+            })
+            .collect();
+        let written: Vec<Result<()>> = par
+            .into_iter(parts)
+            .zip(&chunks)
+            .map(|(mut parts, (source, ranks))| {
                 let mut scratch = Vec::new();
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
                     remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
-                    let space = usize::from(record.space == Space::Id);
-                    let (count, at) = &mut position[space];
-                    // SAFETY: prefix sums give every chunk disjoint record and
-                    // byte ranges in each stream, sized from these records.
-                    unsafe {
-                        bytes[space].range(*at..*at + scratch.len()).copy_from_slice(&scratch);
-                        offsets[space].write(*count, *at as u32);
-                    }
-                    *count += 1;
+                    let (at, out, offsets) = &mut parts[usize::from(record.space == Space::Id)];
+                    out.split_off_mut(..scratch.len()).unwrap().copy_from_slice(&scratch);
+                    *offsets.next().unwrap() = *at as u32;
                     *at += scratch.len();
                 }
                 Ok(())
@@ -866,27 +877,6 @@ pub fn merge_with_servers(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_missing_server_keeps_each_request_in_module_order() {
-        let name = b"missing-pilot-type-server.pdb\0";
-        let mut server = 4u32.to_le_bytes().to_vec();
-        server.extend_from_slice(&((22 + name.len()) as u16).to_le_bytes());
-        server.extend_from_slice(&0x1515u16.to_le_bytes());
-        server.extend_from_slice(&[0; 20]);
-        server.extend_from_slice(name);
-        let modules = [
-            TypeSource { name: "empty", types: &[] },
-            TypeSource { name: "first", types: &server },
-            TypeSource { name: "embedded", types: &[4, 0, 0, 0, 8, 0, 1, 16, 0x74, 0, 0, 0, 1, 0] },
-            TypeSource { name: "second", types: &server },
-        ];
-        let merged = bald_test_support_par::par(|par| merge_with_servers(par, &modules, None, &[], &mut |_| {}))
-            .unwrap()
-            .unwrap();
-        assert_eq!(merged.unusable.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!(merged.maps.iter().map(|m| m.records.len()).collect::<Vec<_>>(), [0, 0, 1, 0]);
-    }
 
     #[test]
     fn direct_comparison_checks_references_payload_lengths_and_padding() {

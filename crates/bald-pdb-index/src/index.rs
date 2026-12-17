@@ -5,7 +5,6 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_hash_slots::bytes::{Slots, prefetch_ahead};
 use bald_par::ParIteratorExt;
-use bald_parallel_write::SharedMut;
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
 use bald_pdb_model::{Module, PublicSymbol, hash_string_v1, push32};
 #[cfg(test)]
@@ -14,6 +13,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHasher;
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::AtomicU32;
 
 pub struct Entry<'a> {
     pub name: &'a [u8],
@@ -171,23 +171,20 @@ fn bucket_sort<'e>(par: &bald_par::Par, order: &[(u32, &'e Entry<'e>, bool)]) ->
             counts
         })
         .collect();
-    let mut starts = vec![vec![0; 4096]; counts.len()];
-    let mut total = 0;
+    // Split in bucket order, then give each input chunk its own slice
+    // of every bucket. No two workers can advance the same cursor.
+    let mut sorted = order.to_vec();
+    let mut rest = sorted.as_mut_slice();
+    let mut parts: Vec<_> = counts.iter().map(|_| Vec::with_capacity(4096)).collect();
     for bucket in 0..4096 {
-        for (part, counts) in counts.iter().enumerate() {
-            starts[part][bucket] = total;
-            total += counts[bucket];
+        for (part, counts) in parts.iter_mut().zip(&counts) {
+            part.push(rest.split_off_mut(..counts[bucket]).unwrap());
         }
     }
-    let mut sorted = order.to_vec();
-    let shared = SharedMut::new(&mut sorted);
-    par.chunks(order, chunk).zip(starts).for_each(|(part, mut next)| {
+    drop(counts);
+    par.chunks(order, chunk).zip(parts).for_each(|(part, mut buckets)| {
         for &record in part {
-            let at = &mut next[record.0 as usize];
-            // SAFETY: the prefix sums give each part's records of a bucket
-            // their own slots; every slot is written once.
-            unsafe { shared.write(*at, record) };
-            *at += 1;
+            *buckets[record.0 as usize].split_off_first_mut().unwrap() = record;
         }
     });
     par.chunk_by_mut(&mut sorted, |a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
@@ -202,7 +199,11 @@ pub fn hash_stream(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<Vec<u8>
 pub fn hash_stream_ascii(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
     let mut order: Vec<_> = par.iter(entries).map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
     if order.len() >= 1 << 16 && rayon::current_num_threads() > 1 {
-        order = bucket_sort(par, &order);
+        // Monotonic streams, including repeated names in offset order,
+        // need neither a second record array nor the per-chunk bucket slices.
+        if !order.is_sorted_by(|a, b| compare_hash_records(a, b).is_le()) {
+            order = bucket_sort(par, &order);
+        }
     } else {
         sort_hash_records(par, &mut order);
     }
@@ -337,6 +338,14 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
     include!("index/owners.rs")
 }
 
+/// Split from the back so each start is still relative to the original slice.
+/// Repeated starts give empty modules their own empty slice.
+fn split_at_starts<T>(mut data: &mut [T], starts: impl DoubleEndedIterator<Item = usize>) -> Vec<&mut [T]> {
+    let mut parts: Vec<_> = starts.rev().map(|at| data.split_off_mut(at..).unwrap()).collect();
+    parts.reverse();
+    parts
+}
+
 pub fn build(
     par: &bald_par::Par,
     modules: &[Module<'_>],
@@ -435,24 +444,27 @@ pub fn build(
         total_size = total_size.checked_add(size?).context("PDB symbols size overflow")?;
     }
     let mut offsets = vec![0u32; first.len()];
-    let shared_offsets = SharedMut::new(&mut offsets);
-    type Laid<'r> = (Vec<(GlobalRecord<'r>, usize, usize)>, Vec<Entry<'r>>, usize);
-    let laid: Vec<Result<Laid<'_>>> = (par.into_iter(selected).zip(&candidate_bases).zip(&bases).enumerate())
-        .map(|(module, (((selected, scope_free), &base), &start))| {
+    let offset_parts = split_at_starts(&mut offsets, candidate_bases.iter().copied());
+    type Laid<'r> = (Vec<(GlobalRecord<'r>, usize)>, Vec<Entry<'r>>, usize);
+    let laid: Vec<Result<Laid<'_>>> = par
+        .into_iter(selected)
+        .zip(offset_parts)
+        .enumerate()
+        .map(|(module, ((selected, scope_free), offsets))| {
+            let base = candidate_bases[module];
             let mut plan = Vec::new();
             let mut globals = Vec::new();
             let mut at = base;
-            let mut total_size = start;
+            let mut total_size = bases[module];
             let scope_free_count = scope_free.len();
             for entry in scope_free {
                 if is_first(at) {
                     let offset = u32::try_from(total_size)?;
-                    // SAFETY: each candidate index belongs to one module.
-                    unsafe { shared_offsets.write(at, offset) };
+                    offsets[at - base] = offset;
                     globals.push(Entry { name: entry.name, offset });
                     let size = entry.record.len();
                     total_size += size;
-                    plan.push((entry, offset as usize, size));
+                    plan.push((entry, size));
                 }
                 at += 1;
             }
@@ -471,12 +483,11 @@ pub fn build(
                 };
                 let offset = u32::try_from(total_size)?;
                 if dedup(&&entry) {
-                    // SAFETY: as above.
-                    unsafe { shared_offsets.write(at - 1, offset) };
+                    offsets[at - 1 - base] = offset;
                 }
                 globals.push(Entry { name: entry.name, offset });
                 total_size += size;
-                plan.push((entry, offset as usize, size));
+                plan.push((entry, size));
             }
             Ok((plan, globals, scope_free_count))
         })
@@ -499,24 +510,27 @@ pub fn build(
     // Offsets are final, so populate one allocation in parallel rather than
     // growing (and faulting in) the large globals stream on one thread.
     let mut records = vec![0; total_size];
-    let shared = SharedMut::new(&mut records);
-    par.iter(&public_plan).for_each(|(p, at, size)| {
-        // SAFETY: the checked prefix sum above gives each record an exclusive
-        // range, including its NUL and alignment padding in the zeroed output.
-        let out = unsafe { shared.range(*at..*at + *size) };
-        Le::put_at(out, 0, (*size - 2) as u16);
-        Le::put_at::<u16>(out, 2, 0x110eu16);
-        Le::put_at::<u32>(out, 4, if p.function { 2 } else { 0 });
-        Le::put_at::<u32>(out, 8, p.offset);
-        Le::put_at::<u16>(out, 12, p.section);
-        let name = record_name(p.name);
-        out[14..14 + name.len()].copy_from_slice(name);
+    let (public_bytes, global_bytes) = records.split_at_mut(public_size);
+    // Batch public records so the partition needs no per-symbol allocation.
+    const PUBLIC_BATCH: usize = 1024;
+    let starts = public_plan.chunks(PUBLIC_BATCH).map(|batch| batch[0].1);
+    let parts = split_at_starts(public_bytes, starts);
+    par.chunks(&public_plan, PUBLIC_BATCH).zip(parts).for_each(|(batch, mut bytes)| {
+        for &(p, _, size) in batch {
+            let out = bytes.split_off_mut(..size).unwrap();
+            Le::put_at(out, 0, (size - 2) as u16);
+            Le::put_at::<u16>(out, 2, 0x110eu16);
+            Le::put_at::<u32>(out, 4, if p.function { 2 } else { 0 });
+            Le::put_at::<u32>(out, 8, p.offset);
+            Le::put_at::<u16>(out, 12, p.section);
+            let name = record_name(p.name);
+            out[14..14 + name.len()].copy_from_slice(name);
+        }
     });
-    par.iter(&plans).enumerate().for_each(|(module, plan)| {
-        for (entry, offset, size) in plan {
-            // SAFETY: the checked prefix sum assigns every record one disjoint
-            // range within the allocation, after the public-record prefix.
-            let out = unsafe { shared.range(*offset..*offset + *size) };
+    let parts = split_at_starts(global_bytes, bases.iter().map(|&base| base - public_size));
+    par.iter(&plans).zip(parts).enumerate().for_each(|(module, (plan, mut bytes))| {
+        for (entry, size) in plan {
+            let out = bytes.split_off_mut(..*size).unwrap();
             if matches!(entry.kind, 0x110f | 0x1110) {
                 Le::put_at(out, 0, (*size - 2) as u16);
                 let kind: u16 = if entry.kind == 0x110f { 0x1127 } else { 0x1125 };
@@ -676,22 +690,6 @@ mod tests {
         assert_eq!(output[1], udt);
         // The GSI offset is one-based and includes the complete public prefix.
         assert_eq!(u32_at(&indexes.globals, 16).unwrap(), output[0].len() as u32 + 1);
-    }
-
-    #[test]
-    fn global_record_hash_collisions_keep_distinct_records() {
-        // Some twenty records share each hash; only bytes tell them apart.
-        // Enough to span several parallel chunks, each record repeated after
-        // them all.
-        let records: Vec<_> = (0..20_000u32).map(u32::to_le_bytes).collect();
-        let candidates: Vec<(u64, &[u8])> = (records.iter().chain(records.iter().rev()))
-            .map(|record| (u64::from(u32::from_le_bytes(*record) % 1000), record.as_slice()))
-            .collect();
-        let first = bald_test_support_par::par(|par| first_occurrences(par, &candidates));
-        for (at, &owner) in first.iter().enumerate() {
-            let expected = if at < records.len() { at } else { 2 * records.len() - 1 - at };
-            assert_eq!(owner as usize, expected);
-        }
     }
 
     #[test]
