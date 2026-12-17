@@ -358,10 +358,11 @@ fn commit_chunk(base: usize) -> bool {
 fn initial_reservation() -> usize {
     #[cfg(target_os = "linux")]
     {
-        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: getrlimit initializes the supplied structure and allocates nothing.
-        if unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut limit) } == 0 && limit.rlim_cur != libc::RLIM_INFINITY {
-            let budget = usize::try_from(limit.rlim_cur / 4).unwrap_or(REGION).min(REGION);
+        use nix::sys::resource::{RLIM_INFINITY, Resource, getrlimit};
+        if let Ok((limit, _)) = getrlimit(Resource::RLIMIT_AS)
+            && limit != RLIM_INFINITY
+        {
+            let budget = usize::try_from(limit / 4).unwrap_or(REGION).min(REGION);
             return if budget == 0 { 0 } else { 1 << (usize::BITS - 1 - budget.leading_zeros()) };
         }
     }
@@ -582,8 +583,8 @@ mod tests {
         const CHILD: &str = "BALD_BUMPALLOC_LIMIT_TEST";
         if let Ok(mib) = std::env::var(CHILD) {
             let bytes: libc::rlim_t = mib.parse::<u64>().unwrap() * 1024 * 1024;
-            let limit = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
-            assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) }, 0);
+            use nix::sys::resource::{Resource, setrlimit};
+            setrlimit(Resource::RLIMIT_AS, bytes, bytes).unwrap();
             let layout = Layout::from_size_align(4096, 16).unwrap();
             let ptr = unsafe { Bump.alloc_zeroed(layout) };
             assert!(!ptr.is_null());

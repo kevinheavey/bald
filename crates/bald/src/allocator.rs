@@ -15,13 +15,15 @@ extern "C" fn small_startup_pages() {
     // leave room for the bump region, inputs and worker stacks under RLIMIT_AS.
     // Option 23 is arena_reserve (KiB) in the pinned mimalloc 2.3.2 header.
     // Preserve smaller user settings and leave unlimited processes unchanged.
-    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    // SAFETY: getrlimit and these mimalloc option operations allocate nothing;
-    // no worker exists and no arena has been reserved by Rust startup yet.
-    unsafe {
-        if libc::getrlimit(libc::RLIMIT_AS, &mut limit) == 0 && limit.rlim_cur != libc::RLIM_INFINITY {
+    use nix::sys::resource::{RLIM_INFINITY, Resource, getrlimit};
+    if let Ok((limit, _)) = getrlimit(Resource::RLIMIT_AS)
+        && limit != RLIM_INFINITY
+    {
+        // SAFETY: these mimalloc option operations allocate nothing. No worker
+        // exists and Rust startup has not reserved an arena yet.
+        unsafe {
             let arena = mold_mimalloc_sys::mi_option_get(23);
-            let budget = libc::c_long::try_from(limit.rlim_cur / (4 * 1024)).unwrap_or(libc::c_long::MAX);
+            let budget = libc::c_long::try_from(limit / (4 * 1024)).unwrap_or(libc::c_long::MAX);
             if arena > budget {
                 mold_mimalloc_sys::mi_option_set(23, budget);
             }

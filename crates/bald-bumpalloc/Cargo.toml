@@ -33,4 +33,5 @@ workspace = true
 libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["resource"] }
 bald-memory-advice.workspace = true

@@ -86,12 +86,25 @@ pub fn anon_fd() -> Result<OwnedFd> {
 pub fn raise_fd_limit() {
     static RAISED: bald_par::OnceFlag = bald_par::OnceFlag::new();
     RAISED.call_once(|| {
-        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: `limit` is a valid, writable rlimit record for both calls.
-        unsafe {
-            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max {
-                limit.rlim_cur = limit.rlim_max;
-                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        #[cfg(not(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku")))]
+        {
+            use nix::sys::resource::{Resource::RLIMIT_NOFILE, getrlimit, setrlimit};
+            if let Ok((soft, hard)) = getrlimit(RLIMIT_NOFILE)
+                && soft < hard
+            {
+                let _ = setrlimit(RLIMIT_NOFILE, hard, hard);
+            }
+        }
+        // nix does not expose sys::resource on these targets.
+        #[cfg(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku"))]
+        {
+            let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            // SAFETY: `limit` is a valid, writable rlimit record for both calls.
+            unsafe {
+                if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max {
+                    limit.rlim_cur = limit.rlim_max;
+                    libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+                }
             }
         }
     });
@@ -116,19 +129,18 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku")))]
     fn raises_the_soft_descriptor_limit_to_the_hard_one() {
-        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: `limit` is a valid, writable rlimit record for each call.
-        unsafe {
-            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
-            limit.rlim_cur = limit.rlim_max.min(256);
-            assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
-            super::raise_fd_limit();
-            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
-        }
-        // macOS refuses a soft limit above OPEN_MAX; elsewhere it is raised.
+        use nix::sys::resource::{Resource::RLIMIT_NOFILE, getrlimit, setrlimit};
+        let (original, hard) = getrlimit(RLIMIT_NOFILE).unwrap();
+        setrlimit(RLIMIT_NOFILE, hard.min(256), hard).unwrap();
+        super::raise_fd_limit();
+        let (soft, maximum) = getrlimit(RLIMIT_NOFILE).unwrap();
+        setrlimit(RLIMIT_NOFILE, original, hard).unwrap();
+        assert_eq!(maximum, hard);
+        // macOS refuses a soft limit above OPEN_MAX.
         if cfg!(target_os = "linux") {
-            assert_eq!(limit.rlim_cur, limit.rlim_max);
+            assert_eq!(soft, hard);
         }
     }
 }

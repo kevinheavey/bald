@@ -477,6 +477,7 @@ path = "tests/macho/import_policy.rs"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc.workspace = true
+nix = { workspace = true, features = ["resource"] }
 mold-mimalloc-sys = { version = "=0.1.49", features = ["override", "v2", "extended"] }
 
 [build-dependencies]

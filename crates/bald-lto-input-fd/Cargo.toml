@@ -17,5 +17,5 @@ workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 libc.workspace = true
-nix = { workspace = true, features = ["fs"] }
+nix = { workspace = true, features = ["fs", "resource"] }
 bald-input-name.workspace = true
