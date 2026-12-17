@@ -78,12 +78,14 @@ def corpus(root, linker, rounds, run):
     main = Path(__file__).resolve().parent / "ci/vcpkg-ltcg.cpp"
     run(root, "cl.exe", "/nologo", "/c", "/GL", "/O2", "/MD", "/DNDEBUG", "/utf-8", "/std:c++17", "/EHsc",
         f"/I{installed / TRIPLET / 'include'}", "/Fomain.obj", main)
+    run(root, "cl.exe", "/nologo", "/c", "/GL-", "/O2", "/MD", "/DNDEBUG",
+        f"/I{installed / TRIPLET / 'include'}", "/Fosparse.obj", main.with_name("vcpkg-ltcg-sparse.c"))
     link = Path(os.environ["VCToolsInstallDir"]) / "bin/Hostx64/x64/link.exe"
     tools = {"LINK": link, "Bald": linker}
-    # Retain every archive member for the second comparison, including
-    # functions the API smoke test does not directly reference.
-    for mode in ("lazy", "whole"):
-        flags = ["/nologo", "/ltcg", "/incremental:no", "main.obj"]
+    # Keep the library list fixed while varying how much IR is needed.
+    for mode in ("sparse", "lazy", "whole"):
+        consumer = "sparse.obj" if mode == "sparse" else "main.obj"
+        flags = ["/nologo", "/ltcg", "/incremental:no", consumer]
         if mode == "whole":
             flags.extend(["/opt:noref,noicf", *(f"/wholearchive:{p}" for p in archives)])
         else:

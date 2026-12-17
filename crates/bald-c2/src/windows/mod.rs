@@ -172,12 +172,13 @@ struct Definition {
     replaceable: bool,
 }
 #[derive(Default)]
-struct Compilation {
+struct Compilation<'a> {
+    originals: Option<&'a [&'a [u8]]>,
     definitions: FxHashMap<Rc<[u8]>, Definition>,
     directives: Vec<u8>,
-    paths: Vec<Vec<u16>>,
+    paths: FxHashMap<u32, Vec<u16>>,
 }
-impl Compilation {
+impl Compilation<'_> {
     fn select(
         &mut self,
         handler: Ptr,
@@ -199,9 +200,22 @@ impl Compilation {
         if !unit.ir {
             return Ok(());
         }
-        let ext = if unit.offset == 0 { "obj" } else { "lib" };
-        self.paths.push(wide(dir.join(format!("{}.{ext}", unit.input)))?);
-        let path = self.paths.last().unwrap().as_ptr();
+        // C2 reopens the file at each member's original offset. Stage the
+        // exact bytes only on the first selection and retain the path buffer
+        // through code generation. External helpers already have the files.
+        let path = match self.paths.entry(unit.input) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let ext = if unit.offset == 0 { "obj" } else { "lib" };
+                let file = dir.join(format!("{}.{ext}", unit.input));
+                if let Some(inputs) = self.originals {
+                    let data = inputs.get(unit.input as usize).context("invalid C2 input index")?;
+                    std::fs::write(&file, data)?;
+                }
+                entry.insert(wide(file)?)
+            }
+        }
+        .as_ptr();
         // Unit addresses are stable until generation has finished.
         let token = ptr::from_ref(unit);
         call!(handler,11,path=>*const u16,machine=>u16,unit.offset=>u32,unit.size=>u32,
@@ -289,7 +303,7 @@ pub(super) fn generate(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>)
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut job = Compilation::default();
+    let mut job = Compilation { originals, ..Compilation::default() };
     let mut object = Ptr::NULL;
     let mut select = |i: usize, g: &mut Graph| -> Result<()> {
         let unit = &inputs.units[i];

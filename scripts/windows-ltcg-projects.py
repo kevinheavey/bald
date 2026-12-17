@@ -120,7 +120,8 @@ def llvm(root, linker):
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON",
         f"-DCMAKE_LINKER:FILEPATH={linker.as_posix()}", "-DLLVM_TARGETS_TO_BUILD=X86",
         "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
-        "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF")
+        # The runner has DIA but lacks the ATL headers its reader requires.
+        "-DLLVM_ENABLE_DIA_SDK=OFF", "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF")
     # Build in stages so each tool's own link command is checked, even if
     # earlier stages already built table generators or support libraries.
     for tool in ("llvm-undname", "llvm-dis", "llvm-as"):

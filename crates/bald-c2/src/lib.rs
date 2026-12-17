@@ -55,7 +55,13 @@ fn wine(machine: u16) -> Result<Command> {
 
 /// An explicit legacy helper still receives the BC25 protocol. Automatic
 /// Windows links never write the manifest, selection or COFF object to disk.
-pub fn generate(dir: &Path, manifest: &[u8], helper: Option<&Path>, _inputs: &[&[u8]]) -> Result<Generated> {
+pub fn generate(
+    dir: &Path,
+    manifest: &[u8],
+    helper: Option<&Path>,
+    _inputs: &[&[u8]],
+    stage_external: impl FnOnce() -> Result<()>,
+) -> Result<Generated> {
     let mut cmd = if let Some(path) = helper {
         ensure!(path.is_absolute(), "MSVC LTCG requires an absolute backend path");
         Command::new(path)
@@ -65,6 +71,7 @@ pub fn generate(dir: &Path, manifest: &[u8], helper: Option<&Path>, _inputs: &[&
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         wine(u16::from_le_bytes(manifest.get(4..6).context("invalid C2 manifest")?.try_into()?))?
     };
+    stage_external()?;
     fs::write(dir.join("inputs.c2"), manifest)?;
     let result = cmd
         .current_dir(dir)

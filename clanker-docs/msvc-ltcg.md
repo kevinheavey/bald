@@ -93,10 +93,13 @@ it is supported by the built-in backend.
 
 ### How it works
 
-1. Bald stages only inputs containing IR and builds a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
+1. Bald builds a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
    with native references, archive symbols, offsets and explicit roots.
-   On Windows the manifest, selected members and native COFF result stay
-   in memory. The [Rust backend](../crates/bald-c2/src/windows/mod.rs)
+   On x64 Windows, Bald copies an input to a private directory when C2
+   first needs an IR unit from that input. Later members reuse the same
+   file and path. Unused archives require no copy. The manifest, selection
+   and native COFF result stay in memory. External helpers still receive
+   all IR inputs before launch. The [Rust backend](../crates/bald-c2/src/windows/mod.rs)
    passes absolute paths to C2 without changing the working directory.
    Before an in-process call, Bald checks the producer version in each
    selected unit's recognized `.cil$gl` record against the DLL file version.
@@ -355,7 +358,9 @@ The LLVM 19.1.7 test builds three tools with CMake and Ninja. It verifies
 the staged linker path and LTCG flags in the build logs, demangles an MSVC
 name with `llvm-undname`, and round-trips a function through `llvm-as` and
 `llvm-dis`. This covers the libraries needed by those tools, including
-LLVM Core, Support and the bitcode reader and writer.
+LLVM Core, Support and the bitcode reader and writer. LLVM's optional
+DIA reader is disabled because the runner lacks the ATL headers it needs.
+The separate Bald PDB checks still run.
 
 The [vcpkg sample](../scripts/msvc_ltcg_vcpkg.py) uses the 2026.10.16
 registry and an isolated release triplet with static libraries, the dynamic
@@ -366,8 +371,10 @@ Brotli, bzip2, cJSON, Expat, fmt, libogg, libpng, libyaml, LZ4, pugixml,
 TinyXML-2, xxHash, zlib and Zstandard.
 
 Both linkers receive the same installed archives and consumer object.
-The first mode selects members on demand with `/OPT:REF,ICF`. The second
-sets `/WHOLEARCHIVE` on each package library with `/OPT:NOREF,NOICF`.
+The sparse mode uses a [native C caller](../scripts/ci/vcpkg-ltcg-sparse.c)
+that needs only zlib. The lazy mode uses the full C++ consumer. Both select
+members on demand with `/OPT:REF,ICF`. The whole mode links the full consumer
+with `/WHOLEARCHIVE` on each package library and `/OPT:NOREF,NOICF`.
 Each mode alternates the linker order, discards one warmup pair and runs
 every executable. Timings cover only the link commands. vcpkg builds the
 input archives with its normal tools. The comparison covers the final

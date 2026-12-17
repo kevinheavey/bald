@@ -188,8 +188,8 @@ fn generate<'a>(
         cmd.args(&pe.directives);
         (None, Some(cmd))
     };
-    // Stage the bytes we already loaded. Short, relative input names work
-    // on Windows and with Wine, and keep all LINK side files private.
+    // LINK needs every input. In-process C2 stages files during selection.
+    // An external C2 helper needs the IR files before it starts.
     let mut files = String::new();
     let mut eager = false;
     for (i, ((data, mode), kind)) in datas.iter().zip(modes.iter()).zip(&kinds).enumerate() {
@@ -199,12 +199,11 @@ fn generate<'a>(
         }
         let library = is_archive(data);
         eager |= (!library || mode.whole) && !matches!(kind, Kind::Native);
-        let name = format!("{i}.{}", if library { "lib" } else { "obj" });
-        // C2 opens only IR units. Native symbols and directives already
-        // crossed into the manifest, including those of native libraries.
-        if manifest.is_none() || !matches!(kind, Kind::Native) {
-            fs::write(work.path().join(&name), data)?;
+        if direct {
+            continue;
         }
+        let name = format!("{i}.{}", if library { "lib" } else { "obj" });
+        fs::write(work.path().join(&name), data)?;
         if library && mode.whole {
             files.push_str("/wholearchive:");
         }
@@ -212,7 +211,15 @@ fn generate<'a>(
         files.push('\n');
     }
     let (generated, selected, log) = if let Some(graph) = manifest {
-        let result = bald_c2::generate(work.path(), &graph.finish(), link, datas)?;
+        let result = bald_c2::generate(work.path(), &graph.finish(), link, datas, || {
+            for (i, (data, kind)) in datas.iter().zip(&kinds).enumerate() {
+                if !matches!(kind, Kind::Native) {
+                    let ext = if is_archive(data) { "lib" } else { "obj" };
+                    fs::write(work.path().join(format!("{i}.{ext}")), data)?;
+                }
+            }
+            Ok(())
+        })?;
         let selected = promote(&result.selection, datas, &mut kinds)?;
         (result.object, selected, Vec::new())
     } else {
