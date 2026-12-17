@@ -124,18 +124,60 @@ theorem readEncoded (s : Bytes) (p : Nat) (r : Rela) (a : Std.Array Std.U8 24#us
 structure Bound extends Replay.Request where
   plan : Changes.Plan
 
-def readRows (b : Snapshot) (p size : Nat) : List Rela :=
-  (List.range (size / 24)).map fun i => readRow b.packed.input (p + i * 24)
+def readRows (s : Bytes) (p size : Nat) : List Rela :=
+  (List.range (size / 24)).map fun i => readRow s (p + i * 24)
 
 def kept (src : Source) (b : Snapshot) (e : Bound) :=
-  (readRows b src.offset src.size).filter (Changes.keep e.plan e.gone)
+  (readRows b.packed.input src.offset src.size).filter (Changes.keep e.plan e.gone)
 
-def lazyRows (b : Snapshot) (e : Bound) : Changes.LazyTable :=
-  e.plan.plt.bind fun (p, size) =>
-    if p + size ≤ b.packed.input.val.length then some (p, readRows b p size) else none
+def lazyRows (plt : Directory.Plt) : Changes.LazyTable :=
+  plt.map fun (base, data) => (base, readRows data 0 data.val.length)
+
+private theorem sliceRow (s data : Bytes) (base size pos : Nat)
+    (part : data.val = (s.val.drop base).take size) (fits : pos + 24 ≤ size) :
+    readRow data pos = readRow s (base + pos) := by
+  have fields (i n : Nat) (h : i + n ≤ 24) :
+      field data (pos+i) n = field s (base+pos+i) n := by
+    simp [field,part,List.drop_take,List.drop_drop,List.take_take,Nat.add_assoc,
+      show n ≤ size - (pos+i) by omega]
+  have first := fields 0 8 (by decide)
+  simp only [Nat.add_zero] at first
+  rw [readRow,readRow,first,fields 8 4 (by decide),fields 12 4 (by decide),fields 16 8 (by decide)]
+
+/-- The PLT slice and the original file give identical records at the
+absolute offsets used by the addend writer. A bad span yields no rows. -/
+theorem pltRows (s : Bytes) (r : Directory.Row) :
+    lazyRows (Directory.pltData s (some r)) = some (r.offset.val,
+      if r.kind = 8#u32 ∨ s.val.length < r.offset.val + r.size.val then []
+      else readRows s r.offset.val r.size.val) := by
+  by_cases nobits : r.kind = 8#u32
+  · simp [lazyRows,Directory.pltData,Directory.contents,nobits,Reader.window,readRows]
+  by_cases fits : r.offset.val + r.size.val ≤ s.val.length
+  · have len : r.size.val ≤ s.val.length - r.offset.val := by omega
+    simp [lazyRows,Directory.pltData,Directory.contents,nobits,Reader.window,fits,
+      Nat.not_lt.mpr fits,readRows,len]
+    intro i hi
+    exact sliceRow s _ r.offset.val r.size.val (i*24) (by simp) (by omega)
+  · simp [lazyRows,Directory.pltData,Directory.contents,nobits,Reader.window,fits,
+      Nat.lt_of_not_ge fits,readRows]
+
+#print axioms pltRows
+
+theorem pltRoom (s : Bytes) (row : Option Directory.Row) (small : s.val.length < 2^64) :
+    Changes.TableRoom (lazyRows (Directory.pltData s row)) := by
+  intro base rows found
+  cases row with
+  | none => contradiction
+  | some r =>
+    rw [pltRows] at found
+    have off : r.offset.val < 2^64 := r.offset.bv.isLt
+    have bound := s.property
+    split at found <;> cases found <;> simp [readRows] <;> omega
+
+#print axioms pltRoom
 
 def prepared (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) :=
-  Changes.prepare e.plan (lazyRows b e) (kept src b e) new
+  Changes.prepare e.plan (lazyRows e.plan.plt) (kept src b e) new
 
 def before (q : Queue) (out : Residual.Output) :=
   out.map fun (a, writes) => (a, q ++ writes)
@@ -148,8 +190,9 @@ noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Bound) (new : L
     Result Residual.Output := do
   let withdrawn ← Changes.withdrawn e.plan
   let symbols ← Changes.Dynsym.readFilter e.plan.dynsym
-  let keepers ← Changes.select (Changes.rowTest e.plan symbols withdrawn e.gone) (readRows b src.offset src.size)
-  let rows ← Changes.rebuild e.plan (lazyRows b e) keepers new
+  let keepers ← Changes.select (Changes.rowTest e.plan symbols withdrawn e.gone)
+    (readRows b.packed.input src.offset src.size)
+  let rows ← Changes.rebuild e.plan (lazyRows e.plan.plt) keepers new
   match rows with
   | none => ok none
   | some (xs, q) =>
@@ -193,7 +236,7 @@ def Room (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) : Prop :=
     let bytes := (x.old.length + x.coming.length + x.tail.length) * 24
     bytes ≤ Std.Usize.max ∧ b.area.offset.val + bytes < 2^64) ∧
   (attempt src b e new = none →
-    Changes.SlotRoom (lazyRows b e) (e.plan.own.getD []) (kept src b e) ∧
+    Changes.SlotRoom (e.plan.own.getD []) (kept src b e) ∧
     (∀ xs q, prepared src b e new = some (xs, q) →
       xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
 
@@ -255,15 +298,16 @@ theorem routeEq (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) (pri
 #print axioms routeEq
 
 private theorem wholeEq (src : Source) (b : Snapshot) (e : Bound) (new : List Rela)
+    (cap : Changes.TableRoom (lazyRows e.plan.plt))
     (h : Room src b e new) (no : attempt src b e new = none) :
     replaceRows src b e new = ok (whole src b e new) := by
   obtain ⟨slots, fits⟩ := h.2 no
   have filterEq : Changes.select
       (Changes.rowTest e.plan (Changes.Dynsym.forFilter e.plan.dynsym) e.plan.withdrawn e.gone)
-      (readRows b src.offset src.size) =
+      (readRows b.packed.input src.offset src.size) =
       ok (kept src b e) := Changes.selectEq _ _ (Changes.rowTestEq _ _) _
   simp only [replaceRows, Changes.withdrawnEq, Changes.Dynsym.filterEq, whole, filterEq,
-    Changes.rebuildEq _ _ _ _ slots, bind_ok]
+    Changes.rebuildEq _ _ _ _ slots cap, bind_ok]
   cases hx : prepared src b e new with
   | none => unfold prepared at hx; simp [hx]
   | some pair =>
@@ -314,9 +358,24 @@ structure Update extends Replay.Request where
   exports : Option Changes.Candidates.Patch
 
 def Update.bind (u : Update) (parts : Option Directory.Parts) : Option Bound :=
-  match parts.bind (Changes.resolve u.settings u.exports) with
-  | none => none
-  | some plan => some ⟨u.toRequest,plan⟩
+  (parts.bind (Changes.resolve u.settings u.exports)).map fun plan => ⟨u.toRequest,plan⟩
+
+private theorem boundPlt (s : Bytes) (u : Update) (e : Bound)
+    (small : s.val.length < 2^64) (bound : u.bind (Directory.expected s) = some e) :
+    Changes.TableRoom (lazyRows e.plan.plt) := by
+  cases dir : Directory.spec s with
+  | none => simp [Update.bind,Directory.expected,dir] at bound
+  | some t =>
+    have room : Changes.TableRoom (lazyRows (Directory.parts s t).plt) :=
+      pltRoom s _ small
+    simp only [Update.bind,Directory.expected,dir,Option.map_some,Option.bind_some,
+      Option.map_eq_some_iff] at bound
+    obtain ⟨plan,h,rfl⟩ := bound
+    cases patch : u.exports <;> simp [Changes.resolve,patch] at h
+    · subst plan
+      exact room
+    · obtain ⟨_,_,rfl⟩ := h
+      exact room
 
 noncomputable def run : Snapshot → List Update → Result (List Attempt × Snapshot)
   | b, [] => ok ([], b)
@@ -375,7 +434,8 @@ def Admissible : Snapshot → List Update → Prop
 def Ready (b : Snapshot) : Prop := Replay.Ready b.packed ∧ identityOK b.packed.input
 
 private theorem rows (b : Snapshot) (e : Bound) (src : Source)
-    (found : expected (imageFromBytes b.packed.input) = some src) (fit : Fits src b e) :
+    (found : expected (imageFromBytes b.packed.input) = some src) (fit : Fits src b e)
+    (cap : Changes.TableRoom (lazyRows e.plan.plt)) :
     applyRows src b e (Replay.predictOne b.packed e.toRequest) = ok (predictOne b e) := by
   unfold applyRows predictOne
   cases h : (Replay.predictOne b.packed e.toRequest).1 with
@@ -386,7 +446,7 @@ private theorem rows (b : Snapshot) (e : Bound) (src : Source)
     simp only [h, found, Option.bind_some, routeEq src b e new _ room space, bind_ok]
     cases no : attempt src b e new with
     | some out => simp [← h]
-    | none => simp [wholeEq src b e new room no, ← h]
+    | none => simp [wholeEq src b e new cap room no, ← h]
 
 private theorem storeEq (b : Snapshot) (r : Attempt) (h : Ready b)
     (bounds : ∀ a q, r.2 = some (a, q) → Allowed b.packed.input (r.1.2.2 ++ q)) :
@@ -433,9 +493,49 @@ theorem replay (b : Snapshot) (es : List Update) (start : Ready b)
     have cold := coldRead _ ready.small ready.ph ready.dyn
     rw [opened, WP.spec_ok, Option.some.injEq] at cold
     have tags : lookup image = ok (some src) := by rw [cold, lookupEq _ ready.fits, found]
-    simp [run, identity, sections, located, bound, opened, tags, executed, eq, rows b e src found fit,
+    have cap := boundPlt _ _ _ (by have := ready.small; omega) bound
+    simp [run, identity, sections, located, bound, opened, tags, executed, eq, rows b e src found fit cap,
       storeEq b _ start bounds, later, forecast]
     cases forecast (advance b (predictOne b e)) es; rfl
+
+namespace PltTests
+
+-- Two sections share a name. The first has one nonlocal descriptor,
+-- one matching descriptor and five trailing bytes. The second is valid.
+private def input : Bytes :=
+  let header := [127,69,76,70,2,1] ++ octets 34 0 ++ octets 8 160 ++ octets 10 0 ++
+    octets 2 64 ++ octets 2 4 ++ octets 2 1
+  let names := [0,46,114,101,108,97,46,112,108,116,0] ++ octets 5 0
+  let desc := fun sym => octets 8 32 ++ octets 4 1031 ++ octets 4 sym ++ octets 8 1
+  let payload := desc 1 ++ desc 0 ++ desc 0 ++ octets 8 0
+  let record := Changes.DirectoryTests.record
+  let directory := record 0 0 0 0 0 ++ record 0 3 64 11 0 ++
+    record 1 4 80 53 0 ++ record 1 4 128 24 0
+  let data := (header ++ names ++ payload ++ directory).map (scalar (ty := .U8))
+  if h : data.length ≤ Std.Usize.max then Slice.from data h else Slice.from [] (by scalar_tac)
+
+private def table (q : Queue) :=
+  lazyRows ((Directory.expected (save input q)).bind (·.plt))
+
+private def extent (q : Queue) := (table q).map fun (p,rs) => (p,rs.length)
+
+private def edit (q : Queue) :=
+  (Changes.retell .Aarch64 (table q) [⟨32#u64, .Pair, .Existing 7#u64⟩] ([], [])).map Prod.snd
+
+#guard extent [] == some (80,2)
+#guard edit [] == some [(120, [7,0,0,0,0,0,0,0])]
+-- Clearing the first descriptor's symbol makes it the first match.
+#guard edit [(80+12,[0])] == some [(96, [7,0,0,0,0,0,0,0])]
+-- Header 2 starts at 288. Move it, truncate its last complete record, or hide its name.
+#guard edit [(288+24,[128])] == some [(144, [7,0,0,0,0,0,0,0])]
+#guard (edit [(288+32,[47])]).isNone
+#guard edit [(288,[0])] == some [(144, [7,0,0,0,0,0,0,0])]
+#guard (table [(65,[0])]).isNone
+-- Neither an unreadable range nor SHT_NOBITS falls through to the duplicate.
+#guard extent [(288+24,octets 8 (2^64-1))] == some (2^64-1,0)
+#guard extent [(288+4,[8])] == some (80,0)
+
+end PltTests
 
 end Mixed
 

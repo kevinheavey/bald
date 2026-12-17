@@ -1,7 +1,7 @@
 import RelrDirectory
 
 /-! The dynamic symbol table is selected by type. Its link selects the
-string table. The GNU hash table is selected by name, independently. -/
+string table. The GNU hash and PLT relocation tables are selected by name. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Directory
 open Reader Replay Changes Edit
@@ -51,22 +51,61 @@ theorem fetchEq (s : Bytes) (r : Option Row) : fetch s r = ok (r.bind (contents 
 def gnuHash : List Std.U8 :=
   [46#u8,103#u8,110#u8,117#u8,46#u8,104#u8,97#u8,115#u8,104#u8]
 
-def named (names : Bytes) (r : Row) :=
-  (Names.read names r.name).map Slice.val == some gnuHash
+def relaPlt : List Std.U8 :=
+  [46#u8,114#u8,101#u8,108#u8,97#u8,46#u8,112#u8,108#u8,116#u8]
 
-noncomputable def findHash (names : Bytes) : List Row → Result (Option Row)
+def named (key : List Std.U8) (names : Bytes) (r : Row) :=
+  (Names.read names r.name).map Slice.val == some key
+
+noncomputable def findNamed (key : List Std.U8) (names : Bytes) : List Row → Result (Option Row)
   | [] => ok none
   | r :: rs => do
     let label ← decode.string names r.name
-    if label.map Slice.val == some gnuHash then ok (some r) else findHash names rs
+    if label.map Slice.val == some key then ok (some r) else findNamed key names rs
 
-theorem findHashEq (names : Bytes) (rs : List Row) :
-    findHash names rs = ok (rs.find? (named names)) := by
+theorem findNamedEq (key : List Std.U8) (names : Bytes) (rs : List Row) :
+    findNamed key names rs = ok (rs.find? (named key names)) := by
   induction rs with
   | nil => rfl
   | cons r rs ih =>
-    simp only [findHash,Names.readEq,bind_ok,List.find?_cons,named,ih]
-    cases ((Names.read names r.name).map Slice.val == some gnuHash) <;> rfl
+    simp only [findNamed,Names.readEq,bind_ok,List.find?_cons,named,ih]
+    cases ((Names.read names r.name).map Slice.val == some key) <;> rfl
+
+#print axioms findNamedEq
+
+noncomputable def search (t : Table) (names : Option Bytes) (key : List Std.U8) :=
+  match names with
+  | none => ok none
+  | some ns => findNamed key ns t.rows.val
+
+def byName (t : Table) (names : Option Bytes) (key : List Std.U8) :=
+  names.bind fun ns => t.rows.val.find? (named key ns)
+
+theorem searchEq (t : Table) (names : Option Bytes) (key : List Std.U8) :
+    search t names key = ok (byName t names key) := by
+  cases names <;> simp [search,byName,findNamedEq]
+
+abbrev Plt := Option (Nat × Bytes)
+
+-- retell keeps the first matching header's offset even if bytes() fails.
+def pltData (s : Bytes) (row : Option Row) : Plt :=
+  row.map fun r => (r.offset.val, (contents s r).getD (Slice.from [] (by scalar_tac)))
+
+def readPlt (s : Bytes) : Option Row → Result Plt
+  | none => ok none
+  | some r => do
+    let data ← r.bytes s
+    ok (some (r.offset.val, data.getD (Slice.from [] (by scalar_tac))))
+
+theorem pltEq (s : Bytes) (row : Option Row) : readPlt s row = ok (pltData s row) := by
+  cases row with
+  | none => rfl
+  | some r =>
+    have eq := fetchEq s (some r)
+    simp only [fetch,Option.bind_some] at eq
+    simp [readPlt,eq,pltData]
+
+#print axioms pltEq
 
 structure Parts where
   dynsym : Option Dynsym.Table
@@ -74,20 +113,22 @@ structure Parts where
   /-- An absent section permits an empty export list. A matching section
   with an invalid file range must fail the rebuild even in that case. -/
   hash : Option (Option Bytes)
+  plt : Plt
 
 def linked (t : Table) (sym : Option Row) :=
   sym.bind fun r => t.rows.val[r.link.val]?
 
-def assemble (syms ext strs : Option Bytes) (hashRow : Option Row) (hashBytes : Option Bytes) : Parts :=
-  ⟨syms.map (fun data => ⟨data,ext⟩), strs, if hashRow.isSome then hashBytes.map some else some none⟩
+def assemble (syms ext strs : Option Bytes) (hashRow : Option Row) (hashBytes : Option Bytes)
+    (plt : Plt) : Parts :=
+  ⟨syms.map (fun data => ⟨data,ext⟩), strs, if hashRow.isSome then hashBytes.map some else some none, plt⟩
 
 def parts (s : Bytes) (t : Table) : Parts :=
   let sym := byKind t.rows 11#u32
   let ext := byKind t.rows 18#u32
   let names := t.rows.val[t.names.val]?.bind (contents s)
-  let hashRow := names.bind fun ns => t.rows.val.find? (named ns)
+  let hashRow := byName t names gnuHash
   assemble (sym.bind (contents s)) (ext.bind (contents s)) ((linked t sym).bind (contents s))
-    hashRow (hashRow.bind (contents s))
+    hashRow (hashRow.bind (contents s)) (pltData s (byName t names relaPlt))
 
 noncomputable def gather (s : Bytes) (t : Table) : Result Parts := do
   let sym ← decode.dynsym_section t.rows
@@ -96,15 +137,14 @@ noncomputable def gather (s : Bytes) (t : Table) : Result Parts := do
   let indices ← fetch s ext
   let strs ← fetch s (linked t sym)
   let names ← fetch s t.rows.val[t.names.val]?
-  let hashRow ← match names with
-    | none => ok none
-    | some ns => findHash ns t.rows.val
+  let hashRow ← search t names gnuHash
   let hashBytes ← fetch s hashRow
-  ok (assemble syms indices strs hashRow hashBytes)
+  let pltRow ← search t names relaPlt
+  let plt ← readPlt s pltRow
+  ok (assemble syms indices strs hashRow hashBytes plt)
 
 theorem gatherEq (s : Bytes) (t : Table) : gather s t = ok (parts s t) := by
-  simp only [gather,parts,symbolsEq,extendedEq,fetchEq,bind_ok,findHashEq]
-  cases t.rows.val[t.names.val]?.bind (contents s) <;> simp
+  simp only [gather,parts,symbolsEq,extendedEq,fetchEq,bind_ok,searchEq,pltEq]
 
 def expected (s : Bytes) := (spec s).map (parts s)
 

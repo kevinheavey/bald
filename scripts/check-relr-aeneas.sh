@@ -449,6 +449,8 @@ RS
     grep -Fq 'let names = image.elf.bytes(names_at).ok_or(' "$dynsym"
     grep -Fq '[b".dynsym", b".dynstr", b".gnu.hash",' "$dynsym"
     grep -Fq 'let shape = match image.elf.find(NAMES[2])' "$dynsym"
+    grep -Fq 'image.elf.find(b".rela.plt").map(|i| (image.elf.sections[i].offset, image.elf.bytes(i).unwrap_or_default()))' "$tls"
+    grep -Fq 'table.as_chunks::<RELA_SIZE>().0.iter().map(|record| Rela::read(record, 0))' "$tls"
     grep -Fq 'first.u64_le::<32>()' "$view"
 } > decode.rs
 
@@ -529,8 +531,9 @@ for mode in no yes; do
         Changes.Dynsym.readEq Changes.Dynsym.atEq Changes.Dynsym.tableEq Changes.Dynsym.indexEq \
         Changes.Dynsym.filterEq Changes.Dynsym.missingIndex \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
-        Directory.rowEq Directory.readEq Directory.gatherEq Directory.locateEq Directory.complete \
-        Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
+        Directory.rowEq Directory.readEq Directory.findNamedEq Directory.pltEq \
+        Directory.gatherEq Directory.locateEq Directory.complete \
+        Mixed.lookupEq Mixed.readEncoded Mixed.pltRows Mixed.pltRoom Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
     for name in Relr.Extracted.Reader.coldRead Relr.Extracted.Reader.reopen; do

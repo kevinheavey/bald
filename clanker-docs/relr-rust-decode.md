@@ -295,8 +295,8 @@ Lean compares every attempt and the final state.
   [slotEq and retellEq](../verification/aeneas/RelrRetell.lean) check the
   fallback to the first matching `.rela.plt` row, including the Rust addend
   address calculation and failure when that row is missing. The proof
-  assumes space for at most one new row per slot and bounds on the second
-  word of a pair and the PLT table extent.
+  assumes space for at most one new row per slot and a bound on the
+  second word of a pair. Replay derives the PLT bounds from the file.
 * [Directory.readEq](../verification/aeneas/RelrDirectory.lean) reads
   the section table offset, count and section-name index. It handles
   extended numbering through the first section's size and link.
@@ -306,11 +306,20 @@ Lean compares every attempt and the final state.
 * [Directory.locateEq](../verification/aeneas/RelrSectionLookup.lean)
   uses the first `SHT_DYNSYM` and its `sh_link` for the symbol and
   string tables. It selects the first `SHT_SYMTAB_SHNDX` by type and
-  the first `.gnu.hash` by name. An unreadable first match prevents
-  reuse of later duplicates. Rust supplies the type searches, span
-  and string readers. Lean models the link lookup and name traversal.
-  `SHT_NOBITS` yields an empty slice. A missing GNU hash table can
-  support an empty export list, while an unreadable one blocks a rebuild.
+  the first `.gnu.hash` and `.rela.plt` by name. An unreadable first
+  match prevents reuse of later duplicates. Rust supplies the type
+  searches, span and string readers. Lean models the link lookup and
+  name traversal. `SHT_NOBITS` yields an empty slice. A missing GNU hash
+  table can support an empty export list, while an unreadable one blocks
+  a rebuild.
+* [Directory.pltEq](../verification/aeneas/RelrSectionLookup.lean)
+  follows the TLS caller's `unwrap_or_default`. A missing header gives
+  no table. An unreadable section keeps its file offset and has no rows.
+  [Mixed.pltRows and pltRoom](../verification/aeneas/RelrMixed.lean)
+  show that each complete 24-byte record in the slice agrees with the
+  record at its absolute file offset and that the addend address fits.
+  The scan ignores a partial trailing record. A queued change to a
+  section header or its name affects lookup on the next edit.
 * [Dynsym.readEq and atEq](../verification/aeneas/RelrSymbol.lean)
   check Rust's `Symbol::read` and the read closure in `Elf::symbols`.
   Each complete 24-byte ELF64 row yields the name offset, `st_info`,
@@ -418,13 +427,12 @@ Lean compares every attempt and the final state.
 
 Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
-supplies the reservation, machine and relocation kind, membership predicates
-and optional PLT section extent. The reader uses current bytes at that
-extent. The caller supplies TLS requests, old slots and allocator
-results. For a symbol rebuild it also supplies the patch's name lists
-and new import count. Replay locates the symbol, linked string, extended
-index and GNU hash tables, decodes the symbols and computes the stored
-hashes, retired names by index and existing-name lookups. Admissibility
+supplies the reservation, machine and relocation kind, membership predicates,
+TLS requests, old slots and allocator results. For a symbol rebuild it
+also supplies the patch's name lists and new import count. Replay locates
+the PLT relocations, dynamic symbols, linked strings, extended indices and
+GNU hash table in the current file. It decodes the symbols and computes
+the stored hashes, retired names by index and existing-name lookups. Admissibility
 requires a successful plan for each requested rebuild using those bytes.
 Deciding whether a rebuild is required, writing the symbol sections, handling
 missing RELA destinations and the unsafe row load remain outside this

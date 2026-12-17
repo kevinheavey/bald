@@ -47,8 +47,8 @@ def TableRoom (plt : LazyTable) : Prop :=
   ∀ base rows, plt = some (base, rows) →
     rows.length * 24 ≤ Std.Usize.max ∧ base + rows.length * 24 < 2^64
 
-def SlotRoom (plt : LazyTable) (os : List Own) (xs : List Rela) : Prop :=
-  (∀ o ∈ os, o.slot.val + 8 < 2^64) ∧ xs.length + os.length ≤ Std.Usize.max ∧ TableRoom plt
+def SlotRoom (os : List Own) (xs : List Rela) : Prop :=
+  (∀ o ∈ os, o.slot.val + 8 < 2^64) ∧ xs.length + os.length ≤ Std.Usize.max
 
 open scoped Classical
 noncomputable def applySlot (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : Rows) :
@@ -145,12 +145,12 @@ noncomputable def execute (m : Machine) (plt : LazyTable) : List Own → Rows �
     | some next => execute m plt os next
 
 theorem retellEq (m : Machine) (plt : LazyTable) (os : List Own) (st : Rows)
-    (room : SlotRoom plt os st.1) :
+    (room : SlotRoom os st.1) (cap : TableRoom plt) :
     execute m plt os st = ok (retell m plt os st) := by
   induction os generalizing st with
   | nil => rfl
   | cons o os ih =>
-    obtain ⟨slots,len,cap⟩ := room
+    obtain ⟨slots,len⟩ := room
     rw [List.length_cons] at len
     have limit := payloadLength m o
     simp only [execute, payloadEq m o (slots _ List.mem_cons_self), bind_ok, retell,
@@ -159,7 +159,7 @@ theorem retellEq (m : Machine) (plt : LazyTable) (os : List Own) (st : Rows)
     | none => rfl
     | some next =>
       have := growth _ _ _ _ _ _ run
-      exact ih next ⟨fun x hx => slots _ (List.mem_cons_of_mem _ hx), by omega, cap⟩
+      exact ih next ⟨fun x hx => slots _ (List.mem_cons_of_mem _ hx), by omega⟩
 
 #print axioms retellEq
 
@@ -205,9 +205,9 @@ structure Settings where
   relax : Bool
   threadSlot : Std.U64 → Bool
   refills : Refills.Plan
-  plt : Option (Nat × Nat)
 
 structure Plan extends Settings where
+  plt : Directory.Plt
   dynsym : Option Dynsym.Table
   exports : Option (Gnu.Plan dynsym)
 
@@ -233,8 +233,8 @@ private def exportPlan (parts : Directory.Parts) (patch : Candidates.Patch) :
 def resolve (settings : Settings) (patch : Option Candidates.Patch) (parts : Directory.Parts) :
     Option Plan :=
   match patch with
-  | none => some ⟨settings,parts.dynsym,none⟩
-  | some change => (exportPlan parts change).map fun p => ⟨settings,parts.dynsym,some p⟩
+  | none => some ⟨settings,parts.plt,parts.dynsym,none⟩
+  | some change => (exportPlan parts change).map fun p => ⟨settings,parts.plt,parts.dynsym,some p⟩
 
 def Plan.index (p : Plan) := p.exports.map fun e => Selection.spec e.base.selected
 
@@ -356,7 +356,7 @@ noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : 
       ok (rows.map (·, q))
 
 theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
-    (room : SlotRoom plt (p.own.getD []) kept) :
+    (room : SlotRoom (p.own.getD []) kept) (cap : TableRoom plt) :
     rebuild p plt kept new = ok (prepare p plt kept new) := by
   have requests : Refills.build p.refills = ok p.own := Refills.buildEq _
   simp only [rebuild, buildIndexEq, prepare, requests, bind_ok]
@@ -364,7 +364,7 @@ theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
   | none => simp
   | some os =>
     rw [slots] at room
-    simp only [retellEq p.machine plt os (kept, []) room, bind_ok, Option.bind_eq_bind, Option.bind_some]
+    simp only [retellEq p.machine plt os (kept, []) room cap, bind_ok, Option.bind_eq_bind, Option.bind_some]
     cases retell p.machine plt os (kept, []) with
     | none => simp
     | some st =>
@@ -399,7 +399,7 @@ private def testSlot (change : Change) (xs : List Rela) :=
 -- second dynsym and a second .gnu.hash after the extended index table.
 namespace DirectoryTests
 
-private def record (label kind off size link : Nat) :=
+def record (label kind off size link : Nat) :=
   octets 4 label ++ octets 4 kind ++ octets 16 0 ++ octets 8 off ++
     octets 8 size ++ octets 4 link ++ octets 20 0
 
