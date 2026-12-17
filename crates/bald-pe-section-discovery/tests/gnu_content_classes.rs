@@ -22,6 +22,7 @@ fn gnu_mixed_data_is_one_initialized_output() {
             &[vec![true; 2]],
             None,
             &Default::default(),
+            &[],
             DiscoveryOptions { gnu_ld: true, ..Default::default() },
         )
     });

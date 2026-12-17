@@ -1506,3 +1506,33 @@ fn gnu_repeated_defsyms_mix_aliases_and_numbers() {
         assert_eq!(exit_code(&t, "ds.exe"), Some(0x99 + 2), "{defsyms:?}");
     }
 }
+
+/// GNU ld leaves out an i386 import member's trampoline that every
+/// reference reaches through its IAT slot, but keeps one an export or a
+/// weak external's fallback names: a DLL that re-exports a system API.
+#[test]
+fn i386_import_trampolines_named_by_exports_or_weak_fallbacks_stay() {
+    let kernel32 = std::path::Path::new("/usr/i686-w64-mingw32/lib/libkernel32.a");
+    if !kernel32.exists() {
+        eprintln!("skipping: no i686 libkernel32.a");
+        return;
+    }
+    let Some(t) = P::with_tools_quiet() else { return };
+    t.assemble(
+        "weak",
+        "i686-w64-mingw32",
+        ".weak _foo\n.set _foo, _Beep@8\n.text\n.globl _start\n_start: call _foo\nret\n",
+    );
+    write_fixture(t.path("re.def"), "LIBRARY re.dll\nEXPORTS\nSleep\nmylen=lstrlenA@4\n");
+    let out = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "-m", "i386pe", "--shared", "-e", "_start", "-o", "re.dll", "weak.obj", "re.def"])
+        .arg(kernel32)
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let exports = run(Command::new("llvm-readobj").arg("--coff-exports").arg(t.path("re.dll")));
+    for name in ["Sleep", "mylen"] {
+        assert!(exports.contains(&format!("Name: {name}")), "{exports}");
+    }
+}

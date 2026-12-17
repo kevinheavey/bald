@@ -56,12 +56,20 @@ pub fn discover<'a>(
     comdat_kept: &[Vec<bool>],
     selected: Option<&[Vec<bool>]>,
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
+    export_targets: &[&[u8]],
     DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
     // GNU pe.em excludes archive import trampolines if all references use
     // their IAT slots. Index relocation demand once, only for that emulation.
+    // An export and a weak external's fallback name the trampoline too.
     let demanded: FxHashSet<&[u8]> = if gnu_ld && objects.first().is_some_and(|o| o.header.machine == 0x14c) {
+        let fallbacks = objects.iter().flat_map(|o| {
+            (0..o.symbols.len()).filter_map(move |index| {
+                let fallback = o.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
+                (fallback.index() < o.symbols.len()).then(|| o.symbol_name_at(fallback))
+            })
+        });
         objects
             .iter()
             .flat_map(|o| {
@@ -70,6 +78,8 @@ pub fn discover<'a>(
                         .filter_map(move |r| o.symbols.get(r.symbol.index()).map(|symbol| o.symbol_name(symbol)))
                 })
             })
+            .chain(fallbacks)
+            .chain(export_targets.iter().copied())
             .collect()
     } else {
         FxHashSet::default()
