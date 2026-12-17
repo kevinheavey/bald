@@ -6815,6 +6815,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "loom",
+ "nix",
 ]
 
 [[package]]

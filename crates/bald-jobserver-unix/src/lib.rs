@@ -12,9 +12,15 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use bald_par::Mutex;
+use nix::errno::Errno;
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+#[cfg(target_os = "linux")]
+use nix::sys::eventfd::{EfdFlags, EventFd};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
+#[cfg(target_os = "macos")]
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -140,7 +146,8 @@ impl Shared {
     }
 
     fn wait_writable(&self) {
-        wait_for_writable(self.writer.as_raw_fd());
+        let mut fds = [PollFd::new(self.writer.as_fd(), PollFlags::POLLOUT)];
+        let _ = poll(&mut fds, PollTimeout::NONE);
     }
 
     fn signal(&self) {
@@ -160,25 +167,26 @@ impl Shared {
             let timeout = self.return_idle();
             let reading = self.gate.wanted() > 0;
             let mut fds = [
-                libc::pollfd { fd: self.wake.fd(), events: libc::POLLIN, revents: 0 },
-                libc::pollfd { fd: self.reader.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+                PollFd::new(self.wake.read.as_fd(), PollFlags::POLLIN),
+                PollFd::new(self.reader.as_fd(), PollFlags::POLLIN),
             ];
             let count = if reading { 2 } else { 1 };
-            let timeout = timeout.map_or(-1, |wait| i32::try_from(wait.as_millis().max(1)).unwrap_or(i32::MAX));
-            // SAFETY: fds holds `count` initialized pollfd entries.
-            if unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) } < 0 {
-                if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted {
-                    continue;
-                }
-                return;
+            let timeout = timeout.map_or(PollTimeout::NONE, |wait| {
+                PollTimeout::try_from(wait.as_millis().max(1)).unwrap_or(PollTimeout::MAX)
+            });
+            match poll(&mut fds[..count], timeout) {
+                Err(Errno::EINTR) => continue,
+                Err(_) => return,
+                Ok(_) => {}
             }
             self.wake.drain();
-            if reading && fds[1].revents & (libc::POLLHUP | libc::POLLERR) != 0 && fds[1].revents & libc::POLLIN == 0 {
+            let events = fds[1].revents().unwrap_or_else(PollFlags::empty);
+            if events.intersects(PollFlags::POLLHUP | PollFlags::POLLERR) && !events.contains(PollFlags::POLLIN) {
                 return;
             }
             // A worker's own read found the pipe empty, so this token is new:
             // the build's queued jobs come first.
-            if self.build_first && reading && fds[1].revents & libc::POLLIN != 0 {
+            if self.build_first && events.contains(PollFlags::POLLIN) {
                 std::thread::sleep(BUILD_FIRST);
             }
             if self.blocking {
@@ -192,59 +200,48 @@ impl Shared {
 
 /// Wakes the helper thread: an eventfd on Linux, a non-blocking pipe on macOS.
 struct Wake {
-    read: OwnedFd,
+    #[cfg(target_os = "linux")]
+    read: EventFd,
     #[cfg(target_os = "macos")]
-    write: OwnedFd,
+    read: std::io::PipeReader,
+    #[cfg(target_os = "macos")]
+    write: std::io::PipeWriter,
 }
 
+#[cfg(target_os = "linux")]
 impl Wake {
-    #[cfg(target_os = "linux")]
     fn new() -> Option<Self> {
-        // SAFETY: eventfd returns a new descriptor or -1.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-        // SAFETY: fd is a fresh descriptor owned here.
-        (fd >= 0).then(|| Self { read: unsafe { OwnedFd::from_raw_fd(fd) } })
+        let read = EventFd::from_flags(EfdFlags::EFD_CLOEXEC | EfdFlags::EFD_NONBLOCK).ok()?;
+        Some(Self { read })
     }
 
-    #[cfg(target_os = "macos")]
+    fn signal(&self) {
+        let _ = self.read.write(1);
+    }
+
+    fn drain(&self) {
+        let _ = self.read.read();
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Wake {
     fn new() -> Option<Self> {
-        let mut fds = [0; 2];
-        // SAFETY: pipe writes two descriptors into a live array on success.
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-            return None;
-        }
-        // SAFETY: both are fresh descriptors owned here.
-        let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        for fd in [&read, &write] {
-            // SAFETY: F_SETFD and F_SETFL take an int flag argument.
-            unsafe {
-                libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
-                libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
-            }
+        use nix::fcntl::{FcntlArg, OFlag, fcntl};
+        let (read, write) = std::io::pipe().ok()?;
+        for fd in [read.as_fd(), write.as_fd()] {
+            fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).ok()?;
         }
         Some(Self { read, write })
     }
 
-    fn fd(&self) -> RawFd {
-        self.read.as_raw_fd()
-    }
-
     fn signal(&self) {
-        let one = 1u64.to_ne_bytes();
-        #[cfg(target_os = "linux")]
-        let (fd, len) = (self.read.as_raw_fd(), one.len());
         // A full pipe already holds a wake.
-        #[cfg(target_os = "macos")]
-        let (fd, len) = (self.write.as_raw_fd(), 1);
-        // SAFETY: writes at most eight bytes from a live buffer.
-        unsafe { libc::write(fd, one.as_ptr().cast(), len) };
+        let _ = nix::unistd::write(&self.write, &[1]);
     }
 
     fn drain(&self) {
-        let mut drained = [0u8; 64];
-        // SAFETY: reads at most 64 bytes into a live buffer; the eventfd
-        // takes the first eight.
-        unsafe { libc::read(self.read.as_raw_fd(), drained.as_mut_ptr().cast(), drained.len()) };
+        let _ = nix::unistd::read(&self.read, &mut [0; 64]);
     }
 }
 
@@ -288,12 +285,6 @@ mod interrupt {
             std::thread::sleep(Duration::from_micros(100));
         }
     }
-}
-
-fn wait_for_writable(fd: RawFd) {
-    let mut pollfd = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
-    // SAFETY: one initialized pollfd.
-    unsafe { libc::poll(&mut pollfd, 1, -1) };
 }
 
 /// Reader and writer for the build's jobserver, and whether the reader is
@@ -452,14 +443,27 @@ mod tests {
         vec![(pipe, std::fs::File::from(OwnedFd::from(read)), std::fs::File::from(OwnedFd::from(write))), fifo()]
     }
 
+    #[test]
+    fn wake_coalesces_notifications_and_drain_never_blocks() {
+        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+        use std::os::fd::AsFd;
+        let wake = super::Wake::new().unwrap();
+        let mut fds = [PollFd::new(wake.read.as_fd(), PollFlags::POLLIN)];
+        wake.drain();
+        assert_eq!(poll(&mut fds, PollTimeout::ZERO).unwrap(), 0);
+        wake.signal();
+        wake.signal();
+        assert_eq!(poll(&mut fds, PollTimeout::ZERO).unwrap(), 1);
+        wake.drain();
+        assert_eq!(poll(&mut fds, PollTimeout::ZERO).unwrap(), 0);
+    }
+
     fn fifo() -> (String, std::fs::File, std::fs::File) {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!("bald-jobserver-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
         let _ = std::fs::remove_file(&path);
-        let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: name is NUL-terminated.
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR).unwrap();
         let reader = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).unwrap();
         let writer = OpenOptions::new().write(true).open(&path).unwrap();
         (format!("fifo:{}", path.display()), reader, writer)
