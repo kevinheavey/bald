@@ -217,7 +217,7 @@ fn add_section_dependencies(
             {
                 dependencies.push(AtomId::new(object_index, section));
                 if (offset != 0 || bald_macho_reloc_target::liveness::has_implicit_addend(arm64, reloc.r_type()))
-                    && !symbol.is_ext()
+                    && !(symbol.is_ext() && object.cputype == CPU_TYPE_X86_64)
                     && let Some(target) =
                         bald_macho_reloc_target::liveness::additional_target(object, source, index, offset)
                 {
@@ -233,6 +233,14 @@ fn add_section_dependencies(
             // subtrahend) carries its target's input address, not a section.
             if let Some(section_id) = object.section_containing(u64::from(source.reloc_value(index) as u32)) {
                 dependencies.push(AtomId::new(object_index, section_id));
+                // A C string label plus an offset reaches a later string.
+                let piece = &object.sections[section_id.index()];
+                if piece.sect_type() == bald_macho_types::S_CSTRING_LITERALS
+                    && let Some(to) = bald_macho_reloc_target::liveness::arm_scattered_target(object, source, index)
+                    && let Some(section_id) = bald_macho_reloc_target::liveness::crossed_cstring(object, piece, to)
+                {
+                    dependencies.push(AtomId::new(object_index, section_id));
+                }
             }
         } else if let Some(section_id) = InputSectionId::from_macho_ordinal(reloc.symbolnum())
             && section_id.index() < object.sections.len()

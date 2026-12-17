@@ -29,6 +29,10 @@ pub fn apply(
     let resolve = |value: u32| {
         lookup(value).with_context(|| format!("{}: ARM relocation targets unplaced input address {value:#x}", obj.name))
     };
+    let shift = |from: u32, to: u32| {
+        (bald_macho_reloc_target::liveness::scattered_shift(obj, lookup, from, to))
+            .with_context(|| format!("{}: ARM relocation targets unplaced input address {from:#x}", obj.name))
+    };
     for (index, &r) in sec.relocs.iter().enumerate() {
         let kind = r.r_type();
         if kind == ARM_RELOC_PAIR {
@@ -83,7 +87,7 @@ pub fn apply(
                         .or_else(|| ctx.slot::<false>(object, id));
                     slot.context("ARM PB_LA_PTR is missing its pointer slot")? as i64 + old
                 } else if scattered {
-                    resolve(s_in)? as i64 + old - i64::from(s_in) + if r.pcrel() { input_p } else { 0 }
+                    shift(s_in, if r.pcrel() { s_in } else { old as u32 })? + old + if r.pcrel() { input_p } else { 0 }
                 } else if absolute && kind == ARM_RELOC_VANILLA {
                     let input = old as u32;
                     if let Some(addr) = lookup(input) {
@@ -119,7 +123,7 @@ pub fn apply(
                 let halves = matches!(kind, ARM_RELOC_HALF | ARM_RELOC_HALF_SECTDIFF);
                 let thumb = r.length() & 2 != 0;
                 let upper = r.length() & 1 != 0;
-                let raw = read32(output, at);
+                let raw = bald_binary_read::read_u32_le(output, at).unwrap();
                 // The PAIR's low 16 address bits store the other half of the addend.
                 let encoded = if halves {
                     let half = arm_mov_imm(raw, thumb);
@@ -129,6 +133,8 @@ pub fn apply(
                     raw
                 };
                 let value = if scattered {
+                    // A difference's field holds a constant beside the target
+                    // (a PC bias): as in ld64, it moves with `r_value`'s piece.
                     let mut value = encoded.wrapping_add((resolve(s_in)? as u32).wrapping_sub(s_in));
                     if kind != ARM_RELOC_HALF {
                         value = value.wrapping_sub((resolve(b_in)? as u32).wrapping_sub(b_in));
@@ -148,15 +154,12 @@ pub fn apply(
                 } else {
                     anyhow::bail!("{}: non-scattered ARM section difference relocation", obj.name);
                 };
-                let word = if halves {
-                    arm_set_mov_imm(raw, thumb, (value >> if upper { 16 } else { 0 }) as u16)
-                } else {
-                    value
-                };
+                let half = (value >> if upper { 16 } else { 0 }) as u16;
+                let word = if halves { arm_set_mov_imm(raw, thumb, half) } else { value };
                 output[at..at + 4].copy_from_slice(&word.to_le_bytes());
             }
             ARM_RELOC_BR24 | ARM_THUMB_RELOC_BR22 | ARM_THUMB_32BIT_BRANCH => {
-                let raw = read32(output, at);
+                let raw = bald_binary_read::read_u32_le(output, at).unwrap();
                 let thumb = kind != ARM_RELOC_BR24;
                 let old_disp = arm_branch_disp(raw, thumb);
                 let bias = branch_bias(thumb);
@@ -200,8 +203,4 @@ pub fn apply(
         }
     }
     Ok(())
-}
-
-fn read32(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }

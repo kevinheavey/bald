@@ -4,7 +4,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_atoms::Folds;
 use bald_macho_core::{MachoPlacements, Placement, checked_align_up};
-use bald_macho_ids::{AtomId, OutputSectionId};
+use bald_macho_ids::{AtomId, InputSectionId, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_rel_support::OutSect;
 use bald_macho_types::SECTION_TYPE;
@@ -26,7 +26,8 @@ pub(super) struct LayoutPlan {
 
 pub(super) fn plan(par: &bald_par::Par, objects: &[MachoObject], live: &Reachability) -> Result<LayoutPlan> {
     let folds = bald_macho_literal_fold::fold_literals(par, objects);
-    let Binned { mut out, place, segment_order, folded } = bin_sections(objects, live, &folds)?;
+    let pinned = if folds.is_empty() { FxHashSet::default() } else { pinned_strings(objects) };
+    let Binned { mut out, place, segment_order, folded } = bin_sections(objects, live, &folds, &pinned)?;
     let Assigned { order, out_number, max_align, filesize, vmsize } = assign_addresses(&mut out, &segment_order)?;
     copy_contents(objects, live, &place, &folded, &mut out)?;
     Ok(LayoutPlan { out, place, order, out_number, max_align, filesize, vmsize, folded })
@@ -39,7 +40,12 @@ struct Binned {
     folded: FxHashSet<AtomId>,
 }
 
-fn bin_sections(objects: &[MachoObject], live: &Reachability, folds: &Folds) -> Result<Binned> {
+fn bin_sections(
+    objects: &[MachoObject],
+    live: &Reachability,
+    folds: &Folds,
+    pinned: &FxHashSet<AtomId>,
+) -> Result<Binned> {
     let mut out = Vec::new();
     let mut by_name = FxHashMap::default();
     let mut segment_order = FxHashMap::default();
@@ -90,6 +96,7 @@ fn bin_sections(objects: &[MachoObject], live: &Reachability, folds: &Folds) -> 
             // Literal sections may reuse the representative's already assigned
             // placement when both output identity and alignment agree.
             if let Some(&representative) = folds.get(&atom)
+                && !pinned.contains(&atom)
                 && let Some(representative) = place.get(representative)
                 && representative.out_sec == output_index
                 && section.alignment_padding(representative.offset) == 0
@@ -108,6 +115,54 @@ fn bin_sections(objects: &[MachoObject], live: &Reachability, folds: &Folds) -> 
         }
     }
     Ok(Binned { out, place, segment_order, folded })
+}
+
+/// C string pieces a label plus an offset spans, from the label's piece to
+/// the later one it reaches. `-r` copies such a relocation as written, so
+/// none of them may fold into a copy placed elsewhere: their output must
+/// keep the input's distances.
+fn pinned_strings(objects: &[MachoObject]) -> FxHashSet<AtomId> {
+    let mut pinned = FxHashSet::default();
+    for (object_index, object) in objects.iter().enumerate() {
+        if !object.sections.iter().any(|section| section.sect_type() == bald_macho_types::S_CSTRING_LITERALS) {
+            continue;
+        }
+        for source in &object.sections {
+            for paired in bald_macho_read::pairs::paired_relocations(&source.relocs, object.cputype) {
+                let Some((from, target)) = spanned_strings(object, source, paired.index, paired.addend()) else {
+                    continue;
+                };
+                let (low, high) = (from.index().min(target.index()), from.index().max(target.index()));
+                pinned.extend((low..=high).map(|index| AtomId::from_indices_unchecked(object_index, index)));
+            }
+        }
+    }
+    pinned
+}
+
+/// The piece a relocation names and the other C string piece it reaches.
+fn spanned_strings(
+    object: &MachoObject,
+    source: &bald_macho_input::MachoSection,
+    index: usize,
+    explicit: i64,
+) -> Option<(InputSectionId, InputSectionId)> {
+    use bald_macho_reloc_target::liveness;
+    let reloc = source.relocs[index];
+    if object.cputype == bald_macho_types::CPU_TYPE_ARM
+        && !reloc.is_extern()
+        && reloc.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0
+    {
+        let from = object.section_containing(u64::from(source.reloc_value(index) as u32))?;
+        let piece = &object.sections[from.index()];
+        if piece.sect_type() != bald_macho_types::S_CSTRING_LITERALS {
+            return None;
+        }
+        let to = liveness::arm_scattered_target(object, source, index)?;
+        return Some((from, liveness::crossed_cstring(object, piece, to)?));
+    }
+    let target = liveness::additional_target(object, source, index, explicit)?;
+    Some((*object.sym_sect.get(reloc.symbolnum() as usize)?, target))
 }
 
 struct Assigned {

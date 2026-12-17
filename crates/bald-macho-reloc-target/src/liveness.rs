@@ -1,12 +1,12 @@
 //! Extra literal atoms addressed through a local symbol and an addend.
-use bald_binary_read::{read_i32_le, read_i64_le};
+use bald_binary_read::{read_i32_le, read_i64_le, read_u32_le};
 use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_types::{
-    ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_PAGE21, ARM64_RELOC_PAGEOFF12,
-    ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM64, S_CSTRING_LITERALS, X86_64_RELOC_BRANCH,
-    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
-    X86_64_RELOC_UNSIGNED,
+    ARM_RELOC_VANILLA, ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_BRANCH26, ARM64_RELOC_PAGE21,
+    ARM64_RELOC_PAGEOFF12, ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
+    S_CSTRING_LITERALS, X86_64_RELOC_BRANCH, X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2,
+    X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_UNSIGNED,
 };
 
 /// Whether an atom dependency may be encoded in the field's addend.
@@ -57,10 +57,20 @@ pub fn additional_target(
     }
     let symbol_index = relocation.symbolnum() as usize;
     let symbol = object.symbols.get(symbol_index)?;
-    if symbol.is_ext() || !symbol.is_defined_sect() {
+    // As `symbol_plus` resolves it: a global's offset is atom-relative on
+    // x86_64 (as in ld64), and a weak global may resolve to another copy.
+    if !symbol.is_defined_sect() || (symbol.is_ext() && (symbol.is_weak_def() || object.cputype == CPU_TYPE_X86_64)) {
         return None;
     }
     let offset = match (arm64, relocation.r_type()) {
+        // ARMv7 carries such an offset only in an absolute pointer.
+        _ if object.cputype == CPU_TYPE_ARM => {
+            if relocation.r_type() != ARM_RELOC_VANILLA || relocation.pcrel() || relocation.field_width() != 4 {
+                return None;
+            }
+            let at = usize::try_from(relocation.r_address).ok()?;
+            i64::from(read_i32_le(object.section_bytes(source), at)?)
+        }
         (true, ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12 | ARM64_RELOC_BRANCH26) => explicit,
         (true, ARM64_RELOC_AUTHENTICATED_POINTER) => {
             let at = usize::try_from(relocation.r_address).ok()?;
@@ -132,6 +142,58 @@ pub fn additional_target(
             .map(|distance| original.index() + distance + 1)
     }?;
     Some(InputSectionId::from_usize_unchecked(index))
+}
+
+/// The input address a scattered ARMv7 relocation's field reaches, which
+/// its `r_value` (the piece it is resolved through) need not hold: a C
+/// string label plus an offset into a later string. Only an absolute
+/// pointer holds it; a difference's field may add any constant (a PC bias)
+/// that ld64, too, keeps relative to `r_value`'s piece.
+#[inline]
+pub fn arm_scattered_target(object: &MachoObject<'_>, source: &MachoSection, index: usize) -> Option<u32> {
+    let relocation = source.relocs[index];
+    if relocation.r_type() != ARM_RELOC_VANILLA || relocation.pcrel() || relocation.field_width() != 4 {
+        return None;
+    }
+    read_u32_le(object.section_bytes(source), usize::try_from(relocation.r_address).ok()?)
+}
+
+/// The C string `to` lies in when it is past `piece`, the one holding the
+/// address a scattered relocation names: as for a label plus an offset
+/// (`within_own_atom`), that later string is the target.
+#[inline]
+pub fn crossed_cstring(object: &MachoObject<'_>, piece: &MachoSection, to: u32) -> Option<InputSectionId> {
+    if piece.sect_type() != S_CSTRING_LITERALS || within_own_atom(piece, u64::from(to)) {
+        return None;
+    }
+    object.section_containing(u64::from(to))
+}
+
+/// How far a scattered ARMv7 relocation moves its field: as far as the
+/// piece of its `r_value`, `from`, moved, unless `to`, the address the
+/// field reaches, is in a later C string (see `crossed_cstring`), which can
+/// be placed apart. `None` when `from` was not placed.
+#[inline]
+pub fn scattered_shift(
+    object: &MachoObject<'_>,
+    lookup: impl Fn(u32) -> Option<u64>,
+    from: u32,
+    to: u32,
+) -> Option<i64> {
+    let moved = |value: u32, addr: u64| addr as i64 - i64::from(value);
+    let own = moved(from, lookup(from)?);
+    // Only a piece that moved differently needs the (linear) section search.
+    Some(match lookup(to).map(|addr| moved(to, addr)) {
+        Some(other)
+            if other != own
+                && object
+                    .section_containing(u64::from(from))
+                    .is_some_and(|piece| crossed_cstring(object, &object.sections[piece.index()], to).is_some()) =>
+        {
+            other
+        }
+        _ => own,
+    })
 }
 
 #[cfg(test)]

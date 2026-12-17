@@ -611,3 +611,39 @@ fn hidden_alias_of_a_thumb_function_stays_thumb() {
         assert!(alias.contains("[Thumb]"), "{list:?}: {symbols}");
     }
 }
+
+/// `.long L_base+4` is a scattered pointer whose `r_value` is the "abc"
+/// piece, but whose field reaches "XYZ": the pointer must follow "XYZ"
+/// when it folds into another object's copy, and -dead_strip keep it.
+#[test]
+fn scattered_pointers_reach_the_later_literal_their_offset_names() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = system_stub(&t, "dyld_stub_binder");
+    let clang = ["clang", "-target", "armv7-apple-ios9"];
+    let first = t.compile(
+        &clang,
+        "first.s",
+        ".section __TEXT,__cstring,cstring_literals\n.asciz \"qq\"\n.asciz \"XYZ\"\n",
+        &[],
+    );
+    let second = t.compile(
+        &clang,
+        "second.s",
+        ".section __TEXT,__cstring,cstring_literals\nL_base: .asciz \"abc\"\n.asciz \"XYZ\"\n.asciz \"def\"\n\
+         .text\n.globl _main\n.p2align 2\n_main: bx lr\n\
+         .data\n.globl _ptr\n.no_dead_strip _ptr\n.p2align 2\n_ptr: .long L_base+4\n.subsections_via_symbols\n",
+        &[],
+    );
+    for strip in [false, true] {
+        let mut flags = vec!["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+        if strip {
+            flags.push("-dead_strip");
+        }
+        let exe = t.link_to_ok(if strip { "stripped" } else { "app" }, &[&first, &second, &stub], &flags);
+        let bytes = std::fs::read(&exe).unwrap();
+        let pointer = word(section(&bytes, "__data").1, 0);
+        let (start, strings) = section(&bytes, "__cstring");
+        let at = pointer.checked_sub(start).expect("pointer before __cstring") as usize;
+        assert_eq!(strings.get(at..at + 4), Some(&b"XYZ\0"[..]), "-dead_strip: {strip}");
+    }
+}

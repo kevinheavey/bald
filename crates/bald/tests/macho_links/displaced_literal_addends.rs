@@ -119,3 +119,31 @@ fn negative_explicit_addends_keep_earlier_literal_atoms() {
         + u64::from((Le::get_at::<u32>(&data, at + 4) >> 10) & 0xfff);
     assert_eq!(read_at_vmaddr(&data, address, 4).as_deref(), Some(&b"XYZ\0"[..]));
 }
+
+#[test]
+fn global_literal_labels_keep_the_literal_their_addend_reaches() {
+    // arm64 resolves a non-weak global C string label plus an offset through
+    // the later string, so -dead_strip must keep that string too.
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let source = pointer_source(4).replace("l_base", "_g").replace(".cstring\n", ".cstring\n.globl _g\n");
+    let object = t.cc("global.s", &source);
+    let (image, _) = link(&t, &object, false);
+    assert_eq!(pointer_target(&image), b"XYZ\0");
+}
+
+#[test]
+fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
+    // `-r` copies `l_base+4` as written: folding "XYZ" into the first
+    // object's copy would leave the offset naming "def".
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let first = t.cc("first.s", ".cstring\n.asciz \"qq\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
+    let second = t.cc("pointer.s", &pointer_source(4));
+    let merged = t.path("merged.o");
+    Command::new(bald_executable())
+        .args(["--no-fork", "-r", "-arch", "arm64", "-o"])
+        .args([&merged, &first, &second])
+        .env("BALD_CACHE", "0")
+        .checked_output();
+    let (image, _) = link(&t, &merged, false);
+    assert_eq!(pointer_target(&image), b"XYZ\0");
+}
