@@ -7302,3 +7302,16 @@ fn relocatable_reverses_ctors_placed_in_init_array() {
     };
     assert_eq!((at("f2"), at("f1")), ("0000000000000000".to_string(), "0000000000000008".to_string()));
 }
+
+/// An exported script alias keeps its target's section under --gc-sections.
+#[test]
+fn gc_keeps_the_target_of_an_exported_script_alias() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("l.s", ".section .text.impl,\"ax\"\n.globl impl\n.type impl,@function\nimpl: mov $42, %eax\nret\n");
+    let map = t.write("v.map", "V { global: alias; local: *; };\n");
+    let args = ["-shared", "--gc-sections", "--version-script", map.to_str().unwrap()];
+    let lib = link_ok(&t, "alias.so", "alias = impl;\n", &args);
+    let dynsym = readelf_ok(&["--dyn-syms", "-W"], &lib);
+    let line = dynsym.lines().find(|line| line.contains(" alias@")).unwrap_or_else(|| panic!("{dynsym}"));
+    assert!(!line.contains(" ABS "), "{line}");
+}
