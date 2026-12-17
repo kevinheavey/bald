@@ -41,6 +41,10 @@ pub fn plan<'view, 'a>(
     let import_names = bald_wasm_import_names::import_names(objects, active, defs)?;
     let selected = bald_wasm_object::numbering::Selected::new(objects, active)?;
     let live = selected.live();
+    for (_, o) in live {
+        let name = bald_input_archive::display_name(&o.name);
+        ensure!(!o.memory64 || opts.memory64.is_some(), "{name}: must specify -mwasm64 to process wasm64 object files");
+    }
     let memory64 = MemoryWidth(opts.memory64.unwrap_or_else(|| live.iter().any(|(_, o)| o.memory64)));
     ensure!(live.iter().all(|(_, o)| o.memory64 == memory64.0), "memory width mismatch in partial link");
     let need_table = live.iter().any(|(_, o)| {

@@ -343,3 +343,16 @@ fn partial_links_keep_disallowed_features() {
         assert!(result.stderr.contains("shared-mem") || result.stderr.contains("shared memory"), "{}", result.stderr);
     }
 }
+
+/// As in wasm-ld, a partial link of wasm64 objects needs `-mwasm64`.
+#[test]
+fn a_partial_link_of_wasm64_objects_needs_mwasm64() {
+    let Some(t) = W::new() else { return };
+    let object = t.obj("r_wide", "int f(void){return 1;}", &["--target=wasm64-unknown-unknown"]);
+    for linker in [BALD, LLD] {
+        let out = t.path(&format!("r_wide_{linker:?}.o"));
+        let failed = t.fail(linker, &["-r", p(&object), "-o", p(&out)]);
+        assert!(failed.stderr.contains("must specify -mwasm64"), "{linker:?}: {}", failed.stderr);
+        t.run_ok(linker, &["-r", "-mwasm64", p(&object), "-o", p(&out)]);
+    }
+}

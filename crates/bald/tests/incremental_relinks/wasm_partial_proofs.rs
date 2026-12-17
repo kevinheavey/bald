@@ -5,10 +5,11 @@ use std::path::Path;
 fn compile(dir: &Path, wide: bool, name: &str, source: &str) {
     bald_test_support_incremental::compile_asm(dir, if wide { "wasm64" } else { "wasm32" }, name, source);
 }
-fn link(dir: &Path, fresh: bool) -> String {
-    link_order(dir, fresh, false)
+fn link(dir: &Path, wide: bool, fresh: bool) -> String {
+    link_order(dir, wide, fresh, false)
 }
-fn link_order(dir: &Path, fresh: bool, padding_first: bool) -> String {
+/// As in wasm-ld, a partial link of wasm64 objects names its width.
+fn link_order(dir: &Path, wide: bool, fresh: bool, padding_first: bool) -> String {
     checked(
         command_in(bald_test_support_base::bald_executable(), dir)
             .args([
@@ -17,6 +18,7 @@ fn link_order(dir: &Path, fresh: bool, padding_first: bool) -> String {
                 "--incremental",
                 "--stats",
                 "-r",
+                if wide { "-mwasm64" } else { "-mwasm32" },
                 if padding_first { "padding.o" } else { "target.o" },
                 if padding_first { "target.o" } else { "padding.o" },
                 "pointer.o",
@@ -61,11 +63,11 @@ fn data_proof(wide: bool, tls: bool) {
                 ".section .data.padding,\"\",@\n.globl padding\n.type padding,@object\npadding:\n.skip {padding}\n.size padding,{padding}\n"
             ),
         );
-        link(dir, false);
-        link(dir, true);
+        link(dir, wide, false);
+        link(dir, wide, true);
         bald_test_support_incremental::assert_scratch(dir);
     }
-    let log = link(dir, false);
+    let log = link(dir, wide, false);
     assert!(log.contains("null-link:"), "{log}");
 }
 #[test]
@@ -191,11 +193,11 @@ fn partial_patches_retain_resolved_fields_when_input_bytes_change() {
                 bytes[field..field + width].copy_from_slice(&value.to_le_bytes()[..width]);
             }
             std::fs::write(dir.join("pointer.o"), bytes).unwrap();
-            let log = link(dir, false);
+            let log = link(dir, wide, false);
             if step > 0 {
                 assert!(log.contains("patch-link:"), "{log}");
             }
-            link(dir, true);
+            link(dir, wide, true);
             assert_eq!(linked_output(dir), scratch_output(dir), "wide={wide}, code={code}: {log}");
         }
     }
@@ -231,8 +233,8 @@ fn relative_proof(wide: bool) {
                 ".section .data.padding,\"\",@\n.globl padding\n.type padding,@object\npadding:\n.skip {padding}\n.size padding,{padding}\n"
             ),
         );
-        link_order(dir, false, true);
-        link_order(dir, true, true);
+        link_order(dir, wide, false, true);
+        link_order(dir, wide, true, true);
         bald_test_support_incremental::assert_scratch(dir);
     }
 }

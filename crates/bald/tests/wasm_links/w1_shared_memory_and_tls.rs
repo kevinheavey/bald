@@ -145,7 +145,7 @@ fn dynamic_local_tls() {
             .replace("WIDE", if wide { "true" } else { "false" })
             .replace("LIMITS", if wide { "7" } else { "3" });
         for linker in LINKERS {
-            for input in [obj.clone(), t.partial(&[&obj], &[], BALD)] {
+            for input in [obj.clone(), t.partial(&[&obj], if wide { &["-mwasm64"] } else { &[] }, BALD)] {
                 for extra in [&[][..], &["--strip-all", "--compress-relocations"]] {
                     let mut flags = vec![
                         "--shared",

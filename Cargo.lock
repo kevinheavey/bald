@@ -24326,6 +24326,7 @@ name = "bald-wasm-partial-plan"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-input-archive",
  "bald-wasm-binary",
  "bald-wasm-data-order",
  "bald-wasm-definitions",
