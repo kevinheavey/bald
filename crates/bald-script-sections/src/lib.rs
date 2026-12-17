@@ -382,8 +382,8 @@ pub struct Sections {
     pub cli_defined: bald_script_assignments::cli::Definitions,
     pub type_observations: bald_par::Once<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
     pub assignment_dependencies: bald_par::Once<bool>,
-    /// Location symbols (GNU ld PR 32867), from `bald-script-locations`.
-    pub location_symbols: bald_par::Once<rustc_hash::FxHashSet<bald_script_name::Name>>,
+    /// Location symbols (GNU ld PR 32867) and names assigned only between sections: `bald-script-locations`.
+    pub location_symbols: bald_par::Once<[rustc_hash::FxHashSet<bald_script_name::Name>; 2]>,
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,

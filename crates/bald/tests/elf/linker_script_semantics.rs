@@ -6702,3 +6702,84 @@ fn lld_compound_bitwise_results_are_absolute_and_sizeof_divisors_link() {
     assert_eq!(sym(&exe, "a"), sym(&exe, "_start") | 5);
     assert_eq!(sym(&exe, "x"), 0x800);
 }
+
+/// A symbol set to `.` before the first output section waits for that
+/// section; reassigned from itself meanwhile (`m = m + 0`), it is absolute
+/// in GNU ld and the waiting section must not overwrite that.
+#[test]
+fn gnu_reassigned_early_location_stays_absolute() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("m.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { . = 0x1000; m = .; m = m + 0; k = .; k += 0; n = .;\n\
+                  .text : { *(.text) } .data : { *(.data) } }\n";
+    let exe = link_ok(&t, "m", script, &[]);
+    let symbols = Command::new("readelf").arg("-sW").arg(&exe).checked_output();
+    let text = String::from_utf8_lossy(&symbols.stdout);
+    let index = |name: &str| {
+        let line = text.lines().find(|line| line.split_whitespace().nth(7) == Some(name)).unwrap();
+        line.split_whitespace().nth(6).unwrap().to_string()
+    };
+    assert_eq!((index("m").as_str(), index("k").as_str()), ("ABS", "ABS"), "{text}");
+    assert_ne!(index("n"), "ABS", "{text}");
+}
+
+/// GNU ld keeps a symbol assigned between sections absolute while it
+/// evaluates, so a forward read is its address, as a backward read is
+/// (`-L4` was the negated offset inside the later section); a section's body
+/// reads its own LOADADDR from the previous pass instead of a zero; and a
+/// name last assigned a location still reads as the number its earlier body
+/// assignment gave it.
+#[test]
+fn gnu_forward_reads_own_load_address_and_mixed_locations() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "f.s",
+        ".globl _start\n.text\n_start: ret\n.fill 0x23,1,0x90\n.section .rodata,\"a\"\n.fill 0x45,1,1\n\
+         .section .c1,\"a\"\n.fill 0x31,1,3\n.data\n.quad 1\n",
+    );
+    let script = "SECTIONS { n1 = -L4; fwd = L4;\n\
+                  .text : { *(.text) } .rodata : { *(.rodata) s8 = NEXT(4); } .c1 : { *(.c1) s9 = s8; }\n\
+                  s8 = LOADADDR(.text); .data : { s = 0x100000 / LOADADDR(.data); *(.data) } L4 = .; }\n";
+    let exe = link_ok(&t, "f", script, &["-e", "_start"]);
+    let sections = section_table(&exe);
+    let addr = |name: &str| sections.iter().find(|s| s.0 == name).unwrap();
+    let (data, rodata, c1) = (addr(".data"), addr(".rodata"), addr(".c1"));
+    assert_eq!(sym(&exe, "fwd"), data.1 + data.2);
+    assert_eq!(sym(&exe, "n1"), (data.1 + data.2).wrapping_neg());
+    assert_eq!(sym(&exe, "s"), 0x100000 / data.1);
+    assert_eq!(sym(&exe, "s9"), (rodata.1 + rodata.2).next_multiple_of(4) + c1.1);
+}
+
+/// GNU ld evaluates only the branch a CONSTANT condition takes (page sizes
+/// are never zero), so the other branch's name is no reference and does not
+/// take up its PROVIDE.
+#[test]
+fn gnu_untaken_constant_branch_does_not_activate_provide() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("u.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } PROVIDE(p1 = 1); PROVIDE(p2 = 2);\n\
+                  x1 = CONSTANT(MAXPAGESIZE) ? 7 : p1; x2 = CONSTANT(COMMONPAGESIZE) ? p2 : 7;\n\
+                  .data : { *(.data) } y = DEFINED(p1) ? 0x100 : 0x200; }\n";
+    let exe = link_ok(&t, "u", script, &[]);
+    assert_eq!((sym(&exe, "y"), sym(&exe, "x2")), (0x200, 2));
+}
+
+/// GNU ld's COPY drops SEC_ALLOC but keeps SEC_LOAD, so a COPY section that
+/// takes up an AT> region takes load room too: a later RAM function keeps the
+/// data's load-to-run distance, as a startup copy of the whole range expects.
+#[test]
+fn gnu_copy_section_takes_room_in_the_load_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "c.s",
+        ".text\n.globl _start\n_start: ret\n.data\n.long 1\n.section .noinit,\"aw\",@progbits\n.long 0x55\n\
+         .section .ramfunc,\"ax\"\n.long 0x66\n.bss\n.zero 0x20\n",
+    );
+    let script = format!(
+        "{REGIONS}SECTIONS {{ .text : {{ *(.text) }} > ROM .data : {{ *(.data) }} > RAM AT> ROM\n\
+         .noinit (COPY) : {{ *(.noinit) }} > RAM .ramfunc : {{ *(.ramfunc) }} > RAM .bss : {{ *(.bss) }} > RAM\n\
+         ld = LOADADDR(.data); lr = LOADADDR(.ramfunc); ln = LOADADDR(.noinit); }}\n"
+    );
+    let exe = link_ok(&t, "c", &script, &[]);
+    assert_eq!((sym(&exe, "ld"), sym(&exe, "ln"), sym(&exe, "lr")), (0x10000001, 0x10000005, 0x10000009));
+}

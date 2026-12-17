@@ -94,8 +94,12 @@ impl DotSections {
     fn settle(&mut self, name: Vec<u8>, owner: SymbolSection, symbols: &mut FxHashMap<Vec<u8>, SymbolSection>) {
         match self.finals.get_mut(&name) {
             Some(slot) if self.defer => *slot = owner,
+            // A later assignment that already replaced the waiting `.` keeps
+            // its own section (`m = .; m = m + 0;` is absolute in GNU ld).
             _ => {
-                symbols.insert(name, owner);
+                if symbols.get(&name).is_none_or(|section| *section == SymbolSection::Dot) {
+                    symbols.insert(name, owner);
+                }
             }
         }
     }
