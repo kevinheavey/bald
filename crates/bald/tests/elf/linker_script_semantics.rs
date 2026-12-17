@@ -7250,3 +7250,23 @@ fn section_start_keeps_the_inherited_load_delta() {
         assert!(load.contains("0x00000000000c0000"), "{flag}: {load}");
     }
 }
+
+/// ld.lld moves a linker-made section with an INSERTed description of its
+/// name, as GNU ld does.
+#[test]
+fn lld_insert_moves_linker_made_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: .cfi_startproc\nmov $60, %eax\nmov $42, %edi\nsyscall\n.cfi_endproc\n.data\n.quad 2\n",
+    );
+    let script = t.write("i.ld", "SECTIONS { .eh_frame : { *(.eh_frame) } } INSERT AFTER .data;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let exe = t.path("i");
+    Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+    let sections = section_table(&exe);
+    let addr = |name: &str| sections.iter().find(|(n, ..)| n == name).unwrap_or_else(|| panic!("{name}")).1;
+    assert!(addr(".eh_frame") > addr(".data"), "{sections:?}");
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+}

@@ -476,6 +476,12 @@ pub fn insert_order(
             if let Some(p) = order.iter().position(|section| outsecs[*section].script_index() == Some(command)) {
                 moved.push(order.remove(p));
             }
+            // ld.lld moves a linker-made section with the description of its name.
+            if let (true, Command::Output(output)) = (sc.lld, &sc.commands()[command])
+                && let Some(p) = order.iter().position(|&s| outsecs[s].linker_made(output.name.as_bytes()))
+            {
+                moved.push(order.remove(p));
+            }
         }
         // The anchor may have shifted while the script's own sections came out.
         let mut at = own_anchor
