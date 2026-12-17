@@ -7,13 +7,20 @@ current checkout and compiles them in a temporary proof crate. There are
 no added release instructions. The source list in `generate` identifies
 the exact production bodies used.
 
+The full run uses four Kani workers after the native graph check. On
+four local CPUs the serial runs took 35.6 and 38.2 seconds. With four
+workers they took 18.5 and 18.1 seconds. Both modes verified the same
+six harnesses with matching property counts. The driver requires the
+complete success summary even when Kani exits with status zero.
+
 ## What the decisions establish
 
 * [Admission](../verification/link_cache.rs) calls
   `foreign_relink_within → prove → prove_inputs`. The oracle gives necessary
   and sufficient conditions for each of Full, Null and Changed. All four
   current and recorded command hashes are symbolic 64-bit values. The
-  production argument selector applies the rename veto. A nonzero exact
+  production argument selector applies the rename veto and the production
+  `CommandMatch::check` chooses the manifest mode. A nonzero exact
   match takes priority. A nonzero rename match with a nonzero current
   strict hash still needs the positional proof. This includes the
   decoder's RenameOnly case even though normal writers never emit it.
@@ -28,7 +35,9 @@ the exact production bodies used.
   sweep on one file or directory plus one negative dependency, then
   `inspect_candidate` on any candidate. It checks the exact classification
   as unchanged, timestamp repair, patch or refusal. Sizes and file
-  timestamps range over their native widths. The read length is separate
+  timestamps range over their native widths. The model can supply bytes
+  and a digest up front or read during inspection. Both paths use the
+  same stable snapshot. The read length is separate
   from the stat length. A new file at the previously missing path refuses
   reuse. A directory needs a known matching listing hash. The production
   digest fold maps any 128-bit hash to a nonzero record.

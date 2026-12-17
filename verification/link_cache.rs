@@ -242,17 +242,24 @@ struct InputManifest<'a> {
     world: &'a World,
 }
 mod manifest {
-    use crate::{InputManifest, Loaded, Path};
+    use crate::{FastRelinkMiss, InputManifest, Loaded, Path, recorded::RecordedCommand};
+    use ::std::num::NonZeroU64;
+    include!("command.rs");
     pub(super) fn decode<'a, 'b>(
         loaded: &Loaded<'a>,
         _: Option<&Path>,
-        strict: u64,
-        rename: u64,
-        prove_rename: bool,
+        command: CommandMatch,
         _: &dyn Fn() -> Vec<&'b str>,
     ) -> Option<InputManifest<'a>> {
         let w = loaded.world;
-        assert!(Some((strict, rename)) == w.arguments.map(|(s, r)| (s, if w.rename_allowed { r } else { 0 })));
+        let (strict, rename) = w.arguments.unwrap();
+        let prove_rename = match command {
+            CommandMatch::Strict => false,
+            CommandMatch::Rename { args_hash, rename_args_hash } => {
+                assert!(w.rename_allowed && (args_hash.get(), rename_args_hash.get()) == (strict, rename));
+                true
+            }
+        };
         assert!(prove_rename == (strict != w.strict));
         (w.manifest_valid && (!prove_rename || w.rename_valid)).then_some(InputManifest {
             files: Vec::new(),

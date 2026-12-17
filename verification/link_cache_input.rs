@@ -198,6 +198,7 @@ enum Inspected<P> {
     Patch(P),
 }
 type Build<'a, P> = dyn Fn(&bald_par::Par, &FileCheck<'_>, Data, u64, u32) -> Result<P, FastRelinkMiss> + Sync + 'a;
+type Read = (Data, u32, u64);
 struct Data {
     len: u64,
     hash: u128,
@@ -261,7 +262,16 @@ fn actual(f: &Facts) -> Action {
         assert!(Some(data.len) == f.read_size && hash == f.digest() && stamp == f.stamp);
         f.builds.then_some(hash).ok_or(FastRelinkMiss::PatchProofFailed)
     };
-    match inspect_candidate(&par, &loaded, candidate, f.can_patch, 1, candidate.observed, reads, &build) {
+    // A pre-read supplies the same snapshot and digest as the direct path.
+    let read = if kani::any() {
+        read_candidate(candidate.check, candidate.observed, reads).map(|(data, stamp)| {
+            let hash = probe_hash(&data);
+            (data, stamp, hash)
+        })
+    } else {
+        None
+    };
+    match inspect_candidate(&par, &loaded, candidate, f.can_patch, 1, candidate.observed, reads, &build, read) {
         Err(_) => Action::Refuse,
         Ok(Inspected::Repair(stamp)) => {
             assert!(stamp == f.stamp);
