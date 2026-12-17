@@ -48,9 +48,13 @@ fn compare<const UNNAMED: bool>(
                 .and_then(|offset| u32::try_from(offset).ok())
                 .ok_or_else(|| Elf32RangeError::new("symbol-name offset"))?
         };
-        let narrow = class32.then(|| Sym32::try_from(&symbol)).transpose()?;
-        let bytes = narrow.as_ref().map_or_else(|| bytemuck::bytes_of(&symbol), bytemuck::bytes_of);
-        if symbols.get(index * stride..(index + 1) * stride) != Some(bytes) {
+        let slot = &symbols[index * stride..(index + 1) * stride];
+        let matches = if class32 {
+            slot == bytemuck::bytes_of(&Sym32::try_from(&symbol)?)
+        } else {
+            slot == bytemuck::bytes_of(&symbol)
+        };
+        if !matches {
             return Ok(false);
         }
         if symbol.st_shndx == SHN_XINDEX

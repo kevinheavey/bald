@@ -383,8 +383,7 @@ pub fn write_tail(
         sym_region[..stride].fill(0);
         str_region[0] = 0;
         // `st_name` is u32 in both ELF classes. Validate the largest
-        // possible offset once so the parallel per-symbol loop stays
-        // branch-free on the normal ELF64 path.
+        // possible offset once before writing either class.
         u32::try_from(str_region.len().saturating_sub(1)).map_err(|_| Elf32RangeError::new("symbol-name offset"))?;
         struct SymtabUnit<'a, 'link> {
             entries: &'a [(Sym, &'link [u8])],
@@ -404,14 +403,20 @@ pub fn write_tail(
             shndx_region.map(bald_parallel_write::SharedMut::new),
         );
         let big_endian = layout.arch.big_endian();
-        let mut units = Vec::with_capacity(local_chunks.len() + global_meta.len());
         let (mut si, mut so) = (1usize, 1usize);
-        let chunks = local_chunks.iter().copied().zip(local_meta).chain(global_syms.chunks(gchunk).zip(global_meta));
-        for (entries, &name_bytes) in chunks {
-            units.push(SymtabUnit { entries, symbol_index: si, string_offset: so, name_bytes });
-            si = si.checked_add(entries.len()).ok_or_else(|| missing("symbol index overflows usize"))?;
-            so = so.checked_add(name_bytes).ok_or_else(|| missing("string offset overflows usize"))?;
-        }
+        let units: Vec<_> = local_chunks
+            .iter()
+            .copied()
+            .zip(local_meta)
+            .chain(global_syms.chunks(gchunk).zip(global_meta))
+            .map(|(entries, &name_bytes)| {
+                let unit = SymtabUnit { entries, symbol_index: si, string_offset: so, name_bytes };
+                // The checked totals above bound every prefix of these same chunks.
+                si += entries.len();
+                so += name_bytes;
+                unit
+            })
+            .collect();
         // The global chunks always stay separately stealable: grouped into
         // one leaf behind Chrome's 40k file units, they ran alone for 18 ms.
         let (local_units, global_units) = units.split_at(local_chunks.len());
@@ -420,37 +425,34 @@ pub fn write_tail(
             // Empty FILE scope markers retain their allocated string offset.
             let unnamed = unit.name_bytes == unit.entries.len()
                 && unit.entries.iter().all(|(symbol, _)| symbol.sym_type() == bald_elf_types::STT_SECTION);
+            let first = unit.symbol_index;
+            let end = first + unit.entries.len();
+            let start = unit.string_offset;
+            // SAFETY: each table has its checked total length. Prefix sums partition it by unit.
+            // Each worker borrows only its unit, including during comparison.
+            let (symbols, strings, indices) = unsafe {
+                (
+                    view.0.range(first * stride..end * stride),
+                    view.1.range(start..start + unit.name_bytes),
+                    view.2.map(|table| table.range(first * 4..end * 4)),
+                )
+            };
             if compare_reused && !big_endian {
-                let first = unit.symbol_index;
-                let end = first + unit.entries.len();
-                let start = unit.string_offset;
-                // SAFETY: checked table lengths and prefix sums above prove
-                // every unit owns disjoint in-bounds ranges in all tables.
                 let compare =
                     if unnamed { bald_output_tail_compare::unnamed } else { bald_output_tail_compare::unchanged };
-                let matches = unsafe {
-                    compare(
-                        unit.entries,
-                        view.0.range(first * stride..end * stride),
-                        view.1.range(start..start + unit.name_bytes),
-                        view.2.map(|indices| &*indices.range(first * 4..end * 4)),
-                        start,
-                        class32,
-                    )?
-                };
-                if matches {
+                if compare(unit.entries, symbols, strings, indices.as_deref(), start, class32)? {
                     return Ok(());
                 }
             }
-            if !class32 && view.2.is_none() {
-                let first = unit.symbol_index;
-                let end = first + unit.entries.len();
-                let start = unit.string_offset;
-                // SAFETY: the checked prefix sums give this unit disjoint,
-                // in-bounds symbol and string ranges, as in the reuse check.
-                let (symbols, strings) = unsafe {
-                    (view.0.range(first * stride..end * stride), view.1.range(start..start + unit.name_bytes))
-                };
+            // Until st_name is replaced it carries the extended section index.
+            if let Some(indices) = indices {
+                for ((sym, _), slot) in unit.entries.iter().zip(indices.as_chunks_mut::<4>().0) {
+                    if sym.st_shndx == SHN_XINDEX {
+                        *slot = if big_endian { sym.st_name.to_be_bytes() } else { sym.st_name.to_le_bytes() };
+                    }
+                }
+            }
+            if !class32 {
                 let batch = symbols64::Batch::new(unit.entries, symbols);
                 if staged {
                     if unnamed {
@@ -465,67 +467,18 @@ pub fn write_tail(
                 }
                 return Ok(());
             }
-            let symp = view.0.as_mut_ptr();
-            let strp = view.1.as_mut_ptr();
-            let (mut si, mut so) = (unit.symbol_index, unit.string_offset);
-            for &(mut sym, name) in unit.entries {
-                // Until now `st_name` carried the section's header index.
-                if let Some(shndx) = view.2
-                    && sym.st_shndx == SHN_XINDEX
-                {
-                    let index = sym.st_name;
-                    let bytes = if big_endian { index.to_be_bytes() } else { index.to_le_bytes() };
-                    // SAFETY: one entry per symbol, checked above; each
-                    // unit's symbol range is disjoint from the others'.
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), shndx.as_mut_ptr().add(si * 4), 4);
-                    }
-                }
-                sym.st_name = if unnamed {
-                    0
-                } else {
-                    u32::try_from(so).map_err(|_| Elf32RangeError::new("symbol-name offset"))?
-                };
-                let narrow = class32.then(|| Sym32::try_from(&sym)).transpose()?;
-                // SAFETY: unit ranges are disjoint by the prefix sums;
-                // each stays within the regions sized from the same
-                // sums. Names are copied with inline blocks —
-                // the average symbol name is a few dozen bytes, and a
-                // memcpy call's fixed dispatch dominated at that size
-                // (~100k calls per large link).
-                unsafe {
-                    let n = name.len();
-                    let (s, d) = (name.as_ptr(), strp.add(so));
-                    let mut i = 0;
-                    if n >= 16 {
-                        while i + 16 < n {
-                            d.add(i).cast::<u128>().write_unaligned(s.add(i).cast::<u128>().read_unaligned());
-                            i += 16;
-                        }
-                        d.add(n - 16).cast::<u128>().write_unaligned(s.add(n - 16).cast::<u128>().read_unaligned());
-                    } else if n >= 8 {
-                        while i + 8 < n {
-                            d.add(i).cast::<u64>().write_unaligned(s.add(i).cast::<u64>().read_unaligned());
-                            i += 8;
-                        }
-                        // Overlapping tail word covers the remainder.
-                        d.add(n - 8).cast::<u64>().write_unaligned(s.add(n - 8).cast::<u64>().read_unaligned());
-                    } else {
-                        while i < n {
-                            *d.add(i) = *s.add(i);
-                            i += 1;
-                        }
-                    }
-                    strp.add(so + n).write(0);
-                    let slot = symp.add(si * stride);
-                    if let Some(narrow) = narrow {
-                        slot.cast::<Sym32>().write_unaligned(narrow);
-                    } else {
-                        slot.cast::<Sym>().write_unaligned(sym);
-                    }
-                }
-                so += name.len() + 1;
-                si += 1;
+            let symbols: &mut [Sym32] = bytemuck::cast_slice_mut(symbols);
+            assert_eq!(symbols.len(), unit.entries.len());
+            let mut strings = strings;
+            let mut offset = start;
+            for (&(mut sym, name), slot) in unit.entries.iter().zip(symbols) {
+                sym.st_name = if unnamed { 0 } else { offset as u32 };
+                *slot = Sym32::try_from(&sym)?;
+                let (output, rest) = strings.split_at_mut(name.len() + 1);
+                strings = rest;
+                symbols64::copy_name(name, &mut output[..name.len()]);
+                output[name.len()] = 0;
+                offset += name.len() + 1;
             }
             Ok(())
         };
@@ -538,9 +491,7 @@ pub fn write_tail(
         if staged {
             let names: Vec<bald_output_strtab::NameUnit> =
                 units.iter().map(|unit| (unit.string_offset, unit.entries)).collect();
-            // SAFETY: every symbol unit has joined; the table is this pass's.
-            let strings = unsafe { view.1.range(0..strtab_len) };
-            let (chunks, hashed) = bald_output_strtab::write(par, &names, strings, strtab_off as usize, hash_id);
+            let (chunks, hashed) = bald_output_strtab::write(par, &names, str_region, strtab_off as usize, hash_id);
             background = bald_output_strtab::in_background(tail, tail_off, (strtab_off, strtab_size), false)
                 .map(|(range, handle)| (range, Some((chunks, hashed)), handle));
         } else if !compare_reused {

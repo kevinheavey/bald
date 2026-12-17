@@ -121,7 +121,7 @@ fn expected(arch: Arch, entries: &[(Sym, &[u8])], extended: bool) -> Vec<u8> {
 
 #[test]
 fn symbol_units_preserve_exact_bytes_across_formats_offsets_and_reuse() {
-    let names: Vec<Vec<u8>> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 129]
+    let names: Vec<Vec<u8>> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65, 129]
         .into_iter()
         .map(|n| (0..n).map(|i| (i % 251) as u8).collect())
         .collect();

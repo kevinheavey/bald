@@ -1,4 +1,4 @@
-// Native ELF64 symbol units without an extended-section-index table.
+// Native ELF64 symbol units. The caller handles any extended section indices.
 use bald_elf_abi::Sym;
 
 /// Entries ahead of the copy whose names are fetched.
@@ -48,7 +48,7 @@ impl<'a, 'link> Batch<'a, 'link> {
 }
 
 #[inline(always)]
-fn copy_name(source: &[u8], destination: &mut [u8]) {
+pub(super) fn copy_name(source: &[u8], destination: &mut [u8]) {
     let n = source.len();
     if n > 32 {
         let mut at = 0;
