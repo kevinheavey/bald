@@ -147,7 +147,11 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   config.CGOptLevel = static_cast<CodeGenOptLevel>(request.cgo);
   config.PTO.LoopVectorization = config.OptLevel > 1;
   config.PTO.SLPVectorization = config.OptLevel > 1;
-  if (request.has(wire::PreserveRelocationModel)) config.RelocModel = std::nullopt;
+  const bool macho = !inputs.files.empty()
+      && Triple(inputs.files.front()->getTargetTriple()).isOSBinFormatMachO();
+  // As in wasm-ld and ld.lld, an explicit -mllvm -relocation-model wins.
+  if (auto model = codegen::getExplicitRelocModel(); model && !coff && !macho) config.RelocModel = *model;
+  else if (request.has(wire::PreserveRelocationModel)) config.RelocModel = std::nullopt;
   else if (request.has(wire::Pic)) config.RelocModel = Reloc::PIC_;
   // Native targets need their default model (notably x64 COFF's image base).
   else if (!request.has(wire::Native) && !request.has(wire::PreserveRelocationModel)) config.RelocModel = Reloc::Static;
