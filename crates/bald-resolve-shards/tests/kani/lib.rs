@@ -1,5 +1,5 @@
 use super::{
-    Definition, Global, InputSymbolId, KEYED, NSHARDS, NameSketches, Occ, OccName, shard_of_hash, shard_offsets,
+    AtomicSketches, Definition, Global, InputSymbolId, KEYED, NSHARDS, Occ, OccName, shard_of_hash, shard_offsets,
 };
 use bald_elf_types::{STB_GLOBAL, STB_WEAK};
 use bald_input_types::GsymMeta;
@@ -28,7 +28,7 @@ fn ordinary_shards_preserve_file_order_and_winner() {
         let names = names[f].map(|v| v % 3);
         let meta = names.map(|name| GsymMeta { len: 1, flags: 0, h: u64::from(name & 1), c: u64::from(name) });
         let metas = &meta;
-        let sketches: Option<&NameSketches> = None;
+        let sketches: Option<&AtomicSketches> = None;
         let fg = 1;
         let slots = &mut [0; 2];
         let keys = ();

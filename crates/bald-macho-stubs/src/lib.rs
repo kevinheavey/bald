@@ -21,13 +21,19 @@ impl Pc {
 /// An import stub at `stub_addr` jumping through the slot at `slot_addr`;
 /// an error when the slot lies out of the instruction's reach.
 pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Result<()> {
-    let unreachable = || anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}");
+    encode_stub(out, arch, field, stub_addr, slot_addr)
+        .ok_or_else(|| anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}"))
+}
+
+// Keep the reachability decision and the emitted bytes together so Kani
+// can check every address pair without formatting a diagnostic.
+fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Option<()> {
     match arch {
         Arch::Arm64 => {
             // adrp x16, slot@page; ldr x16,[x16,slot@pageoff]; br x16.
             let pages = Pc::at(stub_addr, 0).pages(slot_addr);
             if !(-(1 << 20)..1 << 20).contains(&pages) {
-                return Err(unreachable());
+                return None;
             }
             Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0010, pages));
             let off12 = ((slot_addr & 0xfff) >> 3) as u32;
@@ -38,7 +44,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             // jmpq *disp(%rip): ff 25 <rel32 to the GOT slot from end of insn>.
             out[field] = 0xff;
             out[field + 1] = 0x25;
-            let rel = i32::try_from(Pc::at(stub_addr, 6).displacement(slot_addr)).map_err(|_| unreachable())?;
+            let rel = i32::try_from(Pc::at(stub_addr, 6).displacement(slot_addr)).ok()?;
             Le::put_at::<u32>(out, field + 2, rel as u32);
         }
         Arch::Arm => {
@@ -49,7 +55,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             Le::put_at::<u32>(out, field + 12, Pc::at(stub_addr, 12).displacement(slot_addr) as u32);
         }
     }
-    Ok(())
+    Some(())
 }
 
 /// Apple Clang names these undefined call targets `_objc_msgSend$selector`.
@@ -116,3 +122,6 @@ fn stubs_refuse_slots_out_of_reach() {
     write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x1_ffff_f000).unwrap();
     write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x2_0000_0000).unwrap_err();
 }
+
+#[cfg(kani)]
+mod proofs;

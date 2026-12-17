@@ -1110,7 +1110,9 @@ missing GNU bloom probe.
   acceptable candidate. Modelled paths and filesystem responses cover local and
   direct names and every split of up to four explicit and default directories
   through the production iterator, with symbolic presence and optional four-byte
-  identities.
+  identities. Both GNU path concatenation and LLD path joining map to the
+  candidate ID for that directory. This checks search order independently
+  of path spelling.
 
 * [X170](../crates/bald-wasm-replace-image/tests/kani/locals.rs) checks
   recording and reclaiming local function slots across two units with arbitrary
@@ -1190,7 +1192,8 @@ missing GNU bloom probe.
   no append. Constant-data defaults and overrides, explicit section and segment
   renames and representable address ranges vary. Production routing, binding and
   resolution use one-entry rename maps, borrowed names, real section extents and
-  a fixed output pair with append counting. Matching raw names spuriously
+  a fixed output pair with append counting. The harness checks the standalone
+  segment lookup for both a matching and an unrelated segment. Matching raw names spuriously
   creates an empty section.
 
 * [X192](../crates/bald-pe-incr-place/tests/kani/private_code.rs) checks two COFF
@@ -1282,7 +1285,8 @@ missing GNU bloom probe.
   separately.
 
 * [X212](../crates/bald-macho-core/tests/kani/patch_headers.rs) checks current
-  Mach-O placement, repair dispatch and the emitted section size for a matched
+  [Mach-O placement](../crates/bald-macho-incr-live/src/extent.rs), repair
+  dispatch and the emitted section size for a matched
   custom section. The allocation and both atom cursors span the full field
   widths. For an ordinary array, an oversized cursor must fail. Otherwise
   the allocation stays fixed and any required repair writes the cursor in

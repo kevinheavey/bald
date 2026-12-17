@@ -44,7 +44,7 @@ impl LibrarySearch<'_> {
             searched = true;
             (self.all_dirs(context).map(|dir| match context.lld() {
                 true => dir.join(name),
-                false => crate::gnu_candidate_path(dir, name.as_os_str()),
+                false => gnu_candidate_path(dir, name.as_os_str()),
             }))
             .find_map(|candidate| probe(candidate).ok())
             .unwrap_or(direct)

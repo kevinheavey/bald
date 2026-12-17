@@ -44,7 +44,7 @@ impl Sink {
     }
 }
 
-include!("../../../bald-macho-incr-place/src/place/extent.rs");
+include!("../../../bald-macho-incr-live/src/extent.rs");
 include!("../../../bald-macho-incr-body/src/headers.rs");
 
 #[kani::proof]
