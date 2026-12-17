@@ -1,0 +1,81 @@
+"""Stage matched MSVC Hostx64 tools privately for the Windows LTCG probes."""
+
+import argparse
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import unquote
+from urllib.request import urlopen
+from zipfile import ZipFile
+
+# Toolset directory, package version and VSIX hashes from the VS 2022 and
+# VS 2026 release manifests. CL, C2, LINK, LIB and the English resources
+# must come from the same toolset. Directory versions and file versions differ.
+PACKAGES = (
+    "Tools.HostX64.TargetX64.base",
+    "Tools.HostX64.TargetX64.Res.base.enu",
+    "Premium.Tools.HostX64.TargetX64.base",
+)
+TOOLSETS = {
+    "14.35": ("14.35.32215", "14.35.17.5", (
+        ("90116cfe-2a21-46fe-bf66-459e56aefe3a", "e7eaebb1457b214c99686c7679767c65031ba86853b01eab99bf3e7a9765b3aa"),
+        ("90116cfe-2a21-46fe-bf66-459e56aefe3a", "b96f3d1432da33a840a25ab43a91fe1990ce6a6c0208380512c8c34b66ac3310"),
+        ("90116cfe-2a21-46fe-bf66-459e56aefe3a", "abdfb5b60847e67f5381c6185afb9513ac85a6eb1c2e4dc8db7e17cbc8b0b6e6"),
+    )),
+    "14.44": ("14.44.35207", "14.44.17.14", (
+        ("68398668-2749-47a9-a7be-0f777acfa4bf", "fb0eb9097fcac86ae264917fa543aecb6ab88c6656f29d912de56bfde802c541"),
+        ("68398668-2749-47a9-a7be-0f777acfa4bf", "aa79883c5534acad5f506f66a6e4f40c0a1f89b6867c3733d82583c34d7f0b30"),
+        ("4d5e22ab-db0c-44ef-b284-9b0fa49ac89d", "4988bf20f7d6bb0bd6b78cc7d7131e97c9f8fe5779a8a2ed20b7d5ebc8ff9cb8"),
+    )),
+    "14.50": ("14.50.35717", "14.50.18.0", (
+        ("89b793c0-0793-4f10-9119-2f5101345b63", "67432e2b6d93d4f629d445f4c4b0e2baf195e1faab500897c85d6de7bc3dae1c"),
+        ("89b793c0-0793-4f10-9119-2f5101345b63", "c0c3d4c72da96a693cfd736854e1427623d77aa37548248bb5fd1997ed4d79ed"),
+        ("eef0996f-4334-4b1a-a344-4d13e27ac052", "5f4c10159dc23fab9bb90ef87054e8691b317470d2095aa0168361c4755c8440"),
+    )),
+    "14.51": ("14.51.36231", "14.51", (
+        ("aad09a18-fd5d-45d3-91e5-9fc87e932d9f", "f29d62a40d2785b7cc8cc55135af1162455e29508ae596dd7b128dacb0d0e3db"),
+        ("aad09a18-fd5d-45d3-91e5-9fc87e932d9f", "e6b9fefcd418fb94229d197cb21e83b9c4597b951cd6362979ec254bb66b52b1"),
+        ("a62262cf-b9f6-4770-9454-7372ad8fcec0", "db62346a0b1ca1479f94baf77c82531ebe03dabcb679cb068a38891c062ef313"),
+    )),
+    "14.52": ("14.52.37025", "14.52", (
+        ("46b417e6-7d6b-4378-ac91-3797f9bff50f", "0386d1aee8fe2a6800220cae6a2d3b68a2e658557b5ac53dd7bf86eee8044605"),
+        ("46b417e6-7d6b-4378-ac91-3797f9bff50f", "653d33eb66df4e71e3bcaedfa00ac0de0e1934b0c2a17ed87e3ad99568c49b59"),
+        ("aad09a18-fd5d-45d3-91e5-9fc87e932d9f", "9f0c6d49eed2d1bd1202022f515ac6ecb2e3e8a886605691be836a5817dcb54a"),
+    )),
+}
+
+
+def stage(destination, toolset="14.44"):
+    directory, version, packages = TOOLSETS[toolset]
+    prefix = f"Contents/VC/Tools/MSVC/{directory}/bin/Hostx64/x64/"
+    destination = destination.resolve()
+    destination.mkdir(parents=True, exist_ok=False)
+    for package, (release, digest) in zip(PACKAGES, packages, strict=True):
+        name = f"Microsoft.VC.{version}.{package}.vsix"
+        url = f"https://download.visualstudio.microsoft.com/download/pr/{release}/{digest}/{name}"
+        print(f"Fetching {name}", flush=True)
+        with urlopen(url, timeout=90) as response:
+            data = response.read()
+        if sha256(data).hexdigest() != digest:
+            raise ValueError(f"SHA-256 mismatch for {name}")
+        with ZipFile(BytesIO(data)) as archive:
+            for member in archive.infolist():
+                path = unquote(member.filename)
+                if member.is_dir() or not path.startswith(prefix):
+                    continue
+                output = (destination / path[len(prefix):]).resolve()
+                if not output.is_relative_to(destination):
+                    raise ValueError(f"Invalid tool path {path}")
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(archive.read(member))
+    for tool in ("cl.exe", "c1.dll", "c1xx.dll", "c2.dll", "mspdbcore.dll", "link.exe", "lib.exe", "1033/linkui.dll"):
+        if not (destination / tool).is_file():
+            raise FileNotFoundError(tool)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--toolset", choices=TOOLSETS, default="14.44")
+    args = parser.parse_args()
+    stage(args.destination, args.toolset)

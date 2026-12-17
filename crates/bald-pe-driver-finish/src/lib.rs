@@ -21,6 +21,7 @@ pub fn finish<'link>(
     request: &LinkRequest<'_, '_>,
     loaded: LoadedInputs<'link>,
     timer: &mut bald_timing::Timer,
+    implicit_ltcg: bool,
 ) -> Result<()> {
     let lld = request.lld();
     let (msvc_map_files, lld_map_files): (Vec<_>, Vec<_>) =
@@ -275,7 +276,9 @@ pub fn finish<'link>(
     // which receives it when it records its state.
     // The stripped companion is regenerated on a changed link. Exact null
     // links use the separate output proof and need no patch records.
-    let record_patches = input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none();
+    // A /GL retry discovered after cache setup must also skip recording
+    // patch data for C2's temporary objects.
+    let record_patches = !implicit_ltcg && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none();
     let (archive_sender, archive_receiver) = (incremental && record_patches).then(std::sync::mpsc::channel).unzip();
     // A patch would leave the checksum, hashed timestamp, function order and
     // hot-patch padding stale: these links are always full.
@@ -398,7 +401,7 @@ pub fn finish<'link>(
         dependent_load_flags: pe_args.dependent_load_flags,
         force_unresolved: pe_args.force_unresolved || noinhibit_exec,
         force_multiple: pe_args.force_multiple || noinhibit_exec,
-        msvc_weak: pe_args.msvc_weak_defaults(),
+        msvc_weak: loaded.msvc_weak,
         strict_msvc_absolutes: pe_args.native_msvc && !request.allow_multiple_definitions(),
         duplicate_weak: request.diagnose_duplicate_weak().then_some(pe_args.force_multiple),
         order: pe_args.order.clone(),

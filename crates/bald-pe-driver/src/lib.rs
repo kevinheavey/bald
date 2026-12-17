@@ -14,7 +14,7 @@ pub fn link<'link>(
 ) -> bald_error_core::Result<()> {
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
     let result = link_inner(par, input_context, cache_commit, request, timer).with_kind(ErrorKind::InvalidInput);
-    // `/lldemit` writes no image for a later link to relink.
+    // Emission-only links and /GL retries have no reusable image proof.
     if result.as_ref().is_ok_and(|&linked| linked) {
         bald_pe_relink_artifact::record(input_context, cache_commit, request);
     }
@@ -32,7 +32,25 @@ fn link_inner<'link>(
     if bald_pe_driver_entry::import_only::run(par, input_context, request)? {
         return Ok(false);
     }
-    let (mut loaded, _compact_arena) = bald_pe_driver_load::load(par, input_context, request, timer)?;
+    let pe = request.options;
+    let mut implicit_ltcg = false;
+    let (mut loaded, _compact_arena) = match bald_pe_driver_load::load(par, input_context, request, timer, false) {
+        Err(error)
+            if pe.lld_link
+                && !pe.lld_mingw
+                && !pe.msvc_c2
+                && !pe.msvc_ltcg_off
+                && pe.msvc_ltcg.is_none()
+                && error.is::<bald_coff::MsvcGl>() =>
+        {
+            // LINK restarts once when ordinary extraction reaches a /GL input.
+            // Neither the toolset nor C2's transient objects are in the cache key.
+            bald_input_cache_state::veto_null(input_context.cache_recorder());
+            implicit_ltcg = true;
+            bald_pe_driver_load::load(par, input_context, request, timer, true)?
+        }
+        result => result?,
+    };
     // `/lldemit:llvm` or `/lldemit:asm`: what LTO emitted is the output.
     if let Some(files) = loaded.lto_emitted.take() {
         for (path, bytes) in files {
@@ -40,7 +58,7 @@ fn link_inner<'link>(
         }
         return Ok(false);
     }
-    if request.retry_archive_selection {
+    if request.retry_archive_selection && !implicit_ltcg {
         // The inputs this load read with the identity the cache recorded:
         // their objects are the ones the state describes.
         let cache = input_context.cache_read();
@@ -90,7 +108,7 @@ fn link_inner<'link>(
             })?;
             timer.phase("pe-selection-reparse");
         }
-        bald_pe_driver_finish::finish(par, input_context, request, loaded, timer)
+        bald_pe_driver_finish::finish(par, input_context, request, loaded, timer, implicit_ltcg)
     };
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))
@@ -99,5 +117,5 @@ fn link_inner<'link>(
     } else {
         finish(par)
     }
-    .map(|()| true)
+    .map(|()| !implicit_ltcg)
 }

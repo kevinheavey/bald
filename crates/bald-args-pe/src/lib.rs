@@ -158,6 +158,14 @@ pub struct PeArgs {
     /// Set while GNU's `--enable-runtime-pseudo-reloc-v1` is the last
     /// pseudo-relocation choice; it is refused once parsing ends.
     pub runtime_pseudo_reloc_v1: bool,
+    /// Explicit backend for experimental MSVC /GL input.
+    pub msvc_ltcg: Option<PathBuf>,
+    pub msvc_c2: bool,
+    /// Explicit /LTCG:OFF also suppresses the automatic /GL retry.
+    pub msvc_ltcg_off: bool,
+    /// /LTCG:INCREMENTAL selects C2's incremental code generation strategy.
+    /// Independent of PE incremental linking and Bald's relink cache.
+    pub msvc_incremental_codegen: bool,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,
@@ -375,8 +383,16 @@ impl PeArgs {
         self.machine.is_some() || self.lto_cache.is_some() || self.vfs_overlay.is_some()
     }
 
-    pub fn msvc_weak_defaults(&self) -> bool {
-        self.native_msvc && !self.force_multiple && self.allow_duplicate_weak.is_none()
+    pub fn set_ltcg(&mut self, mode: Option<&str>) {
+        self.msvc_incremental_codegen = mode == Some("incremental");
+        self.msvc_ltcg_off = mode == Some("off");
+        if self.msvc_ltcg.is_none() {
+            self.msvc_c2 = !self.msvc_ltcg_off;
+        }
+    }
+
+    pub fn msvc_weak_defaults(&self, direct_c2: bool) -> bool {
+        (self.native_msvc || direct_c2) && !self.force_multiple && self.allow_duplicate_weak.is_none()
     }
 
     #[inline]

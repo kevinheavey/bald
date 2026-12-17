@@ -1,0 +1,21 @@
+[package]
+name = "bald-pe-msvc-ltcg"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-coff.workspace = true
+bald-coff-archive.workspace = true
+bald-pe-implib-archive.workspace = true
+bald-coff-types.workspace = true
+bald-codeview-types.workspace = true
+rustc-hash.workspace = true

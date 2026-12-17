@@ -7,6 +7,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
+use bald_coff_types::sections::long_section_name;
 use bald_coff_types::{
     IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC,
     IMAGE_SYM_CLASS_WEAK_EXTERNAL,
@@ -199,22 +200,6 @@ pub fn append(
     Le::put_at::<u32>(file, coff + 12, count);
     file.extend_from_slice(&records);
     file.extend_from_slice(&strings);
-}
-
-// Adjacent names in descending reversed-byte order expose every suffix match.
-// COFF reserves // followed by six base-64 digits for large string offsets.
-fn long_section_name(offset: usize) -> Vec<u8> {
-    if offset <= 9_999_999 {
-        return format!("/{offset}").into_bytes();
-    }
-    let mut name = b"//AAAAAA".to_vec();
-    let mut offset = offset;
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for digit in name[2..].iter_mut().rev() {
-        *digit = DIGITS[offset & 63];
-        offset >>= 6;
-    }
-    name
 }
 
 // A site's GNU fallback must never be emitted as an absolute definition.

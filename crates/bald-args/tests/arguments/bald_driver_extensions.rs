@@ -186,3 +186,43 @@ fn lld_link_profile_sort_demangling_and_pseudo_relocations_default_on() {
     assert!(disabled.no_demangle);
     assert!(disabled.disable_runtime_pseudo_reloc);
 }
+
+#[test]
+fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
+    let tool = std::env::current_dir().unwrap().join("link.exe");
+    for mode in ["/LTCG", "/ltcg:incremental"] {
+        let automatic = parse("lld-link", &[mode]);
+        assert!(automatic.pe.msvc_c2);
+        assert!(automatic.pe.msvc_ltcg.is_none());
+        assert_eq!(automatic.common.cache.as_deref(), Some("0"));
+    }
+    let disabled = parse("lld-link", &["/ltcg", "/ltcg:off"]);
+    assert!(!disabled.pe.msvc_c2 && disabled.pe.msvc_ltcg_off);
+    assert!(!parse("lld-link", &["/ltcg:off", "/ltcg"]).pe.msvc_ltcg_off);
+    assert!(!parse("lld-link", &[]).pe.msvc_ltcg_off);
+    let flag = format!("--msvc-ltcg={}", tool.display());
+    assert!(!parse("lld-link", &[&flag, "/ltcg"]).pe.msvc_c2);
+    let args = parse("lld-link", &[&flag]);
+    assert_eq!(args.pe.msvc_ltcg.as_deref(), Some(tool.as_path()));
+    assert_eq!(args.common.cache.as_deref(), Some("0"));
+    assert!(!args.pe.msvc_c2);
+    let direct = format!("--msvc-c2={}", tool.display());
+    let args = parse("lld-link", &[&direct]);
+    assert!(args.pe.msvc_c2);
+    assert!(!args.pe.msvc_incremental_codegen);
+    let requested = parse("lld-link", &["/LTCG:INCREMENTAL", &direct, "/incremental:no"]);
+    assert!(requested.pe.msvc_incremental_codegen);
+    assert_eq!(requested.common.cache.as_deref(), Some("0"));
+    assert!(!parse("lld-link", &[&direct, "/ltcg:incremental", "/ltcg"]).pe.msvc_incremental_codegen);
+    assert_eq!(args.common.cache.as_deref(), Some("0"));
+    for flags in [
+        vec!["--msvc-ltcg=link.exe"],
+        vec!["--msvc-c2=helper.exe"],
+        vec![&flag, &flag],
+        vec![&flag, &direct],
+        vec![&direct, "--cache=1"],
+        vec![&flag, "--cache=1"],
+    ] {
+        assert!(crate::support::driver("lld-link", flags.into_iter().chain(["a.obj"])).is_err());
+    }
+}

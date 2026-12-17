@@ -378,6 +378,10 @@ impl<'a> InputContext<'a> {
             _ => Ok(()),
         }
     }
+    /// Whether original input names can be resolved directly on the host.
+    pub fn host_input_paths(&self) -> bool {
+        self.opened.is_empty() && self.remap.is_none() && self.chroot.is_none()
+    }
     /// Where the filesystem finds the logical `path` (see `bald_chroot`).
     #[inline]
     pub fn resolve<'p>(&self, path: &'p Path) -> std::borrow::Cow<'p, Path> {

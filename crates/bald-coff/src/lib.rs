@@ -645,6 +645,16 @@ impl<'a> CoffObject<'a> {
         self.relocations[section_index].iter()
     }
 }
+/// Request a second pass only on reaching a selected /GL object.
+#[derive(Debug)]
+pub struct MsvcGl;
+
+impl std::fmt::Display for MsvcGl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MSVC /GL input requires /LTCG")
+    }
+}
+
 /// An object's file header, where its section headers start, and its
 /// symbol record size (bigobj's are 20 bytes).
 fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, SymbolFormat)> {
@@ -654,9 +664,10 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
     // Archive headers can be unaligned; sec_off includes the optional header.
     let bigobj = bald_coff_archive::is_bigobj(data);
     if !bigobj && data.starts_with(&[0, 0, 0xff, 0xff]) {
-        return Err(bald_error::unsupported(format!(
+        let error = bald_error::unsupported(format!(
             "{name}: not a native COFF object (an MSVC /GL object?); recompile without /GL"
-        )));
+        ));
+        return Err(if bald_coff_archive::is_msvc_gl(data) { error.context(MsvcGl) } else { error });
     }
     let (header, sec_off, symbol_format) = if bigobj {
         let h = FixedRecord::<56>::at(data, 0).context("truncated bigobj header")?;

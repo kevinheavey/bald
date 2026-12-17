@@ -1,0 +1,95 @@
+name: MSVC LTCG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci-ltcg/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      # MSVC LTCG is independent of the optional LLVM LTO adapter.
+      - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
+      - run: cargo test --locked --profile ci-test -p bald-c2 --lib
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bald-pe
+          path: target/ci-test/bald-pe.exe
+          retention-days: 1
+
+  projects:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: ${{ matrix.project == 'llvm' && 70 || 35 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [cmake, msbuild, sqlite, cpython, openssl, llvm, vcpkg]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-pe
+      - run: python -u scripts/windows-ltcg-projects.py bald-pe.exe ${{ matrix.project }}
+
+  msvc-ltcg:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-pe
+          path: target/ci-test
+      - name: Check LINK and direct C2, including bigobj and PDBs
+        run: ./scripts/ci/windows-ltcg.ps1 -Bald target/ci-test/bald-pe.exe -Versions
+      - name: Validate the newest installed x64 compiler and C2 together
+        shell: pwsh
+        run: |
+          # A second VsDevCmd can inherit the pinned VCToolsVersion. Select
+          # the newest complete x64 toolset and keep the runner's Windows SDK.
+          $tools = Get-ChildItem "$env:VSINSTALLDIR\VC\Tools\MSVC" -Directory |
+            Where-Object {
+              $_.Name -match '^14\.\d+\.\d+$' -and
+              (Test-Path "$($_.FullName)\bin\Hostx64\x64\c2.dll") -and
+              (Test-Path "$($_.FullName)\include\vector") -and
+              (Test-Path "$($_.FullName)\lib\x64\libcmt.lib")
+            } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (-not $tools) { throw 'No complete x64 MSVC installation' }
+          $old = $env:VCToolsInstallDir.TrimEnd('\')
+          $env:VCToolsInstallDir = $tools.FullName
+          $env:VCToolsVersion = $tools.Name
+          $env:PATH = "$env:VCToolsInstallDir\bin\Hostx64\x64;$env:PATH"
+          $env:INCLUDE = "$env:VCToolsInstallDir\include;" + (($env:INCLUDE -split ';' | Where-Object { $_ -notlike "$old\*" }) -join ';')
+          $env:LIB = "$env:VCToolsInstallDir\lib\x64;" + (($env:LIB -split ';' | Where-Object { $_ -notlike "$old\*" }) -join ';')
+          ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
+      - name: Show probe diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:TEMP\bald-ltcg-*\*\probe.log" | ForEach-Object {
+            Write-Host $_.FullName
+            Get-Content $_.FullName -Tail 20
+          }

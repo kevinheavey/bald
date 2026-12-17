@@ -281,6 +281,9 @@ pub fn handle(
             no_value()?;
             pe.print_search_paths = true;
         }
+        "ltcg" if matches!(value_lower.as_deref(), None | Some("incremental" | "off")) => {
+            pe.set_ltcg(value_lower.as_deref());
+        }
         "lldltocachepolicy" => {
             let Some(policy) = value else {
                 return Err(msg(format!("{arg} requires a value")));

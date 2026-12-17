@@ -29,6 +29,7 @@ pub fn load<'link>(
     input_context: &InputContext<'link>,
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
+    implicit_ltcg: bool,
 ) -> Result<(LoadedInputs<'link>, Option<CompactArena<'link>>)> {
     timer.phase("pe-init");
     let LinkRequest { common, options: pe_args, undefined, require_defined, wrap, defsyms, defsym_aliases, .. } =
@@ -55,25 +56,21 @@ pub fn load<'link>(
     if let Some(message) = request.side_output_conflict() {
         bail!("{message}");
     }
-    if pe_args.entry.omitted() && !dll {
-        bail!("/noentry must be specified with /dll");
-    }
+    anyhow::ensure!(dll || !pe_args.entry.omitted(), "/noentry must be specified with /dll");
     let wdm = pe_args.driver_wdm && pe_args.lld_link;
     let msvc_entries = pe_args.lld_link && !pe_args.lld_mingw;
-    let driver = if request.ld_lld {
-        EntryDriver::LdLld
-    } else if pe_args.lld_link {
-        EntryDriver::LldLink
-    } else {
-        EntryDriver::Gnu
+    let driver = match (request.ld_lld, pe_args.lld_link) {
+        (true, _) => EntryDriver::LdLld,
+        (_, true) => EntryDriver::LldLink,
+        _ => EntryDriver::Gnu,
     };
     let decorate = |name: &str, defaulted: bool| {
-        let choice = match (defaulted, dll) {
+        match (defaulted, dll) {
             (false, _) => I386Entry::Explicit(name),
             (true, false) => I386Entry::Startup(name),
             (true, true) => I386Entry::DllStartup { msvc: msvc_entries },
-        };
-        choice.decorate(driver)
+        }
+        .decorate(driver)
     };
     let default_entry = match (dll, msvc_entries, wdm) {
         (true, false, _) => "DllMainCRTStartup",
@@ -93,7 +90,8 @@ pub fn load<'link>(
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     let mut modes = Vec::new();
     let mut module_definition: Option<ModuleDefinition> = None;
-    let mut definition_inputs: rustc_hash::FxHashSet<std::path::PathBuf> = Default::default();
+    let mut def_data = None;
+    let mut definition_inputs = rustc_hash::FxHashSet::default();
     let mut definition_ranges = Vec::new();
     let mut import_definitions = Vec::new();
     let is_file = inputs::file_probe(par, inputs, overlay.is_none(), input_context.cache_recorder());
@@ -156,6 +154,7 @@ pub fn load<'link>(
                         mmap_input(par, input_context, &path)
                     }
                     .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
+                    def_data = Some(data);
                     let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
                     warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
                     if gnu {
@@ -296,9 +295,12 @@ pub fn load<'link>(
         object_datas.push(archive);
         object_modes.push(InputMode::default());
     }
-    paths = object_paths;
-    datas = object_datas;
-    // Like lld-link: `/machine`, else the first object's (not any library's).
+    (paths, datas) = (object_paths, object_datas);
+    let definition = def_data.zip(module_definition.as_ref());
+    let staged = (&mut paths, &mut datas, &mut object_modes);
+    let phase = &mut |name| timer.phase(name);
+    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
+    let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
     let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));
     let mut i386 = machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386);
@@ -396,7 +398,7 @@ pub fn load<'link>(
             !pe_args.lld_link || pe_args.lld_mingw,
             request.allow_multiple_definitions(),
             request.diagnose_duplicate_weak(),
-            pe_args.msvc_weak_defaults(),
+            msvc_weak,
         ),
     )
     .with_gnu_comdats(gnu)
@@ -408,7 +410,7 @@ pub fn load<'link>(
         (request.allow_multiple_definitions(), pe_args.force_multiple || request.noinhibit_exec),
         &mut warnings,
     )?;
-    let mut command_directives = pe_args.directives.clone();
+    let mut command_directives = pe_args.directives.iter().cloned().chain(ltcg.defaults).collect::<Vec<_>>();
     if pe_args.lld_link && pe_args.entry.omitted() && common.entry.requested() {
         let root = if i386 {
             I386Entry::Explicit(common.entry.text()).decorate(EntryDriver::LldLink)
@@ -428,11 +430,8 @@ pub fn load<'link>(
     }
     append_definition_directives(&mut command_directives, module_definition.as_ref());
     if !pe_args.delay_load.is_empty() {
-        command_directives.push(if i386 {
-            DirectiveOption::Include.spell_str("___delayLoadHelper2@8")
-        } else {
-            DirectiveOption::Include.spell_str("__delayLoadHelper2")
-        });
+        let helper = if i386 { "___delayLoadHelper2@8" } else { "__delayLoadHelper2" };
+        command_directives.push(DirectiveOption::Include.spell_str(helper));
     }
     let optional_start = command_directives.len();
     let imported_directives = whole_directives.len();
@@ -451,9 +450,7 @@ pub fn load<'link>(
             whole_directives.push(DirectiveOption::Include.spell(&name));
         }
     }
-    for name in require_defined {
-        command_directives.push(DirectiveOption::Include.spell_str(name));
-    }
+    command_directives.extend(require_defined.iter().map(|name| DirectiveOption::Include.spell_str(name)));
     bald_pe_command_symbols::append_alias_directives(&mut command_directives, defsym_aliases, gnu);
     let source_input_count = paths.len();
     if !command_directives.is_empty() || !whole_directives.is_empty() || !defsyms.is_empty() {
@@ -888,12 +885,16 @@ pub fn load<'link>(
         })
         .collect::<Result<Vec<_>>>()?;
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
+    if !ltcg.required.is_empty() && !pe_args.force_unresolved && !request.noinhibit_exec {
+        inputs::msvc::check_required(&ltcg.required, &objects, &imports)?;
+    }
     // pep.em fixes up silently; only i386 warns.
     stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings && i386, pe_args.lld_link, &mut warnings);
     bald_pe_input_policy::script(&request.script_machines, request.script_sections, &objects)?;
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
+            msvc_weak,
             symbol_names: Some(symbol_names),
             implicit_assignments,
             objects,
@@ -946,6 +947,5 @@ fn append_definition_directives(command: &mut Vec<String>, definition: Option<&M
         command.extend(definition.directives.iter().cloned());
     }
 }
-
 #[cfg(kani)]
 mod proofs;

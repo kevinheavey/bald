@@ -665,6 +665,14 @@ fn parse_bsd_linker_member<'a>(body: &'a [u8], index: &mut Vec<(&'a [u8], u64)>,
     Ok(())
 }
 
+pub const MSVC_GL_CLASS: [u8; 16] =
+    [0x38, 0xfe, 0xb3, 0x0c, 0xa5, 0xd9, 0xab, 0x4d, 0xac, 0x9b, 0xd6, 0xb6, 0x22, 0x26, 0x53, 0xc2];
+
+/// Short imports and bigobj share the anonymous prefix but differ in version and class.
+pub fn is_msvc_gl(data: &[u8]) -> bool {
+    data.starts_with(&[0, 0, 255, 255, 1, 0]) && data.get(12..28) == Some(&MSVC_GL_CLASS)
+}
+
 #[doc(hidden)]
 pub fn is_bigobj(body: &[u8]) -> bool {
     body.starts_with(&[0, 0, 0xff, 0xff])

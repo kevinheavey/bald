@@ -1125,6 +1125,9 @@ bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "8.0.0" }
 bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "9.0.0" }
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "12.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "2.0.0" }
+bald-c2 = { path = "crates/bald-c2", version = "1.0.0" }
+bald-c2-inputs = { path = "crates/bald-c2-inputs", version = "1.0.0" }
+bald-pe-msvc-ltcg = { path = "crates/bald-pe-msvc-ltcg", version = "1.0.0" }
 bald-pe-msvc-dirs = { path = "crates/bald-pe-msvc-dirs", version = "1.1.0" }
 bald-pe-names = { path = "crates/bald-pe-names", version = "5.0.0" }
 bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "12.0.0" }

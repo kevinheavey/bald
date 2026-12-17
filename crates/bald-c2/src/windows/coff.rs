@@ -1,0 +1,189 @@
+//! Preserve section, symbol and auxiliary indices verbatim. Both CodeView
+//! and relocations refer to them. Use explicit little-endian field offsets
+//! rather than casting potentially unaligned COFF records to Rust types.
+use super::Ptr;
+use anyhow::{Result, bail, ensure};
+const HEADER: usize = 40;
+
+fn put(bytes: &mut [u8], at: usize, n: u32) {
+    bytes[at..at + 4].copy_from_slice(&n.to_le_bytes());
+}
+fn short(bytes: &mut [u8], at: usize, n: u16) {
+    bytes[at..at + 2].copy_from_slice(&n.to_le_bytes());
+}
+// Keep the indexed section interface alive, never a borrowed C2 span.
+// This lets us size the entire object before copying any section payload.
+struct Section {
+    handle: Ptr,
+    raw: usize,
+    directives: bool,
+    relocations: usize,
+}
+
+impl Drop for Section {
+    fn drop(&mut self) {
+        self.handle.release();
+    }
+}
+
+fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Result<()> {
+    if expected == 0 {
+        return Ok(());
+    }
+    section.get(slot)?.bytes(|data| {
+        ensure!(data.len() == expected, "unexpected section or relocation size");
+        bytes.extend_from_slice(data);
+        Ok(())
+    })?
+}
+
+pub(super) fn write(image: Ptr, machine: u16, directives: &[u8]) -> Result<Vec<u8>> {
+    let count = image.value(4)?;
+    let symbols = image.value(7)?;
+    let big = count > 0xfeff;
+    let header = if big { 56 } else { 20 };
+    let start = header + HEADER * count as usize;
+    let width = if big { 20 } else { 18 };
+    let mut offset = start;
+    let symbol_bytes = symbols as usize * width;
+    u32::try_from(start + symbol_bytes + 4)?;
+    let mut headers = vec![0; start];
+    let mut sections = Vec::with_capacity(count as usize);
+    // Section names and symbol names share one length-prefixed table.
+    let mut strings = vec![0; 4];
+    let mut added = false;
+    for i in 0..count {
+        let s = image.indexed(10, i + 1)?;
+        let mut section = Section { handle: s, raw: 0, directives: false, relocations: 0 };
+        let at = header + i as usize * HEADER;
+        let is_directive = s.get(14)?.bytes(|data| {
+            let name = super::trim(data);
+            if name.len() <= 8 {
+                headers[at..at + name.len()].copy_from_slice(name);
+            } else {
+                let field = bald_coff_types::sections::long_section_name(strings.len());
+                headers[at..at + field.len()].copy_from_slice(&field);
+                strings.extend_from_slice(name);
+                strings.push(0);
+            }
+            name == b".drectve"
+        })?;
+        let flags = s.value(4)?;
+        put(&mut headers, at + 36, flags);
+        let mut size = s.value(3)?;
+        if flags & 0x80 == 0 {
+            section.raw = size as usize;
+            if !added && is_directive {
+                section.directives = true;
+                size = u32::try_from(section.raw + directives.len())?;
+                added = true;
+            }
+            if size != 0 {
+                put(&mut headers, at + 20, u32::try_from(offset)?);
+                offset += size as usize;
+            }
+        }
+        put(&mut headers, at + 16, size);
+        let n = s.value(6)?;
+        if n != 0 {
+            put(&mut headers, at + 24, u32::try_from(offset)?);
+            short(&mut headers, at + 32, n.min(65535) as u16);
+            section.relocations = n as usize * 10;
+            offset += section.relocations;
+        }
+        sections.push(section);
+    }
+    ensure!(added || directives.is_empty(), "missing directive section");
+    let table = u32::try_from(offset)?;
+    if big {
+        short(&mut headers, 2, 0xffff);
+        short(&mut headers, 4, 2);
+        short(&mut headers, 6, machine);
+        headers[12..28].copy_from_slice(&[
+            0xc7, 0xa1, 0xba, 0xd1, 0xee, 0xba, 0xa9, 0x4b, 0xaf, 0x20, 0xfa, 0xf6, 0x6a, 0xa4, 0xdc, 0xb8,
+        ]);
+        put(&mut headers, 44, count);
+        put(&mut headers, 48, table);
+        put(&mut headers, 52, symbols);
+    } else {
+        short(&mut headers, 0, machine);
+        short(&mut headers, 2, count as u16);
+        put(&mut headers, 8, table);
+        put(&mut headers, 12, symbols);
+    }
+    let records = image.get(13)?;
+    let mut symtab = Vec::with_capacity(symbol_bytes);
+    let mut i = 0;
+    while i < symbols {
+        let symbol = records.indexed(4, i)?;
+        let mut rec = [0; 20];
+        symbol.get(8)?.bytes(|data| {
+            let name = super::trim(data);
+            if name.len() <= 8 {
+                rec[..name.len()].copy_from_slice(name);
+            } else {
+                put(&mut rec, 4, u32::try_from(strings.len())?);
+                strings.extend_from_slice(name);
+                strings.push(0);
+            }
+            Ok::<_, anyhow::Error>(())
+        })??;
+        let storage = symbol.value(6)? as u8;
+        let section = symbol.value(4)?;
+        ensure!(section <= count || section >= u32::MAX - 1, "invalid COFF symbol section");
+        put(&mut rec, 8, symbol.value(11)?);
+        put(&mut rec, 12, section);
+        short(&mut rec, width - 4, symbol.value(10)? as u16);
+        rec[width - 2] = storage;
+        let aux = symbol.value(3)?;
+        ensure!(aux <= 1 && aux < symbols - i, "unsupported auxiliary count");
+        rec[width - 1] = aux as u8;
+        symtab.extend_from_slice(&rec[..width]);
+        if aux != 0 {
+            let items = symbol.get(12)?;
+            let Some(extra) = items.next()? else { bail!("missing auxiliary symbol") };
+            let mut record = [0; 20];
+            if storage == 3 && section != 0 && section <= count {
+                let at = header + (section - 1) as usize * HEADER;
+                record[..4].copy_from_slice(&headers[at + 16..at + 20]);
+                record[4..6].copy_from_slice(&headers[at + 32..at + 34]);
+                put(&mut record, 8, extra.value(8)?);
+                let associated = extra.value(9)?;
+                short(&mut record, 12, associated as u16);
+                short(&mut record, 16, (associated >> 16) as u16);
+                record[14] = extra.value(10)? as u8;
+                ensure!(record[14] != 5 || (1..=count).contains(&associated), "invalid associative COMDAT");
+            } else if storage == 105 {
+                put(&mut record, 0, extra.value(11)?);
+                put(&mut record, 4, extra.value(14)?);
+            } else {
+                bail!("unsupported auxiliary symbol class");
+            }
+            symtab.extend_from_slice(&record[..width]);
+            extra.release();
+            items.release();
+        }
+        i += 1 + aux;
+        symbol.release();
+    }
+    records.release();
+    let size = u32::try_from(strings.len())?;
+    put(&mut strings, 0, size);
+    // Large Vec growth on Windows allocates and copies the entire prefix.
+    // All offsets and both table lengths are known now, including long names.
+    let total = offset + symtab.len() + strings.len();
+    u32::try_from(total)?;
+    let mut bytes = Vec::with_capacity(total);
+    bytes.extend_from_slice(&headers);
+    for section in sections {
+        append(section.handle, 9, &mut bytes, section.raw)?;
+        if section.directives {
+            bytes.extend_from_slice(directives);
+        }
+        append(section.handle, 12, &mut bytes, section.relocations)?;
+    }
+    debug_assert_eq!(bytes.len(), offset);
+    bytes.extend_from_slice(&symtab);
+    bytes.extend_from_slice(&strings);
+    Ok(bytes)
+}

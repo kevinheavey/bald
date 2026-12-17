@@ -1,0 +1,724 @@
+# Experimental MSVC LTCG
+
+The MSVC-style PE driver recognizes MSVC `/GL` objects and selected library
+members. Pass `/LTCG` to start code generation immediately. Without it, Bald
+retries input loading once when native extraction reaches a whole-program
+object. An unused archive member does not trigger the retry. `/LTCG:OFF`
+disables automatic detection.
+
+On x64 Windows Bald loads Microsoft's `c2.dll` directly. Linux Bald runs the
+same Rust backend in a Windows companion under Wine. Neither path runs LINK
+or creates a temporary PE image. Native-only inputs skip C2 entirely.
+
+The toolset must match the one that compiled the inputs. Requesting LTCG
+disables Bald's relink cache. An implicit retry prevents reuse of the image
+and skips recording patches for the generated objects. The existing explicit `--msvc-c2=<helper>`
+and [`--msvc-ltcg=<link.exe>`](#microsoft-link-backend) options still take
+precedence for callers that already supply a backend.
+
+## Direct C2 backend
+
+Use Hostx64 tools from a matching Visual Studio installation. Bald
+checks the [exact DLL file version](../crates/bald-c2/src/windows/loader.rs) and target
+before loading C2. The toolset directory can stay the same across patches.
+For example, 14.44.35207 contains both tested 19.44 versions in different
+releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw`.
+
+| Target | Accepted C2 file versions |
+|---|---|
+| x64, VS 2019 | 19.29.30159.0 |
+| x64, VS 2022 | 19.30.30715.0, 19.31.31107.0, 19.32.31342.0, 19.33.31631.0, 19.34.31948.0, 19.35.32217.1, 19.36.32548.0, 19.37.32826.1, 19.38.33145.0, 19.39.33523.0 |
+| x64, VS 2022 | 19.40.33821.0, 19.41.34123.0, 19.42.34444.0, 19.43.34810.0, 19.44.35217.0, 19.44.35230.0 |
+| x64, VS 2026 | 19.50.35741.0, 19.51.36263.0, 19.52.37032.0, 19.53.37101.0 |
+| x86 or ARM64 | 19.44.35230.0 |
+
+VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
+backend with its matching toolset instead. VS 2026 requires `mspdbcore.dll`
+beside C2 for type-server initialization. Other versions require separate
+validation.
+
+### Windows
+
+Use a matching x64 Native Tools PowerShell prompt. Bald finds the
+Hostx64 compiler under `VCToolsInstallDir` for the target encoded in the
+objects. No extra executable is required. To select a trusted installation
+outside that environment, set `BALD_C2_DLL` to the absolute path of its
+matching compiler DLL.
+
+```powershell
+cargo build -p bald-pe --no-default-features
+$bald = (Resolve-Path target/debug/bald-pe.exe).Path
+cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
+& $bald --flavor lld-link /LTCG /debug:full /out:app.exe main.obj helper.obj
+```
+
+### Linux
+
+Install `wine64` on PATH and place `bald-c2.exe` beside the Linux Bald
+executable. Build the companion from the same checkout on an x64 Windows
+Rust toolchain, or cross-compile with an MSVC target linker and SDK.
+
+```sh
+cargo build --release --target x86_64-pc-windows-msvc -p bald-c2
+cp target/x86_64-pc-windows-msvc/release/bald-c2.exe target/release/
+```
+
+Set `VCToolsInstallDir` to the absolute Linux toolset root or `BALD_C2_DLL`
+to the compiler path. Linux paths use Wine's standard Z: mapping.
+Bald launches the companion automatically for `/LTCG` with IR inputs.
+There is no wrapper script. Set `LIB` to semicolon-separated Linux library
+directories for Bald's native library lookup.
+
+### Validating an installed x64 patch
+
+For a trusted x64 toolset outside the table, use its Native Tools
+PowerShell environment with Python and llvm-pdbutil on PATH. Build Bald
+first. From the repository root run
+
+```powershell
+$env:BALD_C2_DLL = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\c2.dll'
+./scripts/validate-msvc-c2.ps1 -Bald $bald
+$version = (Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw
+$helper = (Resolve-Path "target/bald-c2-x64-$version.exe").Path
+```
+
+The script builds a temporary Rust companion restricted to the installed
+DLL's four version fields and x64. It exercises the private interface in a child process, comparing
+with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
+PDBs. Only a successful run installs the versioned helper. A failure leaves
+existing helpers alone. Repeat after toolset updates. Passing these probes
+does not guarantee compatibility with all inputs. The standard version list
+stays unchanged. Use `"--msvc-c2=$helper"` for that validated patch until
+it is supported by the built-in backend.
+
+### How it works
+
+1. Bald builds a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
+   with native references, archive symbols, offsets and explicit roots.
+   On x64 Windows, Bald opens an input on first selection and compares
+   its bytes with the loaded snapshot while denying writes and deletion.
+   C2 reopens the verified path under that guard. If the input was remapped,
+   has changed, or cannot be locked, Bald stages the loaded bytes privately.
+   Later archive members reuse the same path. The manifest, selection
+   and native COFF result stay in memory. External helpers still receive
+   all IR inputs before launch. The [Rust backend](../crates/bald-c2/src/windows/mod.rs)
+   passes absolute paths to C2 without changing the working directory.
+   Before an in-process call, Bald checks the producer version in each
+   selected unit's recognized `.cil$gl` record against the DLL file version.
+   This catches mismatches that can terminate the compiler host. No
+   compiler path from the IR is executed.
+2. The backend calls `DllGetObjHandler` with the MSVC anonymous object class
+   and a version-specific interface ID. It reads eager objects and follows
+   undefined references through the archive index. For each selected IR
+   unit, C2 supplies the public symbols, opaque handles and directives.
+3. The backend asks C2 to optimize the selected units together. Native
+   references, explicit roots, CRT entry candidates and forced archive
+   members constrain which symbols must stay externally callable.
+4. C2 supplies the generated sections, relocations, symbol table and
+   auxiliary records through in-memory interfaces. The [COFF writer](../crates/bald-c2/src/windows/coff.rs)
+   preserves their indices and restores the IR directives in `.drectve`.
+   It computes the final layout before copying payloads, then copies each
+   section and relocation buffer once into an exactly sized COFF object.
+   Ordinary links use full LTCG. For the previous code generation strategy,
+   pass `/LTCG:INCREMENTAL`. This can reduce optimization time on larger
+   programs. It creates a fresh IPDB each time, even with `/INCREMENTAL:NO`,
+   and does not reuse previous code. Debug links always need this mode for
+   the IPDB that identifies CodeView modules. Bald resolves
+   libraries, applies final section GC and writes the requested image and PDB.
+
+### Weak externals and large objects
+
+The [selection pass](../crates/bald-c2-inputs/src/lib.rs) reads native COFF
+weak search policies and asks C2 for the defaults of weak IR symbols.
+An explicit definition overrides a weak default. A weak reference alone
+searches archives for its own name only with SEARCH_LIBRARY. A strong
+reference that precedes a SEARCH_NOLIBRARY record can still pull in an
+archive definition. On 14.29 through 14.35 a later strong reference
+also triggers the search. SEARCH_ALIAS suppresses that search. For competing
+defaults, Bald keeps the first one unless a SEARCH_ALIAS replaces an
+anti-dependency. A later alias with a different default can be an error.
+
+The backend processes `/include` and `/alternatename` from the command line
+and from selected native and IR objects. A chain such as
+`/alternatename:hook=step /alternatename:step=alt` needs an independent
+reference to `step` to activate the second rule. Defining `step` directly
+also works. COFF weak alias chains have separate rules.
+
+The backend reports native overrides by input number and member offset.
+Bald validates the offsets and splits those members out of the lazy
+archive. When a weak default cannot satisfy an independent reference,
+the backend records the name for a check after native library selection.
+Ordinary links skip this check. Rebuild the helper and Bald together for
+the BC25 manifest. Native-only links keep the selected driver's rules.
+
+For a function import, `hook` is executable code and `__imp_hook` is the
+address slot read by an indirect call. A code import can satisfy both
+names. A data import provides only its slot. When an anti-dependency
+precedes a strong reference to a function, the backend looks for a code
+import under the slot name. If necessary Bald requests that slot from a
+default library. A real slot takes precedence over an anti-dependency.
+An anti-dependency from the slot to its own function uses an imported or
+local pointer, so callers never load instruction bytes as a pointer.
+
+The writer switches to bigobj above 0xfeff sections. It uses 32-bit
+section numbers and 20-byte symbols and auxiliary records, preserving
+both halves of associative COMDAT section numbers. The PDB reader
+accepts bigobj input and can generate bigobj debug objects per module.
+
+### Direct backend limits
+
+- The compiler ABI is undocumented. A crash inside C2 can terminate the
+  Windows linker. The Wine companion isolates C2 in its own process.
+  There is no automatic fallback to LINK.
+- The selection pass handles ordinary indexed libraries, mixed archives,
+  `/wholearchive`, local exports and explicit includes. Some CRT startup
+  rules and anti-dependencies involving delay-loaded DLLs remain unverified.
+  List libraries containing IR explicitly. Native default libraries are
+  resolved by Bald after code generation. Competing IR definitions beyond
+  simple pick-any COMDATs and common symbols may be rejected.
+- The COFF writer stores long section and symbol names in one string
+  table. The final PE truncates mapped section names to eight bytes.
+  Uncommon auxiliary symbol types and objects of 4 GiB or larger remain
+  unsupported. The incremental compiler
+  settings provide module information for PDBs. Each link starts fresh.
+- Use `--direct-c2` in the probe below to test automatic selection. The
+  probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`
+  to the matching compiler for its staged-toolset tests.
+
+## Microsoft LINK backend
+
+Use the exact MSVC version and target tools that compiled the inputs.
+This example uses PowerShell in the Visual Studio x64 Native Tools environment.
+
+```powershell
+$link = Join-Path $env:VCToolsInstallDir "bin\Hostx64\x64\link.exe"
+cl /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
+bald-pe --flavor lld-link "--msvc-ltcg=$link" /debug:full /out:app.exe main.obj helper.obj
+```
+
+A CRT-free link with an explicit entry point also works.
+
+```powershell
+bald-pe --flavor lld-link "--msvc-ltcg=$link" /nodefaultlib /entry:entry /subsystem:console /out:app.exe caller.obj gl.lib
+```
+
+The [driver](../crates/bald-pe-driver-inputs/src/msvc.rs) recognizes the
+MSVC anonymous object class ID in direct inputs and library members.
+For a link containing such objects, it stages the explicit inputs in a
+private temporary directory and runs LINK with `/ltcg:incremental`,
+`/ltcgout:generated.iobj` and a temporary output image. Giving LINK the native
+objects, entry, exports and archive selection flags lets it discover
+references and choose members without synthetic definitions. LINK still
+does a link pass. Allow scratch space for the inputs, a second image and
+the compiler's intermediate files. Bald consumes the optimized COFF object,
+keeps the native inputs, rebuilds mixed archives with only their native
+members and writes the requested PE image, import library and PDB. The
+temporary image and any temporary PDB are discarded.
+
+Only an explicit `--msvc-ltcg=<absolute path>` selects Microsoft LINK.
+The option disables Bald's relink cache and uses fresh LINK state on every
+invocation. A link with only ordinary inputs skips LINK.
+
+### Libraries and debug information
+
+MSVC can encode CRT dependencies in the IR. The native object generated by
+LINK can omit them. The driver passes the original search directories
+(including `/libpath` and `LIB`) to LINK and requests `/verbose:lib` in English.
+It replays the discovered library basenames in search order through Bald's
+normal `/defaultlib` processing. Global `/nodefaultlib` disables this.
+The driver stages the already loaded `/def` bytes so export roots are visible
+during optimization.
+
+Use `/Z7` for embedded CodeView or `/Zi` with a compiler PDB available
+at link time. Request the final PDB with `/debug:full`.
+An incremental object can contain many independent `.debug$T` streams.
+The [MSVC debug reader](../crates/bald-pe-msvc-ltcg/src/lib.rs) checks
+the format of C2's temporary `.ipdb`, associates the function and data
+records with modules, and builds a debug-only COFF input per module. It
+resolves cross-module references to inlined functions and imports their
+type dependencies. PDB relocation and dead-code filtering use the original
+object's local symbols, COMDAT associations and final placements.
+
+### LINK backend limits
+
+- The [IPDB reader](../crates/bald-pe-msvc-ltcg/src/ipdb.rs) recognizes
+  x64 layouts 0x41b (19.16.27054), 0x41f (19.29–19.44, 19.50 and 19.51)
+  and 0x420 (19.52–19.53). Format 0x41f has three x64 record layouts.
+  The reader checks table spans against the selected record sizes.
+  Cross-target support remains limited to 19.44. The `/Zi` test uses one shared
+  compiler PDB on x64.
+- Discovery depends on LINK's English search diagnostics and ordinary
+  library filenames. Differing path aliases, case rules and name collisions
+  can make the linkers select different files. Keep their search paths in
+  sync. Under Wine use host paths for Bald's library directories and the
+  normal Z: drive mapping. On case-sensitive hosts provide lowercase
+  aliases for mixed-case SDK libraries such as `kernel32.Lib`.
+- Thin archives, `/start-lib` and optional or glob includes are unsupported
+  on this path. Both linkers still make selection decisions. Weak symbols,
+  COMDAT selection and more complex DLL arrangements need further testing.
+- This toolset's documented LINK options expose the incremental object
+  through `/LTCGOUT` and still perform image layout. The backend exports
+  below give no supported code-generation-only interface. The direct C2 backend uses a private
+  interface to avoid the extra link pass.
+
+## End-to-end probe
+
+Run [probe-msvc-ltcg.py](../scripts/probe-msvc-ltcg.py) to compile small
+CRT-free C examples, link them and check their process exit codes. The probe
+keeps input files, logs and images in a fresh directory. Omit `--backend`
+to run only the independent code generation and replay controls.
+
+```powershell
+python scripts/probe-msvc-ltcg.py --bald target\debug\bald-pe.exe --backend "$link" --runtime --pdbutil llvm-pdbutil.exe
+```
+
+For direct C2 on x64 the probe also tests weak externals. Add `--bigobj`
+with `--pdbutil` to compile 34,000 functions across 17 `/GL /Z7` modules,
+call through a native function table and compare PDB counts against LINK.
+
+```powershell
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --pdbutil llvm-pdbutil.exe --bigobj
+```
+
+On Linux use a Linux Bald binary and a working wine64 environment with the
+usual Z: drive mapping to /. Export MSVC_BIN pointing to the Hostx64/x64
+directory. Pass the absolute path of an executable launcher to Bald.
+
+```sh
+launcher=$(mktemp)
+cat > "$launcher" <<'EOF'
+#!/bin/sh
+exec wine64 "$MSVC_BIN/link.exe" "$@"
+EOF
+chmod +x "$launcher"
+python scripts/probe-msvc-ltcg.py --wine-msvc-bin "$MSVC_BIN" --bald target/ci-test/bald-pe --backend "$launcher" --rounds 9
+```
+
+For the C++ test add `--runtime`, with `INCLUDE` configured for CL and
+`LIB` for Bald. Add `--pdbutil llvm-pdbutil` to check source files, line
+ranges, publics and the PDB GUID and age against the image. Add
+`--zlib /path/to/zlib-1.3.1` to build the library and run its example.
+To exercise Windows process creation under Wine, supply a Windows build
+of Bald and set `--backend` to the host path of the actual link.exe.
+The [Windows acceptance workflow](../.github/workflows/ci-windows.yml)
+runs the C, C++ and PDB probes in its release job. If the installed
+14.44 toolset has a different C2 patch, that job downloads the matching
+[Hostx64 tools](../scripts/ci/msvc-ltcg-tools.py) from Microsoft into a
+private directory, verifies the VSIX hashes and prepends it to PATH
+for the direct C2 tests. The installed CRT headers, libraries and SDK
+remain in use.
+
+For x86 and ARM64 select the corresponding Hostx64 target directory
+and matching launcher, install Unicorn 2.1.4 in the Python environment,
+and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
+probe executes just the CRT-free entry in Unicorn.
+
+### Application benchmarks
+
+Use Python 3.12 or later in an x64 Native Tools environment.
+
+```powershell
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --benchmark-projects --rounds 8
+```
+
+This downloads SHA-256 checked releases of zlib 1.3.1 and Ninja 1.12.1
+and compiles each once with `/O2 /GL /MD`. It compares fresh links with
+both full and incremental LTCG on LINK and Bald. Each gets a warmup and
+rotates through all four positions. Timings include process startup and exclude
+compilation, PE verification and execution. Every zlib executable must
+pass the compression example. Every Ninja executable must report the
+expected version and dry-run a build. Fresh output names prevent reuse
+of incremental state. The focused workflow runs these tests on its pinned
+toolset, then validates the runner's newest complete x64 toolset on each run.
+
+### Upstream project builds
+
+From an x64 Native Tools prompt with Python 3.12 or newer, run one project
+per invocation. Each test stages a private copy of Bald as `link.exe` in a
+temporary directory and checks the SHA-256 of the upstream source archive.
+
+```powershell
+python scripts/windows-ltcg-projects.py "$bald" cmake
+python scripts/windows-ltcg-projects.py "$bald" msbuild
+python scripts/windows-ltcg-projects.py "$bald" sqlite --rounds 4
+python scripts/windows-ltcg-projects.py "$bald" cpython
+python scripts/windows-ltcg-projects.py "$bald" openssl
+python scripts/windows-ltcg-projects.py "$bald" llvm
+python scripts/windows-ltcg-projects.py "$bald" vcpkg --rounds 4
+```
+
+The LZ4 1.10.0 tests select Bald through CMake's `CMAKE_LINKER` with Ninja
+and through MSBuild's `LinkToolPath` with the VS2022 solution. They check
+the commands and round-trip a source file through the resulting CLI.
+The SQLite 3.50.4 test generates the amalgamation with NMake and compiles
+it once. It alternates full LTCG links with LINK and Bald, excludes the
+warmup pair and checks full-text search, math and database integrity for
+every executable. The CPython 3.13.7 test builds the bootstrap utility,
+core DLL and interpreter with zlib 1.3.1. The
+OpenSSL 3.5.4 test uses Perl and NMake for a static build without assembly
+and checks the CLI against a known SHA-256 digest.
+
+The LLVM 19.1.7 test builds three tools with CMake and Ninja. It verifies
+the staged linker path and LTCG flags in the build logs, demangles an MSVC
+name with `llvm-undname`, and round-trips a function through `llvm-as` and
+`llvm-dis`. This covers the libraries needed by those tools, including
+LLVM Core, Support and the bitcode reader and writer. LLVM's optional
+DIA reader is disabled because the runner lacks the ATL headers it needs.
+The separate Bald PDB checks still run.
+
+The [vcpkg sample](../scripts/msvc_ltcg_vcpkg.py) uses the 2026.10.16
+registry and an isolated release triplet with static libraries, the dynamic
+CRT and the active v143 compiler. It disables binary caching, reads the
+install list for each port and checks for x64 MSVC `/GL` members at archive
+boundaries. The [C++ consumer](../scripts/ci/vcpkg-ltcg.cpp) calls APIs from
+Brotli, bzip2, cJSON, Expat, fmt, libogg, libpng, libyaml, LZ4, pugixml,
+TinyXML-2, xxHash, zlib and Zstandard.
+
+Both linkers receive the same installed archives and consumer object.
+The sparse mode uses a [native C caller](../scripts/ci/vcpkg-ltcg-sparse.c)
+that needs only zlib. The lazy mode uses the full C++ consumer. Both select
+members on demand with `/OPT:REF,ICF`. The whole mode links the full consumer
+with `/WHOLEARCHIVE` on each package library and `/OPT:NOREF,NOICF`.
+Each mode alternates the linker order, discards one warmup pair and runs
+every executable. Only the warmup uses `/time` (Bald) or `/time+` (LINK).
+Bald reports input preparation (`pe-ltcg-inputs`), compiler setup and member
+selection (`pe-c2-load`), the generator call (`pe-c2-codegen`) and in-memory
+COFF construction (`pe-c2-coff`). An external helper reports a single
+`pe-c2-helper` phase. Timings cover only the link commands. vcpkg builds the
+input archives with its normal tools. The comparison covers the final
+consumer links.
+
+### Native Windows x64 results
+
+The [focused Windows job](../.github/workflows/ci-msvc-ltcg.yml) builds
+`bald-pe` without the LLVM adapter on pushes to `ci-ltcg/**`. It shares
+[the probe script](../scripts/ci/windows-ltcg.ps1) with Windows acceptance.
+In the [Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50102020126)
+both backends passed the archive, callback, DLL, PDB and C++ runtime tests
+with MSVC 14.44.35207. Direct C2 matched LINK on 44 successful weak links
+and 15 expected rejections. The bigobj test validated the image and unwind
+data and found 34,000 line ranges in each of the two PDBs. That run used
+a debug build.
+
+The focused job now uses an optimized build. It runs 14.44 with the CRT
+and stages 14.35, 14.50, 14.51 and 14.52 for CRT-free direct C2 probes.
+Those cover both weak search rules and all direct x64 IPDB layouts.
+The 14.50 run passes the 14.44 compiler to `--incompatible-cl` to check
+that both linkers reject the mismatched inputs without leaving an image.
+Timed rounds rotate link order for small direct and archive inputs.
+The medians include process startup and exclude building and running the
+test programs. Use them as a smoke test, not an application benchmark.
+
+The [optimized Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50107258832)
+passed on all five toolsets, including the negative 14.50/14.44 test.
+Each cell gives median milliseconds for direct objects followed by the
+archive case. The build used the ci-test profile with opt-level 2.
+
+| Toolset | LINK /LTCG | LINK /LTCG:INCREMENTAL | Bald direct C2 |
+|---|---:|---:|---:|
+| 14.35 | 34.69 / 33.29 | 42.79 / 41.28 | 43.46 / 40.29 |
+| 14.44 | 37.82 / 39.75 | 45.71 / 45.03 | 45.93 / 46.26 |
+| 14.50 | 37.94 / 38.68 | 47.47 / 45.01 | 47.67 / 47.21 |
+| 14.51 | 39.17 / 38.83 | 47.80 / 45.96 | 47.70 / 47.17 |
+| 14.52 | 41.23 / 41.43 | 50.63 / 47.70 | 50.21 / 49.01 |
+
+### In-process Rust backend on Windows
+
+The [Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50128020415/attempts/2)
+tested automatic `/LTCG` with the DLL selected for each toolset. It passed on
+14.35, 14.44, 14.50, 14.51 and 14.52, including rejection of mismatched
+14.50/14.44 objects. The separate compiler-bound Rust companion passed
+validation with C2 19.52.37032.0. Here are the 14.44 median milliseconds
+over eight rounds with fresh output paths.
+
+| Input | LINK full | Bald full | LINK incremental LTCG | Bald incremental LTCG |
+|---|---:|---:|---:|---:|
+| Small direct objects | 45.97 | 37.43 | 51.90 | 43.08 |
+| Small archive | 46.12 | 38.39 | 52.92 | 42.01 |
+| zlib 1.3.1 example | 1084.21 | 1088.87 | 895.49 | 881.59 |
+| Ninja 1.12.1 | 5319.32 | 5369.54 | 5088.70 | 5109.99 |
+
+In this run the small direct link saved 8.54 ms relative to LINK.
+The full application medians were within 1% of LINK. The samples overlap.
+Compare within each run because runner performance varies.
+
+A separate Wine 10.0 comparison used the same Windows Bald binary for
+both paths, alternating the prior BC25 C++ executable and the in-process
+Rust backend. Over eight measured rounds after warmup, medians fell from
+233 to 221 ms for the small direct link, 884 to 814 ms for zlib, and
+4368 to 4265 ms for Ninja. These include Wine process startup.
+
+### Earlier subprocess results on Windows
+
+Before moving C2 in process, the [BC25 run](https://github.com/kevinheavey/bald/actions/runs/50118462363)
+used the same optimized profile. On MSVC 14.44, median link times in
+milliseconds over eight rounds after a warmup were
+
+| Input | LINK full | Bald full | LINK incremental LTCG | Bald incremental LTCG |
+|---|---:|---:|---:|---:|
+| Small direct objects | 37.57 | 40.19 | 44.15 | 46.91 |
+| zlib 1.3.1 example | 979.91 | 998.90 | 851.25 | 833.33 |
+| Ninja 1.12.1 | 4876.09 | 4946.37 | 4718.65 | 4758.65 |
+
+Full generation saved 6.72 ms on the small Bald link. Incremental generation
+saved 166 ms on zlib and 188 ms on Ninja. These are fresh links with
+different C2 optimization strategies. The benchmark measures link time
+and checks correctness. It does not measure runtime performance.
+
+In the [first six-round run](https://github.com/kevinheavey/bald/actions/runs/50114995480),
+full LINK and Bald took 3779.85 and 3834.43 ms on Ninja. Bald was about
+1.4% slower on Ninja in both runs. The zlib ordering changed between runs.
+The first run had full LINK samples from 862 to 1860 ms on zlib. Consult
+the individual samples in the logs before drawing conclusions about small
+differences on a shared runner.
+
+The eight-round job also passed the five-toolset checks and separately
+built and validated the runner's newest x64 helper with C2 19.52.37032.0.
+Under Wine, the compiler-bound helpers for unlisted 19.31.31108.0,
+19.51.36264.0 and 19.52.37035.0 passed the direct, archive, weak, runtime,
+bigobj, PDB and zlib probes. The 19.51.36264.0 helper rejected 19.51.36263.0.
+The standard helper rejected 19.51.36264.0 and ran a fresh full zlib link
+on each of the 21 x64 builds in its table.
+
+### Hostx64 version sweep under Wine 10.0
+
+All 21 x64 builds in the table above passed the three-module debug tests
+with embedded CodeView and a shared type-server PDB, the C++ runtime
+tests with matching headers and libraries, and the 34,000-function bigobj
+test. The weak-symbol probes matched the corresponding LINK on 59 cases
+per build. Seven toolsets through 14.35 accepted 45 and rejected 14.
+The remaining toolsets accepted 44 and rejected 15.
+
+The zlib 1.3.1 example ran in release and debug builds on each toolset.
+For each version, Bald and LINK agreed on the PDB line range, procedure
+and inline site counts. LLVM 19's `llvm-pdbutil dump -l` can repeat lines
+when the next module has no debug stream. For example, the dump of the 14.29 LINK
+PDB repeated a guard dispatch range under four oldnames modules.
+Dumping each affected module individually confirmed that it had no
+lines. The probe excludes modules marked with stream index 65535.
+
+With a 14.44.35230 caller and backend, both linkers accepted a callee
+built by 14.44.35217 or 14.43.34810. Both rejected 14.50, 14.29 and
+14.16 callees. Both also rejected a 14.50 caller paired with 14.44,
+14.51 or 14.53 and a 14.29 caller paired with 14.44 or 14.16. Neither
+successful combination implies general compatibility across releases.
+The 14.16.27054 LINK backend passed the C, DLL and debug probes.
+
+A paired timing check used the same optimized Linux linker, the same
+14.44.35230 zlib inputs, and optimized helper builds before and after the
+version changes. The command used the direct C2 backend and a fresh output
+name, with the repository test setting disabling incremental layout.
+After two warmup pairs, the first 20 pairs gave medians of 738.3 and
+756.8 ms. A repeat with 40 pairs gave 689.9 and 689.3 ms. Each helper
+was faster in 20 of those pairs. Both runs alternated the order, included
+Wine startup and excluded compilation and execution of the output.
+These measurements cannot rule out small differences.
+
+### Results with MSVC 19.44.35230 under Wine 10.0
+
+The direct C2 and LINK backends both passed the integrated probe. A
+Wine process and DLL trace of a direct archive link showed the helper
+loading `c2.dll` and no `link.exe`. The linked program returned 42.
+
+The x64 weak-symbol probe matched LINK for 44 successful links and 15
+rejected inputs. It checks the exit codes and import tables of both images,
+including calls to `provider.dll!hook` (61), a local function (17) and a
+fallback function pointer (19). Negative tests cover unresolved names,
+conflicting defaults and duplicate definitions involving import thunks.
+
+A separate synthetic native caller used a bare anti-dependency without
+a matching import slot. LINK 19.44 emitted a branch to the PE image base.
+Bald retained the callable fallback. The probe excludes this malformed
+LINK output from the executable comparisons.
+
+The large x64 test returned 42 and produced 34,000 procedure records
+and 34,000 line ranges with both backends. The direct C2 object had
+136,034 sections. Of its associative COMDATs, 3,750 named a parent
+above section 65,535.
+
+The probe passed with a native caller, an all-`/GL` link,
+native data, a native callback, pure and mixed libraries, an unused
+library, and a DLL export exercised by a separate native client. Changing
+the implementation at the same input path changed the exit code from 42
+to 62. Both a missing callback and forced extraction of an unused member
+with `/wholearchive` produced the expected unresolved symbol and no image.
+
+With the Windows 10.0.26100 SDK, x64 C++ tests exercised `std::vector`,
+`std::accumulate`, `printf` and `GetCurrentProcessId` with both `/MD` and
+`/MT`. Both returned 42. The `/MD` PDB passed LLVM inspection. zlib 1.3.1
+(15 library objects plus its example, `/O2 /GL /Z7 /MD`) passed the example
+in release and debug links. Its output matched the Microsoft-linked
+reference. Both PDBs had 222 line ranges, 222 procedure records and
+253 inline sites according to LLVM. These counts do not establish that
+every debugger operation works. Separate probes exercised DLL exports
+by `/export` and `/def`.
+
+On all three targets the debug test retained three line ranges with
+`/opt:noref` and one with `/opt:ref`. LLVM reported the expected GUID and
+age for each image. Both Linux and Windows x64 builds of bald-pe passed
+under Wine, including the three-module `/Zi` case. The x86 and ARM64
+entry points each returned 42 in Unicorn. Native Windows execution of those two
+targets remains unverified.
+
+Median wall time across nine links per case on Linux x64, using the
+optimized `ci-test` build of bald-pe with `--no-default-features` and
+MSVC 14.44.35207. The probe rotates the command order and uses new output
+paths. Timing includes the Wine launch and excludes compilation, PE
+validation and execution. Each timed image returned 42.
+
+| Input | LINK `/LTCG` | LINK `/LTCG:INCREMENTAL` | Bald with LINK |
+|---|---:|---:|---:|
+| Native caller and two direct `/GL` objects | 144.26 ms | 148.02 ms | 149.71 ms |
+| Native caller and three-member `/GL` library | 135.66 ms | 139.24 ms | 138.03 ms |
+
+Wine startup and run-to-run variation matter at this scale. These tiny
+tests establish compatibility only. In a separate seven-run check of
+the archive code generation command, LINK took a median 363 ms with
+`/out:NUL` and 172 ms with a private temporary image. The driver therefore
+uses a temporary image. The controls below still exercise `/out:NUL`.
+
+### Direct C2 weak selection timings
+
+The following comparison used the Linux x64 development build of Bald,
+an optimized Hostx64 helper and Wine 10.0. Each row compares the earlier
+BC22 pair with BC23 on the same precompiled inputs. The driver ran with
+`--no-fork` to include teardown and child CPU time. Each pair ran once
+to warm up, then 21 times in alternating order. Times are medians in ms.
+
+| Input | Earlier wall | Updated wall | Earlier CPU | Updated CPU |
+|---|---:|---:|---:|---:|
+| Native caller and three-member IR library | 172.81 | 181.97 | 157.85 | 163.90 |
+| Same with a 64 MiB native debug section | 207.54 | 160.49 | 191.40 | 148.73 |
+| Weak library search with a mixed archive | 181.99 | 181.99 | 162.51 | 163.67 |
+| zlib 1.3.1 and example | 723.63 | 743.94 | 2052.74 | 2150.59 |
+
+The large native input exercises the cost of staging a copy of bytes
+that only Bald needs. Its paired wall times showed a consistent reduction.
+For the other rows the 95% sign-test intervals for the median paired
+wall time difference included zero. These runs cannot rule out a small
+regression. CPU time can exceed wall time when C2 uses multiple threads.
+
+A separate helper-only probe supplied 50,000 native weak records,
+rotating search policies 1 through 3 with a defined fallback for each.
+It included manifest parsing and compiler startup but omitted code
+generation and final linking. Over 15 alternating pairs the median
+wall time went from 345.38 to 342.73 ms and CPU time from 321.22 to
+319.00 ms.
+
+### Import thunk selection timings
+
+Repeating the 21-pair comparison with BC23 and BC24 on the same host
+gave median times of 166.87 and 161.56 ms for the native caller and IR
+archive, 164.74 and 171.65 ms for the mixed archive, and 705.75 and
+696.72 ms for zlib. The paired differences were noisy in all three
+tests. With 50,000 weak records rotating through all four policies, the
+helper-only medians over 15 pairs were 312.95 and 321.87 ms.
+
+## Independent code generation and replay controls
+
+### MSVC 19.44.35230 under Wine 10.0
+
+[probe-msvc-ltcg.py](../scripts/probe-msvc-ltcg.py) ran on Linux x64 with
+the Visual Studio 2022 x64 toolset and the Linux bald-pe 1.1.0 release.
+All eight Windows processes returned 42 under Wine. These are small CRT-free
+C programs. They use real MSVC code generation and no emulator placeholders.
+
+| Case | Microsoft LINK | Bald |
+|---|---|---|
+| Direct `/GL` objects | Original LTCG executable and native replay passed | Native replay passed |
+| Archive of `/GL` objects | Original LTCG executable and native replay passed | Native replay passed |
+| Explicit root and callback | Produced an optimized object with `/out:NUL` | Direct executable and client of an exported DLL function passed |
+
+For the first two cases, a native caller needs f, which calls g in a
+different translation unit. LIB indexed f alone in a one-member library
+and f, g and unused in a three-member library. The unused member refers to
+a missing function. LINK reported generating two functions. Inspection of
+the direct `.iobj` showed that f computed 2*x+2 without calling g.
+Each replay sees only the native caller and the [incremental object](https://learn.microsoft.com/en-us/cpp/build/reference/ltcgout)
+renamed to `generated.obj`. The control uses LINK with `/ltcg:off`.
+
+The third case is the useful separation point. LINK gets the library,
+`/include:f`, a native stand-in for bump and `/dll /noentry /out:NUL`.
+The optimized f doubles its input and tail-jumps via a REL32 relocation
+to bump. Only then does the probe compile the caller and actual callback.
+Bald links these with the generated object, once directly and once with f
+exported from a DLL. The stand-in would give 30. Both final programs gave
+42. The intermediate LINK still performs linker work even with output sent
+to NUL.
+
+### Symbol discovery in the replay control
+
+We supplied the root and callback by hand. LIB's index gives definitions.
+It does not tell Bald that f references g and bump. The compiler backend
+exports `DllGetObjHandler`, `InvokeCompilerPass`, `InvokeCompilerPassW`,
+`AbortCompilerPass` and `CloseTypeServerPDB`. Their names do not establish
+a supported interface for driving the backend independently of LINK.
+
+## Earlier Linux tests using pre-existing incremental objects
+
+[verify-ltcg-iobj.py](../scripts/verify-ltcg-iobj.py) ran with the Linux x64
+[bald-pe 1.1.0 release](https://github.com/kevinheavey/bald/releases/tag/v1.1.0),
+GNU nm and Unicorn. Each test links a new COFF caller with a relative branch
+to one definition in a whole, unmodified `.iobj`. Bald's PE verifier checked
+all three images. All twelve calls returned the expected values.
+
+| Input | Architecture | Function | Inputs 0, 5, 9, 100 | Placeholder symbols |
+| --- | --- | --- | --- | ---: |
+| test3 | x64 | std size conversion | 0, 5, 9, 100 | 478 |
+| TicTacToeMFC | x64 | ATL checked addition of 37 | 37, 42, 46, 137 with success status | 230 |
+| DarkVoxel2 | x86 | Clamp between 2 and 8 | 2, 5, 8, 8 | 303 |
+
+The original CRT, SDK and application dependencies are absent. The test
+supplies inert data definitions for unrelated external symbols and maps only
+the linked code and scratch memory into the emulator. Access to a placeholder
+would fault. No sample runs as a native application. These checks cover
+relocation and execution of the selected functions only.
+
+A separate Wine 10.0 run exercised the x64 ATL addition using a new caller
+that allocates shadow space, calls the original function through a REL32
+relocation and returns the sum as its process exit status. All four exit
+codes matched the table. The entry code and target function bytes were
+checked before execution. The PE had no import table or TLS callbacks.
+This run still used placeholders and a pre-existing cache. It did not run
+MSVC or the original application.
+
+The x86 clamp function is decorated as stdcall but reads ECX, EDX and one
+stack argument, then returns with `ret 4`. A conventional stack-only call
+gave incorrect answers. Microsoft documents [custom calling conventions for
+x86 LTCG](https://learn.microsoft.com/en-us/cpp/build/reference/ltcg-link-time-code-generation).
+The backend must see all external callers and exports before optimizing.
+Even if a cached function name survives, its old calling convention can be
+wrong for a new caller.
+
+Reproduce from the repo root with GNU nm, uv and a Bald binary. The script
+checks SHA-256 for each input before invoking any object tools. Keep the
+samples outside the checkout.
+
+```sh
+samples=$(mktemp -d)
+base=https://raw.githubusercontent.com
+curl -fsSL "$base/koglecki/symulator_odkurzacza/b8110978212d1a7a45119322f1bd4e70d84b7fb9/x64/Release/test3.iobj" -o "$samples/test3.iobj"
+curl -fsSL "$base/FATGTOFF/C_Plus_Plus/8cc0d1c96cc825e2a5cdcd07b47b56f3fabb25cf/TicTacToeMFC/x64/Release/TicTacToeMFC.iobj" -o "$samples/TicTacToeMFC.iobj"
+curl -fsSL "$base/noexcept2005/DarkVoxel2/85a0a8efff7367fb992f13f31801eb2b7370f2fa/Release/DarkVoxel2.iobj" -o "$samples/DarkVoxel2.iobj"
+uv run --no-project --script scripts/verify-ltcg-iobj.py --bald target/debug/bald "$samples"
+```
+
+## What the linker sees before code generation
+
+The [LLVM cl-gl fixture](../crates/bald/tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/cl-gl.obj)
+and the matching library contain the same x64 object. The library index
+lists `main`. Inside the object, the 32-byte anonymous header precedes a
+COFF-like payload with machine field `0x0c13`. Its conventional symbol table
+has section and compiler records, but no external `main`. The name appears
+in `.cil$gl`. A [VS 2022 object from the test3 build](https://github.com/koglecki/symulator_odkurzacza/blob/b8110978212d1a7a45119322f1bd4e70d84b7fb9/x64/Release/Accelerometer.obj)
+has the same header layout. Its `.cil$gl` contains both defined and referenced
+names. String matching cannot tell us which symbols to extract or preserve.
+
+An archive index can seed lazy definition lookup. It cannot enumerate the
+references a selected member introduces. The [MSVC linker description](https://devblogs.microsoft.com/cppblog/linker-throughput/)
+describes a compiler pass to collect public symbols and a second pass that
+receives the resolved symbol table. I found no documented standalone API for
+those two operations. The compiler path embedded in `.drectve` is input data.
+Select tools from the configured Visual Studio installation. Microsoft
+[requires an exact toolset match](https://learn.microsoft.com/en-us/cpp/porting/binary-compat-2015-2017)
+even across minor versions.
