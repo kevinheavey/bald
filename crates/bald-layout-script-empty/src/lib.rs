@@ -34,10 +34,17 @@ pub fn absent_dot(
     assignments: bool,
     addressed: bool,
     before: u64,
-    body: u64,
+    (body, raw): (u64, u64),
     ignored: Option<u64>,
 ) -> (u64, Option<u64>) {
-    let dot = if (lld && !assignments) || (!lld && !addressed) { before } else { body };
+    // GNU ld moves `.` to a removed symbol-free section's address, unaligned.
+    let dot = if (lld && !assignments) || (!lld && !addressed) {
+        before
+    } else if !lld && !assignments {
+        raw
+    } else {
+        body
+    };
     // Named assignments instantiate the new body's counter. A removed body
     // containing only selectors or empty dot markers keeps the prior live dot.
     let ignored = if assignments {

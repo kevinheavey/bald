@@ -6993,3 +6993,16 @@ fn gnu_removed_symbol_body_keeps_its_align_for_later_assignments() {
     let exe = link_ok(&t, "e", script, &["-static"]);
     assert_eq!((sym(&exe, "y1"), sym(&exe, "s0")), (0x1040, 0x1040));
 }
+
+/// GNU ld moves `.` to a removed empty section's explicit address without
+/// the ALIGN it would have applied, so the next section starts there.
+#[test]
+fn gnu_removed_addressed_section_moves_dot_unaligned() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("e.s", ".globl _start\n.text\n_start: ret\n");
+    let script = "SECTIONS { . = 0x1000; .text : { *(.text) } .e3 . + 0x103 : ALIGN(0x10) { }\n\
+                  . += 1; .e4 : { BYTE(1) } }\n";
+    let exe = link_ok(&t, "e", script, &["-static"]);
+    let e4 = section_table(&exe).into_iter().find(|(name, ..)| name == ".e4").unwrap();
+    assert_eq!(e4.1, 0x1105);
+}

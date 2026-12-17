@@ -343,7 +343,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     self.dot
                 };
                 let has_assignments = assigns.clone().next().is_some();
-                let (body_dot, align, at) = pass::absent_header(
+                let (body_dot, align, at, raw) = pass::absent_header(
                     output,
                     start,
                     self.dot,
@@ -400,7 +400,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     has_assignments,
                     output.addr.is_some() || has_assignments && (output.align.is_some() || output.region.is_some()),
                     if default_region { body_dot } else { before },
-                    body_dot,
+                    (body_dot, raw),
                     self.ignored_dot,
                 );
                 if inputs.resumes_empty_next(has_assignments, output) {
