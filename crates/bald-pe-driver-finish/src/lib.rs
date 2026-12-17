@@ -398,7 +398,7 @@ pub fn finish<'link>(
         dependent_load_flags: pe_args.dependent_load_flags,
         force_unresolved: pe_args.force_unresolved || noinhibit_exec,
         force_multiple: pe_args.force_multiple || noinhibit_exec,
-        msvc_weak: pe_args.msvc_weak_defaults(),
+        msvc_weak: loaded.msvc_weak,
         strict_msvc_absolutes: pe_args.native_msvc && !request.allow_multiple_definitions(),
         duplicate_weak: request.diagnose_duplicate_weak().then_some(pe_args.force_multiple),
         order: pe_args.order.clone(),

@@ -16034,8 +16034,13 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
+ "bald-pe-definition-types",
  "bald-pe-driver-directives",
+ "bald-pe-driver-types",
+ "bald-pe-export-request",
+ "bald-pe-implib-archive",
  "bald-pe-input-policy",
+ "bald-pe-msvc-ltcg",
  "bald-pe-warning",
  "bald-rayon",
  "bald-symbol-pattern",
@@ -16044,6 +16049,7 @@ dependencies = [
  "bald-test-support-pe",
  "bstr",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -18257,6 +18263,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-msvc-ltcg"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-codeview-types",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-types",
+ "bald-pe-implib-archive",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-names"
 version = "5.0.0"
 dependencies = [
@@ -18879,6 +18898,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-pe-comdat",
  "bald-pe-debug-relocations",
+ "bald-pe-msvc-ltcg",
  "bald-pe-names",
  "bald-pe-write-plan",
  "bald-rayon",

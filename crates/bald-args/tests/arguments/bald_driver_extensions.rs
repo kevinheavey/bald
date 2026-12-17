@@ -186,3 +186,27 @@ fn lld_link_profile_sort_demangling_and_pseudo_relocations_default_on() {
     assert!(disabled.no_demangle);
     assert!(disabled.disable_runtime_pseudo_reloc);
 }
+
+#[test]
+fn msvc_ltcg_requires_an_explicit_tool_and_disables_relink_cache() {
+    let tool = std::env::current_dir().unwrap().join("link.exe");
+    let flag = format!("--msvc-ltcg={}", tool.display());
+    let args = parse("lld-link", &[&flag]);
+    assert_eq!(args.pe.msvc_ltcg.as_deref(), Some(tool.as_path()));
+    assert_eq!(args.common.cache.as_deref(), Some("0"));
+    assert!(!args.pe.msvc_c2);
+    let direct = format!("--msvc-c2={}", tool.display());
+    let args = parse("lld-link", &[&direct]);
+    assert!(args.pe.msvc_c2);
+    assert_eq!(args.common.cache.as_deref(), Some("0"));
+    for flags in [
+        vec!["--msvc-ltcg=link.exe"],
+        vec!["--msvc-c2=helper.exe"],
+        vec![&flag, &flag],
+        vec![&flag, &direct],
+        vec![&direct, "--cache=1"],
+        vec![&flag, "--cache=1"],
+    ] {
+        assert!(crate::support::driver("lld-link", flags.into_iter().chain(["a.obj"])).is_err());
+    }
+}

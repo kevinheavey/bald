@@ -155,6 +155,16 @@ impl<'a> Selection<'a> {
         prefer_nonzero: bool,
         imports: Option<&[bald_coff_archive::ShortImport]>,
     ) {
+        // An anti-dependency from an import slot to its function is not a
+        // pointer alias. The caller dereferences the slot, so it needs the
+        // IAT entry (or a local import), never the thunk's instruction bytes.
+        if self.msvc
+            && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+            && alias.name.strip_prefix(b"__imp_") == Some(alias.fallback)
+            && objects[alias.object].symbols[alias.target.index()].storage_class == IMAGE_SYM_CLASS_EXTERNAL
+        {
+            return;
+        }
         // Generated GNU auto-import aliases replace a COFF weak default. Replay
         // them first so GC and final address resolution make the same choice.
         if self.gnu_ld && !self.auto_imports_loaded {
@@ -171,22 +181,23 @@ impl<'a> Selection<'a> {
                 }
             }
         }
-        if let Some(imports) = imports
-            && self
-                .imports
-                .get_or_init(|| {
-                    imports
-                        .iter()
-                        .filter(|import| {
-                            import.import_type == bald_coff_archive::IMPORT_TYPE_CODE
-                                && (!self.gnu_ld || import.direct_dll)
-                        })
-                        .map(|import| import.name.to_vec())
-                        .collect()
-                })
-                .contains(alias.name)
-        {
-            return;
+        if let Some(imports) = imports {
+            let code = self.imports.get_or_init(|| {
+                imports
+                    .iter()
+                    .filter(|import| {
+                        import.import_type == bald_coff_archive::IMPORT_TYPE_CODE && (!self.gnu_ld || import.direct_dll)
+                    })
+                    .map(|import| import.name.to_vec())
+                    .collect()
+            });
+            if code.contains(alias.name)
+                || (self.msvc
+                    && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                    && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains(base)))
+            {
+                return;
+            }
         }
         self.insert::<ORDERED>(objects, alias, prefer_nonzero);
     }

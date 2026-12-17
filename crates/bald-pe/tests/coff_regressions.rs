@@ -708,3 +708,83 @@ fn gnu_import_libraries_link_together_whole() {
     );
     gnu(&["-e", "entry", "main.obj", "-L.", "--whole-archive", "-lfa", "-lfb", "--no-whole-archive", "-o", "out.exe"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn msvc_ltcg_is_opt_in_and_requires_fresh_codegen() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let main = entry(root);
+    let backend = root.join("test backend");
+    let option = format!("--msvc-ltcg={}", backend.display());
+    let flags = ["--flavor", "lld-link", &option];
+    // The backend does not exist yet. Native links must skip it.
+    let image = link(root, &[&main], &flags, false);
+    let gl = root.join("with spaces.obj");
+    std::fs::write(&gl, include_bytes!("../../bald/tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/cl-gl.obj"))
+        .unwrap();
+    let fail = |flags: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_bald-pe"))
+            .current_dir(root)
+            .args(["--flavor", "lld-link", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/out:bald.exe"])
+            .args(flags)
+            .arg(&gl)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        String::from_utf8_lossy(&result.stderr).into_owned()
+    };
+    fail(&["/ltcg"]);
+    std::fs::write(
+        &backend,
+        r#"#!/bin/sh
+set -eu
+test "$(cat inputs.rsp)" = "0.obj"
+cmp 0.obj "$(dirname "$0")/with spaces.obj"
+cp "$(dirname "$0")/entry.obj" generated.iobj
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&backend, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let generated = link(root, &[&gl], &flags, false);
+    assert_eq!(section(&image, b".text").1, section(&generated, b".text").1);
+    assert!(!root.join("generated.iobj").exists());
+    let direct = format!("--msvc-c2={}", backend.display());
+    std::fs::write(
+        &backend,
+        r#"#!/bin/sh
+set -eu
+test "$#" = 1
+test "$1" = "@inputs.c2"
+test ! -e inputs.rsp
+test ! -e 1.obj
+test "$(head -c4 inputs.c2)" = BC24
+cmp 0.obj "$(dirname "$0")/with spaces.obj"
+cp "$(dirname "$0")/entry.obj" generated.iobj
+"#,
+    )
+    .unwrap();
+    let provider = root.join("provider.obj");
+    object(&provider, 0x8664, &[], &[symbol("hook", 17, -1)]);
+    let generated = link(root, &[&gl, &provider], &["--flavor", "lld-link", &direct], false);
+    assert_eq!(section(&image, b".text").1, section(&generated, b".text").1);
+    // A late native definition can satisfy a name the helper marked as
+    // requiring a strong definition. A weak record alone cannot.
+    std::fs::write(
+        &backend,
+        r#"#!/bin/sh
+set -eu
+printf '\377\377\377\377\004\000\000\000hook' >selected.c2
+cp "$(dirname "$0")/entry.obj" generated.iobj
+"#,
+    )
+    .unwrap();
+    assert!(fail(&[&direct]).contains("unresolved external symbol hook"));
+    link(root, &[&gl, &provider], &["--flavor", "lld-link", &direct], false);
+    std::fs::write(&backend, "#!/bin/sh\necho codegen-failure\nexit 1\n").unwrap();
+    assert!(fail(&[&option]).contains("codegen-failure"));
+    std::fs::write(&backend, "#!/bin/sh\nexit 0\n").unwrap();
+    assert!(fail(&[&option]).contains("did not produce generated.iobj"));
+}

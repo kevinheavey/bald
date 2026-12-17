@@ -1030,7 +1030,13 @@ been run on a native Windows loader.
 
 ## LLVM LTO (Mach-O and PE)
 
-- MSVC `/GL` objects are not LLVM bitcode and are not supported.
+- The MSVC-style PE driver has [experimental MSVC LTCG](msvc-ltcg.md)
+  for x64, x86 and ARM64. Use `--msvc-c2=<absolute-path-to-bald-c2.exe>`
+  with `BALD_C2_DLL` for direct code generation on MSVC 19.44.35230.0,
+  or `--msvc-ltcg=<absolute-path-to-link.exe>` for Microsoft LINK.
+  Both require a matching Microsoft toolset. Multi-module PDB support
+  targets MSVC 19.44. By default Bald rejects selected
+  `/GL` objects. The `/LTCG` flag alone leaves that unchanged.
 - GCC `-flto` MinGW objects need GCC's plugin, which bald drives only for
   ELF; PE links report slim ones as unsupported IR. Fat objects link from
   machine code, or with lld-link's `/fat-lto-objects` from their bitcode.

@@ -34,6 +34,8 @@
 0 --lto-O2
 0 --lto-aa-pipeline
 0 --lto-newpm-passes
+0 --msvc-c2
+0 --msvc-ltcg
 0 --no-build-id
 0 --no-cref
 0 --no-detach

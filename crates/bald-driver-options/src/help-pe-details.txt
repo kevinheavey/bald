@@ -15,4 +15,6 @@ Additional PE/COFF options:
     /map[:<file>]                      Write a link map
     /threads:<n>                       Set the worker count
     --dependency-file=<file>            Write Make dependencies
+    --msvc-ltcg=<path>                  Experimental MSVC /GL using an absolute path to LINK
+    --msvc-c2=<path>                    Experimental MSVC /GL via the bald-c2 helper (no LINK)
     --lto-library=<file>                Select the LLVM LTO runtime

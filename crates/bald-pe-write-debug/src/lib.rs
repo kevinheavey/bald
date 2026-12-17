@@ -60,13 +60,16 @@ pub fn collect_pdb_modules_with_metadata<'a>(
         .iter(objects)
         .enumerate()
         .map_par(|par, (object_index, object)| {
+            let source = bald_pe_msvc_ltcg::source(objects, object)?;
+            let owner = source.as_ref().map_or(object_index, |(i, _)| *i);
             collect_pdb_module(
                 par,
+                (&objects[owner], owner, source.as_ref().map(|(_, map)| map.as_slice())),
                 object,
                 object_index,
                 &relocation_context,
                 metadata.record_patches && metadata.patch_inputs.is_none_or(|inputs| inputs.contains(&object.name)),
-                metadata.comdats.map(|rows| rows[object_index].as_slice()),
+                metadata.comdats.map(|rows| rows[owner].as_slice()),
                 metadata.public_sources.map(|rows| rows[object_index].as_slice()),
                 metadata.code_publics,
             )
@@ -78,6 +81,7 @@ pub fn collect_pdb_modules_with_metadata<'a>(
 #[expect(clippy::too_many_arguments, reason = "Phase A: `par` joins the module's inputs")]
 fn collect_pdb_module<'a>(
     par: &bald_par::Par,
+    (origin, origin_index, sections): (&'a CoffObject<'a>, usize, Option<&[usize]>),
     object: &'a CoffObject<'a>,
     object_index: usize,
     context: &DebugRelocationContext<'_, '_>,
@@ -143,17 +147,21 @@ fn collect_pdb_module<'a>(
     }
 
     let mut module = Module { name: object.name.clone(), symbols, ..Module::default() };
+    // For split MSVC modules, use the original object's local RVAs,
+    // associative COMDATs and relocations with the module's C13 bytes.
+    let record_patches = record_patches && sections.is_none();
+    let (_, object_placements) = context.object(origin, origin_index, "PDB")?;
     let parsed_comdats;
     let comdats = if let Some(comdats) = comdats {
         comdats
     } else {
-        parsed_comdats = comdat_info(object)?;
+        parsed_comdats = comdat_info(origin)?;
         &parsed_comdats
     };
     let has_discarded_code_or_data = object_placements
         .iter()
         .enumerate()
-        .any(|(index, placement)| placement.dropped() && !object.is_droppable_section(index));
+        .any(|(index, placement)| placement.dropped() && !origin.is_droppable_section(index));
     // Function-level .debug$S contributions share the object's string table;
     // a FILESTATIC/DEFRANGE record need not be in the section defining it.
     let mut strings = &[][..];
@@ -175,6 +183,7 @@ fn collect_pdb_module<'a>(
             types.observe(&object.name, name, || object.section_data(section))?;
             continue;
         }
+        let section_index = sections.map_or(section_index, |map| map[section_index]);
         // Metadata itself is marked droppable from the PE image. Follow its
         // associative COMDAT to the code/data owner to decide PDB liveness.
         let owner = bald_pe_comdat::association_owner(comdats, section_index)
@@ -183,13 +192,13 @@ fn collect_pdb_module<'a>(
             continue;
         }
         let dead = if has_discarded_code_or_data {
-            gc::dead_relocations(object, section_index, object_placements)?
+            gc::dead_relocations(origin, section_index, object_placements)?
         } else {
             Vec::new()
         };
         debug.clear();
         debug.extend_from_slice(object.section_data(section));
-        relocate_debug_section(object, section_index, &mut debug, object_index, context)?;
+        relocate_debug_section(origin, section_index, &mut debug, origin_index, context)?;
         if fpo {
             // x86 FPO_DATA records, their RVAs relocated, go to the old FPO
             // stream as lld-link copies them; those of discarded code do not.

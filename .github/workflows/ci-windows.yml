@@ -239,6 +239,10 @@ jobs:
         run: |
           cargo build --release --locked -p bald --message-format=json-render-diagnostics > "$env:RUNNER_TEMP/artifacts.jsonl"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: MSVC LTCG and PDB validation
+        if: matrix.job == 'windows-release'
+        shell: pwsh
+        run: ./scripts/ci/windows-ltcg.ps1 -Bald target/release/bald.exe
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC

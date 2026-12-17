@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-error.workspace = true
 bald-pe-debug-relocations.workspace = true
+bald-pe-msvc-ltcg.workspace = true
 bald-pdb-model.workspace = true
 bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true

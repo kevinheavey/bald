@@ -158,6 +158,9 @@ pub struct PeArgs {
     /// Set while GNU's `--enable-runtime-pseudo-reloc-v1` is the last
     /// pseudo-relocation choice; it is refused once parsing ends.
     pub runtime_pseudo_reloc_v1: bool,
+    /// Explicit backend for experimental MSVC /GL input.
+    pub msvc_ltcg: Option<PathBuf>,
+    pub msvc_c2: bool,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,
@@ -375,8 +378,8 @@ impl PeArgs {
         self.machine.is_some() || self.lto_cache.is_some() || self.vfs_overlay.is_some()
     }
 
-    pub fn msvc_weak_defaults(&self) -> bool {
-        self.native_msvc && !self.force_multiple && self.allow_duplicate_weak.is_none()
+    pub fn msvc_weak_defaults(&self, direct_c2: bool) -> bool {
+        (self.native_msvc || direct_c2) && !self.force_multiple && self.allow_duplicate_weak.is_none()
     }
 
     #[inline]

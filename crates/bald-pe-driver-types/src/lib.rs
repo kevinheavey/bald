@@ -5,6 +5,8 @@ use bald_pe_definition_types::ModuleDefinition;
 use std::path::PathBuf;
 
 pub struct LoadedInputs<'link> {
+    /// Use the same weak-default ordering in selection and final layout.
+    pub msvc_weak: bool,
     /// Extraction's name table, which the objects' name IDs refer to.
     pub symbol_names: Option<std::sync::Arc<dyn bald_coff::SymbolNames + 'link>>,
     pub implicit_assignments: Vec<bald_script_expr::Assign>,

@@ -140,7 +140,8 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--mmap-output-file"
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
-        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || link_exe_option(arg))
+        || driver == Driver::Coff
+            && (matches!(name, "--verbose" | "--msvc-ltcg" | "--msvc-c2") || arg.starts_with("--lto-O") || link_exe_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(

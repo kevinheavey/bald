@@ -280,6 +280,21 @@ pub fn parse_options<'arg>(
             }
             continue;
         }
+        if matches!(driver, Driver::Coff | Driver::Native)
+            && let (option @ ("--msvc-ltcg" | "--msvc-c2"), value) = arg.split_once('=').unwrap_or((arg, ""))
+        {
+            let path = PathBuf::from(value);
+            if !path.is_absolute() {
+                bail!("{option} requires an absolute backend path, as {option}=<path>");
+            }
+            if state.pe.msvc_ltcg.replace(path).is_some() {
+                bail!("only one MSVC LTCG backend may be specified");
+            }
+            state.pe.msvc_c2 = option == "--msvc-c2";
+            // The toolset and temporary codegen inputs are outside our relink key.
+            bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
+            continue;
+        }
         if last_wins!(bald_args_lto::handle(arg, argv, &mut state, pe_gnu)) {
             state.pe.lld_link |= arg.starts_with('/');
             continue;
@@ -506,6 +521,9 @@ pub fn parse_options<'arg>(
         return Err(bald_args_coff_error_limit::invalid(&operand, later));
     }
     result?;
+    if state.pe.msvc_ltcg.is_some() && (!state.pe.lld_link || state.pe.lld_mingw) {
+        bail!("MSVC LTCG requires the MSVC-style PE driver");
+    }
     if matches!(driver, Driver::Coff | Driver::Mingw) && !state.pe.timestamp_explicit {
         state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().map_err(anyhow::Error::msg)?;
     }
