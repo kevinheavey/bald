@@ -937,7 +937,11 @@ fn type_tls_script_symbols(
             bald_script_env::SectionRef::Undefined => None,
         };
         let Some(global) = resolution.lookup_idx(name).filter(|global| {
-            index.is_some_and(&tls) && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
+            // GNU ld takes the type from the references: only a TLS one makes it TLS.
+            let symbol = &resolution.globals[global.index()];
+            index.is_some_and(&tls)
+                && matches!(symbol.def, Definition::LinkerDefined)
+                && symbol.tls & bald_resolve_types::TLS_REFERENCE != 0
         }) else {
             continue;
         };

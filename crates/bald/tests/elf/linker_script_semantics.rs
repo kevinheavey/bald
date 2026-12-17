@@ -7316,18 +7316,29 @@ fn gc_keeps_the_target_of_an_exported_script_alias() {
     assert!(!line.contains(" ABS "), "{line}");
 }
 
-/// GNU ld types a script symbol in a TLS section as TLS and values it at its
-/// offset in the TLS block, so the loader resolves TLS references to it.
+/// GNU ld types a script symbol in a TLS section as TLS, valued at its
+/// offset in the TLS block, when an input refers to it as TLS: the loader
+/// then resolves those references to it. Without such a reference the
+/// symbol keeps its address and no type.
 #[test]
 fn script_symbol_in_a_tls_section_is_thread_local() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("t.s", ".section .tdata,\"awT\",@progbits\n.globl tv\ntv: .quad 1\n.quad 2\n");
     let script = "SECTIONS { .tdata : { *(.tdata) tdata_end = .; } } INSERT AFTER .data;\n";
+    let plain = link_ok(&t, "plain.so", script, &["-shared"]);
+    t.add_source("r.s", ".text\n.globl f\nf: leaq tdata_end@tlsld(%rip), %rdi\n ret\n");
     let lib = link_ok(&t, "tls.so", script, &["-shared"]);
     for table in ["--dyn-syms", "--syms"] {
-        let symbols = readelf_ok(&[table, "-W"], &lib);
-        let line = symbols.lines().find(|line| line.ends_with(" tdata_end")).unwrap_or_else(|| panic!("{symbols}"));
-        assert!(line.contains("0000000000000010") && line.contains(" TLS "), "{table}: {line}");
+        let line = |library: &Path| {
+            let symbols = readelf_ok(&[table, "-W"], library);
+            symbols.lines().find(|line| line.ends_with(" tdata_end")).unwrap_or_else(|| panic!("{symbols}")).to_owned()
+        };
+        let referenced = line(&lib);
+        assert!(referenced.contains("0000000000000010") && referenced.contains(" TLS "), "{table}: {referenced}");
+        let unreferenced = line(&plain);
+        assert!(unreferenced.contains(" NOTYPE "), "{table}: {unreferenced}");
+        let tdata = section_table(&plain).into_iter().find(|section| section.0 == ".tdata").unwrap().1;
+        assert_eq!(sym(&plain, "tdata_end"), tdata + 0x10, "{table}: {unreferenced}");
     }
 }
 
@@ -7547,4 +7558,25 @@ fn gnu_pie_alias_of_a_library_function_is_relocated() {
         relocations.lines().any(|line| line.contains("R_X86_64_RELATIVE") && line.trim_end().ends_with(&value)),
         "{relocations}"
     );
+}
+
+/// lld leaves `tbeg = .` in a TLS section untyped, so a data word holding it
+/// gets its address even when code refers to it as TLS.
+#[test]
+fn lld_untyped_tls_script_symbol_words_hold_addresses() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".text\n.globl _start\n_start: mov %fs:tbeg@tpoff, %rax\n ret\n.data\n.quad tbeg\n\
+         .section .tdata,\"awT\"\n.quad 1\n",
+    );
+    let exe = link_ok(
+        &t,
+        "tlsword",
+        "SECTIONS { .text : { *(.text) } . = ALIGN(0x1000); .tdata : { tbeg = .; *(.tdata) } .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let address = sym(&exe, "tbeg");
+    assert_ne!(address, 0);
+    assert_eq!(contents(&exe, ".data"), address.to_le_bytes());
 }

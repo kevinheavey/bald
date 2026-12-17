@@ -893,7 +893,13 @@ pub fn global_slot<const WIDE: bool, const MIXED_TLS: bool>(
         (bald_input_types::SymbolValue::ZERO, true, 0, false)
     } else {
         let global = &context.resolution.globals[global_index.index()];
-        let tls = symbol_type == STT_TLS || MIXED_TLS && symbol_type == STT_NOTYPE && tls_definition(context, global);
+        // A TLS reference bound to an untyped script symbol (`tbeg = .` in
+        // `.tdata`) reads its address, as in lld, not its offset.
+        let tls = symbol_type == STT_TLS
+            && (!matches!(global.def, bald_resolve_types::Definition::LinkerDefined)
+                || global.name() == b"_TLS_MODULE_BASE_"
+                || context.resolution.script_symbol(global_index).is_some_and(|script| script.sym_type == STT_TLS))
+            || MIXED_TLS && symbol_type == STT_NOTYPE && tls_definition(context, global);
         let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
         let discarded =
