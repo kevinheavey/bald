@@ -13,6 +13,7 @@ bald-args-elf.workspace = true
 bald-args-pe.workspace = true
 rayon.workspace = true
 bald-chroot.workspace = true
+bald-input-cache-state.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-load.workspace = true
 bald-output-stage.workspace = true

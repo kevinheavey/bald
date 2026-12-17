@@ -59,3 +59,39 @@ fn changed_export_directives_patch_the_table_and_import_library() {
         }
     }
 }
+
+/// A cache shared with another link records that link's inputs, which
+/// this link's outputs may replace: a DLL relinked after the program
+/// using its import library writes that import library again.
+#[test]
+fn a_shared_cache_does_not_protect_another_links_inputs() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let dll = |exports: &str| {
+        crate::support::assemble(
+            &t,
+            "dll",
+            &format!(
+                ".text\n.globl dfun, extra, DllEntry\ndfun: ret\nextra: ret\nDllEntry: movl $1, %eax\nret\n\
+                 .section .drectve,\"yn\"\n.ascii \"{exports}\"\n"
+            ),
+        );
+        Command::new(bald_executable())
+            .args(["--no-fork", "/incremental", "/dll", "/nodefaultlib", "/entry:DllEntry"])
+            .arg(format!("/out:{}", t.path("d.dll").display()))
+            .arg(format!("/implib:{}", t.path("d.lib").display()))
+            .arg(t.path("dll.obj"))
+            .env("BALD_CACHE", t.path("shared.cache"))
+            .checked_output();
+    };
+    dll(" /EXPORT:dfun");
+    crate::support::assemble(&t, "main", ".text\n.globl entry\nentry: call *__imp_dfun(%rip)\nret\n");
+    Command::new(bald_executable())
+        .args(["--no-fork", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+        .arg(format!("/out:{}", t.path("a.exe").display()))
+        .arg(t.path("main.obj"))
+        .arg(t.path("d.lib"))
+        .env("BALD_CACHE", t.path("shared.cache"))
+        .checked_output();
+    dll(" /EXPORT:dfun /EXPORT:extra");
+    assert_ne!(export_rva(&t.path("d.dll"), "extra"), 0);
+}
