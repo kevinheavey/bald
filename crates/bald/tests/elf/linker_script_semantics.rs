@@ -7773,3 +7773,25 @@ fn lld_hidden_script_symbol_referenced_by_a_library_is_refused() {
         assert!(error.contains("non-exported symbol 'cbh'"), "{error}");
     }
 }
+
+/// ld types `.init_array` by its name: a script description fed only from
+/// `.ctors` still takes the orphan `.init_array` inputs, so the dynamic
+/// tags cover every constructor.
+#[test]
+fn gnu_init_array_of_ctors_takes_the_orphan_init_array() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .ctors,\"aw\"\n.quad 1\n\
+         .section .init_array,\"aw\",@init_array\n.quad 3\n",
+    );
+    let exe = link_ok(
+        &t,
+        "ctors",
+        "SECTIONS { .text 0x401000 : { *(.text) } .init_array : { *(.ctors) } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let arrays: Vec<_> = section_table(&exe).into_iter().filter(|(name, ..)| name == ".init_array").collect();
+    assert_eq!(arrays.len(), 1, "{arrays:?}");
+    assert_eq!(arrays[0].2, 16);
+}
