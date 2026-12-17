@@ -1,8 +1,7 @@
-import RelrSparseBounds
-import RelrSparsePlan
+import RelrSparseFill
 
-/-! The iterator schedule is modeled by Sparse.transfer. Aeneas supplies
-the row counts, addresses, encoder and capacity decision. A rejected probe
+/-! The extracted fill_relatives loops produce the ordered transfer log.
+Aeneas also supplies the addresses, encoder and capacity decision. A rejected probe
 returns no queue, so the caller falls back at the pre-probe checkpoint. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted
@@ -37,15 +36,38 @@ private theorem slotsEq (a : Area) (xs : List (Nat × Rela)) (n : Nat)
 def tags (sizePos countPos size n : Nat) : Queue :=
   [(sizePos, octets 8 size), (countPos, octets 8 n)]
 
-def probe (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela) :
+noncomputable def collect (old coming : List Rela) (hs : List Nat) : Result (Option (Std.Usize × Log)) :=
+  if bounds : old.length ≤ Std.Usize.max ∧ hs.length ≤ Std.Usize.max ∧ coming.length ≤ Std.Usize.max then
+    sparse_fill (Slice.from old bounds.1) (alloc.vec.Vec.from (hs.map idx) (by simpa using bounds.2.1))
+      (alloc.vec.Vec.from coming bounds.2.2)
+  else fail .panic
+
+theorem collected (gone : Rela → Bool) (old coming : List Rela)
+    (room : old.length + coming.length ≤ Std.Usize.max) :
+    ∃ n log, collect old coming (holes gone 0 old) = ok (some (n, log)) ∧
+      n.val = split gone old coming ∧ seen log = sparse gone old coming := by
+  have h : (holes gone 0 old).length ≤ old.length := Nat.le.intro (holes_length gone old 0)
+  have same : ((holes gone 0 old).map idx).map UScalar.val = holes gone 0 old := by
+    rw [List.map_map]
+    refine (List.map_congr_left (g := id) ?_).trans (List.map_id _)
+    intro i hi
+    exact idxVal i (by have := (Sparse.bounds gone hi).2; omega)
+  unfold collect
+  rw [dite_eq_left (by omega)]
+  obtain ⟨n, log, run, count, order⟩ :=
+    sparseTransfers gone (Slice.from old (by omega))
+      (alloc.vec.Vec.from ((holes gone 0 old).map idx) (by rw [List.length_map]; omega))
+      (alloc.vec.Vec.from coming (by omega)) (by simpa using same) (by simpa using room)
+  exact ⟨n, log, run, by simpa using count, by simpa using order⟩
+
+noncomputable def probe (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming tail : List Rela) :
     Result Residual.Output := do
   let hs := (List.range' 0 old.length).filter fun j => old[j]?.elim true gone
-  let pair ← sparse_shape (idx old.length) (idx hs.length) (idx coming.length)
-  let n := pair.1
-  match Sparse.transfer old coming hs n.val pair.2.val with
+  let out ← collect old coming hs
+  match out with
   | none => ok none
-  | some changes =>
-    let q ← slots a changes
+  | some (n, changes) =>
+    let q ← slots a (seen changes)
     let size ← sparse_size n (idx tail.length)
     let bytes ← Residual.encodeAll tail
     let p ← sparse_tail a n
@@ -75,13 +97,8 @@ theorem sparseWrites (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming t
   let n := split gone old coming
   have h : hs.length ≤ old.length := Nat.le.intro (holes_length gone old 0)
   have eq : n = old.length - hs.length + coming.length := (hole_balance gone old coming).1
-  have ho := idxVal old.length (by omega)
-  have hh := idxVal hs.length (by omega)
-  have hc := idxVal coming.length (by omega)
   have ht := idxVal tail.length (by omega)
-  obtain ⟨⟨m, f⟩, shape, hm, hf⟩ := returned
-    (sparseShape (idx old.length) (idx hs.length) (idx coming.length) (by omega) (by omega))
-  simp only [ho, hh, hc, ← eq] at hm hf
+  obtain ⟨m, log, run, hm, hl⟩ := collected gone old coming (by omega)
   obtain ⟨size, sz, hsiz⟩ := returned (sparseSize m (idx tail.length) (by omega) (by omega))
   rw [hm, ht] at hsiz
   obtain ⟨_, off, pos⟩ := returned (sparseTail a m (by omega) (by omega))
@@ -101,9 +118,8 @@ theorem sparseWrites (a : Area) (z c : Nat) (gone : Rela → Bool) (old coming t
   have raw : size = scalar (ty := .U64) ((n + tail.length) * 24) := by
     rw [← hsiz]
     simp [scalar]
-  unfold hs at shape hf
-  unfold n at hm hsiz addr raw
-  simp only [probe, Sparse.indices, shape, bind_ok, hm, hf, Sparse.transfer_exact, addr, sz,
+  unfold n at addr raw
+  simp only [probe, Sparse.indices, run, bind_ok, hl, hm, addr, sz,
     Residual.encoded, off, pos, Area.with_used, core.bool.Bool.then_some, InPlace.predict]
   by_cases fit : (n + tail.length) * 24 ≤ a.capacity.val <;> unfold n at fit <;> simp [hsiz, fit]
   rw [raw]

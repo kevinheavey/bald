@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read rustc 1.100 dev MIR for in_place and its twelve closures.
+"""Read rustc 1.100 dev MIR for in_place and its ten closures.
 
 The instruction patterns describe the supported normal graph. Keep the
 arguments of calls and the destinations of branches, including the two
@@ -31,7 +31,7 @@ def functions(mir):
         require(name not in result, name)
         start = body.index("    bb0: {")
         result[name] = (args, body[start:])
-    require(len(result) == 13, "missing closure or extra implementation")
+    require(len(result) == 11, "missing closure or extra implementation")
     const = re.findall(r"^const SIZE: usize = \{(.*?)^\}", mir, re.MULTILINE | re.DOTALL)
     require(len(const) == 1 and const[0].split() ==
             "let mut _0: usize; bb0: { _0 = const bald_elf_replace_elf::RELA_SIZE; return; }".split(),
@@ -103,20 +103,20 @@ def lower(mir):
     suffix_check, suffix_pred = operand("in_place:40", r"v64=(\w+)\(", setters)
     limit, exponent = operand("in_place:40", r"Shl\(const1_usize,const(\d+)_i32", {str(n): n for n in range(64)})
     kind_check, kind_true = operand("c2:0", r"v0=(\w+)\(v3,v4\)", {"Eq": True, "Ne": False})
-    search, missing = operand("c9:2", r"::(\w+)\(v3\)", {"is_err": "!", "is_ok": ""})
-    dest_check, dest_pred = operand("c10:0", r"v0=(\w+)\(v3,v4\)", setters)
+    search, missing = operand("c7:2", r"::(\w+)\(v3\)", {"is_err": "!", "is_ok": ""})
+    dest_check, dest_pred = operand("c8:0", r"v0=(\w+)\(v3,v4\)", setters)
     minimum, amount = operand("in_place:55", r"::(\w+)\(", {"min": "min", "max": "max"})
     positions = {"v49": "splitAt", "v87": "n", "v97": "filled"}
-    begin, lo = operand("in_place:64", r"start:(v\d+)", positions)
-    end, hi = operand("in_place:64", r"end:(v\d+)", positions)
-    source, start = operand("in_place:60", r"start:(v\d+)", positions)
-    skip, skip_n = operand("in_place:66", r"start:(v\d+)", positions)
-    border, bound = operand("in_place:68", r"v131=&(v\d+)", positions)
-    append, base = operand("in_place:63", r"v118=&(v\d+)", positions)
+    begin, lo = operand("in_place:72", r"start:(v\d+)", positions)
+    end, hi = operand("in_place:72", r"end:(v\d+)", positions)
+    source, start = operand("in_place:64", r"start:(v\d+)", positions)
+    skip, skip_n = operand("in_place:75", r"start:(v\d+)", positions)
+    border, bound = operand("in_place:77", r"v146=&(v\d+)", positions)
+    append, base = operand("in_place:71", r"AddWithOverflow\((v\d+)", positions)
     whole = {"v49": "old.length", "v87": "n"}
-    size_base, nsize = operand("in_place:87", r"AddWithOverflow\((v\d+),", whole)
-    suffix_base, nsuffix = operand("in_place:94", r"MulWithOverflow\((v\d+),", whole)
-    split_out, nout = operand("in_place:100", r"v185=(v\d+)asu64", whole)
+    size_base, nsize = operand("in_place:96", r"AddWithOverflow\((v\d+),", whole)
+    suffix_base, nsuffix = operand("in_place:103", r"MulWithOverflow\((v\d+),", whole)
+    split_out, nout = operand("in_place:109", r"v200=(v\d+)asu64", whole)
 
     def expect(key, shape):
         actual = flow.pop(key, None)
@@ -141,7 +141,7 @@ def lower(mir):
 
     # From the six arguments through DT_RELA, DT_RELASZ, span and split.
     expect("in_place", "v1:&Par,v2:&Image<'_>,v3:&State,v4:&dynFn(u64)->bool+Sync,v5:&[Rela],v6:&mutWrites")
-    seq(0, "v188=constfalse;v10=<Image<'_>asDeref>::deref(v2)",
+    seq(0, "v204=constfalse;v10=<Image<'_>asDeref>::deref(v2)",
         "v9=&((*v10).6:Option<Dynamic>);v8=Option::<Dynamic>::as_ref(v9)",
         "v7=<Option<&Dynamic>asTry>::branch(v8)")
     branch(3, 11, 7, 5, 6)
@@ -159,8 +159,8 @@ def lower(mir):
     branch(17, 35, 32, 18, 19)
     top(18, "v36=((v32asContinue).0:(u64,u64));v31=(v36.1:u64);v24=(v25,v31);v22=(v23,v24);"
         "v20=(v22.0:Area);v21=(v22.1:(u64,u64));v40=<Image<'_>asDeref>::deref(v2)", 20)
-    seq(20, "v186=(((*v40).0:Elf<'_>).0:&[u8]);v41=Area::offset(v20)", "v42=Area::used(v20)",
-        "v39=span(v186,v41,v42)", "v44=&v21;v45=&v20;v43=c5{tagged:v44,area:v45};v38=Option::<&[u8]>::filter::<c5>(v39,v43)",
+    seq(20, "v201=(((*v40).0:Elf<'_>).0:&[u8]);v41=Area::offset(v20)", "v42=Area::used(v20)",
+        "v39=span(v201,v41,v42)", "v44=&v21;v45=&v20;v43=c5{tagged:v44,area:v45};v38=Option::<&[u8]>::filter::<c5>(v39,v43)",
         "v37=<Option<&[u8]>asTry>::branch(v38)")
     branch(25, 46, 37, 26, 27)
     top(26, 'v47=((v37asContinue).0:&[u8]);v52=PtrMetadata(v47);v53=Eq(SIZE,const0_usize);'
@@ -171,12 +171,12 @@ def lower(mir):
     seq(33, "v55=Result::<usize,TryFromIntError>::ok(v56)", "v54=<Option<usize>asTry>::branch(v55)")
     branch(35, 61, 54, 36, 37)
     for n in (6, 10, 15, 19, 27, 32, 37):
-        top(n, "v0=fail", 108)
+        top(n, "v0=fail", 117)
     top(36, "v62=((v54asContinue).0:usize);v50=(v51,v62);v48=(v50.0:usize);v49=(v50.1:usize);"
         f"v63={split_check}(v49,v48);switchInt(v63)->[0:bb38,otherwise:bb41]")
     seq(38, checked("Sub", 66, "v48", "v49"), "v65=(v66.0:usize);" + shift(68, 69, limit))
     top(40, f"v67=Shl(const1_usize,const{limit}_i32);v64={suffix_check}(v65,v67);switchInt(v64)->[0:bb42,otherwise:bb41]")
-    top(41, "v0=Option::<(Area,u64)>::None;goto->bb108")
+    top(41, "v0=Option::<(Area,u64)>::None;goto->bb117")
 
     # Collect holes, partition arrivals, zip, append, then filter donors.
     seq(42, "v70=c0{table:v47};v72=&v70;v71=c1{record:v72,gone:v4};v77=Range::<usize>{start:const0_usize,end:v49};"
@@ -192,60 +192,73 @@ def lower(mir):
         "v101=&v81;v100=Vec::<Rela>::len(v101)", f"v97=<usizeasOrd>::{minimum}(v98,v100)",
         "v106=&v73;v105=<Vec<usize>asDeref>::deref(v106)", "v104=<[usize]>::iter(v105)",
         "v107=&v81;v103=<Iter<'_,usize>asIterator>::zip::<&Vec<Rela>>(v104,v107)",
-        "v109=&mutv95;v108=c7{put:v109};v102=<Zip<Iter<'_,usize>,Iter<'_,Rela>>asIterator>::for_each::<c7>(v103,v108)",
-        f"v114=&v81;v115=RangeFrom::<usize>{{start:{source}}};v113=<Vec<Rela>asIndex<RangeFrom<usize>>>::index(v114,v115)",
-        "v112=<[Rela]>::iter(v113)", "v111=<Iter<'_,Rela>asIterator>::enumerate(v112)",
-        f"v117=&mutv95;v118=&{append};v116=c8{{put:v117,split:v118}};"
-        "v110=<Enumerate<Iter<'_,Rela>>asIterator>::for_each::<c8>(v111,v116)",
-        f"v121=Range::<usize>{{start:{begin},end:{end}}};v120=<Range<usize>asIterator>::rev(v121)",
-        "v123=&v73;v122=c9{holes:v123};v119=<Rev<Range<usize>>asIterator>::filter::<c9>(v120,v122)",
-        f"v128=&v73;v129=RangeFrom::<usize>{{start:{skip}}};v127=<Vec<usize>asIndex<RangeFrom<usize>>>::index(v128,v129)",
-        "v126=<[usize]>::iter(v127)", f"v131=&{border};v130=c10{{relatives:v131}};v125=<Iter<'_,usize>asIterator>::filter::<c10>(v126,v130)",
-        "v124=<Filter<Iter<'_,usize>,c10>asIntoIterator>::into_iter(v125)")
+        "v102=<Zip<Iter<'_,usize>,Iter<'_,Rela>>asIntoIterator>::into_iter(v103)")
+    top(60, "v108=v102;goto->bb61")
+    seq(61, "v110=&mutv108;v109=<Zip<Iter<'_,usize>,Iter<'_,Rela>>asIterator>::next(v110)")
+    branch(62, 111, 109, 64, 63)
+    top(63, "v202=(((v109asSome).0:(&usize,&Rela)).0:&usize);v112=(*v202);"
+        "v113=(((v109asSome).0:(&usize,&Rela)).1:&Rela);v115=&mutv95;v116=(v112,v113);"
+        "v114=<c6asFnMut<(usize,&Rela)>>::call_mut(v115,v116)", 124)
+    top(124, "goto->bb61")
+    seq(64, f"v121=&v81;v122=RangeFrom::<usize>{{start:{source}}};v120=<Vec<Rela>asIndex<RangeFrom<usize>>>::index(v121,v122)",
+        "v119=<[Rela]>::iter(v120)", "v118=<Iter<'_,Rela>asIterator>::enumerate(v119)",
+        "v117=<Enumerate<Iter<'_,Rela>>asIntoIterator>::into_iter(v118)")
+    top(68, "v123=v117;goto->bb69")
+    seq(69, "v125=&mutv123;v124=<Enumerate<Iter<'_,Rela>>asIterator>::next(v125)")
+    branch(70, 126, 124, 72, 71)
+    top(71, "v127=(((v124asSome).0:(usize,&Rela)).0:usize);v128=(((v124asSome).0:(usize,&Rela)).1:&Rela);"
+        "v130=&mutv95;" + checked("Add", 133, append, "v127"), 73)
+    top(73, "v132=(v133.0:usize);v131=(v132,v128);v129=<c6asFnMut<(usize,&Rela)>>::call_mut(v130,v131)", 125)
+    top(125, "goto->bb69")
+    top(72, f"v136=Range::<usize>{{start:{begin},end:{end}}};v135=<Range<usize>asIterator>::rev(v136)", 74)
+    seq(74, "v138=&v73;v137=c7{holes:v138};v134=<Rev<Range<usize>>asIterator>::filter::<c7>(v135,v137)",
+        f"v143=&v73;v144=RangeFrom::<usize>{{start:{skip}}};v142=<Vec<usize>asIndex<RangeFrom<usize>>>::index(v143,v144)",
+        "v141=<[usize]>::iter(v142)", f"v146=&{border};v145=c8{{relatives:v146}};v140=<Iter<'_,usize>asIterator>::filter::<c8>(v141,v145)",
+        "v139=<Filter<Iter<'_,usize>,c8>asIntoIterator>::into_iter(v140)")
 
     # The loop consumes one hole per pass. A missing donor or failed read
     # returns through the cleanup sequence, not the successful join.
-    top(70, "v132=v124;goto->bb71")
-    seq(71, "v134=&mutv132;v133=<Filter<Iter<'_,usize>,c10>asIterator>::next(v134)")
-    branch(72, 135, 133, 74, 73)
-    top(73, "v187=((v133asSome).0:&usize);v136=(*v187);v138=&mutv95;v144=&v70;v148=&mutv119;"
-        "v147=<Filter<Rev<Range<usize>>,c9>asIterator>::next(v148)", 75)
-    seq(75, "v146=<Option<usize>asTry>::branch(v147)")
-    branch(76, 149, 146, 77, 78)
-    top(77, "v150=((v146asContinue).0:usize);v145=(v150,);v143=<c0asFn<(usize,)>>::call(v144,v145)", 79)
-    top(78, "v0=fail", 115)
-    seq(79, "v142=<Option<Rela>asTry>::branch(v143)")
-    branch(80, 151, 142, 81, 82)
-    top(81, "v152=((v142asContinue).0:Rela);v141=v152;v140=&v141;v139=(v136,v140);"
-        "v137=<c6asFnMut<(usize,&Rela)>>::call_mut(v138,v139)", 116)
-    top(82, "v0=fail", 117)
-    top(115, "goto->bb105")
-    top(116, "goto->bb71")
-    top(117, "goto->bb105")
+    top(79, "v147=v139;goto->bb80")
+    seq(80, "v149=&mutv147;v148=<Filter<Iter<'_,usize>,c8>asIterator>::next(v149)")
+    branch(81, 150, 148, 83, 82)
+    top(82, "v203=((v148asSome).0:&usize);v151=(*v203);v153=&mutv95;v159=&v70;v163=&mutv134;"
+        "v162=<Filter<Rev<Range<usize>>,c7>asIterator>::next(v163)", 84)
+    seq(84, "v161=<Option<usize>asTry>::branch(v162)")
+    branch(85, 164, 161, 86, 87)
+    top(86, "v165=((v161asContinue).0:usize);v160=(v165,);v158=<c0asFn<(usize,)>>::call(v159,v160)", 88)
+    top(87, "v0=fail", 126)
+    seq(88, "v157=<Option<Rela>asTry>::branch(v158)")
+    branch(89, 166, 157, 90, 91)
+    top(90, "v167=((v157asContinue).0:Rela);v156=v167;v155=&v156;v154=(v151,v155);"
+        "v152=<c6asFnMut<(usize,&Rela)>>::call_mut(v153,v154)", 127)
+    top(91, "v0=fail", 128)
+    top(126, "goto->bb114")
+    top(127, "goto->bb80")
+    top(128, "goto->bb114")
 
     # Splice retained nonrelatives at offset zero. Finalize after put.
-    top(74, "v155=Range::<usize>{start:v49,end:v48};v154=<Range<usize>asIterator>::filter_map::<Rela,c0>(v155,v70)", 83)
-    seq(83, "v156=c3{gone:v4};v153=<FilterMap<Range<usize>,c0>asIterator>::filter::<c3>(v154,v156)",
-        "v158=&mutv82;v159=Range::<usize>{start:const0_usize,end:const0_usize};"
-        "v157=Vec::<Rela>::splice::<Range<usize>,Filter<FilterMap<Range<usize>,c0>,c3>>(v158,v159,v153)",
-        "drop(v157)", "v164=&v82;v163=Vec::<Rela>::len(v164)", checked("Add", 165, size_base, "v163"),
-        "v162=(v165.0:usize);" + checked("Mul", 166, "v162", "SIZE"),
-        "v161=(v166.0:usize);v160=v161asu64(IntToInt);v171=&v82;v170=<Vec<Rela>asDeref>::deref(v171)",
-        "v169=<[Rela]>::iter(v170)", "v168=<Iter<'_,Rela>asIterator>::flat_map::<[u8;24],c4>(v169,constZeroSized:c4)",
-        "v167=<FlatMap<Iter<'_,Rela>,[u8;24],c4>asIterator>::collect::<Vec<u8>>(v168)",
-        "v188=consttrue;v174=Area::offset(v20)", checked("Mul", 177, suffix_base, "SIZE"),
-        "v176=(v177.0:usize);v175=v176asu64(IntToInt);" + checked("Add", 178, "v174", "v175"),
-        "v173=(v178.0:u64);v188=constfalse;v179=v167;v172=Writes::put(v6,v173,v179)",
-        "v182=Area::with_used(v20,v160)", "v181=<Option<Area>asTry>::branch(v182)")
-    branch(99, 183, 181, 100, 101)
-    top(100, f"v184=((v181asContinue).0:Area);v185={split_out}asu64(IntToInt);"
-        "v180=(v184,v185);v0=Option::<(Area,u64)>::Some(v180);v188=constfalse;drop(v82)", 103)
-    seq(101, "v0=fail")
-    top(102, "v188=constfalse;goto->bb105")
-    seq(103, "drop(v81)")
-    top(104, "drop(v73)", 108)
-    seq(105, "drop(v82)", "drop(v81)", "drop(v73)")
-    top(108, "return")
+    top(83, "v170=Range::<usize>{start:v49,end:v48};v169=<Range<usize>asIterator>::filter_map::<Rela,c0>(v170,v70)", 92)
+    seq(92, "v171=c3{gone:v4};v168=<FilterMap<Range<usize>,c0>asIterator>::filter::<c3>(v169,v171)",
+        "v173=&mutv82;v174=Range::<usize>{start:const0_usize,end:const0_usize};"
+        "v172=Vec::<Rela>::splice::<Range<usize>,Filter<FilterMap<Range<usize>,c0>,c3>>(v173,v174,v168)",
+        "drop(v172)", "v179=&v82;v178=Vec::<Rela>::len(v179)", checked("Add", 180, size_base, "v178"),
+        "v177=(v180.0:usize);" + checked("Mul", 181, "v177", "SIZE"),
+        "v176=(v181.0:usize);v175=v176asu64(IntToInt);v186=&v82;v185=<Vec<Rela>asDeref>::deref(v186)",
+        "v184=<[Rela]>::iter(v185)", "v183=<Iter<'_,Rela>asIterator>::flat_map::<[u8;24],c4>(v184,constZeroSized:c4)",
+        "v182=<FlatMap<Iter<'_,Rela>,[u8;24],c4>asIterator>::collect::<Vec<u8>>(v183)",
+        "v204=consttrue;v189=Area::offset(v20)", checked("Mul", 192, suffix_base, "SIZE"),
+        "v191=(v192.0:usize);v190=v191asu64(IntToInt);" + checked("Add", 193, "v189", "v190"),
+        "v188=(v193.0:u64);v204=constfalse;v194=v182;v187=Writes::put(v6,v188,v194)",
+        "v197=Area::with_used(v20,v175)", "v196=<Option<Area>asTry>::branch(v197)")
+    branch(108, 198, 196, 109, 110)
+    top(109, f"v199=((v196asContinue).0:Area);v200={split_out}asu64(IntToInt);"
+        "v195=(v199,v200);v0=Option::<(Area,u64)>::Some(v195);v204=constfalse;drop(v82)", 112)
+    seq(110, "v0=fail")
+    top(111, "v204=constfalse;goto->bb114")
+    seq(112, "drop(v81)")
+    top(113, "drop(v73)", 117)
+    seq(114, "drop(v82)", "drop(v81)", "drop(v73)")
+    top(117, "return")
 
     def closure(name, args, *lines):
         expect(name, args)
@@ -272,14 +285,9 @@ def lower(mir):
             "v4=(v10.0:u64);v15=(*v3);v14=Rela::encode(v15)",
             "v13=&v14;v12=v13as&[u8](PointerCoercion(Unsize,Implicit));v11=<[u8]>::to_vec(v12)",
             "v0=Writes::put(v16,v4,v11)", "return")
-    closure("c7", "v1:&mutc7,v2:(&usize,&Rela)", "v6=(v2.0:&usize);v3=(*v6);v4=(v2.1:&Rela);v7=((*v1).0:&mutc6);"
-            "v5=(v3,v4);v0=<c6asFnMut<(usize,&Rela)>>::call_mut(v7,v5)", "return")
-    closure("c8", "v1:&mutc8,v2:(usize,&Rela)", "v3=(v2.0:usize);v4=(v2.1:&Rela);v9=((*v1).0:&mutc6);"
-            "v10=((*v1).1:&usize);v7=(*v10);" + checked("Add", 8, "v7", "v3"),
-            "v6=(v8.0:usize);v5=(v6,v4);v0=<c6asFnMut<(usize,&Rela)>>::call_mut(v9,v5)", "return")
-    closure("c9", "v1:&mutc9,v2:&usize", "v6=((*v1).0:&Vec<usize>);v5=<Vec<usize>asDeref>::deref(v6)",
+    closure("c7", "v1:&mutc7,v2:&usize", "v6=((*v1).0:&Vec<usize>);v5=<Vec<usize>asDeref>::deref(v6)",
             "v4=<[usize]>::binary_search(v5,v2)", f"v3=&v4;v0=Result::<usize,usize>::{search}(v3)", "return")
-    closure("c10", "v1:&mutc10,v2:&&usize", "v5=(*v2);v3=(*v5);v6=((*v1).0:&usize);v4=(*v6);"
+    closure("c8", "v1:&mutc8,v2:&&usize", "v5=(*v2);v3=(*v5);v6=((*v1).0:&usize);v4=(*v6);"
             f"v0={dest_check}(v3,v4);return")
     require(not flow, ("unaccounted blocks", list(flow)))
     first, second = ("relative", "fun r => !relative r")
@@ -374,15 +382,15 @@ def controls(source, original):
         ("Gt(move _65, move _67)", "Ge(move _65, move _67)"),
         ("Eq(move _3, move _4)", "Ne(move _3, move _4)"),
         ("<usize as Ord>::min(move _98", "<usize as Ord>::max(move _98"),
-        ("_118 = &_49;", "_118 = &_87;"),
-        ("_115 = std::ops::RangeFrom::<usize> { start: copy _97", "_115 = std::ops::RangeFrom::<usize> { start: copy _49"),
+        ("copy _49, copy _127", "copy _87, copy _127"),
+        ("_122 = std::ops::RangeFrom::<usize> { start: copy _97", "_122 = std::ops::RangeFrom::<usize> { start: copy _49"),
         ("start: copy _87, end: copy _49", "start: copy _49, end: copy _49"),
         ("start: copy _87, end: copy _49", "start: copy _87, end: copy _97"),
-        ("_129 = std::ops::RangeFrom::<usize> { start: copy _97", "_129 = std::ops::RangeFrom::<usize> { start: copy _87"),
-        ("_131 = &_87;", "_131 = &_49;"),
+        ("_144 = std::ops::RangeFrom::<usize> { start: copy _97", "_144 = std::ops::RangeFrom::<usize> { start: copy _87"),
+        ("_146 = &_87;", "_146 = &_49;"),
         ("Lt(copy _3, move _4)", "Le(copy _3, move _4)"),
         ("Result::<usize, usize>::is_err", "Result::<usize, usize>::is_ok"),
-        ("_185 = copy _87 as u64", "_185 = copy _49 as u64"),
+        ("_200 = copy _87 as u64", "_200 = copy _49 as u64"),
     ]
     rejects = [
         ("const bald_elf_types::DT_RELASZ", "const bald_elf_types::DT_RELA"),
@@ -393,19 +401,19 @@ def controls(source, original):
         ("_93 = &_81;", "_93 = &_82;"),
         ("_107 = &_81;", "_107 = &_82;"),
         ("::is_none_or::", "::is_some_and::"),
-        ("_120 = <std::ops::Range<usize> as Iterator>::rev", "_120 = <std::ops::Range<usize> as Iterator>::skip"),
-        ("_123 = &_73;", "_123 = &_82;"),
+        ("_135 = <std::ops::Range<usize> as Iterator>::rev", "_135 = <std::ops::Range<usize> as Iterator>::skip"),
+        ("_138 = &_73;", "_138 = &_82;"),
         ("::binary_search(copy _5, copy _2)", "::binary_search(copy _5, const 0_usize)"),
-        ("_148 = &mut _119;", "_148 = &mut _132;"),
-        ("_139 = (copy _136, copy _140)", "_139 = (copy _150, copy _140)"),
-        ("_8 = AddWithOverflow(copy _7, copy _3)", "_8 = SubWithOverflow(copy _7, copy _3)"),
-        ("goto -> bb71;", "goto -> bb74;"),
-        ("[return: bb115, unwind:", "[return: bb116, unwind:"),
-        ("_155 = std::ops::Range::<usize> { start: copy _49", "_155 = std::ops::Range::<usize> { start: copy _87"),
-        ("_159 = std::ops::Range::<usize> { start: const 0_usize", "_159 = std::ops::Range::<usize> { start: const 1_usize"),
-        ("_166 = MulWithOverflow", "_166 = AddWithOverflow"),
-        ("_172 = Writes::put(copy _6, move _173", "_172 = Writes::put(copy _6, move _174"),
-        ("_182 = Area::with_used(copy _20, copy _160)", "_182 = Area::with_used(copy _20, copy _175)"),
+        ("_163 = &mut _134;", "_163 = &mut _147;"),
+        ("_154 = (copy _151, copy _155)", "_154 = (copy _165, copy _155)"),
+        ("_133 = AddWithOverflow(copy _49, copy _127)", "_133 = SubWithOverflow(copy _49, copy _127)"),
+        ("goto -> bb80;", "goto -> bb83;"),
+        ("[return: bb126, unwind:", "[return: bb127, unwind:"),
+        ("_170 = std::ops::Range::<usize> { start: copy _49", "_170 = std::ops::Range::<usize> { start: copy _87"),
+        ("_174 = std::ops::Range::<usize> { start: const 0_usize", "_174 = std::ops::Range::<usize> { start: const 1_usize"),
+        ("_181 = MulWithOverflow", "_181 = AddWithOverflow"),
+        ("_187 = Writes::put(copy _6, move _188", "_187 = Writes::put(copy _6, move _189"),
+        ("_197 = Area::with_used(copy _20, copy _175)", "_197 = Area::with_used(copy _20, copy _190)"),
     ]
     start = source.index("fn in_place(")
     stop = source.index("\n}", source.index("fn in_place::{closure#4}"))
@@ -413,7 +421,9 @@ def controls(source, original):
     variants = []
     for old, new in moves + rejects:
         require(old in body, ("no such control", old))
-        changed = source[:start] + body.replace(old, new, 1) + source[stop:]
+        # The append base occurs in both the checked add and its overflow diagnostic.
+        count = 2 if old == "copy _49, copy _127" else 1
+        changed = source[:start] + body.replace(old, new, count) + source[stop:]
         try:
             value = lower(changed)
         except (ValueError, KeyError):

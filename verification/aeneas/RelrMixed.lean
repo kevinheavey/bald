@@ -178,7 +178,7 @@ def attempt (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Resid
   (eligible src b e new).bind fun x =>
     InPlace.predict b.area src.fields.size x.countPos (fun r => e.gone r.offset) x.old x.coming x.tail
 
-def trySparse (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
+noncomputable def trySparse (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
     Result Residual.Output := do
   let limits ← extent b.packed.input b.area src.tagged src.count
   match candidate src b e new (InPlace.projectExtent limits) with

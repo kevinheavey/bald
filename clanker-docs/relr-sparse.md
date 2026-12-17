@@ -7,11 +7,12 @@ same three passes. It pairs arrivals with holes, appends any remaining
 arrivals and fills the holes that still matter by reading backwards from
 the old tail. A final contiguous write replaces the nonrelative suffix.
 
-The [Aeneas path](relr-rust-decode.md#mixed-edits) checks the admission,
-size, offset and encoding operations without the Python translator. Both
-Lean versions use the same [donor scan](../verification/RelrSparsePlan.lean)
-and [byte-level compaction proof](../verification/RelrSparseBytes.lean).
-The MIR check below independently checks the Rust iterator wiring.
+The [Aeneas path](relr-rust-decode.md#mixed-edits) extracts all three
+loops from the production macro and [proves their ordered writes](../verification/aeneas/RelrSparseFill.lean)
+against the shared [compaction plan](../verification/RelrSparsePlan.lean).
+It also checks admission, size, offsets and encoding without the Python
+translator. The MIR check below independently checks the Rust loops
+and their wiring into the surrounding writer.
 
 ## Which records move
 
@@ -66,10 +67,10 @@ symbolic loader operations or prove symbol resolution.
 ## Implementation boundary
 
 [The reader](../verification/relr_sparse_mir.py) recognizes the normal
-control-flow graph of `in_place` and its twelve closures in rustc
+control-flow graph of `in_place` and its ten closures in rustc
 1.100.0 dev MIR. It checks call arguments, closure bindings, checked
 arithmetic, switch edges, both donation failure branches and the loop
-back edge. Source positions are replaced by closure identities.
+back edges. Source positions are replaced by closure identities.
 Comparisons, operand choices, slice starts, range bounds, the suffix
 limit and returned count feed the translation. An unrecognized normal
 block or a difference from the checked-in Lean program fails the check.

@@ -1,4 +1,4 @@
-/-! Local contracts for the two standard library calls in Ordered::new.
+/-! Local contracts for the ordering and sparse search operations.
 Only total, read-only callbacks are supported. The Rust proof checks both
 callbacks and the Bool comparison. partition_point requires a partitioned
 input, established by the stable sort in that proof. -/
@@ -27,3 +27,16 @@ def core.slice.Slice.partition_point {T F : Type} (fn : core.ops.function.FnMut 
   else fail .panic
 
 end
+
+-- Only the built-in usize order on strictly increasing hole indices is
+-- used here. With no duplicates the rank is the unique matching index
+-- or the insertion point. Reject other inputs to this local contract.
+noncomputable def core.slice.Slice.binary_search (ord : core.cmp.Ord Std.Usize)
+    (s : Slice Std.Usize) (x : Std.Usize) :
+    Result (core.result.Result Std.Usize Std.Usize) :=
+  if ord = core.cmp.OrdUsize ∧ s.val.Pairwise (fun a b => a.val < b.val) then
+    let less := fun a : Std.Usize => decide (a.val < x.val)
+    let rank := Usize.ofNatCore (s.val.filter less).length
+      (by have := List.length_filter_le less s.val; scalar_tac)
+    ok (if x.val ∈ s.val.map UScalar.val then .Ok rank else .Err rank)
+  else fail .panic

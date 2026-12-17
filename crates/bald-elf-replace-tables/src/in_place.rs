@@ -18,8 +18,12 @@ macro_rules! fill_relatives {
         let mut put = $writer;
         // A new record in each hole, and the rest after the last.
         let filled = $holes.len().min($coming.len());
-        $holes.iter().zip(&$coming).for_each(|(&hole, record)| put(hole, record));
-        $coming[filled..].iter().enumerate().for_each(|(n, record)| put($split + n, record));
+        for (&hole, record) in $holes.iter().zip(&$coming) {
+            put(hole, record);
+        }
+        for (n, record) in $coming[filled..].iter().enumerate() {
+            put($split + n, record);
+        }
         // The holes left are filled from the end, which closes up.
         let mut last = ($relatives..$split).rev().filter(|i| $holes.binary_search(i).is_err());
         for &hole in $holes[filled..].iter().filter(|&&hole| hole < $relatives) {

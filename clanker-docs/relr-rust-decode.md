@@ -242,10 +242,18 @@ bytes and reservations. Lean compares every attempt and the final state.
   checks the production extent macro. A missing count, mismatched
   address or size, invalid span, excessive relative count or more than
   4,096 nonrelative rows rules out an in-place update.
-* [sparseWrites](../verification/aeneas/RelrSparseWrite.lean) uses the
-  extracted arithmetic, encoder and capacity check. The shared
-  [iterator model](../verification/RelrSparsePlan.lean) proves the exact
-  destinations and donor order. Success updates size and count only.
+* [sparseTransfers](../verification/aeneas/RelrSparseFill.lean) checks
+  the production `fill_relatives!` macro with a slice for old rows and
+  a log for writes. Given the ascending indices of the removed rows and
+  room for the index arithmetic, the three Rust loops produce exactly
+  the [compaction plan](../verification/RelrSparsePlan.lean) in order.
+  No donor lookup fails. The proof establishes that the indices are
+  strictly increasing, as required by the trusted `usize` binary search.
+  The first two loops use `for` because Aeneas cannot yet translate
+  `for_each` borrowing a writer that already holds a mutable borrow.
+* [sparseWrites](../verification/aeneas/RelrSparseWrite.lean) uses that
+  log with the extracted arithmetic, encoder and capacity check.
+  Success updates size and count only among the directory tags.
   [sparseResult](../verification/aeneas/RelrSparseResult.lean) reads
   the queue back from the byte store. For an initially partitioned
   table that fits, with the two tag fields outside the new data, the
@@ -288,7 +296,8 @@ supplies the reservation, machine and relocation kind, export index,
 symbol and slot predicates, TLS changes and optional PLT section extent.
 The reader uses current bytes at that extent. Construction of these inputs,
 missing RELA destinations and the unsafe row load remain outside Aeneas.
-Lean models the branch selection, filters, iterators and queue assembly.
+Lean models branch selection, collection of holes and arrivals, queue
+assembly and rollback on refusal.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
 publication sequence and sparse iterator graph. The [Rust replay
 test](../crates/bald-elf-replace-tables/src/replay.rs) compares the

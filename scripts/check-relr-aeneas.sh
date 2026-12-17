@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=f5bb1fd1706c2ea1763ef561c7c3fcf3f5b59e9b
+pin=752ce3652868195f447dd3fef71da563ea28c021
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -187,6 +187,19 @@ RS
     echo 'fn sparse_shape(split: usize, holes: usize, coming: usize) -> (usize, usize) {'
     sed -n '/let \$relatives = /p; /let filled = /p' "$sparse" | sed 's/\$//g;s/\.len()//g'
     echo '(relatives, filled) }'
+
+    # Observe the exact transfers before serialization, as in the Kani
+    # harness. Start with an empty log and retain the order of every put.
+    sed -n '/^macro_rules! fill_relatives {/,/^}/p' "$sparse"
+    cat <<'RS'
+fn sparse_fill(old: &[Rela], holes: Vec<usize>, coming: Vec<Rela>) -> Option<(usize, Vec<(usize, Rela)>)> {
+    let split = old.len();
+    let record = |i: usize| old.get(i).copied();
+    let mut log = Vec::new();
+    fill_relatives!(split, holes, coming, record, |i: usize, r: &Rela| log.push((i, *r)), relatives);
+    Some((relatives, log))
+}
+RS
     echo 'fn sparse_size(relatives: usize, others: usize) -> u64 {'
     sed -n '/^    let size = /p' "$sparse" | sed 's/others.len()/others/'
     echo 'size }'
@@ -245,7 +258,7 @@ for mode in no yes; do
             [[ -f $template ]] || continue
             if [[ $mod == FunsExternal ]]; then
                 # Keep only the unrelated hash declaration. Supply local
-                # contracts for Ordered's two standard-library calls.
+                # contracts for sorting, partitioning and binary search.
                 sed '/^axiom Isize.Insts.CoreHashHash.hash/{n;q;}' "$template" > "BaldElfRelr/$mod.lean"
                 cat "$root/verification/aeneas/RelrOrderingStd.lean" >> "BaldElfRelr/$mod.lean"
             else
@@ -264,7 +277,8 @@ for mode in no yes; do
         RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart \
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
-        RelrSparseBounds RelrSparseWrite RelrSparseResult RelrChanges RelrRetell RelrMixed; do
+        RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
+        RelrSparseWrite RelrSparseResult RelrChanges RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -273,7 +287,7 @@ for mode in no yes; do
         decodeTotal decodeExact decodeSpec decodeBudget decodePeakAttained decodePublished \
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
-        sparseAdmission sparseWrites sparseResult Changes.symbolEq Changes.payloadEq Changes.rebuildEq \
+        sparseAdmission sparseTransfers sparseWrites sparseResult Changes.symbolEq Changes.payloadEq Changes.rebuildEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done
