@@ -15640,7 +15640,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15782,7 +15782,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -15800,7 +15800,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -15828,7 +15828,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-dll-import"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -16394,7 +16394,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16408,7 +16408,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16435,7 +16435,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16480,7 +16480,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16506,7 +16506,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-pe-extract-types",
  "rustc-hash",
@@ -16549,7 +16549,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-directives"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -18093,7 +18093,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-input-policy"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -18121,7 +18121,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -21503,7 +21503,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-overwrite"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-sections",
 ]
@@ -21667,7 +21667,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-pattern-order"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-input-origin",
  "bald-script-parse",
@@ -21746,7 +21746,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-sort-section"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-parse",
  "bald-script-sections",

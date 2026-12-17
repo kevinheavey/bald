@@ -4032,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4050,7 +4050,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4599,7 +4599,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-overwrite"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-sections",
 ]
@@ -4747,7 +4747,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-pattern-order"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-input-origin",
  "bald-script-sections",
@@ -4798,7 +4798,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-sort-section"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-script-sections",
  "bald-script-sort-policy",
