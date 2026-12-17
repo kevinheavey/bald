@@ -49,7 +49,9 @@ pub fn configure() {
     // level or faster on 16 of 18 rows (w6-nogc 1.05x, w7-fsections 1.03x;
     // the worst 0.993x), the captured ruff, typst and CMake links 2-6 ms
     // faster over an existing output (Ryzen 7950X3D, 2026-12-15). An
-    // explicit MIMALLOC_ALLOW_THP keeps them.
+    // ELF link lifts this while it reads and resolves its inputs, for
+    // mimalloc's segments only (`bald_memory_advice::metadata_pages`). An
+    // explicit MIMALLOC_ALLOW_THP keeps them throughout.
     if cfg!(target_arch = "x86_64") && !bald_env::mimalloc_set("ALLOW_THP") {
         // SAFETY: a plain prctl on this process; no memory is touched.
         unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };

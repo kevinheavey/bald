@@ -572,6 +572,7 @@ pub fn finish_link_expanded<'link>(
     )?;
     required.finish(&resolution, &dsos, diagnostics).map_err(bald_error::resolution)?;
     timer.phase("layout");
+    bald_memory_advice::metadata_pages(false);
     bald_elf_gc_report::merge_sections(args, &files, &discarded, &layout.sections.merge)?;
     let effective_interp = bald_elf_link_options::interpreter(args, arch, layout.target.e_flags, opts.dynamic.interp);
     if arch.is_aarch64() {

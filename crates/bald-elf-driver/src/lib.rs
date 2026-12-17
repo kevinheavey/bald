@@ -388,6 +388,7 @@ fn link_full<'arg: 'link, 'link>(
     let Driver { input_context, output_transaction, .. } = *driver;
     let runtime = driver.execution.runtime;
     timer.phase("startup");
+    bald_memory_advice::metadata_pages(true);
     if args.elf.linking.incremental
         && let Some(cache) = input_context.cache_read().cache_path()
     {
@@ -501,6 +502,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     let mut precreated_post_pool =
         if plan.precreate_post { Some(build_route_pool(plan.post_workers, runtime.riscv64)?) } else { None };
     timer.phase("startup");
+    bald_memory_advice::metadata_pages(true);
     let one_shot = input_context.storage().is_one_shot();
     if matches!(fast_relink_check, FastRelinkCheck::PrecreatedPostPool) {
         let Some(post_pool) = precreated_post_pool.as_ref() else {

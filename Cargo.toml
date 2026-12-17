@@ -818,7 +818,7 @@ bald-macho-why-live = { path = "crates/bald-macho-why-live", version = "5.0.0" }
 bald-macho-write = { path = "crates/bald-macho-write", version = "3.0.0" }
 bald-macho-write-inputs = { path = "crates/bald-macho-write-inputs", version = "4.0.0" }
 bald-macho-write-signed = { path = "crates/bald-macho-write-signed", version = "1.0.0" }
-bald-memory-advice = { path = "crates/bald-memory-advice", version = "1.2.0" }
+bald-memory-advice = { path = "crates/bald-memory-advice", version = "1.3.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "8.0.0" }
 bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }

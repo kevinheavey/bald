@@ -19,11 +19,36 @@ const HUGE: usize = 2 << 20;
 /// Set by [`keep_thp_off`].
 static THP_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The process entry turned transparent huge pages off for the whole link
+/// The process entry turned transparent huge pages off for the link
 /// (`PR_SET_THP_DISABLE`): advice below is skipped, and an inherited flag
-/// is kept.
+/// is kept. [`metadata_pages`] lifts it while the link builds its symbol
+/// metadata.
 pub fn keep_thp_off() {
     THP_OFF.store(true, Ordering::Relaxed);
+}
+
+/// While an ELF link reads and resolves its inputs (from the end of startup
+/// to the end of symbol resolution), the allocator's own huge-page advice
+/// takes effect: `on` lifts the `PR_SET_THP_DISABLE` of [`keep_thp_off`],
+/// and `!on` sets it again. Bald's advice below stays off.
+///
+/// Those phases fill dense metadata, often on a few threads, and a 2 MiB
+/// fault saves 511 faults there. Startup, layout and write lost to them:
+/// one thread zeroes 2 MiB at once, cache-cold, while others wait, and
+/// partly freed huge pages split. On the Ryzen 7950X3D (2026-12-17,
+/// against huge pages off throughout): custom-sections (thousands of
+/// sections) 1.13x, bevy-dylib and the archive rows 1.01-1.02x, every
+/// other scorecard row and the 21 README links level or faster. Huge pages
+/// throughout made w10-rust-dbg 27% slower; from startup to the end of
+/// layout, 3% slower.
+pub fn metadata_pages(on: bool) {
+    #[cfg(target_os = "linux")]
+    if THP_OFF.load(Ordering::Relaxed) {
+        // SAFETY: a plain prctl on this process; no memory is touched.
+        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, libc::c_ulong::from(!on), 0, 0, 0) };
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = on;
 }
 
 /// Undo a `PR_SET_THP_DISABLE` inherited from a parent process: the flag

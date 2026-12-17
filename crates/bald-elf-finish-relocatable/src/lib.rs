@@ -140,6 +140,7 @@ pub fn finish<'link>(
         },
     )?;
     timer.phase("layout");
+    bald_memory_advice::metadata_pages(false);
     bald_elf_gc_report::merge_sections(args, files, discarded, &bin.merge)?;
     let scheme = bald_elf_partial_policy::compression(args.elf.layout.compress_debug, &args.elf.layout.compress_rules);
     let compress = args.elf.layout.compress_debug != bald_args_elf::DebugCompress::None

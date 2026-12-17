@@ -2602,6 +2602,7 @@ dependencies = [
  "bald-layout-dyn-common",
  "bald-layout-dyn-demand",
  "bald-layout-options",
+ "bald-memory-advice",
  "bald-output",
  "bald-output-apply-types",
  "bald-output-binary",
@@ -2687,6 +2688,7 @@ dependencies = [
  "bald-layout-script-relocatable",
  "bald-layout-script-state",
  "bald-link-lto-plugin",
+ "bald-memory-advice",
  "bald-output-io",
  "bald-output-rel",
  "bald-output-rel-compress",
@@ -2731,6 +2733,7 @@ dependencies = [
  "bald-layout-control",
  "bald-layout-dyn-demand",
  "bald-layout-placement",
+ "bald-memory-advice",
  "bald-par",
  "bald-rayon",
  "bald-resolve-dso-types",
@@ -12924,7 +12927,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bald-par",
  "libc",

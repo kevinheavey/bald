@@ -384,6 +384,7 @@ pub fn run<'link>(
         );
         let undefined = with_roots.as_deref().unwrap_or(undefined);
         timer.phase("resolve");
+        bald_memory_advice::metadata_pages(false);
         exports = bald_elf_common_policy::gc_exports::roots(
             par,
             gc.dynamic_exports,
@@ -421,6 +422,7 @@ pub fn run<'link>(
         resolution.dso_name_globals = dynamic_globals.cache;
     } else {
         timer.phase("resolve");
+        bald_memory_advice::metadata_pages(false);
     }
     if gc.enabled {
         if !resolve.symbols.ld_lld && !resolve.relocatable {
