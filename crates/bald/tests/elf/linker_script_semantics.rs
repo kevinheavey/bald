@@ -6946,3 +6946,21 @@ fn gnu_orphan_note_after_at_section_keeps_its_load_offset() {
     let exe = link_ok(&t, "n", "SECTIONS { . = 0x400123; .text : AT(0xd00000) { *(.text) } }\n", &[]);
     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(7));
 }
+
+/// A PT_PHDR must be mapped by a LOAD. ld.lld cannot allocate requested
+/// headers below a section at address 0, and GNU ld refuses a PIE whose only
+/// LOAD covers the PT_PHDR's addresses but not its bytes.
+#[test]
+fn uncovered_pt_phdr_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source("p.s", ".globl _start\n.text\n_start: mov $60, %eax\nsyscall\n");
+    let script = "PHDRS { phdr PT_PHDR PHDRS; text PT_LOAD; }\nSECTIONS { .text : { *(.text) } :text }\n";
+    let error = link_err(&t, "p", script, &["-pie"]);
+    assert!(error.contains("PHDR segment not covered by LOAD segment"), "{error}");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let script = t.write("p.ld", script);
+    let out = Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(t.path("q")).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("could not allocate headers"));
+}
