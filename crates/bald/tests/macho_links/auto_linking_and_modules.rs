@@ -148,6 +148,24 @@ fn every_option_of_a_linker_option_command_is_auto_linked() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// An object's linker option other than `-l` or `-framework` is ignored,
+/// as ld64 ignores it, but with a warning: a dropped `-weak_framework`
+/// otherwise linked its framework strong, or not at all, without a word.
+#[test]
+fn unsupported_linker_options_are_ignored_with_a_warning() {
+    let Some(t) = Md::with_tools() else { return };
+    let main = t.compile(
+        &["clang", "-target", &target("arm64")],
+        "weak.s",
+        ".linker_option \"-weak_framework\", \"Foo\"\n.text\n.globl _main\n_main:\n  ret\n",
+        &[],
+    );
+    let (_, out) = link_with_puts(&t, "weak", "arm64", &[&main], &[], "1");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("unknown linker option ignored: '-weak_framework Foo'"), "{stderr}");
+}
+
 /// Clang writes autolink options into bitcode as `!llvm.linker.options`.
 /// Their irsymtab string is filled for COFF only, so bald took it as
 /// "none" for Mach-O bitcode and never linked the library.

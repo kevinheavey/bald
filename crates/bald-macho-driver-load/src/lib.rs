@@ -829,13 +829,20 @@ fn add_autolinked_libraries<'link>(
         for option in std::mem::take(&mut wanted) {
             let mut words = option.iter();
             while let Some(flag) = words.next() {
+                // As ld64, warn of any other option (a dropped -weak_framework links strong).
+                let unknown =
+                    || diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
                 let (name, framework) = if flag == "-framework" {
-                    let Some(name) = words.next() else { break };
+                    let Some(name) = words.next() else {
+                        unknown();
+                        break;
+                    };
                     (name.as_str(), true)
                 } else if let Some(name) = flag.strip_prefix("-l") {
                     (name, false)
                 } else {
-                    continue;
+                    unknown();
+                    break;
                 };
                 if skip(name) {
                     continue;
