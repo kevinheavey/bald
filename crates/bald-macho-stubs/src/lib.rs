@@ -18,11 +18,17 @@ impl Pc {
         ((Wrapping(target) & mask) - (self.0 & mask)).0 as i64 >> 12
     }
 }
-pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) {
+/// An import stub at `stub_addr` jumping through the slot at `slot_addr`;
+/// an error when the slot lies out of the instruction's reach.
+pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Result<()> {
+    let unreachable = || anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}");
     match arch {
         Arch::Arm64 => {
             // adrp x16, slot@page; ldr x16,[x16,slot@pageoff]; br x16.
             let pages = Pc::at(stub_addr, 0).pages(slot_addr);
+            if !(-(1 << 20)..1 << 20).contains(&pages) {
+                return Err(unreachable());
+            }
             Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0010, pages));
             let off12 = ((slot_addr & 0xfff) >> 3) as u32;
             Le::put_at::<u32>(out, field + 4, 0xf940_0210 | (off12 << 10));
@@ -32,7 +38,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             // jmpq *disp(%rip): ff 25 <rel32 to the GOT slot from end of insn>.
             out[field] = 0xff;
             out[field + 1] = 0x25;
-            let rel = Pc::at(stub_addr, 6).displacement(slot_addr);
+            let rel = i32::try_from(Pc::at(stub_addr, 6).displacement(slot_addr)).map_err(|_| unreachable())?;
             Le::put_at::<u32>(out, field + 2, rel as u32);
         }
         Arch::Arm => {
@@ -43,6 +49,7 @@ pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot
             Le::put_at::<u32>(out, field + 12, Pc::at(stub_addr, 12).displacement(slot_addr) as u32);
         }
     }
+    Ok(())
 }
 
 /// Apple Clang names these undefined call targets `_objc_msgSend$selector`.
@@ -97,6 +104,15 @@ fn displacements_wrap_before_becoming_signed() {
     assert_eq!(Pc::at(u64::MAX - 7, 8).displacement(4), 4);
     write_objc_stub_small(&mut [0; 12], 0, u64::MAX - 7, 0, 4).unwrap();
     let mut out = [0; 16];
-    write_stub(&mut out, Arch::Arm, 0, u64::MAX - 11, 4);
+    write_stub(&mut out, Arch::Arm, 0, u64::MAX - 11, 4).unwrap();
     assert_eq!(Le::get_at::<u32>(&out, 12), 4);
+}
+
+#[test]
+fn stubs_refuse_slots_out_of_reach() {
+    let mut out = [0; 12];
+    write_stub(&mut out, Arch::X86_64, 0, 0x1_0000_0000, 0x1_7fff_f000).unwrap();
+    write_stub(&mut out, Arch::X86_64, 0, 0x1_0000_0000, 0x1_9000_1000).unwrap_err();
+    write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x1_ffff_f000).unwrap();
+    write_stub(&mut out, Arch::Arm64, 0, 0x1_0000_0000, 0x2_0000_0000).unwrap_err();
 }

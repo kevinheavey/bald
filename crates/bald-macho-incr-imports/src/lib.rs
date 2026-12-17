@@ -554,8 +554,8 @@ pub fn contents(slots: &[NewSlots], image: &bald_macho_incr_image::image::Output
             NewSlots::Import(import) => {
                 let got = import.got.at;
                 if let bald_macho_incr_slots::Cell::Regular { stub: Some(stub) } = import.kind {
-                    let mut code = vec![0; image.head.arch().stub_size()];
-                    bald_macho_stubs::write_stub(&mut code, image.head.arch(), 0, stub, got);
+                    let (arch, mut code) = (image.head.arch(), vec![0; image.head.arch().stub_size()]);
+                    bald_macho_stubs::write_stub(&mut code, arch, 0, stub, got).map_err(|_| "stub out of range")?;
                     writes.push((image.file_offset(stub).ok_or("a stub lies outside the file")?, code));
                 }
                 if !import.got.new {

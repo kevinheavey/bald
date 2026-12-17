@@ -276,7 +276,7 @@ fn write_stubs(
         let stub_address = stubs_address + (index * stub_size) as u64;
         let slot = stub_slot(imports, name)?;
         let field = (base_offset + (index * stub_size) as u64) as usize;
-        write_stub(output, arch, field, stub_address, slot);
+        write_stub(output, arch, field, stub_address, slot)?;
     }
     Ok(())
 }
@@ -381,6 +381,22 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         rebases.push(selref_address);
         let stub_address = stubs_address + (index * stride) as u64;
         let stub_field = out_secs[stubs.index()].offset as usize + stub_base as usize + index * stride;
+        // As the incremental writer: a cell out of reach is an error, not
+        // a wrapped displacement.
+        let reach = |target: u64| {
+            let delta = i128::from(target) - i128::from(stub_address);
+            let fits = match encoding {
+                ObjcEncoding::X86 => i32::try_from(delta - 13).is_ok() && i32::try_from(delta - 7).is_ok(),
+                ObjcEncoding::Arm64Full => {
+                    ((i128::from(target & !0xfff) - i128::from(stub_address & !0xfff)) >> 12).unsigned_abs() < 1 << 20
+                }
+                ObjcEncoding::Arm64Small | ObjcEncoding::Arm => true,
+            };
+            anyhow::ensure!(fits, "Mach-O selector stub at {stub_address:#x} cannot reach {target:#x}");
+            Ok(())
+        };
+        reach(selref_address)?;
+        reach(target)?;
         match encoding {
             ObjcEncoding::X86 => {
                 write_objc_stub_x86_64(
