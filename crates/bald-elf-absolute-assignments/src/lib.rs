@@ -59,6 +59,7 @@ pub fn absolute_assignments(
     script: &Sections,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
+    dsos: &[bald_dynamic::SharedObject<'_>],
     lld: bool,
 ) -> AssignmentKinds {
     // The last assignment to a name is the one that counts.
@@ -166,6 +167,7 @@ pub fn absolute_assignments(
         script,
         files,
         resolution,
+        dsos,
         nodes: &nodes,
         shared: &shared,
         history: &history,
@@ -257,6 +259,7 @@ struct Probe<'a, 'link> {
     lld: bool,
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
+    dsos: &'a [bald_dynamic::SharedObject<'link>],
     nodes: &'a [(&'a Expr, Option<&'a [u8]>)],
     shared: &'a [Option<usize>],
     history: &'a FxHashMap<&'a [u8], Vec<usize>>,
@@ -436,6 +439,16 @@ impl BaseEnv for At<'_, '_, '_> {
                 })
             }
             Definition::LinkerDefined | Definition::Common { .. } => Some(SectionRef::Output(u32::MAX)),
+            // A library's definition is in one of its sections unless SHN_ABS:
+            // an alias of it follows the image (its PLT entry), as in GNU ld.
+            Definition::Dynamic { source, .. }
+                if source
+                    .dso()
+                    .and_then(|dso| self.probe.dsos.get(dso.index())?.definition(name))
+                    .is_some_and(|symbol| !symbol.is_absolute()) =>
+            {
+                Some(SectionRef::Output(u32::MAX))
+            }
             Definition::Absolute { .. }
             | Definition::WeakUndef
             | Definition::DeferredUndef

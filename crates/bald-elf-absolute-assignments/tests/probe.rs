@@ -40,7 +40,7 @@ fn probes_cache_final_values_and_leave_unseeded_cycles_unknown() {
         ids.push(id);
     }
     for lld in [false, true] {
-        let kinds = absolute_assignments(&script, &[], &resolution, lld);
+        let kinds = absolute_assignments(&script, &[], &resolution, &[], lld);
         assert_eq!(kinds.absolute, [ids[0], ids[5]]);
         assert_eq!(kinds.fixed, kinds.absolute);
     }
@@ -69,10 +69,10 @@ fn location_symbols_are_addresses_inside_sections() {
             id
         })
         .collect();
-    let gnu = absolute_assignments(&script, &[], &resolution, false);
+    let gnu = absolute_assignments(&script, &[], &resolution, &[], false);
     assert_eq!(gnu.absolute, [ids[0], ids[2]]);
     assert_eq!(gnu.fixed, [ids[0]]);
-    let lld = absolute_assignments(&script, &[], &resolution, true);
+    let lld = absolute_assignments(&script, &[], &resolution, &[], true);
     assert!(!lld.absolute.contains(&ids[2]), "{:?}", lld.absolute);
 }
 
@@ -110,7 +110,7 @@ fn provide_identity_and_section_rejection_are_separate_decisions() {
     let active = bald_script_type_choices::active_provides(&script, &resolution);
     assert_eq!(active, [ids[0], ids[2]].into_iter().collect());
     for lld in [false, true] {
-        let kinds = absolute_assignments(&script, &[], &resolution, lld);
+        let kinds = absolute_assignments(&script, &[], &resolution, &[], lld);
         assert_eq!(kinds.fixed, [kept]);
         assert!(!kinds.absolute.contains(&dropped));
     }

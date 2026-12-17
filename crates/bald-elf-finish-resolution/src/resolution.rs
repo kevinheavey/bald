@@ -569,8 +569,13 @@ pub fn run<'link>(
         writer.flush()?;
     }
     if let Some(script) = script_layout {
-        let kinds =
-            bald_elf_absolute_assignments::absolute_assignments(script, files, &resolution, resolve.symbols.ld_lld);
+        let kinds = bald_elf_absolute_assignments::absolute_assignments(
+            script,
+            files,
+            &resolution,
+            dsos,
+            resolve.symbols.ld_lld,
+        );
         resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld);
         // Linker definitions that are numbers (`.sizeof.X`) stay absolute.
         for (kept, assigned) in

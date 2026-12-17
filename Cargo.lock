@@ -2069,6 +2069,7 @@ dependencies = [
 name = "bald-elf-absolute-assignments"
 version = "8.0.0"
 dependencies = [
+ "bald-dynamic",
  "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",

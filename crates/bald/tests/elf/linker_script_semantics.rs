@@ -7528,3 +7528,23 @@ fn merged_strings_type_an_output_before_a_build_id() {
     assert!(rodata.contains("PROGBITS"), "{sections}");
     assert!(!readelf_ok(&["-lW"], &exe).contains("NOTE"));
 }
+
+/// An implicit script's alias of a library's function in a PIE is the function's PLT
+/// entry, which moves with the image: a word holding it needs a RELATIVE
+/// relocation, as GNU ld gives it.
+#[test]
+fn gnu_pie_alias_of_a_library_function_is_relocated() {
+    let Some(mut lib) = TestDir::x86_64() else { return };
+    lib.add_source("lib.s", ".text\n.globl dfunc\n.type dfunc,@function\ndfunc: ret\n");
+    let library = lib.link_ok(&["-shared"]);
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".text\n.globl _start\n_start: call dfunc@PLT\n call afunc@PLT\n ret\n.data\n.quad afunc\n");
+    let alias = t.write("alias.ld", "afunc = dfunc;\n");
+    let exe = t.link_ok(&["-pie", library.to_str().unwrap(), alias.to_str().unwrap()]);
+    let relocations = readelf_ok(&["-rW"], &exe);
+    let value = format!("{:x}", sym(&exe, "afunc"));
+    assert!(
+        relocations.lines().any(|line| line.contains("R_X86_64_RELATIVE") && line.trim_end().ends_with(&value)),
+        "{relocations}"
+    );
+}
