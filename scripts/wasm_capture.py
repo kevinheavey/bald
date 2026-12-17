@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 
 import bench_env
@@ -86,12 +87,20 @@ class Builder:
             str(ROOT/'fixtures/wasm-bench/check-shape.cjs'), '{output}', property_, str(expected)],
             'stdout': property_+'=ok\n'})
 
-    def source(self, name, url, digest):
+    def source(self, name, url, digest, mirrors=()):
         download = self.directory/(name+'.tar.gz')
         if not download.exists():
             if self.offline:
                 raise ValueError(f'offline source archive missing: {download}')
-            urllib.request.urlretrieve(url, download)
+            for index, candidate in enumerate([url, *mirrors]):
+                try:
+                    urllib.request.urlretrieve(candidate, download)
+                    break
+                except urllib.error.URLError:
+                    # The checksum below still pins the bytes from any mirror.
+                    download.unlink(missing_ok=True)
+                    if index == len(mirrors):
+                        raise
         if sha256_file(download) != digest:
             raise ValueError(f'source checksum mismatch: {download}')
         self.track(download)

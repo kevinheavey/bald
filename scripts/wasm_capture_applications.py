@@ -46,7 +46,7 @@ def zlib(builder, sdk):
     builder.track(pin)
     source_pin = json.loads(pin.read_text())['zlib']
     version, url, digest = source_pin['version'], source_pin['url'], source_pin['sha256']
-    source = builder.source('zlib', url, digest)
+    source = builder.source('zlib', url, digest, [source_pin['mirror']] if 'mirror' in source_pin else [])
     compiler, linker = sdk/'bin/clang', sdk/'bin/wasm-ld'
     builder.track(compiler)
     builder.track(linker)
