@@ -4,7 +4,7 @@ use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{
     CPU_TYPE_X86_64, FieldWidth, MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, RelocationInfo, S_4BYTE_LITERALS,
     S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_ATTR_PURE_INSTRUCTIONS, S_LITERAL_POINTERS, X86_64_RELOC_BRANCH,
-    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4,
+    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
 };
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -487,15 +487,22 @@ fn split_prepared_sections(
     // Only proposed cuts need a proof that local relocations can be retargeted.
     // ADDEND entries carry a value, not a section index.
     let arm64 = obj.cputype != CPU_TYPE_X86_64;
+    let subtractor = if arm64 { bald_macho_types::ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR };
     for section in &old {
-        for &relocation in &section.relocs {
+        for (index, &relocation) in section.relocs.iter().enumerate() {
             if relocation.is_extern() || arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND {
                 continue;
             }
+            // A minuend's field holds its target's address only when the
+            // subtrahend is a symbol; after a section-relative one it holds
+            // the difference, which locates no piece.
+            let minuend_of_section = index.checked_sub(1).and_then(|at| section.relocs.get(at)).is_some_and(|prev| {
+                prev.r_type() == subtractor && !prev.is_extern() && obj.cputype != bald_macho_types::CPU_TYPE_ARM
+            });
             let Some(index) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else { continue };
             if let Some(cuts) = cuts.get_mut(index.index())
                 && !cuts.is_empty()
-                && !(relocation.r_type() == UNSIGNED_RELOC && relocation.length() == 3)
+                && (minuend_of_section || !(relocation.r_type() == UNSIGNED_RELOC && relocation.length() == 3))
                 && x86_pcrel_target(obj.cputype, obj.data, section, relocation).is_none()
             {
                 cuts.clear();

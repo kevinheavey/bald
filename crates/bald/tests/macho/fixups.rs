@@ -185,6 +185,32 @@ fn subtractor_pairs_with_section_based_ends() {
     }
 }
 
+/// With both ends section-based, the minuend's field holds the
+/// difference, not its target's address, so it cannot say which atom of a
+/// cut section the target is in: the section stays whole. Cut by its
+/// symbols, the minuend landed on the last piece, so an order file moved
+/// the difference off its target and dead stripping removed the target.
+#[test]
+fn section_based_subtractor_pairs_keep_their_target_section_whole() {
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
+    let t = Md::new();
+    let o = t.cc_for(
+        "x86_64-apple-macos11",
+        "s.s",
+        ".text\n.globl _main\n_main:\nmovq _table(%rip), %rax\nret\n\
+         .section __DATA,__d\nLfoo: .quad 1, 2\n.globl _s1, _s2\n_s1: .quad 3, 4\n_s2: .quad 5\n\
+         .data\nLbar: .quad 0\n.globl _table\n_table: .quad Lfoo + 16 - Lbar\n.subsections_via_symbols\n",
+    );
+    let order = t.path("order");
+    std::fs::write(&order, "_s2\n_s1\n").unwrap();
+    for extra in [&["-dead_strip"][..], &["-order_file", order.to_str().unwrap()]] {
+        let exe = t.link_ok(&[&o], &[&["-static", "-e", "_main"], extra].concat());
+        let (s1, table) = (sym_addr(&exe, "_s1"), sym_addr(&exe, "_table"));
+        let field = Le::get_at::<u64>(&read_at_vmaddr(&std::fs::read(&exe).unwrap(), table, 8).unwrap(), 0);
+        assert_eq!((table - 8).wrapping_add(field), s1, "{extra:?}");
+    }
+}
+
 /// Two objects' non-external symbols of one name, reached through the GOT
 /// (a pointer to a GOT slot: a GOT load of a local definition needs none)
 /// or a thread-local pointer, get a slot each: the slot of a local symbol
