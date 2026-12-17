@@ -116,6 +116,9 @@ def lock_sources(planned: dict[str, list[str]], log) -> list[int]:
     start = time.time()
     waiting_for = None
     while True:
+        # A package another job finished meanwhile needs no lock: this job
+        # installs its binary package.
+        paths = [p for p in paths if not os.path.exists(os.path.join(BUILT_DIR, os.path.basename(p)))]
         fds: list[int] = []
         busy = None
         for path in paths:
