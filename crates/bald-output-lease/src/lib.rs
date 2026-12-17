@@ -23,11 +23,7 @@ pub struct ReadLease {
 fn local_file(file: &File) -> bool {
     const ZFS_SUPER_MAGIC: u32 = 0x2fc1_2fc1;
     const LOCAL: [u32; 5] = [TMPFS_MAGIC, EXT4_SUPER_MAGIC, XFS_SUPER_MAGIC, BTRFS_SUPER_MAGIC, ZFS_SUPER_MAGIC];
-    let mut fs = std::mem::MaybeUninit::uninit();
-    // SAFETY: fstatfs initializes fs on success.
-    unsafe {
-        libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) == 0 && LOCAL.contains(&(fs.assume_init().f_type as u32))
-    }
+    nix::sys::statfs::fstatfs(file).is_ok_and(|fs| LOCAL.contains(&(fs.filesystem_type().0 as u32)))
 }
 
 impl ReadLease {

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["sched"] }
 bald-pool-topology.workspace = true
 
 [lints]

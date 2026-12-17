@@ -9,7 +9,7 @@ pub fn shared_last_level_bytes() -> Option<usize> {
             Some(cpus) => cpus.to_vec(),
             None => {
                 let mask = crate::CpuMask::current()?;
-                (0..libc::CPU_SETSIZE as usize).filter(|&cpu| mask.contains(cpu)).collect()
+                (0..nix::sched::CpuSet::count()).filter(|&cpu| mask.contains(cpu)).collect()
             }
         };
         let first = cpus.first()?;
@@ -30,7 +30,7 @@ pub fn exceeds_every_last_level(bytes: usize) -> bool {
         let cpus = match crate::inherited_cpus() {
             Some(cpus) => cpus.to_vec(),
             None => match crate::CpuMask::current() {
-                Some(mask) => (0..libc::CPU_SETSIZE as usize).filter(|&cpu| mask.contains(cpu)).collect(),
+                Some(mask) => (0..nix::sched::CpuSet::count()).filter(|&cpu| mask.contains(cpu)).collect(),
                 None => return false,
             },
         };

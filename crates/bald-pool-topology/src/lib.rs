@@ -301,13 +301,19 @@ fn placed_topology() -> TopologySnapshot {
 }
 
 #[cfg(target_os = "linux")]
-struct CpuMask(libc::cpu_set_t);
+use nix::{
+    sched::{CpuSet, sched_getaffinity, sched_setaffinity},
+    unistd::Pid,
+};
+
+#[cfg(target_os = "linux")]
+struct CpuMask(CpuSet);
 
 // Unit proofs use six CPUs or substitute a window across a mask word.
 #[cfg(target_os = "linux")]
 #[inline(always)]
 fn mask_cpus() -> std::ops::Range<usize> {
-    let width = if cfg!(all(kani, test)) { 6 } else { libc::CPU_SETSIZE as usize };
+    let width = if cfg!(all(kani, test)) { 6 } else { CpuSet::count() };
     0..width
 }
 
@@ -320,7 +326,7 @@ static INHERITED: bald_par::Once<Option<Vec<usize>>> = bald_par::Once::new();
 fn remember_inherited() {
     INHERITED.get_or_init(|| {
         let mask = CpuMask::current()?;
-        Some((0..libc::CPU_SETSIZE as usize).filter(|&cpu| mask.contains(cpu)).collect())
+        Some((0..CpuSet::count()).filter(|&cpu| mask.contains(cpu)).collect())
     });
 }
 
@@ -368,27 +374,20 @@ pub fn inherited_cpus() -> Option<&'static [usize]> {
 #[cfg(target_os = "linux")]
 impl CpuMask {
     fn empty() -> Self {
-        // SAFETY: An all-zero `cpu_set_t` is a valid empty set.
-        Self(unsafe { std::mem::zeroed() })
+        Self(CpuSet::new())
     }
 
     fn current() -> Option<Self> {
-        let mut mask = Self::empty();
-        // SAFETY: `mask` has exactly the size reported to the kernel.
-        let result = unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut mask.0) };
-        (result == 0).then_some(mask)
+        sched_getaffinity(Pid::from_raw(0)).ok().map(Self)
     }
 
-    fn set_thread(&self, tid: libc::pid_t) -> bool {
+    fn set_thread(&self, tid: nix::libc::pid_t) -> bool {
         remember_inherited();
-        // SAFETY: `self.0` is a valid cpu_set_t of exactly the reported size.
-        unsafe { libc::sched_setaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &self.0) == 0 }
+        sched_setaffinity(Pid::from_raw(tid), &self.0).is_ok()
     }
 
     fn set_current(&self) -> bool {
-        remember_inherited();
-        // SAFETY: `self.0` is a valid cpu_set_t of exactly the reported size.
-        unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &self.0) == 0 }
+        self.set_thread(0)
     }
 
     /// Apply this mask to every thread of the process.
@@ -404,30 +403,31 @@ impl CpuMask {
     }
 
     fn insert(&mut self, cpu: usize) {
-        // SAFETY: All parsed CPU indices are checked against CPU_SETSIZE.
-        unsafe { libc::CPU_SET(cpu, &mut self.0) };
+        self.0.set(cpu).expect("CPU index within mask");
     }
 
     fn contains(&self, cpu: usize) -> bool {
-        // SAFETY: Every caller iterates only through CPU_SETSIZE.
-        unsafe { libc::CPU_ISSET(cpu, &self.0) }
+        self.0.is_set(cpu).expect("CPU index within mask")
     }
 
     fn count(&self) -> usize {
-        mask_cpus().filter(|&cpu| self.contains(cpu)).count()
+        // A fixed-size inner loop lets LLVM reuse each mask word across bit tests.
+        // Proofs can substitute a smaller, unaligned window of CPUs.
+        const WIDTH: usize = if cfg!(all(kani, test)) { 1 } else { std::ffi::c_ulong::BITS as usize };
+        mask_cpus().step_by(WIDTH).map(|base| (0..WIDTH).filter(|&bit| self.contains(base + bit)).count()).sum()
     }
 
     /// The first `count` CPUs of this mask.
     fn prefix(&self, count: usize) -> Self {
         let mut out = Self::empty();
-        for cpu in (0..libc::CPU_SETSIZE as usize).filter(|&cpu| self.contains(cpu)).take(count) {
+        for cpu in (0..CpuSet::count()).filter(|&cpu| self.contains(cpu)).take(count) {
             out.insert(cpu);
         }
         out
     }
 
     fn first(&self) -> Option<usize> {
-        (0..libc::CPU_SETSIZE as usize).find(|&cpu| self.contains(cpu))
+        (0..CpuSet::count()).find(|&cpu| self.contains(cpu))
     }
 
     fn intersection(&self, other: &Self) -> Self {
@@ -441,7 +441,7 @@ impl CpuMask {
     }
 
     fn is_subset_of(&self, other: &Self) -> bool {
-        (0..libc::CPU_SETSIZE as usize).all(|cpu| !self.contains(cpu) || other.contains(cpu))
+        (0..CpuSet::count()).all(|cpu| !self.contains(cpu) || other.contains(cpu))
     }
 }
 
@@ -466,7 +466,7 @@ fn parse_cpu_list(input: &str) -> Option<CpuMask> {
     let mut count = 0;
     for range in cpu_ranges(input) {
         let range = range?;
-        if *range.end() >= libc::CPU_SETSIZE as usize {
+        if *range.end() >= CpuSet::count() {
             return None;
         }
         for cpu in range {
@@ -491,7 +491,7 @@ pub const SINGLE_CACHE_OUTPUT: u64 = 4 << 20;
 /// [`bald_cache_domain::largest`] of `current`, as a mask.
 #[cfg(target_os = "linux")]
 fn largest_cache(current: &CpuMask) -> Option<CpuMask> {
-    let cpus: Vec<usize> = (0..libc::CPU_SETSIZE as usize).filter(|&cpu| current.contains(cpu)).collect();
+    let cpus: Vec<usize> = (0..CpuSet::count()).filter(|&cpu| current.contains(cpu)).collect();
     let mut domain = CpuMask::empty();
     for cpu in bald_cache_domain::largest(&cpus, bald_cache_domain::l3)? {
         domain.insert(cpu);
@@ -812,7 +812,7 @@ mod tests {
     #[test]
     fn parser_rejects_out_of_range_cpu_indices() {
         assert_eq!(parse_cpu_list("0,2-4").unwrap().count(), 4);
-        assert!(parse_cpu_list(&libc::CPU_SETSIZE.to_string()).is_none());
+        assert!(parse_cpu_list(&CpuSet::count().to_string()).is_none());
     }
 
     #[cfg(target_os = "linux")]

@@ -19,4 +19,4 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 memmap2.workspace = true
 bald-pool-topology.workspace = true
-libc.workspace = true
+nix = { workspace = true, features = ["sched"] }

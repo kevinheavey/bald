@@ -4,19 +4,15 @@ use bald_input_cache_format::CacheOutputIdentity;
 use bald_input_name::{change_time_ns, metadata_identity, timestamp_tick};
 use std::fs::{File, Metadata};
 use std::io::Read as _;
-use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 pub const MIN_SIZE: u64 = 16 << 20;
 
 pub fn supported(file: &File) -> bool {
-    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: a live descriptor and writable filesystem-stat result.
-    (unsafe {
-        libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) == 0
-            && i128::from(stat.assume_init().f_type) == i128::from(libc::EXT4_SUPER_MAGIC)
-    }) && file.metadata().is_ok_and(|md| precise(&md))
+    use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
+    fstatfs(file).is_ok_and(|fs| fs.filesystem_type() == EXT4_SUPER_MAGIC)
+        && file.metadata().is_ok_and(|md| precise(&md))
 }
 fn precise(md: &Metadata) -> bool {
     timestamp_tick(std::time::Duration::from_nanos(change_time_ns(md))).is_zero()

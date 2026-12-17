@@ -75,16 +75,17 @@ pub fn claim(spare: &Path, source: &File, wait: Duration) -> Option<File> {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    // SAFETY: fstatfs and fcntl on a descriptor this function owns.
+    // An overlay's lease does not see who maps the file under it.
+    let fs = nix::sys::statfs::fstatfs(&file).ok()?;
+    if fs.filesystem_type() == nix::sys::statfs::OVERLAYFS_SUPER_MAGIC {
+        return None;
+    }
+    // SAFETY: fcntl on a descriptor this function owns.
     unsafe {
-        let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
-        // An overlay's lease does not see who maps the file under it.
-        let overlay = libc::fstatfs(file.as_raw_fd(), filesystem.as_mut_ptr()) != 0
-            || filesystem.assume_init().f_type as u64 == 0x794c_7630;
         // The lease is given back at once: while it is held, whoever opens
         // the file waits, and this process is signalled.
         let fd = file.as_raw_fd();
-        let leased = !overlay && libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) == 0;
+        let leased = libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) == 0;
         if !leased || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0 {
             return None;
         }
@@ -177,11 +178,9 @@ pub fn fill(source: &File, spare: &File, extents: &[(u64, u64)], len: u64) -> io
     for &(start, end) in extents.iter().chain(&[(len, len)]) {
         if start > at {
             let (from, size) = (at as libc::off_t, (start - at) as libc::off_t);
-            let mode = libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE;
-            // SAFETY: fallocate on a live descriptor, within the file.
-            if unsafe { libc::fallocate(spare.as_raw_fd(), mode, from, size) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
+            use nix::fcntl::{FallocateFlags, fallocate};
+            let mode = FallocateFlags::FALLOC_FL_PUNCH_HOLE | FallocateFlags::FALLOC_FL_KEEP_SIZE;
+            fallocate(spare, mode, from, size)?;
         }
         at = at.max(end);
     }

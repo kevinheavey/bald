@@ -103,10 +103,8 @@ impl Reservation {
 /// output's open, which allocates the image again.
 fn allocate(file: &std::fs::File, len: u64) {
     #[cfg(target_os = "linux")]
-    if let Ok(len) = libc::off_t::try_from(len) {
-        use std::os::fd::AsRawFd as _;
-        // SAFETY: a plain allocation request on an owned file descriptor.
-        unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) };
+    if let Ok(len) = nix::libc::off_t::try_from(len) {
+        let _ = nix::fcntl::fallocate(file, nix::fcntl::FallocateFlags::empty(), 0, len);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (file, len);

@@ -117,12 +117,11 @@ impl Control {
                 return;
             }
             #[cfg(target_os = "linux")]
-            // SAFETY: a plain allocation request on an owned file descriptor.
-            unsafe {
-                use std::os::fd::AsRawFd;
-                libc::fallocate(
-                    file.as_raw_fd(),
-                    0,
+            {
+                use nix::fcntl::{FallocateFlags, fallocate};
+                let _ = fallocate(
+                    &*file,
+                    FallocateFlags::empty(),
                     (self.base + end as u64) as libc::off_t,
                     (bytes - end) as libc::off_t,
                 );

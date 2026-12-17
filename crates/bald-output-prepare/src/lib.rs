@@ -4,9 +4,12 @@ use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
 use bald_output_prepare_ranges::{clear, nested, nested::NestedRanges};
 use memmap2::MmapMut;
-use rayon::prelude::*;
 #[cfg(target_os = "linux")]
-use std::os::unix::io::AsRawFd;
+use nix::{
+    errno::Errno,
+    fcntl::{FallocateFlags, fallocate},
+};
+use rayon::prelude::*;
 use std::path::Path;
 
 use bald_input_storage::LinkStorage;
@@ -432,10 +435,7 @@ pub fn allocate_sections(
         }
         for (start, end) in merged {
             if let (Ok(start), Ok(len)) = (libc::off_t::try_from(start), libc::off_t::try_from(end - start)) {
-                // SAFETY: the descriptor is the open output's; a failure leaves it as it was.
-                if unsafe { libc::fallocate(file.as_raw_fd(), 0, start, len) } != 0 {
-                    no_room()?;
-                }
+                check_reservation(fallocate(file, FallocateFlags::empty(), start, len))?;
             }
         }
     }
@@ -448,9 +448,9 @@ pub fn allocate_sections(
 /// for the output, as stores to its mapping would then fault; any other
 /// failure (no support for it) leaves the blocks to be allocated as written.
 #[cfg(target_os = "linux")]
-fn no_room() -> Result<()> {
-    let error = std::io::Error::last_os_error();
-    if matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT | libc::EFBIG)) {
+fn check_reservation(result: nix::Result<()>) -> Result<()> {
+    if let Err(err @ (Errno::ENOSPC | Errno::EDQUOT | Errno::EFBIG)) = result {
+        let error = std::io::Error::from(err);
         return Err(anyhow::Error::new(error).context("no room on the file system for the output file"));
     }
     Ok(())
@@ -570,9 +570,7 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     {
         let allocation_len =
             libc::off_t::try_from(total_size).context("output file exceeds the platform file-offset limit")?;
-        if unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, allocation_len) } != 0 {
-            no_room()?;
-        }
+        check_reservation(fallocate(file, FallocateFlags::empty(), 0, allocation_len))?;
     }
 
     let mut map = match prepared_map {
@@ -764,6 +762,17 @@ fn validate_upfront_ranges(ranges: &[(u64, u64)], output_len: usize) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unsupported_reservations_are_optional_but_capacity_errors_survive() {
+        check_reservation(Ok(())).unwrap();
+        check_reservation(Err(Errno::EOPNOTSUPP)).unwrap();
+        for errno in [Errno::ENOSPC, Errno::EDQUOT, Errno::EFBIG] {
+            let error = check_reservation(Err(errno)).unwrap_err();
+            assert_eq!(error.downcast_ref::<std::io::Error>().unwrap().raw_os_error(), Some(errno as i32));
+        }
+    }
 
     #[test]
     fn chunked_gap_planning_matches_one_pass() {

@@ -96,21 +96,22 @@ fn environment(plan: &Plan) -> BTreeMap<OsString, OsString> {
 
 fn affinity(requested: &Option<Vec<usize>>) -> Result<Value> {
     #[cfg(target_os = "linux")]
-    unsafe {
-        let mut set: libc::cpu_set_t = std::mem::zeroed();
+    {
+        use nix::{
+            sched::{CpuSet, sched_getaffinity, sched_setaffinity},
+            unistd::Pid,
+        };
+        let current = Pid::from_raw(0);
         if let Some(cpus) = requested {
-            ensure!(!cpus.is_empty() && cpus.iter().all(|n| *n < libc::CPU_SETSIZE as usize), "invalid affinity");
-            for cpu in cpus {
-                libc::CPU_SET(*cpu, &mut set);
+            ensure!(!cpus.is_empty(), "invalid affinity");
+            let mut set = CpuSet::new();
+            for &cpu in cpus {
+                set.set(cpu).context("invalid affinity")?;
             }
-            ensure!(
-                libc::sched_setaffinity(0, std::mem::size_of_val(&set), &set) == 0,
-                "set CPU affinity: {}",
-                std::io::Error::last_os_error()
-            );
+            sched_setaffinity(current, &set).context("set CPU affinity")?;
         }
-        ensure!(libc::sched_getaffinity(0, std::mem::size_of_val(&set), &mut set) == 0, "read CPU affinity");
-        Ok(json!((0..libc::CPU_SETSIZE as usize).filter(|n| libc::CPU_ISSET(*n, &set)).collect::<Vec<_>>()))
+        let set = sched_getaffinity(current).context("read CPU affinity")?;
+        Ok(json!((0..CpuSet::count()).filter(|&cpu| set.is_set(cpu).unwrap()).collect::<Vec<_>>()))
     }
     #[cfg(target_os = "macos")]
     {
@@ -465,6 +466,15 @@ mod tests {
             "seed":"test", "blocks":32,
             "workloads":[{"name":"row","cwd":"/","args":[],"expected":0,"rounds":6}]}))
         .unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn invalid_affinity_leaves_the_current_mask_unchanged() {
+        let before = affinity(&None).unwrap();
+        assert!(affinity(&Some(vec![])).is_err());
+        assert!(affinity(&Some(vec![0, nix::sched::CpuSet::count()])).is_err());
+        assert_eq!(affinity(&None).unwrap(), before);
     }
 
     #[test]

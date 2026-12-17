@@ -57,7 +57,7 @@ fn invalid_sibling_groups() {
 #[cfg(target_os = "linux")]
 #[allow(dead_code, reason = "named by kani::stub")]
 fn across_word() -> std::ops::Range<usize> {
-    let word = libc::c_ulong::BITS as usize;
+    let word = std::ffi::c_ulong::BITS as usize;
     word - 2..word + 2
 }
 
@@ -68,7 +68,7 @@ fn across_word() -> std::ops::Range<usize> {
 #[kani::stub(super::mask_cpus, across_word)]
 #[kani::unwind(5)]
 fn capped_representatives_across_words() {
-    let word = libc::c_ulong::BITS as usize;
+    let word = std::ffi::c_ulong::BITS as usize;
     let swap: bool = kani::any();
     let bits = kani::any::<u8>() & 15;
     let cap = kani::any::<usize>();
@@ -102,13 +102,12 @@ fn capped_representatives_across_words() {
     }
     let expected = if cap == 1 { eligible & eligible.wrapping_neg() } else { eligible };
     let probe = kani::any::<usize>();
-    kani::assume(probe < libc::CPU_SETSIZE as usize);
+    kani::assume(probe < nix::sched::CpuSet::count());
     let want = match probe.checked_sub(word - 2) {
         Some(i) if i < 4 => expected & (1 << i) != 0,
         _ => false,
     };
-    // SAFETY: The query is bounded by the size of the kernel CPU mask.
-    let got = unsafe { libc::CPU_ISSET(probe, &selected.0) };
+    let got = selected.contains(probe);
     assert!(got == want);
     kani::cover!(bits == 15 && cap == 2 && probe == word && !got, "seen sibling across words");
     kani::cover!(bits == 12 && cap == 1 && probe == word && got, "first representative above boundary");

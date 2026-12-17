@@ -19,6 +19,7 @@ bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
 bald-par.workspace = true
 bald-input-cache-format.workspace = true

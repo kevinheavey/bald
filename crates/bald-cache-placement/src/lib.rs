@@ -216,12 +216,15 @@ mod windows {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use nix::{
+        sched::{CpuSet, sched_getaffinity, sched_getcpu, sched_setaffinity},
+        unistd::Pid,
+    };
     use std::collections::BTreeSet;
 
     pub(super) fn confine() -> Option<usize> {
         let allowed = current()?;
-        // SAFETY: sched_getcpu takes no arguments.
-        let cpu = usize::try_from(unsafe { libc::sched_getcpu() }).ok()?;
+        let cpu = sched_getcpu().ok()?;
         let domain = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/shared_cpu_list"))?;
         // Only where the link would otherwise spread over two or more whole
         // domains, and only to a whole domain. On a small pinned range that
@@ -255,35 +258,23 @@ mod linux {
             return None;
         }
         bald_pool_topology::remember_inherited_cpus();
-        // SAFETY: an all-zero cpu_set_t is valid; the kernel fills it.
-        let mut before: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        // SAFETY: before has exactly the size reported to the kernel.
-        if unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut before) } != 0 {
-            return None;
-        }
+        let before = sched_getaffinity(Pid::from_raw(0)).ok()?;
         let _ = BEFORE.set(before);
-        // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds below.
-        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        let mut mask = CpuSet::new();
         for &cpu in &local {
-            if cpu >= libc::CPU_SETSIZE as usize {
-                return None;
-            }
-            // SAFETY: cpu is below CPU_SETSIZE.
-            unsafe { libc::CPU_SET(cpu, &mut mask) };
+            mask.set(cpu).ok()?;
         }
-        // SAFETY: mask is a valid cpu_set_t of the size passed.
-        let set = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask) };
-        CONFINED.store(if set == 0 { cores } else { 0 }, std::sync::atomic::Ordering::Relaxed);
-        (set == 0).then_some(cores)
+        let set = sched_setaffinity(Pid::from_raw(0), &mask).is_ok();
+        CONFINED.store(if set { cores } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+        set.then_some(cores)
     }
 
-    static BEFORE: bald_par::Once<libc::cpu_set_t> = bald_par::Once::new();
+    static BEFORE: bald_par::Once<CpuSet> = bald_par::Once::new();
     pub(super) static CONFINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     pub(super) fn unconfine() -> bool {
         let Some(mask) = BEFORE.get() else { return false };
-        // SAFETY: mask is a valid cpu_set_t of the size passed.
-        let restored = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), mask) == 0 };
+        let restored = sched_setaffinity(Pid::from_raw(0), mask).is_ok();
         if restored {
             CONFINED.store(0, std::sync::atomic::Ordering::Relaxed);
         }
@@ -291,14 +282,8 @@ mod linux {
     }
 
     fn current() -> Option<BTreeSet<usize>> {
-        // SAFETY: an all-zero cpu_set_t is valid; the kernel fills it.
-        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        // SAFETY: mask has exactly the size reported to the kernel.
-        if unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut mask) } != 0 {
-            return None;
-        }
-        // SAFETY: CPU_ISSET reads within the set for cpu < CPU_SETSIZE.
-        Some((0..libc::CPU_SETSIZE as usize).filter(|&cpu| unsafe { libc::CPU_ISSET(cpu, &mask) }).collect())
+        let mask = sched_getaffinity(Pid::from_raw(0)).ok()?;
+        Some((0..CpuSet::count()).filter(|&cpu| mask.is_set(cpu).unwrap()).collect())
     }
 
     fn cpu_list(path: &str) -> Option<BTreeSet<usize>> {

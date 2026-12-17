@@ -124,17 +124,19 @@ pub fn spawn(argument: &str) -> Result<(Process, File)> {
     // backend pool from it).
     #[cfg(target_os = "linux")]
     if let Some(cpus) = bald_pool_topology::inherited_cpus() {
-        // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds.
-        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        for &cpu in cpus.iter().filter(|&&cpu| cpu < libc::CPU_SETSIZE as usize) {
-            // SAFETY: cpu is below CPU_SETSIZE.
-            unsafe { libc::CPU_SET(cpu, &mut mask) };
+        use nix::{
+            sched::{CpuSet, sched_setaffinity},
+            unistd::Pid,
+        };
+        let mut mask = CpuSet::new();
+        for &cpu in cpus {
+            let _ = mask.set(cpu);
         }
         // SAFETY: the hook only calls sched_setaffinity, async-signal-safe,
         // on a mask built before fork.
         unsafe {
             command.pre_exec(move || {
-                libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask);
+                let _ = sched_setaffinity(Pid::from_raw(0), &mask);
                 Ok(())
             });
         }

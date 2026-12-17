@@ -61,3 +61,14 @@ fn a_pool_worker_runs_on_a_reservoir_thread() {
         Err(run) => run(),
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn placement_filters_nuls_and_limits_the_kernel_thread_name() {
+    std::thread::spawn(|| {
+        super::Placement::current().apply(Some("worker\0-123456789"));
+        assert_eq!(nix::sys::prctl::get_name().unwrap().as_bytes(), b"worker-12345678");
+    })
+    .join()
+    .unwrap();
+}

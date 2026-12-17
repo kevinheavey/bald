@@ -32,11 +32,8 @@ const EXT4_LARGE_FOLIOS: (u32, u32) = (6, 16);
 /// Whether `file` is on ext4 under a kernel that gives it large folios.
 #[cfg(target_os = "linux")]
 pub fn large_folios(file: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd as _;
-    let mut information = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: fstatfs writes the struct on success; it is read only then.
-    let ext4 = unsafe { libc::fstatfs(file.as_raw_fd(), information.as_mut_ptr()) } == 0
-        && unsafe { information.assume_init() }.f_type as i128 == i128::from(libc::EXT4_SUPER_MAGIC);
+    use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
+    let ext4 = fstatfs(file).is_ok_and(|fs| fs.filesystem_type() == EXT4_SUPER_MAGIC);
     ext4 && kernel_has_ext4_large_folios()
 }
 
@@ -49,15 +46,8 @@ pub fn large_folios(_file: &std::fs::File) -> bool {
 fn kernel_has_ext4_large_folios() -> bool {
     static KNOWN: bald_par::Once<bool> = bald_par::Once::new();
     *KNOWN.get_or_init(|| {
-        let mut name = std::mem::MaybeUninit::<libc::utsname>::uninit();
-        // SAFETY: uname fills the struct on success; it is read only then.
-        if unsafe { libc::uname(name.as_mut_ptr()) } != 0 {
-            return false;
-        }
-        let name = unsafe { name.assume_init() };
-        // SAFETY: uname's release field is NUL-terminated.
-        let release = unsafe { std::ffi::CStr::from_ptr(name.release.as_ptr()) };
-        release.to_str().ok().and_then(version).is_some_and(|found| found >= EXT4_LARGE_FOLIOS)
+        nix::sys::utsname::uname()
+            .is_ok_and(|name| name.release().to_str().and_then(version).is_some_and(|found| found >= EXT4_LARGE_FOLIOS))
     })
 }
 

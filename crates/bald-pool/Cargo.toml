@@ -29,6 +29,7 @@ rayon.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 bald-output-stage.workspace = true
 libc.workspace = true
 

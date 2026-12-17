@@ -278,7 +278,7 @@ pub fn prefer_output_placement(input_bytes: u64, inputs: usize, output: &std::pa
 fn reusable_ext4_output_bytes(path: &std::path::Path) -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
-        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+        use std::os::unix::fs::OpenOptionsExt;
         // This is only a scheduling hint. A replaced/truncated output is still
         // opened and validated normally by the output transaction later.
         if !reusable_placement_metadata(&std::fs::symlink_metadata(path).ok()?) {
@@ -296,13 +296,8 @@ fn reusable_ext4_output_bytes(path: &std::path::Path) -> Option<u64> {
         if !reusable_placement_metadata(&metadata) {
             return None;
         }
-        let mut information = std::mem::MaybeUninit::<libc::statfs>::uninit();
-        // SAFETY: fstatfs initializes the correctly sized record on success.
-        if unsafe { libc::fstatfs(file.as_raw_fd(), information.as_mut_ptr()) } != 0 {
-            return None;
-        }
-        // SAFETY: the successful call above initialized the record.
-        (unsafe { information.assume_init() }.f_type == 0xef53).then_some(metadata.len())
+        let fs = nix::sys::statfs::fstatfs(&file).ok()?;
+        (fs.filesystem_type() == nix::sys::statfs::EXT4_SUPER_MAGIC).then_some(metadata.len())
     }
     #[cfg(not(target_os = "linux"))]
     {

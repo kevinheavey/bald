@@ -3,11 +3,14 @@ use bald_error::implementation::integer_context as int_context;
 use bald_output_io::OutputTransaction;
 use bald_output_stage::staging::Staging;
 use memmap2::MmapMut;
+#[cfg(target_os = "linux")]
+use nix::{
+    fcntl::{FallocateFlags, fallocate},
+    sys::statfs::{FsType, TMPFS_MAGIC, fstatfs},
+};
 use std::fs::OpenOptions;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
-#[cfg(target_os = "linux")]
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 /// Reserve and fault an estimated fresh output while the link computes its
@@ -247,14 +250,8 @@ impl LayoutPrepopulate {
         let reserve = reserve && streaming_supported;
         #[cfg(target_os = "linux")]
         if !reserve && !reused {
-            let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-            let rc = unsafe { libc::fstatvfs(file.as_raw_fd(), stat.as_mut_ptr()) };
-            let available = if rc == 0 {
-                let stat = unsafe { stat.assume_init() };
-                stat.f_bavail.saturating_mul(stat.f_frsize)
-            } else {
-                0
-            };
+            let available = nix::sys::statvfs::fstatvfs(&file)
+                .map_or(0, |stat| stat.blocks_available().saturating_mul(stat.fragment_size()));
             if available < (len as u64).saturating_mul(4) {
                 cleanup();
                 return Ok(None);
@@ -406,8 +403,7 @@ pub fn reserve_fresh(staging: &Staging, path: &Path, len: usize) {
 fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len: usize) -> bool {
     let requested = len as u64;
     let len = libc::off_t::try_from(len).unwrap_or(0);
-    // SAFETY: a plain allocation request on an owned file descriptor.
-    let allocate = move || (unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) } == 0).then_some(file);
+    let allocate = move || fallocate(&file, FallocateFlags::empty(), 0, len).is_ok().then_some(file);
     match std::thread::Builder::new().name("bald-reserve".into()).spawn(allocate) {
         Ok(handle) => {
             staging.reservation().hold(working, requested, handle);
@@ -418,20 +414,15 @@ fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len:
 }
 
 #[cfg(target_os = "linux")]
-const TMPFS_MAGIC: u64 = 0x0102_1994;
-
-#[cfg(target_os = "linux")]
-fn prepopulate_supported_for_type(file_system_type: u64) -> bool {
+fn prepopulate_supported_for_type(file_system_type: FsType) -> bool {
     file_system_type != TMPFS_MAGIC
 }
 
 #[cfg(target_os = "linux")]
 /// Whether reserving output extents avoids eager RAM allocation and zeroing.
 pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
-    let mut information = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    let result = unsafe { libc::fstatfs(file.as_raw_fd(), information.as_mut_ptr()) };
     // Only a filesystem known to be tmpfs is excluded.
-    result != 0 || prepopulate_supported_for_type(unsafe { information.assume_init() }.f_type as u64)
+    fstatfs(file).map_or(true, |fs| prepopulate_supported_for_type(fs.filesystem_type()))
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -521,8 +512,8 @@ mod tests {
     #[test]
     fn extent_reservation_skips_tmpfs() {
         assert!(!prepopulate_supported_for_type(TMPFS_MAGIC));
-        assert!(prepopulate_supported_for_type(0xef53)); // ext2/3/4
-        assert!(prepopulate_supported_for_type(0x5846_5342)); // XFS
+        assert!(prepopulate_supported_for_type(nix::sys::statfs::EXT4_SUPER_MAGIC)); // ext2/3/4
+        assert!(prepopulate_supported_for_type(nix::sys::statfs::XFS_SUPER_MAGIC)); // XFS
     }
 
     #[test]

@@ -34,25 +34,24 @@ pub fn fit_to_file(control: &Control, map: MmapMut) -> MmapMut {
 /// (dirty pages of a mapping included); `None` where it cannot say.
 #[cfg(target_os = "linux")]
 pub fn stored_extents(file: &std::fs::File, start: usize, end: usize) -> Option<Vec<(usize, usize)>> {
-    use std::os::fd::AsRawFd as _;
-    let fd = file.as_raw_fd();
+    use nix::{
+        errno::Errno,
+        unistd::{Whence, lseek},
+    };
     let (first, last) = (libc::off_t::try_from(start).ok()?, libc::off_t::try_from(end).ok()?);
-    // SAFETY: seeks on an open descriptor; its position is put back below.
-    let position = unsafe { libc::lseek(fd, 0, libc::SEEK_CUR) };
+    let position = lseek(file, 0, Whence::SeekCur);
     let mut extents = Vec::new();
     let mut at = first;
     let complete = loop {
-        // SAFETY: as above.
-        let data = unsafe { libc::lseek(fd, at, libc::SEEK_DATA) };
-        if data < 0 {
-            // No data from `at` to the end of the file.
-            break std::io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO);
-        }
+        let data = match lseek(file, at, Whence::SeekData) {
+            Ok(data) => data,
+            Err(Errno::ENXIO) => break true, // No more data in the file.
+            Err(_) => break false,
+        };
         if data >= last {
             break true;
         }
-        // SAFETY: as above.
-        let hole = unsafe { libc::lseek(fd, data, libc::SEEK_HOLE) };
+        let Ok(hole) = lseek(file, data, Whence::SeekHole) else { break false };
         if hole <= data {
             break false;
         }
@@ -62,9 +61,8 @@ pub fn stored_extents(file: &std::fs::File, start: usize, end: usize) -> Option<
         }
         at = hole;
     };
-    if position >= 0 {
-        // SAFETY: as above.
-        unsafe { libc::lseek(fd, position, libc::SEEK_SET) };
+    if let Ok(position) = position {
+        let _ = lseek(file, position, Whence::SeekSet);
     }
     complete.then_some(extents)
 }
@@ -90,9 +88,8 @@ pub fn start(
     std::thread::spawn(move || {
         #[cfg(target_os = "linux")]
         if let reserve @ 1.. = control.reserve.load(Ordering::Acquire) {
-            use std::os::fd::AsRawFd;
-            // SAFETY: a plain allocation request on an owned file descriptor.
-            if unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, reserve as libc::off_t) } != 0 {
+            use nix::fcntl::{FallocateFlags, fallocate};
+            if fallocate(&file, FallocateFlags::empty(), 0, reserve as libc::off_t).is_err() {
                 control.failed.store(true, Ordering::Release);
                 return (file, map);
             }
@@ -381,6 +378,19 @@ mod tests {
         receiver.recv_timeout(Duration::from_secs(2)).unwrap();
         control.extend();
         assert_eq!(control.file_len(), Some(8192));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn extent_queries_restore_the_position_even_at_eof() {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&[1; 4096]).unwrap();
+        file.seek(SeekFrom::Start(17)).unwrap();
+        assert_eq!(stored_extents(&file, 128, 512).unwrap(), [(128, 512)]);
+        assert_eq!(file.stream_position().unwrap(), 17);
+        assert!(stored_extents(&file, 4096, 8192).unwrap().is_empty());
+        assert_eq!(file.stream_position().unwrap(), 17);
     }
 
     /// An `--incremental` image's room after its debug sections is a third

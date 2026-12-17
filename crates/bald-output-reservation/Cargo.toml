@@ -12,7 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc.workspace = true
+nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 bald-input-name.workspace = true

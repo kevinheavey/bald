@@ -5,7 +5,7 @@ use bald_gcc_lto_policy::{PRODUCTION as POLICY, Workload};
 #[doc(hidden)]
 pub(crate) const GCC_LTO_ROUTE_GLIBC_TUNABLES: &str = "glibc.malloc.hugetlb=1:glibc.malloc.mmap_threshold=67108864";
 #[cfg(target_os = "linux")]
-const CPU_SET_CAPACITY: usize = libc::CPU_SETSIZE as usize;
+const CPU_SET_CAPACITY: usize = nix::sched::CpuSet::count();
 #[cfg(unix)]
 const LTO_WRAPPER_NAME: &str = "lto-wrapper";
 const MAKE_ROUTE_ENV: &str = bald_env::Var::InternalGccMakeRoute.name();
@@ -321,11 +321,8 @@ fn gcc_ltrans_cpu_sets() -> Option<(String, String)> {
     let allowed_cpus: Vec<usize> = match bald_pool_topology::inherited_cpus() {
         Some(cpus) => cpus.to_vec(),
         None => {
-            let mut allowed: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-            if unsafe { libc::sched_getaffinity(0, std::mem::size_of_val(&allowed), &mut allowed) } != 0 {
-                return None;
-            }
-            (0..CPU_SET_CAPACITY).filter(|&cpu| unsafe { libc::CPU_ISSET(cpu, &allowed) }).collect()
+            let allowed = nix::sched::sched_getaffinity(nix::unistd::Pid::from_raw(0)).ok()?;
+            (0..CPU_SET_CAPACITY).filter(|&cpu| allowed.is_set(cpu).unwrap()).collect()
         }
     };
     let &first = allowed_cpus.first()?;

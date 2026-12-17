@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-par.workspace = true
-libc.workspace = true
+nix = { workspace = true, features = ["fs", "feature"] }
 
 [lints]
 workspace = true

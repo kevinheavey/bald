@@ -159,23 +159,23 @@ pub fn hand_to_pool<F: FnOnce() + Send + 'static>(name: Option<String>, run: F) 
 }
 
 #[cfg(target_os = "linux")]
-struct Placement(Option<libc::cpu_set_t>);
+use nix::{
+    sched::{CpuSet, sched_getaffinity, sched_setaffinity},
+    unistd::Pid,
+};
+
+#[cfg(target_os = "linux")]
+struct Placement(Option<CpuSet>);
 
 #[cfg(target_os = "linux")]
 impl Placement {
     fn current() -> Self {
-        // SAFETY: an all-zero cpu_set_t is valid, and the kernel fills at
-        // most the size it is given.
-        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        // SAFETY: as above.
-        let read = unsafe { libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &mut mask) };
-        Self((read == 0).then_some(mask))
+        Self(sched_getaffinity(Pid::from_raw(0)).ok())
     }
 
     fn apply(&self, name: Option<&str>) {
         if let Some(mask) = &self.0 {
-            // SAFETY: a valid cpu_set_t of exactly the size given.
-            unsafe { libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), mask) };
+            let _ = sched_setaffinity(Pid::from_raw(0), mask);
         }
         if let Some(name) = name {
             // The kernel keeps 15 bytes and a NUL.
@@ -183,8 +183,8 @@ impl Placement {
             for (to, from) in bytes.iter_mut().zip(name.bytes().filter(|&byte| byte != 0).take(15)) {
                 *to = from;
             }
-            // SAFETY: a NUL-terminated name of at most 16 bytes.
-            unsafe { libc::prctl(libc::PR_SET_NAME, bytes.as_ptr()) };
+            let name = std::ffi::CStr::from_bytes_until_nul(&bytes).expect("last byte is NUL");
+            let _ = nix::sys::prctl::set_name(name);
         }
     }
 }

@@ -7,8 +7,17 @@ fn mask(cpus: &[usize]) -> CpuMask {
 }
 
 #[test]
+fn counts_bits_through_the_last_mask_word() {
+    let capacity = CpuSet::count();
+    let word = std::ffi::c_ulong::BITS as usize;
+    assert_eq!(CpuMask::empty().count(), 0);
+    assert_eq!(mask(&[0, word - 1, word, capacity - 1]).count(), 4);
+    assert_eq!(parse_cpu_list(&format!("0-{}", capacity - 1)).unwrap().count(), capacity);
+}
+
+#[test]
 fn crossing_sibling_pairs_in_full_affinity_mask() {
-    let word = libc::c_ulong::BITS as usize;
+    let word = std::ffi::c_ulong::BITS as usize;
     let cpus = [word - 2, word - 1, word, word + 1];
     for high in [[word, word + 1], [word + 1, word]] {
         let pairs = [[word - 2, high[0]], [word - 1, high[1]]];
@@ -28,7 +37,7 @@ fn crossing_sibling_pairs_in_full_affinity_mask() {
                 })
                 .unwrap();
                 let expected = &heads[..cap.min(heads.len())];
-                for cpu in 0..libc::CPU_SETSIZE as usize {
+                for cpu in 0..nix::sched::CpuSet::count() {
                     assert_eq!(selected.contains(cpu), expected.contains(&cpu));
                 }
             }

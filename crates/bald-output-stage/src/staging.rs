@@ -224,23 +224,21 @@ impl Staging {
             return Ok(());
         }
         #[cfg(target_os = "linux")]
-        // SAFETY: fcntl on a descriptor this file owns.
-        unsafe {
+        {
             use std::os::fd::AsRawFd as _;
-            let fd = file.as_raw_fd();
             // OverlayFS mappings retain a backing file rather than the
             // overlay descriptor. Its lease can succeed while the backing
             // inode is still mapped, so it cannot prove in-place reuse safe.
-            let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
-            if libc::fstatfs(fd, filesystem.as_mut_ptr()) != 0 {
-                return Err(ReuseRefusal::Filesystem(std::io::Error::last_os_error()));
-            }
-            if filesystem.assume_init().f_type as u64 == 0x794c7630 {
+            let fs = nix::sys::statfs::fstatfs(file).map_err(|err| ReuseRefusal::Filesystem(err.into()))?;
+            if fs.filesystem_type() == nix::sys::statfs::OVERLAYFS_SUPER_MAGIC {
                 return Err(ReuseRefusal::OverlayFs);
             }
-            if libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) != 0
-                || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0
-            {
+            let fd = file.as_raw_fd();
+            // SAFETY: fcntl on a descriptor this file owns.
+            if unsafe {
+                libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) != 0
+                    || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0
+            } {
                 return Err(ReuseRefusal::ExclusiveLease(std::io::Error::last_os_error()));
             }
             Ok(())
