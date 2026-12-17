@@ -189,6 +189,11 @@ impl<'s> Pending<'s> {
         Ok(offset)
     }
 }
+
+// Small batches cost less to copy directly than to distribute across workers.
+const SERIAL_BYTES: usize = 16 << 10;
+type Slot = std::mem::MaybeUninit<u8>;
+
 include!("commit.rs");
 
 #[cfg(kani)]

@@ -76,3 +76,26 @@ fn empty_public_names_keep_the_zero_offset() {
     assert_eq!(table.intern(b"").unwrap(), 0);
     assert_eq!(table.into_bytes(), [0]);
 }
+
+#[test]
+fn uneven_batches_match_serial_append_after_a_prefix() {
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        // The other names and all 13 terminators total 25 bytes.
+        for size in [0, 16_384 - 25, 16_385 - 25, 76_000] {
+            let long = vec![b'x'; size];
+            // Four groups of 4, 4, 4 and 1. Empty names still need a terminator.
+            let names = [b"".as_slice(), b"a", b"bc", b"", &long, b"d", b"e\0f", b"g", b"h", b"i", b"", b"jk", b""];
+            let mut serial = StringTable::default();
+            let mut table = StringTable::default();
+            serial.append(b"prefix").unwrap();
+            table.append(b"prefix").unwrap();
+            let mut pending = table.defer();
+            for name in names {
+                assert_eq!(pending.intern::<false>(name, 0).unwrap(), serial.append(name).unwrap());
+            }
+            let actual = bald_test_support_par::install(&pool, |par| pending.commit(par));
+            assert_eq!(actual.into_bytes(), serial.into_bytes());
+        }
+    }
+}

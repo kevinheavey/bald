@@ -28,30 +28,30 @@ pub fn write(
 ) -> (std::ops::Range<usize>, Vec<DigestPartial>) {
     let end = offset + strings.len();
     let chunks = offset.div_ceil(DIGEST_CHUNK)..end / DIGEST_CHUNK;
-    let base = strings.as_mut_ptr() as usize;
     // Pieces of the table, as (start, end) table offsets: the partial chunk
     // at each end, then every whole chunk.
     let head = (chunks.start * DIGEST_CHUNK).min(end) - offset;
     let tail = (chunks.end * DIGEST_CHUNK).max(offset + head) - offset;
     for (lo, hi) in [(0, head), (tail, strings.len())] {
         if lo < hi {
-            // SAFETY: a range of `strings`, which this function owns.
-            gather(units, lo, unsafe { std::slice::from_raw_parts_mut((base + lo) as *mut u8, hi - lo) });
+            gather(units, lo, &mut strings[lo..hi]);
         }
     }
     let partials = par
-        .into_iter(chunks.clone())
-        .map(|chunk| {
-            let lo = chunk * DIGEST_CHUNK - offset;
+        .chunks_exact_mut(&mut strings[head..tail], DIGEST_CHUNK)
+        .enumerate()
+        .map(|(index, out)| {
+            let chunk = chunks.start + index;
+            let lo = head + index * DIGEST_CHUNK;
             STAGING.with(|cell| {
                 let mut staging = cell.borrow_mut();
                 staging.resize(DIGEST_CHUNK / 16, 0);
                 let bytes: &mut [u8] = bytemuck::cast_slice_mut(staging.as_mut_slice());
                 gather(units, lo, bytes);
                 let partial = hash.then(|| digest_chunk_partial(chunk, bytes));
-                // SAFETY: a whole chunk of `strings`, disjoint from every other
-                // task's, at a 1 MiB file offset of a page-aligned mapping.
-                unsafe { stream((base + lo) as *mut u8, bytes) };
+                // SAFETY: both slices are exactly one digest chunk long and
+                // the worker has exclusive access to its output slice.
+                unsafe { stream(out.as_mut_ptr(), bytes) };
                 partial
             })
         })
@@ -185,6 +185,20 @@ mod tests {
     use bytemuck::Zeroable;
 
     #[test]
+    fn partial_chunks_leave_the_surrounding_file_untouched() {
+        let entries = [(Sym::zeroed(), b"abc".as_slice()), (Sym::zeroed(), b"def".as_slice())];
+        let units = [(1, entries.as_slice())];
+        for offset in [0, 17, DIGEST_CHUNK - 9, DIGEST_CHUNK - 3, DIGEST_CHUNK] {
+            let mut image = [0xaa; 11];
+            let (chunks, partials) =
+                bald_test_support_par::par(|par| write(par, &units, &mut image[1..10], offset, true));
+            assert!(chunks.is_empty());
+            assert!(partials.is_empty());
+            assert_eq!(&image, b"\xaa\0abc\0def\0\xaa");
+        }
+    }
+
+    #[test]
     fn staged_table_matches_the_plain_concatenation_and_its_digest() {
         // Names of varied lengths, in units of varied sizes, spanning several
         // digest chunks from an unaligned file offset.
@@ -214,6 +228,7 @@ mod tests {
         let (chunks, partials) = bald_test_support_par::par(|par| write(par, &units, strings, offset, true));
         assert!(*strings == *expected);
         assert!(chunks.len() >= 2);
+        assert_eq!(partials.len(), chunks.len());
         let mut file = vec![0u8; offset];
         file.extend_from_slice(&expected);
         for (chunk, partial) in chunks.zip(partials) {

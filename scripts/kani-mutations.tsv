@@ -85,7 +85,7 @@ LAY6	script-file-match/matches.rs	file_selector_and_scoped_exclusion_masks	membe
 LAY6.lld	script-file-match/lld_match.rs	file_selector_and_scoped_exclusion_masks	if self.kind == 1 {	if self.kind == 2 {	selected == (select & bit != 0)
 LAY7	input-rank	least_monotone_shift	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	result.is_none()
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
-MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	MaybeUninit::new(0)	MaybeUninit::new(1)	table.entries[probe].get() == expected
+MAC2	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	remaining[bytes.len()].write(0);	remaining[bytes.len()].write(1);	table.entries[probe] == expected
 MAC2.publish	macho-strtab/commit.rs	pending_slots_are_published_once_in_append_order	strtab.set_len(pending.end)	strtab.set_len(pending.end - 1)	table.len == next
 MAC3	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	if slot.writes {	if slot.writes && (target.abs_diff(place) >= REACH) {	op & 0x9f00001f == 0x90000010
 MAC3.route	macho-thunks/route.rs	direct_writer_initializes_the_shared_branch_route	Ok(thunk)	Ok(target)	dest == if writer { target } else { thunk }

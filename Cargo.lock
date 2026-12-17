@@ -12719,7 +12719,6 @@ dependencies = [
  "bald-error",
  "bald-name-table",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "hashbrown 0.15.5",
