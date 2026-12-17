@@ -20,8 +20,8 @@ use bald_output_io::OutputTransaction;
 use bald_output_patch::write_elf_headers;
 use bald_output_policy::output::{PRODUCTION as OUTPUT_POLICY, StreamingWriteRoute};
 use bald_output_prepare::{
-    MapRequest, MappedOutput, OpenPlan, OpenPlanRequest, Population, map_output, open_and_plan,
-    retained_merge_output_bytes, section_file_bytes,
+    MapRequest, MappedOutput, OpenPlan, OpenPlanRequest, map_output, open_and_plan, retained_merge_output_bytes,
+    section_file_bytes,
 };
 use bald_output_prepopulate::LayoutPrepopulate;
 use bald_output_unmap::digest_mapped_prefix;
@@ -144,7 +144,6 @@ struct ParallelWriteRequest<'a, 'link> {
     content: ContentWritePlan<'a>,
     tail: TailWritePlan<'a, 'link>,
     mode: ParallelWriteMode,
-    population: Population,
 }
 
 struct ParallelWriteResult {
@@ -178,7 +177,6 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
         content: content_plan,
         tail: tail_plan,
         mode,
-        population,
     } = request;
     let compare_reused = mode.compare_reused;
     let serial = rayon::current_num_threads() == 1;
@@ -489,7 +487,6 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             tail_side,
         )
     };
-    population.stop()?;
     content_res?;
     dyn_eh_res?;
     let tail_partials = tail_partials?;
@@ -725,7 +722,7 @@ fn write_inner(
     if output_transaction.staging().prefers_fresh_sparse() {
         bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
-    let MappedOutput { mut map, prepared_covers_output, population } = map_output(
+    let MappedOutput { mut map, prepared_covers_output } = map_output(
         par,
         MapRequest {
             compare_reused,
@@ -743,57 +740,55 @@ fn write_inner(
             stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
         },
     )?;
-    let out: &mut [u8] = &mut map[..total_size as usize];
-
-    let written = {
-        par.in_place_scope(|_, scope| {
-            scope.spawn(|par, _| record(par));
-            write_parallel(
-                par,
-                ParallelWriteRequest {
-                    out,
-                    inputs: ParallelWriteInputs {
-                        report_errors,
-                        reuse,
-                        cache,
-                        files,
-                        resolution,
-                        layout,
-                        interp_path,
-                        image_edits,
-                        apply_dynamic_relocs,
-                    },
-                    content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
-                    tail: TailWritePlan {
-                        symbols: bald_output_tail::SymbolTablePlan {
-                            local_chunks: &layout.symbols.symtab.local_chunks,
-                            global_syms: &layout.symbols.symtab.global_syms,
-                            local_meta: &local_meta,
-                            global_meta: &global_meta,
-                            gchunk,
-                            strip,
-                            symtab_off,
-                            symtab_size,
-                            strtab_off,
-                            strtab_size,
-                            first_global,
-                        },
-                        sections: headers,
-                        shnum,
-                    },
-                    mode: ParallelWriteMode {
-                        compare_reused,
-                        preserved_unwind,
-                        reused,
-                        prepared_covers_output,
-                        retained_merge_bytes,
-                        streaming: route,
-                    },
-                    population,
+    let (map, written) = par.in_place_scope(|_, scope| {
+        scope.spawn(|par, _| record(par));
+        let written = write_parallel(
+            par,
+            ParallelWriteRequest {
+                out: map.bytes_mut(),
+                inputs: ParallelWriteInputs {
+                    report_errors,
+                    reuse,
+                    cache,
+                    files,
+                    resolution,
+                    layout,
+                    interp_path,
+                    image_edits,
+                    apply_dynamic_relocs,
                 },
-            )
-        })
-    };
+                content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
+                tail: TailWritePlan {
+                    symbols: bald_output_tail::SymbolTablePlan {
+                        local_chunks: &layout.symbols.symtab.local_chunks,
+                        global_syms: &layout.symbols.symtab.global_syms,
+                        local_meta: &local_meta,
+                        global_meta: &global_meta,
+                        gchunk,
+                        strip,
+                        symtab_off,
+                        symtab_size,
+                        strtab_off,
+                        strtab_size,
+                        first_global,
+                    },
+                    sections: headers,
+                    shnum,
+                },
+                mode: ParallelWriteMode {
+                    compare_reused,
+                    preserved_unwind,
+                    reused,
+                    prepared_covers_output,
+                    retained_merge_bytes,
+                    streaming: route,
+                },
+            },
+        );
+        (map.finish(), written)
+    });
+    let mut map = map?;
+    let out = &mut map[..total_size as usize];
     let ParallelWriteResult {
         discarded_content,
         content_partials,

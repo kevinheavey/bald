@@ -32,10 +32,10 @@ fn explicit_sparse_output_keeps_unwritten_pages_unallocated() {
                 )
             })
             .unwrap();
-            mapped.population.stop().unwrap();
+            let map = mapped.map.finish().unwrap();
             assert_eq!(file.as_file().metadata().unwrap().blocks(), allocated);
-            assert_eq!(mapped.map[0], 0);
-            assert_eq!(mapped.map[(64 << 20) - 1], 0);
+            assert_eq!(map[0], 0);
+            assert_eq!(map[(64 << 20) - 1], 0);
         });
     }
 }

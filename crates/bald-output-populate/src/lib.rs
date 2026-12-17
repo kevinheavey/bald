@@ -1,4 +1,5 @@
 pub mod preparation;
+pub mod write;
 
 use bald_par::{Condvar, Mutex};
 use memmap2::MmapMut;
@@ -111,7 +112,10 @@ pub fn start(
         // leaves it empty too, and a prepared page is one to write out.
         let stored = reused.then(|| stored_extents(&file, 0, len)).flatten();
         let stored = stored.as_deref();
+        // Reused mappings are only read until the scoped workers join.
+        // Fresh mappings are written through disjoint raw page pointers.
         let address = map.as_mut_ptr() as usize;
+        let reused_map = reused.then_some(&map);
         let next = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for index in 0..workers {
@@ -156,31 +160,25 @@ pub fn start(
                             control.wait_for_progress(off, reused);
                             continue;
                         }
-                        if next.compare_exchange_weak(off, off + chunk_bytes, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+                        if next
+                            .compare_exchange_weak(off, off + chunk_bytes, Ordering::Relaxed, Ordering::Relaxed)
+                            .is_err()
+                        {
                             continue;
                         }
                         // Never past the file: a chunk claimed below its end
                         // stops there, rather than at a page it does not back.
                         let end = (off + chunk_bytes).min(len).min(control.end.load(Ordering::Acquire));
-                        // Nor is what it stores as zeros: room an earlier
-                        // link cleared, or that something read since.
-                        // SAFETY: inside the mapping, which nothing writes
-                        // until these workers join.
-                        let zeros = || unsafe { std::slice::from_raw_parts((address + off) as *const u8, end - off) };
-                        // (A page at a time against one of zeros: byte by
-                        // byte, 43 MiB of room took 59 ms of a link's cores.)
-                        let clear = || zeros().chunks(ZEROS.len()).all(|page| *page == ZEROS[..page.len()]);
-                        if reused && (empty(off, end) || clear()) {
-                            continue;
-                        }
-                        if reused {
-                            #[cfg(target_os = "linux")]
-                            // SAFETY: the map remains owned by this thread until
-                            // all workers join. Advice preserves existing bytes;
-                            // disjoint chunks stay inside the file mapping.
-                            unsafe {
-                                libc::madvise((address + off) as *mut _, end - off, libc::MADV_POPULATE_WRITE);
+                        if let Some(map) = reused_map {
+                            // Skip cleared room too. A byte at a time, comparing
+                            // 43 MiB of room took 59 ms of a link's cores.
+                            if empty(off, end)
+                                || map[off..end].chunks(ZEROS.len()).all(|page| *page == ZEROS[..page.len()])
+                            {
+                                continue;
                             }
+                            #[cfg(target_os = "linux")]
+                            let _ = map.advise_range(memmap2::Advice::PopulateWrite, off, end - off);
                         } else {
                             let mut page = off;
                             while page < end {
@@ -216,42 +214,6 @@ pub fn page_size() -> usize {
     let mut information = unsafe { std::mem::zeroed::<SYSTEM_INFO>() };
     unsafe { GetSystemInfo(&mut information) };
     (information.dwPageSize as usize).max(1)
-}
-
-/// Prefault only the suffix that metadata writers will overwrite.
-///
-/// # Safety
-/// `address..address+len` must be a writable mapping retained until the
-/// returned thread joins. `tail` must be in bounds. Advice changes page
-/// preparation, not byte contents, and may overlap disjoint output writers.
-pub unsafe fn spawn_tail_write(
-    address: usize,
-    len: usize,
-    tail: usize,
-    stop: Arc<AtomicBool>,
-) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        #[cfg(target_os = "linux")]
-        {
-            const CHUNK: usize = 2 << 20;
-            let page = page_size();
-            let mut offset = tail - tail % page;
-            while offset < len {
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                let size = CHUNK.min(len - offset);
-                // SAFETY: the caller retains the writable mapping until join;
-                // the rounded tail and each bounded chunk lie inside it.
-                unsafe {
-                    libc::madvise((address + offset) as *mut _, size, libc::MADV_POPULATE_WRITE);
-                }
-                offset += size;
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = (address, len, tail, stop);
-    })
 }
 
 #[cfg(test)]

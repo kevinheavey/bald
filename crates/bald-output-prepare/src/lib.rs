@@ -19,17 +19,10 @@ use bald_input_types::FileRef;
 use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_build::{JobLayout, build_jobs};
 use bald_output_io::{OutputTransaction, open_output};
+use bald_output_populate::write::{Plan, PopulatingMap};
 use bald_output_prepopulate::LayoutPrepopulate;
 
 const POPULATE_AVAILABLE: bool = cfg!(target_os = "linux");
-
-#[inline]
-fn populate_write(_addr: *mut libc::c_void, _len: usize) {
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::madvise(_addr, _len, libc::MADV_POPULATE_WRITE);
-    }
-}
 
 fn single_worker_cpu() -> bool {
     #[cfg(target_os = "linux")]
@@ -508,25 +501,9 @@ pub fn stored_ranges(outsecs: &[bald_layout_merge_types::OutputSection], tail: (
 /// the least room a link leaves is 64 KiB.
 const STORED_GAP: u64 = 32 << 10;
 
-pub struct Population {
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Population {
-    pub fn stop(self) -> Result<()> {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        if let Some(handle) = self.handle {
-            handle.join().map_err(|_| anyhow::anyhow!("output population worker panicked"))?;
-        }
-        Ok(())
-    }
-}
-
 pub struct MappedOutput {
-    pub map: MmapMut,
+    pub map: PopulatingMap,
     pub prepared_covers_output: bool,
-    pub population: Population,
 }
 
 pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<MappedOutput> {
@@ -571,7 +548,7 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         check_reservation(fallocate(file, FallocateFlags::empty(), 0, allocation_len))?;
     }
 
-    let mut map = match prepared_map {
+    let map = match prepared_map {
         Some(map) if prepared_covers_output => map,
         Some(map) => grow_prepared_mapping(map, file, path, mapped_len)?,
         None => {
@@ -591,7 +568,6 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         let _ = map.advise(Advice::HugePage);
     }
 
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let populate = !bald_execution::embedded()
         && POPULATE_AVAILABLE
         && !sparse
@@ -607,26 +583,22 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
             .filter(|&(start, end)| start < end)
             .collect()
     };
-    let handle = if compare_reused && !arch.big_endian() {
+    let plan = if compare_reused && !arch.big_endian() {
         // Selected little-endian links compare table units before stores.
         // Retain readable pages without dirtying the symbol/string tail.
         None
     } else if compare_reused {
         // Big-endian tables still use the ordinary writer and final byte swap.
-        // SAFETY: Population joins the worker before map is dropped or resized;
-        // the map preflight proved content_len<=mapped_len.
-        Some(unsafe {
-            bald_output_populate::spawn_tail_write(map.as_ptr() as usize, mapped_len, content_len & !4095, stop.clone())
-        })
+        Some(Plan::Tail(content_len))
     } else if populate && mapped_len <= 64 << 20 && single_worker_cpu() {
         // A helper inherits this worker's sole CPU and cannot prepare pages
         // concurrently with its stores. Batch the faults before writing and
         // avoid starting and joining a competing preparation thread. Larger
         // images retain cancellable preparation instead of faulting all their
         // padding before the writer starts.
-        let base = map.as_mut_ptr() as usize;
+        #[cfg(target_os = "linux")]
         for &(start, end) in &stored {
-            populate_write((base + start) as *mut _, end - start);
+            let _ = map.advise_range(Advice::PopulateWrite, start, end - start);
         }
         None
     } else {
@@ -634,43 +606,9 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         // preparing its pages would dirty a third of such an image for nothing.
         let rooms: Vec<(usize, usize)> =
             upfront_ranges.iter().flatten().copied().filter(|&(start, end)| end - start >= ROOM).collect();
-        populate.then(|| {
-            let base = map.as_mut_ptr() as usize;
-            let len = mapped_len;
-            let stop = stop.clone();
-            std::thread::spawn(move || {
-                const POP_CHUNK: usize = 2 << 20;
-                let run = |from: usize, to: usize| {
-                    let mut offset = from;
-                    while offset < to {
-                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            return false;
-                        }
-                        let len = POP_CHUNK.min(to - offset);
-                        if rooms.iter().any(|&(start, end)| start <= offset && offset + len <= end) {
-                            offset += len;
-                            continue;
-                        }
-                        populate_write((base + offset) as *mut _, len);
-                        offset += len;
-                    }
-                    true
-                };
-                let page_floor = content_len & !4095;
-                let clip = |from: usize, to: usize| {
-                    stored.iter().map(move |&(start, end)| (start.max(from), end.min(to))).filter(|&(s, e)| s < e)
-                };
-                if clip(page_floor, len).all(|(from, to)| run(from, to)) {
-                    for (from, to) in clip(0, page_floor) {
-                        if !run(from, to) {
-                            break;
-                        }
-                    }
-                }
-            })
-        })
+        populate.then_some(Plan::Stored { content_end: content_len, stored, rooms })
     };
-
+    let mut map = PopulatingMap::new(map, mapped_len, plan);
     if reused {
         const ZERO_CHUNK: usize = 2 << 20;
         let ranges =
@@ -682,7 +620,7 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
                 (start..end).step_by(ZERO_CHUNK).map(move |offset| (offset, offset.saturating_add(ZERO_CHUNK).min(end)))
             })
             .collect();
-        let output = bald_parallel_write::SharedMut::new(&mut map);
+        let output = bald_parallel_write::SharedMut::new(map.bytes_mut());
         par.iter(&pieces).for_each(|&(start, end)| {
             // SAFETY: `pieces` partitions the selected upfront ranges into
             // disjoint, in-bounds chunks.
@@ -696,11 +634,11 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
             }
         });
         for (start, end) in code_ranges.into_iter().flatten() {
-            bald_elf_code_fill::code_fill_for(arch, lld, &mut map[start..end], start as u64);
+            bald_elf_code_fill::code_fill_for(arch, lld, &mut map.bytes_mut()[start..end], start as u64);
         }
     }
 
-    Ok(MappedOutput { map, prepared_covers_output, population: Population { stop, handle } })
+    Ok(MappedOutput { map, prepared_covers_output })
 }
 
 /// The least gap between sections taken for room left to grow into.
@@ -839,12 +777,12 @@ mod tests {
             let file = tempfile::NamedTempFile::new().unwrap();
             let bytes = vec![91; 1 << 20];
             std::fs::write(file.path(), &bytes).unwrap();
-            let MappedOutput { mut map, population, .. } =
+            let MappedOutput { mut map, .. } =
                 bald_test_support_par::par(|par| map_output(par, reused_file(&file, bytes.len() as u64))).unwrap();
-            assert!(population.handle.is_none());
-            assert_eq!(&*map, bytes);
-            map[8191] = 42;
-            population.stop().unwrap();
+            assert!(!map.has_worker());
+            assert_eq!(map.bytes_mut(), bytes);
+            map.bytes_mut()[8191] = 42;
+            map.finish().unwrap();
             assert_eq!(std::fs::read(file.path()).unwrap()[8191], 42);
         });
     }
@@ -856,10 +794,10 @@ mod tests {
         let mut map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
         map[8191] = 42;
         file.as_file().set_len(32768).unwrap();
-        let MappedOutput { mut map, population, .. } = grow(&file, map, 32768).unwrap();
-        assert_eq!(map[8191], 42);
-        map[32767] = 17;
-        population.stop().unwrap();
+        let MappedOutput { mut map, .. } = grow(&file, map, 32768).unwrap();
+        assert_eq!(map.bytes_mut()[8191], 42);
+        map.bytes_mut()[32767] = 17;
+        map.finish().unwrap();
         let bytes = std::fs::read(file.path()).unwrap();
         assert_eq!((bytes[8191], bytes[32767]), (42, 17));
     }
@@ -893,20 +831,10 @@ mod tests {
         expected[30 << 20..(30 << 20) + 2].fill(8);
         let range = (100usize, 30usize << 20);
         let request = MapRequest { upfront: &[(range.0 as u64, range.1 as u64)], ..reused_file(&file, len as u64) };
-        let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| map_output(par, request)).unwrap();
-        population.stop().unwrap();
+        let MappedOutput { map, .. } = bald_test_support_par::par(|par| map_output(par, request)).unwrap();
+        let map = map.finish().unwrap();
         assert!(*map == *expected);
         drop((map, old));
         assert!(std::fs::read(file.path()).unwrap() == expected);
-    }
-
-    #[test]
-    fn population_reports_worker_panics() {
-        let population = Population {
-            stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            handle: Some(std::thread::spawn(|| panic!("population failed"))),
-        };
-
-        assert_eq!(population.stop().unwrap_err().to_string(), "output population worker panicked");
     }
 }

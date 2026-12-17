@@ -26,7 +26,7 @@ fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
             for (start, end) in [(4097, (12 << 20) + 123), (16 << 20, (17 << 20) + 7)] {
                 expected[start..end].fill(0);
             }
-            let MappedOutput { map, population, .. } = bald_test_support_par::par(|par| {
+            let MappedOutput { map, .. } = bald_test_support_par::par(|par| {
                 map_output(
                     par,
                     MapRequest {
@@ -47,7 +47,7 @@ fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
                 )
             })
             .unwrap();
-            population.stop().unwrap();
+            let map = map.finish().unwrap();
             assert_eq!(&*map, expected);
             drop(map);
             assert_eq!(std::fs::read(file.path()).unwrap(), expected);
