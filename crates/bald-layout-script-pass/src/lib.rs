@@ -178,7 +178,10 @@ pub fn check_discarded_plt(sc: &Sections, outsecs: &[OutputSection]) -> Result<(
         (required_table(o)
             || o.size > 0
                 && (matches!(o.name.as_ref(), b".plt" | b".iplt" | b".glink" | b".text.iplt")
-                    || !sc.lld && o.name.as_ref() == b".got.plt"))
+                    || !sc.lld && o.name.as_ref() == b".got.plt"
+                    // IFUNC slots, the IBT PLT and COPY storage the image still needs.
+                    || o.backend_metadata.produced()
+                        && matches!(o.name.as_ref(), b".igot" | b".igot.plt" | b".plt.sec" | b".dynbss" | b".data.rel.ro")))
             && sc.claim_linker_made(&o.name) == Some(bald_script_sections::Place::Discard)
     };
     match outsecs.iter().find(discarded) {

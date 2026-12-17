@@ -451,7 +451,7 @@ fn link_impl<'a>(
         numbering.active(),
         want_ctors || !constructors.is_empty(),
         &(weak_functions.iter()).map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name).collect(),
-        |name| bald_wasm_imports::imports::defines(&synthetic_global_ids, name) || defs.contains_key(name),
+        |name| bald_wasm_import_names::synthetic::defines(&synthetic_global_ids, name) || defs.contains_key(name),
         &collected_tls,
     )?;
     let bald_wasm_memory_types::Memory { memory, provisional } =

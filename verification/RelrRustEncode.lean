@@ -239,62 +239,6 @@ theorem correct (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
   rw [run_exact w hw xs hlen (fun x h => (hx x h).1),
     machineEncode_eq w hw xs hs (fun x h => (hx x h).2)]
 
-private def EvenSites (xs : List Nat) : Prop := ∀ x ∈ xs, x % 2 = 0
-
-private theorem evenCons (x : Nat) (xs : List Nat) :
-    EvenSites (x :: xs) ↔ x % 2 = 0 ∧ EvenSites xs := by
-  simp only [EvenSites, List.forall_mem_cons]
-
-private theorem evenSkip {x : Nat} (hx : x % 2 = 0) (xs : List Nat)
-    (ok : EvenSites (skip x xs)) : EvenSites xs := by
-  induction xs with
-  | nil => exact ok
-  | cons y ys ih =>
-    rw [skip] at ok
-    split at ok
-    · rename_i eq
-      exact (evenCons _ _).mpr ⟨eq ▸ hx, ih ok⟩
-    · exact ok
-
-private theorem evenMark (w : Nat) (hw : w = 4 ∨ w = 8) (c x b : Nat)
-    (hc : c % 2 = 0) (hx : x < limit) (ok : rotateMark w c x = some b) :
-    x % 2 = 0 := by
-  unfold rotateMark at ok
-  dsimp only at ok
-  rw [rotateIndex_eq w hw c x hx] at ok
-  split at ok
-  · rename_i accepted
-    change (x + 2^64 - c % 2^64) % 2^64 / w + (x + 2^64 - c % 2^64) % 2^64 % w * (2^64 / w) < slots w at accepted
-    rcases hw with rfl | rfl <;> simp [slots] at accepted <;> omega
-  · contradiction
-
-/-- The parity check lives only on literals. Show separately that
-a bitmap cannot absorb the first offending site, even after wrap. -/
-private theorem evenPair (w : Nat) (hw : w = 4 ∨ w = 8) (c m : Nat) (xs : List Nat)
-    (hc : c % 2 = 0) (hx : ∀ x ∈ xs, x < limit)
-    (ok : EvenSites (pairScan (rotateMark w c) m xs).2) :
-    EvenSites xs := by
-  match xs with
-  | [] => exact ok
-  | [x] =>
-    rw [pairScan] at ok
-    cases a : rotateMark w c x with
-    | none => simpa [a] using ok
-    | some b =>
-      exact (evenCons _ _).mpr ⟨evenMark w hw c x b hc (hx x (by simp)) a, by simp [EvenSites]⟩
-  | x :: y :: ys =>
-    rw [pairScan] at ok
-    cases a : rotateMark w c x with
-    | none => simpa [a] using ok
-    | some b =>
-      refine (evenCons _ _).mpr ⟨evenMark w hw c x b hc (hx x (by simp)) a, ?_⟩
-      cases d : rotateMark w c y with
-      | none => simpa [a, d] using ok
-      | some e =>
-        refine (evenCons _ _).mpr ⟨evenMark w hw c y e hc (hx y (by simp)) d, ?_⟩
-        exact evenPair w hw c (m ||| b ||| e) ys hc
-          (fun z h => hx z (by simp [h])) (by simpa [a, d] using ok)
-
 private theorem accepts_even (w : Nat) (hw : w = 4 ∨ w = 8) (xs : List Nat)
     (len : xs.length < limit) (fits : ∀ x ∈ xs, x < limit)
     (fuel i : Nat) (cur : Option Nat) (acc result : List Nat)

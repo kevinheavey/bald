@@ -242,6 +242,10 @@ fn write_imports_and_ifuncs(
     let copy =
         |r_offset, symbol: u64| Rela { r_offset, r_info: (symbol << 32) | r_copy(layout.arch) as u64, r_addend: 0 };
     for record in dynamic.copies.iter().filter(|record| !record.duplicate) {
+        if record.address == 0 {
+            let name = String::from_utf8_lossy(resolution.globals[record.global.index()].name());
+            return Err(bald_error::invalid_invocation(format!("a script discarded the COPY storage of `{name}'")));
+        }
         let symbol = dynamic.dynsym_map.index(record.global).get() as u64;
         layout.put(out, offset, copy(record.address, symbol))?;
     }
@@ -867,7 +871,6 @@ pub fn write_relr(
     };
     table.write(
         out,
-        |out, range| &mut out[range],
         |i| words[i],
         #[cfg(all(kani, test))]
         |_, _| true,
@@ -884,6 +887,17 @@ struct RelrSlots {
     slots: usize,
 }
 
+trait RelrTarget {
+    fn slot(&mut self, range: std::ops::Range<usize>) -> &mut [u8];
+}
+
+impl RelrTarget for [u8] {
+    #[inline(always)]
+    fn slot(&mut self, range: std::ops::Range<usize>) -> &mut [u8] {
+        &mut self[range]
+    }
+}
+
 impl RelrSlots {
     fn checked(offset: FileOffset, have: u64, size: usize, count: usize, limit: usize) -> Option<Self> {
         let offset = usize::try_from(offset).ok()?;
@@ -898,27 +912,20 @@ impl RelrSlots {
     // Only the backing storage differs between slices and the watched
     // byte in the proof. Both use the same traversal, ranges and stores.
     #[inline(always)]
-    fn write<T>(
+    fn write<T: RelrTarget + ?Sized>(
         &self,
-        initial: T,
-        slot: impl Fn(&mut T, std::ops::Range<usize>) -> &mut [u8],
+        out: &mut T,
         word: impl Fn(usize) -> u64,
         #[cfg(all(kani, test))] prefix: impl Fn(&T, usize) -> bool,
-    ) -> T {
+    ) {
         let slots = self.slots;
-        let mut out = initial;
         let mut next = 0;
-        #[cfg_attr(all(kani, test), kani::loop_invariant(next <= slots && prefix(&out, next)))]
+        #[cfg_attr(all(kani, test), kani::loop_invariant(next <= slots && prefix(out, next)))]
         while next < slots {
             let index = next;
             next += 1;
-            // Carry the updated buffer by value so the loop contract
-            // can identify exactly which state changes in this step.
-            let mut buffer = out;
-            self.emit(slot(&mut buffer, self.range(index)), index, &word);
-            out = buffer;
+            self.emit(out.slot(self.range(index)), index, &word);
         }
-        out
     }
 
     fn range(&self, index: usize) -> std::ops::Range<usize> {

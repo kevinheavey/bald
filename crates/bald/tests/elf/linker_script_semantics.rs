@@ -7341,3 +7341,38 @@ fn gnu_orphan_tbss_below_tdata_is_refused() {
     let error = link_err(&t, "tbss", script, &[]);
     assert!(error.contains("lies below the initialized TLS data"), "{error}");
 }
+
+/// A script's fill in a debug section survives `--compress-debug-sections`
+/// and leaves the sections after it intact.
+#[test]
+fn compressed_debug_sections_keep_script_fill() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "d.s",
+        ".globl _start\n.text\n_start: ret\n.section .debug_info,\"\",@progbits\n.fill 512,1,7\n\
+         .section .debug_abbrev,\"\",@progbits\n.fill 512,1,9\n",
+    );
+    let script = "SECTIONS { .text : { *(.text) } .debug_info 0 : { FILL(0x55); *(.debug_info) . = . + 64; } }\n";
+    let plain = link_ok(&t, "plain", script, &[]);
+    let packed = link_ok(&t, "packed", script, &["--compress-debug-sections=zlib"]);
+    assert!(readelf_ok(&["-SW"], &packed).contains(" .debug_info "), "missing .debug_info");
+    for section in [".debug_info", ".debug_abbrev"] {
+        let dump =
+            |image: &Path| readelf_ok(&["-z", "-x", section], image).lines().skip(2).collect::<Vec<_>>().join("\n");
+        assert_eq!(dump(&packed), dump(&plain), "{section}");
+    }
+}
+
+/// Discarding the IFUNC slots leaves IRELATIVE records with nowhere to write:
+/// refuse it rather than write them at address 0.
+#[test]
+fn discarding_ifunc_slots_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "i.s",
+        ".globl _start\n.type f, @gnu_indirect_function\n.text\nf: lea r(%rip), %rax\nret\nr: ret\n\
+         _start: call f\nret\n",
+    );
+    let error = link_err(&t, "igot", "SECTIONS { /DISCARD/ : { *(.igot) } } INSERT BEFORE .text;\n", &[]);
+    assert!(error.contains("discarded output section: `.igot'"), "{error}");
+}

@@ -1,5 +1,8 @@
 # From rustc MIR to the RELR bytes a loader reads
 
+For the independent Aeneas proof and build instructions, see
+[Checking RELR with the Aeneas fork](#checking-relr-with-the-aeneas-fork).
+
 The [publication theorem](../verification/RelrRustEmit.lean) joins three
 executions extracted from the workspace compiler. It starts with the
 sites and available space at successive layout passes, then follows the
@@ -34,7 +37,7 @@ construction of the placements and the rest of layout outside the claim.
 | --- | --- | --- |
 | [Public encoder and driver](../crates/bald-elf-relr/src/lib.rs), [bitmap and scans](../crates/bald-elf-relr/src/window.rs), [sorted view](../crates/bald-elf-relr/src/sites.rs) | [RelrRustEncodeMir](../verification/RelrRustEncodeMir.lean) | [RelrRustEncode](../verification/RelrRustEncode.lean) |
 | [Layout decision and settled payload](../crates/bald-layout-records/src/relr.rs) | [RelrRustSettleMir](../verification/RelrRustSettleMir.lean) | [RelrRustSettle](../verification/RelrRustSettle.lean) |
-| [Section writer and its slice closures](../crates/bald-output-dyn-relocs/src/lib.rs) | [RelrRustEmitMir](../verification/RelrRustEmitMir.lean) | [RelrRustEmit](../verification/RelrRustEmit.lean) |
+| [Section writer, slot method and word reader](../crates/bald-output-dyn-relocs/src/lib.rs) | [RelrRustEmitMir](../verification/RelrRustEmitMir.lean) | [RelrRustEmit](../verification/RelrRustEmit.lean) |
 
 **Encoding.** `RustEncode.public` starts before the in-place sort. For
 any implementation of the sort that returns a nondecreasing permutation,
@@ -124,3 +127,81 @@ The writer assumes exclusive access to the output. The results concern
 the RELR stage and the mathematical loader. They do not verify operating
 system I/O, arbitrary symbol resolution, or all linker control flow.
 No extraction or proof code enters a production binary.
+
+## Checking RELR with the Aeneas fork
+
+The [Aeneas check](../scripts/check-relr-aeneas.sh) builds an independent
+proof from Rust without calling any Python MIR translator. It shares the
+[codec](../verification/RelrCodec.lean), [scan](../verification/RelrScan.lean)
+and [loader](../verification/RelrHistory.lean) specifications with the
+Lean 4.12 proofs above.
+
+* [RelrWindow](../verification/aeneas/RelrWindow.lean) and
+  [RelrEncode](../verification/aeneas/RelrEncode.lean) prove that the
+  public encoder sorts the caller's slice and returns the canonical
+  words for even addresses, including duplicates. Any odd address
+  causes a panic, even after a wrapping bitmap scan.
+* [RelrLayout](../verification/aeneas/RelrLayout.lean) proves the retry
+  hint and payload decision for the generic settler called on a vector.
+  [RelrWrite](../verification/aeneas/RelrWrite.lean) and
+  [RelrFile](../verification/aeneas/RelrFile.lean) prove the section
+  checks and the complete resulting file, including padding, untouched
+  bytes and rejection before any write. The private Rust method
+  `RelrTarget::slot` ties the borrowed slot to its buffer so Aeneas
+  can track the update through the call.
+* [RelrPublish](../verification/aeneas/RelrPublish.lean) connects those
+  calls in Lean. For a sequence of supplied placements with even sites
+  and encoded sizes that fit in u64, `publication` predicts the retry
+  hints, any terminal decision and every output byte. For sites
+  that fit the word size, `readPublished` recovers the sorted distinct
+  sites from the written section using the mathematical loader.
+* [RelrLoad](../verification/aeneas/RelrLoad.lean) proves the same
+  sufficient pass budget described above, with C below 2^60. With room
+  for `max(C, S)` slots at each supplied file offset, representable even
+  addresses and each retry carrying the requested reservation forward,
+  `settledLoader` guarantees publication. At any load bias the loader
+  visits each distinct site once and agrees with fresh relocation.
+  Both four- and eight-byte output are little-endian.
+
+The script extracts the encoder crate and isolates the production
+settlement, section writer and ELF64 decoder. Small Rust stand-ins supply
+layout facts, the architecture width and the settled slice. Writer
+errors keep their control flow and discard their messages. Layout
+generation, section ID validity and the surrounding linker are outside
+the proof. We trust rustc, Charon, Aeneas and the Rust library contracts,
+including successful allocations and a sorted permutation for
+`sort_unstable`. Panic formatting assumes success and ignores the text.
+
+[RelrDecode](../verification/aeneas/RelrDecode.lean) proves the ELF64
+replacement decoder agrees with the checked codec under the vector
+length bound. [RelrReopen](../verification/aeneas/RelrReopen.lean)
+connects that decoder to the bytes produced by a successful placement.
+Unlike the mathematical loader, the incremental reader rejects overflow
+of the exclusive cursor even for empty padding. See the
+[decoder contract](relr-rust-decode.md#independent-aeneas-proof) for the
+size bound and the remaining Python-based checks.
+
+On x86-64 Linux, use an active OCaml 5 opam switch, rustup and elan.
+Build the pinned fork once, then run the last command from Bald.
+
+```sh
+git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
+git -C ../aeneas checkout --detach 63f57c6643712b931b7b26ae2154cdd5d8a998ee
+(
+  set -e
+  cd ../aeneas
+  opam install src --deps-only --with-test
+  make setup-charon
+  make build-dev
+  cd backends/lean
+  lake exe cache get
+  lake build Aeneas
+)
+scripts/check-relr-aeneas.sh ../aeneas
+```
+
+The script runs the fork's Lean 4.36 with Rust overflow checks off and
+on, generating fresh files in temporary storage. It checks the named
+proofs and the translated decoder for dependencies beyond Lean's standard
+axioms. Unrelated external declarations for formatting and hashing in
+the generated crate cannot enter those results unnoticed.

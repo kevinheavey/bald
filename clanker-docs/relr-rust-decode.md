@@ -14,6 +14,10 @@ accepted ELF64 input, the matching initial layout, the existing history
 conditions and preservation of the ELF header and program header array.
 The result does not require a second successful audit of the edited file.
 
+The [Aeneas proof](#independent-aeneas-proof) checks the decoder and
+its connection to newly written bytes independently. The full file,
+table lookup and restart proofs below still use the Python translations.
+
 ## What is compiled
 
 The [proof script](../scripts/check-relr-proof.sh) asks the workspace
@@ -73,6 +77,42 @@ full-buffer push. If 512n is less than 2⁶³ then all such byte counts
 are representable on a 64-bit host. The capacity argument assumes that
 growth policy. It cannot guarantee successful allocation.
 
+## Independent Aeneas proof
+
+Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
+[building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
+It extracts the Rust decoder from `Bitmap` through `decode`, checks both
+overflow modes, and audits the resulting theorems for extra axioms.
+This path trusts the compiler, Charon, Aeneas and its standard library
+models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
+without using the Python-generated decoder.
+
+[RelrBits](../verification/aeneas/RelrBits.lean) relates the actual
+trailing-zero operation to the first set bit. Each iteration shortens
+the remaining expansion by one. [RelrCursor](../verification/aeneas/RelrCursor.lean)
+checks little-endian conversion, literal resets, mutable cursor updates
+and rejection. [RelrWords](../verification/aeneas/RelrWords.lean) and
+[RelrTable](../verification/aeneas/RelrTable.lean) cover the slice
+iterator, partial words, first entry and capacity calculation.
+
+The [decoder theorems](../verification/aeneas/RelrDecode.lean) distinguish
+two kinds of failure. Rust returns `None` for malformed input. Aeneas
+also models a vector length error if a push would exceed `usize::MAX`.
+For every byte slice, `decodeTotal` proves either agreement with
+`readIncremental` or that length error with a worst-case output larger
+than `usize::MAX`. When the peak fits, `decodeExact` rules out the length
+error and `decodeSpec` gives the exact acceptance condition and sites.
+`decodePeakAttained` constructs a slice reaching the bound.
+`decodeBudget` shows the 64-bit budget above suffices. Actual memory
+availability remains an assumption.
+
+[decodePublished](../verification/aeneas/RelrReopen.lean) runs the
+extracted decoder on the exact section of a successful little-endian
+ELF64 publication, with the same vector bound. If each exclusive end
+fits, it returns the sorted distinct input sites. Otherwise it returns
+`None`. For example, a literal near the address limit can fit while a
+following padding word pushes the cursor past the limit.
+
 ## Reading physical records
 
 [`RustImage.image_exact`](../verification/RelrRustDecodeImage.lean)
@@ -106,7 +146,7 @@ for Rust slices on the target. The checks are for the relative-only
 little-endian x86-64 fixture format described in the
 [file proof](relr-files.md).
 
-## Trust boundary and reproduction
+## Python translation trust boundary and reproduction
 
 The kernel checks the generated Lean programs. The Python translations,
 the pinned compiler's textual MIR format and its correspondence to

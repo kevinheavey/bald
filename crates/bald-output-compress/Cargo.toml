@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-layout-placement.workspace = true
+bald-layout-script-types.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
 bald-address-domains.workspace = true

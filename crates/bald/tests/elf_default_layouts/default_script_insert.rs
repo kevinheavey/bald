@@ -301,3 +301,42 @@ fn gnu_generated_notes_do_not_reuse_data_only_statements() {
         assert_eq!(count, 2, "same-name output statements must stay distinct:\n{sections}");
     }
 }
+
+/// A script can put `.got.plt` beyond the +-2 GiB an `addis`/`ld` pair
+/// reaches from the TOC: GNU ld refuses the call stubs rather than wrap them.
+#[test]
+fn gnu_ppc64_plt_slots_out_of_toc_reach_are_refused() {
+    skip_unless!(tools_available(&["powerpc64le-linux-gnu-as", "powerpc64le-linux-gnu-ld"]));
+    let dir = tempfile::tempdir().unwrap();
+    let bin = bald_bin(dir.path(), &["ld"]);
+    let mut objects = Vec::new();
+    for (name, body) in [("p", ".globl puts\nputs: blr\n"), ("a", ".globl _start\n_start: bl puts\nnop\nblr\n")] {
+        let source = write_fixture(dir.path().join(format!("{name}.s")), format!(".abiversion 2\n.text\n{body}"));
+        let object = source.with_extension("o");
+        Command::new("powerpc64le-linux-gnu-as").input_output(&source, &object).checked_as("assemble PPC64 fixture");
+        objects.push(object);
+    }
+    let library = dir.path().join("libp.so");
+    Command::new("powerpc64le-linux-gnu-ld").arg("-shared").input_output(&objects[0], &library).checked_as("library");
+    for (far, plt) in [(true, "0x210000000"), (false, "0x10100000")] {
+        let script = write_fixture(
+            dir.path().join("far.ld"),
+            format!(
+                "SECTIONS {{ . = 0x10000000 + SIZEOF_HEADERS; .text : {{ *(.text) }} .got : {{ *(.got) }}\n\
+                 . = {plt}; .plt : {{ *(.plt) }} }}\n"
+            ),
+        );
+        let output = Command::new(bin.join("ld"))
+            .args(["-flavor", "ld.bfd", "-T"])
+            .arg(&script)
+            .arg(&objects[1])
+            .arg(&library)
+            .arg("-o")
+            .arg(dir.path().join("out"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), !far, "{plt}: {stderr}");
+        assert_eq!(stderr.contains("linkage table error"), far, "{stderr}");
+    }
+}

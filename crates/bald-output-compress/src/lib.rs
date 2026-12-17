@@ -21,6 +21,8 @@ pub struct CompressionLayout<'a, 'link> {
     pub jobs: JobLayout<'a, 'link>,
     pub relocation: RelocationLayout<'a, 'link>,
     pub merge: &'a bald_layout_placement::merge::MergeRows<'link>,
+    /// Every script data and fill write, in either personality.
+    pub script_writes: &'a [bald_layout_script_types::ScriptWrite],
 }
 /// Compress non-allocated output sections into ELF `SHF_COMPRESSED` blobs.
 /// Runs after `compute` and before `write`; the caller commits the resulting
@@ -92,6 +94,17 @@ pub fn compress_sections<'link>(
                 && scheme_of(&osec.name) != bald_args_elf::DebugCompress::None
         })
         .map(|(idx, _)| idx)
+        .collect();
+    // A script's data and fill bytes are written at uncompressed offsets:
+    // such a section stays raw rather than lose them or overwrite its
+    // neighbours.
+    let scripted: std::collections::HashSet<OutputSectionId> = (layout.script_writes.iter())
+        .filter(|write| write.len != 0 && !write.pattern.is_empty())
+        .map(|write| write.out_sec)
+        .collect();
+    let candidates: Vec<usize> = candidates
+        .into_iter()
+        .filter(|&index| !scripted.contains(&OutputSectionId::from_usize_unchecked(index)))
         .collect();
     let mut wanted = vec![false; layout.relocation.outsecs.len()];
     for &index in &candidates {

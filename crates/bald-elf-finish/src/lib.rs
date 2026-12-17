@@ -672,6 +672,7 @@ pub fn finish_link_expanded<'link>(
                     },
                     relocation: bald_output_apply_types::RelocationLayout::from_layout(&layout, &files),
                     merge: &layout.sections.merge,
+                    script_writes: &layout.script.script_writes,
                 },
                 opts.sections.compress_debug,
                 &opts.sections.compress_sections,

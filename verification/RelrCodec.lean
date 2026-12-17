@@ -104,7 +104,7 @@ private theorem invert (w k : Nat) (cur : Option Nat) (xs : List Nat)
       | some c =>
         let r := window w (slots w) c (x :: xs)
         obtain ⟨shape, _, progress⟩ := windowSpec w (slots w) c (x :: xs)
-        by_cases hz : r.1 = 0
+        by_cases hz : (window w (slots w) c (x :: xs)).1 = 0
         · simp only [pack, if_pos hz, List.cons_append, load, if_pos hx, next]
         · have rest := ih (some (c + slots w * w)) r.2
             (Nat.le_of_lt_succ (Nat.lt_of_lt_of_le (progress hz) h)) (by
@@ -112,9 +112,9 @@ private theorem invert (w k : Nat) (cur : Option Nat) (xs : List Nat)
               apply he
               rw [← shape]
               exact List.mem_append_right _ hy)
-          simp only [Option.getD_some] at rest
+          simp only [Option.getD_some, r] at rest
           simp only [pack, if_neg hz, List.cons_append, load, oddTag, payload, Option.getD_some]
-          simp [rest, shape, r] at *
+          simp [rest, shape] at *
 
 /-- Literal addresses have a zero tag. The decoder recovers the exact
 order, including every gap, regardless of the number of bitmap words.
