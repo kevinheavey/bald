@@ -315,12 +315,6 @@ pub fn resolve_with_synthetics<'a>(
         }
         local_rvas.push(local);
     }
-    add_synthetic_definitions(
-        &mut definitions,
-        prepared,
-        !options.stdcall.msvc || options.stdcall.mingw,
-        options.gnu_ld,
-    );
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
         local_import_publics: Vec::new(),
@@ -331,6 +325,8 @@ pub fn resolve_with_synthetics<'a>(
         public_sources: collect_publics.then(|| duplicates.into_iter().map(|(_, publics)| publics).collect()),
         warnings,
     };
+    // An input's definition these replace keeps no public.
+    add_synthetic_definitions(&mut symbols, prepared, !options.stdcall.msvc || options.stdcall.mingw, options.gnu_ld);
     if let Some(command) = command {
         let names: Vec<&[u8]> = if command.symbols.len() <= symbols.definitions.len() {
             command.symbols.iter().map(|symbol| command.symbol_name(symbol)).collect()
@@ -425,7 +421,7 @@ fn is_image_base_alias<'a>(mut name: &'a [u8], prepared: &Prepared<'a>) -> bool 
     false
 }
 
-fn add_synthetic_definitions<'a>(definitions: &mut NameMap<'a, Def>, prepared: &Prepared<'a>, mingw: bool, gnu: bool) {
+fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<'a>, mingw: bool, gnu: bool) {
     // CRTs reference the bounds even when auto-import is disabled. LLD has
     // reserved an empty data home; GNU may alias the first section instead.
     // Preserve input-provided bounds for that GNU fallback.
@@ -445,16 +441,16 @@ fn add_synthetic_definitions<'a>(definitions: &mut NameMap<'a, Def>, prepared: &
                 continue;
             }
             if prepared.runtime_pseudo_reloc.is_some() {
-                definitions.insert(name, Def::synthetic(rva, out));
+                symbols.replace_definition(name, Def::synthetic(rva, out));
             } else {
-                definitions.insert_if_absent(name, Def::synthetic(rva, out));
+                symbols.definitions.insert_if_absent(name, Def::synthetic(rva, out));
             }
         }
     }
     if let Some(common) = prepared.common_out {
         let base = prepared.outsecs[common.index()].rva;
         for (name, offset) in &prepared.common_place {
-            definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
+            symbols.definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
         }
     }
     for (name, out) in [
@@ -468,7 +464,7 @@ fn add_synthetic_definitions<'a>(definitions: &mut NameMap<'a, Def>, prepared: &
         }
         // The linker's list wins over an input's (see GNU ld's script).
         if let Some(out) = out {
-            definitions.insert(name, Def::synthetic(prepared.outsecs[out.index()].rva, out));
+            symbols.replace_definition(name, Def::synthetic(prepared.outsecs[out.index()].rva, out));
         }
     }
 }
