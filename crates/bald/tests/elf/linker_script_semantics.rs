@@ -7330,3 +7330,14 @@ fn script_symbol_in_a_tls_section_is_thread_local() {
         assert!(line.contains("0000000000000010") && line.contains(" TLS "), "{table}: {line}");
     }
 }
+
+/// An orphan `.tbss` that precedes `.tdata` would sit inside PT_TLS's file
+/// image, so every thread would start with `.tdata`'s bytes in it.
+#[test]
+fn gnu_orphan_tbss_below_tdata_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("t.s", ".section .tbss,\"awT\",@nobits\n.zero 8\n.section .tdata,\"awT\",@progbits\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) } }\n";
+    let error = link_err(&t, "tbss", script, &[]);
+    assert!(error.contains("lies below the initialized TLS data"), "{error}");
+}

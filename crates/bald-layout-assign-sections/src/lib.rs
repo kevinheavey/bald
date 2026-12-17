@@ -701,7 +701,7 @@ pub fn prepare<'link>(
     if !opts.lld && !opts.image.headerless && script.script_phdrs.is_none() {
         bald_layout_segments::validate_tls_adjacent_in(&outsecs, &order, opts.script.is_some(), opts.script)?;
     }
-    if opts.lld && !opts.image.headerless && script.script_phdrs.is_none() {
+    if !opts.image.headerless && script.script_phdrs.is_none() {
         validate_tls_nobits_after_data(&outsecs, &order)?;
     }
     if opts.lld
