@@ -389,7 +389,7 @@ pub fn plan<'a>(
         let placed = (0..p.bodies.len()).filter(|&ci| p.want.0[ci]);
         let placed = placed.filter_map(|ci| Some((ci, index(p.bodies[ci]?.index().0 as usize))));
         let moved = renamed.iter().filter(|&&(_, (o, _))| o == oi).map(|&(target, (_, ci))| (ci, index(target)));
-        bald_wasm_replace_names::names_of(&p.object, placed.chain(moved), &mut names);
+        bald_wasm_replace_names::names_of(&p.object, placed.chain(moved), opts.diagnostics.demangle, &mut names);
     }
     bald_wasm_replace_image::append::code(&image, bytes, &new_bodies, &mut writes, &mut placed_at)?;
     let (size, names_end) =
@@ -407,7 +407,7 @@ pub fn plan<'a>(
         &mut writes,
         (size, names_end),
         placings.iter().map(|p| &p.object),
-        opts.keep_metadata("target_features") && opts.features.is_none(),
+        (opts.keep_metadata("target_features") && opts.features.is_none(), opts.features.as_ref()),
     )?;
     let (customs, made) = if opts.sections.strips_debug() {
         (vec![Vec::new(); placings.len()], Vec::new())

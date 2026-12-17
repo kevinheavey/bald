@@ -24477,6 +24477,7 @@ dependencies = [
 name = "bald-wasm-replace-names"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-replace-image",
  "bald-wasm-room",
