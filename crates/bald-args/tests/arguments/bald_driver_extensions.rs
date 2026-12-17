@@ -212,6 +212,14 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     assert!(!args.pe.msvc_incremental_codegen);
     let requested = parse("lld-link", &["/LTCG:INCREMENTAL", &direct, "/incremental:no"]);
     assert!(requested.pe.msvc_incremental_codegen);
+    let outputs = |flags: &[&str]| parse("lld-link", flags).pe.ltcg_outputs("app.exe".as_ref());
+    assert_eq!(outputs(&["/ltcg:incremental"]), Some(("app.iobj".into(), Some("app.ipdb".into()))));
+    for (name, db) in [("state.IOBJ", "state.ipdb"), ("state.a", "state.a.ipdb"), ("x", "x.ipdb")] {
+        let arg = format!("/LTCGOUT:{name}");
+        assert_eq!(outputs(&[&arg, "/ltcg:incremental"]), Some((name.into(), Some(db.into()))));
+        assert_eq!(outputs(&["/ltcg", &arg]), Some((name.into(), None)));
+        assert_eq!(outputs(&["/ltcg:off", &arg]), None);
+    }
     assert_eq!(requested.common.cache.as_deref(), Some("0"));
     assert!(!parse("lld-link", &[&direct, "/ltcg:incremental", "/ltcg"]).pe.msvc_incremental_codegen);
     assert_eq!(args.common.cache.as_deref(), Some("0"));

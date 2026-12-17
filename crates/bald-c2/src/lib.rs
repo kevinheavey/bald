@@ -104,6 +104,11 @@ pub fn generate(
         );
         anyhow::bail!("MSVC LTCG failed ({}): {detail}", result.status);
     }
+    if helper.is_none() && !result.stdout.is_empty() {
+        // Match the in-process backend's incremental compilation report.
+        use std::io::Write as _;
+        std::io::stdout().lock().write_all(&result.stdout)?;
+    }
     let read = |name| match fs::read(dir.join(name)) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

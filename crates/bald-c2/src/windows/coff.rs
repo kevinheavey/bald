@@ -37,7 +37,7 @@ fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Re
     })?
 }
 
-pub(super) fn write(image: Ptr, machine: u16, directives: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32) -> Result<Vec<u8>> {
     let count = image.value(4)?;
     let symbols = image.value(7)?;
     let big = count > 0xfeff;
@@ -95,6 +95,7 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8]) -> Result<Vec<u
     }
     ensure!(added || directives.is_empty(), "missing directive section");
     let table = u32::try_from(offset)?;
+    put(&mut headers, if big { 8 } else { 4 }, timestamp);
     if big {
         short(&mut headers, 2, 0xffff);
         short(&mut headers, 4, 2);

@@ -174,6 +174,9 @@ impl<'view> LinkRequest<'view, '_> {
         .flatten()
         .cloned()
         .chain(self.options.manifest_side_by_side.then(|| self.manifest_path()))
+        .chain(
+            self.options.ltcg_outputs(self.output()).into_iter().flat_map(|(obj, db)| std::iter::once(obj).chain(db)),
+        )
         .chain(self.map_files().map(std::path::Path::to_path_buf))
         .collect()
     }

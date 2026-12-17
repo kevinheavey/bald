@@ -175,6 +175,7 @@ struct Definition {
 #[derive(Default)]
 struct Compilation<'a> {
     originals: Option<super::Originals<'a>>,
+    version: [u16; 4],
     definitions: FxHashMap<Rc<[u8]>, Definition>,
     directives: Vec<u8>,
     paths: FxHashMap<u32, source::Source>,
@@ -203,14 +204,15 @@ impl Compilation<'_> {
         }
         // Keep the path and any read guard through code generation. Each
         // selected archive member uses its original offset in the same file.
-        let path = match self.paths.entry(unit.input) {
+        let source = match self.paths.entry(unit.input) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(source::Source::open(dir, self.originals, unit)?)
             }
-        }
-        .path
-        .as_ptr();
+        };
+        let bytes = source.staged.as_deref().or_else(|| self.originals?.bytes.get(unit.input as usize).copied());
+        unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
+        let path = source.path.as_ptr();
         // Unit addresses are stable until generation has finished.
         let token = ptr::from_ref(unit);
         call!(handler,11,path=>*const u16,machine=>u16,unit.offset=>u32,unit.size=>u32,
@@ -291,27 +293,29 @@ pub(super) fn generate(
         call!(generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
     }
     let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
+    let timestamp = if inputs.incremental { u32::from(version[3]) } else { 0 };
     if inputs.incremental {
         options.push(wide("-incremental")?);
-        for ext in ["ipdb", "iobj"] {
-            let mut option = std::ffi::OsString::from(format!("-{ext}"));
-            option.push(dir.join(format!("generated.{ext}")));
+        let database = dir.join("generated.ipdb");
+        let previous = dir.join("previous.iobj");
+        if previous.is_file() && !loader::compatible_ipdb(&database, version) {
+            std::fs::remove_file(&previous)?;
+            std::fs::remove_file(&database)?;
+        }
+        for (flag, path) in [("-ipdb", database), ("-iobj", previous)] {
+            let mut option = std::ffi::OsString::from(flag);
+            option.push(path);
             options.push(wide(option)?);
         }
-        options.push(wide("-tsiobj0")?);
+        options.push(wide(format!("-tsiobj{timestamp}"))?);
     }
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut job = Compilation { originals, ..Compilation::default() };
+    let mut job = Compilation { originals, version, ..Compilation::default() };
     let mut object = Ptr::NULL;
     let mut select = |i: usize, g: &mut Graph| -> Result<()> {
         let unit = &inputs.units[i];
-        if unit.ir
-            && let Some(data) = originals
-        {
-            unit.check_producer(data.bytes, version)?;
-        }
         g.select(i, unit)?;
         job.select(handler, g, unit, machine, dir, &mut object)
     };
@@ -339,7 +343,7 @@ pub(super) fn generate(
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
     phase("pe-c2-codegen");
     let image = object.query(&IMAGE_ID)?;
-    let object = coff::write(image, machine, &job.directives).context("serializing generated COFF")?;
+    let object = coff::write(image, machine, &job.directives, timestamp).context("serializing generated COFF")?;
     phase("pe-c2-coff");
     Ok(super::Generated { selection, object: Some(object) })
 }

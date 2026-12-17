@@ -1,5 +1,4 @@
 //! How a PE link's command-line inputs are deduplicated, expanded and ordered.
-pub mod msvc;
 use anyhow::{Context, Result};
 use bald_coff_archive as coff_archive;
 use bstr::BString;

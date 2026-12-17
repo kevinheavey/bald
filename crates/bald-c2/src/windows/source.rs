@@ -10,6 +10,7 @@ use std::path::Path;
 pub(super) struct Source {
     pub path: Vec<u16>,
     _guard: Option<File>,
+    pub staged: Option<memmap2::Mmap>,
 }
 
 impl Source {
@@ -17,8 +18,13 @@ impl Source {
         let ext = if unit.offset == 0 { "obj" } else { "lib" };
         let staged = || dir.join(format!("{}.{ext}", unit.input));
         let Some(inputs) = inputs else {
-            // External helpers already have private copies.
-            return Ok(Self { path: wide(staged())?, _guard: None });
+            // Verify selected units against the actual staged file, including
+            // all archive ranges. Never trust a size from a helper manifest.
+            let path = staged();
+            let file = File::options().read(true).share_mode(1).open(&path)?;
+            // SAFETY: the guard denies writes and deletion while mapped.
+            let map = unsafe { memmap2::Mmap::map(&file) }?;
+            return Ok(Self { path: wide(path)?, _guard: Some(file), staged: Some(map) });
         };
         let i = unit.input as usize;
         let data = inputs.bytes.get(i).context("invalid C2 input index")?;
@@ -29,7 +35,7 @@ impl Source {
         }
         let path = staged();
         std::fs::write(&path, data)?;
-        Ok(Self { path: wide(path)?, _guard: None })
+        Ok(Self { path: wide(path)?, _guard: None, staged: None })
     }
 
     fn pin(path: &Path, data: &[u8]) -> Option<Self> {
@@ -48,7 +54,7 @@ impl Source {
         if &map[..] != data {
             return None;
         }
-        Some(Self { path: wide(path).ok()?, _guard: Some(file) })
+        Some(Self { path: wide(path).ok()?, _guard: Some(file), staged: None })
     }
 }
 

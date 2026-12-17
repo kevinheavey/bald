@@ -166,6 +166,8 @@ pub struct PeArgs {
     /// /LTCG:INCREMENTAL selects C2's incremental code generation strategy.
     /// Independent of PE incremental linking and Bald's relink cache.
     pub msvc_incremental_codegen: bool,
+    /// /LTCGOUT names C2's native object, independently of the image.
+    pub msvc_ltcg_out: Option<PathBuf>,
     pub lto_library: Option<PathBuf>,
     pub lto_adapter: Option<PathBuf>,
     pub vfs_overlay: Option<PathBuf>,
@@ -389,6 +391,26 @@ impl PeArgs {
         if self.msvc_ltcg.is_none() {
             self.msvc_c2 = !self.msvc_ltcg_off;
         }
+    }
+
+    pub fn ltcg_outputs(&self, image: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+        if self.msvc_ltcg_off {
+            return None;
+        }
+        let object = self
+            .msvc_ltcg_out
+            .clone()
+            .or_else(|| self.msvc_incremental_codegen.then(|| coff_output_with_extension(image, "iobj")))?;
+        let database = self.msvc_incremental_codegen.then(|| {
+            let mut path = object.clone();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("iobj")) {
+                path.set_extension("ipdb");
+            } else {
+                path.add_extension("ipdb");
+            }
+            path
+        });
+        Some((object, database))
     }
 
     pub fn msvc_weak_defaults(&self, direct_c2: bool) -> bool {

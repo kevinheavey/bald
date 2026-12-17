@@ -22,12 +22,13 @@ fn producer(object: &[u8]) -> Option<[u16; 4]> {
 }
 
 impl Unit {
-    pub fn check_producer(&self, inputs: &[&[u8]], expected: [u16; 4]) -> Result<()> {
-        let bytes = inputs
-            .get(self.input as usize)
-            .and_then(|b| b.get(self.offset as usize..))
+    pub fn check_producer(&self, input: &[u8], expected: [u16; 4]) -> Result<()> {
+        let bytes = input
+            .get(self.offset as usize..)
             .and_then(|b| b.get(..self.size as usize))
             .context("invalid /GL member range")?;
+        let size = bytes.get(28..32).context("truncated /GL input")?;
+        ensure!(u32::from_le_bytes(size.try_into()?) as usize == bytes.len() - 32, "invalid /GL payload size");
         if let Some(version) = producer(bytes) {
             let [a, b, c, d] = version;
             let [w, x, y, z] = expected;
@@ -49,6 +50,7 @@ mod tests {
     #[test]
     fn checks_the_member_range_and_version_before_codegen() {
         let mut data = vec![0u8; 64 + 32 + 60 + 22];
+        data[64 + 28] = 82;
         let body = &mut data[64 + 32..];
         body[2] = 1;
         body[20..28].copy_from_slice(b".cil$gl\0");
@@ -60,8 +62,10 @@ mod tests {
             assert_eq!(producer(&data[64..end]), None);
         }
         let unit = Unit { offset: 64, size: 114, ..Unit::default() };
-        unit.check_producer(&[&data], [19, 44, 35230, 0]).unwrap();
-        assert!(unit.check_producer(&[&data], [19, 50, 35741, 0]).is_err());
-        assert!(unit.check_producer(&[&data[..90]], [19, 44, 35230, 0]).is_err());
+        unit.check_producer(&data, [19, 44, 35230, 0]).unwrap();
+        assert!(unit.check_producer(&data, [19, 50, 35741, 0]).is_err());
+        data[64 + 28] = 81;
+        assert!(unit.check_producer(&data, [19, 44, 35230, 0]).is_err());
+        assert!(unit.check_producer(&data[..90], [19, 44, 35230, 0]).is_err());
     }
 }

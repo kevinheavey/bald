@@ -8,7 +8,6 @@ use bald_error::implementation::anyhow_context_message as ctx;
 use bald_input_format::{DefinitionOrigin, definition_origin};
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_storage::CompactArena;
-use bald_pe_auto_import_aliases as auto_import;
 use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
@@ -16,6 +15,7 @@ use bald_pe_driver_entry::{EntryDriver, I386Entry, crt_startup, infer_subsystem,
 use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
 use bald_pe_driver_inputs::{self as inputs, InputMode};
 use bald_pe_driver_lto::lto;
+use bald_pe_driver_msvc as msvc;
 use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs};
 use bald_pe_driver_types::{LinkRequest, LoadedInputs};
 use bald_pe_extract_types::{
@@ -299,7 +299,7 @@ pub fn load<'link>(
     let definition = def_data.zip(module_definition.as_ref());
     let staged = (&mut paths, &mut datas, &mut object_modes);
     let phase = &mut |name| timer.phase(name);
-    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
+    let ltcg = msvc::prepare((par, input_context), request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
     let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));
@@ -544,7 +544,7 @@ pub fn load<'link>(
     extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
-    let mut auto_imports = auto_import::Aliases::default();
+    let mut auto_imports = bald_pe_auto_import_aliases::Aliases::default();
     let mut stdcall_fixups =
         stdcall::Fixups { dll_cdecl, x64: !i386, undecorated_only: lld, ..stdcall::Fixups::default() };
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
@@ -886,7 +886,7 @@ pub fn load<'link>(
         .collect::<Result<Vec<_>>>()?;
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
     if !ltcg.required.is_empty() && !pe_args.force_unresolved && !request.noinhibit_exec {
-        inputs::msvc::check_required(&ltcg.required, &objects, &imports)?;
+        msvc::check_required(&ltcg.required, &objects, &imports)?;
     }
     // pep.em fixes up silently; only i386 warns.
     stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings && i386, pe_args.lld_link, &mut warnings);

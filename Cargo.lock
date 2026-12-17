@@ -16118,7 +16118,6 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
- "bald-c2",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
@@ -16130,13 +16129,8 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
- "bald-pe-definition-types",
  "bald-pe-driver-directives",
- "bald-pe-driver-types",
- "bald-pe-export-request",
- "bald-pe-implib-archive",
  "bald-pe-input-policy",
- "bald-pe-msvc-ltcg",
  "bald-pe-warning",
  "bald-rayon",
  "bald-symbol-pattern",
@@ -16145,7 +16139,6 @@ dependencies = [
  "bald-test-support-pe",
  "bstr",
  "rustc-hash",
- "tempfile",
 ]
 
 [[package]]
@@ -16194,6 +16187,7 @@ dependencies = [
  "bald-pe-driver-inputs",
  "bald-pe-driver-lto",
  "bald-pe-driver-lto-roots",
+ "bald-pe-driver-msvc",
  "bald-pe-driver-paths",
  "bald-pe-driver-search",
  "bald-pe-driver-types",
@@ -16255,6 +16249,29 @@ dependencies = [
  "bald-pe-write-types",
  "bstr",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-driver-msvc"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-c2",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-types",
+ "bald-input-load",
+ "bald-output-io",
+ "bald-par",
+ "bald-pe-definition-types",
+ "bald-pe-driver-inputs",
+ "bald-pe-driver-types",
+ "bald-pe-export-request",
+ "bald-pe-implib-archive",
+ "bald-pe-msvc-ltcg",
+ "rustc-hash",
+ "tempfile",
+ "twox-hash",
 ]
 
 [[package]]

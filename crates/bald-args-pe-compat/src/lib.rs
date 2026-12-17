@@ -357,7 +357,6 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "ilk"
                 | "ltcg"
                 | "assemblydebug"
-                | "ltcgout"
                 | "maxilksize"
                 | "tlbid"
                 | "tlbout"

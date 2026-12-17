@@ -281,6 +281,7 @@ pub fn handle(
             no_value()?;
             pe.print_search_paths = true;
         }
+        "ltcgout" => pe.msvc_ltcg_out = Some(PathBuf::from(required()?)),
         "ltcg" if matches!(value_lower.as_deref(), None | Some("incremental" | "off")) => {
             pe.set_ltcg(value_lower.as_deref());
         }

@@ -1002,6 +1002,7 @@ bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "2.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "4.0.0" }
 bald-pe-driver-lto-roots = { path = "crates/bald-pe-driver-lto-roots", version = "8.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "2.0.0" }
+bald-pe-driver-msvc = { path = "crates/bald-pe-driver-msvc", version = "1.0.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "3.0.0" }
 bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "2.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }

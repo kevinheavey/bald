@@ -996,7 +996,7 @@ IR input that no plugin claims. Plugins are never ignored silently:
   lld-link ignores it (LLD #40927). `/DELAY:NOBIND` is the default: delay
   IATs are never bound.
 - Accepted and ignored, as by lld-link: `/VERBOSE`, `/ERRORREPORT:`, `/TLBID:`, `/TLBOUT:`, `/IDLOUT:`,
-  `/IGNOREIDL`, `/LTCG[:...]`, `/LTCGOUT:`, `/ILK:`, `/MAXILKSIZE:`,
+  `/IGNOREIDL`, `/ILK:`, `/MAXILKSIZE:`,
   `/ASSEMBLYDEBUG[:...]`, `/THROWINGNEW`, `/EDITANDCONTINUE`, `/FASTFAIL`,
   `/KERNEL`, `/PDBCOMPRESS`, `/EMITPOGOPHASEINFO`, `/NOCOFFGRPINFO`,
   `/NOEXP`, `/NOVCFEATURE`, `/GUARDSYM:`.
@@ -1031,12 +1031,12 @@ been run on a native Windows loader.
 ## LLVM LTO (Mach-O and PE)
 
 - The MSVC-style PE driver has [experimental MSVC LTCG](msvc-ltcg.md)
-  for x64, x86 and ARM64. Use `--msvc-c2=<absolute-path-to-bald-c2.exe>`
-  with `BALD_C2_DLL` for direct code generation on the listed x64 builds
-  from VS 2019 through VS 2026. x86 and ARM64 require 19.44.35230.0.
-  Use `--msvc-ltcg=<absolute-path-to-link.exe>` for Microsoft LINK,
-  including VS 2017 x64. Both require a matching Microsoft toolset. By default Bald rejects selected
-  `/GL` objects. The `/LTCG` flag alone leaves that unchanged.
+  for x64, x86 and ARM64. Bald detects selected `/GL` inputs automatically
+  or starts C2 selection immediately with `/LTCG`. `/LTCG:OFF` disables
+  detection. `/LTCG:INCREMENTAL` reuses compatible compiler outputs and
+  `/LTCGOUT` names the native object. The compiler must match the inputs.
+  The explicit `--msvc-ltcg=<absolute-path-to-link.exe>` backend also
+  supports VS 2017 x64.
 - GCC `-flto` MinGW objects need GCC's plugin, which bald drives only for
   ELF; PE links report slim ones as unsupported IR. Fat objects link from
   machine code, or with lld-link's `/fat-lto-objects` from their bitcode.

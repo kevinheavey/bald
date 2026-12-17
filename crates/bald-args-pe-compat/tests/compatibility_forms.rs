@@ -75,7 +75,7 @@ fn ignored_native_linker_switches_keep_their_bare_and_joined_forms_distinct() {
         "noexp",
         "novcfeature",
     ];
-    let joined = ["errorreport", "idlout", "ilk", "ltcgout", "maxilksize", "tlbid", "tlbout", "guardsym"];
+    let joined = ["errorreport", "idlout", "ilk", "maxilksize", "tlbid", "tlbout", "guardsym"];
     let both = ["ltcg", "assemblydebug"];
     let key = usize::from(kani::any::<u8>());
     let (name, accepts_bare, accepts_value) = match kani::any::<u8>() % 3 {

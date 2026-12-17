@@ -41,6 +41,7 @@ bald-pe-driver-directives.workspace = true
 bald-pe-driver-extract.workspace = true
 bald-pe-auto-import-aliases.workspace = true
 bald-pe-driver-lto.workspace = true
+bald-pe-driver-msvc.workspace = true
 bald-pe-driver-paths.workspace = true
 bald-pe-driver-inputs.workspace = true
 bald-pe-driver-types.workspace = true

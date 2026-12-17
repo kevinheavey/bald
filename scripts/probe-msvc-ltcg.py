@@ -39,7 +39,7 @@ def archive_definitions(path):
     return set(names[:count])
 
 
-def run(directory, args, env, expect=0, diagnostic=None):
+def run(directory, args, env, expect=0, diagnostic=None, *, capture=None):
     # Use the ordinary Wine Z: mapping for Windows executables. The host
     # Bald binary uses POSIX library paths in the same search order.
     if os.name != "nt" and Path(args[0]).suffix.lower() == ".exe":
@@ -61,6 +61,8 @@ def run(directory, args, env, expect=0, diagnostic=None):
         raise RuntimeError(f"{args[0]} returned {result.returncode}, expected {expect}. See {directory / 'probe.log'}")
     if diagnostic and diagnostic not in result.stdout:
         raise RuntimeError(f"Missing {diagnostic!r} in {directory / 'probe.log'}")
+    if capture is not None:
+        capture.extend(result.stdout)
     return elapsed
 
 
@@ -757,6 +759,11 @@ def main():
             directory = root / "weak"
             directory.mkdir()
             weak_links(directory, tools, driver, env)
+            if not args.backend:
+                from msvc_ltcg_incremental import incremental_links
+                directory = root / "incremental"
+                directory.mkdir()
+                incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)
         for name, enabled, probe in [
             ("bigobj", args.bigobj, bigobj_link),
             ("debug", args.pdbutil, debug_links),

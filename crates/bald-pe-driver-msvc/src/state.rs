@@ -1,0 +1,127 @@
+//! C2 rewrites its IPDB in place. Give it a private snapshot, and publish
+//! both outputs through the same transaction as the PE image. The IOBJ
+//! trailer is outside the COFF string table and is stripped before reuse.
+use anyhow::{Context, Result, ensure};
+use bald_pe_driver_types::LinkRequest;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use twox_hash::XxHash3_128;
+
+const TRAILER: usize = 48;
+
+pub(super) struct Outputs {
+    object: PathBuf,
+    database: Option<PathBuf>,
+    key: [u8; 8],
+}
+
+impl Outputs {
+    pub(super) fn new(request: &LinkRequest<'_, '_>, machine: u16, inputs: &[PathBuf]) -> Result<Option<Self>> {
+        let Some((object, database)) = request.options.ltcg_outputs(request.output()) else { return Ok(None) };
+        for path in std::iter::once(&object).chain(&database) {
+            ensure!(!inputs.contains(path), "LTCG output {} is also an input", path.display());
+        }
+        let [lo, hi] = machine.to_le_bytes();
+        let flags =
+            u8::from(request.common.shared) | u8::from(request.gc_sections) << 1 | u8::from(request.options.debug) << 2;
+        let key = [b'B', b'L', b'T', b'C', 1, lo, hi, flags];
+        Ok(Some(Self { object, database, key }))
+    }
+
+    fn trailer(&self, object: &[u8], database: &[u8]) -> [u8; TRAILER] {
+        let mut bytes = [0; TRAILER];
+        bytes[..8].copy_from_slice(&self.key);
+        bytes[8..16].copy_from_slice(&(database.len() as u64).to_le_bytes());
+        bytes[16..32].copy_from_slice(&XxHash3_128::oneshot(object).to_le_bytes());
+        bytes[32..].copy_from_slice(&XxHash3_128::oneshot(database).to_le_bytes());
+        bytes
+    }
+
+    fn snapshot(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        let database = self.database.as_ref()?;
+        let regular_size = |path: &Path| {
+            let meta = fs::symlink_metadata(path).ok()?;
+            (meta.is_file() && meta.len() <= u64::from(u32::MAX)).then_some(meta.len())
+        };
+        let length = regular_size(&self.object)?.checked_sub(TRAILER as u64)?;
+        let mut file = File::open(&self.object).ok()?;
+        file.seek(SeekFrom::Start(length)).ok()?;
+        let mut trailer = [0; TRAILER];
+        file.read_exact(&mut trailer).ok()?;
+        if trailer[..8] != self.key || trailer[8..16] != regular_size(database)?.to_le_bytes() {
+            return None;
+        }
+        file.rewind().ok()?;
+        let mut bytes = Vec::with_capacity(length as usize);
+        file.take(length).read_to_end(&mut bytes).ok()?;
+        let data = fs::read(database).ok()?;
+        (self.trailer(&bytes, &data) == trailer).then_some((bytes, data))
+    }
+
+    pub(super) fn restore(&self, dir: &Path) -> Result<()> {
+        if let Some((object, database)) = self.snapshot() {
+            // A helper that selects no IR must never return an old object.
+            fs::write(dir.join("previous.iobj"), object)?;
+            fs::write(dir.join("generated.ipdb"), database)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn publish(
+        &self,
+        par: &bald_par::Par,
+        request: &LinkRequest<'_, '_>,
+        dir: &Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        let transaction = request.output_transaction;
+        let mut file = bald_output_io::create_artifact(par, &self.object, transaction)?;
+        file.write_all(bytes).with_context(|| format!("writing {}", self.object.display()))?;
+        if let Some(path) = &self.database {
+            let data = match fs::read(dir.join("generated.ipdb")) {
+                Ok(data) => data,
+                // Third-party helpers using BC25 need only supply COFF.
+                Err(e) if request.options.msvc_ltcg.is_some() && e.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(());
+                }
+                Err(e) => return Err(e).context("reading incremental LTCG database"),
+            };
+            if request.options.msvc_ltcg.is_none() {
+                file.write_all(&self.trailer(bytes, &data))?;
+            }
+            bald_output_io::write_artifact(par, path, &data, transaction)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Outputs, fs};
+
+    #[test]
+    fn rejects_partial_changed_and_incompatible_pairs() {
+        let dir = tempfile::tempdir().unwrap();
+        let object = dir.path().join("out.iobj");
+        let db = dir.path().join("out.ipdb");
+        let mut state = Outputs { object: object.clone(), database: Some(db.clone()), key: *b"BLTC1x64" };
+        let trailer = state.trailer(b"coff", b"database");
+        let mut bytes = [b"coff".as_slice(), &trailer].concat();
+        fs::write(&object, &bytes).unwrap();
+        assert!(state.snapshot().is_none());
+        fs::write(&db, b"database").unwrap();
+        assert_eq!(state.snapshot(), Some((b"coff".to_vec(), b"database".to_vec())));
+        state.key[7] ^= 1;
+        assert!(state.snapshot().is_none());
+        state.key[7] ^= 1;
+        fs::write(&db, b"databas!").unwrap();
+        assert!(state.snapshot().is_none());
+        fs::write(&db, b"database").unwrap();
+        bytes[0] ^= 1;
+        fs::write(&object, &bytes).unwrap();
+        assert!(state.snapshot().is_none());
+        fs::write(&object, b"coff").unwrap();
+        assert!(state.snapshot().is_none());
+    }
+}

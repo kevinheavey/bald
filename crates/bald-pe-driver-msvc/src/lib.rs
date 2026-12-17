@@ -1,13 +1,14 @@
 //! Experimental MSVC /GL code generation for COFF inputs.
 //! The selected backend emits one native object. Only Bald
 //! writes the requested image. Nothing names a tool based on input bytes.
-use crate::InputMode;
+mod state;
 use anyhow::{Context, Result, bail, ensure};
 use bald_coff_archive::is_archive;
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86,
 };
 use bald_input_load::InputContext;
+use bald_pe_driver_inputs::InputMode;
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_msvc_ltcg::archive::{Kind, Selection, classify, promote};
 use bald_pe_msvc_ltcg::manifest::Manifest;
@@ -51,7 +52,7 @@ pub struct Prepared {
 
 #[inline]
 pub fn prepare<'a>(
-    context: &InputContext<'a>,
+    loader: (&bald_par::Par, &InputContext<'a>),
     request: &LinkRequest<'_, '_>,
     dirs: &[PathBuf],
     definition: Definition<'_>,
@@ -62,7 +63,7 @@ pub fn prepare<'a>(
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     if pe.msvc_ltcg.is_some() || (direct && pe.lld_link && !pe.lld_mingw) {
-        generate(context, request, dirs, definition, inputs, direct, phase)
+        generate(loader, request, dirs, definition, inputs, direct, phase)
     } else {
         Ok(Prepared::default())
     }
@@ -70,7 +71,7 @@ pub fn prepare<'a>(
 
 #[cold]
 fn generate<'a>(
-    context: &InputContext<'a>,
+    (par, context): (&bald_par::Par, &InputContext<'a>),
     request: &LinkRequest<'_, '_>,
     dirs: &[PathBuf],
     definition: Definition<'_>,
@@ -94,6 +95,13 @@ fn generate<'a>(
     ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
     let link = pe.msvc_ltcg.as_deref();
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
+    let state = state::Outputs::new(request, machine, paths)?;
+    if direct
+        && link.is_none()
+        && let Some(state) = &state
+    {
+        state.restore(work.path())?;
+    }
     let (mut manifest, mut command) = if direct {
         // Debug links always need C2's per-module IPDB, even with /OPT:REF.
         let incremental = pe.debug || pe.msvc_incremental_codegen;
@@ -283,6 +291,9 @@ fn generate<'a>(
     modes.truncate(slot);
     let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots };
     let Some(mut generated) = generated else { return Ok(prepared) };
+    if let Some(state) = &state {
+        state.publish(par, request, work.path(), &generated)?;
+    }
     if pe.debug {
         let modules = bald_pe_msvc_ltcg::split(&mut generated, &work.path().join("generated.ipdb"))?;
         for (index, module) in modules.into_iter().enumerate() {

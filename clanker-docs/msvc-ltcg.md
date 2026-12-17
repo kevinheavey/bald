@@ -119,12 +119,32 @@ it is supported by the built-in backend.
    preserves their indices and restores the IR directives in `.drectve`.
    It computes the final layout before copying payloads, then copies each
    section and relocation buffer once into an exactly sized COFF object.
-   Ordinary links use full LTCG. For the previous code generation strategy,
-   pass `/LTCG:INCREMENTAL`. This can reduce optimization time on larger
-   programs. It creates a fresh IPDB each time, even with `/INCREMENTAL:NO`,
-   and does not reuse previous code. Debug links always need this mode for
-   the IPDB that identifies CodeView modules. Bald resolves
-   libraries, applies final section GC and writes the requested image and PDB.
+   Ordinary links use full LTCG. Debug links use the IPDB to identify
+   CodeView modules even when the user has not requested incremental
+   code generation. Bald resolves libraries, applies final section GC
+   and writes the requested image and PDB.
+
+### Incremental code generation
+
+Pass `/LTCG:INCREMENTAL` to keep C2's native object and database next
+to the output. For `/out:app.exe` the files are `app.iobj` and `app.ipdb`.
+`/LTCGOUT:dir/custom.iobj` places both files under `dir`. Other extensions
+are kept when appending `.ipdb`. Full `/LTCG` with an explicit `/LTCGOUT`
+writes just the object. Native-only links skip these outputs.
+
+With the automatic backend, C2 decides which functions to regenerate
+after each edit. This works with `/INCREMENTAL:NO` and does not enable
+Bald's image cache. Bald keeps a versioned checksum of both files after
+the COFF string table, checks the target and link mode, and supplies
+private copies to the matching compiler. Missing, changed or mismatched
+state triggers fresh generation. Treat the build directory as trusted.
+The checks detect accidental damage. A failed link does not commit the
+replacement files. External BC25 helpers do not receive previous state.
+
+`scripts/probe-msvc-ltcg.py --direct-c2` compares a 101-function program
+with LINK before and after an edit. It checks C2's compilation counts,
+the executed result, failed links, damaged and missing files, output
+naming and, with `--pdbutil`, the debug information on a warm link.
 
 ### Weak externals and large objects
 
@@ -179,8 +199,7 @@ accepts bigobj input and can generate bigobj debug objects per module.
 - The COFF writer stores long section and symbol names in one string
   table. The final PE truncates mapped section names to eight bytes.
   Uncommon auxiliary symbol types and objects of 4 GiB or larger remain
-  unsupported. The incremental compiler
-  settings provide module information for PDBs. Each link starts fresh.
+  unsupported.
 - Use `--direct-c2` in the probe below to test automatic selection. The
   probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`
   to the matching compiler for its staged-toolset tests.

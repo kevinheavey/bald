@@ -110,3 +110,15 @@ pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
         Ok((handler, version))
     }
 }
+
+// C2 writes major, minor and build to the IPDB, but writes zero for
+// revision even on 19.35.32217.1 and 19.37.32826.1. The deterministic
+// IOBJ timestamp (-tsiobj) carries that last component in both files.
+pub(super) fn compatible_ipdb(path: &Path, version: [u16; 4]) -> bool {
+    use std::io::Read;
+    let mut header = [0; 24];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_ok()
+        && header[..4] == 0x7f512e48u32.to_le_bytes()
+        && header[8..12] == u32::from(version[3]).to_le_bytes()
+        && header[12..].as_chunks::<4>().0.iter().zip(version).all(|(a, b)| *a == u32::from(b).to_le_bytes())
+}
