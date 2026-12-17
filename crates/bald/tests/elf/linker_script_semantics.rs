@@ -6929,3 +6929,20 @@ fn lld_read_only_load_after_relro_takes_its_own_page() {
         }
     }
 }
+
+/// GNU ld places an empty orphan `.rela.dyn` after an orphan note, the last
+/// read-only contents, so the note inherits the AT() section's load offset
+/// unaligned. Anchoring `.rela.dyn` before the note gave the note an
+/// 8-aligned load address, split it and `.data` into a LOAD sharing the
+/// code's page, and the program crashed.
+#[test]
+fn gnu_orphan_note_after_at_section_keeps_its_load_offset() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "n.s",
+        ".globl _start\n.text\n_start: mov $60,%eax; mov $7,%edi; syscall\n.section .rodata,\"a\"\n.byte 1\n\
+         .section .note.x,\"a\",@note\n.long 4,4,1; .ascii \"ABC\\0\"; .long 0\n.data\n.long 1\n",
+    );
+    let exe = link_ok(&t, "n", "SECTIONS { . = 0x400123; .text : AT(0xd00000) { *(.text) } }\n", &[]);
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(7));
+}

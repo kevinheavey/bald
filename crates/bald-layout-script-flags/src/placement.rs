@@ -1,5 +1,5 @@
 //! BFD flag matching for GNU orphan insertion anchors.
-use bald_elf_types::{SHT_NOBITS, SHT_NOTE, SHT_REL, SHT_RELA};
+use bald_elf_types::{SHT_NOBITS, SHT_REL, SHT_RELA};
 const CONTENTS: u32 = 1 << 0;
 const ALLOC: u32 = 1 << 1;
 const LOAD: u32 = 1 << 2;
@@ -16,11 +16,6 @@ pub fn find<T: Copy>(
     let candidates = || {
         list.iter().filter_map(move |&entry| {
             let (statement_flags, statement_type) = statement_of(entry)?;
-            // Notes have their own insertion cursor. They do not become
-            // the fallback read-only anchor for ordinary contents.
-            if sh_type != SHT_NOTE && statement_type == Some(SHT_NOTE) {
-                return None;
-            }
             // An untyped statement that loads contents (an empty x86 GOT
             // placeholder) is PROGBITS by then: no NOBITS orphan follows it.
             if typed
