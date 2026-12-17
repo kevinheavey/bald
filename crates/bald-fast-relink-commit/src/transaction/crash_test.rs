@@ -25,10 +25,7 @@ pub(super) fn before_store(kind: &str, offset: usize, field: &mut [u8], bytes: &
         eprintln!("mapped-cut {field:02x?} {bytes:02x?}");
         field[..prefix].copy_from_slice(&bytes[..prefix]);
         #[cfg(target_os = "linux")]
-        // SAFETY: _exit takes only an exit status and skips process cleanup.
-        unsafe {
-            libc::_exit(86)
-        }
+        bald_process_lifetime::unix::exit_now(86);
         #[cfg(not(target_os = "linux"))]
         std::process::exit(86);
     }

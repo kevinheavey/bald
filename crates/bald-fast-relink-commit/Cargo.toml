@@ -30,7 +30,7 @@ memmap2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true, features = ["process"] }
-libc.workspace = true
+bald-process-lifetime.workspace = true
 
 [lints]
 workspace = true

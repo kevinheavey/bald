@@ -4,6 +4,9 @@
 //!
 //! Must run before any threads are spawned (fork does not carry them).
 
+#[cfg(unix)]
+use bald_process_lifetime::unix::exit_now;
+
 static EARLY_EXIT_PREFERRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Mark this process's link as one whose teardown costs more than a fork:
@@ -131,18 +134,11 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: &mut Option
     // would otherwise be mistaken for the reaper.
     #[cfg(target_os = "linux")]
     let parent = nix::unistd::getpid();
-    // SAFETY: the one-shot CLI forks before spawning any threads. Reset an
-    // inherited SIG_IGN first so the kernel leaves us the child's status.
-    let pid = unsafe {
-        if libc::signal(libc::SIGCHLD, libc::SIG_DFL) == libc::SIG_ERR {
-            return None;
-        }
-        libc::fork()
-    };
-    if pid < 0 {
-        return None;
-    }
-    if let Some(child) = Pid::from_raw(pid) {
+    // SAFETY: the one-shot CLI forks before spawning any threads or
+    // loading plugins and has checked for other threads above.
+    let forked = unsafe { bald_process_lifetime::unix::fork_reapable() }?;
+    if let nix::unistd::ForkResult::Parent { child } = forked {
+        let child = Pid::from_raw(child.as_raw())?;
         drop(writer);
         drop(child_only.take());
         wait_for_output(output, child, reader);
@@ -159,12 +155,6 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: &mut Option
     }
     drop(reader);
     Some(Completion(writer))
-}
-
-#[cfg(unix)]
-fn exit_now(status: i32) -> ! {
-    // SAFETY: do not run inherited exit handlers or flush copied buffers.
-    unsafe { libc::_exit(status) }
 }
 
 #[cfg(unix)]
@@ -193,12 +183,7 @@ fn wait_for_output(output: &std::path::Path, child: rustix::process::Pid, reader
     let interrupted = INTERRUPTED.load(Relaxed);
     if interrupted != 0 {
         discard_partial_output(output, child.as_raw_pid());
-        // SAFETY: restore the default disposition for the signal that
-        // interrupted us, then deliver it to this single-threaded parent.
-        unsafe {
-            libc::signal(interrupted, libc::SIG_DFL);
-            libc::raise(interrupted);
-        }
+        bald_process_lifetime::unix::reraise(interrupted);
         exit_now(128 + interrupted);
     }
     // An unavailable wait status must never report a successful link.

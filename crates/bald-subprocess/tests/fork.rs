@@ -19,8 +19,7 @@ fn main() {
         // exits with its status.
         Ok("alone") => {
             if bald_subprocess::fork_early_exit(out).is_some() {
-                // SAFETY: the forked link process fails without notifying.
-                unsafe { libc::_exit(3) };
+                bald_process_lifetime::unix::exit_now(3);
             }
             std::process::exit(5);
         }
@@ -60,6 +59,13 @@ fn main() {
             }
             std::process::exit(27);
         }
+        // The verifier must also be able to propagate a real-time
+        // termination signal outside the portable Signal enum.
+        #[cfg(target_os = "linux")]
+        Ok("realtime") => {
+            bald_process_lifetime::unix::reraise(libc::SIGRTMAX());
+            std::process::exit(5);
+        }
         Ok("signal") => {
             let _done = bald_subprocess::fork_early_exit(out).unwrap();
             nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL).unwrap();
@@ -70,10 +76,16 @@ fn main() {
             let (_stop, wait) = std::sync::mpsc::channel::<()>();
             std::thread::spawn(move || wait.recv());
             let forked = bald_subprocess::fork_early_exit(out).is_some();
-            // SAFETY: a forked child would leave at once, as the test expects of none.
-            unsafe { libc::_exit(if forked { 3 } else { 4 }) };
+            bald_process_lifetime::unix::exit_now(if forked { 3 } else { 4 });
         }
         _ => {}
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        let status =
+            std::process::Command::new(std::env::current_exe().unwrap()).env(CHILD, "realtime").status().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGRTMAX()));
     }
     let run = |mode: &str| {
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -97,7 +109,7 @@ fn main() {
     assert_eq!(run("drop"), Some(19), "closing the writer does not signal success");
     assert_eq!(run("signal"), Some(128 + libc::SIGKILL), "a signaled child reports the shell status");
     assert_eq!(run("lock"), Some(27), "the parent releases its copy of the recording lock");
-    println!("fork: 6 checks passed");
+    println!("fork: {} checks passed", 6 + usize::from(cfg!(target_os = "linux")));
 }
 
 #[cfg(not(unix))]

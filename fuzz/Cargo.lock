@@ -116,6 +116,7 @@ dependencies = [
  "bald-input-name",
  "bald-memory-advice",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bytemuck",
  "libc",
@@ -1769,7 +1770,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
- "libc",
+ "bald-process-lifetime",
  "memmap2",
  "nix",
 ]
@@ -3353,7 +3354,8 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
- "libc",
+ "bald-process-lifetime",
+ "rustix",
  "tempfile",
 ]
 
@@ -3805,6 +3807,7 @@ dependencies = [
  "bald-output-reservation",
  "bald-par",
  "bald-path-exchange",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "windows-sys",
@@ -4225,6 +4228,9 @@ version = "1.0.0"
 [[package]]
 name = "bald-process-lifetime"
 version = "1.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-ragged-table"
@@ -4983,6 +4989,7 @@ version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-output-stage",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",

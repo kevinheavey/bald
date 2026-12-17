@@ -49,12 +49,7 @@ pub(crate) fn link_then_verify(verifier: &OsString) -> ! {
 
 /// End this process with `signal`'s default action, as the child ended.
 fn die_of(signal: i32) -> ! {
-    // SAFETY: restoring the default disposition and raising a signal at this
-    // process touch no Rust state; nothing else runs here afterwards.
-    unsafe {
-        libc::signal(signal, libc::SIG_DFL);
-        libc::raise(signal);
-    }
+    bald_process_lifetime::unix::reraise(signal);
     // A signal whose default action does not end the process.
     exit(128 + signal)
 }

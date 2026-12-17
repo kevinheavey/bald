@@ -255,6 +255,7 @@ dependencies = [
  "bald-input-name",
  "bald-memory-advice",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bytemuck",
  "libc",
@@ -1266,6 +1267,7 @@ name = "bald-bench-support"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",
@@ -5065,8 +5067,8 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
+ "bald-process-lifetime",
  "bald-test-support-par",
- "libc",
  "memmap2",
  "nix",
  "tempfile",
@@ -10378,7 +10380,8 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
- "libc",
+ "bald-process-lifetime",
+ "rustix",
  "tempfile",
 ]
 
@@ -10542,6 +10545,7 @@ dependencies = [
  "anyhow",
  "bald-par",
  "bald-pool-topology",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",
@@ -13105,8 +13109,8 @@ dependencies = [
  "bald-output-stage",
  "bald-output-unmap",
  "bald-par",
+ "bald-process-lifetime",
  "bald-response",
- "libc",
 ]
 
 [[package]]
@@ -15149,6 +15153,7 @@ dependencies = [
  "bald-output-reservation",
  "bald-par",
  "bald-path-exchange",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "tempfile",
@@ -19501,6 +19506,9 @@ dependencies = [
 [[package]]
 name = "bald-process-lifetime"
 version = "1.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-ragged-table"
@@ -22041,6 +22049,7 @@ version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-output-stage",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",

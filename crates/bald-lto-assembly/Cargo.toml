@@ -23,5 +23,6 @@ tempfile.workspace = true
 [lints]
 workspace = true
 
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+bald-process-lifetime.workspace = true
+rustix = { workspace = true, features = ["stdio"] }

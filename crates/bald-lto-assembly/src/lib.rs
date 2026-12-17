@@ -269,12 +269,10 @@ fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Regist
                 Err(_) => "bald: panic while finishing LTO output\n".to_owned(),
                 Ok(Ok(())) => unreachable!(),
             };
-            // SAFETY: stderr accepts these live bytes; no Rust unwinding or
-            // remaining exit callbacks may turn a failed publication into success.
-            unsafe {
-                libc::write(2, message.as_ptr().cast(), message.len());
-                libc::_exit(1);
-            }
+            // One best-effort write without acquiring the Rust stderr lock.
+            let _ = rustix::io::write(rustix::stdio::stderr(), message.as_bytes());
+            // Bypass remaining exit callbacks after failed publication.
+            bald_process_lifetime::unix::exit_now(1);
         }
     }
     let active = Arc::new(AtomicBool::new(true));
@@ -328,6 +326,28 @@ pub fn direct_output<'a>(
 #[cfg(test)]
 mod tests {
     use super::Publication;
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn exit_hook_reports_failed_publication_before_terminating() {
+        use std::os::unix::process::CommandExt as _;
+        const CHILD: &str = "bald-test-empty-publication";
+        if std::env::args_os().next().is_some_and(|arg| arg == CHILD) {
+            let directory = tempfile::tempdir().unwrap().keep();
+            let empty = Publication { directory, files: Vec::new(), sidecars: None };
+            let _active = super::register(empty).unwrap().unwrap();
+            // Model a plugin calling exit while the registration is live.
+            std::process::exit(0);
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg0(CHILD)
+            .args(["--exact", "tests::exit_hook_reports_failed_publication_before_terminating"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(diagnostic.contains("cannot finish LTO output: LLVMgold produced no assembly outputs"), "{diagnostic}");
+    }
 
     #[test]
     fn install_failure_restores_every_previous_output() {

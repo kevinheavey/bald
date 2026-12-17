@@ -15,6 +15,7 @@ publish = false
 workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+bald-process-lifetime.workspace = true
 anyhow.workspace = true
 libc.workspace = true
 nix = { workspace = true, features = ["event", "fs", "poll", "signal"] }

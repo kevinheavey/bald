@@ -78,18 +78,9 @@ impl Drop for Prepared {
 /// at most once. Inherited atfork/exit handlers must be safe in that process.
 pub unsafe fn prepare(worker: fn(File) -> Result<()>) -> Option<Prepared> {
     let (parent, child) = channel().ok()?;
-    // A build tool may have ignored SIGCHLD. We must own reaping this worker.
-    // SAFETY: this one-shot process has no concurrent signal configuration.
-    if unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) } == libc::SIG_ERR {
-        return None;
-    }
-    // SAFETY: the caller guarantees the same pre-thread boundary as the CLI's
-    // early-exit fork; no plugin/worker locks can be inherited from other threads.
-    let pid = unsafe { libc::fork() };
-    if pid < 0 {
-        return None;
-    }
-    if pid == 0 {
+    // SAFETY: the caller owns the one-shot CLI before worker threads or plugins start.
+    let forked = unsafe { bald_process_lifetime::unix::fork_reapable() }?;
+    let nix::unistd::ForkResult::Parent { child: pid } = forked else {
         drop(parent);
         let code = match worker(child) {
             Ok(()) => 0,
@@ -99,9 +90,9 @@ pub unsafe fn prepare(worker: fn(File) -> Result<()>) -> Option<Prepared> {
             }
         };
         std::process::exit(code);
-    }
+    };
     drop(child);
-    let early = (Process(Some(Kind::Fork(Pid::from_raw(pid)?))), parent);
+    let early = (Process(Some(Kind::Fork(Pid::from_raw(pid.as_raw())?))), parent);
     EARLY.with(|slot| *slot = Some(early));
     Some(Prepared)
 }
