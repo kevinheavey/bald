@@ -335,3 +335,33 @@ fn source_version_command_follows_ld64_rules() {
     }
     assert!(present.is_empty(), "LC_SOURCE_VERSION written where ld64 omits it: {present:?}");
 }
+
+/// A static image's compact unwind keeps the personality its functions name
+/// when it is defined in the image: the entry says it has an LSDA, and
+/// without the personality index the runtime would never run the routine
+/// that reads it. The personality table was left empty.
+#[test]
+fn static_executables_keep_local_personalities_in_compact_unwind() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = assemble(
+        &t,
+        "arm64-apple-macos13",
+        "personality.s",
+        ".text\n.globl _start\n.p2align 2\n_start:\n.cfi_startproc\n.cfi_personality 155, _mypers\n\
+         .cfi_lsda 16, Lexc\n stp x29, x30, [sp, #-16]!\n mov x29, sp\n.cfi_def_cfa w29, 16\n\
+         .cfi_offset w30, -8\n.cfi_offset w29, -16\n bl _f2\n ldp x29, x30, [sp], #16\n ret\n.cfi_endproc\n\
+         .globl _f2\n.p2align 2\n_f2:\n.cfi_startproc\n.cfi_personality 155, _mypers\n.cfi_lsda 16, Lexc\n ret\n\
+         .cfi_endproc\n.globl _mypers\n.p2align 2\n_mypers:\n ret\n\
+         .section __TEXT,__gcc_except_tab\n.p2align 2\nLexc:\n.long 0\n.subsections_via_symbols\n",
+    );
+    let out = t.path("static");
+    let result = bald(
+        &["-arch", "arm64", "-platform_version", "macos", "13", "13", "-static", "-e", "_start"],
+        &[&object],
+        &out,
+    );
+    assert_success(&result, "bald -static with a local personality");
+    let unwind = objdump(&["--macho", "--unwind-info"], &out);
+    assert!(unwind.contains("Number of personality functions in array:  0x1"), "{unwind}");
+    assert!(unwind.contains("encoding=0x52000000"), "{unwind}");
+}

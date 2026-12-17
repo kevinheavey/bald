@@ -454,6 +454,48 @@ fn unwind_entries_appended_past_the_old_end_leave_gaps_empty() {
     }
 }
 
+/// A function that starts before the old table's end and grows past it
+/// keeps its own encoding across that end. The patch marked the old end
+/// with an encoding-0 entry even inside it, so unwinding from its later
+/// instructions, such as a call that throws, found no frame.
+#[test]
+fn functions_growing_past_the_old_unwind_end_keep_their_encoding() {
+    skip_unless!(have_arm64_clang());
+    let t = Project::new();
+    let frame = |body: &str| {
+        format!(
+            ".text\n.globl _h\n.p2align 2\n_h:\n.cfi_startproc\n  stp x29, x30, [sp, #-16]!\n  mov x29, sp\n\
+             .cfi_def_cfa w29, 16\n  .cfi_offset w30, -8\n  .cfi_offset w29, -16\n{body}  ldp x29, x30, [sp], #16\n\
+             ret\n  .cfi_endproc\n.subsections_via_symbols\n"
+        )
+    };
+    t.compile("lead", "arm64", ".text\n.globl _main\n.p2align 2\n_main:\n  b _h\n.subsections_via_symbols\n");
+    for nops in [1, 64] {
+        t.compile("grow", "arm64", &frame(&format!("  .rept {nops}\n  nop\n  .endr\n")));
+        success(t.link(&["lead.o", "grow.o"], true, false));
+    }
+    let out = t.path().join("out");
+    let symbols = success(command_in("llvm-nm", t.path()).arg(&out).output().unwrap()).stdout;
+    let symbols = String::from_utf8(symbols).unwrap();
+    let h = symbols.lines().find(|line| line.ends_with(" _h")).unwrap();
+    // A dylib: function offsets are addresses.
+    let h = u64::from_str_radix(h.split_whitespace().next().unwrap(), 16).unwrap();
+    let unwind =
+        success(command_in("llvm-objdump", t.path()).args(["--macho", "--unwind-info"]).arg(&out).output().unwrap());
+    let unwind = String::from_utf8(unwind.stdout).unwrap();
+    // The grown body is 70 instructions: no entry inside it may end its frame.
+    let entries = (unwind.lines()).filter_map(|line| {
+        let rest = line.trim().split_once("]: function offset=0x")?.1;
+        let offset = u64::from_str_radix(&rest[..8], 16).ok()?;
+        let encoding = rest.split_once("encoding=0x").and_then(|(_, e)| u32::from_str_radix(e.trim(), 16).ok())?;
+        Some((offset, encoding))
+    });
+    let entries: Vec<(u64, u32)> = entries.collect();
+    assert!(entries.iter().any(|&(offset, encoding)| offset == h && encoding != 0), "_h at {h:#x}:\n{unwind}");
+    let inside = entries.iter().filter(|&&(offset, _)| offset > h && offset < h + 70 * 4);
+    assert!(inside.clone().all(|&(_, encoding)| encoding != 0), "_h at {h:#x}:\n{unwind}");
+}
+
 /// A weak name dead in the image has no recorded winner. A patch that made
 /// it live elected the changed object's copy over an earlier unchanged one.
 #[test]

@@ -557,10 +557,12 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
             let sym = &obj.symbols[symbol_id.index()];
             let input_symbol = InputSymbolId::new(object_id, symbol_id);
             let key = SymbolKey::new(name, input_symbol, sym.is_ext());
-            if !has_dyld || pers_idx.contains_key(&key) {
+            if pers_idx.contains_key(&key) {
                 continue;
             }
-            if !sym.is_defined_sect() && !globals.contains_key(&name) && import_ord_of(name).is_some() {
+            // Without dyld only a personality defined here has a slot: its
+            // local GOT slot holds its address.
+            if has_dyld && !sym.is_defined_sect() && !globals.contains_key(&name) && import_ord_of(name).is_some() {
                 import_all.insert(name);
                 pers_idx.insert(key, PersonalityId::from_usize_unchecked(pers_names.len()));
                 pers_names.push(name);
@@ -803,6 +805,8 @@ mod tests {
         Le::put_at::<u32>(&mut header, 0, MH_MAGIC_64);
         Le::put_at(&mut header, 4, CPU_TYPE_ARM64);
         Le::put_at::<u32>(&mut header, 12, MH_OBJECT);
+        // Only an object split by symbols may lose an unreferenced section.
+        Le::put_at::<u32>(&mut header, 24, bald_macho_types::MH_SUBSECTIONS_VIA_SYMBOLS);
         let mut object = parse_bytes("unwind-counts.o".into(), &header).unwrap();
         let section = |name: &str, size, flags, relocs| MachoSection {
             alignment_offset: 0,

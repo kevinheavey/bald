@@ -1585,6 +1585,30 @@ fn incremental_links_too_much_code_for_room_without_it() {
     std::fs::remove_file(out).unwrap();
 }
 
+/// One large function keeps incremental room only where the room for it to
+/// move once, past its slot, stays within a branch's reach of the stubs
+/// after `__text`: a 36 MiB one took a slot twice its size and that room,
+/// and its call to an import ended out of reach; a 64 MiB one fit no
+/// level, and the link kept the room all the same.
+#[test]
+fn incremental_room_keeps_a_large_functions_calls_in_reach() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", "int far(int);\nint main(int argc, char **argv) { return far(argc); }\n");
+    for mib in [36, 64] {
+        let big = p.t.cc(
+            &format!("big{mib}.s"),
+            &format!(
+                ".text\n.globl _far\n.p2align 2\n_far:\n stp x29, x30, [sp, #-16]!\n adrp x0, l_s@PAGE\n\
+                 add x0, x0, l_s@PAGEOFF\n bl _puts\n ldp x29, x30, [sp], #16\n ret\n.space {mib}*1024*1024\n\
+                 .cstring\nl_s: .asciz \"far\"\n.subsections_via_symbols\n"
+            ),
+        );
+        let (out, _) = link_incremental(&p, &[&main, &big], true);
+        std::fs::remove_file(out).unwrap();
+        std::fs::remove_dir_all(p.t.path("inc-cache")).ok();
+    }
+}
+
 /// An import a patch binds only from data gets an undefined symbol, as a
 /// full link gives it; one nothing uses any more is dropped by a full link,
 /// which a patch cannot do, so the edit links in full.

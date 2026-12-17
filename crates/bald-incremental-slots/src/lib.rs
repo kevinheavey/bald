@@ -89,9 +89,11 @@ fn checked_code_slot(size: u64, level: CodeLevel) -> Option<u64> {
     }
 }
 
-/// The roomiest level at which code of `sizes`, with the quarter more a
-/// layout keeps past it, stays within a branch's reach on arm64 (other
-/// targets reach further than any image's size limit); else the tightest.
+/// The roomiest level at which code of `sizes`, with the reserve a layout
+/// keeps past it (a quarter more, but at least room for the largest slot
+/// to move once, as `incremental_reserve` keeps), stays within a branch's
+/// reach on arm64 (other targets reach further than any image's size
+/// limit); else the tightest.
 /// `BALD_INTERNAL_TEST_INCREMENTAL_CODE_LEVEL` picks one, for tests of small images.
 pub fn incremental_code_level(sizes: &[u64], arm64: bool) -> CodeLevel {
     if let Some(level) = bald_env::incremental_code_level() {
@@ -99,8 +101,13 @@ pub fn incremental_code_level(sizes: &[u64], arm64: bool) -> CodeLevel {
     }
     let budget = if arm64 { INCREMENTAL_ARM64_CODE } else { u64::MAX };
     let fits = |level| {
-        let slots = sizes.iter().try_fold(0u64, |total, &size| total.checked_add(checked_code_slot(size, level)?));
-        slots.and_then(|n| n.checked_add(n / 4)).is_some_and(|n| n <= budget)
+        let slots = sizes.iter().try_fold((0u64, 0u64), |(total, largest), &size| {
+            let slot = checked_code_slot(size, level)?;
+            Some((total.checked_add(slot)?, largest.max(slot)))
+        });
+        slots
+            .and_then(|(n, largest)| n.checked_add((n / 4).max(16 << 10).max(largest.checked_add(largest / 8)?)))
+            .is_some_and(|n| n <= budget)
     };
     LEVELS[..3].iter().copied().find(|&level| fits(level)).unwrap_or(CodeLevel::Sixteenth)
 }

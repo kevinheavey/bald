@@ -164,16 +164,14 @@ pub fn rewrite(
         base,
         folds: None,
     };
-    // The old table's end was implied by its sentinel. Code past it that the
-    // patch leaves has no unwind info: say so once entries follow it.
-    let (mut added, mut end) = (vec![UnwindEntry { func_off: end_off, encoding: 0, lsda_off: None }], end_off);
+    let (mut added, mut end) = (Vec::new(), end_off);
     for object in 0..mini.objects.len() {
         let (entries, object_end) =
             bald_macho_unwind_write::object_entries(&inputs, object).map_err(|error| error.to_string())?;
         added.extend(entries);
         end = end.max(object_end);
     }
-    let (entries, end) = bald_macho_unwind_write::complete_added(par, &inputs, entries, added, end);
+    let (entries, end) = bald_macho_unwind_write::complete_added(par, &inputs, entries, added, end, end_off);
     let blob = bald_macho_unwind::encode(&entries, &personalities, end).map_err(|error| error.to_string())?;
     publish_table(image, overlay, section, blob)
 }

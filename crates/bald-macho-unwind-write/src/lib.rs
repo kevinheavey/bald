@@ -192,12 +192,18 @@ fn complete_entries(
 /// As [`complete_entries`] of `kept` followed by `added`, where `kept`,
 /// an image's own entries, is already complete, sorted and one per address:
 /// only `added` is completed and sorted, then merged in.
+///
+/// `kept` ended at `old_end`, implied by its sentinel: code there that no
+/// added function covers has no unwind info, which an encoding-0 entry
+/// says once entries follow it. An added function that starts before it
+/// and grows or moves past it keeps its own encoding across it.
 pub fn complete_added(
     par: &bald_par::Par,
     inputs: &UnwindInfoInputs<'_>,
     kept: Vec<UnwindEntry>,
     mut added: Vec<UnwindEntry>,
     mut end_off: u32,
+    old_end: u32,
 ) -> (Vec<UnwindEntry>, u32) {
     let mut covered: Vec<u32> = (added.iter()).filter(|entry| !is_empty(entry)).map(|entry| entry.func_off).collect();
     covered.sort_unstable();
@@ -207,6 +213,13 @@ pub fn complete_added(
     add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| {
         covered.binary_search(&func_off).is_ok() || kept_covers(func_off)
     });
+    // Each function adds its entry, then the encoding-0 one at its end.
+    let spans_old_end = added.windows(2).any(|pair| {
+        !is_empty(&pair[0]) && is_empty(&pair[1]) && pair[0].func_off < old_end && pair[1].func_off > old_end
+    });
+    if !spans_old_end {
+        added.insert(0, UnwindEntry { func_off: old_end, encoding: 0, lsda_off: None });
+    }
     let entries = merge(par, kept, added);
     finish(entries, end_off)
 }
