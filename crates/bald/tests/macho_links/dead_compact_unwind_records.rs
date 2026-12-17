@@ -162,3 +162,68 @@ fn eh_frame_inputs_leave_no_terminator_between_them() {
         assert!(records >= 6, "{}: {records} records", output.display());
     }
 }
+
+/// `ld -r` output names a global function's record by symbol. Merging two
+/// such objects, the losing weak copy's record must go with its body: kept,
+/// it named the winner, and its shorter extent cut the winner's unwind
+/// info short (the frameless loser here ended it at `_hook + 4`).
+#[test]
+fn relocatable_merge_drops_a_losing_copys_record_named_by_symbol() {
+    let Some(t) = Md::with_tools() else { return };
+    let framed = ".text\n.globl _hook\n.weak_definition _hook\n.p2align 2\n_hook:\n.cfi_startproc\n\
+                  stp x29, x30, [sp, #-16]!\nmov x29, sp\n.cfi_def_cfa w29, 16\n\
+                  .cfi_offset w30, -8\n.cfi_offset w29, -16\nbl _ext\nldp x29, x30, [sp], #16\nret\n.cfi_endproc\n\
+                  .globl _use_a\n.p2align 2\n_use_a:\n.cfi_startproc\nb _hook\n.cfi_endproc\n\
+                  .subsections_via_symbols\n";
+    let frameless = ".text\n.globl _hook\n.weak_definition _hook\n.p2align 2\n_hook:\n.cfi_startproc\nret\n\
+                     .cfi_endproc\n.globl _use_b\n.p2align 2\n_use_b:\n.cfi_startproc\nb _hook\n.cfi_endproc\n\
+                     .subsections_via_symbols\n";
+    let main = ".text\n.globl _ext\n.p2align 2\n_ext: ret\n.subsections_via_symbols\n";
+    let compile = |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let (framed, frameless, main) =
+        (compile("framed.s", framed), compile("frameless.s", frameless), compile("main.s", main));
+    extern_function_fields(&framed);
+    extern_function_fields(&frameless);
+    let merged = t.link_to_ok("merged.o", &[&framed, &frameless], &["-r", "-arch", "arm64"]);
+    let image = t.link_to_ok("merged.dylib", &[&merged, &main], &["-dylib", "-arch", "arm64"]);
+    let hook = sym_addr(&image, "_hook");
+    let entries = unwind_entries(&image);
+    let covering: Vec<_> = entries.iter().filter(|&&(offset, _)| (hook..hook + 0x14).contains(&offset)).collect();
+    assert_eq!(covering, [&(hook, 0x0400_0000)], "{entries:x?}");
+}
+
+/// When `-r` prunes an input's whole `__eh_frame` (its only frame was a
+/// losing weak copy's), that input's section-start label must go too: left
+/// at the end of the output section, ld64.lld refused the object ("symbol
+/// at misaligned offset").
+#[test]
+fn relocatable_merge_drops_labels_of_a_pruned_eh_frame() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = |escape: &str, body: &str, user: &str| {
+        format!(
+            ".text\n.globl _hook\n.weak_definition _hook\n.p2align 2\n_hook:\n.cfi_startproc\n\
+             .cfi_escape 0x2e, {escape}\n{body}\n.cfi_endproc\n\
+             .globl {user}\n.p2align 2\n{user}:\nb _hook\n.subsections_via_symbols\n"
+        )
+    };
+    let compile = |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let first = compile("first.s", &source("0x10", "nop\nret", "_use_a"));
+    let second = compile("second.s", &source("0x20", "ret", "_use_b"));
+    let merged = t.link_to_ok("pruned.o", &[&first, &second], &["-r", "-arch", "arm64"]);
+    let bytes = std::fs::read(&merged).unwrap();
+    let sections = macho_sections(&bytes).1;
+    let ordinal = sections.iter().position(|s| s.name == "__eh_frame").expect("no __eh_frame");
+    let frames = &sections[ordinal];
+    for symbol in symbol_table(&bytes) {
+        if symbol.n_type & 0x0e == 0x0e && usize::from(symbol.n_sect) == ordinal + 1 {
+            assert!(
+                symbol.n_value < frames.address + frames.size,
+                "{} at {:#x} is past __eh_frame ({:#x}+{:#x})",
+                symbol.name,
+                symbol.n_value,
+                frames.address,
+                frames.size
+            );
+        }
+    }
+}

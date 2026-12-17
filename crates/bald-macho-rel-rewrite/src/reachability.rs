@@ -141,11 +141,16 @@ fn carve_unwind_records(
                 continue;
             }
             let mut removed = vec![false; arch.compact_unwind_record().index(section.size)];
-            for relocation in &section.relocs {
-                if is_addend(arch, relocation) || relocation.is_extern() {
+            let record = arch.compact_unwind_record().bytes();
+            for (index, relocation) in section.relocs.iter().enumerate() {
+                // ld64 -r names a global function by symbol: a losing weak
+                // copy's record goes with it, while a personality named by
+                // symbol leaves the record alone.
+                let function = (relocation.r_address as u64).is_multiple_of(record);
+                if is_addend(arch, relocation) || (relocation.is_extern() && !function) {
                     continue;
                 }
-                let Some(target) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else {
+                let Some(target) = local_target(object, section, index, relocation, true) else {
                     continue;
                 };
                 if dropped[object_index].get(target.index()) != Some(&true) {

@@ -324,7 +324,13 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
             n.n_desc &= !N_WEAK_REF;
             match sym.n_type_field() {
                 N_SECT => {
-                    let Some((sect, value)) = located(oi, si, sym) else {
+                    // Pruning an input's `__eh_frame` shrinks it: a label
+                    // past what is left (the start of one emptied) would
+                    // sit at the next input's frames or the section's end.
+                    let pruned = (obj.sym_sect.get(si).and_then(|isect| obj.sections.get(isect.index())))
+                        .filter(|sec| sec.is_section(bald_macho_types::SectionKind::EhFrame))
+                        .is_some_and(|sec| sym.n_value.wrapping_sub(sec.addr) >= sec.size);
+                    let Some((sect, value)) = located(oi, si, sym).filter(|_| !pruned) else {
                         continue;
                     };
                     n.n_sect = sect;
