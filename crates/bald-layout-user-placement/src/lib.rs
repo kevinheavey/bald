@@ -191,7 +191,10 @@ pub fn check_pages(
         let low_end = align_up(low.vaddr.saturating_add(low.memsz), page);
         if high.vaddr & !(page - 1) < low_end
             && (low.flags & !high.flags != 0 && low.first <= low.last && high.first <= high.last
-                || low.offset.wrapping_sub(low.vaddr) != high.offset.wrapping_sub(high.vaddr))
+                || low.offset.wrapping_sub(low.vaddr) != high.offset.wrapping_sub(high.vaddr)
+                // The kernel maps a LOAD without file bytes as zero pages
+                // from its first page, erasing the file bytes before it.
+                || high.filesz == 0 && low.filesz != 0 && high.vaddr & !(page - 1) < align_up(low.vaddr + low.filesz, page))
         {
             let name = |seg: &Segment| {
                 if seg.first > seg.last {
