@@ -69,6 +69,8 @@ impl Policy {
             | b"__preinit_array_start"
             | b"__preinit_array_end" => self.lld || self.standard,
             b"__dso_handle" => self.lld,
+            // Only GNU's default script provides it; ld.lld always does.
+            b"__executable_start" => self.lld || self.standard,
             b"_TLS_MODULE_BASE_" => self.lld || self.tls,
             b"__etext" => !self.lld,
             _ => true,

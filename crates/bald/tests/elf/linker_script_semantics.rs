@@ -7216,3 +7216,21 @@ fn inserted_rodata_keeps_merged_strings() {
         assert_eq!(run.stdout, b"hello\n", "{}", linker.display());
     }
 }
+
+/// Only GNU ld's default script provides `__executable_start`: under a
+/// replacing script a weak reference stays zero, and a strong one is undefined.
+#[test]
+fn replacing_script_leaves_executable_start_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let weak = t.add_source(
+        "w.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.weak __executable_start\n.quad __executable_start\n",
+    );
+    let script =
+        t.write("t.ld", "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) } }\n");
+    let exe = t.path("w");
+    Command::new(bald_bfd_executable()).arg("-T").arg(&script).arg(&weak).arg("-o").arg(&exe).checked_output();
+    assert!(symbol_value(&exe, "__executable_start").is_none_or(|value| value == 0));
+    let data = readelf_ok(&["-x", ".data"], &exe);
+    assert!(data.contains("00000000 00000000"), "{data}");
+}
