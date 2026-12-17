@@ -7637,3 +7637,23 @@ fn lld_missing_array_bounds_sit_at_text() {
     assert_eq!(sym(&exe, "__preinit_array_start"), 0x9000_0000);
     assert_eq!(sym(&exe, "__init_array_end"), 0x9000_0000);
 }
+
+/// GNU ld and ld.lld define `__start_SEC` when an object or a script value
+/// reads it, and DEFINED then holds; a name only DEFINED mentions stays
+/// undefined.
+#[test]
+fn defined_sees_start_stop_bounds_the_link_references() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let r = t.obj("r.s", ".globl _start\n.text\n_start: .quad __start_bar\n.section bar,\"aw\"\n.quad 1\n", &[]);
+    let n = t.obj("n.s", ".globl _start\n.text\n_start: ret\n.section bar,\"aw\"\n.quad 1\n", &[]);
+    let layout = "SECTIONS { .text : { *(.text) } bar : { *(bar) } .data : { *(.data) } ";
+    for flavor in [&["-flavor", "ld.bfd"][..], &["-flavor", "ld.lld", "--no-fork"]] {
+        for (object, extra, expected) in [(&r, "", 1), (&n, "", 2), (&n, "s1 = __stop_bar - __start_bar;", 1)] {
+            let script = format!("{layout}d1 = DEFINED(__start_bar) ? 1 : 2; {extra} }}\n");
+            let mut args = flavor.to_vec();
+            args.push(object.to_str().unwrap());
+            let exe = link_ok(&t, "startdef", &script, &args);
+            assert_eq!(sym(&exe, "d1"), expected, "{flavor:?} {object:?} {extra}");
+        }
+    }
+}

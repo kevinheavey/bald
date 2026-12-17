@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_input_types::{GlobalId, InputSectionId};
+use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_empty::EmptySections;
@@ -47,7 +47,8 @@ pub enum ObjSym {
     Abs(u64),
     Undefined(u64),
     Output(OutputSectionId, u64),
-    Bound(bald_layout_script_bounds::Bound),
+    // A linker bound, and whether the link references it so DEFINED holds.
+    Bound(bald_layout_script_bounds::Bound, bool),
     Common { sec: OutputSectionId, off: u64, val: u64 },
     Sec { sec: OutputSectionId, off: u64, input: InputSectionId, val: u64 },
     Merged { sec: OutputSectionId, off: u64, block: Option<u32>, base: u64 },
@@ -59,47 +60,24 @@ pub enum ObjSym {
 #[cfg(target_pointer_width = "64")]
 const _: () = core::assert!(std::mem::size_of::<ObjSym>() == 32);
 impl ObjSym {
+    /// A native definition, or a bound the link's references define.
+    pub fn kept(&self) -> bool {
+        matches!(
+            self,
+            Self::Sec { .. } | Self::Common { .. } | Self::Merged { .. } | Self::Discarded | Self::Bound(_, true)
+        )
+    }
     pub fn value(&self, outsecs: &[OutputSection]) -> Option<u64> {
         Some(match *self {
             ObjSym::DefinedOnly => return None,
             ObjSym::Abs(v) | ObjSym::Undefined(v) => v,
             ObjSym::Discarded => 0,
-            ObjSym::Bound(bound) => bound.value(outsecs),
+            ObjSym::Bound(bound, _) => bound.value(outsecs),
             ObjSym::Sec { sec, off, .. }
             | ObjSym::Common { sec, off, .. }
             | ObjSym::Merged { sec, off, .. }
             | ObjSym::Output(sec, off) => outsecs[sec].addr.wrapping_add(off),
         })
-    }
-}
-/// Script-read COMMON values use allocated offsets, relative during replay.
-pub fn add_common_symbols(
-    sc: Option<&Sections>,
-    resolution: &Resolution,
-    section: Option<OutputSectionId>,
-    offsets: &[(GlobalId, u64)],
-    symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
-) {
-    let (Some(sc), Some(sec)) = (sc, section) else {
-        return;
-    };
-    // Build the offset index only when an expression actually reads a COMMON.
-    let referenced: Vec<_> = sc
-        .symbol_refs()
-        .into_iter()
-        .filter_map(|name| {
-            let id = resolution.lookup_idx(name)?;
-            matches!(resolution.globals[id.index()].def, Definition::Common { .. }).then_some((name, id))
-        })
-        .collect();
-    if referenced.is_empty() {
-        return;
-    }
-    let offsets: FxHashMap<_, _> = offsets.iter().copied().collect();
-    for (name, id) in referenced {
-        if let Some(&val) = offsets.get(&id) {
-            symbols.insert(name.to_vec(), ObjSym::Common { sec, off: val, val });
-        }
     }
 }
 /// Keep COMMON expression values in step with the preceding replay pass.
@@ -246,7 +224,6 @@ impl LayoutEnv<'_> {
     }
 }
 include!("defined.rs");
-
 impl BaseEnv for LayoutEnv<'_> {
     fn section_ref_processed(&self, section: &SectionRef) -> bool {
         match section {
@@ -351,7 +328,7 @@ impl BaseEnv for LayoutEnv<'_> {
         if let Some(object) = self.objsyms.get(name) {
             let section = match object {
                 ObjSym::Abs(_) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
-                ObjSym::Bound(bound) => bound.section(self.outsecs).map(|sec| SectionRef::Output(sec.index() as u32)),
+                ObjSym::Bound(b, _) => b.section(self.outsecs).map(|sec| SectionRef::Output(sec.index() as u32)),
                 ObjSym::Undefined(_) => Some(SectionRef::Undefined),
                 ObjSym::Sec { sec, .. }
                 | ObjSym::Common { sec, .. }

@@ -10,8 +10,8 @@ fn defined(env: &LayoutEnv<'_>, name: &[u8]) -> bool {
         let self_default = env.assignment == Some(name);
         if (self_default || !env.sc.lld)
             && !env.objsyms.get(name).is_some_and(|symbol| {
-                matches!(symbol, ObjSym::Abs(_) | ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. })
-                    || matches!(symbol, ObjSym::Discarded)
+                matches!(symbol, ObjSym::Abs(_))
+                    || symbol.kept()
                     || !self_default && matches!(symbol, ObjSym::Output(..) | ObjSym::DefinedOnly)
             })
             && !env.syms.contains_key(name)
@@ -25,13 +25,10 @@ fn defined(env: &LayoutEnv<'_>, name: &[u8]) -> bool {
             || !env.sc.lld
                 && (env.syms.contains_key(name)
                     || env.body.contains_key(name)
-                    || matches!(
-                        env.objsyms.get(name),
-                        Some(ObjSym::Sec { .. } | ObjSym::Common { .. } | ObjSym::Merged { .. } | ObjSym::Discarded)
-                    ));
+                    || env.objsyms.get(name).is_some_and(ObjSym::kept));
     }
     env.sc.cli_defined.contains(env.sc.lld, name)
         || env.body.contains_key(name)
         || env.syms.contains_key(name)
-        || env.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_) | ObjSym::Undefined(_)))
+        || env.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false) | ObjSym::Undefined(_)))
 }

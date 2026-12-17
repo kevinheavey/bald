@@ -371,6 +371,19 @@ pub fn prepare<'link>(
     validate_elf_program_header_count(extra_phdrs)?;
     let mut script_objsyms =
         bald_script_object_values::object_symbols(opts.script, resolution, files, &placements, &merge, &script_merge);
+    // An object's reference makes the linker define `__start_SEC`, which
+    // DEFINED then sees; a DEFINED-only read does not.
+    for &id in opts.script.map_or(&[][..], |_| &resolution.start_stop_defined) {
+        let name = resolution.globals[id.index()].name();
+        if let Some(&section) = bald_resolve_types::start_stop_target(name).and_then(|target| by_name.get(target)) {
+            let bound = if name.starts_with(b"__start_") {
+                bald_layout_script_bounds::Bound::Start(section)
+            } else {
+                bald_layout_script_bounds::Bound::Stop(section)
+            };
+            script_objsyms.entry(name.to_vec()).or_insert(bald_layout_script_state::ObjSym::Bound(bound, true));
+        }
+    }
     for symbol in script_objsyms.values_mut() {
         if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
             let relaxed = deletions.remap(*input, (*val).into()).get();
@@ -422,7 +435,7 @@ pub fn prepare<'link>(
             *offset += got.ppc32_base;
         }
     }
-    bald_layout_script_state::add_common_symbols(
+    bald_script_object_values::add_common_symbols(
         opts.script,
         resolution,
         common_sec,

@@ -7185,6 +7185,7 @@ dependencies = [
  "bald-layout-options",
  "bald-layout-orphan-diagnostics",
  "bald-layout-placement",
+ "bald-layout-script-bounds",
  "bald-layout-script-flags",
  "bald-layout-script-imports",
  "bald-layout-script-input-order",

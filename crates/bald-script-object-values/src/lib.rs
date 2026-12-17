@@ -90,3 +90,33 @@ pub fn object_symbols(
         })
         .collect()
 }
+/// Script-read COMMON values use allocated offsets, relative during replay.
+pub fn add_common_symbols(
+    sc: Option<&Sections>,
+    resolution: &Resolution,
+    section: Option<bald_layout_merge_types::OutputSectionId>,
+    offsets: &[(bald_input_types::GlobalId, u64)],
+    symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
+) {
+    let (Some(sc), Some(sec)) = (sc, section) else {
+        return;
+    };
+    // Build the offset index only when an expression actually reads a COMMON.
+    let referenced: Vec<_> = sc
+        .symbol_refs()
+        .into_iter()
+        .filter_map(|name| {
+            let id = resolution.lookup_idx(name)?;
+            matches!(resolution.globals[id.index()].def, Definition::Common { .. }).then_some((name, id))
+        })
+        .collect();
+    if referenced.is_empty() {
+        return;
+    }
+    let offsets: FxHashMap<_, _> = offsets.iter().copied().collect();
+    for (name, id) in referenced {
+        if let Some(&val) = offsets.get(&id) {
+            symbols.insert(name.to_vec(), ObjSym::Common { sec, off: val, val });
+        }
+    }
+}

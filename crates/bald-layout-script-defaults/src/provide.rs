@@ -19,7 +19,11 @@ pub fn initial(
                 && (cursor.queries.explicit(name)
                     || cursor.queries.user(name)
                     || cursor.queries.input(name)
-                    || inputs.layout.object_symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_))))
+                    || inputs
+                        .layout
+                        .object_symbols
+                        .get(name)
+                        .is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(..))))
             {
                 continue;
             }
@@ -85,7 +89,7 @@ pub fn enter(
                 || cursor.queries.explicit(name)
                 || cursor.queries.user(name)
                 || cursor.queries.input(name)
-                || inputs.layout.object_symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_))))
+                || inputs.layout.object_symbols.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(..))))
         {
             continue;
         }

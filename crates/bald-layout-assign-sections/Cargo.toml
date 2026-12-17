@@ -49,6 +49,7 @@ bald-layout-dyn.workspace = true
 bald-layout-emit-relocs.workspace = true
 bald-layout-script-order.workspace = true
 bald-layout-script-pass.workspace = true
+bald-layout-script-bounds.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-script-imports.workspace = true
 bald-layout-script-types.workspace = true

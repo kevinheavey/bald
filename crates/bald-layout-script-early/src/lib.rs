@@ -18,7 +18,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
             }
             ObjSym::Output(..)
             | ObjSym::Merged { .. }
-            | ObjSym::Bound(_)
+            | ObjSym::Bound(..)
             | ObjSym::Common { .. }
             | ObjSym::Sec { .. }
             | ObjSym::DefinedOnly => None,
@@ -29,7 +29,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
             .layout
             .object_symbols
             .get(name)
-            .is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_) | ObjSym::Undefined(_)))
+            .is_some_and(|symbol| !matches!(symbol, ObjSym::Bound(_, false) | ObjSym::Undefined(_)))
     }
     fn defined_at(&self, name: &[u8], assignment: &bald_script_expr::Assign) -> bool {
         self.0
@@ -57,7 +57,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
             ObjSym::Common { sec, .. } | ObjSym::Merged { sec, .. } | ObjSym::Output(sec, _) => {
                 Some((usize::MAX, sec.index()))
             }
-            ObjSym::Abs(_) | ObjSym::Undefined(_) | ObjSym::Bound(_) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
+            ObjSym::Abs(_) | ObjSym::Undefined(_) | ObjSym::Bound(..) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
         }
     }
 }

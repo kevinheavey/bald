@@ -153,7 +153,7 @@ pub fn finish<'link>(
             &bin.merge,
             &bin.script_merge,
         );
-        bald_layout_script_state::add_common_symbols(
+        bald_script_object_values::add_common_symbols(
             Some(sc),
             &*resolution,
             bin.common_sec,
