@@ -769,7 +769,9 @@ impl<'a> Parser<'a> {
             return self.quoted_bytes();
         }
         let start = self.pos;
-        let mut scan_classes = true;
+        // GNU ld's lexer ends a name at the first byte it does not allow,
+        // inside a bracket expression too.
+        let mut scan_classes = self.st.lld;
         while self.pos < self.src.len()
             && accept(self.src[self.pos])
             && !(COMMENTS && self.src[self.pos..].starts_with(b"/*"))

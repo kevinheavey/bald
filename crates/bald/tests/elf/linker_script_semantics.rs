@@ -7694,3 +7694,22 @@ fn lld_section_on_top_of_text_is_an_overlap() {
     );
     assert!(error.contains("overlaps"), "{error}");
 }
+
+/// GNU ld's lexer ends a section pattern at a byte names cannot hold, even
+/// inside an unclosed `[`: the statements after it stay statements.
+#[test]
+fn gnu_open_bracket_pattern_ends_at_its_parenthesis() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .a.b,\"a\"\n.byte 6\n.section \"[br]\",\"a\"\n.byte 5\n",
+    );
+    let exe = link_ok(
+        &t,
+        "bracket",
+        "SECTIONS { .text : { *(.text) } .o1 : { *(\\[zz) } .rest : { *(.a.b) } .r2 : { *([[]br]) } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(contents(&exe, ".rest"), [6]);
+    assert_eq!(contents(&exe, ".r2"), [5]);
+}
