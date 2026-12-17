@@ -317,21 +317,29 @@ fn forward_only(script: &bald_script_sections::Sections) -> bool {
 /// `previous` would take away a permission `previous` needs: execute
 /// permission gained or lost (code mapped without PROT_EXEC crashes on its
 /// first instruction), or write permission lost by data that RELRO leaves
-/// writable. Read-only data between
-/// RELRO sections and RELRO boundaries keep sharing their page, as in LLD:
-/// the RELRO `mprotect` makes that page read-only in the end, and the
-/// loader rounds the RELRO end down, leaving a shared last page writable.
+/// writable. Read-only data between RELRO sections keeps sharing its page,
+/// as in LLD: the RELRO run's later mapping leaves the page writable for the
+/// loader, and the RELRO `mprotect` makes it read-only in the end. Read-only
+/// data ending the run does not: its mapping would take the write permission
+/// before the loader relocates the RELRO bytes.
 fn clobbers(
     inputs: &bald_layout_script_state::PassInputs<'_>,
     previous: &bald_layout_merge_types::OutputSection,
-    output: &bald_layout_merge_types::OutputSection,
+    (outputs, section): (&[bald_layout_merge_types::OutputSection], usize),
 ) -> bool {
     use bald_elf_types::{PF_W, PF_X};
     let Some(lld) = inputs.layout.segments.lld else {
         return false;
     };
+    let output = &outputs[section];
     let (lead, next) = (previous.perm_for(true), output.perm_for(true));
-    let relro = lld.relro.is_some_and(|now| bald_layout_builtin_segments::in_relro_for(previous, now, true));
+    let in_relro = |o, now| bald_layout_builtin_segments::in_relro_for(o, now, true);
+    let relro = lld.relro.is_some_and(|now| {
+        in_relro(previous, now)
+            && (inputs.layout.order.iter())
+                .skip_while(|id| id.index() != section)
+                .any(|id| in_relro(&outputs[id.index()], now))
+    });
     lld.breaks(lead, next) && ((lead ^ next) & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
 }
 
@@ -353,7 +361,7 @@ fn separate_page(
         || script.overrides().section(&output.name).is_some()
         || bald_layout_script_types::output_description(script, output)
             .is_some_and(|o| o.at.is_some() || o.lma_region.is_some() || o.region.is_some())
-        || !clobbers(inputs, previous, output)
+        || !clobbers(inputs, previous, (outputs, section))
     {
         return Ok(dot);
     }

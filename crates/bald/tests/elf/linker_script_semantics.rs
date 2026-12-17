@@ -6885,3 +6885,47 @@ fn lld_inserted_tbss_follows_tbss() {
     let tls = text.lines().find(|line| line.trim_start().starts_with("TLS")).unwrap();
     assert_eq!(tls.split_whitespace().nth(5), Some("0x000028"), "{text}");
 }
+
+/// The loader maps a read-only LOAD that follows ld.lld's RELRO run before it
+/// relocates the RELRO bytes, so that LOAD must not share their page.
+#[test]
+fn lld_read_only_load_after_relro_takes_its_own_page() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "r.s",
+        ".data\nx: .long 7\n.section .data.rel.ro,\"aw\"\n.globl px\n.hidden px\npx: .quad x\n\
+         .section .rodata,\"a\"\n.long 1\n.text\n.globl get\nget: mov px(%rip), %rax\nret\n",
+    );
+    let script = t.write(
+        "r.ld",
+        "SECTIONS { . = SIZEOF_HEADERS; .data.rel.ro : { *(.data.rel.ro*) } .rodata : { *(.rodata*) }\n\
+         .text : { *(.text*) } .data : { *(.data*) } }\n",
+    );
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let lib = t.path("libr.so");
+    Command::new(&lld)
+        .args(["-shared", "-z", "relro", "-T"])
+        .arg(&script)
+        .arg(&obj)
+        .arg("-o")
+        .arg(&lib)
+        .checked_output();
+    let headers = Command::new("readelf").arg("-lW").arg(&lib).checked_output();
+    let text = String::from_utf8_lossy(&headers.stdout);
+    let loads: Vec<(u64, u64, bool)> = text
+        .lines()
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
+            (hex(words[2]), hex(words[5]), words[6..].contains(&"RW"))
+        })
+        .collect();
+    for pair in loads.windows(2) {
+        let ((address, size, writable), (next, _, next_writable)) = (pair[0], pair[1]);
+        if writable && !next_writable {
+            assert!((address + size - 1) / 0x1000 < next / 0x1000, "{text}");
+        }
+    }
+}
