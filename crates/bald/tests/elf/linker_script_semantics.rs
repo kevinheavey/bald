@@ -7270,3 +7270,20 @@ fn lld_insert_moves_linker_made_sections() {
     assert!(addr(".eh_frame") > addr(".data"), "{sections:?}");
     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
 }
+
+/// An x86-64 IFUNC stub reaches its slot with a 32-bit displacement: slots a
+/// script puts farther away are refused, as GNU ld refuses them, not wrapped.
+#[test]
+fn iplt_slots_out_of_reach_are_refused() {
+    let Some(mut t) = object_fixture() else { return };
+    t.add_source(
+        "i.s",
+        ".text\n.type impl,@function\nimpl: ret\n.type ifn,@gnu_indirect_function\nifn: lea impl(%rip), %rax\nret\n\
+         .globl caller\ncaller: call ifn\nret\n",
+    );
+    let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } .iplt : { *(.iplt) }\n\
+                  .rela.dyn : { *(.rela.iplt) } . = 0x200000000; .got : { *(.got) *(.igot) }\n\
+                  .got.plt : { *(.got.plt) *(.igot.plt) } .data : { *(.data) } }\n";
+    let stderr = link_err(&t, "far", script, &["-static"]);
+    assert!(stderr.contains("cannot reach"), "{stderr}");
+}
