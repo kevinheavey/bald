@@ -11268,6 +11268,7 @@ dependencies = [
  "bald-macho-dylib",
  "bald-macho-finish-dyld",
  "bald-macho-ids",
+ "bald-macho-indirect-slots",
  "bald-macho-input",
  "bald-macho-layout",
  "bald-macho-link-image",

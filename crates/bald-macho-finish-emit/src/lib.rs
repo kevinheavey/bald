@@ -361,8 +361,11 @@ fn emit_parts(
     let page_size = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
     let early_file =
         early_file.filter(|_| u64::try_from(image_len) == Ok(linkedit_fileoff) && image_len.is_multiple_of(page_size));
-    let data_in_code =
-        if options.commands.header.no_data_in_code { Vec::new() } else { data_in_code(objects, placements, &sections) };
+    let data_in_code = if options.commands.header.no_data_in_code {
+        Vec::new()
+    } else {
+        data_in_code(objects, placements, &sections, base)
+    };
     let before_symtab = LinkeditPayload {
         rebase: &rebase,
         bind: &bind,
@@ -505,40 +508,36 @@ fn emit_parts(
             tlvp_imports: &tlvp_imports,
         })?;
         assign_indirect_starts(&mut sections, synthetic.stubs, synthetic.got, synthetic.tlvp, stub_slots, got_slots)?;
-        if !arch.is_64() {
-            for (index, section) in sections.iter_mut().enumerate() {
-                let id = Some(OutputSectionId::from_usize_unchecked(index));
-                if id == synthetic.got
-                    || id == synthetic.tlvp
-                    || !matches!(
-                        section.flags & bald_macho_types::SECTION_TYPE,
-                        bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS
-                            | bald_macho_types::S_THREAD_LOCAL_VARIABLE_POINTERS
-                    )
-                {
-                    continue;
-                }
-                section.reserved1 = u32::try_from(indirect.len())?;
-                let count = usize::try_from(section.extent.visible() / arch.ptr_size())?;
-                let first = indirect.len();
-                indirect.resize(first + count, INDIRECT_SYMBOL_LOCAL);
-                for &(atom, offset) in &section.parts {
-                    let obj = &objects[atom.object().index()];
-                    let input = &obj.sections[atom.section().index()];
-                    for r in &input.relocs {
-                        if !r.is_extern() {
-                            continue;
-                        }
-                        let slot = (offset + r.r_address as u64) / arch.ptr_size();
-                        let name = object_names.get(bald_macho_ids::InputSymbolId::new(
-                            atom.object(),
-                            bald_macho_ids::SymbolId::from_raw(r.symbolnum()),
-                        ));
-                        if let (Some(entry), Some(symbol)) =
-                            (indirect.get_mut(first + slot as usize), import_index.get(&name))
-                        {
-                            *entry = symbol.raw();
-                        }
+        // Input pointer sections keep their type, so their slots need
+        // entries of their own, on every architecture.
+        for (index, section) in sections.iter_mut().enumerate() {
+            let id = Some(OutputSectionId::from_usize_unchecked(index));
+            if id == synthetic.got
+                || id == synthetic.tlvp
+                || !bald_macho_indirect_slots::has_indirect_slots(section.flags)
+            {
+                continue;
+            }
+            section.reserved1 = u32::try_from(indirect.len())?;
+            let count = usize::try_from(section.extent.visible() / arch.ptr_size())?;
+            let first = indirect.len();
+            indirect.resize(first + count, INDIRECT_SYMBOL_LOCAL);
+            for &(atom, offset) in &section.parts {
+                let obj = &objects[atom.object().index()];
+                let input = &obj.sections[atom.section().index()];
+                for r in &input.relocs {
+                    if !r.is_extern() {
+                        continue;
+                    }
+                    let slot = (offset + r.r_address as u64) / arch.ptr_size();
+                    let name = object_names.get(bald_macho_ids::InputSymbolId::new(
+                        atom.object(),
+                        bald_macho_ids::SymbolId::from_raw(r.symbolnum()),
+                    ));
+                    if let (Some(entry), Some(symbol)) =
+                        (indirect.get_mut(first + slot as usize), import_index.get(&name))
+                    {
+                        *entry = symbol.raw();
                     }
                 }
             }
@@ -822,9 +821,10 @@ fn assign_indirect_starts(
     }
     Ok(())
 }
-/// The inputs' data-in-code entries, at their output file offsets and in
-/// their order there; those in atoms dead stripping dropped go with them.
-pub fn data_in_code(objects: &[MachoObject], placements: &MachoPlacements, sections: &[OutSec]) -> Vec<u8> {
+/// The inputs' data-in-code entries, at their offsets from the image base
+/// `base` (the mach header's address, as dyld and debuggers read them) and
+/// in their order there; those in atoms dead stripping dropped go with them.
+pub fn data_in_code(objects: &[MachoObject], placements: &MachoPlacements, sections: &[OutSec], base: u64) -> Vec<u8> {
     let mut entries: Vec<(u32, u16, u16)> = Vec::new();
     for (object_index, object) in objects.iter().enumerate() {
         for (address, length, kind) in object.data_in_code() {
@@ -838,8 +838,8 @@ pub fn data_in_code(objects: &[MachoObject], placements: &MachoPlacements, secti
             let Some(placement) = placements.get(atom) else {
                 continue;
             };
-            let offset =
-                u64::from(sections[placement.out_sec.index()].offset) + placement.offset + (address - section.addr);
+            let address = sections[placement.out_sec.index()].addr + placement.offset + (address - section.addr);
+            let offset = address.wrapping_sub(base);
             if let Ok(offset) = u32::try_from(offset) {
                 entries.push((offset, length, kind));
             }

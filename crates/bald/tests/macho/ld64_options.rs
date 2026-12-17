@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, command_in, uncached};
 use bald_test_support_macho::image::{LC_RPATH, c_str, load_commands, section, segments, symbol_table};
 use bald_test_support_macho::macho::{
     Md, Sdk, assert_success, exit_code, exports_text, fixups_text, have_arm64_clang, have_tools, ld64, llvm_tool, nm,
-    nm_with, sym_addr,
+    nm_with, objdump, sym_addr,
 };
 use bald_test_support_macho::tbd::Tbd;
 use std::path::{Path, PathBuf};
@@ -620,18 +620,77 @@ _dead:
             (command.lines()).find_map(|line| line.trim().strip_prefix("dataoff ")).unwrap().parse().unwrap();
         let data = std::fs::read(&exe).unwrap();
         let first = u64::from(Le::get_at::<u32>(&data, dataoff as usize));
-        let main = sym_addr(&exe, "_main");
-        let text = headers.split("sectname __text").nth(1).unwrap();
-        // Addresses print in hex, file offsets in decimal.
-        let field = |name: &str| {
-            let value = (text.lines()).find_map(|line| line.trim().strip_prefix(name)).unwrap().trim();
-            match value.strip_prefix("0x") {
-                Some(hex) => u64::from_str_radix(hex, 16).unwrap(),
-                None => value.parse().unwrap(),
-            }
-        };
-        assert_eq!(first, main - field("addr ") + field("offset ") + 3);
+        // Offsets count from the mach header's address, as dyld, lldb and
+        // llvm-objdump read them, not from the start of the file.
+        assert_eq!(first, sym_addr(&exe, "_main") - 0x1_0000_0000 + 3);
     }
+    // Code in a segment after a zerofill section sits further from the
+    // header in memory than in the file.
+    let object = t.cc_for(
+        "x86_64-apple-macos11",
+        "far.S",
+        "    .text
+    .globl _main
+_main:
+    jmp _far
+    .zerofill __DATA,__bss,_big,0x100000,4
+    .section __ZCODE,__text,regular,pure_instructions
+    .globl _far
+_far:
+    ret
+    .data_region jt32
+    .long 3
+    .end_data_region
+    .subsections_via_symbols
+",
+    );
+    let exe = t.link_ok(&[&object], &x86_base);
+    let headers = private_headers(&exe);
+    let command = headers.split("cmd LC_DATA_IN_CODE").nth(1).expect(&headers);
+    let dataoff: u64 =
+        (command.lines()).find_map(|line| line.trim().strip_prefix("dataoff ")).unwrap().parse().unwrap();
+    let first = u64::from(Le::get_at::<u32>(&std::fs::read(&exe).unwrap(), dataoff as usize));
+    assert_eq!(first, sym_addr(&exe, "_far") - 0x1_0000_0000 + 1);
+}
+
+/// A 64-bit input's `.indirect_symbol` pointer section keeps its type, so
+/// its slots need indirect-table entries of their own: without them it
+/// read the stubs' and GOT's entries, and tools named the wrong import.
+#[test]
+fn input_pointer_sections_get_their_own_indirect_entries() {
+    let Some((t, sdk)) = tools_and_sdk() else { return };
+    let object = t.cc_for(
+        "x86_64-apple-macos11",
+        "nlp.S",
+        "    .text
+    .globl _main
+_main:
+    movq L_ext$non_lazy_ptr(%rip), %rax
+    movq L_loc$non_lazy_ptr(%rip), %rax
+    callq _other
+    movq _third@GOTPCREL(%rip), %rax
+    ret
+_loc:
+    ret
+    .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
+L_ext$non_lazy_ptr:
+    .indirect_symbol _ext
+    .quad 0
+L_loc$non_lazy_ptr:
+    .indirect_symbol _loc
+    .quad 0
+    .subsections_via_symbols
+",
+    );
+    let flags = ["-arch", "x86_64", "-syslibroot", &sdk.path, "-lSystem", "-undefined", "dynamic_lookup"];
+    let exe = t.link_ok(&[&object], &flags);
+    let table = objdump(&["--macho", "--indirect-symbols"], &exe);
+    let pointers = table.split("__nl_symbol_ptr)").nth(1).expect(&table);
+    let names: Vec<&str> = (pointers.lines().skip(2))
+        .take_while(|line| line.starts_with("0x"))
+        .map(|line| line.split_whitespace().last().unwrap())
+        .collect();
+    assert_eq!(names, ["_ext", "LOCAL"], "{table}");
 }
 
 /// An executable that links no dylib is static only when asked, as Apple

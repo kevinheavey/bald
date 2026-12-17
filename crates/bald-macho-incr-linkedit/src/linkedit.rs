@@ -691,19 +691,18 @@ pub fn rebuild(
     // Keep untouched entries, then map changed inputs through their current
     // atom placements using exactly the full writer's translation.
     let dic_blob = blob(image.data_in_code);
-    let old_files: Vec<(u64, u64)> = (old_ranges.iter())
-        .filter_map(|&(from, to)| image.file_offset(from).map(|at| (at, at + (to - from))))
-        .collect();
-    let old_files = bald_macho_incr_image::ranges::Ranges::new(&old_files);
+    let old_offsets: Vec<(u64, u64)> =
+        (old_ranges.iter()).map(|&(from, to)| (from.saturating_sub(base), to.saturating_sub(base))).collect();
+    let old_offsets = bald_macho_incr_image::ranges::Ranges::new(&old_offsets);
     let mut data_in_code: Vec<u8> = (dic_blob.as_chunks::<8>().0.iter())
         .filter(|entry| {
             let offset = u64::from(u32::from_le_bytes(entry[..4].try_into().unwrap_or_default()));
-            !old_files.contains(offset)
+            !old_offsets.contains(offset)
         })
         .flatten()
         .copied()
         .collect();
-    let added = bald_macho_finish_emit::data_in_code(&mini.objects, &mini.placements, &mini.out_secs);
+    let added = bald_macho_finish_emit::data_in_code(&mini.objects, &mini.placements, &mini.out_secs, base);
     // An image without the table (`-no_data_in_code_info`, static) has none.
     if !added.is_empty() && image.data_in_code.command != 0 {
         data_in_code.extend(added);
