@@ -7234,3 +7234,19 @@ fn replacing_script_leaves_executable_start_undefined() {
     let data = readelf_ok(&["-x", ".data"], &exe);
     assert!(data.contains("00000000 00000000"), "{data}");
 }
+
+/// GNU ld keeps the previous section's LMA-to-VMA delta for a section that
+/// `-Tdata` or `--section-start` places, as for any other without AT.
+#[test]
+fn section_start_keeps_the_inherited_load_delta() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .x,\"aw\"\n.quad 2\n");
+    let script = "SECTIONS { . = 0x10000; .text : AT(0x90000) { *(.text) } .data : { *(.data) } .x : { *(.x) } }\n";
+    for (name, flag) in [("tdata", "-Tdata=0x40000"), ("start", "--section-start=.x=0x40000")] {
+        let exe = link_ok(&t, name, script, &[flag]);
+        let loads = readelf_ok(&["-lW"], &exe);
+        let load = loads.lines().find(|line| line.contains(" LOAD ") && line.contains("0x0000000000040000"));
+        let load = load.unwrap_or_else(|| panic!("{flag}:\n{loads}"));
+        assert!(load.contains("0x00000000000c0000"), "{flag}: {load}");
+    }
+}
