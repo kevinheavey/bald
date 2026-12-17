@@ -3523,6 +3523,50 @@ fn rlib_steps_with(main: &str, steps: &[&[(&str, &str)]], after: &[&str]) -> Opt
 
 const RLIB_MAIN: &str = "int dep(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return dep(2); }\n";
 
+/// A member an in-place patch changed is known by its new bytes: rebuilt
+/// as it was before, after a re-place of another unit that left the rlib
+/// alone, it is re-placed, not taken for the member the state last recorded.
+#[test]
+fn rlib_members_patched_and_rebuilt_as_they_were_are_re_placed() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    let a1 = "int other(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return other(2) + 1; }\n";
+    let a2 = "int other(int);\nint extra(int x) { return x * 3; }\n\
+              __attribute__((export_name(\"t_a\"))) int t_a(void) { return other(2) + extra(2); }\n";
+    let b1 = "int tb[3] = {4, 5, 6};\nint other(int x) { return tb[x % 3] * x; }\n";
+    let b2 = "int tb[3] = {4, 5, 9};\nint other(int x) { return tb[x % 3] * x; }\n";
+    let rlib = t.path("libdep-a8ad5cf6355cea55.rlib");
+    let pack = |t: &Relink, b: &str| {
+        let object = t.compile("dep-a8ad5cf6355cea55.1kq0wd8hd5c3dsdg5nb81w3ce.rcgu.c", b, &["-O1"]);
+        let _ = std::fs::remove_file(&rlib);
+        pack_archive(&rlib, &[object])
+    };
+    let a = t.compile("a.rcgu.c", a1, &["-O1"]).to_string_lossy().into_owned();
+    if !pack(&t, b1) {
+        eprintln!("skipping: llvm-ar unavailable");
+        return;
+    }
+    t.inputs = vec![a, rlib.to_string_lossy().into_owned()];
+    // The rlib's member patched in place, the unit re-placed, the member back.
+    let steps = [(None, None, Verdict::Full), (None, Some(b2), Verdict::Patch), (Some(a2), None, Verdict::Replace)];
+    for (step, (a, b, want)) in steps.into_iter().chain([(None, Some(b1), Verdict::Replace)]).enumerate() {
+        if let Some(a) = a {
+            t.compile("a.rcgu.c", a, &["-O1"]);
+        }
+        if let Some(b) = b {
+            assert!(pack(&t, b));
+        }
+        let log = t.link("out.wasm", &[]);
+        let stderr = String::from_utf8_lossy(&log.stderr).into_owned();
+        assert_eq!(verdict(&log), want, "step {step}: {stderr}");
+        // The state is saved once the build is released.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+        if let (Some(ran), Some(fresh)) = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm"))) {
+            assert_eq!(ran, fresh, "step {step}: {stderr}");
+        }
+    }
+}
+
 /// An edit to a dependency crate re-places the codegen units of its rlib
 /// whose bytes changed, wherever the rebuild put them, and leaves the rest.
 #[test]

@@ -86,7 +86,7 @@ pub fn record(
         }
     }
     let take = |p: &mut bald_wasm_incr_snapshot::record::Placed| {
-        let content = bytes.get(p.name.as_str()).map_or(0, |b| members::content(b));
+        let content = bytes.get(p.name.as_str()).map_or(0, |b| bald_wasm_replace_state::member_content(b));
         (p.name.clone(), bald_wasm_replace_state::Object { content, ..std::mem::take(&mut p.replace) })
     };
     let replace = placed.as_mut().map(|placed| {

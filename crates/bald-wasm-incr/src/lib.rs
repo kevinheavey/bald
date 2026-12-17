@@ -94,7 +94,11 @@ pub fn patch<T>(
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     if let Some(before) = before {
-        bald_wasm_replace_state::follow(cache_path, before, &opts.module.output);
+        let archives: Vec<(&str, &[u8])> = (changes.files.iter())
+            .filter(|f| f.data.starts_with(bald_ar::ARCHIVE_MAGIC))
+            .map(|f| (f.path.as_str(), f.data))
+            .collect();
+        bald_wasm_replace_state::follow_patch(cache_path, before, &opts.module.output, &archives);
     }
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.module.output) {

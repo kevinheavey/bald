@@ -439,6 +439,81 @@ pub fn follow(cache: &std::path::Path, before: (u64, u64), output: &std::path::P
     }
 }
 
+/// A member's unique name (`archive(at OFFSET:member)`) without its header
+/// offset and rustc's per-build unit suffix: the same member of a rebuilt
+/// archive has the same key.
+pub fn member_key(name: &str) -> Option<String> {
+    let body = name.strip_suffix(')')?;
+    let open = body.rfind("(at ")?;
+    let (offset, member) = body[open + 4..].split_once(':')?;
+    if offset.is_empty() || !offset.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let stable = bald_input_name::stable_input_name;
+    Some(format!("{}({})", stable(&name[..open]), stable(member)))
+}
+
+/// A member's content hash, as the state keeps it.
+pub fn member_content(bytes: &[u8]) -> u64 {
+    bald_input_fingerprint::probe_hash(bytes).max(1)
+}
+
+/// The WebAssembly members of archive `bytes`: header offset, name, bytes.
+pub fn archive_members(bytes: &[u8]) -> Option<Vec<(usize, &str, &[u8])>> {
+    let (mut next, mut long_names, mut found) = (bald_ar::ARCHIVE_MAGIC.len(), &[][..], Vec::new());
+    while next < bytes.len() {
+        let at = next;
+        let member = bald_ar::Header::at(bytes, at).ok()?.regular_member(bytes, &mut long_names)?;
+        next = member.next;
+        if let Some(name) = member.name.filter(|_| member.data.starts_with(b"\0asm")) {
+            found.push((at, std::str::from_utf8(name).ok()?, member.data));
+        }
+    }
+    Some(found)
+}
+
+/// As [`follow`], after an in-place patch that rewrote the archives
+/// `archives` (path, bytes). A re-place knows an archive's members by
+/// their bytes, which the patch changed: the state takes their hashes, or
+/// a member patched and then rebuilt as it was would seem unchanged.
+pub fn follow_patch(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path, archives: &[(&str, &[u8])]) {
+    if archives.is_empty() {
+        return follow(cache, before, output);
+    }
+    let Some(mut state) = State::load(cache).filter(|state| state.output == before) else { return };
+    let mut keys = std::collections::HashMap::new();
+    for (o, object) in state.objects.iter().enumerate() {
+        if let Some(key) = member_key(&object.name) {
+            keys.entry(key).and_modify(|first: &mut Option<usize>| *first = None).or_insert(Some(o));
+        }
+    }
+    for (path, bytes) in archives {
+        let Some(members) = archive_members(bytes) else {
+            let _ = std::fs::remove_file(State::path(cache));
+            return;
+        };
+        for (at, name, data) in members {
+            match member_key(&format!("{path}(at {at}:{name})")).and_then(|key| keys.get(&key).copied()) {
+                Some(Some(o)) => state.objects[o].content = member_content(data),
+                Some(None) => {
+                    let _ = std::fs::remove_file(State::path(cache));
+                    return;
+                }
+                None => {}
+            }
+        }
+    }
+    match bald_input_cache_io::stat_path(output) {
+        Some((_, identity)) => {
+            state.output = (identity.size, identity.mtime_ns);
+            state.save(cache);
+        }
+        None => {
+            let _ = std::fs::remove_file(State::path(cache));
+        }
+    }
+}
+
 pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,

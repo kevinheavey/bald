@@ -24605,7 +24605,6 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",
- "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
  "bald-wasm-incr",
@@ -24630,9 +24629,11 @@ dependencies = [
 name = "bald-wasm-replace-state"
 version = "6.0.0"
 dependencies = [
+ "bald-ar",
  "bald-atomic-write",
  "bald-cache-codec",
  "bald-input-cache-io",
+ "bald-input-fingerprint",
  "bald-input-name",
  "bald-wasm-room",
  "tempfile",

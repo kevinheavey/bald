@@ -3,19 +3,7 @@
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
 
-/// A member's unique name (`archive(at OFFSET:member)`) without its header
-/// offset and rustc's per-build unit suffix: the same member of a rebuilt
-/// archive has the same key.
-pub(crate) fn key(name: &str) -> Option<String> {
-    let body = name.strip_suffix(')')?;
-    let open = body.rfind("(at ")?;
-    let (offset, member) = body[open + 4..].split_once(':')?;
-    if offset.is_empty() || !offset.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let stable = bald_input_name::stable_input_name;
-    Some(format!("{}({})", stable(&name[..open]), stable(member)))
-}
+pub(crate) use bald_wasm_replace_state::member_key as key;
 
 /// The state's members by key; `None` for a key two of them share.
 pub(crate) fn recorded(state: &State) -> HashMap<String, Option<usize>> {
@@ -26,25 +14,6 @@ pub(crate) fn recorded(state: &State) -> HashMap<String, Option<usize>> {
         }
     }
     keys
-}
-
-/// A member's content hash, as the state keeps it.
-pub(crate) fn content(bytes: &[u8]) -> u64 {
-    bald_input_fingerprint::probe_hash(bytes).max(1)
-}
-
-/// The WebAssembly members of archive `bytes`: header offset, name, bytes.
-fn objects(bytes: &[u8]) -> Option<Vec<(usize, &str, &[u8])>> {
-    let (mut next, mut long_names, mut found) = (bald_ar::ARCHIVE_MAGIC.len(), &[][..], Vec::new());
-    while next < bytes.len() {
-        let at = next;
-        let member = bald_ar::Header::at(bytes, at).ok()?.regular_member(bytes, &mut long_names)?;
-        next = member.next;
-        if let Some(name) = member.name.filter(|_| member.data.starts_with(b"\0asm")) {
-            found.push((at, std::str::from_utf8(name).ok()?, member.data));
-        }
-    }
-    Some(found)
 }
 
 /// What changed in the rebuilt archives a relink re-places.
@@ -71,12 +40,13 @@ impl<'a> Rebuilt<'a> {
         keys: &HashMap<String, Option<usize>>,
         (path, bytes): (&str, &'a [u8]),
     ) -> Result<(), String> {
-        let members = objects(bytes).ok_or_else(|| format!("{path} does not parse"))?;
+        let members =
+            bald_wasm_replace_state::archive_members(bytes).ok_or_else(|| format!("{path} does not parse"))?;
         let mut matched = HashSet::new();
         let (mut fresh, mut changed) = (HashSet::new(), HashMap::new());
         for (at, name, data) in members {
             let key = key(&format!("{path}(at {at}:{name})")).ok_or("a member name has no key")?;
-            let hash = content(data);
+            let hash = bald_wasm_replace_state::member_content(data);
             if self.contents.insert(key.clone(), hash).is_some() {
                 return Err(format!("{path} has two members named {name}"));
             }
