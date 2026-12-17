@@ -26,11 +26,11 @@ def run(directory, *args, env=None, timeout=900):
     return output
 
 
-def check_link(output, linker, *, ltcg=True):
+def check_link(output, linker, *, ltcg=True, target=""):
     # Confirm the actual command, including the path. Just finding a working
     # executable would miss a build system silently selecting Microsoft LINK.
     log = output.lower().replace("/", "\\")
-    commands = [line for line in log.splitlines() if str(linker).lower() in line]
+    commands = [line for line in log.splitlines() if str(linker).lower() in line and target in line]
     gl = re.search(r"[-\\]gl(?!-)\b", log)
     if not commands or (ltcg and (not gl or not any(re.search(r"[-\\]ltcg\b", line) for line in commands))):
         print(output[-3000:])
@@ -101,6 +101,36 @@ def sqlite(root, linker, rounds):
         print(f"SQLite {name} median {median(samples):.3f}s", samples)
 
 
+def llvm(root, linker):
+    def needed(path):
+        return (path.startswith(("llvm/", "cmake/", "third-party/"))
+                and not path.startswith(("llvm/test/", "llvm/unittests/")))
+
+    source = fetch(root, "llvm/llvm-project", "19.1.7",
+                   "59abea1c22e64933fad4de1671a61cdb934098793c7a31b333ff58dc41bff36c",
+                   tag_prefix="llvmorg-", include=needed)
+    build = root / "build"
+    run(source, "cmake", "-S", "llvm", "-B", build, "-G", "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON",
+        f"-DCMAKE_LINKER:FILEPATH={linker.as_posix()}", "-DLLVM_TARGETS_TO_BUILD=X86",
+        "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+        "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF")
+    # Build in stages so each tool's own link command is checked, even if
+    # earlier stages already built table generators or support libraries.
+    for tool in ("llvm-undname", "llvm-dis", "llvm-as"):
+        log = run(build, "cmake", "--build", ".", "--target", tool, "--verbose", timeout=2400)
+        check_link(log, linker, target=tool + ".exe")
+        if tool == "llvm-undname":
+            output = run(build, build / "bin/llvm-undname.exe", "?answer@@YAHXZ")
+            if "int __cdecl answer(void)" not in output:
+                raise RuntimeError(f"Unexpected MSVC demangling: {output}")
+    (build / "answer.ll").write_text("define i32 @answer() { ret i32 42 }\n", encoding="ascii")
+    run(build, build / "bin/llvm-as.exe", "answer.ll", "-o", "answer.bc")
+    output = run(build, build / "bin/llvm-dis.exe", "answer.bc", "-o", "-")
+    if "define i32 @answer()" not in output or "ret i32 42" not in output:
+        raise RuntimeError(f"LLVM bitcode round trip failed: {output}")
+
+
 def cpython(root, linker):
     source = fetch(root, "python/cpython", "3.13.7",
                    "f8762e978080e395ffd1d4b3999523e35632d5c17f2a722dfe5a5bc7488c2b4a")
@@ -144,7 +174,7 @@ def openssl(root, linker):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
-    parser.add_argument("project", choices=["cmake", "msbuild", "sqlite", "cpython", "openssl"])
+    parser.add_argument("project", choices=["cmake", "msbuild", "sqlite", "cpython", "openssl", "llvm", "vcpkg"])
     parser.add_argument("--rounds", type=int, default=4)
     args = parser.parse_args()
     if args.rounds < 1:
@@ -155,6 +185,11 @@ def main():
         shutil.copyfile(args.bald, linker)
         if args.project == "sqlite":
             sqlite(root, linker, args.rounds)
+        elif args.project == "llvm":
+            llvm(root, linker)
+        elif args.project == "vcpkg":
+            from msvc_ltcg_vcpkg import corpus
+            corpus(root, linker, args.rounds, run)
         elif args.project == "cpython":
             cpython(root, linker)
         elif args.project == "openssl":

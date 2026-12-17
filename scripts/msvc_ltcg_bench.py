@@ -5,21 +5,27 @@ import tarfile
 import urllib.request
 
 
-def fetch(root, repo, version, digest, *, tag_prefix="v"):
+def fetch(root, repo, version, digest, *, tag_prefix="v", include=None):
     archive = root / (repo.split("/")[-1] + ".tar.gz")
     url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{tag_prefix}{version}"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != digest:
+    checksum = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=180) as response, archive.open("wb") as out:
+        while chunk := response.read(1024 * 1024):
+            checksum.update(chunk)
+            out.write(chunk)
+    if checksum.hexdigest() != digest:
         raise ValueError(f"Unexpected SHA-256 for {url}")
-    archive.write_bytes(data)
-    with tarfile.open(archive) as source:
-        # GitHub removes a leading v from v1.2.3, but keeps version-1.2.3.
-        # Use the verified archive's actual top-level directory.
-        names = {member.name.split("/", 1)[0] for member in source}
-        if len(names) != 1 or names.intersection({"", ".", ".."}):
-            raise ValueError(f"Unexpected archive layout for {url}")
-        source.extractall(root, filter="data")
+    # A monorepo can contain hundreds of thousands of unrelated files.
+    # Extract only the requested trees, using the archive's actual root.
+    names = set()
+    with tarfile.open(archive, "r|gz") as source:
+        for member in source:
+            top, _, path = member.name.partition("/")
+            names.add(top)
+            if len(names) != 1 or top in ("", ".", ".."):
+                raise ValueError(f"Unexpected archive layout for {url}")
+            if include is None or include(path):
+                source.extract(member, root, filter="data")
     return root / names.pop()
 
 
