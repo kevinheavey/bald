@@ -283,8 +283,11 @@ impl LayoutPrepopulate {
         // page-cache lock; more than four workers only spin on it.
         let cap = 4;
         // Wide requests are sized for fresh outputs; one worker prepares a
-        // short reused output more completely than several.
-        let workers = if reused && len < 512 << 20 && workers > 4 { 1 } else { workers.clamp(1, cap) };
+        // reused output under 1 GiB more completely than several, which
+        // spin on that lock (typst's 1 GB image relinked over itself
+        // 326 -> 313 ms; rust-analyzer's 634 MB incremental image spun
+        // 157 CPU-ms with four).
+        let workers = if reused && len < 1 << 30 && workers > 1 { 1 } else { workers.clamp(1, cap) };
         #[cfg(target_os = "linux")]
         let workers = if streaming_supported { workers } else { workers.min(if len >= 2 << 30 { 4 } else { 2 }) };
         // Preparation overlaps foreground expansion and layout. Avoid

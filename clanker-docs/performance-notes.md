@@ -3678,3 +3678,8 @@ Warm relinks, 2026-12-17:
   is stored as zeros and rewritten every full link (the image is 634 MB
   allocated against 469 MB; ~157 CPU-ms more kernel lock spinning and
   page-cache work, write +16 ms on one step).
+- Reused outputs under 1 GiB (was 512 MiB) are prepared by one worker:
+  more spin on the file's page-cache lock. typst over its 1 GB output
+  326 -> 313 ms (31 rounds, identical output); typst's commit series
+  full arm 0.979, incremental 0.990; rust-analyzer's (whose 634 MB
+  incremental image had four) level.
