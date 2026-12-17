@@ -127,7 +127,11 @@ def validate(work, argv, data, script):
         require(size == stat.st_size < 4 << 20 and mtime == stat.st_mtime_ns and stamp in (0, identity),
                 f"stale input metadata for {path}")
         require(digest == max(1, fold(source.read_bytes())), f"stale input content for {path}")
-    build, exe = linker_identity((work / "ld.lld").resolve())
+    program = work / "ld.lld"
+    build, exe = linker_identity(program.resolve())
+    # The file identifies the build, while argv[0]'s basename selects the
+    # argument grammar. Fold the invoked name into the last identity word.
+    exe = (*exe[:2], fnv(os.fsencode(program.name), exe[2]))
     require(struct.unpack_from("<Q", data, 104)[0] == build, "wrong linker identity")
     strict, rename = command_keys(work, argv, exe, script)
     require(struct.unpack_from("<Q", data, 32)[0] == strict, "stale command")

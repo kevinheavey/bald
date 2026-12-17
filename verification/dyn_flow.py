@@ -16,6 +16,7 @@ import tempfile
 
 import dyn_emit
 from dyn_writer import graphs
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynFlowMir.lean")
@@ -25,7 +26,7 @@ PINS = {
     "add::{closure#1}": "a961f6b7dee298f929bfaf65",
     "thread_offset_mut": "1cbb8afd5108b0e013cb53ef",
     "got_target_value": "fa8e401a6c755865a9502ed3",
-    "write_imports_and_ifuncs::{closure#0}": "72c4a7857c46ab59d74f58ac",
+    "write_imports_and_ifuncs::{closure#1}": "72c4a7857c46ab59d74f58ac",
     "unaligned_type": "b5c48b7d277ab278a758c6d4",
     "write_plt": "004ae199c0e5639e7bfcd731",
     "write_plt::{closure#0}": "0cfdf6d3f2075bffed58926a",
@@ -40,8 +41,8 @@ PINS = {
     "tpoff_entry": "e10ed144f4448f37b269b5cd",
     "dtpoff_entry": "c8b20c653a42835be69b504e",
     "entry_target": "647ea700b40f00a23baab49f",
-    "write_imports_and_ifuncs::{closure#2}": "558def7a3a749fa3a2e0364f",
-    "write_imports_and_ifuncs::{closure#3}": "f6a4705cdd45d480fc855aad",
+    "write_imports_and_ifuncs::{closure#3}": "558def7a3a749fa3a2e0364f",
+    "write_imports_and_ifuncs::{closure#4}": "f6a4705cdd45d480fc855aad",
     "write_ifunc_records::{closure#0}": "456d9490b5b6782ab0aee3f8",
 }
 
@@ -51,8 +52,7 @@ def load(tmp):
     for crate in ("got-types", "reloc", "dyn-relocs", "dyn-records"):
         path = tmp / (crate + ".mir")
         if crate in ("got-types", "reloc"):
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-" + crate,
-                            "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+            emit_mir("bald-" + crate, path)
         for m in re.finditer(r"^fn ([^\n(]+)\(.*?^}", path.read_text(), re.M | re.S):
             name = re.sub(r"^.*?>::", "", m[1])
             if name.startswith("add") and (crate != "got-types" or
@@ -326,9 +326,9 @@ def translate(gs):
          walk(imports, 5, {10: ".emit", 2: ".skip", 19: ".error"},
               {8: "present", 14: "addends", 18: "auth"}))
     emit("importAt (atSlot found globalTarget member : Bool) : Bool",
-         walk(imports, 37, {35: "false", 47: "true"},
-              {37: "atSlot", 43: "found", 44: "!globalTarget", 46: "member"}))
-    closure = gs["write_imports_and_ifuncs::{closure#0}"]
+         walk(imports, 34, {32: "false", 44: "true"},
+              {34: "atSlot", 40: "found", 41: "!globalTarget", 43: "member"}))
+    closure = gs["write_imports_and_ifuncs::{closure#1}"]
     emit("glob (got slot sym add : Nat) : List Nat",
          dyn_emit.Slice(closure, {7: "got", 3: "slot", 13: "sym", 4: "add"}).row(5))
     emit("dynamicIndex (id : Nat) (bias symbol : Option Nat) : Option Nat",
@@ -336,17 +336,22 @@ def translate(gs):
               {71: "id == 2^32-2", 74: "bias.isNone", 77: "id == 2^32-1", 83: "symbol.isNone"}))
     emit("symbolic (site sym kind add : Nat) : List Nat",
          dyn_emit.Slice(dy, {105: "site", 109: "sym", 129: "kind", 108: "add"}).row(132))
-    for n, pc, end, call, ok in [(2, 58, 56, 62, 64), (3, 71, 69, 77, 79)]:
+    # The successful COPY trace starts after rejecting discarded storage.
+    check(imports[55][1] == "_89 = copy ((*_87).4: u64)" and imports[55][2] == "_88 = Eq(move _89, const 0_u64)"
+          and "::Err(" in imports[64][0], "COPY address guard")
+    check(walk(imports, 55, {64: "error", 65: "emit"}, {55: "zero"}) ==
+          "(if zero then error else emit)", "discarded COPY storage")
+    for n, pc, end, call, ok in [(3, 65, 53, 68, 70), (4, 77, 75, 83, 85)]:
         pred = gs[f"write_imports_and_ifuncs::{{closure#{n}}}"][0]
         check(walk(imports, pc, {end: "next"}, {ok: 0}, {call: "put"}) == "put (next)",
               "COPY selection")
         check("::put(" in imports[call][-1], "COPY put")
-        if n == 2:
+        if n == 3:
             check(".1: bool" in pred[1] and pred[2] == "_0 = Not(move _3)", "primary filter")
             emit("primary (p : Primary) : List Request",
                  "if !p.duplicate then [.copy p.address p.sym] else []")
         else:
-            check(".5: bool" in pred[1] and "[_111].4: u64" in imports[74][1], "alias filter")
+            check(".5: bool" in pred[1] and "[_126].4: u64" in imports[80][1], "alias filter")
             emit("aliasRow (ps : List Primary) (a : Alias ps) : List Request",
                  "if a.copyRecord then [.copy (ps.get a.index).address a.sym] else []")
     emit("iplt (sec empty sections inDyn standalone nobits : Bool) : Bool",

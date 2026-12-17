@@ -8,10 +8,10 @@ borrows, failure paths or access to the stamp.
 
 import argparse
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("LinkCacheWireMir.lean")
@@ -184,8 +184,7 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="stamp-mir-") as tmp:
         path = Path(tmp) / "stamp.mir"
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-output-retain", "--",
-                        f"--emit=mir={path}"], cwd=ROOT, check=True)
+        emit_mir("bald-output-retain", path)
         mir = path.read_text()
     program = emit(mir)
     if args.write:

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from dyn_archive import branch, pins
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, functions, check
 
 DEST = Path(__file__).with_name('DynArchiveQueueMir.lean')
@@ -161,8 +162,7 @@ def run(generate):
         tmp = Path(work)
         for crate in FILES:
             package = 'bald-resolve-lazy-table' if crate == 'table' else 'bald-resolve-extract-'+crate
-            subprocess.run(['cargo', 'rustc', '--locked', '-p', package, '--lib', '--',
-                            '--emit=mir='+str(tmp/f'aq-{crate}.mir')], cwd=ROOT, check=True)
+            emit_mir(package, tmp / f"aq-{crate}.mir")
         gs = read(tmp)
     check(pins(gs) == PINS, 'changed archive queue MIR')
     text = projection(gs)

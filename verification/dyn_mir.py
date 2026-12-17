@@ -6,6 +6,7 @@ import tempfile
 
 from lean_replay import lean_command
 from link_probe import build_probe, HERE
+from proof_mir import emit_mir
 
 
 def run(linker, tmp):
@@ -15,8 +16,7 @@ def run(linker, tmp):
     function = function[:function.index("\n}")+2]
     probe = (HERE / "dyn_mir_probe.rs").read_text().replace("// RETAINED_DIRECT", function)
     (tmp / "probe.rs").write_text(probe)
-    subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", crate, "--",
-                    "--emit=mir="+str(tmp / "loader.mir")], check=True)
+    emit_mir(crate, tmp / "loader.mir")
     build_probe(tmp / "probe.rs", tmp / "probe", {
         "bald_dynamic", "bald_input_types", "bald_input_storage", "bald_par", "rustc_hash",
     })

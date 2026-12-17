@@ -18,7 +18,7 @@ def method(data, name, receiver):
 def functions():
     # The optional third component selects a method by receiver.
     return {
-        "runtime": ("native-runtime", "run::{closure#16}"),
+        "runtime": ("native-runtime", "run::{closure#17}"),
         "complete": ("link-outcome", "complete_link"),
         "rollback": ("link-outcome", "rollback_output_reporting"),
         "abandon": ("link-outcome", "disown_failed_commit"),
@@ -244,7 +244,7 @@ TEMPLATES = {
     "prepareNull": "ac6865fd7924b25f5e116b1320409ad9928d711010781eb586e5f5dc9ba123f7",
     "openNull": "c215f1163b1530ebff229dfe1c65879e43fbd264c0a95d62bdbc64ea0e798eff",
     "nullCommit": "6daa7e7296921c2e3a0570c5dbde57f5e2edfda5eb498dc1e9644c92a7ee74ab",
-    "runtime": "0adb9e18d0c1fd8128b0069802f63b935890ef022d8125e56023b29233a5c79f",
+    "runtime": "4a188f8922456310d002b5d60b4fe6b10de57e1b0dae3649c26896ebb38dc152",
     "complete": "aff02849b695d8872e72692f4e2c55a36e852778984c5c5fbff202fe65f40df5",
     "rollback": "c8231ac08ee5962a20dde60b85f1cb46be2e619ca9fe2c011e183669fcf994ba",
     "abandon": "a1eab6b78d160fc41662867e535caf045317f63131e41aac53ce71c13f5649f3",

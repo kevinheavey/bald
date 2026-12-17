@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from lean_replay import lean_command
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check, functions
 
 HERE = Path(__file__).resolve().parent
@@ -65,7 +66,7 @@ PINS = {'absolute34': '1f67d232e72138ee7208d1ea',
  'write_dynamic_impl': '820799c2c8aea193adc24e78',
  'write_ifunc_records': '34921b4f905b689e16757be8',
  'write_impl': 'ba8e06480c70a860417a02eb',
- 'write_imports_and_ifuncs': 'ab1e344da97a3216407f8060'}
+ 'write_imports_and_ifuncs': '6076616913d402ce2a4d7906'}
 
 def digest(g):
     return hashlib.sha256(repr(g).encode()).hexdigest()[:24]
@@ -76,8 +77,7 @@ def load(root, build):
     for crate, methods in SPECS.items():
         path = root / (crate + ".mir")
         if build:
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-"+crate,
-                            "--", "--emit=mir="+str(path)], cwd=ROOT, check=True)
+            emit_mir("bald-" + crate, path)
         src = path.read_text()
         for name in methods.split():
             body = re.search(r"^fn (?:<impl at [^\n]*>::)?" + name + r"\(.*?^\}", src, re.M|re.S)

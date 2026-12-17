@@ -48,7 +48,10 @@ The other writer proofs check specific decisions listed below.
   `importFields` cover ordinary and addended imports, missing slots,
   the two reserved global IDs, and the GLOB_DAT and symbolic row fields.
   `copyOrder` proves the primary and alias filters, alias address selection
-  and record order. `ipltPartition` proves the ordinary IPLT and dynamic
+  and record order for successful writes. The MIR checker separately
+  verifies that a nonduplicate COPY with address zero returns an error
+  before the writer emits its record.
+  `ipltPartition` proves the ordinary IPLT and dynamic
   resolver-table writers cannot both claim the same allocation.
   `markedSlot` checks classic and IBT PLT addends. `hookOrder` checks
   optional lifecycle tag order.

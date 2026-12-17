@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 
 from dyn_writer import graphs, declarations
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynEmitMir.lean")
@@ -27,8 +28,8 @@ PINS = {
     "symbolic_tpoff": "3c4bd58d2022d62864710ced",
     "write_iplt": "ce885fb776c5ef0ae3aeee37",
     "write_dynamic_impl": "820799c2c8aea193adc24e78",
-    "write_imports_and_ifuncs": "ab1e344da97a3216407f8060",
-    "write_imports_and_ifuncs::{closure#1}": "d420b4e483458e22319152b3",
+    "write_imports_and_ifuncs": "6076616913d402ce2a4d7906",
+    "write_imports_and_ifuncs::{closure#2}": "d420b4e483458e22319152b3",
     "write_ifunc_records": "34921b4f905b689e16757be8",
     "jump_slot": "0cc15742f55e259d5a9544ff",
 }
@@ -38,9 +39,7 @@ def load(tmp):
     result = {}
     for crate in ("dyn-tables", "dyn-records", "dyn-relocs", "plt"):
         path = tmp / (crate + ".mir")
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p",
-                        "bald-output-" + crate, "--", "--emit=mir=" + str(path)],
-                       cwd=ROOT, check=True)
+        emit_mir("bald-output-" + crate, path)
         for name, graph in graphs(path.read_text()).items():
             if name.startswith("context::<impl ") and name.endswith("::put"):
                 name = "put"
@@ -139,7 +138,7 @@ def generate(gs):
     def arm(pattern, body, index):
         rows.append(f"  | .{pattern} => {body.row(index)}")
 
-    copy = gs["write_imports_and_ifuncs::{closure#1}"]
+    copy = gs["write_imports_and_ifuncs::{closure#2}"]
     arm("copy site sym", Slice(copy, {2: "site", 3: "sym"}), 0)
     for name, i, inputs, branches in [
         ("write_iplt", 44, {46: "got", 42: "i", 43: "resolver"}, {14: 18}),
@@ -279,7 +278,7 @@ end Relr.Dynamic.Emit
 
 def mutations(gs, source):
     changes = [
-        ("write_imports_and_ifuncs::{closure#1}", "r_copy(", "r_glob_dat("),
+        ("write_imports_and_ifuncs::{closure#2}", "r_copy(", "r_glob_dat("),
         ("write_iplt", "r_addend: move _55", "r_addend: const 0_i64"),
         ("write_ifunc_records", "r_addend: move _98", "r_addend: const 0_i64"),
         ("write_dynamic_impl", "r_irelative(", "r_relative("),

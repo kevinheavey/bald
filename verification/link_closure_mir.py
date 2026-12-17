@@ -1,8 +1,8 @@
 """Extract the production sorted-bucket search used by Tables::users."""
 from pathlib import Path
 import re
-import subprocess
 import tempfile
+from proof_mir import emit_mir
 
 HERE = Path(__file__).resolve().parent
 DEST = HERE / "LinkClosureMir.lean"
@@ -105,8 +105,7 @@ end LinkClosure.Mir
 def check():
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "search.mir"
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-elf-replace-index",
-                        "--", f"--emit=mir={path}"], check=True, cwd=HERE.parent)
+        emit_mir("bald-elf-replace-index", path)
         mir = path.read_text()
     result = emit(mir)
     if result != DEST.read_text():

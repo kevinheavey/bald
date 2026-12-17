@@ -1,10 +1,10 @@
 """Project the Linux output swap, fallback and hard-link restoration paths."""
 from pathlib import Path
 import argparse
-import subprocess
 import tempfile
 
 from link_dispatch import body, digest, paths
+from proof_mir import emit_mir
 
 
 PIN = {
@@ -90,8 +90,7 @@ def main():
     args = cli.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "stage.mir"
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-output-stage",
-                        "--", f"--emit=mir={path}"], check=True)
+        emit_mir("bald-output-stage", path)
         mir = path.read_text()
     graphs = {n: body(mir, n) for n in PIN}
     guard(graphs)

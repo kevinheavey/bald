@@ -86,13 +86,26 @@ compile_modules() {
         DynCheck DynAuditAll
 }
 
+# The writer probes need this linker build anyway. Collect MIR while
+# rustc builds its libraries, preserving any caller's compiler wrapper.
+prepare_mir() {
+    unset BALD_MIR_DIR
+    if [[ -n "${RUSTC_WRAPPER:-}" || -n "${RUSTC_WORKSPACE_WRAPPER:-}" ||
+          -n "${CARGO_BUILD_RUSTC_WRAPPER:-}" || -n "${CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER:-}" ]]; then
+        return
+    fi
+    export BALD_MIR_DIR="$out/mir"
+    mkdir "$BALD_MIR_DIR"
+    RUSTC_WRAPPER="$PWD/scripts/emit-proof-mir.sh" cargo build --locked -p bald-elf --no-default-features
+}
+
 check_dynamic_mir() {
-    cargo rustc --locked --lib -p bald-output-dyn-meta -- --emit="mir=$out/dyn-writer.mir"
+    python3 verification/proof_mir.py bald-output-dyn-meta "$out/dyn-writer.mir"
     python3 verification/dyn_writer.py --mir "$out/dyn-writer.mir" --check --native
-    cargo rustc --locked --lib -p bald-layout-dyn-strings -- --emit="mir=$out/dyn-layout.mir"
+    python3 verification/proof_mir.py bald-layout-dyn-strings "$out/dyn-layout.mir"
     python3 verification/dyn_layout.py --mir "$out/dyn-layout.mir" --check
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
-    cargo rustc --locked --lib -p bald-elf-replace-dynsym -- --emit="mir=$out/dyn-imports.mir"
+    python3 verification/proof_mir.py bald-elf-replace-dynsym "$out/dyn-imports.mir"
     python3 verification/dyn_imports.py --mir "$out/dyn-imports.mir" --check
     python3 verification/dyn_emit.py --check
     python3 verification/dyn_flow.py --check
@@ -267,6 +280,7 @@ if [[ "${1:-}" == --dynamic ]]; then
         compile_modules RelrCodec RelrHistory RelrScan RelrRefinement RelrDecisions RelrStore RelrMapping \
             RelrMixed RelrElf RelrChecked
     )
+    prepare_mir
     check_dynamic_mir
     check_dynamic_images
     exit 0
@@ -312,33 +326,44 @@ fi
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
-# All generated inputs to the kernel must agree with the pinned compiler.
-# Request a fresh MIR path each time, even with a warm Cargo target.
+prepare_mir
 for crate in fast-relink elf-relink elf-driver native-runtime link-outcome output-io \
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
-    cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
+    python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
 python3 verification/link_dispatch.py "$out"
 python3 verification/link_transaction_mir.py "$out"
 python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
 python3 verification/link_rollback_mir.py
 for crate in elf image relr tables spans plan; do
-    cargo rustc --locked --lib -p "bald-elf-replace-$crate" -- --emit="mir=$out/$crate.mir"
+    python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
-cargo rustc --locked --lib -p bald-elf-replace -- --emit="mir=$out/replace.mir"
+python3 verification/proof_mir.py bald-elf-replace "$out/replace.mir"
 wait "$modules"
-check_dynamic_mir
-python3 verification/link_adoption_mir.py --check
-python3 verification/link_prefilter_mir.py
-python3 verification/link_comdat_mir.py --check
-python3 verification/link_closure_mir.py
-lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
-python3 verification/link_cache_wire_mir.py --check
-python3 verification/link_binding_mir.py --check
-python3 verification/link_repair_mir.py --check --mutations
-python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
-    --replace "$out/replace.mir" --tables "$out/tables.mir"
-python3 verification/link_allocation_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir"
+# Read the completed MIR and Lean modules in independent groups.
+# The mutation probes and the codec examples use private outputs.
+check_dynamic_mir &
+dynamic_mir=$!
+(
+    python3 verification/link_adoption_mir.py --check
+    python3 verification/link_prefilter_mir.py
+    python3 verification/link_comdat_mir.py --check
+    python3 verification/link_closure_mir.py
+    lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
+    python3 verification/link_cache_wire_mir.py --check
+    python3 verification/link_binding_mir.py --check
+    python3 verification/link_repair_mir.py --check --mutations
+    python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
+        --replace "$out/replace.mir" --tables "$out/tables.mir"
+    python3 verification/link_allocation_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir"
+) &
+link_mir=$!
+(
+    rustc --crate-name bald_elf_relr --edition=2021 --crate-type=rlib crates/bald-elf-relr/src/lib.rs --out-dir "$out"
+    rustc --edition=2021 verification/relr_cases.rs --extern bald_elf_relr="$out/libbald_elf_relr.rlib" -o "$out/cases"
+    "$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
+) &
+codec=$!
 python3 verification/relr_validate.py --elf "$out/elf.mir" --mir "$out/relr.mir" --check --mutations
 python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
 python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
@@ -349,9 +374,9 @@ python3 verification/relr_sparse_mir.py --mir "$out/tables.mir" --check
 python3 verification/relr_encode_mir.py --check
 python3 verification/relr_settle_mir.py --check
 python3 verification/relr_emit_mir.py --check
-rustc --crate-name bald_elf_relr --edition=2021 --crate-type=rlib crates/bald-elf-relr/src/lib.rs --out-dir "$out"
-rustc --edition=2021 verification/relr_cases.rs --extern bald_elf_relr="$out/libbald_elf_relr.rlib" -o "$out/cases"
-"$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
+wait "$dynamic_mir"
+wait "$link_mir"
+wait "$codec"
 # The trace records the actual section writer, settlement and rewrite
 # outcomes. Lean advances its own state from the requests alone.
 RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-history" \

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from link_probe import build_probe
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check, functions
 
 HERE = Path(__file__).resolve().parent
@@ -45,8 +46,7 @@ def load(tmp):
     out = {}
     for crate, pins in PINS.items():
         path = tmp / (crate + ".mir")
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-" + crate,
-                        "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-" + crate, path)
         text = path.read_text()
         for key, pin in pins.items():
             raw = next(s for s in re.findall(r"^fn [^\n]+? \{\n.*?^\}", text, re.M | re.S)

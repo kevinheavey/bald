@@ -3,10 +3,10 @@
 import argparse
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
 from link_dispatch import body, digest
+from proof_mir import emit_mir
 
 HERE = Path(__file__).resolve().parent
 TARGET = HERE / "LinkPrefilterMir.lean"
@@ -170,8 +170,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         for name in ("elf-replace-inputs", "elf-replace", "elf-replace-copies", "elf-replace-plan"):
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", f"bald-{name}",
-                            "--", f"--emit=mir={directory / name}.mir"], check=True, cwd=HERE.parent)
+            emit_mir(f"bald-{name}", directory / f"{name}.mir")
         g = graphs(directory)
         generated = extract(g)
         if args.write:

@@ -9,6 +9,7 @@ import tempfile
 from dyn_emit import Slice, constant, definition, pod
 from dyn_ifunc import sections
 from dyn_writer import ROOT, check, declarations, graphs
+from proof_mir import emit_mir
 
 DEST = Path(__file__).with_name("DynPltX86Mir.lean")
 CLASSIC = "plt::write_x86_64"
@@ -162,8 +163,7 @@ end Relr.Dynamic.PltX86
 
 def extract(root, write):
     path = root / "plt.mir"
-    subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-output-dyn-tables",
-                    "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+    emit_mir("bald-output-dyn-tables", path)
     gs = graphs(path.read_text())
     for name, pin in PINS.items():
         actual = hashlib.sha256(repr(gs[name]).encode()).hexdigest()[:24]

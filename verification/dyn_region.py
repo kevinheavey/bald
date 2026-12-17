@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from link_probe import HERE, artifacts
+from proof_mir import emit_mir
 
 
 def run(args, root):
@@ -15,8 +16,7 @@ def run(args, root):
 
 def check(tmp):
     regions = "bald-layout-script-regions"
-    subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", regions, "--",
-                    f"--emit=mir={tmp / 'region.mir'}"], check=True)
+    emit_mir(regions, tmp / "region.mir")
     result = subprocess.run(["cargo", "build", "--locked", "--lib", "-p", regions,
                              "-p", "bald-layout-script-output", "--message-format=json-render-diagnostics"],
                             check=True, text=True, stdout=subprocess.PIPE)

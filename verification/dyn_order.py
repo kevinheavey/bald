@@ -4,10 +4,10 @@ from copy import deepcopy
 import hashlib
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
 from dyn_select import tree
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("DynOrderMir.lean")
@@ -35,8 +35,7 @@ def collect(root):
     out = {}
     for crate, pattern in CRATES.items():
         path = root / (crate + ".mir")
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-" + crate,
-                        "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-" + crate, path)
         bodies = {}
         for h, g in functions(path.read_text()).items():
             n = h.split("(")[0][3:]

@@ -247,6 +247,39 @@ phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
 
+The [proof script](../scripts/check-relr-proof.sh) now builds the
+no-default-features ELF linker needed by the writer probes at the start
+of the MIR checks. A [compiler wrapper](../scripts/emit-proof-mir.sh)
+asks rustc for MIR alongside the usual workspace libraries. It skips
+feature-specific builds and writes to a new temporary directory for
+each run. Host and target copies have separate filenames. The
+[reader](../verification/proof_mir.py) uses a single matching file.
+With no match (including warm Cargo hits), multiple matches or an
+existing compiler wrapper, it invokes Cargo for that package. Probes
+using modified sources or their own Cargo artifact lists still compile
+independently.
+
+On four local logical CPUs, 89 MIR files from the ELF build matched
+individual `cargo rustc` outputs byte for byte. The run from starting
+the proof compilers through the cache wire tests took 433.8 seconds
+with separate invocations and 322.5 with shared MIR. Both started with
+empty Cargo target directories and produced the same 115 sorted result
+lines after removing test times. All 376 Lean modules, the 20 top-level
+MIR files and the three publication traces matched byte for byte.
+These measurements exclude the subsequent image fixtures.
+
+After the compiler jobs finish, the dynamic checks, link projections,
+codec examples and RELR projections read the completed inputs in
+parallel. Each group has its own outputs. The script checks every
+background exit status before the publication tests. In a separate
+warm comparison the checks from compiler completion through the
+cache wire tests took 72.3 seconds serially and 36.5 in parallel,
+with 110 matching result lines. With both changes, the clean run through
+the cache wire tests took 284.8 seconds. Its 115 result lines, modules,
+top-level MIR files and publication traces matched the original run.
+The comparisons used the same updated source and MIR checks in all
+three builds.
+
 For `--dynamic` and `--images`, the same Lean pass emits C for 19 dynamic
 replays and their local imports. The full `--images` run adds five image
 and link replays. The builder compiles each shared object file once with

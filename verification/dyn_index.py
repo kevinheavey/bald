@@ -3,11 +3,11 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
 from dyn_writer import graphs
-from relr_encode_mir import ROOT, check
+from proof_mir import emit_mir
+from relr_encode_mir import check
 
 DEST = Path(__file__).with_name("DynIndexMir.lean")
 PINS = {
@@ -29,8 +29,7 @@ def load(tmp):
     result = {}
     for crate in ("elf-hash", "output-dyn-meta"):
         path = tmp / (crate + ".mir")
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-" + crate,
-                        "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-" + crate, path)
         text = path.read_text()
         if crate == "elf-hash":
             shift = re.search(r"^const GNU_HASH_SHIFT2: u32 = const (\d+)_u32;", text, re.M)[1]

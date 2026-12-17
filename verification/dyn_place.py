@@ -10,7 +10,8 @@ import tempfile
 from dyn_flow import walk
 from dyn_writer import graphs
 from lean_replay import lean_command
-from relr_encode_mir import ROOT, check
+from proof_mir import emit_mir
+from relr_encode_mir import check
 
 DEST = Path(__file__).with_name("DynPlaceMir.lean")
 PINS = {
@@ -32,8 +33,7 @@ def load(work):
     result = {}
     for name in ("builtin-step", "user-placement", "script-segments", "script-output"):
         path = work / (name + ".mir")
-        subprocess.run(["cargo", "rustc", "--lib", "--locked", "-p", "bald-layout-" + name,
-                        "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-layout-" + name, path)
         for match in re.finditer(r"^fn ([^\n(]+)\(.*?^}", path.read_text(), re.M | re.S):
             key = match[1].split('>::')[-1]
             if key in ("of", "advance") and "LoadExtent<" not in match[0].splitlines()[0]:

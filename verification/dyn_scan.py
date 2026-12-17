@@ -20,7 +20,7 @@ PINS = {
     "direct_ifunc_word": "286495ebfa27db476cf99af8",
     "note_consumed": "42e6a6d5d3eafd95bf93a049",
     "scan_file": "f177b80e4a766a2ab3244898",
-    "write_imports_and_ifuncs": "ab1e344da97a3216407f8060",
+    "write_imports_and_ifuncs": "6076616913d402ce2a4d7906",
     "write_ifunc_records": "34921b4f905b689e16757be8",
 }
 
@@ -151,9 +151,9 @@ def generate(gs):
     i = "write_imports_and_ifuncs"
     project("importRoute", "slot addends auth", i, 8, {8:"slot",14:"addends",18:"auth"},
             {2:"0",10:"1",19:"2"})
-    project("special", "addr valid global imported", i, 37,
-            {37:("1","addr"),41:None,43:"valid",44:"(!global)",46:"imported"},
-            {35:"false",47:"true"})
+    project("special", "addr valid global imported", i, 34,
+            {34:("1","addr"),38:None,40:"valid",41:"(!global)",43:"imported"},
+            {32:"false",44:"true"})
     f = "write_ifunc_records"
     project("descriptors", "empty allocated", f, 1, {1:"empty",3:"allocated"}, {4:"true",22:"false"})
     project("extra", "v1 ppc32 empty", f, 23, {23:"v1",25:"ppc32",27:"empty"},

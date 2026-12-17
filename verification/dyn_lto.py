@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from link_probe import HERE, artifacts
+from proof_mir import emit_mir
 
 ROOT = HERE.parent
 PIN = "eadf24a8757f062041366019d7bcb30ba36f693f89200deadff64147cfc8f4d0"
@@ -116,8 +117,7 @@ def project(body):
 
 def check(tmp):
     mir = tmp / "lto.mir"
-    subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-lto-resolution",
-                    "--", "--emit=mir=" + str(mir)], check=True, cwd=ROOT)
+    emit_mir("bald-lto-resolution", mir)
     body = re.search(r"^fn resolve_one\(.*?^\}\n", mir.read_text(), re.M | re.S)[0]
     assert sha256(body.encode()).hexdigest() == PIN, "resolve_one changed"
     code = project(body)

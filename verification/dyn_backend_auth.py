@@ -6,9 +6,10 @@ import re
 import subprocess
 import tempfile
 
-from dyn_backend import ROOT, HERE, branch, check, const, digest, functions
+from dyn_backend import HERE, branch, check, const, digest, functions
 from dyn_abi import object_file
 from link_probe import build_probe
+from proof_mir import emit_mir
 
 SPECS = {
     "pauth-data": "classify relocation remaining_relocation packable evaluate_cached new pointer",
@@ -43,8 +44,7 @@ def load(root, build):
     for crate, names in SPECS.items():
         path = root / (crate + ".mir")
         if build:
-            subprocess.run(["cargo","rustc","--locked","--lib","-p","bald-"+crate,
-                            "--","--emit=mir="+str(path)],cwd=ROOT,check=True)
+            emit_mir("bald-" + crate, path)
         src = path.read_text()
         for name in names.split():
             body = re.search(r"^fn (?:<impl at [^\n]*>::)?"+name+r"\(.*?^\}",src,re.M|re.S)

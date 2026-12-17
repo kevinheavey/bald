@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("DynSelectMir.lean")
@@ -141,8 +142,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for c in CRATES:
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-"+c, "--",
-                            "--emit=mir="+str(root/(c+".mir"))], cwd=ROOT, check=True)
+            emit_mir("bald-" + c, root / (c + ".mir"))
         if not args.generate:
             subprocess.run(["lean", "-DwarningAsError=true", "--run",
                             DEST.with_name("DynRustReplay.lean"), root], cwd=ROOT, check=True)

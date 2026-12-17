@@ -16,7 +16,7 @@ structure Region where
   table : List Trace
 
 def runtimeRegion : Region :=
-  ⟨"native-runtime", "run::{closure#16}", none,
+  ⟨"native-runtime", "run::{closure#17}", none,
    [(160, "::from_residual(", .earlyError),
     (282, "::record_cached_dependencies(", .dependencies),
     (291, " = complete_link(", .complete),

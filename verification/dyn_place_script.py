@@ -9,6 +9,7 @@ import tempfile
 
 from dyn_flow import walk
 from dyn_writer import graphs
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynPlaceScriptMir.lean")
@@ -25,8 +26,7 @@ def load(work):
     result = {}
     for name in ("script-operators", "layout-script-pass"):
         path = work / ("plan-" + name + ".mir")
-        subprocess.run(["cargo", "rustc", "--lib", "--locked", "-p", "bald-" + name,
-                        "--", "--emit=mir=" + str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-" + name, path)
         for match in re.finditer(r"^fn ([^\n(]+)\(.*?^}", path.read_text(), re.M | re.S):
             if match[1] in PINS:
                 result[match[1]] = next(iter(graphs(match[0]).values()))

@@ -4,10 +4,10 @@ from copy import deepcopy
 import hashlib
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
-from relr_encode_mir import ROOT, check, functions
+from proof_mir import emit_mir
+from relr_encode_mir import check, functions
 
 DEST = Path(__file__).with_name("DynArchiveMir.lean")
 CRATES = {"group-growing": ("note_definition", "note_reference", "allows", "note"),
@@ -182,8 +182,7 @@ def check_mir(generate=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         for c in CRATES:
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-resolve-"+c, "--",
-                            "--emit=mir="+str(root/f"arch-{c}.mir")], cwd=ROOT, check=True)
+            emit_mir("bald-resolve-" + c, root / f"arch-{c}.mir")
         gs = read(root)
     check(pins(gs) == PINS, "changed archive MIR")
     output = project(gs)

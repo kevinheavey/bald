@@ -9,6 +9,7 @@ import tempfile
 
 from dyn_flow import walk
 from dyn_writer import declarations, graphs
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynTlsLayoutMir.lean")
@@ -37,8 +38,7 @@ def load(work):
     result = {}
     for crate in ("layout-segments", "output-patch", "arithmetic", "output-apply-x86-64"):
         path = work / (crate + ".mir")
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-"+crate,
-                        "--", "--emit=mir="+str(path)], cwd=ROOT, check=True)
+        emit_mir("bald-" + crate, path)
         for m in re.finditer(r"^fn ([^\n(]+)\(.*?^}", path.read_text(), re.M | re.S):
             if m[1] in PINS:
                 g = next(iter(graphs(m[0]).values()))

@@ -10,6 +10,7 @@ import tempfile
 from dyn_backend import branch, digest
 from dyn_writer import ROOT, check, graphs
 from link_probe import artifacts
+from proof_mir import emit_mir
 
 HERE = Path(__file__).resolve().parent
 DEST = HERE / "DynScratchMir.lean"
@@ -29,7 +30,7 @@ PINS = {
     N+"::{closure#6}": "004932a028174e950b9ccc42",
     S: "e6b0ec80269db4906fa158e3",
     S+"::{closure#0}": "709193818df00a3c18f0c78f",
-    "write_payloads": "57a576f0215d6eed0bd34a28",
+    "write_payloads": "ce127512512ffa79957f8a25",
 }
 
 
@@ -144,8 +145,7 @@ if __name__ == "__main__":
         tmp = Path(work)
         if args.check:
             path = tmp/"table.mir"
-            subprocess.run(["cargo","rustc","--lib","--locked","-p","bald-output-dyn-tables",
-                            "--","--emit=mir="+str(path)],cwd=ROOT,check=True)
+            emit_mir("bald-output-dyn-tables", path)
             verify(path)
         else:
             probe(tmp)

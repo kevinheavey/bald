@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from link_dispatch import body, digest, edges
+from proof_mir import emit_mir
 
 OUT = Path(__file__).with_name("LinkAdoptionMir.lean")
 
@@ -213,8 +214,7 @@ def main():
 
         def build(name):
             path = work / f"{name}.mir"
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-" + name, "--",
-                            f"--emit=mir={path}"], cwd=OUT.parent.parent, check=True)
+            emit_mir("bald-" + name, path)
             return path.read_text()
 
         moves, policy = build("elf-replace-moves"), build("performance-policy")

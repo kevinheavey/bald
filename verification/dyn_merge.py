@@ -3,10 +3,10 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
 from dyn_writer import graphs
+from proof_mir import emit_mir
 from relr_encode_mir import ROOT, check
 
 TARGET = Path(__file__).with_name("DynMergeRust.lean")
@@ -218,8 +218,7 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for crate in CRATES:
-            subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-"+crate,
-                            "--", "--emit=mir="+str(root/(crate+".mir"))], cwd=ROOT, check=True)
+            emit_mir("bald-" + crate, root / (crate + ".mir"))
         gs = read(root)
     check(pins(gs) == PINS, "review changed section classification and packing MIR")
     names = (ROOT / "crates/bald-layout-default-names/src/lib.rs").read_text()

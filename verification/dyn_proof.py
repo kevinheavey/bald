@@ -9,7 +9,7 @@ import tempfile
 
 from dyn_publish import fixtures
 from lean_replay import lean_command
-from link_probe import HERE
+from proof_mir import emit_mir
 
 
 def matrix(linker, root):
@@ -72,8 +72,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         mir = root / "loader.mir"
-        subprocess.run(["cargo", "rustc", "--locked", "--lib", "-p", "bald-layout-dyn-loader",
-                        "--", "--emit=mir="+str(mir)], cwd=HERE.parent, check=True)
+        emit_mir("bald-layout-dyn-loader", mir)
 
         def replay(module, path, mode):
             subprocess.run([*lean_command(module), mir, path, mode], cwd=path.parent, check=True)
