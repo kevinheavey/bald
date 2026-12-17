@@ -246,3 +246,42 @@ fn a_member_that_alone_pulled_in_one_with_a_directive_links_in_full() {
     let log = top_stops_calling_w2(true);
     assert!(log.contains("directives, initializers or TLS callbacks would go with it"), "{log}");
 }
+
+/// The IAT directory covers the link's own address tables: one a patch
+/// added in writable storage stays outside it when a later patch retires
+/// another import, so the directory still lies within one section.
+#[test]
+fn retiring_an_import_keeps_the_iat_directory_off_added_tables() {
+    let Some(t) = P::with_extra_tools(&["llvm-dlltool", "llvm-readobj"]) else { return };
+    std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\none\ntwo\nvalue DATA\n").unwrap();
+    run(Command::new("llvm-dlltool")
+        .args(["-m", "i386:x86-64", "-d"])
+        .arg(t.path("provider.def"))
+        .arg("-l")
+        .arg(t.path("provider.lib")));
+    let entry = |calls: &[&str], data: bool| {
+        let calls: String = calls.iter().map(|name| format!("call *__imp_{name}(%rip)\n")).collect();
+        let data = if data { "movq __imp_value(%rip), %rax\n" } else { "" };
+        assemble(&t, "entry", &format!(".text\n.globl entry\nentry: {calls}{data}ret\n"));
+    };
+    let inputs = ["entry.obj", "provider.lib"];
+    entry(&["one", "two"], false);
+    link_incremental(&t, &inputs);
+    for (calls, step) in [(&["one", "two"][..], "a data import added"), (&["one"][..], "an import retired")] {
+        entry(calls, true);
+        let log = link_incremental(&t, &inputs);
+        assert!(log.contains("patch-link"), "{step}: {log}");
+    }
+    let field = |text: &str, name: &str| {
+        let line = text.lines().map(str::trim).find_map(|line| line.strip_prefix(name)).unwrap();
+        u64::from_str_radix(line.trim().trim_start_matches("0x"), 16).unwrap()
+    };
+    let headers = run(Command::new("llvm-readobj").args(["--file-headers", "--sections"]).arg(t.path("app.exe")));
+    let (start, size) = (field(&headers, "IATRVA:"), field(&headers, "IATSize:"));
+    let sections: Vec<&str> = headers.split("Section {").skip(1).collect();
+    let within = sections.iter().any(|section| {
+        let (address, length) = (field(section, "VirtualAddress:"), field(section, "VirtualSize:"));
+        address <= start && start + size <= address + length
+    });
+    assert!(size == 0 || within, "IAT directory {start:#x}+{size:#x} crosses sections:\n{headers}");
+}

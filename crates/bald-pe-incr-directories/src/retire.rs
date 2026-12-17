@@ -84,6 +84,11 @@ fn imports_present(
     let mut found = BTreeSet::new();
     let mut clears = Vec::new();
     let mut live = None::<(u64, u64)>;
+    // The IAT directory covers the link's own address tables, not those a
+    // patch added in writable storage (see `imports`): it keeps within them.
+    let iat_directory = image.read(headers.directory_at(12), 8).ok_or("unreadable IAT data directory")?;
+    let (iat_start, iat_size) = (u64::from(word::<0>(&iat_directory)?), u64::from(word::<4>(&iat_directory)?));
+    let mut covered = None::<(u64, u64)>;
     for row in descriptors.as_chunks::<20>().0 {
         let lookup = u64::from(word::<0>(row)?);
         let address = u64::from(word::<16>(row)?);
@@ -135,9 +140,17 @@ fn imports_present(
                 clears.push((lookup + delta, slot));
             } else {
                 run.get_or_insert(index);
-                live = Some(
-                    live.map_or((slot, slot + 2 * width), |(first, end)| (first.min(slot), end.max(slot + 2 * width))),
-                );
+                let grow =
+                    |range: Option<(u64, u64)>| {
+                        Some(range.map_or((slot, slot + 2 * width), |(first, end)| {
+                            (first.min(slot), end.max(slot + 2 * width))
+                        }))
+                    };
+                live = grow(live);
+                if iat_size == 0 || (iat_start..iat_start + iat_size).contains(&slot) {
+                    covered = grow(covered)
+                        .map(|(first, end)| (first, if iat_size == 0 { end } else { end.min(iat_start + iat_size) }));
+                }
             }
             index = index.checked_add(1).ok_or("import table index overflows")?;
         }
@@ -180,7 +193,7 @@ fn imports_present(
     } else {
         [0, 0]
     };
-    let iat = match live {
+    let iat = match covered {
         Some((first, end)) => [
             u32::try_from(first).map_err(|_| "IAT exceeds PE limits")?,
             u32::try_from(end - first).map_err(|_| "IAT extent exceeds PE limits")?,
