@@ -118,27 +118,21 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
 /// waits.
 #[cfg(unix)]
 pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
-    use std::os::fd::AsRawFd as _;
+    use nix::{
+        errno::Errno,
+        sys::signal::{Signal, kill},
+        unistd::{Pid, read},
+    };
+    use std::os::fd::{AsRawFd as _, IntoRawFd as _};
     // The child has only the forking thread: a lock another one held (a
     // thread pool starting, an allocator) would stay held there, and the
     // link would wait on it for ever. Such a process links in place.
     if other_threads() {
         return None;
     }
+    // The pipe is close-on-exec so a plugin host cannot keep the parent waiting.
+    let (reader, writer) = std::io::pipe().ok()?;
     unsafe {
-        let mut fds = [0i32; 2];
-        if libc::pipe(fds.as_mut_ptr()) != 0 {
-            return None;
-        }
-        // A plugin-host exec must not leave this pipe in its descendants.
-        // EOF makes the parent waitpid the same PID for its final exit status.
-        if libc::fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC) < 0
-            || libc::fcntl(fds[1], libc::F_SETFD, libc::FD_CLOEXEC) < 0
-        {
-            libc::close(fds[0]);
-            libc::close(fds[1]);
-            return None;
-        }
         // An ignored SIGCHLD, inherited from a build tool, has the kernel
         // reap the child itself: waitpid would fail and leave `status` zero,
         // reporting a failed link as success.
@@ -147,17 +141,15 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
         // own getppid would otherwise read as the reaper, and the child would
         // outlive it.
         #[cfg(target_os = "linux")]
-        let parent = libc::getpid();
+        let parent = nix::unistd::getpid();
         let pid = libc::fork();
         if pid < 0 {
-            libc::close(fds[0]);
-            libc::close(fds[1]);
             return None; // fork failed; just link in-process
         }
         if pid > 0 {
             // Parent: wait for the success byte. The handler lets the read
             // return EINTR instead of the signal killing the parent outright.
-            libc::close(fds[1]);
+            drop(writer);
             // The parent always leaves through _exit, so the owning File is
             // never dropped and this descriptor is not closed twice.
             if let Some(file) = child_only {
@@ -172,18 +164,10 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
             release::release_file_pages();
             let mut buf = [0u8; 1];
             loop {
-                let n = libc::read(fds[0], buf.as_mut_ptr().cast(), 1);
-                if n == 1 {
-                    libc::_exit(0); // output is on disk; child cleans up
-                }
-                if n == 0 {
-                    break; // child died without signaling
-                }
-                if n < 0 && errno() != libc::EINTR {
-                    break;
-                }
-                if INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed) != 0 {
-                    break;
+                match read(&reader, &mut buf) {
+                    Ok(1) => libc::_exit(0), // output is on disk; child cleans up
+                    Err(Errno::EINTR) if INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed) == 0 => continue,
+                    _ => break,
                 }
             }
             let mut status = 0;
@@ -192,7 +176,7 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
                 // Let the child remove its own working files (side outputs
                 // too), then insist. Never signal it once reaped: its pid may
                 // name another process by then.
-                libc::kill(pid, libc::SIGTERM);
+                let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
                 for _ in 0..200 {
                     if libc::waitpid(pid, &mut status, libc::WNOHANG) == pid {
                         reaped = true;
@@ -201,7 +185,7 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
                     libc::usleep(10_000);
                 }
                 if !reaped {
-                    libc::kill(pid, libc::SIGKILL);
+                    let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
                 }
             }
             while !reaped && libc::waitpid(pid, &mut status, 0) < 0 && errno() == libc::EINTR {}
@@ -229,13 +213,13 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
         // `notify_parent` lifts this before releasing the parent.
         #[cfg(target_os = "linux")]
         {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            if libc::getppid() != parent {
+            let _ = nix::sys::prctl::set_pdeathsig(Signal::SIGKILL);
+            if nix::unistd::getppid() != parent {
                 libc::_exit(1);
             }
         }
-        libc::close(fds[0]);
-        Some(fds[1])
+        drop(reader);
+        Some(writer.into_raw_fd())
     }
 }
 
@@ -278,9 +262,7 @@ pub fn notify_parent(fd: i32) -> std::io::Result<()> {
         std::io::stderr().flush()?;
         // The parent exits on the success byte; teardown must outlive it.
         #[cfg(target_os = "linux")]
-        unsafe {
-            libc::prctl(libc::PR_SET_PDEATHSIG, 0);
-        }
+        let _ = nix::sys::prctl::set_pdeathsig(None);
         let byte = 1u8;
         loop {
             let written = unsafe { libc::write(fd, (&raw const byte).cast(), 1) };

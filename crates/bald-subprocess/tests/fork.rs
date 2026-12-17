@@ -24,6 +24,12 @@ fn main() {
             }
             std::process::exit(5);
         }
+        // A failure during teardown comes after the parent has been released.
+        Ok("success") => {
+            let fd = bald_subprocess::fork_early_exit(out).unwrap();
+            bald_subprocess::notify_parent(fd).unwrap();
+            std::process::exit(3);
+        }
         // Beside another thread the link stays in this process.
         Ok("threaded") => {
             let (_stop, wait) = std::sync::mpsc::channel::<()>();
@@ -52,7 +58,8 @@ fn main() {
     };
     assert_eq!(run("alone"), Some(3), "a failed link fails when SIGCHLD is ignored");
     assert_eq!(run("threaded"), Some(4), "a process with other threads does not fork");
-    println!("fork: 2 checks passed");
+    assert_eq!(run("success"), Some(0), "the completion byte releases the parent before teardown");
+    println!("fork: 3 checks passed");
 }
 
 #[cfg(not(unix))]

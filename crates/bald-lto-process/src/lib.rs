@@ -1,6 +1,10 @@
 //! Prestart a plugin host before threads; late discoveries use a fresh exec.
 #![cfg(unix)]
 use anyhow::{Context, Result};
+use nix::{
+    sys::signal::{Signal, kill},
+    unistd::Pid,
+};
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::{
@@ -15,7 +19,7 @@ use std::{
 
 static EARLY: bald_par::Mutex<Option<(Process, File)>> = bald_par::Mutex::new(None);
 enum Kind {
-    Fork(libc::pid_t),
+    Fork(Pid),
     Exec(Child),
 }
 pub struct Process(Option<Kind>);
@@ -23,10 +27,7 @@ impl Process {
     pub fn kill(&mut self) -> io::Result<()> {
         match self.0.as_mut().ok_or_else(|| io::Error::other("LTO worker was already reaped"))? {
             Kind::Exec(child) => child.kill(),
-            Kind::Fork(pid) => {
-                // SAFETY: this is our unreaped child, so its PID cannot be reused.
-                if unsafe { libc::kill(*pid, libc::SIGKILL) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
-            }
+            Kind::Fork(pid) => kill(*pid, Signal::SIGKILL).map_err(io::Error::from),
         }
     }
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
@@ -35,7 +36,7 @@ impl Process {
             Kind::Fork(pid) => loop {
                 let mut status = 0;
                 // SAFETY: status is writable; pid is this owned, unreaped child.
-                if unsafe { libc::waitpid(*pid, &mut status, 0) } >= 0 {
+                if unsafe { libc::waitpid(pid.as_raw(), &mut status, 0) } >= 0 {
                     break Ok(ExitStatus::from_raw(status));
                 }
                 let error = io::Error::last_os_error();
@@ -107,7 +108,7 @@ pub unsafe fn prepare(worker: fn(File) -> Result<()>) -> Option<Prepared> {
         std::process::exit(code);
     }
     drop(child);
-    let early = (Process(Some(Kind::Fork(pid))), parent);
+    let early = (Process(Some(Kind::Fork(Pid::from_raw(pid)))), parent);
     EARLY.with(|slot| *slot = Some(early));
     Some(Prepared)
 }
@@ -124,10 +125,7 @@ pub fn spawn(argument: &str) -> Result<(Process, File)> {
     // backend pool from it).
     #[cfg(target_os = "linux")]
     if let Some(cpus) = bald_pool_topology::inherited_cpus() {
-        use nix::{
-            sched::{CpuSet, sched_setaffinity},
-            unistd::Pid,
-        };
+        use nix::sched::{CpuSet, sched_setaffinity};
         let mut mask = CpuSet::new();
         for &cpu in cpus {
             let _ = mask.set(cpu);

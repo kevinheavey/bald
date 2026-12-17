@@ -1719,6 +1719,7 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -4958,6 +4959,7 @@ dependencies = [
  "bald-env",
  "bald-output-stage",
  "libc",
+ "nix",
  "windows-sys",
 ]
 

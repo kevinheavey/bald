@@ -1,14 +1,20 @@
 //! Release a prepared child immediately before exec, stop when its exit event
 //! is observed, then reap and drain outside timing. This is not spawn timing.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use nix::{
+    errno::Errno,
+    poll::{PollFd, PollFlags, poll},
+    sys::signal::{Signal, kill, killpg},
+    unistd::{Pid, pipe, read, write},
+};
 use std::{
     collections::BTreeMap,
     ffi::{CString, OsString},
     fs::File,
     io::{Read, Seek, SeekFrom},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
     path::Path,
@@ -39,29 +45,18 @@ pub fn check_interrupted() -> Result<()> {
     Ok(())
 }
 
-fn pipe() -> Result<(OwnedFd, OwnedFd)> {
-    let mut fds = [0; 2];
-    // SAFETY: successful pipe returns two new descriptors, each owned once.
-    unsafe {
-        ensure!(libc::pipe(fds.as_mut_ptr()) == 0, "pipe: {}", std::io::Error::last_os_error());
-        Ok((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])))
-    }
-}
-
-fn readable(fd: i32, deadline: Instant) -> Result<bool> {
+fn readable(fd: &OwnedFd, deadline: Instant) -> Result<bool> {
+    let mut fds = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
     loop {
         check_interrupted()?;
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(false);
         }
-        let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        let result = unsafe { libc::poll(&mut poll, 1, left.as_millis().clamp(1, 100) as i32) };
-        if result > 0 {
-            return Ok(true);
-        }
-        if result < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            bail!("poll: {}", std::io::Error::last_os_error());
+        match poll(&mut fds, left.as_millis().clamp(1, 100) as u16) {
+            Ok(0) | Err(Errno::EINTR) => continue,
+            Ok(_) => return Ok(true),
+            Err(error) => return Err(std::io::Error::from(error)).context("poll"),
         }
     }
 }
@@ -119,15 +114,14 @@ fn drain(pid: i32, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     loop {
         while reap::<{ libc::WNOHANG }>(-pid)?.0 > 0 {}
-        if unsafe { libc::kill(-pid, 0) } < 0 {
-            match std::io::Error::last_os_error().raw_os_error() {
-                Some(libc::ESRCH) => return Ok(()),
-                // macOS reports a group whose last members are exiting
-                // orphans, not yet reaped by launchd, as not ours to signal.
-                // They are gone once it reaps them; wait for that.
-                Some(libc::EPERM) if cfg!(target_os = "macos") => {}
-                _ => anyhow::bail!("cannot verify descendant exit"),
+        if let Err(error) = killpg(Pid::from_raw(pid), None) {
+            if error == Errno::ESRCH {
+                return Ok(());
             }
+            // macOS reports a group whose last members are exiting
+            // orphans, not yet reaped by launchd, as not ours to signal.
+            // They are gone once it reaps them; wait for that.
+            ensure!(cfg!(target_os = "macos") && error == Errno::EPERM, "cannot verify descendant exit");
         }
         ensure!(Instant::now() < deadline, "descendants did not drain");
         check_interrupted()?;
@@ -144,13 +138,10 @@ impl Drop for Child {
         if self.pid > 0 {
             // Only this launch's process group. Also kill the PID if setup failed
             // before setpgid. Reap while still owning the PID, before it can reuse.
-            unsafe {
-                libc::kill(-self.pid, libc::SIGKILL);
-            }
+            let pid = Pid::from_raw(self.pid);
+            let _ = killpg(pid, Signal::SIGKILL);
             if !self.reaped {
-                unsafe {
-                    libc::kill(self.pid, libc::SIGKILL);
-                }
+                let _ = kill(pid, Signal::SIGKILL);
                 let _ = reap::<0>(self.pid);
             }
             let _ = drain(self.pid, Duration::from_secs(2));
@@ -182,12 +173,12 @@ pub fn run(
     let mut envp: Vec<_> = env.iter().map(|s| s.as_ptr()).collect();
     envp.push(std::ptr::null());
     let cwd = CString::new(cwd.as_os_str().as_bytes())?;
-    let (ready_r, ready_w) = pipe()?;
-    let (go_r, go_w) = pipe()?;
+    let (ready_r, ready_w) = pipe().context("pipe")?;
+    let (go_r, go_w) = pipe().context("pipe")?;
     let null = File::options().write(true).open("/dev/null")?;
     let mut errors = tempfile::tempfile()?;
     #[cfg(target_os = "linux")]
-    ensure!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } == 0, "enable descendant reaping");
+    nix::sys::prctl::set_child_subreaper(true).context("enable descendant reaping")?;
     let pid = unsafe { libc::fork() };
     ensure!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
     if pid == 0 {
@@ -220,17 +211,13 @@ pub fn run(
     let mut child = Child { pid, reaped: false };
     drop(ready_w);
     drop(go_r);
-    ensure!(readable(ready_r.as_raw_fd(), Instant::now() + timeout)?, "launcher setup timed out");
-    let mut ready = 0_u8;
-    ensure!(
-        unsafe { libc::read(ready_r.as_raw_fd(), (&raw mut ready).cast(), 1) } == 1 && ready == b'R',
-        "launcher setup failed"
-    );
+    ensure!(readable(&ready_r, Instant::now() + timeout)?, "launcher setup timed out");
+    let mut ready = [0];
+    ensure!(read(&ready_r, &mut ready) == Ok(1) && ready == *b"R", "launcher setup failed");
     let event = exit_event(pid)?;
     let started = Instant::now();
-    let go = b'G';
-    ensure!(unsafe { libc::write(go_w.as_raw_fd(), (&raw const go).cast(), 1) } == 1, "release child");
-    ensure!(readable(event.as_raw_fd(), started + timeout)?, "command timed out");
+    ensure!(write(&go_w, b"G") == Ok(1), "release child");
+    ensure!(readable(&event, started + timeout)?, "command timed out");
     // Status collection is not command execution. In particular, a delayed
     // reap must not inflate the measured interval after observing exit.
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
@@ -278,6 +265,12 @@ mod tests {
     }
 
     #[test]
+    fn signal_death_reports_the_negative_signal_number() {
+        let (_, code, _) = shell("kill -TERM $$", 5.0).unwrap();
+        assert_eq!(code, -libc::SIGTERM);
+    }
+
+    #[test]
     fn reaping_is_outside_timing() {
         REAP_DELAY.with(|delay| delay.set(Duration::from_millis(200)));
         let start = Instant::now();
@@ -302,7 +295,6 @@ mod tests {
         let error = shell(&script, 0.1).unwrap_err();
         assert!(error.to_string().contains("timed out"));
         let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
-        assert_eq!(unsafe { libc::kill(-pid, 0) }, -1);
-        assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        assert_eq!(killpg(Pid::from_raw(pid), None), Err(Errno::ESRCH));
     }
 }

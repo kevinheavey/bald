@@ -342,9 +342,8 @@ fn alive(pid: u32) -> bool {
         let Ok(pid) = libc::pid_t::try_from(pid) else {
             return true;
         };
-        // SAFETY: signal 0 only checks that the process exists.
-        let exists = unsafe { libc::kill(pid, 0) } == 0;
-        exists || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+        use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+        kill(Pid::from_raw(pid), None) != Err(Errno::ESRCH)
     }
     #[cfg(windows)]
     {

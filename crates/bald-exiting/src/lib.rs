@@ -160,9 +160,8 @@ mod linux {
     }
 
     fn alive(pid: u32) -> bool {
-        // SAFETY: signal 0 only checks that the process exists.
-        let sent = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
-        sent || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+        matches!(kill(Pid::from_raw(pid as libc::pid_t), None), Ok(()) | Err(Errno::EPERM))
     }
 
     pub(super) fn register() {
