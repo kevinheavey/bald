@@ -116,6 +116,21 @@ fn riscv_plt_reach(arch: Arch, plt: &OutputSection, got_plt: &OutputSection, ent
     )))
 }
 
+/// Each ppc64 call stub loads its `.got.plt` slot TOC-relative with an
+/// `addis`/`ld` pair (+-2 GiB), which a linker script can exceed: refuse
+/// rather than wrap, as GNU ld does.
+fn ppc64_plt_reach(got_plt: &OutputSection, got_addr: u64) -> Result<()> {
+    let toc = got_addr + bald_elf_ppc64::TOC_BIAS;
+    let reach = |slot: u64| bald_elf_ppc64::fits_ha(slot.wrapping_sub(toc) as i64);
+    if got_plt.size == 0 || reach(got_plt.addr) && reach(got_plt.addr + got_plt.size - 8) {
+        return Ok(());
+    }
+    Err(bald_error::unsupported(format!(
+        "linkage table error: .got.plt at {:#x} is out of reach of the TOC at {toc:#x}",
+        got_plt.addr
+    )))
+}
+
 #[inline]
 fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3], emission: Emission<'_>) -> Result<()> {
     if rela_plt
@@ -137,6 +152,9 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
         power10: layout.ppc64_power10_stubs,
         canonical_plts: layout.canonical_plts,
     };
+    if arch.is_ppc64() {
+        ppc64_plt_reach(got_plt, layout.got_addr)?;
+    }
     match arch {
         Arch::Ppc64 => bald_output_plt_ppc64::write_plt::<bald_elf_ppc64::V2>(
             out,
