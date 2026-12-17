@@ -70,15 +70,22 @@ pub fn find_reexport_search(
     let marker = format!("/{stem}.framework/");
     if let Some(at) = install.rfind(&marker) {
         let relative = &install[at + 1..];
+        // Its versioned path, then the framework's top level, which is
+        // where ld64's findFramework looks (an SDK lists only that).
+        let top = format!("{stem}.framework/{stem}");
         for dir in search.dirs(frameworks, ["Library/Frameworks", "System/Library/Frameworks"]) {
-            let candidate = dir.join(relative);
-            for path in [candidate.with_extension("tbd"), candidate] {
-                if exists(&path) {
-                    return Some(path);
+            for candidate in [dir.join(relative), dir.join(&top)] {
+                for path in [candidate.with_extension("tbd"), candidate] {
+                    if exists(&path) {
+                        return Some(path);
+                    }
                 }
             }
         }
-    } else {
+    } else if !(install.ends_with(".dylib") && install.contains(".framework/")) {
+        // A library inside a framework (OpenGL's libGL) is never searched
+        // for in -L, as ld64 skips it there: another one of that name
+        // (X11's libGL) is not it.
         for dir in search.dirs(libraries, ["usr/lib", "usr/local/lib"]) {
             for extension in ["tbd", "dylib", "so"] {
                 let path = dir.join(format!("{stem}.{extension}"));

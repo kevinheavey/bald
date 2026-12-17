@@ -24,6 +24,30 @@ fn basename_search_keeps_directory_order_and_framework_versions() {
     assert_eq!(found, Some(PathBuf::from("two/Foo.framework/Versions/A/Foo.tbd")));
 }
 
+/// As ld64: a re-exported framework is also found by its top-level stub,
+/// and a library inside a framework is never taken from -L.
+#[test]
+fn framework_reexports_follow_ld64_search() {
+    let search = Search {
+        missing: None,
+        syslibroot: &[],
+        dylibs_first: true,
+        archives_only: false,
+        no_defaults: true,
+        print: false,
+    };
+    let dirs = [PathBuf::from("fw")];
+    let found = find_reexport_search("/Library/Frameworks/Sub.framework/Versions/A/Sub", &[], &dirs, &search, |p| {
+        p == Path::new("fw/Sub.framework/Sub.tbd")
+    });
+    assert_eq!(found, Some(PathBuf::from("fw/Sub.framework/Sub.tbd")));
+    let install = "/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib";
+    let found = find_reexport_search(install, &[PathBuf::from("x11")], &[], &search, |p| {
+        p == Path::new("x11/libGL.tbd") || p == Path::new("x11/libGL.dylib")
+    });
+    assert_eq!(found, None);
+}
+
 #[test]
 fn stub_rpaths_filter_targets_and_expand_loader_path() {
     let stub = br#"{"tapi_tbd_version":5,"main_library":{"rpaths":[{"targets":["arm64-macos"],"paths":["bad"]},{"targets":[],"paths":["empty"]},{"targets":["x86_64-macos"],"paths":["@loader_path/deps"]}]}}"#;
