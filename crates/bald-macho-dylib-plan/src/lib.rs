@@ -135,8 +135,14 @@ pub fn plan_with_previous(
         // newly weak library and its outgoing edges once, including cycles.
         let mut heads = vec![usize::MAX; uses.len()];
         let mut edges = Vec::new();
+        // Only a library the weak one linked implicitly inherits its
+        // weakness: one the command line links in its own right keeps the
+        // strength asked for, wherever it appears (an explicit input after
+        // its re-exporter also has a `reexport_parent`, for lookup order).
         for (index, input_use) in input_uses.iter().take(canonical.len()).enumerate() {
-            if let Some(parent) = input_use.reexport_parent.and_then(|parent| canonical.get(parent)) {
+            if input_use.autolinked
+                && let Some(parent) = input_use.reexport_parent.and_then(|parent| canonical.get(parent))
+            {
                 edges.push((canonical[index], heads[*parent]));
                 heads[*parent] = edges.len() - 1;
             }

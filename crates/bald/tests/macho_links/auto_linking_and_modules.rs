@@ -378,6 +378,72 @@ fn an_umbrella_reexports_its_sub_frameworks() {
     }
 }
 
+/// Only the parent umbrella a stub names for the link's target, in its own
+/// main library, makes it a sub-framework: an entry for another
+/// architecture, or an inlined library's, re-exported it (or, listed
+/// first, kept the right entry from doing so).
+#[test]
+fn stub_umbrellas_count_only_for_the_linked_target() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let v4 = |first: &str, second: &str| {
+        format!(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: /Fw/V4.framework/V4\n\
+             parent-umbrella:\n  - targets: [ x86_64-macos ]\n    umbrella: {first}\n  - targets: [ arm64-macos ]\n    \
+             umbrella: {second}\nexports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _stubbed ]\n...\n"
+        )
+    };
+    let inlined = r#"{"tapi_tbd_version": 5, "main_library": {"target_info": [{"target": "arm64-macos"}],
+        "install_names": [{"name": "/Fw/V5.framework/V5"}], "exported_symbols": [{"text": {"global": ["_stubbed"]}}]},
+        "libraries": [{"target_info": [{"target": "arm64-macos"}], "install_names": [{"name": "/Fw/In.framework/In"}],
+        "parent_umbrellas": [{"umbrella": "Umb"}]}]}"#;
+    let main = t.compile(&["clang", "-target", &tgt], "umb.c", "int umb(void) { return 0; }\n", &[]);
+    for (stub, reexported) in [(v4("Umb", "Other"), false), (v4("Other", "Umb"), true), (inlined.to_owned(), false)] {
+        let path = t.path("Lib.tbd");
+        std::fs::write(&path, &stub).unwrap();
+        let flags = ["-dylib", "-install_name", "/Fw/Umb.framework/Umb"];
+        let (out_path, out) = link_with_puts(&t, "Umb", "arm64", &[&main, &path], &flags, "1");
+        assert!(out.status.success(), "{stub}: {}", String::from_utf8_lossy(&out.stderr));
+        let loads = dylib_loads(&out_path);
+        let library = loads.iter().find(|(_, name)| name.starts_with("/Fw/V")).expect("the stub is linked");
+        assert_eq!(library.0 == "LC_REEXPORT_DYLIB", reexported, "{stub}: {loads:?}");
+    }
+}
+
+/// A weak library's re-exports are weak only where it links them
+/// implicitly: one the command line also links strongly stays strong,
+/// before or after its re-exporter (`-weak-lA -lB` made libB weak).
+#[test]
+fn explicit_libraries_keep_their_strength_beside_a_weak_reexporter() {
+    let Some(t) = Md::with_tools() else { return };
+    let tgt = target("arm64");
+    let b = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /usr/lib/libB.dylib\n\
+             exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _b ]\n...\n";
+    let a = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /x/libA.dylib\n\
+             reexported-libraries:\n  - targets: [ arm64-macos ]\n    libraries: [ /usr/lib/libB.dylib ]\n\
+             exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _a ]\n...\n";
+    std::fs::create_dir_all(t.path("sdk/usr/lib")).unwrap();
+    for (path, text) in [("sdk/usr/lib/libB.tbd", b), ("sdk/libB.tbd", b), ("sdk/libA.tbd", a)] {
+        std::fs::write(t.path(path), text).unwrap();
+    }
+    let main = t.compile(
+        &["clang", "-target", &tgt],
+        "main.c",
+        "int a(void), b(void);\nint main(void) { return a() + b(); }\n",
+        &[],
+    );
+    let root = t.path("sdk");
+    for order in [["-weak-lA", "-lB"], ["-lB", "-weak-lA"]] {
+        let flags = [order[0], order[1], "-syslibroot", root.to_str().unwrap()];
+        let (out_path, out) = link_with_puts(&t, "out", "arm64", &[&main], &flags, "1");
+        assert!(out.status.success(), "{order:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let loads = dylib_loads(&out_path);
+        let command = |library: &str| loads.iter().find(|(_, name)| name == library).map(|(cmd, _)| cmd.as_str());
+        assert_eq!(command("/usr/lib/libB.dylib"), Some("LC_LOAD_DYLIB"), "{order:?}: {loads:?}");
+        assert_eq!(command("/x/libA.dylib"), Some("LC_LOAD_WEAK_DYLIB"), "{order:?}: {loads:?}");
+    }
+}
+
 /// Turn `path`'s compressed link-edit data into classic: renumber its
 /// `LC_DYLD_INFO_ONLY` as an ignored `LC_IDENT`, so readers take exports
 /// from the symbol table, as from a dylib built before macOS 10.6.

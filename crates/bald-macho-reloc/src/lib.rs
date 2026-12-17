@@ -606,11 +606,12 @@ pub fn apply_relocs_x86_64(
                 let v = context
                     .symbol_plus(oi, external_symbol_id, implicit as i64)
                     .unwrap_or_else(|| s.wrapping_add(implicit));
-                // A 4-byte field takes an unsigned 32-bit value, as lld checks.
-                if w == FieldWidth::FOUR && u32::try_from(v).is_err() {
+                // A 4-byte field takes an unsigned address or a signed 32-bit
+                // constant, such as a negative absolute symbol (as in ld64).
+                if w == FieldWidth::FOUR && v > u64::from(u32::MAX) && i32::try_from(v as i64).is_err() {
                     bail!(
                         "{}: relocation UNSIGNED at {:#x} is out of range: {v:#x} does not \
-                         fit an unsigned 32-bit field",
+                         fit a 32-bit field",
                         obj.name,
                         out_addr + r.r_address as u64
                     );

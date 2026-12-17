@@ -12267,6 +12267,7 @@ version = "1.0.0"
 dependencies = [
  "bald-macho-fat",
  "bald-macho-types",
+ "serde_json",
 ]
 
 [[package]]

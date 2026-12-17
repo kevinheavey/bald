@@ -1303,3 +1303,22 @@ fn arm64e_personality_slots_are_signed() {
         assert_eq!(word >> 32 & 0x7ffff, 1 << 16, "key IA, address diversity, no discriminator: {word:#x}");
     }
 }
+
+/// A 4-byte absolute field may hold a negative constant, such as an
+/// absolute symbol another object defines (as in ld64); it was refused as
+/// not fitting an unsigned 32-bit field.
+#[test]
+fn four_byte_fields_take_negative_absolute_constants() {
+    skip_unless!(have_tools(), "skipping: arm64 cross toolchain unavailable");
+    let t = Md::new();
+    let user = t.cc_for(
+        "x86_64-apple-macos11",
+        "use.s",
+        ".text\n.globl _main\n_main: ret\n.data\n.globl _table\n_table: .long _neg\n.long _abs - 0x10000\n",
+    );
+    let defs = t.cc_for("x86_64-apple-macos11", "defs.s", ".globl _neg, _abs\n_neg = -5\n_abs = 0x100\n");
+    let exe = t.link_ok(&[&user, &defs], &["-static", "-e", "_main"]);
+    let table = sym_addr(&exe, "_table");
+    let words = read_at_vmaddr(&std::fs::read(&exe).unwrap(), table, 8).unwrap();
+    assert_eq!((Le::get_at::<i32>(&words, 0), Le::get_at::<i32>(&words, 4)), (-5, 0x100 - 0x10000));
+}
