@@ -261,6 +261,12 @@ RS
     sed -n '/^enum SlotKind {/,/^}/p' "$tls"
     echo '#[derive(Clone,Copy,PartialEq)]'
     sed -n '/^enum Change {/,/^}/p; /^impl Own {/,/^}/p; /^pub fn refill(/,/^}/p; /^fn told(/,/^}/p' "$tls"
+    # Local TLS row edits and the addend address of an out-of-line edit.
+    sed -n '/^enum SlotEdit {/,/^}/p; /^fn matches_slot(/,/^}/p; /^fn edit_slot(/,/^}/p; /^fn lazy_offset(/,/^}/p' "$tls"
+    # The two optional positions are the only Entry fields used after sorting.
+    dynsym="$root/crates/bald-elf-replace-dynsym/src/lib.rs"
+    sed -n '/^struct Entry {/,/^}/ { /symbol: /d; /hash: /d; p; }
+        /^fn map_exports(/,/^}/p; /^fn symbol_indices(/,/^}/p' "$dynsym"
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -298,9 +304,9 @@ for mode in no yes; do
             [[ -f $template ]] || continue
             if [[ $mod == FunsExternal ]]; then
                 # Keep only the unrelated hash declaration. Supply local
-                # contracts for sorting, partitioning and binary search.
+                # contracts for ordering, vector operations and slice searches.
                 sed '/^axiom Isize.Insts.CoreHashHash.hash/{n;q;}' "$template" > "BaldElfRelr/$mod.lean"
-                cat "$root/verification/aeneas/RelrOrderingStd.lean" >> "BaldElfRelr/$mod.lean"
+                cat "$root/verification/aeneas/"Relr{Ordering,Plan}Std.lean >> "BaldElfRelr/$mod.lean"
             else
                 cp "$template" "BaldElfRelr/$mod.lean"
             fi
@@ -318,7 +324,7 @@ for mode in no yes; do
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity \
         RelrOrder RelrWire RelrResidual RelrMapped RelrSections \
         RelrSparseBounds RelrSparseIter RelrSparseLoops RelrSparseFill \
-        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrRetell RelrMixed; do
+        RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrIndex RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -328,7 +334,8 @@ for mode in no yes; do
         tableLookup relativeRecords restartTable restartRecords checkpointTable rewriteTable restartEdit rewriteFile replayEdits \
         mappedBounds arrayBounds elfIdentity orderedRows encodeRow residualWrites mappedStore sectionBounds \
         sparseAdmission sparseTransfers sparseStage sparseWrites sparseResult Changes.symbolEq Changes.payloadEq \
-        Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq Changes.rebuildEq Mixed.routeEq \
+        Changes.checkpoint Changes.bypass Changes.keepSymbolEq Changes.rowTestEq \
+        Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done

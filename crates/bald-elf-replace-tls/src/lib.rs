@@ -111,6 +111,40 @@ pub fn refill(machine: Machine, own: Own) -> (Vec<Rela>, Option<(u64, u64)>) {
     }
 }
 
+enum SlotEdit {
+    Complete,
+    Missing,
+    Lazy(u32, i64),
+}
+
+fn matches_slot(record: &Rela, slot: u64, kind: u32) -> bool {
+    record.offset == slot && record.kind == kind && record.sym == 0
+}
+
+fn edit_slot(own: Own, module: u32, thread_offset: u32, told: Vec<Rela>, records: &mut Vec<Rela>) -> SlotEdit {
+    if own.created() {
+        records.extend(told);
+        return SlotEdit::Complete;
+    }
+    let kind = if own.pair() { module } else { thread_offset };
+    if own.removed() {
+        let before = records.len();
+        records.retain(|record| !matches_slot(record, own.slot, kind));
+        return if records.len() == before { SlotEdit::Missing } else { SlotEdit::Complete };
+    }
+    let Some(row) = told.first() else { return SlotEdit::Complete };
+    if let Some(i) = records.iter().position(|r| matches_slot(r, own.slot, kind)) {
+        records[i].addend = row.addend;
+        SlotEdit::Complete
+    } else {
+        SlotEdit::Lazy(kind, row.addend)
+    }
+}
+
+fn lazy_offset(offset: u64, at: usize) -> u64 {
+    offset + (at * RELA_SIZE + 16) as u64
+}
+
 /// Tell the loader where each such slot's variable is now, in `records`,
 /// the table a patch writes whole: a slot that goes loses its record, one
 /// refilled has its addend changed, one made gets a record. A slot the
@@ -123,31 +157,17 @@ pub fn retell(image: &Image<'_>, own: &[Own], records: &mut Vec<Rela>, writes: &
         image.elf.find(b".rela.plt").map(|i| (image.elf.sections[i].offset, image.elf.bytes(i).unwrap_or_default()));
     let (module, _, thread_offset, _) = self::told(machine);
     for &own in own {
-        let kind = if own.pair() { module } else { thread_offset };
-        let same = |record: &Rela| record.offset == own.slot && record.kind == kind && record.sym == 0;
-        let told = refill(machine, own).0;
-        let before = records.len();
-        if own.created() {
-            records.extend(told);
-            continue;
-        }
-        if own.removed() {
-            records.retain(|record| !same(record));
-        } else if let (Some(told), Some(record)) = (told.first(), records.iter_mut().find(|record| same(record))) {
-            record.addend = told.addend;
-            continue;
-        }
-        let Some(told) = told.first().filter(|_| !own.removed()) else {
-            if own.removed() && records.len() == before {
-                return Err("a thread-local slot that goes is told to the loader elsewhere".into());
-            }
-            continue;
+        let (kind, addend) = match edit_slot(own, module, thread_offset, refill(machine, own).0, records) {
+            SlotEdit::Complete => continue,
+            SlotEdit::Missing => return Err("a thread-local slot that goes is told to the loader elsewhere".into()),
+            SlotEdit::Lazy(kind, addend) => (kind, addend),
         };
         let (offset, table) = lazy.ok_or("a refilled thread-local slot has no relocation")?;
         let entries = table.as_chunks::<RELA_SIZE>().0.iter().map(|record| Rela::read(record, 0));
-        let at = entries.into_iter().position(|record| record.is_some_and(|record| same(&record)));
+        let at =
+            entries.into_iter().position(|record| record.is_some_and(|record| matches_slot(&record, own.slot, kind)));
         let at = at.ok_or("a refilled thread-local slot has no relocation")?;
-        writes.put(offset + (at * RELA_SIZE + 16) as u64, told.addend.to_le_bytes().to_vec());
+        writes.put(lazy_offset(offset, at), addend.to_le_bytes().to_vec());
     }
     Ok(())
 }
@@ -545,7 +565,33 @@ impl Rebuilt {
 
 #[cfg(test)]
 mod tests {
-    use super::Rebuilt;
+    use super::{Change, Machine, Own, Rebuilt, Rela, SlotEdit, SlotKind, edit_slot, lazy_offset, refill, told};
+
+    #[test]
+    fn update_the_first_local_match_but_remove_all_local_matches() {
+        let machine = Machine::Aarch64;
+        let (module, _, thread_offset, _) = told(machine);
+        let slot = Own { slot: 32, kind: SlotKind::Pair, change: Change::Existing(42) };
+        let hit = Rela { offset: slot.slot, sym: 0, kind: module, addend: 7 };
+        let named = Rela { sym: 1, ..hit };
+        let other = Rela { kind: thread_offset, ..hit };
+        let mut rows = vec![named, other, hit, hit];
+        let apply = |own, rows: &mut Vec<Rela>| edit_slot(own, module, thread_offset, refill(machine, own).0, rows);
+        assert!(matches!(apply(slot, &mut rows), SlotEdit::Complete));
+        assert_eq!(rows, [named, other, Rela { addend: 42, ..hit }, hit]);
+
+        let remove = Own { change: Change::Removed, ..slot };
+        assert!(matches!(apply(remove, &mut rows), SlotEdit::Complete));
+        assert_eq!(rows, [named, other]);
+        assert!(matches!(apply(remove, &mut rows), SlotEdit::Missing));
+        assert!(matches!(apply(slot, &mut rows), SlotEdit::Lazy(kind, 42) if kind == module));
+        assert_eq!(rows, [named, other]);
+        assert_eq!(lazy_offset(128, 2), 192);
+
+        let create = Own { change: Change::Created(7), ..slot };
+        assert!(matches!(apply(create, &mut rows), SlotEdit::Complete));
+        assert_eq!(rows, [named, other, hit]);
+    }
 
     #[test]
     fn a_template_is_initialized_data_then_zeroed_data_each_aligned() {

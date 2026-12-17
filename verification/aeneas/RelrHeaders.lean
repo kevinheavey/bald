@@ -39,7 +39,7 @@ private theorem one (s : Slice Std.U8) (base i : Std.Usize)
 
 private abbrev rangeIt := IteratorRange StepUsize
 
-private theorem nextIndex (i n : Std.Usize) (lt : i.val < n.val) :
+theorem nextIndex (i n : Std.Usize) (lt : i.val < n.val) :
     ∃ j : Std.Usize, j.val = i.val + 1 ∧
       core.iter.range.IteratorRange.next StepUsize ⟨i, n⟩ = ok (some i, ⟨j, n⟩) := by
   have max := UScalar.hmax n
@@ -47,7 +47,7 @@ private theorem nextIndex (i n : Std.Usize) (lt : i.val < n.val) :
   simp [core.iter.range.IteratorRange.next, UScalarStep, core.cmp.impls.PartialOrdUsize.lt,
     UScalarStep.forward_checked, lt, h]
 
-private theorem endIndex (n : Std.Usize) :
+theorem endIndex (n : Std.Usize) :
     core.iter.range.IteratorRange.next StepUsize ⟨n, n⟩ = ok (none, ⟨n, n⟩) := by
   simp [core.iter.range.IteratorRange.next, UScalarStep, core.cmp.impls.PartialOrdUsize.lt]
 

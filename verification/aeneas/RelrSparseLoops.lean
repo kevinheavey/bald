@@ -11,7 +11,7 @@ open decode Reader Edit core.iter.adapters alloc.vec
 abbrev Log := Vec (Std.Usize × Rela)
 def seen (v : Log) := v.val.map fun p => (p.1.val, p.2)
 
-private theorem doneSlice {α : Type} (s : Slice α) (i : Nat) (h : s.val.drop i = []) :
+theorem doneSlice {α : Type} (s : Slice α) (i : Nat) (h : s.val.drop i = []) :
     core.slice.iter.IteratorSliceIter.next ⟨s, i⟩ = ok (none, ⟨s, i⟩) := by
   simp [core.slice.iter.IteratorSliceIter.next, Nat.not_lt.mpr (List.drop_eq_nil_iff.mp h)]
 
@@ -48,7 +48,7 @@ theorem pairs (s : Slice Std.Usize) (t : Slice Rela) (i : Nat) (hs : List Std.Us
         sparse_fill.closure_1.Insts.CoreOpsFunctionFnMutPairUsizeShared2RelaTuple.call_mut, push] at run ⊢
       exact run
 
-private theorem plus (x y : Std.Usize) (room : x.val + y.val ≤ Std.Usize.max) :
+theorem plus (x y : Std.Usize) (room : x.val + y.val ≤ Std.Usize.max) :
     (x + y : Result Std.Usize) = ok (x.wrapping_add y) ∧ (x.wrapping_add y).val = x.val + y.val := by
   have eq : (x.wrapping_add y).val = x.val + y.val := by
     rw [Std.Usize.wrapping_add_val_eq, Nat.mod_eq_of_lt (by rw [UScalar.size_def]; scalar_tac)]

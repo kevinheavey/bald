@@ -270,24 +270,8 @@ pub fn rewrite(
         None if entries.is_empty() => None,
         None => return Err("a changed export needs a .gnu.hash table".into()),
     };
-    let mut index = vec![GONE; symbols.len()];
-    for (n, &old) in stay.iter().enumerate() {
-        index[old] = n as u32;
-    }
-    for (n, entry) in entries.iter().enumerate() {
-        if let Some(old) = entry.old {
-            index[old] = u32::try_from(exported + n).map_err(|_| "too many dynamic symbols")?;
-        }
-    }
-    index.extend((stay.len()..exported).map(|at| at as u32));
-    // A numbered name the patch does not export after all is gone.
-    let mut numbered = vec![GONE; exports.numbered.len()];
-    for (n, entry) in entries.iter().enumerate() {
-        if let Some(place) = entry.numbered {
-            numbered[place] = u32::try_from(exported + n).map_err(|_| "too many dynamic symbols")?;
-        }
-    }
-    index.extend(numbered);
+    let index = symbol_indices(symbols.len(), exports.numbered.len(), &stay, exported, &entries)
+        .ok_or("too many dynamic symbols")?;
     let mut dynsym: Vec<u8> = stay.iter().flat_map(|&i| symbols[i].encode()).collect();
     dynsym.extend(imported.iter().flat_map(|(symbol, _)| symbol.encode()));
     dynsym.extend(entries.iter().flat_map(|entry| entry.symbol.encode()));
@@ -373,6 +357,43 @@ pub fn rewrite(
     Ok(Some(Rebuilt { sections, index, removed, versioned, unimported: gone }))
 }
 
+// Both the old symbols and the patch's numbered names refer to the same
+// sorted exports. Names absent from the final table keep the GONE marker.
+fn map_exports(
+    index: &mut [u32],
+    entries: &[Entry],
+    exported: usize,
+    place: impl Fn(&Entry) -> Option<usize>,
+) -> Option<()> {
+    for (n, entry) in entries.iter().enumerate() {
+        if let Some(i) = place(entry) {
+            index[i] = u32::try_from(exported + n).ok()?;
+        }
+    }
+    Some(())
+}
+
+fn symbol_indices(
+    count: usize,
+    numbered_count: usize,
+    stay: &[usize],
+    exported: usize,
+    entries: &[Entry],
+) -> Option<Vec<u32>> {
+    let mut index = vec![GONE; count];
+    for (n, &old) in stay.iter().enumerate() {
+        index[old] = n as u32;
+    }
+    map_exports(&mut index, entries, exported, |entry| entry.old)?;
+    for at in stay.len()..exported {
+        index.push(at as u32);
+    }
+    let mut numbered = vec![GONE; numbered_count];
+    map_exports(&mut numbered, entries, exported, |entry| entry.numbered)?;
+    index.extend(numbered);
+    Some(index)
+}
+
 /// `sym` as `index` renumbers it.
 pub fn renumbered(index: &[u32], sym: u32) -> Result<u32, String> {
     match index.get(sym as usize).copied() {
@@ -404,18 +425,4 @@ fn relocations(image: &Image<'_>, table: usize, index: &[u32], writes: &mut Writ
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{GONE, renumbered};
-
-    #[test]
-    fn a_relocation_follows_its_symbol_or_fails_with_it() {
-        let index = [0, 1, 4, GONE, 2];
-        assert_eq!(renumbered(&index, 1), Ok(1));
-        assert_eq!(renumbered(&index, 2), Ok(4));
-        assert!(renumbered(&index, 3).is_err());
-        assert!(renumbered(&index, 9).is_err());
-    }
 }

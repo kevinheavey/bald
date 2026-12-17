@@ -191,7 +191,7 @@ def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
     let bytes := (x.old.length + x.coming.length + x.tail.length) * 24
     bytes ≤ Std.Usize.max ∧ b.area.offset.val + bytes < 2^64) ∧
   (attempt src b e new = none →
-    (∀ o ∈ e.plan.own, o.slot.val + 8 < 2^64) ∧
+    Changes.SlotRoom (lazyRows b e) e.plan.own (kept src b e) ∧
     (∀ xs q, prepared src b e new = some (xs, q) →
       xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
 

@@ -277,9 +277,26 @@ Lean compares every attempt and the final state.
 * [symbolEq and payloadEq](../verification/aeneas/RelrChanges.lean)
   check the Rust symbol lookup and TLS refill functions. This includes
   the RISC-V wrapping bias, x86-64 module pairs and AArch64 descriptors.
-  [rebuildEq](../verification/aeneas/RelrRetell.lean) connects them
-  to the whole-table writer. TLS edits can append,
-  remove or update local rows, or queue an addend in `.rela.plt`.
+* [localEditEq](../verification/aeneas/RelrSlot.lean) checks the Rust
+  decision for each TLS slot. Creation appends the refill rows. Removal
+  deletes every matching local row and fails if there are none. An update
+  with a relocation changes only the first match. If it finds none,
+  [slotEq and retellEq](../verification/aeneas/RelrRetell.lean) check the
+  fallback to the first matching `.rela.plt` row, including the Rust addend
+  address calculation and failure when that row is missing. The proof
+  assumes space for at most one new row per slot and bounds on the second
+  word of a pair and the PLT table extent.
+* [Indices.buildEq](../verification/aeneas/RelrIndex.lean) checks the
+  Rust loops that build the renumbering map. They number surviving
+  imports, append new import indices and map both old symbols and
+  newly numbered names to their final export positions. Unmapped
+  entries retain `GONE`. Source positions must be in bounds, assigned
+  numbers below `GONE` and table lengths representable as `usize`.
+  Extraction keeps only the two source positions of each sorted entry.
+  [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
+  to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
+  cover vector extension and retention, slice head lookup and position
+  search from the start of a slice. The proofs check callback purity.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
   assume stable Boolean sorting and partition search on a partitioned
@@ -306,12 +323,14 @@ Lean compares every attempt and the final state.
 
 Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
-supplies the reservation, machine and relocation kind, export index,
-symbol sections, membership predicates, TLS changes and optional PLT section extent.
-The reader uses current bytes at that extent. Construction of these inputs,
-missing RELA destinations and the unsafe row load remain outside Aeneas.
-Lean models the collection of holes and arrivals, iteration over the
-whole-table filters, TLS slot edits, tag setters and queue assembly.
+supplies the reservation, machine and relocation kind, symbol sections,
+membership predicates, TLS slot requests and optional PLT section extent.
+The reader uses current bytes at that extent. The caller also supplies
+the surviving import indices, symbol counts and exports in final hash
+order. Choosing these inputs, missing RELA destinations and the unsafe
+row load remain outside Aeneas. Lean models the collection of holes and
+arrivals, iteration over whole-table filters and TLS requests, the PLT
+scan, tag setters and queue assembly.
 The [older pipeline](relr-pipeline.md) still checks the Rust caller's
 publication sequence and sparse iterator graph. The [Rust replay
 test](../crates/bald-elf-replace-tables/src/replay.rs) compares the

@@ -1,7 +1,7 @@
-import RelrCaller
+import RelrIndex
 
 /-! Apply the extracted row predicates, TLS payload generator and symbol
-lookup to the supplied plans. Lean models iteration and TLS slot edits. -/
+lookup to the supplied plans. Lean models iteration over slots and directory lookup. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Changes
 open decode Edit Reader
@@ -9,11 +9,8 @@ open decode Edit Reader
 abbrev LazyTable := Option (Nat × List Rela)
 abbrev Rows := List Rela × Queue
 
-def matchesSlot (m : Machine) (o : Own) (r : Rela) : Bool :=
-  let k := match o.kind with
-    | .Pair => (layout m).1
-    | .Offset => (layout m).2.1
-  decide (r.offset = o.slot ∧ r.kind = k ∧ r.sym = 0#u32)
+def matchesSlot (m : Machine) (o : Own) :=
+  same o.slot (slotKind m o.kind)
 
 /-- Update only the first matching addend. A removal
 filters every match and refuses if there is no local record. -/
@@ -44,24 +41,125 @@ def retell (m : Machine) (plt : LazyTable) : List Own → Rows → Option Rows
   | [], st => some st
   | o :: os, st => (update m plt o (payload m o).1 st).bind (retell m plt os)
 
-def execute (m : Machine) (plt : LazyTable) : List Own → Rows → Result (Option Rows)
+def TableRoom (plt : LazyTable) : Prop :=
+  ∀ base rows, plt = some (base, rows) →
+    rows.length * 24 ≤ Std.Usize.max ∧ base + rows.length * 24 < 2^64
+
+def SlotRoom (plt : LazyTable) (os : List Own) (xs : List Rela) : Prop :=
+  (∀ o ∈ os, o.slot.val + 8 < 2^64) ∧ xs.length + os.length ≤ Std.Usize.max ∧ TableRoom plt
+
+open scoped Classical
+noncomputable def applySlot (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : Rows) :
+    Result (Option Rows) := do
+  let localResult ← localEdit m o rs st.1
+  let xs := localResult.2
+  match localResult.1 with
+  | .Complete => ok (some (xs, st.2))
+  | .Missing => ok none
+  | .Lazy k addend =>
+    match plt with
+    | none => ok none
+    | some (base, entries) =>
+      let j := entries.findIdx (fun r => decide (matches_slot r o.slot k = ok true))
+      if j < entries.length then
+        let dest ← lazy_offset (scalar base) (InPlace.idx j)
+        ok (some (xs, st.2 ++ [(dest.val, octets 8 addend.bv.toNat)]))
+      else ok none
+
+theorem slotEq (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st : Rows)
+    (room : st.1.length + rs.length ≤ Std.Usize.max) (fits : TableRoom plt) :
+    applySlot m plt o rs st = ok (update m plt o rs st) := by
+  obtain ⟨xs,q⟩ := st
+  rw [applySlot, localEditEq _ _ _ _ room, bind_ok]
+  simp only [localPlan, update, matchesSlot]
+  cases o.change with
+  | Created => rfl
+  | Removed => dsimp; split_ifs <;> simp [*]
+  | Existing _ =>
+    cases rs with
+    | nil => rfl
+    | cons r _ =>
+      dsimp
+      by_cases hx : xs.findIdx (same o.slot (slotKind m o.kind)) < xs.length <;> simp only [hx, ↓reduceIte]
+      cases plt with
+      | none => rfl
+      | some pair =>
+        obtain ⟨base, entries⟩ := pair
+        obtain ⟨cap, small⟩ := fits _ _ rfl
+        have matchEq : (fun x => decide (matches_slot x o.slot (slotKind m o.kind) = ok true)) =
+            same o.slot (slotKind m o.kind) := by
+          funext x
+          simp [sameEq]
+        simp only [Option.bind_some, matchEq]
+        split
+        · let j := entries.findIdx (same o.slot (slotKind m o.kind))
+          have hj : j < entries.length := by assumption
+          have ib := InPlace.idxVal j (by omega)
+          have bb : (scalar (ty := .U64) base).val = base := by
+            change (BitVec.ofNat 64 base).toNat = base
+            exact Nat.mod_eq_of_lt (show base < 2^64 by omega)
+          obtain ⟨p, run, val⟩ := returned
+            (lazyOffset (scalar base) (InPlace.idx j) (by omega) (by omega))
+          rw [run, bind_ok, val, ib, bb]
+          simp_all [j]
+        · simp_all
+
+#print axioms slotEq
+
+private theorem payloadLength (m : Machine) (o : Own) : (payload m o).1.length ≤ 1 := by
+  obtain ⟨_, k, c⟩ := o
+  cases m <;> cases k <;> cases c <;> simp [payload, layout]
+
+private theorem growth (m : Machine) (plt : LazyTable) (o : Own) (rs : List Rela) (st next : Rows)
+    (h : update m plt o rs st = some next) : next.1.length ≤ st.1.length + rs.length := by
+  obtain ⟨xs,q⟩ := st
+  simp only [update, Option.bind_eq_bind] at h
+  split at h
+  · cases h; simp
+  · split at h
+    · contradiction
+    cases h
+    exact (List.length_filter_le _ xs).trans (Nat.le_add_right _ _)
+  · split at h
+    · cases h; simp
+    split at h
+    · cases h; simp
+    cases plt with
+    | none => contradiction
+    | some pair =>
+      obtain ⟨_, _⟩ := pair
+      simp only [Option.bind_some] at h
+      split at h
+      · cases h; simp
+      contradiction
+
+noncomputable def execute (m : Machine) (plt : LazyTable) : List Own → Rows → Result (Option Rows)
   | [], st => ok (some st)
   | o :: os, st => do
     let p ← generate m o
-    match update m plt o p.1 st with
+    let edited ← applySlot m plt o p.1 st
+    match edited with
     | none => ok none
     | some next => execute m plt os next
 
 theorem retellEq (m : Machine) (plt : LazyTable) (os : List Own) (st : Rows)
-    (room : ∀ o ∈ os, o.slot.val + 8 < 2^64) :
+    (room : SlotRoom plt os st.1) :
     execute m plt os st = ok (retell m plt os st) := by
   induction os generalizing st with
   | nil => rfl
   | cons o os ih =>
-    simp only [execute, payloadEq m o (room _ List.mem_cons_self), bind_ok, retell]
-    cases update m plt o (payload m o).1 st with
+    obtain ⟨slots,len,cap⟩ := room
+    rw [List.length_cons] at len
+    have limit := payloadLength m o
+    simp only [execute, payloadEq m o (slots _ List.mem_cons_self), bind_ok, retell,
+      slotEq m plt o (payload m o).1 st (by omega) cap]
+    cases run : update m plt o (payload m o).1 st with
     | none => rfl
-    | some next => exact ih next (fun x hx => room _ (List.mem_cons_of_mem _ hx))
+    | some next =>
+      have := growth _ _ _ _ _ _ run
+      exact ih next ⟨fun x hx => slots _ (List.mem_cons_of_mem _ hx), by omega, cap⟩
+
+#print axioms retellEq
 
 /-- GONE is filtered before the fallible lookup. An out-of-range
 index is an error, not a removed symbol. -/
@@ -101,7 +199,7 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
 
 structure Plan where
   machine : Machine
-  index : Option (Slice Std.U32)
+  exports : Option Indices.Inputs
   template : Bool
   unimported : Std.U32 → Bool
   relax : Bool
@@ -109,6 +207,19 @@ structure Plan where
   threadSlot : Std.U64 → Bool
   own : List Own
   plt : Option (Nat × Nat)
+
+def Plan.index (p : Plan) := p.exports.map Indices.spec
+
+def buildIndex (p : Plan) : Result (Option (Slice Std.U32)) := do
+  match p.exports with
+  | none => ok none
+  | some inputs => do
+    let index ← Indices.build inputs
+    ok (some index)
+
+theorem buildIndexEq (p : Plan) : buildIndex p = ok p.index := by
+  unfold buildIndex Plan.index
+  cases p.exports <;> simp [Indices.buildEq]
 
 def Plan.plain (p : Plan) := p.index.isNone && !p.template
 
@@ -166,23 +277,24 @@ def prepare (p : Plan) (plt : LazyTable) (kept new : List Rela) : Option Rows :=
   | none => some (all, q)
   | some indices => (rename indices all).map (·, q)
 
-def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : Result (Option Rows) := do
+noncomputable def rebuild (p : Plan) (plt : LazyTable) (kept new : List Rela) : Result (Option Rows) := do
+  let index ← buildIndex p
   let out ← execute p.machine plt p.own (kept, [])
   match out with
   | none => ok none
   | some (xs, q) =>
     let all := xs ++ new
-    let keptRows ← select (keep_symbol p.index) all
-    match p.index with
+    let keptRows ← select (keep_symbol index) all
+    match index with
     | none => ok (some (keptRows, q))
     | some indices =>
       let rows ← renumber indices keptRows
       ok (rows.map (·, q))
 
 theorem rebuildEq (p : Plan) (plt : LazyTable) (kept new : List Rela)
-    (room : ∀ o ∈ p.own, o.slot.val + 8 < 2^64) :
+    (room : SlotRoom plt p.own kept) :
     rebuild p plt kept new = ok (prepare p plt kept new) := by
-  simp only [rebuild, prepare, retellEq _ _ _ _ room, bind_ok]
+  simp only [rebuild, buildIndexEq, prepare, retellEq p.machine plt p.own (kept, []) room, bind_ok]
   cases retell p.machine plt p.own (kept, []) with
   | none => rfl
   | some st =>
