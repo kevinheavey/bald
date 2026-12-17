@@ -175,7 +175,7 @@ impl<'s> Old<'s> {
                             (f.body, o),
                         );
                     }
-                    if replacing {
+                    if replacing && !f.weak {
                         old.owned.entry(f.name.as_str()).or_insert(f.body);
                     }
                 } else if replacing {
@@ -195,7 +195,7 @@ impl<'s> Old<'s> {
                             (d.address, o),
                         );
                     }
-                    if replacing {
+                    if replacing && !d.weak {
                         old.owned_data.entry(d.name.as_str()).or_insert(d.address);
                     }
                 } else if replacing {
@@ -211,13 +211,21 @@ impl<'s> Old<'s> {
         }
         // A full link's record keeps the weak copies that lost, at their own
         // places: a name binds to a strong definition where one is, as the
-        // link bound it, and to the first weak one only where none is.
+        // link bound it, and to the first weak one only where none is. So
+        // does the place a re-placed definition keeps.
         for (o, object) in state.objects.iter().enumerate() {
+            let replacing = old.replaced.contains(&o);
             for f in object.functions.iter().filter(|f| !f.local && f.weak) {
                 bald_wasm_replace_image::keep_first(&mut old.functions, &old.replaced, f.name.as_str(), (f.body, o));
+                if replacing {
+                    old.owned.entry(f.name.as_str()).or_insert(f.body);
+                }
             }
             for d in object.data.iter().filter(|d| !d.local && d.weak) {
                 bald_wasm_replace_image::keep_first(&mut old.data, &old.replaced, d.name.as_str(), (d.address, o));
+                if replacing {
+                    old.owned_data.entry(d.name.as_str()).or_insert(d.address);
+                }
             }
         }
         old.room = bald_wasm_replace_image::DataRoom::new(room);
