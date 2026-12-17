@@ -54,13 +54,21 @@ const _: [(); 4] = [(); size_of::<FragmentId>()];
 pub struct MergeInputId(NonZeroU32);
 
 impl MergeInputId {
-    /// Construct after the merge-scan entry point has proven that the input
-    /// count fits the non-zero `u32` representation.
+    /// Construct a single ID. Panics if the one-based encoding would overflow.
     #[inline(always)]
     pub const fn from_usize_unchecked(index: usize) -> Self {
-        debug_assert!(index < u32::MAX as usize);
-        // The boundary proof keeps `index + 1` in 1..=u32::MAX.
-        Self(unsafe { NonZeroU32::new_unchecked(index as u32 + 1) })
+        assert!(index < u32::MAX as usize, "merge input index out of range");
+        Self(NonZeroU32::new(index as u32 + 1).unwrap())
+    }
+
+    /// IDs in input order. Check the count up front so the inner loop can
+    /// encode each index without a separate overflow check.
+    #[inline]
+    pub fn range(count: usize) -> impl Iterator<Item = Self> {
+        assert!(count <= u32::MAX as usize, "too many merge inputs");
+        // The exclusive end can be 2^32, even on a 32-bit host.
+        let end = count as u64 + 1;
+        (1..end).map(|id| Self(NonZeroU32::new(id as u32).unwrap()))
     }
 
     #[inline(always)]
@@ -71,6 +79,28 @@ impl MergeInputId {
 
 const _: [(); 4] = [(); size_of::<MergeInputId>()];
 const _: [(); 4] = [(); size_of::<Option<MergeInputId>>()];
+
+#[test]
+fn merge_input_id_boundaries() {
+    assert_eq!(MergeInputId::range(0).count(), 0);
+    let mut ids = MergeInputId::range(u32::MAX as usize);
+    assert_eq!(ids.next().unwrap().index(), 0);
+    assert_eq!(ids.nth(u32::MAX as usize - 2).unwrap().index(), u32::MAX as usize - 1);
+    assert_eq!(ids.next(), None);
+}
+
+#[test]
+#[should_panic(expected = "merge input index out of range")]
+fn merge_input_id_rejects_zero_encoding() {
+    MergeInputId::from_usize_unchecked(u32::MAX as usize);
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+#[should_panic(expected = "too many merge inputs")]
+fn merge_input_range_rejects_oversized_count() {
+    let _ = MergeInputId::range(u32::MAX as usize + 1);
+}
 
 /// Middle hash bits: the low bits select hashbrown's initial bucket and its
 /// SIMD tag uses the top seven, so an independent selector preserves both

@@ -504,7 +504,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         )?;
         return Ok(ScannedSections {
             sections,
-            representatives: (0..merge_inputs.len()).map(MergeInputId::from_usize_unchecked).collect(),
+            representatives: MergeInputId::range(merge_inputs.len()).collect(),
             estimates: None,
         });
     }
@@ -534,11 +534,11 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         let mut representatives = Vec::with_capacity(keys.len());
         let mut scan_indices = Vec::with_capacity(keys.len());
         let mut unique = Vec::new();
-        for (si, key) in keys.iter().enumerate() {
+        for (si, key) in MergeInputId::range(keys.len()).zip(&keys) {
             // Serial and in order: fetch a coming section's bytes while this
             // one is compared, so the cold loads overlap instead of queueing.
             #[cfg(target_arch = "x86_64")]
-            if let Some(ahead) = keys.get(si + 8) {
+            if let Some(ahead) = keys.get(si.index() + 8) {
                 // SAFETY: prefetching never faults; the pointer is a live slice.
                 unsafe {
                     core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(ahead.data.as_ptr().cast());
@@ -564,7 +564,6 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
             ) {
                 hashbrown::hash_table::Entry::Occupied(e) => (e.get().si, e.get().scan),
                 hashbrown::hash_table::Entry::Vacant(e) => {
-                    let si = MergeInputId::from_usize_unchecked(si);
                     let scan = UniqueScanId::from_usize_unchecked(unique.len());
                     e.insert(WholeEntry { h: key.h, si, scan });
                     unique.push(si);
@@ -662,7 +661,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     )?;
     Ok(ScannedSections {
         sections,
-        representatives: (0..merge_inputs.len()).map(MergeInputId::from_usize_unchecked).collect(),
+        representatives: MergeInputId::range(merge_inputs.len()).collect(),
         estimates: pipeline.estimates(),
     })
 }

@@ -65,20 +65,30 @@ fn subset_scans<'link, const OFFSETS: usize>(
 ) -> ScannedSections<'link, OFFSETS> {
     // The new position of each class's first kept member; a class's
     // representative precedes its other members.
-    let mut first = vec![usize::MAX; scanned.representatives.len()];
-    let mut representatives = Vec::with_capacity(keep.len());
-    for (new, &old) in keep.iter().enumerate() {
-        let class = scanned.representatives[old].index();
-        if first[class] == usize::MAX {
-            first[class] = new;
-        }
-        representatives.push(MergeInputId::from_usize_unchecked(first[class]));
-    }
+    let mut first = vec![None; scanned.representatives.len()];
+    let representatives = MergeInputId::range(keep.len())
+        .zip(keep)
+        .map(|(new, &old)| {
+            let class = scanned.representatives[old].index();
+            *first[class].get_or_insert(new)
+        })
+        .collect();
     ScannedSections {
         sections: keep.iter().map(|&old| scanned.sections[old]).collect(),
         representatives,
         estimates: None,
     }
+}
+
+#[test]
+fn subset_uses_first_surviving_member_of_each_class() {
+    let scanned = ScannedSections::<1> {
+        sections: vec![((&[], &[0]), false, false, None); 5],
+        representatives: [0, 1, 0, 1, 0].map(MergeInputId::from_usize_unchecked).to_vec(),
+        estimates: None,
+    };
+    let kept = subset_scans(scanned, &[1, 2, 3, 4]);
+    assert_eq!(kept.representatives, [0, 1, 0, 1].map(MergeInputId::from_usize_unchecked));
 }
 
 impl<'link> Prescanned<'link> {
@@ -293,7 +303,7 @@ fn prescan_grouped<'link>(
         return Ok(None);
     };
     let n = merge_inputs.len();
-    let representatives: Vec<MergeInputId> = (0..n).map(MergeInputId::from_usize_unchecked).collect();
+    let representatives: Vec<MergeInputId> = MergeInputId::range(n).collect();
     let MergeNames {
         sec_align,
         merge_data,

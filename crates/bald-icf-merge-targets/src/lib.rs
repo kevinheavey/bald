@@ -12,10 +12,7 @@ pub struct MergeTargets<'a> {
 
 impl<'a> MergeTargets<'a> {
     pub fn new(files: usize, prescan: Option<&'a Prescanned<'a>>) -> Self {
-        Self {
-            prescan,
-            index: MergeIndex::new(files, prescan.into_iter().flat_map(|p| p.merge_inputs.iter().copied())),
-        }
+        Self { prescan, index: MergeIndex::new(files, prescan.map_or(&[], |p| &p.merge_inputs)) }
     }
 
     pub fn target(&self, section: InputSectionId, offset: u64, extra: u64) -> Target {

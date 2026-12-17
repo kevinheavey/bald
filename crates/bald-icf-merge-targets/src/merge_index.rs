@@ -9,9 +9,10 @@ pub(super) struct MergeIndex {
 }
 
 impl MergeIndex {
-    pub(super) fn new(files: usize, sections: impl Iterator<Item = InputSectionId>) -> Self {
-        let mut keyed: Vec<(u32, u32, MergeInputId)> = (sections.enumerate())
-            .map(|(si, id)| (id.file().get(), id.section().get(), MergeInputId::from_usize_unchecked(si)))
+    pub(super) fn new(files: usize, sections: &[InputSectionId]) -> Self {
+        let mut keyed: Vec<(u32, u32, MergeInputId)> = MergeInputId::range(sections.len())
+            .zip(sections)
+            .map(|(si, id)| (id.file().get(), id.section().get(), si))
             .collect();
         keyed.sort_unstable_by_key(|&(file, shndx, _)| (file, shndx));
         let mut starts = vec![0u32; files + 1];
@@ -42,7 +43,7 @@ fn lookup_preserves_input_order_across_files_and_empty_gaps() {
     let a = InputSectionId::from_u32(2, 7);
     let b = InputSectionId::from_u32(0, 7);
     let c = InputSectionId::from_u32(0, 3);
-    let index = MergeIndex::new(3, [a, b, c].into_iter());
+    let index = MergeIndex::new(3, &[a, b, c]);
     for (expected, section) in [a, b, c].into_iter().enumerate() {
         assert_eq!(index.get(section).unwrap().index(), expected);
     }
