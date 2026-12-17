@@ -63,7 +63,7 @@ jobs:
           opam init -y --disable-sandboxing --bare
           opam switch create simd 5.3.0 -y
           eval "$(opam env --switch=simd --set-switch)"
-          opam install -y src --deps-only
+          opam install -y ./src/aeneas.opam --deps-only
           make check-charon
           (cd src && dune build -j 3 main.exe)
           cp src/_build/default/main.exe bin/aeneas
