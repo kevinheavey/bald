@@ -3054,9 +3054,42 @@ bench read its inputs ahead:
 The same-code full arms differed by 0.6-1.4% within each run, so ruff
 and rust-analyzer are ties. On typst the ledger paused every attempt
 and never patched; main patched 17 links (median 143 ms) and lost
-more on the refusals. typst's incremental arm is still ~3% slower than
-full: a paused or resting link still writes the incremental layout and
-records state.
+more on the refusals.
+
+That typst result was itself an artifact: the relink caches live under
+the user cache root, keyed by output path, so each series run inherited
+the previous run's refusal record and ledger. Run 3's ledger arm started
+58 links into a pause. ccc1667ccd gives each run empty caches
+(`XDG_CACHE_HOME`). From a clean start, typst was 1.135 (ledger) against
+1.144 (main): the ledger alone barely helps there.
+
+Where a clean typst run's incremental links lost time, with timers in the
+patch (refused attempts reach their refusal 70-110 ms in):
+- change detection, ~35 ms at 7 CPUs, on every link the ledger does not
+  pause (resting links included);
+- the declined plain proof, 5-16 ms, and reading and decoding the 10.6 MB
+  patch snapshot, ~10 ms;
+- `F_RDADVISE` for the state and the image's tables, which on macOS waits
+  about as long as queueing the reads takes (9 ms for the 56 MB state, 46
+  for the whole 179 MB image): up to 13 ms on the main thread. e82549280f
+  gives it from another thread: incremental links 3.4% faster in total
+  (full arms within 0.1%).
+- `set_len` on the staged clone, 55-90 ms at 0.13 CPUs. APFS charges a
+  clone's first change for the whole file, more the longer ago its source
+  was written: 3 ms right after the write, 60-90 ms after 15 s or more
+  (typst's 124 MB image, standalone test). bfe50a0189 rewrites the clone's
+  first page in the background job that makes it: patch-link median 76 ->
+  26 ms, general patches 240 -> 197 ms. Advising the old pages' reads
+  before writing them did not matter (they took <3 ms).
+
+After both, typst's incremental ÷ full is 1.111 (main before: 1.151). Its
+remaining 1.9 s: 11 refused attempts +93 ms each (+1.14 s), 22 resting
+links +34 ms (+0.76 s), 44 paused links +9 ms (+0.43 s), against 11
+patches -30 ms (-0.54 s). Eight of the refusals are "the dependency
+closure changes N of M object bytes" at 15-21% of 1.56 GB; patches that
+went through with closures that size took 200-260 ms against ~190 for a
+full link, so the 15% threshold is about right. The cost is reaching the
+refusal.
 
 Series bench artifact (fixed in 0f65856108): Clang runs the script as
 the linker, and the arms run one after another in rotating order. After
@@ -3067,6 +3100,10 @@ below one CPU, even `dylibs`, and 450-1100 ms instead of ~190. Nothing
 else used the CPU (`ps` before each arm), and `sync` first did not help.
 The script now reads every input once, untimed, before the arms. A real
 build pays that read in its link whichever linker it runs.
+
+The typst series' target directory grew by ~150 GB a day (a build-script
+directory with its output per rebuilt commit) and filled the disk twice.
+60ef59e8b5 keeps each package's newest four.
 
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
