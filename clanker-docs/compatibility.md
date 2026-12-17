@@ -765,7 +765,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
     ObjC lists.
   - `__objc_imageinfo` keeps arm64e class_ro signing (0x10) when every
     input has it; a mismatch warns, as `-warn_on_class_ro_signing_mismatches`
-    makes ld64 do. Bits 16-31 keep the oldest Swift language version.
+    makes ld64 do. The simulator flag (0x20) is kept when every input has
+    it. Bits 16-31 keep the oldest Swift language version.
   - A `-flat_namespace` dylib binds its own references to its exported
     commons by flat lookup, as it does its strong definitions'. A common
     that a hidden definition or hidden copy makes local stays unbound.

@@ -1515,7 +1515,7 @@ fn relocatable_output_applies_export_lists() {
 
 /// Every input's `__objc_imageinfo` becomes one 8-byte record, final link
 /// or `-r`: class properties and class_ro signing only if all inputs have
-/// them, the Swift version the Swift inputs agree on, and the oldest Swift
+/// them, and the simulator flag likewise, the Swift version the Swift inputs agree on, and the oldest Swift
 /// language version, as ld64 merges them.
 #[test]
 fn objc_image_info_is_merged() {
@@ -1554,12 +1554,17 @@ fn objc_image_info_is_merged() {
     let signed = info("e.s", 0x50);
     let signed_swift = info("f.s", 0x0005_0550);
     let older_language = info("g.s", 0x0003_0540);
+    let simulated = info("h.s", 0x60);
+    let simulated_swift = info("i.s", 0x560);
     for relocatable in [false, true] {
         assert_eq!(merged(&[&properties, &swift], relocatable), 0x540);
         assert_eq!(merged(&[&properties, &swift, &plain], relocatable), 0x500);
         assert_eq!(merged(&[&signed, &signed_swift], relocatable), 0x0005_0550);
         assert_eq!(merged(&[&signed_swift, &older_language], relocatable), 0x0003_0540);
         assert_eq!(merged(&[&signed, &properties], relocatable), 0x40);
+        // So is the simulator flag (0x20).
+        assert_eq!(merged(&[&simulated, &simulated_swift], relocatable), 0x560);
+        assert_eq!(merged(&[&simulated, &properties], relocatable), 0x40);
     }
     let error = ld64_link_err(&t, &[&swift, &other_swift, &main, &stub], &[]);
     assert!(error.contains("Swift version mismatch"), "{error}");

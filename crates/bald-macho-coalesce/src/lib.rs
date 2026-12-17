@@ -163,7 +163,7 @@ fn coalesced_row(
 /// Swift ABI version (bits 8-15) is the one the Swift inputs agree on. As in
 /// ld64, the arm64e signed-class_ro flag (0x10) is kept when every input sets
 /// it (the runtime drops that enforcement for the whole process when an image
-/// lacks it), and bits 16-31 keep the oldest Swift language version.
+/// lacks it), so is the simulator flag (0x20), and bits 16-31 keep the oldest Swift language version.
 pub fn merge_objc_image_info(
     objects: &mut [MachoObject],
     output_segment: Option<&str>,
@@ -171,6 +171,7 @@ pub fn merge_objc_image_info(
 ) -> Result<(), String> {
     const HAS_CATEGORY_CLASS_PROPERTIES: u32 = 1 << 6;
     const SIGNED_CLASS_RO: u32 = 1 << 4;
+    const IS_SIMULATED: u32 = 1 << 5;
     let mut records = Vec::new();
     let mut collision = None;
     for (object_index, object) in objects.iter().enumerate() {
@@ -195,6 +196,7 @@ pub fn merge_objc_image_info(
         ));
     }
     let mut properties = true;
+    let mut simulated = true;
     let mut signed: Option<(bool, usize)> = None;
     let mut language = 0u32;
     let mut swift: Option<(u32, usize)> = None;
@@ -211,6 +213,7 @@ pub fn merge_objc_image_info(
             u32::from_le_bytes(bytes[4..8].try_into().unwrap_or_default())
         };
         properties &= flags & HAS_CATEGORY_CLASS_PROPERTIES != 0;
+        simulated &= flags & IS_SIMULATED != 0;
         let has_signed = flags & SIGNED_CLASS_RO != 0;
         match signed {
             None => signed = Some((has_signed, object_index)),
@@ -248,7 +251,8 @@ pub fn merge_objc_image_info(
     }
     let properties = if properties { HAS_CATEGORY_CLASS_PROPERTIES } else { 0 };
     let signed = if signed.is_some_and(|(signed, _)| signed) { SIGNED_CLASS_RO } else { 0 };
-    let flags = properties | signed | swift.map_or(0, |(version, _)| version << 8) | language << 16;
+    let simulated = if simulated { IS_SIMULATED } else { 0 };
+    let flags = properties | signed | simulated | swift.map_or(0, |(version, _)| version << 8) | language << 16;
     for (position, &(object_index, section_index)) in records.iter().enumerate() {
         let section = &mut objects[object_index].sections[section_index];
         section.flags = 0;
