@@ -1,5 +1,8 @@
 # Cargo build outputs
 target/
+# A symlink to target.noindex, which Spotlight does not index.
+/target
+/target.noindex/
 debug/
 /target-pgo*
 /target-cov/
