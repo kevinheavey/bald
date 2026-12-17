@@ -7105,7 +7105,6 @@ fn lld_common_page_size_above_max_is_clamped() {
         .collect()
     };
     let relro_end = field("GNU_RELRO", 2)[0] + field("GNU_RELRO", 5)[0];
-    let writable_start =
-        *field("LOAD", 2).iter().filter(|&&start| start > field("GNU_RELRO", 2)[0]).min().unwrap();
+    let writable_start = *field("LOAD", 2).iter().filter(|&&start| start > field("GNU_RELRO", 2)[0]).min().unwrap();
     assert!(relro_end <= writable_start, "{headers}");
 }
