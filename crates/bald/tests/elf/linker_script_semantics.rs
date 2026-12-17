@@ -7757,3 +7757,19 @@ fn link_order_sorts_by_the_address_each_linker_uses() {
     let exe = link_ok(&t, "lo_vma", script, &["-flavor", "ld.lld", "--no-fork"]);
     assert_eq!(contents(&exe, "meta"), [0xf, 0xc, 9]);
 }
+
+/// ld.lld refuses a hidden script symbol that a shared library needs: the
+/// loader cannot bind the library's reference to it.
+#[test]
+fn lld_hidden_script_symbol_referenced_by_a_library_is_refused() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("lib.s", ".text\n.globl libf\nlibf: jmp cbh@PLT\n");
+    let lib = link_ok(&t, "lib.so", "SECTIONS { .text : { *(.text) } }\n", &["-shared"]);
+    let Some(mut m) = TestDir::x86_64() else { return };
+    m.add_source("m.s", ".globl _start, myf\n.text\n_start: call libf@PLT\nmyf: ret\n");
+    let lib = lib.to_str().unwrap();
+    for script in ["PROVIDE_HIDDEN(cbh = myf);\n", "HIDDEN(cbh = myf);\n"] {
+        let error = link_err(&m, "hidden", script, &["-flavor", "ld.lld", "--no-fork", "-pie", lib]);
+        assert!(error.contains("non-exported symbol 'cbh'"), "{error}");
+    }
+}

@@ -690,7 +690,7 @@ fn check_shared_objects<'link>(
 /// ld.lld's check of what the `checked` libraries reference, kept or
 /// dropped: a strong, unversioned reference no library defines must not
 /// bind to a definition the executable keeps out of `.dynsym` (hidden,
-/// internal, `local:` in the version script, or --exclude-libs).
+/// internal, `local:` in the version script, or --exclude-libs), wherever defined.
 fn check_non_exported(
     diagnostics: &Diagnostics,
     files: &[FileRef<'_>],
@@ -721,20 +721,18 @@ fn check_non_exported(
             if exports.contains(&bald_layout_dyn_common::export_versions::exported_spelling(files, resolution, gidx)) {
                 continue;
             }
-            let Some(file) = bald_layout_dyn_common::definition_file(files, resolution, gidx) else {
-                continue;
+            let file = match bald_layout_dyn_common::definition_file(files, resolution, gidx) {
+                Some(file) => file.name,
+                None if matches!(resolution.globals[gidx.index()].def, Definition::LinkerDefined) => "<internal>",
+                None => continue,
             };
             // A `.symver` default exports another spelling of the name.
             if !exports.contains(&gidx)
                 && !bald_layout_dyn_common::default_version_alias(files, resolution, gidx)
                     .is_some_and(|alias| exports.contains(&alias))
             {
-                found.push(format!(
-                    "non-exported symbol '{}' in '{}' is referenced by DSO '{}'",
-                    diagnostics.symbol(reference.name),
-                    file.name,
-                    dso.name
-                ));
+                let name = diagnostics.symbol(reference.name);
+                found.push(format!("non-exported symbol '{name}' in '{file}' is referenced by DSO '{}'", dso.name));
             }
         }
     }
