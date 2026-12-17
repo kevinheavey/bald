@@ -517,3 +517,36 @@ fn pointers_into_unnamed_thumb_code_carry_the_thumb_bit() {
     // `_main` is 2 bytes (`bx lr`), so the helper follows it.
     assert_eq!(word(data, 0), (main + 2) | 1, "{:#x}", word(data, 0));
 }
+
+/// A call into Thumb code in a split section (here split by symbols, and
+/// around a weak function) stays a Thumb `bl`, not an ARM `blx`.
+#[test]
+fn calls_into_split_thumb_sections_stay_thumb() {
+    let Some(t) = Md::with_tools() else { return };
+    let callee = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "callee.s",
+        ".syntax unified\n.text\n.thumb\n.globl _f\n.weak_definition _f\n.thumb_func _f\n_f:\n  movs r0, #1\n  bx lr\n\
+         .globl _g\n.thumb_func _g\n_g:\n  movs r0, #3\n  bx lr\n.subsections_via_symbols\n",
+        &[],
+    );
+    let caller = t.compile(
+        &["clang", "-target", "armv7-apple-ios9"],
+        "caller.s",
+        ".syntax unified\n.text\n.thumb\n.globl _main\n.thumb_func _main\n_main:\n  bl _g\n  bx lr\n.subsections_via_symbols\n",
+        &[],
+    );
+    let stub = system_stub(&t, "dyld_stub_binder");
+    for flags in [&[][..], &["-dead_strip"]] {
+        let mut args = vec!["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+        args.extend(flags);
+        let image = t.link_to_ok("split", &[&caller, &callee, &stub], &args);
+        let bytes = std::fs::read(&image).unwrap();
+        let (address, text) = section(&bytes, "__text");
+        let main = bald_test_support_macho::macho::sym_addr(&image, "_main") as u32;
+        let at = (main - address) as usize;
+        let second = u16::from_le_bytes([text[at + 2], text[at + 3]]);
+        // Bit 12 of a Thumb-2 call's second halfword: set for `bl`, clear for `blx`.
+        assert_ne!(second & 0x1000, 0, "{flags:?}: call to _g is {second:#06x}, a blx");
+    }
+}

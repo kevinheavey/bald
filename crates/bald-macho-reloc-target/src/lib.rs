@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
 /// Each object's defined symbol addresses, with whether each is Thumb code.
-type SymbolModes = Arc<Vec<Once<Vec<(u64, bool, u8)>>>>;
+type SymbolModes = Arc<Vec<Once<Vec<(u64, bool, usize)>>>>;
 
 pub fn final_addr(out_secs: &[OutSec], placements: &MachoPlacements, objects: &[MachoObject], def: Def) -> u64 {
     match def {
@@ -75,18 +75,19 @@ impl<'a> SectionIndex<'a> {
         let cell = self.thumb.get(object.index())?;
         let sections = &self.objects[object.index()].sections;
         let symbols = cell.get_or_init(|| {
-            let mut symbols: Vec<_> = self.objects[object.index()]
-                .symbols
-                .iter()
-                .filter(|s| s.is_defined_sect() && !s.is_stab())
-                .map(|s| (s.n_value, s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0, s.n_sect))
+            let object = &self.objects[object.index()];
+            // The section a symbol is in after splitting, not its `n_sect`:
+            // splitting renumbers sections.
+            let mut symbols: Vec<_> = (object.symbols.iter().zip(&object.sym_sect))
+                .filter(|(s, _)| s.is_defined_sect() && !s.is_stab())
+                .map(|(s, section)| (s.n_value, s.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0, section.index()))
                 .collect();
             // Aliases at one address sort Thumb last, which the lookup takes.
             symbols.sort_unstable();
             symbols
         });
-        let holds = |n_sect: u8| {
-            let section = sections.get(usize::from(n_sect).checked_sub(1)?)?;
+        let holds = |index: usize| {
+            let section = sections.get(index)?;
             Some((section.addr..section.addr.saturating_add(section.size)).contains(&value))
         };
         let end = symbols.partition_point(|&(address, _, _)| address <= value);
@@ -95,7 +96,7 @@ impl<'a> SectionIndex<'a> {
         // before may share it), the last one in `value`'s section.
         (symbols[..end].iter().rev())
             .take_while(|&&(at, _, _)| at == address)
-            .find(|&&(_, _, n_sect)| holds(n_sect) == Some(true))
+            .find(|&&(_, _, index)| holds(index) == Some(true))
             .map(|&(_, thumb, _)| thumb)
     }
 
