@@ -39,7 +39,8 @@ fn process_status_classifies_candidate_and_tool_failures() {
         let error = checked(Command::new("sleep").arg("10"), 0, candidate).unwrap_err();
         assert_eq!(is_finding(&error), candidate);
     }
-    let output = run(Command::new("sh").args(["-c", "echo ok; exit 7"]), 2).unwrap();
+    let output = run(Command::new("sh").args(["-c", "echo ok; echo detail >&2; exit 7"]), 2).unwrap();
     assert_eq!(output.stdout, b"ok\n");
+    assert_eq!(output.stderr, b"detail\n");
     assert_eq!(output.status.code(), Some(7));
 }

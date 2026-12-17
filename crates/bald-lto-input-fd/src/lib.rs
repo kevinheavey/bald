@@ -2,7 +2,7 @@ pub mod module;
 #[cfg(unix)]
 use anyhow::{Context, Result};
 #[cfg(unix)]
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 /// An unnamed writable fd to stage a claimed file's bytes in.
 ///
 /// The plugin API hands the plugin an fd plus an offset, and an archive
@@ -48,13 +48,14 @@ impl Reopen {
         self.0[idx] = Some((source, None));
     }
 
-    pub fn open(&mut self, idx: usize, data: &[u8]) -> Result<Option<std::os::fd::RawFd>> {
+    /// Borrow a reopened input until its next release.
+    pub fn open(&mut self, idx: usize, data: &[u8]) -> Result<Option<BorrowedFd<'_>>> {
         let Some(Some((source, fd))) = self.0.get_mut(idx) else { return Ok(None) };
-        let fd = match fd {
+        let fd: &OwnedFd = match fd {
             Some(fd) => fd,
             None => fd.insert(source.reopen(data)?),
         };
-        Ok(Some(fd.as_raw_fd()))
+        Ok(Some(fd.as_fd()))
     }
 
     pub fn release(&mut self, idx: usize) {
@@ -147,3 +148,12 @@ mod tests {
 
 #[cfg(all(kani, unix))]
 mod backing_proof;
+
+#[test]
+#[cfg(unix)]
+fn staging_descriptor_is_close_on_exec() {
+    let fd = anon_fd().expect("create LTO staging descriptor");
+    use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+    let flags = FdFlag::from_bits_retain(fcntl(&fd, FcntlArg::F_GETFD).unwrap());
+    assert!(flags.contains(FdFlag::FD_CLOEXEC));
+}

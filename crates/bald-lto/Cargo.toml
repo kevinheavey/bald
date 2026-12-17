@@ -28,6 +28,7 @@ bald-lto-abi.workspace = true
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 bald-lld-lto-options.workspace = true
 bald-dynamic-library.workspace = true
 libc.workspace = true

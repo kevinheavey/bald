@@ -16,11 +16,8 @@ fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStat
     let start = Instant::now();
     #[cfg(target_os = "linux")]
     let pidfd = {
-        use std::os::fd::{FromRawFd, OwnedFd};
-        // SAFETY: pidfd_open takes a child PID and zero flags. A successful
-        // call transfers ownership of one fresh descriptor.
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) as i32 };
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        pidfd_open(Pid::from_child(child), PidfdFlags::empty()).ok()
     };
     loop {
         if let Some(status) = child.try_wait()? {
@@ -29,10 +26,11 @@ fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStat
         let Some(left) = timeout.checked_sub(start.elapsed()) else { return Ok(None) };
         #[cfg(target_os = "linux")]
         if let Some(fd) = &pidfd {
-            use std::os::fd::AsRawFd;
-            let mut poll = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            // SAFETY: a single valid, writable pollfd for a live descriptor.
-            if unsafe { libc::poll(&mut poll, 1, left.as_millis().clamp(1, i32::MAX as u128) as i32) } >= 0 {
+            use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+            use std::os::fd::AsFd;
+            let mut fds = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
+            let wait = PollTimeout::try_from(left.max(Duration::from_millis(1))).unwrap_or(PollTimeout::MAX);
+            if poll(&mut fds, wait).is_ok() {
                 continue;
             }
         }
@@ -73,9 +71,10 @@ fn capture_unlogged(cmd: &mut Command, timeout: Duration) -> Result<Output> {
         Ok(Some(status)) => status,
         other => {
             #[cfg(unix)]
-            // SAFETY: the unreaped child leads the process group we created.
-            unsafe {
-                libc::killpg(child.id() as i32, libc::SIGKILL);
+            {
+                use rustix::process::{Pid, Signal, kill_process_group};
+                // The unreaped child leads the process group we created.
+                let _ = kill_process_group(Pid::from_child(&child), Signal::KILL);
             }
             let _ = child.kill();
             let _ = child.wait();

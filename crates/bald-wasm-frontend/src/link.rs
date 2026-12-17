@@ -21,7 +21,7 @@ pub fn link(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     argv: &[&str],
     environment: bald_env::WorkerConfig,
-    done: Option<i32>,
+    done: Option<bald_subprocess::Completion>,
 ) -> Result<()> {
     let storage = bald_input_storage::LinkStorage::new();
     if let Some(seed) = bald_input_storage::CompactArenaSeed::reserve(storage.clone(), 1) {
@@ -158,8 +158,8 @@ pub fn link(
             reuse.report();
         }
         bald_input_cache_store::settle_output_before_release(par, cache.commit(), done.is_some());
-        if let Some(fd) = done {
-            let _ = bald_subprocess::notify_parent(fd);
+        if let Some(completion) = done {
+            let _ = bald_subprocess::notify_parent(completion);
         }
         crate::relink::retain(par, opts, argv, cache.commit());
         timer.phase("wasm-retain");

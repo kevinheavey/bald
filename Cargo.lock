@@ -1268,6 +1268,7 @@ dependencies = [
  "anyhow",
  "libc",
  "nix",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -10329,6 +10330,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-par",
  "libc",
+ "nix",
  "tempfile",
 ]
 
@@ -10518,6 +10520,7 @@ dependencies = [
  "bald-pool-topology",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
@@ -21982,6 +21985,7 @@ dependencies = [
  "bald-output-stage",
  "libc",
  "nix",
+ "rustix",
  "windows-sys",
 ]
 
@@ -22242,8 +22246,9 @@ dependencies = [
  "bald-validate-invocation",
  "bald-validate-pie",
  "bald-validate-provider",
- "libc",
+ "nix",
  "regex-lite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

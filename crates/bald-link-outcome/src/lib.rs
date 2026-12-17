@@ -19,7 +19,7 @@ pub fn complete_link(
     command: bald_driver_reports::CommandLine<'_>,
     dependencies: &[std::path::PathBuf],
     phases: &[bald_timing::PhaseSample],
-    done_fd: Option<i32>,
+    done: Option<subprocess::Completion>,
     redirect: Option<bald_special_output::Redirect>,
     elf: bool,
 ) -> bald_error_core::Result<Option<bald_output_retain::snapshot::Snapshot>> {
@@ -65,7 +65,7 @@ pub fn complete_link(
     if args.pe.force_exe_suffix && !args.common.relocatable && !args.elf.linking.ld_lld && !redirected {
         copy_with_exe_suffix(named_output).with_kind(ErrorKind::Environment)?;
     }
-    bald_input_cache_store::settle_output_before_release(par, cache_commit, done_fd.is_some());
+    bald_input_cache_store::settle_output_before_release(par, cache_commit, done.is_some());
     let snapshot = if elf
         && bald_output_retain::driven_by_rustc(args.common.inputs.iter().filter_map(|input| {
             match (&input.kind, input.direct) {
@@ -73,7 +73,7 @@ pub fn complete_link(
                 _ => None,
             }
         })) {
-        bald_output_retain::published(cache_commit, done_fd.is_some())
+        bald_output_retain::published(cache_commit, done.is_some())
     } else {
         None
     };
@@ -88,11 +88,11 @@ pub fn complete_link(
     if args.elf.linking.incremental {
         bald_elf_replace_spaced::linked(cache_commit.cache_path());
     }
-    if let Some(fd) = done_fd {
+    if let Some(completion) = done {
         // Before the parent exits: a next link may start at once, and should
         // not read this process's teardown threads as other work.
         bald_exiting::register();
-        subprocess::notify_parent(fd)
+        subprocess::notify_parent(completion)
             .map_err(|error| anyhow::Error::new(error).context("cannot signal completed link"))
             .with_kind(ErrorKind::Environment)?;
     }

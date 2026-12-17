@@ -74,10 +74,10 @@ pub(crate) fn release_then_retain(
     opts: &Options,
     argv: &[&str],
     cache: CacheCommit<'_>,
-    done: Option<i32>,
+    done: Option<bald_subprocess::Completion>,
 ) {
-    if let Some(fd) = done {
-        let _ = bald_subprocess::notify_parent(fd);
+    if let Some(completion) = done {
+        let _ = bald_subprocess::notify_parent(completion);
     }
     retain(par, opts, argv, cache);
 }

@@ -49,12 +49,12 @@ static RELEASED: AtomicBool = AtomicBool::new(false);
 /// In the first process: run the worker and exit with it, or as soon as it
 /// reports the link complete. In the worker: the handle to report on.
 /// `None` links in this process (spawning failed, or an older parent).
-pub fn early_exit(output: &Path, worth: bool) -> Option<i32> {
+pub fn early_exit(output: &Path, worth: bool) -> Option<NotifyPipe> {
     if let Some(value) = bald_env::get(bald_env::Var::InternalEarlyExitWorker) {
         // SAFETY: the CLI calls this before it starts any thread, so no
         // other thread reads the environment; nested tools must not see it.
         unsafe { bald_env::remove(bald_env::Var::InternalEarlyExitWorker) };
-        return i32::try_from(worker(value.to_str()?, output)?.0).ok();
+        return worker(value.to_str()?, output);
     }
     if worth { first(output) } else { None }
 }
@@ -89,7 +89,7 @@ fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {
     Some(pipe)
 }
 
-fn first(output: &Path) -> Option<i32> {
+fn first(output: &Path) -> Option<NotifyPipe> {
     let program = std::env::current_exe().ok()?;
     let (mut read, mut write): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
     let inherit = SECURITY_ATTRIBUTES {

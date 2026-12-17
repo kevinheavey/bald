@@ -35,14 +35,10 @@ pub fn early_exit_worth<'a>(output: &std::path::Path, inputs: impl IntoIterator<
     output.as_os_str() != "-" && (early_exit_preferred() || large())
 }
 
-/// `errno`, portably. glibc hides it behind `__errno_location()` and Darwin
-/// behind `__error()`; the std wrapper reads whichever this platform has and
-/// allocates nothing doing it.
-#[inline]
-#[cfg(unix)]
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-}
+/// The right to release the waiting parent. Only the child receives one.
+/// Dropping the Unix writer without notifying makes the parent wait for
+/// the actual exit status. The token cannot be copied or used twice.
+pub struct Completion(#[cfg(unix)] std::io::PipeWriter, #[cfg(windows)] windows::NotifyPipe);
 
 /// After the link process `child` died to a signal: remove the output it was
 /// writing at its working file, and put back a previous output it was
@@ -101,8 +97,8 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
 }
 
 /// Fork. In the parent: block until the child signals success (then exit 0)
-/// or dies (then propagate its exit code). In the child: return a pipe fd to
-/// write the success byte to once the output file is complete.
+/// or dies (then propagate its exit code). The child receives a token to
+/// pass to [`notify_parent`] once the output file is complete.
 ///
 /// A child that dies to a signal leaves no rollback behind it, so the parent
 /// cleans up `output`; the same when the parent itself is interrupted (make
@@ -110,8 +106,8 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
 ///
 /// Windows has no fork, so there this keeps the link in this process; a
 /// native link uses [`early_exit`] instead.
-pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
-    fork_early_exit_closing(output, None)
+pub fn fork_early_exit(output: &std::path::Path) -> Option<Completion> {
+    fork_early_exit_closing(output, &mut None)
 }
 
 /// [`fork_early_exit`], after which the parent closes `child_only` (a lock
@@ -119,13 +115,10 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
 /// copy, and the host must be able to take the lock again while the parent
 /// waits.
 #[cfg(unix)]
-pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
-    use nix::{
-        errno::Errno,
-        sys::signal::{Signal, kill},
-        unistd::{Pid, read},
-    };
-    use std::os::fd::{AsRawFd as _, IntoRawFd as _};
+pub fn fork_early_exit_closing(output: &std::path::Path, child_only: &mut Option<std::fs::File>) -> Option<Completion> {
+    #[cfg(target_os = "linux")]
+    use nix::sys::signal::Signal;
+    use rustix::process::Pid;
     // The child has only the forking thread: a lock another one held (a
     // thread pool starting, an allocator) would stay held there, and the
     // link would wait on it for ever. Such a process links in place.
@@ -134,95 +127,118 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
     }
     // The pipe is close-on-exec so a plugin host cannot keep the parent waiting.
     let (reader, writer) = std::io::pipe().ok()?;
-    unsafe {
-        // An ignored SIGCHLD, inherited from a build tool, has the kernel
-        // reap the child itself: waitpid would fail and leave `status` zero,
-        // reporting a failed link as success.
-        libc::signal(libc::SIGCHLD, libc::SIG_DFL);
-        // Read before forking: a parent killed between fork and the child's
-        // own getppid would otherwise read as the reaper, and the child would
-        // outlive it.
-        #[cfg(target_os = "linux")]
-        let parent = nix::unistd::getpid();
-        let pid = libc::fork();
-        if pid < 0 {
-            return None; // fork failed; just link in-process
+    // Read before forking. A parent killed before the child's getppid
+    // would otherwise be mistaken for the reaper.
+    #[cfg(target_os = "linux")]
+    let parent = nix::unistd::getpid();
+    // SAFETY: the one-shot CLI forks before spawning any threads. Reset an
+    // inherited SIG_IGN first so the kernel leaves us the child's status.
+    let pid = unsafe {
+        if libc::signal(libc::SIGCHLD, libc::SIG_DFL) == libc::SIG_ERR {
+            return None;
         }
-        if pid > 0 {
-            // Parent: wait for the success byte. The handler lets the read
-            // return EINTR instead of the signal killing the parent outright.
-            drop(writer);
-            // The parent always leaves through _exit, so the owning File is
-            // never dropped and this descriptor is not closed twice.
-            if let Some(file) = child_only {
-                libc::close(file.as_raw_fd());
-            }
-            for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-                let mut action: libc::sigaction = std::mem::zeroed();
-                action.sa_sigaction = on_interrupt as *const () as libc::sighandler_t;
-                libc::sigaction(signal, &action, std::ptr::null_mut());
-            }
-            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-            release::release_file_pages();
-            let mut buf = [0u8; 1];
-            loop {
-                match read(&reader, &mut buf) {
-                    Ok(1) => libc::_exit(0), // output is on disk; child cleans up
-                    Err(Errno::EINTR) if INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed) == 0 => continue,
-                    _ => break,
-                }
-            }
-            let mut status = 0;
-            let mut reaped = false;
-            if INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed) != 0 {
-                // Let the child remove its own working files (side outputs
-                // too), then insist. Never signal it once reaped: its pid may
-                // name another process by then.
-                let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
-                for _ in 0..200 {
-                    if libc::waitpid(pid, &mut status, libc::WNOHANG) == pid {
-                        reaped = true;
-                        break;
-                    }
-                    libc::usleep(10_000);
-                }
-                if !reaped {
-                    let _ = kill(Pid::from_raw(pid), Signal::SIGKILL);
-                }
-            }
-            while !reaped && libc::waitpid(pid, &mut status, 0) < 0 && errno() == libc::EINTR {}
-            let interrupted = INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed);
-            if interrupted != 0 {
-                discard_partial_output(output, pid);
-                libc::signal(interrupted, libc::SIG_DFL);
-                libc::raise(interrupted);
-                libc::_exit(128 + interrupted);
-            }
-            if libc::WIFEXITED(status) {
-                libc::_exit(libc::WEXITSTATUS(status));
-            }
-            // The child died to a signal (SIGBUS on a full filesystem, the OOM
-            // killer): clean up after it, say so rather than fail silently,
-            // and exit as a shell reports a signal death.
-            discard_partial_output(output, pid);
-            let signal = libc::WTERMSIG(status);
-            let message = format!("bald: link process killed by signal {signal}\n");
-            libc::write(libc::STDERR_FILENO, message.as_ptr().cast(), message.len());
-            libc::_exit(128 + signal);
-        }
-        // Child: do the real work, but not past a parent that was killed
-        // (a build system cancelling the link) before the output was done.
-        // `notify_parent` lifts this before releasing the parent.
-        #[cfg(target_os = "linux")]
-        {
-            let _ = nix::sys::prctl::set_pdeathsig(Signal::SIGKILL);
-            if nix::unistd::getppid() != parent {
-                libc::_exit(1);
-            }
-        }
-        drop(reader);
-        Some(writer.into_raw_fd())
+        libc::fork()
+    };
+    if pid < 0 {
+        return None;
     }
+    if let Some(child) = Pid::from_raw(pid) {
+        drop(writer);
+        drop(child_only.take());
+        wait_for_output(output, child, reader);
+    }
+
+    // The link must not outlive a parent killed before publication.
+    // notify_parent lifts this before releasing the parent.
+    #[cfg(target_os = "linux")]
+    {
+        let _ = nix::sys::prctl::set_pdeathsig(Signal::SIGKILL);
+        if nix::unistd::getppid() != parent {
+            exit_now(1);
+        }
+    }
+    drop(reader);
+    Some(Completion(writer))
+}
+
+#[cfg(unix)]
+fn exit_now(status: i32) -> ! {
+    // SAFETY: do not run inherited exit handlers or flush copied buffers.
+    unsafe { libc::_exit(status) }
+}
+
+#[cfg(unix)]
+fn wait_for_output(output: &std::path::Path, child: rustix::process::Pid, reader: std::io::PipeReader) -> ! {
+    use nix::errno::Errno;
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    // No SA_RESTART. The handler must interrupt the blocking pipe read.
+    let action = SigAction::new(SigHandler::Handler(on_interrupt), SaFlags::empty(), SigSet::empty());
+    for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP] {
+        // SAFETY: the handler only stores to a static lock-free atomic.
+        let _ = unsafe { sigaction(signal, &action) };
+    }
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    release::release_file_pages();
+    let mut buf = [0u8; 1];
+    while INTERRUPTED.load(Relaxed) == 0 {
+        match nix::unistd::read(&reader, &mut buf) {
+            Ok(1) => exit_now(0),
+            Err(Errno::EINTR) => continue,
+            _ => break,
+        }
+    }
+    let status = reap(child);
+    let interrupted = INTERRUPTED.load(Relaxed);
+    if interrupted != 0 {
+        discard_partial_output(output, child.as_raw_pid());
+        // SAFETY: restore the default disposition for the signal that
+        // interrupted us, then deliver it to this single-threaded parent.
+        unsafe {
+            libc::signal(interrupted, libc::SIG_DFL);
+            libc::raise(interrupted);
+        }
+        exit_now(128 + interrupted);
+    }
+    // An unavailable wait status must never report a successful link.
+    let Ok(status) = status else { exit_now(1) };
+    if let Some(code) = status.exit_status() {
+        exit_now(code);
+    }
+    // SIGBUS on a full filesystem, the OOM killer, or another fatal signal.
+    discard_partial_output(output, child.as_raw_pid());
+    let Some(signal) = status.terminating_signal() else { exit_now(1) };
+    let message = format!("bald: link process killed by signal {signal}\n");
+    let _ = rustix::io::write(rustix::stdio::stderr(), message.as_bytes());
+    exit_now(128 + signal);
+}
+
+#[cfg(unix)]
+fn reap(child: rustix::process::Pid) -> rustix::io::Result<rustix::process::WaitStatus> {
+    use rustix::io::{Errno, retry_on_intr};
+    use rustix::process::{Signal, WaitOptions, kill_process, waitpid};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    // Dropping the writer can precede the child's exit. Cancellation must
+    // still interrupt that wait. Never signal a PID after it was reaped.
+    while INTERRUPTED.load(Relaxed) == 0 {
+        match waitpid(Some(child), WaitOptions::empty()) {
+            Ok(Some((_, status))) => return Ok(status),
+            Ok(None) | Err(Errno::INTR) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    // Let the child clean up its side outputs, then insist.
+    let _ = kill_process(child, Signal::TERM);
+    for _ in 0..200 {
+        if let Some((_, status)) = retry_on_intr(|| waitpid(Some(child), WaitOptions::NOHANG))? {
+            return Ok(status);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let _ = kill_process(child, Signal::KILL);
+    retry_on_intr(|| waitpid(Some(child), WaitOptions::empty()))?.map(|(_, status)| status).ok_or(Errno::CHILD)
 }
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
@@ -233,7 +249,10 @@ mod windows;
 /// Windows has no fork: the link stays in this process.
 #[cfg(windows)]
 #[inline]
-pub fn fork_early_exit_closing(_output: &std::path::Path, _child_only: Option<&std::fs::File>) -> Option<i32> {
+pub fn fork_early_exit_closing(
+    _output: &std::path::Path,
+    _child_only: &mut Option<std::fs::File>,
+) -> Option<Completion> {
     None
 }
 
@@ -241,9 +260,9 @@ pub fn fork_early_exit_closing(_output: &std::path::Path, _child_only: Option<&s
 /// the command again as a worker the first process waits for (see
 /// `windows`), only when `worth` it: starting one costs about 4 ms, and
 /// only large links' teardown repays it. A worker always knows itself.
-pub fn early_exit(output: &std::path::Path, worth: bool) -> Option<i32> {
+pub fn early_exit(output: &std::path::Path, worth: bool) -> Option<Completion> {
     #[cfg(windows)]
-    return windows::early_exit(output, worth);
+    return windows::early_exit(output, worth).map(Completion);
     #[cfg(unix)]
     {
         let _ = worth;
@@ -253,38 +272,19 @@ pub fn early_exit(output: &std::path::Path, worth: bool) -> Option<i32> {
 
 /// Signal the waiting parent that the output file is complete.
 #[cfg(unix)]
-pub fn notify_parent(fd: i32) -> std::io::Result<()> {
+pub fn notify_parent(Completion(mut writer): Completion) -> std::io::Result<()> {
     // A caller that captures linker output waits for EOF on these pipes as
     // well as for the parent PID, so the teardown child must not hold them.
     // Flush first so -M and other successful-link output is complete.
     use std::io::Write as _;
 
-    let result = (|| {
-        std::io::stdout().flush()?;
-        std::io::stderr().flush()?;
-        // The parent exits on the success byte; teardown must outlive it.
-        #[cfg(target_os = "linux")]
-        let _ = nix::sys::prctl::set_pdeathsig(None);
-        let byte = 1u8;
-        loop {
-            let written = unsafe { libc::write(fd, (&raw const byte).cast(), 1) };
-            if written == 1 {
-                break Ok(());
-            }
-            if written < 0 && errno() == libc::EINTR {
-                continue;
-            }
-            break Err(if written < 0 {
-                std::io::Error::last_os_error()
-            } else {
-                std::io::Error::new(std::io::ErrorKind::WriteZero, "failed to signal linker completion")
-            });
-        }
-    })();
-    unsafe {
-        libc::close(fd);
-    }
-    result?;
+    std::io::stdout().flush()?;
+    std::io::stderr().flush()?;
+    // The parent exits on the success byte. Teardown must outlive it.
+    #[cfg(target_os = "linux")]
+    let _ = nix::sys::prctl::set_pdeathsig(None);
+    writer.write_all(&[1])?;
+    drop(writer);
     // What is left (the incremental state, the cache) is for a later link,
     // and the next command (a test run, another link) starts now: let it
     // have the cores first. macOS applies a process's nice value to every
@@ -292,29 +292,39 @@ pub fn notify_parent(fd: i32) -> std::io::Result<()> {
     // 26 to 19 ms slower than alone; under a busy build the teardown takes
     // 1.6 s rather than 0.9.
     #[cfg(target_vendor = "apple")]
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
+    let _ = rustix::process::setpriority_process(None, 10);
     // Point stdout and stderr at /dev/null rather than closing them: a closed
     // descriptor 1 or 2 is reused by the next file opened (the link cache),
     // and any later print or panic message would then land in that file.
-    unsafe {
-        let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
-        for stream in [libc::STDOUT_FILENO, libc::STDERR_FILENO] {
-            if null < 0 || libc::dup2(null, stream) < 0 {
-                libc::close(stream);
-            }
-        }
-        if null > libc::STDERR_FILENO {
-            libc::close(null);
-        }
-    }
+    redirect_stdio();
     Ok(())
 }
 
+#[cfg(unix)]
+fn redirect_stdio() {
+    use nix::fcntl::{OFlag, open};
+    use nix::sys::stat::Mode;
+    use nix::unistd::{close, dup2_stderr, dup2_stdout};
+    use std::os::fd::{AsRawFd, IntoRawFd};
+
+    let null = open(c"/dev/null", OFlag::O_RDWR | OFlag::O_CLOEXEC, Mode::empty()).ok();
+    if !null.as_ref().is_some_and(|fd| dup2_stdout(fd).is_ok()) {
+        let _ = close(libc::STDOUT_FILENO);
+    }
+    if !null.as_ref().is_some_and(|fd| dup2_stderr(fd).is_ok()) {
+        let _ = close(libc::STDERR_FILENO);
+    }
+    if let Some(fd) = null
+        && fd.as_raw_fd() <= libc::STDERR_FILENO
+    {
+        // open filled a closed standard slot. Keep that slot open too.
+        let _ = fd.into_raw_fd();
+    }
+}
+
 #[cfg(windows)]
-pub fn notify_parent(handle: i32) -> std::io::Result<()> {
-    windows::notify(windows::NotifyPipe(handle as usize))
+pub fn notify_parent(Completion(handle): Completion) -> std::io::Result<()> {
+    windows::notify(handle)
 }
 
 #[cfg(all(test, unix))]

@@ -8,7 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 #[cfg(unix)]
 mod plugin_copy;
 #[cfg(unix)]
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::PathBuf;
 
 use bald_input_file_name::path as native_path;
@@ -73,13 +73,17 @@ struct Claims {
 enum ClaimPhase {
     #[default]
     Ready,
-    Claiming(usize, c_int),
+    Claiming {
+        idx: usize,
+        #[cfg(unix)]
+        fd: OwnedFd,
+    },
     Finished(Vec<Vec<c_int>>),
 }
 
 impl Claims {
     #[cfg(unix)]
-    fn begin(&mut self, name: CString, data: &[u8], fd: c_int) -> Result<LdPluginInputFile> {
+    fn begin(&mut self, name: CString, data: &[u8], fd: OwnedFd) -> Result<LdPluginInputFile> {
         anyhow::ensure!(matches!(self.phase, ClaimPhase::Ready), "LTO claims already finished");
         let filesize = i64::try_from(data.len())
             .map_err(|_| anyhow::anyhow!("{}: LTO input is too large for the plugin ABI", name.to_string_lossy()))?;
@@ -91,9 +95,10 @@ impl Claims {
         self.input_sizes.push(filesize);
         self.zero_sized_common = false;
         // Nested callbacks can now access every column of this handle.
-        self.phase = ClaimPhase::Claiming(idx, fd);
         let name = self.input_names[idx].as_ptr();
-        Ok(LdPluginInputFile { name, fd, offset: 0, filesize, handle: idx as *mut c_void })
+        let file = LdPluginInputFile { name, fd: fd.as_raw_fd(), offset: 0, filesize, handle: idx as *mut c_void };
+        self.phase = ClaimPhase::Claiming { idx, fd };
+        Ok(file)
     }
 }
 
@@ -237,7 +242,7 @@ unsafe extern "C" fn cb_add_symbols(handle: *mut c_void, nsyms: c_int, syms: *co
     }
     let idx = handle as usize;
     with_active_claims(|claims| {
-        if !matches!(claims.phase, ClaimPhase::Claiming(active, _) if active == idx) {
+        if !matches!(claims.phase, ClaimPhase::Claiming { idx: active, .. } if active == idx) {
             return LDPS_ERR;
         }
         let mut out = Vec::with_capacity(nsyms as usize);
@@ -339,21 +344,22 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
             // SAFETY: `views[idx]` points at the `size` claimed bytes, which
             // outlive the plugin (`LtoPlugin<'link>`).
             let data = || unsafe { std::slice::from_raw_parts(claims.views[idx], size as usize) };
-            let fd = match claims.phase {
-                ClaimPhase::Claiming(active, fd) if active == idx => fd,
-                ClaimPhase::Claiming(..) | ClaimPhase::Ready | ClaimPhase::Finished(_) => {
-                    claims.reopen.open(idx, data()).ok().flatten().unwrap_or(-1)
+            let fd = match &claims.phase {
+                ClaimPhase::Claiming { idx: active, fd } if *active == idx => fd.as_fd(),
+                ClaimPhase::Ready | ClaimPhase::Claiming { .. } | ClaimPhase::Finished(_) => {
+                    match claims.reopen.open(idx, data()) {
+                        Ok(Some(fd)) => fd,
+                        _ => return LDPS_ERR,
+                    }
                 }
             };
-            // SAFETY: `fd` is the claim descriptor (live while `claim` runs the
-            // hook that called back) or a reopened one; nothing borrows its seek position.
-            if fd < 0 || unsafe { libc::lseek(fd, 0, libc::SEEK_SET) } < 0 {
+            if nix::unistd::lseek(fd, 0, nix::unistd::Whence::SeekSet).is_err() {
                 return LDPS_ERR;
             }
             // SAFETY: file is non-null and points to plugin-owned writable storage.
             unsafe {
                 (*file).name = name.as_ptr();
-                (*file).fd = fd;
+                (*file).fd = fd.as_raw_fd();
                 (*file).offset = 0;
                 (*file).filesize = size;
                 (*file).handle = idx as *mut c_void;
@@ -472,8 +478,6 @@ fn report_message(level: c_int, text: String) -> c_int {
     LDPS_OK
 }
 
-#[cfg(all(test, unix))]
-use bald_lto_input_fd::anon_fd;
 use bald_lto_input_fd::module::Module;
 
 /// How long the plugin needs each claimed input's staging descriptor.
@@ -696,7 +700,7 @@ impl<'link> LtoPlugin<'link> {
         let retain = matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
         let (fd, source) = module.descriptor(data, retain)?;
         let cfile_name = CString::new(bald_input_file_name::decode(name).as_ref())?;
-        let file = self.claims.begin(cfile_name, data, fd.as_raw_fd())?;
+        let file = self.claims.begin(cfile_name, data, fd)?;
         let idx = file.handle as usize;
         let v2 = self.hooks.claim_file_v2;
         let mut claimed: c_int = 0;
@@ -705,7 +709,7 @@ impl<'link> LtoPlugin<'link> {
             // ABI records remain writable/live for the synchronous callback.
             unsafe { invoke_claim(claim, v2, &file, &mut claimed, known_used) }
         });
-        // Retire the borrowed descriptor before even error reporting can return.
+        // Drop the claim descriptor as soon as the synchronous hook returns.
         self.claims.phase = ClaimPhase::Ready;
         self.check_errors()?;
         if rc != LDPS_OK {
@@ -963,15 +967,5 @@ mod tests {
         assert_eq!(first_added_inputs.files, [PathBuf::from("first.o"), PathBuf::from("first.o")]);
         assert_eq!(second_added_inputs.files, [PathBuf::from("second.o")]);
         assert_eq!(add_input_file(&first_file), LDPS_ERR);
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn staging_descriptor_is_close_on_exec() {
-        let fd = anon_fd().expect("create LTO staging descriptor");
-        // SAFETY: `fd` is a live descriptor and F_GETFD has no pointer args.
-        let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
-        assert!(flags >= 0, "F_GETFD failed: {}", std::io::Error::last_os_error());
-        assert_ne!(flags & libc::FD_CLOEXEC, 0);
     }
 }

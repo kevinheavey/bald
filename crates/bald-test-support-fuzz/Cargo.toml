@@ -17,7 +17,10 @@ bald-test-support-fuzz-jobs.workspace = true
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+rustix = { workspace = true, features = ["process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["poll"] }
 
 [dev-dependencies]
 bald-validate = { path = "../bald-validate" }

@@ -30,6 +30,41 @@ fn main() {
             bald_subprocess::notify_parent(fd).unwrap();
             std::process::exit(3);
         }
+        // Dropping the writer without reporting success still leaves the
+        // parent responsible for reaping this child.
+        Ok("drop") => {
+            drop(bald_subprocess::fork_early_exit(out).unwrap());
+            std::process::exit(19);
+        }
+        // The parent must release its copy of a lock before waiting for
+        // the child. Otherwise an execed tool cannot acquire it.
+        Ok("lock") => {
+            let path = std::env::temp_dir().join(format!("bald-fork-lock-{}", std::process::id()));
+            let file = std::fs::File::create_new(&path).unwrap();
+            let next = std::fs::File::options().write(true).open(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            file.lock().unwrap();
+            let mut held = Some(file);
+            let _done = bald_subprocess::fork_early_exit_closing(out, &mut held).unwrap();
+            drop(held.take().unwrap());
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match next.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock) => {
+                        assert!(std::time::Instant::now() < until, "parent kept the recording lock");
+                        std::thread::yield_now();
+                    }
+                    Err(error) => panic!("taking the released lock: {error}"),
+                }
+            }
+            std::process::exit(27);
+        }
+        Ok("signal") => {
+            let _done = bald_subprocess::fork_early_exit(out).unwrap();
+            nix::sys::signal::raise(nix::sys::signal::Signal::SIGKILL).unwrap();
+            std::process::exit(5);
+        }
         // Beside another thread the link stays in this process.
         Ok("threaded") => {
             let (_stop, wait) = std::sync::mpsc::channel::<()>();
@@ -59,7 +94,10 @@ fn main() {
     assert_eq!(run("alone"), Some(3), "a failed link fails when SIGCHLD is ignored");
     assert_eq!(run("threaded"), Some(4), "a process with other threads does not fork");
     assert_eq!(run("success"), Some(0), "the completion byte releases the parent before teardown");
-    println!("fork: 3 checks passed");
+    assert_eq!(run("drop"), Some(19), "closing the writer does not signal success");
+    assert_eq!(run("signal"), Some(128 + libc::SIGKILL), "a signaled child reports the shell status");
+    assert_eq!(run("lock"), Some(27), "the parent releases its copy of the recording lock");
+    println!("fork: 6 checks passed");
 }
 
 #[cfg(not(unix))]

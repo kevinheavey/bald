@@ -290,12 +290,13 @@ fn run(
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
         || priced.is_some_and(|bytes| bytes >= WORKER_INPUT_BYTES);
-    let done_fd = if parsed.common.fork && !bald_env::isolated::active() {
+    let done = if parsed.common.fork && !bald_env::isolated::active() {
         subprocess::early_exit(&parsed.common.output, worth)
     } else {
         None
     };
-    if done_fd.is_some() {
+    let forked = done.is_some();
+    if forked {
         bald_input_cache_io::output_digest::note_forked();
         bald_exiting::prepare();
     }
@@ -311,7 +312,7 @@ fn run(
     } else {
         None
     };
-    let pre_fork_usage = done_fd.is_some().then_some(pre_fork_usage).flatten();
+    let pre_fork_usage = forked.then_some(pre_fork_usage).flatten();
     let mut timer = Timer::new(
         parsed.common.stats,
         parsed.common.time_trace.is_some(),
@@ -446,7 +447,7 @@ fn run(
             // the background while some of them price the inputs. Only where
             // the build is answered before teardown: exiting the unused ones
             // cost a 17 ms link that exits in place 0.3-0.6 ms.
-            if cfg!(target_os = "linux") && one_shot && !defer_pool && done_fd.is_some() {
+            if cfg!(target_os = "linux") && one_shot && !defer_pool && forked {
                 bald_thread_reservoir::start(RESERVOIR_THREADS);
             }
             let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
@@ -786,7 +787,7 @@ fn run(
                 }
                 let dependencies = input_context.dependencies();
                 // Register teardown where the next link will look, before releasing the build.
-                let tearing_down = done_fd.and(cache_file.as_deref()).and_then(|cache| {
+                let tearing_down = done.as_ref().and(cache_file.as_deref()).and_then(|cache| {
                     // A first link's output is not under its name yet: the
                     // time the link took says what its teardown is worth.
                     let size =
@@ -803,7 +804,7 @@ fn run(
                     bald_driver_reports::CommandLine { program, frontend, argv },
                     &dependencies,
                     timer.samples(),
-                    done_fd,
+                    done,
                     redirect,
                     elf_input,
                 );
@@ -827,7 +828,7 @@ fn run(
                     }
                 };
                 // Working files of earlier links of these outputs killed outright.
-                let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, done_fd.is_some());
+                let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked);
                 // Delete the renamed-aside previous output only after the parent
                 // is released: freeing its pages is expensive on kernels with
                 // init_on_free, and here it runs in the lingering child.
@@ -842,7 +843,7 @@ fn run(
                     && bald_relink_strategy::keeps_copy(cache)
                 {
                     let (output, cache) = (parsed.common.output.to_path_buf(), cache.to_owned());
-                    if done_fd.is_some() {
+                    if forked {
                         let seal = bald_input_cache_state::published_seal(input_context.cache_read(), &output);
                         let unwritten = bald_input_cache_state::output_digests(input_context.cache_read())
                             .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
@@ -863,13 +864,13 @@ fn run(
                     &input_context,
                     || direct_input_paths(&parsed.common.inputs).collect(),
                     dependencies,
-                    done_fd.is_none(),
+                    !forked,
                     retain,
                 ) {
                     bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
                 }
                 drop(tearing_down);
-                bald_output_unmap::run_after_release(done_fd.is_some());
+                bald_output_unmap::run_after_release(forked);
                 if elf_input {
                     let workers = pool::threads(worker_environment, parsed.common.threads);
                     // A quick exit discards the inputs' pages together with its
