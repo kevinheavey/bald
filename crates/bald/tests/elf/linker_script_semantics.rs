@@ -7192,3 +7192,27 @@ fn code_padding_restarts_at_each_script_statement() {
         assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42), "{body}");
     }
 }
+
+/// An INSERTed description named like a default one (`.rodata`) leaves the
+/// default section's merged strings in place under GNU ld, and takes them
+/// in under ld.lld; either way the string is still there to be read.
+#[test]
+fn inserted_rodata_keeps_merged_strings() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let obj = t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea msg(%rip), %rsi\nmov $1, %edi\nmov $6, %edx\nmov $1, %eax\nsyscall\n\
+         xor %edi, %edi\nmov $60, %eax\nsyscall\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\nmsg: .asciz \"hello\\n\"\n\
+         .section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n",
+    );
+    let script = t.write("i.ld", "SECTIONS { .rodata : { *(.rodata) } } INSERT AFTER .data;\n");
+    let lld = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    for linker in [bald_bfd_executable(), lld] {
+        let exe = t.path("i");
+        Command::new(&linker).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
+        let run = Command::new(&exe).output().unwrap();
+        assert_eq!(run.stdout, b"hello\n", "{}", linker.display());
+    }
+}

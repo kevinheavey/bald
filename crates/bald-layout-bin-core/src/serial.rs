@@ -167,6 +167,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                         || opts.unique.as_ref().is_some_and(|pattern| pattern.matches(in_name))))
                 && (script_place, naming.replacing_script) == (None, false)
                 && shdr.sh_flags & SHF_MERGE != 0
+                && !bald_layout_bin_classify::inserted_host(naming.lld, script, in_name)
                 && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
                 let id = MergeMapId::from_usize_unchecked(merge_inputs.len());
