@@ -278,6 +278,53 @@ Nine timed rounds rotate link order for small direct and archive inputs.
 The medians include process startup and exclude building and running the
 test programs. Use them as a smoke test, not an application benchmark.
 
+The [optimized Windows Server 2025 run](https://github.com/kevinheavey/bald/actions/runs/50107258832)
+passed on all five toolsets, including the negative 14.50/14.44 test.
+Each cell gives median milliseconds for direct objects followed by the
+archive case. The build used the ci-test profile with opt-level 2.
+
+| Toolset | LINK /LTCG | LINK /LTCG:INCREMENTAL | Bald direct C2 |
+|---|---:|---:|---:|
+| 14.35 | 34.69 / 33.29 | 42.79 / 41.28 | 43.46 / 40.29 |
+| 14.44 | 37.82 / 39.75 | 45.71 / 45.03 | 45.93 / 46.26 |
+| 14.50 | 37.94 / 38.68 | 47.47 / 45.01 | 47.67 / 47.21 |
+| 14.51 | 39.17 / 38.83 | 47.80 / 45.96 | 47.70 / 47.17 |
+| 14.52 | 41.23 / 41.43 | 50.63 / 47.70 | 50.21 / 49.01 |
+
+### Hostx64 version sweep under Wine 10.0
+
+All 21 x64 builds in the table above passed the three-module debug tests
+with embedded CodeView and a shared type-server PDB, the C++ runtime
+tests with matching headers and libraries, and the 34,000-function bigobj
+test. The weak-symbol probes matched the corresponding LINK on 59 cases
+per build. Seven toolsets through 14.35 accepted 45 and rejected 14.
+The remaining toolsets accepted 44 and rejected 15.
+
+The zlib 1.3.1 example ran in release and debug builds on each toolset.
+For each version, Bald and LINK agreed on the PDB line range, procedure
+and inline site counts. LLVM 19's `llvm-pdbutil dump -l` can repeat lines
+when the next module has no debug stream. For example, the dump of the 14.29 LINK
+PDB repeated a guard dispatch range under four oldnames modules.
+Dumping each affected module individually confirmed that it had no
+lines. The probe excludes modules marked with stream index 65535.
+
+With a 14.44.35230 caller and backend, both linkers accepted a callee
+built by 14.44.35217 or 14.43.34810. Both rejected 14.50, 14.29 and
+14.16 callees. Both also rejected a 14.50 caller paired with 14.44,
+14.51 or 14.53 and a 14.29 caller paired with 14.44 or 14.16. Neither
+successful combination implies general compatibility across releases.
+The 14.16.27054 LINK backend passed the C, DLL and debug probes.
+
+A paired timing check used the same optimized Linux linker, the same
+14.44.35230 zlib inputs, and optimized helper builds before and after the
+version changes. The command used the direct C2 backend and a fresh output
+name, with the repository test setting disabling incremental layout.
+After two warmup pairs, the first 20 pairs gave medians of 738.3 and
+756.8 ms. A repeat with 40 pairs gave 689.9 and 689.3 ms. Each helper
+was faster in 20 of those pairs. Both runs alternated the order, included
+Wine startup and excluded compilation and execution of the output.
+These measurements cannot rule out small differences.
+
 ### Results with MSVC 19.44.35230 under Wine 10.0
 
 The direct C2 and LINK backends both passed the integrated probe. A

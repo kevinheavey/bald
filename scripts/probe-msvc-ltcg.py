@@ -243,11 +243,28 @@ def integrated(directory, tools, bald, env, backend, rounds):
         check_image("unselected", ["plain.obj", "gl.lib"])
 
 
+def pdb_lines(info):
+    # llvm-pdbutil 19 can repeat the preceding module's lines for an
+    # import or oldnames module with no debug stream. Consult the module
+    # list so genuine duplicates and unknown filenames still get checked.
+    empty = set()
+    module = None
+    lines = []
+    for line in info.splitlines():
+        if line.lstrip().startswith(b"Mod "):
+            module = line.split(maxsplit=2)[1]
+        elif line.lstrip().startswith(b"debug stream: 65535,"):
+            empty.add(module)
+        elif b"line/addr entries" in line and module not in empty:
+            lines.append(line.strip())
+    return lines
+
+
 def pdb_check(directory, name, pdbutil, sources):
     image = directory / (name + ".exe")
     verify_pe(image)
     pdb = directory / (name + ".pdb")
-    info = subprocess.check_output([pdbutil, "dump", "-summary", "-l", "-publics", "-symbols", pdb],
+    info = subprocess.check_output([pdbutil, "dump", "-summary", "-modules", "-l", "-publics", "-symbols", pdb],
                                    timeout=120)
     (directory / (name + ".txt")).write_bytes(info)
     fields = dict(line.strip().split(b": ", 1) for line in info.splitlines()
@@ -258,7 +275,7 @@ def pdb_check(directory, name, pdbutil, sources):
     for source in sources:
         if source.encode() not in info:
             raise RuntimeError(f"missing {source} in {pdb}")
-    lines = [line.strip() for line in info.splitlines() if b"line/addr entries" in line]
+    lines = pdb_lines(info)
     if not lines or any(line.startswith(b"0000:") for line in lines) or b"S_PUB32" not in info:
         raise RuntimeError(f"missing or discarded debug addresses in {pdb}")
     print(name, len(lines), "line ranges and PE/PDB identity passed")
