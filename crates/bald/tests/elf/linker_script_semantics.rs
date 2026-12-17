@@ -7657,3 +7657,25 @@ fn defined_sees_start_stop_bounds_the_link_references() {
         }
     }
 }
+
+/// GNU ld places an orphan `.bss` before a section whose only size comes
+/// from moving `.`, even beside an input pattern nothing matched, so an
+/// `end` after the stack stays above `.bss`.
+#[test]
+fn gnu_orphan_bss_precedes_a_stack_sized_by_dot() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 16\n.section .noinit,\"aw\",@nobits\n.zero 4\n",
+    );
+    for stack in ["{ *(.stack) . += 0x100; }", "(NOLOAD) : { . += 0x100; *(.stack) }"] {
+        let stack = if stack.starts_with('{') { format!(": {stack}") } else { stack.to_owned() };
+        let script = format!(
+            "SECTIONS {{ . = 0x8000; .text : {{ *(.text) }} .data : {{ *(.data) }} .stack {stack} end = .; }}\n"
+        );
+        let exe = link_ok(&t, "stack", &script, &["-flavor", "ld.bfd"]);
+        let bss = section_table(&exe).into_iter().find(|s| s.0 == ".bss").map(|s| s.1);
+        assert_eq!(bss, Some(0x8009), "{stack}");
+        assert_eq!(sym(&exe, "end"), 0x811d, "{stack}");
+    }
+}

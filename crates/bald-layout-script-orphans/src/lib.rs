@@ -269,12 +269,14 @@ pub fn positions(
             return Some(unplaced);
         }
         // A body that only moves `.` (`.stack : { . += 0x40; }`) has no
-        // flags yet when ld places orphans: no orphan follows it.
+        // flags yet when ld places orphans, even beside an input pattern
+        // nothing matched: no orphan follows it.
         if o.backend_metadata.produced()
             || fed.get(oi.index()).copied().unwrap_or(false)
             || (o.size != 0
                 && !body.iter().any(|c| matches!(c, SecCommand::Data(_)))
-                && body.iter().any(|c| matches!(c, SecCommand::Input(_))))
+                && body.iter().any(|c| matches!(c, SecCommand::Input(_)))
+                && !body.iter().filter_map(SecCommand::assign).any(|a| a.is_dot()))
         {
             let sh_type = if noload { bald_elf_types::SHT_NULL } else { o.sh_type };
             return Some(Statement { flags: input_flags(oi), sh_type: Some(sh_type), inputs: true });
