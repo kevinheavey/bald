@@ -12187,7 +12187,6 @@ dependencies = [
  "bald-macho-sign",
  "bald-macho-types",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-sha256",
  "bald-test-support-par",

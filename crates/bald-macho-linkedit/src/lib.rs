@@ -255,7 +255,7 @@ impl LinkeditLayout {
     }
 }
 
-// Build a tentative plan before borrowing any image bytes. Only a complete
+// Build a tentative plan before writing any image bytes. Only a complete
 // plan can be submitted to the workers.
 #[inline(always)]
 fn plan_append<'a>(
@@ -274,7 +274,7 @@ fn plan_append<'a>(
         let Some(start) = offset.checked_sub(file_base) else {
             return false;
         };
-        if start < at {
+        if start < at || start > file_end || bytes.len() > file_end - start {
             return false;
         }
         if start > at {
@@ -308,27 +308,25 @@ fn append_parallel(
     use rayon::prelude::*;
     use std::mem::MaybeUninit;
     let base = image.len();
-    // (destination offset from base, source bytes or zeros, length)
+    let Some(length) = file_end.checked_sub(base) else {
+        return Ok(false);
+    };
+    let mut spare = image.spare_capacity_mut().get_mut(..length).context("Mach-O image reservation is too small")?;
     let mut jobs = Vec::new();
-    if !plan_append(base, file_base, pieces, file_end, |at, bytes, len| jobs.push((at, bytes, len))) {
+    if !plan_append(base, file_base, pieces, file_end, |_, source, len| {
+        let out = spare.split_off_mut(..len).expect("planned pieces fit the reserved suffix");
+        jobs.push((out, source));
+    }) {
         return Ok(false);
     }
-    let length = file_end - base;
-    let spare = image.spare_capacity_mut().get_mut(..length).context("Mach-O image reservation is too small")?;
-    let shared = bald_parallel_write::SharedMut::new(spare);
+    assert!(spare.is_empty());
     // Four writers: more faulting in these new pages contend in the kernel.
     let group = jobs.len().div_ceil(4).max(1);
-    par.chunks(&jobs, group).flat_map_iter(|jobs| jobs.iter()).for_each(|&(start, source, len)| {
-        // SAFETY: the jobs tile `0..length` of the reserved spare capacity
-        // exactly: pieces are sorted, do not overlap (checked above), and
-        // gaps and the tail are zero-filled, so each byte is written once.
-        match source {
-            // SAFETY: as above; `bytes` is `len` long and outside `image`.
-            Some(bytes) => unsafe {
-                shared.copy_from_nonoverlapping(start, bytes.as_ptr().cast::<MaybeUninit<u8>>(), len)
-            },
-            None => unsafe { shared.range(start..start + len) }.fill(MaybeUninit::new(0)),
+    par.chunks_mut(&mut jobs, group).flat_map_iter(|jobs| jobs.iter_mut()).for_each(|(out, source)| match source {
+        Some(bytes) => {
+            out.write_copy_of_slice(bytes);
         }
+        None => out.fill(MaybeUninit::new(0)),
     });
     // SAFETY: every byte up to `file_end` was initialized above.
     unsafe { image.set_len(file_end) };
@@ -510,6 +508,13 @@ mod tests {
             assert!(!append_parallel(par, &mut image, 100, &pieces, end).unwrap());
             assert_eq!(image, [9, 8]);
             pieces[2].0 += large.len();
+            // Even a valid prefix stays unpublished when the last piece
+            // would extend beyond the reserved suffix.
+            let short_end = pieces[2].0 - 100 + 1;
+            assert!(!append_parallel(par, &mut image, 100, &pieces, short_end).unwrap());
+            assert_eq!(image, [9, 8]);
+            assert!(!append_parallel(par, &mut image, 100, &[(usize::MAX, &[1, 2])], end).unwrap());
+            assert_eq!(image, [9, 8]);
             assert!(append_parallel(par, &mut image, 100, &pieces, end).unwrap());
             assert_eq!(&image[..4], &[9, 8, 0, 0]);
             assert_eq!(&image[4..end - 6], large);
