@@ -1558,3 +1558,27 @@ fn gnu_script_bounds_crt_xd_entries() {
     let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
     assert_eq!(word(8) - word(0), 8);
 }
+
+/// ld.lld's MinGW auto-export leaves the load configuration out, on i386
+/// under its decorated name.
+#[test]
+fn ld_lld_auto_export_skips_the_load_configuration() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    for (triple, emulation, prefix, entry) in [
+        ("x86_64-w64-mingw32", "i386pep", "", "DllMainCRTStartup"),
+        ("i686-w64-mingw32", "i386pe", "_", "_DllMainCRTStartup@12"),
+    ] {
+        let source = format!(
+            ".text\n.globl {entry}\n{entry}: ret\n.globl {prefix}fn\n{prefix}fn: ret\n\
+             .section .rdata,\"dr\"\n.p2align 3\n.globl {prefix}_load_config_used\n{prefix}_load_config_used: .long 0x10, 0, 0, 0\n"
+        );
+        let object = t.assemble(&format!("config-{emulation}"), triple, &source);
+        let out = t.path(&format!("config-{emulation}.dll"));
+        let mut command = Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"));
+        command.current_dir(t.dir.path()).args(["--no-fork", "-m", emulation, "-shared", "-o"]);
+        assert_ok(&command.arg(&out).arg(&object).output().unwrap());
+        let exports = bald_test_support_pe::pe::readobj(&["--coff-exports"], &out);
+        assert!(exports.contains("Name: fn"), "{emulation}: {exports}");
+        assert!(!exports.contains("load_config"), "{emulation}: {exports}");
+    }
+}
