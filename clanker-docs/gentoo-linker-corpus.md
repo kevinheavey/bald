@@ -267,8 +267,8 @@ Decisions and fixes from the pilot:
   failed round (a slot conflict with a reused Qt package) retries with the
   full exclusion. A waiting job also held a runner slot, so pass 3 runs 56
   workers on a queue interleaved by category.
-- **Store check (2026-12-17).** `tools/verify-store.py` (corpus work
-  directory) hashed all 610,145 store objects against their names: none
+- **Store check (2026-12-17).** `scripts/gentoo-corpus/verify-store.py`
+  hashed all 610,145 store objects against their names: none
   differ. It keeps a verified list, so the check before a release covers
   only new objects.
 - **Replay exit mismatches (2026-12-17).** Of 236,000 Bald replays, 8 fail
