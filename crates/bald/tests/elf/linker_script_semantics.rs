@@ -6749,3 +6749,17 @@ fn gnu_forward_reads_own_load_address_and_mixed_locations() {
     assert_eq!(sym(&exe, "s"), 0x100000 / data.1);
     assert_eq!(sym(&exe, "s9"), (rodata.1 + rodata.2).next_multiple_of(4) + c1.1);
 }
+
+/// GNU ld evaluates only the branch a CONSTANT condition takes (page sizes
+/// are never zero), so the other branch's name is no reference and does not
+/// take up its PROVIDE.
+#[test]
+fn gnu_untaken_constant_branch_does_not_activate_provide() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("u.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } PROVIDE(p1 = 1); PROVIDE(p2 = 2);\n\
+                  x1 = CONSTANT(MAXPAGESIZE) ? 7 : p1; x2 = CONSTANT(COMMONPAGESIZE) ? p2 : 7;\n\
+                  .data : { *(.data) } y = DEFINED(p1) ? 0x100 : 0x200; }\n";
+    let exe = link_ok(&t, "u", script, &[]);
+    assert_eq!((sym(&exe, "y"), sym(&exe, "x2")), (0x200, 2));
+}

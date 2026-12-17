@@ -71,6 +71,8 @@ impl<'a, 'facts> Reads<'a, 'facts> {
     fn condition(&self, expression: &Expr) -> Option<bool> {
         match expression {
             Expr::Num(value) => Some(*value != 0),
+            // CONSTANT's page sizes are never zero.
+            Expr::Constant(_) => Some(true),
             Expr::Defined(name) => {
                 if self.earlier.contains(name.as_bytes()) {
                     Some(true)
