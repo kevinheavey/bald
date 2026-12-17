@@ -838,3 +838,61 @@ fn icf_deep_local_chains_keep_distinct_leaves_and_fold_clones() {
 fn icf_library_flags<'a>(arch: &'a str, mode: &'a str) -> [&'a str; 10] {
     ["-arch", arch, "-dylib", "-platform_version", "macos", "11", "11", "-undefined", "dynamic_lookup", mode]
 }
+
+/// Turn every relocation of section `name` into a section-relative one
+/// (the form Go's linker writes) whose field holds the input address `field`.
+fn make_section_relative(path: &Path, name: &[u8], field: u64) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let (mut at, mut ordinal) = (32, 0);
+    for _ in 0..Le::get_at::<u32>(&bytes, 16) {
+        let (cmd, size) = (Le::get_at::<u32>(&bytes, at), Le::get_at::<u32>(&bytes, at + 4) as usize);
+        if cmd == 0x19 {
+            for i in 0..Le::get_at::<u32>(&bytes, at + 64) as usize {
+                let section = at + 72 + i * 80;
+                ordinal += 1;
+                if bytes[section..section + 16].split(|&b| b == 0).next() != Some(name) {
+                    continue;
+                }
+                let (offset, relocs) =
+                    (Le::get_at::<u32>(&bytes, section + 48), Le::get_at::<u32>(&bytes, section + 56));
+                for k in 0..Le::get_at::<u32>(&bytes, section + 60) as usize {
+                    let entry = relocs as usize + 8 * k;
+                    let address = Le::get_at::<u32>(&bytes, entry) as usize;
+                    let info = Le::get_at::<u32>(&bytes, entry + 4) & 0xf700_0000 | ordinal;
+                    bytes[entry + 4..entry + 8].copy_from_slice(&info.to_le_bytes());
+                    let place = offset as usize + address;
+                    bytes[place..place + 8].copy_from_slice(&field.to_le_bytes());
+                }
+            }
+        }
+        at += size;
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// Two section-relative pointers with equal fields name different offsets
+/// of identical targets when those start at different input addresses:
+/// the functions holding them must not fold.
+#[test]
+fn icf_section_relative_pointers_compare_their_target_offsets() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = |name: &str, pad: usize| {
+        let pad = "mov x0, #77\nret\n".repeat(pad);
+        let path = t.compile(
+            &["clang", "-target", ARM64],
+            &format!("{name}.s"),
+            &format!(
+                ".section __DATA,__code,regular,pure_instructions\n.globl _pad{name}\n.p2align 3\n_pad{name}:\n{pad}\
+                 .globl _U{name}\n_U{name}:\nadr x1, Lp\nldr x0, [x1]\nret\nnop\nLp: .quad _T{name}\n\
+                 .globl _T{name}\n_T{name}:\nmov x0, #1\nret\nmov x0, #2\nret\nmov x0, #3\nret\nmov x0, #4\nret\n\
+                 .subsections_via_symbols\n"
+            ),
+            &[],
+        );
+        make_section_relative(&path, b"__code", 0x30);
+        path
+    };
+    let (a, b) = (object("A", 2), object("B", 0));
+    let image = t.link_ok(&[&a, &b], &["-dylib", "--icf=all"]);
+    assert_ne!(sym_addr(&image, "_UA"), sym_addr(&image, "_UB"), "pointers to different offsets folded");
+}

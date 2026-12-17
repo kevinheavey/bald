@@ -42,16 +42,14 @@ fn target_of(
         None => RefinementTarget::Local(section, offset),
     };
     if !r.is_extern() {
-        // Fields compare byte-for-byte, but x86's local PC-relative field
-        // includes its input place. Retain the rebasing correction too:
-        // equal displacements at different places can name different data.
+        // Fields compare byte-for-byte, but a local field holds an input
+        // address (an absolute pointer's) or a displacement from its input
+        // place (a PC-relative one's). Retain the rebasing correction too:
+        // equal fields at different places or into sections at different
+        // input addresses can name different data.
         let section_id = InputSectionId::from_macho_ordinal(r.symbolnum())?;
-        let correction = if obj.cputype == CPU_TYPE_X86_64 {
-            let place = if r.pcrel() { source?.addr.wrapping_add(r.r_address as u32 as u64) } else { 0 };
-            place.wrapping_sub(obj.sections.get(section_id.index())?.addr)
-        } else {
-            0
-        };
+        let place = if r.pcrel() { source?.addr.wrapping_add(r.r_address as u32 as u64) } else { 0 };
+        let correction = place.wrapping_sub(obj.sections.get(section_id.index())?.addr);
         return Some(local(section_id, correction));
     }
     let symbol_id = SymbolId::from_raw(r.symbolnum());
