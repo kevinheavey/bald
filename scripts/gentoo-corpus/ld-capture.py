@@ -26,7 +26,11 @@ import sys
 import tempfile
 import time
 
-LLD = "/usr/lib/llvm/23/bin/ld.lld"
+# run-builds.py wrap_linkers moves LLVM's ld.lld here and puts this shim in
+# its place, so clang's -fuse-ld=lld is captured too.
+LLD = "/usr/lib/llvm/23/corpus-bin/ld.lld"
+if not os.path.exists(LLD):  # a root prepared before 2026-12-17
+    LLD = "/usr/lib/llvm/23/bin/ld.lld"
 BFD = "/usr/x86_64-pc-linux-gnu/binutils-bin/2.47/ld.bfd"
 MODE_FILE = "/etc/corpus/mode"
 # Linker under test for run-tests.py's second arm: a directory holding the

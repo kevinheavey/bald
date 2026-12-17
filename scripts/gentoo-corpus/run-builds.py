@@ -67,7 +67,43 @@ def shift_owner(*trees: Path) -> None:
                    check=True, stdout=subprocess.DEVNULL)
 
 
+# Linkers a compiler driver can reach without passing through GCC's libexec
+# directory or /usr/local/bin, where the shim was first installed: clang runs
+# the ld.lld beside itself for -fuse-ld=lld, and finds GNU ld in the GCC
+# installation's <triple>/bin otherwise. Both escaped capture before
+# 2026-12-17 (Firefox, Thunderbird, ROCm, flang). The real ld.lld moves to a
+# sibling directory, keeping its $ORIGIN/../lib64 runpath.
+SHIM = "/usr/lib/corpus/ld-capture"
+REAL_LLD = "usr/lib/llvm/23/corpus-bin/ld.lld"
+WRAPPED = ("usr/lib/llvm/23/bin/ld.lld", "usr/x86_64-pc-linux-gnu/bin/ld",
+           "usr/x86_64-pc-linux-gnu/bin/ld.bfd")
+
+
+def wrap_linkers(base: Path) -> None:
+    real = base / REAL_LLD
+    llvm_lld = base / WRAPPED[0]
+    if not real.exists():
+        if llvm_lld.is_symlink() or not llvm_lld.is_file():
+            raise SystemExit(f"{llvm_lld}: expected LLVM's ld.lld binary")
+        real.parent.mkdir(exist_ok=True)
+        os.lchown(real.parent, USERNS_BASE, USERNS_BASE)
+        os.rename(llvm_lld, real)
+    for rel in WRAPPED:
+        path = base / rel
+        if rel != WRAPPED[0] and not path.is_symlink() and not path.exists():
+            continue
+        if path.is_symlink() and os.readlink(path) == SHIM:
+            continue
+        temp = path.with_name(f".{path.name}.corpus")
+        if temp.is_symlink() or temp.exists():
+            temp.unlink()
+        temp.symlink_to(SHIM)
+        os.lchown(temp, USERNS_BASE, USERNS_BASE)
+        temp.replace(path)
+
+
 def install_scripts(base: Path) -> None:
+    wrap_linkers(base)
     dest = base / "usr/lib/corpus"
     dest.mkdir(parents=True, exist_ok=True)
     for src, name in IN_ROOT_FILES.items():
