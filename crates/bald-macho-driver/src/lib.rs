@@ -139,8 +139,29 @@ fn link_inner(
         input_context,
         !relocatable && !incremental && common.icf == IcfArg::None && !index_only && !emit_llvm,
     );
+    // Attempts that lose on balance pause: such a link looks for no patch,
+    // nor for what changed (`bald_patch_ledger::Ledger`).
+    let ledger = (incremental || bald_elf_replace_spaced::resting()).then(|| input_context.cache_read().cache_path());
+    let ledger = ledger.flatten();
+    let paused = ledger.and_then(|cache| bald_patch_ledger::Ledger::of(Some(cache)).skips());
+    if let Some(why) = &paused {
+        // Still measured, as a link in full is.
+        if incremental {
+            let _ = bald_elf_replace_spaced::begin();
+        }
+        if stats {
+            let _ = writeln!(std::io::stderr(), "bald: fast relink declined: performance policy: {why}");
+        }
+    }
+    let tried = std::time::Instant::now();
+    let settle = |patched: bool| {
+        if let Some(cache) = ledger {
+            bald_patch_ledger::Ledger::of(Some(cache)).settle(tried.elapsed(), patched);
+        }
+    };
     // Null-link proofs cover the image, not LTO side files or full-link diagnostics.
-    if bald_env::macho_zero_ar_date()
+    if paused.is_none()
+        && bald_env::macho_zero_ar_date()
         && macho_args.object_path_lto.is_none()
         && !index_only
         && !emit_llvm
@@ -237,6 +258,7 @@ fn link_inner(
                     )?;
                 }
                 timer.phase("null-link");
+                settle(true);
                 return Ok(());
             }
             #[cfg(unix)]
@@ -377,6 +399,7 @@ fn link_inner(
                             diagnostics.replay_warning(warning);
                         }
                         timer.phase("patch-link");
+                        settle(true);
                         return Ok(());
                     }
                     Err(reason) if stats => {
@@ -390,6 +413,7 @@ fn link_inner(
             }
             _ => {}
         }
+        settle(false);
     }
     bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared);
     // Full links record fresh input notes; old notes cannot certify a replacement.

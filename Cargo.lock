@@ -4519,7 +4519,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "5.1.1"
+version = "5.2.0"
 dependencies = [
  "bald-elf-replace-counters",
  "bald-env",
@@ -10881,6 +10881,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-retain",
  "bald-par",
+ "bald-patch-ledger",
  "bald-rayon",
  "bald-relink-artifact",
  "bald-relink-reason",
@@ -15212,6 +15213,16 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+]
+
+[[package]]
+name = "bald-patch-ledger"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-spaced",
+ "bald-env",
+ "bald-input-cache-io",
+ "tempfile",
 ]
 
 [[package]]

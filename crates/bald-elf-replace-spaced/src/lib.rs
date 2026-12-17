@@ -155,6 +155,7 @@ impl Record {
             .checked_sub(1)
             .filter(|&left| left != 0 && self.backoff.words().0 >= if eager() { 3 } else { RESTED })?;
         RESTING.store(true, std::sync::atomic::Ordering::Relaxed);
+        RESTS.store(true, std::sync::atomic::Ordering::Relaxed);
         Some(left)
     }
 
@@ -444,6 +445,20 @@ pub fn waiting() -> Result<(), String> {
         }
         None => Ok(()),
     }
+}
+
+/// Whether this process's link rests ([`Record::rests`]), after
+/// [`rested`] has counted it too.
+pub fn resting() -> bool {
+    RESTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static RESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the last link in full of the output beside `cache` took, if any
+/// is known (`bald_patch_ledger` weighs patches against it).
+pub fn full_link(cache: Option<&Path>) -> Option<Duration> {
+    Some(Record::of(cache).full).filter(|full| full.0 != 0).map(|full| full.duration())
 }
 
 /// When this process's link began to look for a patch, what the attempt
