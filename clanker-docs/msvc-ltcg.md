@@ -51,6 +51,27 @@ cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
 & $bald --flavor lld-link "--msvc-c2=$helper" /debug:full /out:app.exe main.obj helper.obj
 ```
 
+### Validating an installed x64 patch
+
+For a trusted x64 toolset outside the table, use its Native Tools
+PowerShell environment with Python and llvm-pdbutil on PATH. Build Bald
+first. From the repository root run
+
+```powershell
+./scripts/validate-msvc-c2.ps1 -Bald $bald
+$version = (Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw
+$helper = (Resolve-Path "target/bald-c2-x64-$version.exe").Path
+```
+
+Set `BALD_C2_DLL` to the installed x64 DLL as above. The script compiles a
+temporary helper restricted to the building compiler's four version fields
+and x64. It exercises the private interface in a child process, comparing
+with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
+PDBs. Only a successful run installs the versioned helper. A failure leaves
+existing helpers alone. Repeat after toolset updates. Passing these probes
+does not guarantee compatibility with all inputs. The standard helper's
+list stays unchanged and MSVC still requires matching `/GL` inputs.
+
 ### How it works
 
 1. Bald stages only inputs containing IR, writes a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
@@ -67,7 +88,8 @@ cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
 4. C2 supplies the generated sections, relocations, symbol table and
    auxiliary records through in-memory interfaces. The [COFF writer](../scripts/bald-c2/coff.h)
    preserves their indices and restores the IR directives in `.drectve`.
-   Bald receives this native object and C2's temporary IPDB. It resolves
+   Ordinary links use full LTCG. Debug links request incremental generation
+   for the temporary IPDB that identifies CodeView modules. Bald resolves
    libraries, applies final section GC and writes the requested image and PDB.
 
 ### Weak externals and large objects
@@ -256,6 +278,24 @@ For x86 and ARM64 select the corresponding Hostx64 target directory
 and matching launcher, install Unicorn 2.1.4 in the Python environment,
 and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
 probe executes just the CRT-free entry in Unicorn.
+
+### Application benchmarks
+
+Use Python 3.12 or later in an x64 Native Tools environment.
+
+```powershell
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --backend "$helper" --benchmark-projects --rounds 6
+```
+
+This downloads SHA-256 checked releases of zlib 1.3.1 and Ninja 1.12.1
+and compiles each once with `/O2 /GL /MD`. It compares fresh links with
+full LINK, incremental LTCG LINK and Bald. Each gets a warmup and rotates
+through the three positions. Timings include process startup and exclude
+compilation, PE verification and execution. Every zlib executable must
+pass the compression example. Every Ninja executable must report the
+expected version and dry-run a build. Fresh output names prevent reuse
+of incremental state. The focused workflow runs these tests on its pinned
+toolset, then validates the runner's default x64 toolset on each run.
 
 ### Native Windows x64 results
 

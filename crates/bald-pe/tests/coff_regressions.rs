@@ -760,7 +760,7 @@ test "$#" = 1
 test "$1" = "@inputs.c2"
 test ! -e inputs.rsp
 test ! -e 1.obj
-test "$(head -c4 inputs.c2)" = BC24
+test "$(head -c4 inputs.c2)" = BC25
 cmp 0.obj "$(dirname "$0")/with spaces.obj"
 cp "$(dirname "$0")/entry.obj" generated.iobj
 "#,

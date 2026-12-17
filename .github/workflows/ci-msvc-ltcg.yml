@@ -1,6 +1,7 @@
 name: MSVC LTCG
 
 on:
+  workflow_dispatch:
   push:
     branches: ['ci-ltcg/**']
 
@@ -14,7 +15,7 @@ concurrency:
 jobs:
   msvc-ltcg:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
       CARGO_BUILD_BUILD_DIR: D:/b
@@ -28,6 +29,12 @@ jobs:
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
       - name: Check LINK and direct C2, including bigobj and PDBs
         run: ./scripts/ci/windows-ltcg.ps1 -Bald target/ci-test/bald-pe.exe -Versions
+      - name: Select the runner's current default MSVC
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: Validate installed x64 compiler and C2 together
+        run: ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
       - name: Show probe diagnostics
         if: failure()
         shell: pwsh

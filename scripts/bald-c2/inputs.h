@@ -15,7 +15,7 @@ struct Unit {
 
 struct Inputs {
     WORD machine;
-    bool dll, gc;
+    bool dll, gc, debug;
     Unit command{};
     std::vector<Unit> units;
     std::vector<Bytes> roots;
@@ -23,10 +23,13 @@ struct Inputs {
     explicit Inputs(std::istream &in) {
         char magic[4];
         in.read(magic, sizeof(magic));
-        require(in.good() && !memcmp(magic, "BC24", 4), "invalid input manifest");
+        require(in.good() && !memcmp(magic, "BC25", 4), "invalid input manifest");
         in.read(reinterpret_cast<char *>(&machine), sizeof(machine));
         dll = in.get() != 0;
-        gc = in.get() != 0;
+        int flags = in.get();
+        require(flags >= 0 && flags <= 3, "invalid compilation flags");
+        gc = (flags & 1) != 0;
+        debug = (flags & 2) != 0;
         while (true) {
             int tag = in.get();
             require(in.good(), "truncated input manifest");

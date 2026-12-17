@@ -79,18 +79,30 @@ struct Interface {
         return result;
     }
 
-    std::string copy() {
+    void append_to(std::string &out) {
         const char *data = nullptr;
         DWORD length = 0;
         call(3, &data, &length);
         require(!length || data, "null compiler buffer");
-        return length ? std::string(data, length) : std::string();
+        if (length)
+            out.append(data, length);
+    }
+
+    std::string copy() {
+        std::string data;
+        append_to(data);
+        return data;
+    }
+
+    void append_buffer(unsigned slot, std::string &out) {
+        Interface *b = get(slot);
+        b->append_to(out);
+        b->release();
     }
 
     std::string buffer(unsigned slot) {
-        Interface *b = get(slot);
-        std::string data = b->copy();
-        b->release();
+        std::string data;
+        append_buffer(slot, data);
         return data;
     }
 };
@@ -135,6 +147,16 @@ struct Handles {
 static bool supported(const VS_FIXEDFILEINFO &v, WORD machine) {
     if (HIWORD(v.dwFileVersionMS) != 19)
         return false;
+    const WORD minor = LOWORD(v.dwFileVersionMS);
+#ifdef BALD_C2_VALIDATE_INSTALLED
+    // The validation script tests this helper in isolation before publishing
+    // it. Bind it to the compiler that built it, including the patch level.
+    static_assert(_MSC_VER >= 1929 && _MSC_VER < 2000);
+    return machine == IMAGE_FILE_MACHINE_AMD64 && minor == _MSC_VER % 100 &&
+           HIWORD(v.dwFileVersionLS) == _MSC_FULL_VER % 100000 && LOWORD(v.dwFileVersionLS) == _MSC_BUILD;
+#else
+    if (machine != IMAGE_FILE_MACHINE_AMD64)
+        return minor == 44 && v.dwFileVersionLS == MAKELONG(0, 35230);
     struct Build { WORD minor, build, revision; };
     static constexpr Build x64[] = {
         {29, 30159, 0}, {30, 30715, 0}, {31, 31107, 0}, {32, 31342, 0},
@@ -144,13 +166,11 @@ static bool supported(const VS_FIXEDFILEINFO &v, WORD machine) {
         {44, 35230, 0}, {50, 35741, 0}, {51, 36263, 0}, {52, 37032, 0},
         {53, 37101, 0},
     };
-    const WORD minor = LOWORD(v.dwFileVersionMS);
-    if (machine != IMAGE_FILE_MACHINE_AMD64)
-        return minor == 44 && v.dwFileVersionLS == MAKELONG(0, 35230);
     for (const auto &b : x64)
         if (minor == b.minor && v.dwFileVersionLS == static_cast<DWORD>(MAKELONG(b.revision, b.build)))
             return true;
     return false;
+#endif
 }
 
 struct Compiler {
@@ -221,11 +241,12 @@ struct Compilation {
     std::unordered_map<Bytes, Definition> ir_definitions;
 
     explicit Compilation(Inputs &in) : compiler(load_compiler(in.machine)), inputs(in), graph(compiler.legacy_weak) {
-        // Request IPDB module information for Bald's CodeView reader.
-        // Each invocation has its own fresh working directory.
-        static const wchar_t *options[] = {inputs.gc ? L"-optref" : L"-msilDebug", L"-incremental", L"-ipdbgenerated.ipdb",
-                                           L"-iobjgenerated.iobj", L"-tsiobj0"};
-        compiler.handler->call(4, &host, 0u, static_cast<DWORD>(std::size(options)), options);
+        // Only Bald's CodeView reader needs the module index in the IPDB.
+        // For ordinary links use full LTCG and skip incremental state entirely.
+        const wchar_t *options[] = {inputs.gc ? L"-optref" : L"-msilDebug", L"-incremental",
+                                    L"-ipdbgenerated.ipdb", L"-iobjgenerated.iobj", L"-tsiobj0"};
+        DWORD count = inputs.debug ? static_cast<DWORD>(std::size(options)) : 1u;
+        compiler.handler->call(4, &host, 0u, count, options);
     }
 
     void select(Unit &unit) {

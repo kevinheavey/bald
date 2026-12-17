@@ -111,22 +111,25 @@ static Bytes coff(Interface *image, WORD machine, const Bytes &directives) {
         section.Characteristics = s->value(4);
         section.SizeOfRawData = s->value(3);
         if (!(section.Characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA)) {
-            Bytes data = section.SizeOfRawData ? s->buffer(9) : Bytes();
-            require(data.size() == section.SizeOfRawData, "unexpected section size");
+            DWORD start = size32(bytes);
+            if (section.SizeOfRawData)
+                s->append_buffer(9, bytes);
+            require(bytes.size() - start == section.SizeOfRawData, "unexpected section size");
             if (!added && name == ".drectve") {
-                data += directives;
-                section.SizeOfRawData = size32(data);
+                bytes += directives;
+                section.SizeOfRawData = size32(bytes) - start;
                 added = true;
             }
-            if (!data.empty())
-                section.PointerToRawData = append(bytes, data);
+            if (section.SizeOfRawData)
+                section.PointerToRawData = start;
         }
         DWORD relocations = s->value(6);
         if (relocations) {
-            Bytes data = s->buffer(12);
-            require(data.size() == size_t(relocations) * sizeof(IMAGE_RELOCATION), "invalid relocations");
+            section.PointerToRelocations = size32(bytes);
+            s->append_buffer(12, bytes);
+            require(bytes.size() - section.PointerToRelocations == size_t(relocations) * sizeof(IMAGE_RELOCATION),
+                    "invalid relocations");
             section.NumberOfRelocations = static_cast<WORD>((std::min)(relocations, 65535ul));
-            section.PointerToRelocations = append(bytes, data);
         }
         s->release();
     }

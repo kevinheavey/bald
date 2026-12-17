@@ -156,6 +156,28 @@ def backend_path(bald, backend):
     return str(path)
 
 
+def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify):
+    # Rotate execution order. Every link, including warmups, uses a fresh name
+    # so LINK /LTCG:INCREMENTAL cannot consume a previous .iobj or .ipdb.
+    commands = {"link": [tools / "link.exe", "/ltcg"],
+                "incremental": [tools / "link.exe", "/ltcg:incremental"],
+                "bald": driver}
+    times = {label: [] for label in commands}
+    order = list(commands)
+    for n in range(rounds + 1):
+        for label in order:
+            exe = f"{label}-{n}.exe"
+            ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *inputs], env)
+            verify_pe(directory / exe)
+            verify(directory / exe)
+            if n:
+                times[label].append(ms)
+        order = order[1:] + order[:1]
+    for label, samples in times.items():
+        print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms",
+              "samples", " ".join(f"{t:.2f}" for t in samples))
+
+
 def integrated(directory, tools, bald, env, backend, rounds):
     native = [bald, "--flavor", "lld-link"]
     driver = [*native, backend]
@@ -197,25 +219,9 @@ def integrated(directory, tools, bald, env, backend, rounds):
 
     inputs = ["caller.obj", "gl.lib"] if directory.name == "archive" else ["caller.obj", "f.obj", "g.obj"]
     check_image("integrated", inputs)
-    # Rotate order. New filenames avoid reuse of LINK incremental state.
-    commands = {
-        "link": [tools / "link.exe", "/ltcg"],
-        "incremental": [tools / "link.exe", "/ltcg:incremental"],
-        "bald": driver,
-    }
-    times = {label: [] for label in commands}
-    order = list(commands)
-    for n in range(rounds):
-        order = order[1:] + order[:1]
-        for label in order:
-            exe = f"{label}-{n}.exe"
-            command = commands[label]
-            times[label].append(run(directory, [*command, *FLAGS, f"/out:{exe}", *inputs], env))
-            verify_pe(directory / exe)
-            run(directory, [directory / exe], env, 42)
     if rounds:
-        for label, samples in times.items():
-            print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms")
+        benchmark(directory, tools, driver, inputs, FLAGS, rounds, env,
+                  lambda exe: run(directory, [exe], env, 42))
     if directory.name == "direct":
         if backend.startswith("--msvc-c2="):
             compile_units(directory, tools, env, {"duplicate": "int f(int x) { return x; }"}, {"duplicate"})
@@ -627,6 +633,8 @@ def main():
                         help="use --backend as the bald-c2 helper with the selected toolset's c2.dll")
     parser.add_argument("--incompatible-cl", type=Path, help="also test a known-incompatible x64 CL against direct C2")
     parser.add_argument("--rounds", type=int, default=0, help="compare integrated links to LINK /LTCG")
+    parser.add_argument("--benchmark-projects", action="store_true",
+                        help="download pinned zlib and Ninja sources and benchmark only those projects")
     parser.add_argument("--pdbutil", help="validate /Z7 and /Zi debug builds with this llvm-pdbutil")
     parser.add_argument("--runtime", action="store_true", help="also test C++ with an installed CRT and SDK")
     parser.add_argument("--bigobj", action="store_true", help="exercise 34,000 functions and 32-bit COFF indices")
@@ -636,6 +644,8 @@ def main():
         parser.error("--runtime, --zlib, --direct-c2 and --pdbutil require --backend")
     if args.rounds < 0 or (args.rounds and not args.backend):
         parser.error("--rounds requires --backend and a nonnegative count")
+    if args.benchmark_projects and not (args.direct_c2 and args.rounds):
+        parser.error("--benchmark-projects requires --direct-c2 and positive --rounds")
     bald = shutil.which(args.bald)
     if not bald:
         parser.error("Bald executable missing")
@@ -670,6 +680,10 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="bald-ltcg-", dir=args.work_dir)).resolve()
     print("Results and logs in", root, flush=True)
     print("MSVC toolset", tools)
+    if args.benchmark_projects:
+        from msvc_ltcg_bench import projects
+        projects(root, tools, [bald, "--flavor", "lld-link", backend], env, args.rounds, run, benchmark)
+        return 0
     # Record entry point names only. An export does not establish a usable ABI.
     run(root, [tools / "link.exe", "/dump", "/exports", tools / "c2.dll"], env)
     failures = 0

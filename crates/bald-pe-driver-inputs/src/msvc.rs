@@ -91,7 +91,7 @@ fn generate<'a>(
     let mut cmd = Command::new(link);
     cmd.current_dir(work.path()).env_remove("LINK").env_remove("_LINK_");
     let mut manifest = if pe.msvc_c2 {
-        let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections);
+        let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, pe.debug);
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
         }
@@ -367,12 +367,12 @@ mod tests {
     fn c2_manifest_uses_member_payload_offsets_and_archive_selection_mode() {
         let input = bald_pe_implib_archive::write(b"test.obj", &[header()], &[(b"f".to_vec(), 0)]).unwrap();
         for whole in [true, false] {
-            let mut graph = super::Manifest::new(X64, false, true);
+            let mut graph = super::Manifest::new(X64, false, true, false);
             assert!(graph.root(b"bad\0name").is_err());
             graph.root(b"entry").unwrap();
             graph.input(3, &input, whole).unwrap();
             let bytes = graph.finish();
-            assert_eq!(&bytes[..16], b"BC24\x64\x86\0\x01Rentry\0G");
+            assert_eq!(&bytes[..16], b"BC25\x64\x86\0\x01Rentry\0G");
             assert_eq!(bytes[16], u8::from(whole));
             let word = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
             assert_eq!(word(17), 3);
