@@ -274,8 +274,7 @@ Decisions and fixes from the pilot:
 - **Replay exit mismatches (2026-12-17).** Of 236,000 Bald replays, 8 fail
   where the reference links, none a Bald bug: 5 syslinux `R_386_16` links in
   `-pie -z notext`, refused in LLD mode on purpose
-  (`clanker-docs/compatibility.md`; a branch writing LLD's records,
-  `parked/i386-lld-narrow-dynamic`, is unmerged); 2 stockfish GCC LTO links
+  (`clanker-docs/compatibility.md`); 2 stockfish GCC LTO links
   whose assembler `.incbin`s an `nn-*.nnue` file the capture does not record
   (the reference replay passes only because LLD ignores the plugin); 1
   snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
