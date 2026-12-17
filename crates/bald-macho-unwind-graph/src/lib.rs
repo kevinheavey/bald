@@ -5,7 +5,10 @@ use bald_macho_types::RelocationInfo;
 use bald_ragged_table::RaggedTable;
 use std::borrow::Cow;
 
-use bald_macho_types::{ARM64_RELOC_SUBTRACTOR, CPU_TYPE_X86_64, X86_64_RELOC_SUBTRACTOR};
+use bald_macho_types::{
+    ARM_NORMALIZED_SCATTERED, ARM_RELOC_PAIR, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM, CPU_TYPE_X86_64,
+    X86_64_RELOC_SUBTRACTOR,
+};
 
 /// Sparse per-object tables; CIE bytes are stored once, not per function.
 pub struct NamedEdges {
@@ -67,26 +70,32 @@ fn add_compact_unwind_edges(object: &MachoObject, object_id: ObjectId, row: &mut
     for section in
         object.sections.iter().filter(|section| section.is_section(bald_macho_types::SectionKind::CompactUnwind))
     {
-        let record_count = section.size / 32;
+        // armv7k records are 20 bytes: 4-byte function and personality
+        // fields, the LSDA last.
+        let (size, personality_at, lsda_at) = if object.cputype == CPU_TYPE_ARM { (20, 12, 16) } else { (32, 16, 24) };
+        let scattered = scattered_targets(object, section);
+        let record_count = section.size / size;
         // Without LSDA or personality relocations there are no edges here.
         // Detect that once instead of searching its full relocation list
         // twice per record. Leave single-record sections on the small path.
-        if record_count > 1 && !section.relocs.iter().any(|reloc| matches!(reloc.r_address as u64 % 32, 16 | 24)) {
+        if record_count > 1
+            && !section.relocs.iter().any(|reloc| [personality_at, lsda_at].contains(&(reloc.r_address as u64 % size)))
+        {
             continue;
         }
         let ordered = ordered_relocations(&section.relocs);
         let mut remaining = ordered.as_ref();
         for record in 0..record_count {
-            let offset = record * 32;
-            let relocs = take_before(&mut remaining, offset + 32);
-            let function = relocation_at(relocs, offset).and_then(|reloc| atom(object, reloc));
-            let lsda = relocation_at(relocs, offset + 24).and_then(|reloc| atom(object, reloc));
+            let offset = record * size;
+            let relocs = take_before(&mut remaining, offset + size);
+            let function = relocation_at(relocs, offset).and_then(|reloc| atom(object, &scattered, reloc));
+            let lsda = relocation_at(relocs, offset + lsda_at).and_then(|reloc| atom(object, &scattered, reloc));
             if let (Some(function), Some(lsda)) = (function, lsda) {
                 row[function.index()].push(AtomId::new(object_id, lsda));
             }
-            let personality = relocation_at(relocs, offset + 16)
+            let personality = relocation_at(relocs, offset + personality_at)
                 .filter(|r| !r.is_extern() || object.symbols.get(r.symbolnum() as usize).is_some_and(|s| !s.is_ext()))
-                .and_then(|reloc| atom(object, reloc));
+                .and_then(|reloc| atom(object, &scattered, reloc));
             if let (Some(function), Some(personality)) = (function, personality) {
                 row[function.index()].push(AtomId::new(object_id, personality));
             }
@@ -114,12 +123,14 @@ fn index_eh_frame(
 ) {
     let bytes = object.section_bytes(section);
     let subtractor = subtractor_type(object);
+    let scattered = scattered_targets(object, section);
     let ordered = ordered_relocations(&section.relocs);
     let mut remaining = ordered.as_ref();
     // Most FDEs have only a function and an LSDA. Reuse their reference storage
     // across the section instead of allocating and freeing it for every FDE.
     let mut references = Vec::new();
     let mut cies = std::collections::BTreeMap::new();
+    let mut cie_direct = std::collections::BTreeMap::new();
     let mut last_cie = None;
     for entry in bald_eh_frame_read::records(bytes, Endian::Little) {
         let Ok(bald_eh_frame_read::Entry::Record(record)) = entry else {
@@ -130,10 +141,20 @@ fn index_eh_frame(
         }
         let relocs = take_before(&mut remaining, record.end() as u64);
         if record.is_cie() {
+            // Scattered entries name their target by address, which a named
+            // relocation cannot carry: each FDE using the CIE takes them as
+            // direct edges instead.
+            let direct: Vec<_> =
+                relocs.iter().filter(|r| is_scattered(object, r)).filter_map(|r| atom(object, &scattered, r)).collect();
+            if !direct.is_empty() {
+                cie_direct.insert(record.offset(), direct);
+            }
             if !relocs.is_empty() {
                 let named = named_row(named, object);
                 let begin = named.relocations.len();
-                named.relocations.extend(relocs.iter().copied().filter(|r| r.r_type() != subtractor));
+                named
+                    .relocations
+                    .extend(relocs.iter().copied().filter(|r| r.r_type() != subtractor && !is_scattered(object, r)));
                 let span = begin..named.relocations.len();
                 cies.insert(record.offset(), span.clone());
                 last_cie = Some((record.offset(), span));
@@ -141,7 +162,7 @@ fn index_eh_frame(
             continue;
         }
         if record.is_fde() && !relocs.is_empty() {
-            frame_references(object, relocs, subtractor, &mut references);
+            frame_references(object, &scattered, relocs, subtractor, &mut references);
             if let Some(&(_, function)) = references.first() {
                 let cie_offset = record.id_offset().checked_sub(record.id() as usize);
                 let cie = match &last_cie {
@@ -155,12 +176,9 @@ fn index_eh_frame(
                     // The initial-location field names this already-live
                     // function; keep the other FDE references, including LSDAs.
                     let initial_location = record.id_offset() + 4;
-                    named.relocations.extend(
-                        relocs
-                            .iter()
-                            .copied()
-                            .filter(|r| r.r_type() != subtractor && r.r_address as usize != initial_location),
-                    );
+                    named.relocations.extend(relocs.iter().copied().filter(|r| {
+                        r.r_type() != subtractor && r.r_address as usize != initial_location && !is_scattered(object, r)
+                    }));
                     let old_head = named.heads[function.index()];
                     if begin != named.relocations.len() {
                         named.links.push(NamedLink { span: begin..named.relocations.len(), next: old_head });
@@ -171,8 +189,18 @@ fn index_eh_frame(
                         named.heads[function.index()] = named.links.len();
                     }
                 }
-                for &(_, other) in &references[1..] {
-                    if object.sections.get(other.index()).is_some_and(|section| section.sectname == "__gcc_except_tab")
+                if let Some(direct) = cie_offset.and_then(|offset| cie_direct.get(&offset)) {
+                    row[function.index()].extend(direct.iter().map(|&target| AtomId::new(object_id, target)));
+                }
+                let initial_location = record.id_offset() as i32 + 4;
+                for &(address, other) in &references[1..] {
+                    let scattered_reference = address != initial_location
+                        && relocs.iter().any(|r| r.r_address == address && is_scattered(object, r));
+                    if scattered_reference
+                        || object
+                            .sections
+                            .get(other.index())
+                            .is_some_and(|section| section.sectname == "__gcc_except_tab")
                     {
                         row[function.index()].push(AtomId::new(object_id, other));
                     }
@@ -193,6 +221,7 @@ fn named_row<'a>(named: &'a mut Option<NamedRow>, object: &MachoObject) -> &'a m
 
 fn frame_references(
     object: &MachoObject,
+    scattered: &Scattered,
     relocs: &[RelocationInfo],
     subtractor: u8,
     references: &mut Vec<(i32, InputSectionId)>,
@@ -202,7 +231,7 @@ fn frame_references(
         relocs
             .iter()
             .filter(|reloc| reloc.r_type() != subtractor)
-            .filter_map(|reloc| atom(object, reloc).map(|target| (reloc.r_address, target))),
+            .filter_map(|reloc| atom(object, scattered, reloc).map(|target| (reloc.r_address, target))),
     );
     references.sort_unstable();
 }
@@ -241,7 +270,35 @@ fn relocation_at(relocs: &[RelocationInfo], address: u64) -> Option<&RelocationI
     relocs.iter().find(|reloc| reloc.r_address as u64 == address)
 }
 
-fn atom(object: &MachoObject, reloc: &RelocationInfo) -> Option<InputSectionId> {
+/// The sections 32-bit ARM scattered relocations of `section` reach, by
+/// the target address each carries: their symbol number is only a marker.
+/// Empty for every other architecture.
+type Scattered = rustc_hash::FxHashMap<(i32, u32), InputSectionId>;
+
+fn scattered_targets(object: &MachoObject, section: &MachoSection) -> Scattered {
+    if object.cputype != CPU_TYPE_ARM {
+        return Scattered::default();
+    }
+    let mut targets = Scattered::default();
+    for (index, reloc) in section.relocs.iter().enumerate() {
+        if is_scattered(object, reloc)
+            && reloc.r_type() != ARM_RELOC_PAIR
+            && let Some(target) = object.section_containing(u64::from(section.reloc_value(index) as u32))
+        {
+            targets.entry((reloc.r_address, reloc.r_info)).or_insert(target);
+        }
+    }
+    targets
+}
+
+fn is_scattered(object: &MachoObject, reloc: &RelocationInfo) -> bool {
+    object.cputype == CPU_TYPE_ARM && !reloc.is_extern() && reloc.symbolnum() & ARM_NORMALIZED_SCATTERED != 0
+}
+
+fn atom(object: &MachoObject, scattered: &Scattered, reloc: &RelocationInfo) -> Option<InputSectionId> {
+    if is_scattered(object, reloc) {
+        return scattered.get(&(reloc.r_address, reloc.r_info)).copied();
+    }
     if reloc.is_extern() {
         let symbol_id = SymbolId::from_raw(reloc.symbolnum());
         let symbol = object.symbols.get(symbol_id.index())?;
@@ -256,7 +313,12 @@ fn atom(object: &MachoObject, reloc: &RelocationInfo) -> Option<InputSectionId> 
 
 #[inline]
 fn subtractor_type(object: &MachoObject) -> u8 {
-    if object.cputype == CPU_TYPE_X86_64 { X86_64_RELOC_SUBTRACTOR } else { ARM64_RELOC_SUBTRACTOR }
+    match object.cputype {
+        CPU_TYPE_X86_64 => X86_64_RELOC_SUBTRACTOR,
+        // A SECTDIFF's PAIR names the field itself, as a subtractor does.
+        CPU_TYPE_ARM => ARM_RELOC_PAIR,
+        _ => ARM64_RELOC_SUBTRACTOR,
+    }
 }
 
 #[cfg(test)]

@@ -12816,6 +12816,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]

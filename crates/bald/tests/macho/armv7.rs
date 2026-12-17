@@ -647,3 +647,54 @@ fn scattered_pointers_reach_the_later_literal_their_offset_names() {
         assert_eq!(strings.get(at..at + 4), Some(&b"XYZ\0"[..]), "-dead_strip: {strip}");
     }
 }
+
+/// armv7k frames name their function, LSDA and personality pointer by
+/// scattered SECTDIFFs, whose symbol number is only a marker. `-dead_strip`
+/// read it as a section and panicked; the frames and exception tables are
+/// now kept as without it.
+#[test]
+fn armv7k_dead_strip_keeps_scattered_frame_references() {
+    let Some(t) = Md::with_tools() else { return };
+    let stub = t.path("libSystem.tbd");
+    std::fs::write(
+        &stub,
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7k-watchos ]\ninstall-name: /usr/lib/libSystem.B.dylib\n\
+         exports:\n  - targets: [ armv7k-watchos ]\n    symbols: [ dyld_stub_binder, ___cxa_allocate_exception, \
+         ___cxa_throw, ___cxa_begin_catch, ___cxa_end_catch, ___gxx_personality_v0, __ZTIi, __Unwind_Resume ]\n...\n",
+    )
+    .unwrap();
+    let object = t.compile(
+        &["clang", "-target", "armv7k-apple-watchos5"],
+        "throws.cpp",
+        "void thrower(int x) { if (x) throw x; }\nint main() { try { thrower(3); } catch (int e) { return e; } return 0; }\n",
+        &["-O1"],
+    );
+    let base = ["-arch", "armv7k", "-platform_version", "watchos", "5.0", "5.0"];
+    let sections = |name: &str, flags: &[&str]| {
+        let exe = t.link_to_ok(name, &[&object, &stub], &[&base[..], flags].concat());
+        let headers = objdump(&["--macho", "-h"], &exe);
+        headers
+            .lines()
+            .filter(|line| line.contains("__eh_frame") || line.contains("__gcc_except_tab"))
+            .map(|line| line.split_whitespace().nth(2).unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let kept = sections("plain", &[]);
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert_eq!(sections("stripped", &["-dead_strip"]), kept);
+}
+
+/// A -r output writes `__nl_symbol_ptr` as plain data with relocations; a
+/// final link merges it with another object's non-lazy pointer section
+/// instead of refusing their different section types.
+#[test]
+fn partial_non_lazy_pointers_merge_with_an_objects() {
+    let Some(t) = Md::with_tools() else { return };
+    let cc = |name: &str, source: &str| t.compile(&["clang", "-target", "armv7-apple-ios9"], name, source, &["-O1"]);
+    let a = cc("a.c", "extern int ext1; int ext2 = 2; int g1(void) { return ext1; }\n");
+    let b = cc("b.c", "extern int ext2; int ext1 = 1; int g1(void);\nint main(void) { return g1() + ext2; }\n");
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    let partial = t.link_to_ok("part.o", &[&a], &[&["-r"], &base[..]].concat());
+    let stub = system_stub(&t, "dyld_stub_binder");
+    t.link_to_ok("app", &[&partial, &b, &stub], &base);
+}
