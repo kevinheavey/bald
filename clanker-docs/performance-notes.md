@@ -2985,6 +2985,28 @@ machine was loaded when it was tried. A link that follows quickly waits
 on the teardown mark (`bald-teardown-marker`), so a lower-priority
 teardown under load could make fast edit loops patch less often.
 
+That was tested on a quiet host and adopted (a68a31cee8). A
+rust-analyzer full link run right after a forked incremental one was
++26 ms (worst 465 ms); at nice 10 it is +19 ms (worst 297). bald-head:
++30 ms. With every core busy, the teardown takes 1.6 s rather than
+0.9 s. The series on that build, quiet host, against bald-head:
+
+| | incremental | full |
+|---|---:|---:|
+| ruff | 0.925 | 1.009 |
+| typst | 1.053 (median step 0.979) | 0.954 |
+| rust-analyzer | 0.968 | 1.001 |
+
+A full link that follows an incremental one is now within 1-3 ms of
+bald-head's. typst's incremental total comes from its first link after
+a build. In 5-13 of 25 steps, whichever arm runs first gets 0.7-2 CPUs
+against 7, bald-head's arms as often as Bald's. That happens in typst
+only, and on macOS no load average sizes the pool. Bald's arm came
+first in more of those steps. Read typst's incremental arm by its median
+step until the bench runs every arm after the host settles. The earlier
+series this evening (ratios 0.86-1.06) ran beside a crates.io publish
+on the same host. Take their ratios as rough.
+
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
   and asynchronously (`F_RDADVISE`). A plain patch after a patch went
