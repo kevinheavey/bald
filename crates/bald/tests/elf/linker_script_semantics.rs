@@ -7713,3 +7713,26 @@ fn gnu_open_bracket_pattern_ends_at_its_parenthesis() {
     assert_eq!(contents(&exe, ".rest"), [6]);
     assert_eq!(contents(&exe, ".r2"), [5]);
 }
+
+/// Whether a script symbol moves with a PIE follows the branch its
+/// condition takes in the image: sections lie apart, so a condition on
+/// their distance holds, `flag` is the absolute 0x10 and `moved` is an
+/// address that needs its RELATIVE.
+#[test]
+fn gnu_pie_script_symbol_relocates_as_its_taken_branch() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.globl words\nwords: .quad flag\n.quad moved\n");
+    let exe = link_ok(
+        &t,
+        "branch",
+        "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } .data : { *(.data) }\n\
+         flag = (ADDR(.data) - ADDR(.text)) ? 0x10 : .;\n\
+         moved = (ADDR(.data) - ADDR(.text)) ? ADDR(.data) : 0x10; }\n",
+        &["-flavor", "ld.bfd", "-pie", "--no-dynamic-linker"],
+    );
+    assert_eq!(sym(&exe, "flag"), 0x10);
+    let relocations = String::from_utf8(Command::new("readelf").arg("-rW").arg(&exe).checked_output().stdout).unwrap();
+    let relative: Vec<&str> = relocations.lines().filter(|line| line.contains("R_X86_64_RELATIVE")).collect();
+    assert_eq!(relative.len(), 1, "{relocations}");
+    assert!(relative[0].trim_end().ends_with(&format!("{:x}", sym(&exe, "moved"))), "{relocations}");
+}

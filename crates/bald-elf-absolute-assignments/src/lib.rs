@@ -464,8 +464,19 @@ impl BaseEnv for At<'_, '_, '_> {
     fn section_identity(&self, name: &[u8]) -> SectionRef {
         self.probe.identity(name)
     }
+    // Each section has its own stand-in address, so a condition on the
+    // distance between two sections takes the branch the image will.
     fn section_ref(&self, section: &SectionRef) -> Option<(u64, u64)> {
-        (!matches!(section, SectionRef::Undefined)).then_some((self.probe.base, PROBE))
+        let id = match section {
+            SectionRef::Undefined => return None,
+            SectionRef::Name(name) => match self.probe.identity(name) {
+                SectionRef::Output(id) => id,
+                SectionRef::Undefined | SectionRef::Name(_) => u32::MAX,
+            },
+            SectionRef::Output(id) => *id,
+        };
+        let offset = if id == u32::MAX { 0 } else { (u64::from(id) + 1) * 0x100 };
+        Some((self.probe.base + offset, PROBE))
     }
     fn sane_expr(&self) -> bool {
         self.probe.script.sane_expr()
@@ -484,8 +495,8 @@ impl BaseEnv for At<'_, '_, '_> {
             .lookup(name)
             .is_some_and(|g| !matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef))
     }
-    fn section(&self, _: &[u8]) -> Option<(u64, u64)> {
-        Some((self.probe.base, PROBE))
+    fn section(&self, name: &[u8]) -> Option<(u64, u64)> {
+        self.section_ref(&self.probe.identity(name))
     }
     // A region's origin and a segment's start are addresses in the image,
     // so they move with it: `__executable_start =
