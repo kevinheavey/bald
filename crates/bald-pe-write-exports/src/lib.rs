@@ -159,7 +159,9 @@ pub fn plan(
     }
     let directives = requests.len().saturating_sub(opts.requests.len());
     let mut replace_directives = rustc_hash::FxHashSet::default();
-    if opts.all_symbols && opts.filter.lld && !input_edata {
+    // With an input `.edata` the auto-exports still name the import
+    // library's and `--output-def`'s symbols; only the table is the input's.
+    if opts.all_symbols && opts.filter.lld {
         replace_directives.extend(requests[..directives].iter().map(|r| r.name.clone()));
         for request in opts.requests {
             replace_directives.remove(&request.name);
@@ -172,7 +174,7 @@ pub fn plan(
         let warn = opts.stdcall.warn_duplicates.then_some(&mut warnings);
         merge_gnu_requests(requests, directives, warn)?
     };
-    if opts.all_symbols && !input_edata {
+    if opts.all_symbols {
         if !opts.filter.lld && !opts.filter.libraries.is_empty() {
             add_all_symbols::<true>(
                 &mut requests,
