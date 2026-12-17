@@ -19,6 +19,16 @@ fn dynamic_executables_enter_main_and_require_it() {
     }
 }
 
+/// LC_MAIN holds the entry's offset into the image: an absolute entry
+/// symbol below it is refused rather than written as a wrapped offset.
+#[test]
+fn absolute_entry_below_the_image_is_refused() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let obj = t.asm("x86_64", ".globl _absent\n_absent = 0x1234\n.text\n.globl _main\n_main: ret\n");
+    let stub = t.stub("");
+    t.link("x86_64", false, &[&obj, &stub], &["-e", "_absent"], false);
+}
+
 #[test]
 fn static_executables_enter_start_and_require_it() {
     let Some(t) = crate::support::lld_pairs() else { return };

@@ -625,12 +625,12 @@ fn write_dynamic_executable_commands(
     put(out, offset, bytemuck::bytes_of(&dylinker));
     put_padded_string::<12>(out, offset, DYLD_PATH.as_bytes(), cmdsize);
 
-    let main = EntryPointCommand {
-        cmd: LC_MAIN,
-        cmdsize: MAIN_CMD_SIZE,
-        entryoff: segments.entry_addr - segments.base,
-        stacksize: header.options.stack_size,
-    };
+    // An absolute entry symbol may lie below the image: LC_MAIN holds an
+    // offset into it, which must not wrap.
+    let entryoff = (segments.entry_addr.checked_sub(segments.base))
+        .with_context(|| format!("entry point address {:#x} is outside the image", segments.entry_addr))?;
+    let main =
+        EntryPointCommand { cmd: LC_MAIN, cmdsize: MAIN_CMD_SIZE, entryoff, stacksize: header.options.stack_size };
     put(out, offset, bytemuck::bytes_of(&main));
     write_dependencies(out, offset, header);
     Ok(())
