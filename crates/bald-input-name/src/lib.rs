@@ -37,75 +37,60 @@ fn nul_len(rest: &[u8]) -> usize {
 #[cfg(target_arch = "x86_64")]
 #[cold]
 unsafe fn nul_len_resolve(rest: &[u8]) -> usize {
-    let implementation: NulLenFn = if bald_x86_features::has_avx2() { nul_len_avx2 } else { nul_len_sse2 };
+    // Respect Bald's CPU policy. The Fearless AVX2 token also requires the other
+    // x86-64-v3 features. Check once and cache the specialized entry directly.
+    let implementation: NulLenFn = if bald_x86_features::has_avx2() && fearless_simd::Level::new().as_avx2().is_some() {
+        nul_len_avx2
+    } else {
+        nul_len_sse2
+    };
     NUL_LEN_IMPL.store(implementation as *mut (), Ordering::Relaxed);
-    // SAFETY: the selected implementation is supported by this CPU, and its
-    // loads are bounded by rest.len().
+    // SAFETY: the check above covers the AVX2 entry. SSE2 is baseline on x86-64.
     unsafe { implementation(rest) }
 }
 
 #[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-unsafe fn nul_len_avx2(rest: &[u8]) -> usize {
-    use core::arch::x86_64::{
-        _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_setzero_si128, _mm256_cmpeq_epi8, _mm256_loadu_si256,
-        _mm256_movemask_epi8, _mm256_setzero_si256,
-    };
-    // SAFETY: every load is bounded by its loop condition.
-    unsafe {
-        let p = rest.as_ptr();
-        let zero = _mm256_setzero_si256();
-        let mut i = 0;
-        while i + 32 <= rest.len() {
-            let v = _mm256_loadu_si256(p.add(i).cast());
-            let m = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero)) as u32;
-            if m != 0 {
-                return i + m.trailing_zeros() as usize;
-            }
-            i += 32;
-        }
-        if i + 16 <= rest.len() {
-            let v = _mm_loadu_si128(p.add(i).cast());
-            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_setzero_si128())) as u32;
-            if m != 0 {
-                return i + m.trailing_zeros() as usize;
-            }
-            i += 16;
-        }
-        while i < rest.len() {
-            if *p.add(i) == 0 {
-                return i;
-            }
-            i += 1;
-        }
-        rest.len()
-    }
+#[target_feature(enable = "fxsr,avx2,bmi1,bmi2,cmpxchg16b,f16c,fma,lzcnt,movbe,popcnt,xsave")]
+fn nul_len_avx2(rest: &[u8]) -> usize {
+    nul_len_simd(fearless_simd::x86::Avx2::assume_supported(), rest)
 }
 
 #[cfg(target_arch = "x86_64")]
-unsafe fn nul_len_sse2(rest: &[u8]) -> usize {
-    use core::arch::x86_64::{_mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_setzero_si128};
-    // SAFETY: every load is bounded by its loop condition.
-    unsafe {
-        let p = rest.as_ptr();
-        let zero = _mm_setzero_si128();
-        let mut i = 0;
-        while i + 16 <= rest.len() {
-            let v = _mm_loadu_si128(p.add(i).cast());
-            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, zero)) as u32;
-            if m != 0 {
-                return i + m.trailing_zeros() as usize;
-            }
-            i += 16;
+#[target_feature(enable = "fxsr,sse,sse2")]
+fn nul_len_sse2(rest: &[u8]) -> usize {
+    nul_len_simd(fearless_simd::x86::Sse2::assume_supported(), rest)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn nul_len_simd<S: fearless_simd::Simd>(simd: S, rest: &[u8]) -> usize {
+    use fearless_simd::{SimdBase, SimdMask, u8x16};
+    let width = S::u8s::LEN;
+    let mut i = 0;
+    while i + width <= rest.len() {
+        let bytes = S::u8s::from_slice(simd, &rest[i..i + width]);
+        let mask = bytes.simd_eq(0u8).to_bitmask();
+        if mask != 0 {
+            return i + mask.trailing_zeros() as usize;
         }
-        while i < rest.len() {
-            if *p.add(i) == 0 {
-                return i;
-            }
-            i += 1;
-        }
-        rest.len()
+        i += width;
     }
+    // AVX2 can leave one full SSE2 block before the scalar tail.
+    if width == 32 && i + 16 <= rest.len() {
+        let bytes = u8x16::from_slice(simd, &rest[i..i + 16]);
+        let mask = bytes.simd_eq(0u8).to_bitmask();
+        if mask != 0 {
+            return i + mask.trailing_zeros() as usize;
+        }
+        i += 16;
+    }
+    while i < rest.len() {
+        if rest[i] == 0 {
+            return i;
+        }
+        i += 1;
+    }
+    rest.len()
 }
 
 /// Find a NUL without accepting an unterminated suffix as a string.
@@ -837,6 +822,22 @@ pub fn stable_input_name(path: &str) -> std::borrow::Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn first_zero_in_each_vector_lane_or_just_outside_the_slice() {
+        let level = fearless_simd::Level::new();
+        for len in 0..=96 {
+            for first in 0..=len {
+                let mut bytes = [0xff; 97];
+                bytes[first..].fill(0);
+                assert_eq!(nul_len_simd(level.as_sse2().unwrap(), &bytes[..len]), first);
+                if let Some(avx2) = level.as_avx2() {
+                    assert_eq!(nul_len_simd(avx2, &bytes[..len]), first);
+                }
+            }
+        }
+    }
 
     #[test]
     fn hash_producers_agree_at_word_and_slice_boundaries() {

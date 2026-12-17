@@ -28,3 +28,4 @@ workspace = true
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 bald-x86-features.workspace = true
+fearless_simd.workspace = true

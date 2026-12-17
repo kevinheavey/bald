@@ -17,3 +17,10 @@ workspace = true
 [[bench]]
 name = "tokenize"
 harness = false
+
+# Keep standalone scalar builds compatible with Rust 1.85.
+[features]
+simd = ["dep:fearless_simd"]
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+fearless_simd = { workspace = true, optional = true }
