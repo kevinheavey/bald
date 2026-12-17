@@ -166,18 +166,20 @@ pub fn evaluate_memory_regions(
 impl LayoutEnv<'_> {
     /// GNU ld runs an assignment that reads its own name only in its final
     /// phase, so a value an earlier pass gave it is no definition: only an
-    /// input's, or another statement's, defines the name it reads.
-    fn undefined_self_read(&self, name: &[u8]) -> bool {
+    /// input's (`input`, which readers before the assignment see too), or
+    /// another statement's, defines the name it reads.
+    fn self_read(&self, name: &[u8], input: bool) -> bool {
         !self.sc.lld
-            && self.assignment == Some(name)
+            && (input || self.assignment == Some(name))
             && !self.syms.contains_key(name)
-            && self.objsyms.get(name).and_then(|symbol| symbol.value(self.outsecs)).is_none()
+            && self.objsyms.get(name).is_some_and(|symbol| !matches!(symbol, ObjSym::DefinedOnly)) == input
             && self.self_only(name)
     }
     fn self_only(&self, name: &[u8]) -> bool {
         use bald_script_sections::{Command, SecCommand};
         let reads = |a: &bald_script_expr::Assign| a.name.as_bytes() != name || a.expr.reads_value(name);
         !self.sc.cli_defined.contains(false, name)
+            && self.sc.effective_assignments().any(|a| a.name.as_bytes() == name)
             && self.sc.commands().iter().all(|command| match command {
                 Command::Assign(a) => reads(a),
                 Command::Output(o) => o.body.iter().all(|c| !matches!(c, SecCommand::Assign(a) if !reads(a))),
@@ -273,9 +275,7 @@ impl BaseEnv for LayoutEnv<'_> {
     }
     fn defers(&self, name: &[u8]) -> bool {
         // Forward reads defer during convergence; names still missing after settling fail.
-        self.asserts.is_some()
-            && self.sc.symbols().iter().any(|(n, _, _)| *n == name)
-            && !self.undefined_self_read(name)
+        self.asserts.is_some() && self.sc.symbols().iter().any(|(n, _, _)| *n == name) && !self.self_read(name, false)
     }
     fn note_assert(&self, msg: &[u8]) -> bool {
         match self.asserts {
@@ -302,12 +302,12 @@ impl BaseEnv for LayoutEnv<'_> {
         if let Some((v, _)) = self.body.get(name) {
             return Some(*v);
         }
-        if self.undefined_self_read(name) {
+        if self.self_read(name, false) {
             return None;
         }
         bald_script_symbol_types::offsets::Lookup {
             current: self.syms,
-            previous: self.previous.map(|symbols| symbols.values),
+            previous: self.previous.map(|symbols| symbols.values).filter(|_| !self.self_read(name, true)),
             assignment: self.assignment,
         }
         .value(name, || self.objsyms.get(name).and_then(|symbol| symbol.value(self.outsecs)))
@@ -344,6 +344,7 @@ impl BaseEnv for LayoutEnv<'_> {
         }
         if self.assignment != Some(name)
             && let Some(section) = self.previous.and_then(|p| p.sections.get(name))
+            && !self.self_read(name, true)
         {
             return relative(section);
         }

@@ -7376,3 +7376,24 @@ fn discarding_ifunc_slots_is_refused() {
     let error = link_err(&t, "igot", "SECTIONS { /DISCARD/ : { *(.igot) } } INSERT BEFORE .text;\n", &[]);
     assert!(error.contains("discarded output section: `.igot'"), "{error}");
 }
+
+/// GNU ld runs an assignment that reads its own name only in its final phase,
+/// so an alias taken before it keeps the input's value, section and type.
+#[test]
+fn alias_before_a_self_reading_assignment_keeps_the_input_definition() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("f.s", ".globl _start, f\n.text\n_start: ret\n.type f,@function\nf: nop\nret\n.data\n.quad a, b\n");
+    let out =
+        link_ok(&t, "alias", "SECTIONS { .text : { *(.text) } a = f; f = f + 1; b = f; .data : { *(.data) } }\n", &[]);
+    let symbols = readelf_ok(&["-sW"], &out);
+    let symbol = |name: &str| {
+        let line =
+            symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap_or_else(|| panic!("{symbols}"));
+        line.split_whitespace().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let (a, f, b) = (symbol("a"), symbol("f"), symbol("b"));
+    let f_value = u64::from_str_radix(&f[1], 16).unwrap();
+    assert_eq!(u64::from_str_radix(&a[1], 16).unwrap() + 1, f_value, "{symbols}");
+    assert_eq!((a[3].as_str(), a[6].as_str()), ("FUNC", "1"), "{symbols}");
+    assert_eq!((b[1].as_str(), b[3].as_str(), b[6].as_str()), (f[1].as_str(), "FUNC", "ABS"), "{symbols}");
+}
