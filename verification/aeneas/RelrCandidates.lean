@@ -17,8 +17,7 @@ structure Cache where
   retired : List (Std.Usize × Text)
   existing : List Text
 
-structure Request where
-  strings : Text
+structure Patch where
   unimported : List Text
   imported : Std.Usize
   retired : List Text
@@ -27,6 +26,9 @@ structure Request where
   defined : List Text
   added : Option (List Text)
   numbered : Slice Text
+
+structure Request extends Patch where
+  strings : Text
 
 structure Source extends Request where
   symbols : Slice Symbol

@@ -229,7 +229,9 @@ needs an independent safety assumption.
 
 [Mixed.replay](../verification/aeneas/RelrMixed.lean) compares two runs for
 any finite history of admissible requests. Each step reads the current
-RELR table. `Mixed.lookupEq` uses the extracted directory search to find
+RELR table and binds the patch to the section directory in the current
+file. A queued change to a section header or name therefore affects the
+next step. `Mixed.lookupEq` uses the extracted dynamic tag search to find
 `DT_RELA`, `DT_RELASZ` and optional `DT_RELACOUNT`, then looks up the file
 offset through the first matching load segment. The RELR editor returns
 the records that still need RELA entries. The extracted caller tries a
@@ -295,6 +297,20 @@ Lean compares every attempt and the final state.
   address calculation and failure when that row is missing. The proof
   assumes space for at most one new row per slot and bounds on the second
   word of a pair and the PLT table extent.
+* [Directory.readEq](../verification/aeneas/RelrDirectory.lean) reads
+  the section table offset, count and section-name index. It handles
+  extended numbering through the first section's size and link.
+  Extraction projects `Section::from_record` onto name, type, file
+  offset, size and link, using the ELF little-endian field readers.
+  Lean models ordered iteration over the admitted 64-byte records.
+* [Directory.locateEq](../verification/aeneas/RelrSectionLookup.lean)
+  uses the first `SHT_DYNSYM` and its `sh_link` for the symbol and
+  string tables. It selects the first `SHT_SYMTAB_SHNDX` by type and
+  the first `.gnu.hash` by name. An unreadable first match prevents
+  reuse of later duplicates. Rust supplies the type searches, span
+  and string readers. Lean models the link lookup and name traversal.
+  `SHT_NOBITS` yields an empty slice. A missing GNU hash table can
+  support an empty export list, while an unreadable one blocks a rebuild.
 * [Dynsym.readEq and atEq](../verification/aeneas/RelrSymbol.lean)
   check Rust's `Symbol::read` and the read closure in `Elf::symbols`.
   Each complete 24-byte ELF64 row yields the name offset, `st_info`,
@@ -404,13 +420,13 @@ Each step assumes an existing mapped RELA table with address and size
 tags, valid arithmetic bounds and admissible committed writes. The caller
 supplies the reservation, machine and relocation kind, membership predicates
 and optional PLT section extent. The reader uses current bytes at that
-extent. The caller supplies TLS requests, old slots, allocator results
-and optional `.dynsym` and extended section-index bytes. For a symbol
-rebuild it also supplies the string table, the patch's name lists,
-the new import count and the optional `.gnu.hash` bytes. Replay decodes
-the symbols and computes the hash header, stored hashes, retired names
-by index and existing-name lookups. Locating the sections, deciding
-whether a rebuild is required, writing the symbol sections, handling
+extent. The caller supplies TLS requests, old slots and allocator
+results. For a symbol rebuild it also supplies the patch's name lists
+and new import count. Replay locates the symbol, linked string, extended
+index and GNU hash tables, decodes the symbols and computes the stored
+hashes, retired names by index and existing-name lookups. Admissibility
+requires a successful plan for each requested rebuild using those bytes.
+Deciding whether a rebuild is required, writing the symbol sections, handling
 missing RELA destinations and the unsafe row load remain outside this
 proof. Lean models the collection of holes and
 arrivals, iteration over whole-table filters and TLS requests, the PLT

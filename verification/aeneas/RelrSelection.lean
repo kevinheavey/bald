@@ -199,6 +199,23 @@ structure Checks (p : Inputs) : Prop where
   idsFit : p.start + p.ordered.val.length ≤ Std.U32.max
   space : p.symbols.val.length + p.added.val + p.numbered.val ≤ Std.Usize.max
 
+-- The directory reader supplies concrete bytes on each replay step.
+-- Decide the existing preconditions on the resulting selection.
+instance (p : Inputs) : Decidable (Checks p) := by
+  let header : Prop := match p.hash with
+    | none => p.entries.val = []
+    | some (first,n) => n.val ≠ 0 ∧ first.val = (p.imports.hashed.getD p.symbols.len).val
+  haveI : Decidable header := by
+    unfold header
+    split
+    · exact decidable_of_iff (p.entries.val.length = 0) List.length_eq_zero_iff
+    · infer_instance
+  apply decidable_of_iff (p.selection.isSome ∧ header ∧ p.symbols.val.length ≤ Std.U32.max ∧
+    p.start + p.ordered.val.length ≤ Std.Usize.max ∧ p.start + p.ordered.val.length ≤ Std.U32.max ∧
+    p.symbols.val.length + p.added.val + p.numbered.val ≤ Std.Usize.max)
+  exact ⟨fun ⟨a,b,c,d,e,f⟩ => ⟨a,b,c,d,e,f⟩, fun h =>
+    ⟨h.valid,h.header,h.fits,h.sizeFit,h.idsFit,h.space⟩⟩
+
 structure Plan extends Inputs where
   checks : Checks toInputs
   oldFit : Indices.Valid decode.Entry.old toInputs.ordered.val toInputs.symbols.val.length

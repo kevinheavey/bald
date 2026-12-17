@@ -408,6 +408,48 @@ RS
         /^        let read =/d; /^        };/d; s/self.extended/extended/; p
     }' "$elf"
     echo '}'
+
+    # Project Section::from_record onto the five fields used for symbol
+    # lookup. Specialize the fixed-record loads to the ELF field readers.
+    sed -n -E '/^pub const (SHT_DYNSYM|SHT_SYMTAB_SHNDX|SHT_NOBITS):/p' "$types"
+    echo 'struct Section {'
+    sed -n -E '/^pub struct Section \{/,/^}/ { /^    pub (name|kind|offset|size|link):/p; }' "$elf"
+    echo '}'
+    echo 'impl Section {'
+    echo 'fn read(data: &[u8], at: usize) -> Option<Self> { Some(Self {'
+    sed -n -E '/^    fn from_record\(row: FixedRecord<.*SECTION_SIZE>/,/^    }$/ {
+        s/^            (name|kind|offset|size|link): row\.(u32|u64)_le::<([0-9]+)>\(\),$/        \1: \2_at(data, at + \3)?,/p
+    }' "$elf" | sed 's/at + 0)/at)/'
+    echo '}) }'
+    sed -n '/^impl Section {$/,/^}$/ { /^    pub fn bytes(/,/^    }$/p; }' "$elf" |
+        sed "s/pub fn bytes(self, data: \&\[u8\])/fn bytes<'a>(\&self, data: \&'a [u8])/;s/Option<\&\[u8\]>/Option<\&'a [u8]>/;s/return Some(\&\[\]);/return span(data, 0, 0);/"
+    echo '}'
+    # Find the same first row as the index search. Neither caller needs
+    # the numeric index after selecting the row.
+    echo 'fn dynsym_section(sections: &[Section]) -> Option<&Section> {'
+    sed -n 's/^        let dynsym = (0\.\.elf.sections.len()).find(|\&i| elf.sections\[i\]\(.*\));$/    sections.iter().find(|s| s\1)/p' "$img"
+    echo '}'
+    echo 'fn extended_section(sections: &[Section]) -> Option<&Section> {'
+    sed -n 's/^        let extended = \(sections.iter().find(.*)\).and_then(.*$/    \1/p' "$elf"
+    echo '}'
+    view="$root/crates/bald-elf64-view/src/lib.rs"
+    echo 'fn name_index(encoded: u16, first_link: u32) -> usize {'
+    sed -n '/^pub fn section_name_index(/,/^}/ { /^pub fn/d; s/headers.get(0).map_or(0, |first| first.u32_le::<40>() as usize)/first_link as usize/; p; }' "$view"
+    # The driver models directory traversal and the byte-name comparison.
+    # Keep its input bindings synchronized with the production callers.
+    for binding in 'let shoff = u64_at(data, 40)?;' 'if shoff == 0 { 0 } else { u16_at(data, 60)? }' \
+        'let shstrndx = u16_at(data, 62)?;' 'bald_elf64_view::section_name_index(sections, shstrndx)' \
+        'let names = self.sections.get(self.header.shstrndx)?.bytes(self.data)?;' \
+        'string(names, self.sections.get(index)?.name)' \
+        '(0..self.sections.len()).find(|&i| self.section_name(i) == Some(name))' \
+        'self.sections.get(index)?.bytes(self.data)' 'return Some(&[]);'; do
+        grep -Fq "$binding" "$elf" || { echo "Unexpected section lookup at $binding" >&2; exit 1; }
+    done
+    grep -Fq 'let names_at = usize::try_from(section.link)' "$dynsym"
+    grep -Fq 'let names = image.elf.bytes(names_at).ok_or(' "$dynsym"
+    grep -Fq '[b".dynsym", b".dynstr", b".gnu.hash",' "$dynsym"
+    grep -Fq 'let shape = match image.elf.find(NAMES[2])' "$dynsym"
+    grep -Fq 'first.u64_le::<32>()' "$view"
 } > decode.rs
 
 # A single extraction links EditPlan::finish to the same encode definition
@@ -468,7 +510,7 @@ for mode in no yes; do
         RelrSparseWrite RelrSparseResult RelrChanges RelrCaller RelrSlot RelrRefills RelrIndex RelrSelection \
         RelrGnuHash RelrNames RelrCandidates RelrHashTable RelrHashWalk RelrStored \
         RelrSymbol RelrDynsym RelrHashCache \
-        RelrRetell RelrMixed; do
+        RelrDirectory RelrSectionLookup RelrRetell RelrMixed; do
         cp "$root/verification/aeneas/$mod.lean" .
         "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a audit.log
     done
@@ -487,6 +529,7 @@ for mode in no yes; do
         Changes.Dynsym.readEq Changes.Dynsym.atEq Changes.Dynsym.tableEq Changes.Dynsym.indexEq \
         Changes.Dynsym.filterEq Changes.Dynsym.missingIndex \
         Changes.localEditEq Changes.slotEq Changes.retellEq Changes.Indices.buildEq Changes.rebuildEq Mixed.routeEq \
+        Directory.rowEq Directory.readEq Directory.gatherEq Directory.locateEq Directory.complete \
         Mixed.lookupEq Mixed.readEncoded Mixed.replay; do
         grep -Fxq "'Relr.Extracted.$name' depends on axioms: [propext, Classical.choice, Quot.sound]" audit.log
     done

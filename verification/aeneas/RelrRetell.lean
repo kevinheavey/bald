@@ -1,4 +1,5 @@
 import RelrHashCache
+import RelrSectionLookup
 import RelrRefills
 
 /-! Apply the extracted row predicates, TLS payload generator and symbol
@@ -198,15 +199,42 @@ theorem renameEq (index : Slice Std.U32) (xs : List Rela) :
       · simpa [h] using ih
       · cases eq : rename index rs <;> simp [h, renumber, symbolEq, symbol, found, ih, eq]
 
-structure Plan where
+structure Settings where
   machine : Machine
-  dynsym : Option Dynsym.Table
-  exports : Option (Gnu.Plan dynsym)
   template : Bool
   relax : Bool
   threadSlot : Std.U64 → Bool
   refills : Refills.Plan
   plt : Option (Nat × Nat)
+
+structure Plan extends Settings where
+  dynsym : Option Dynsym.Table
+  exports : Option (Gnu.Plan dynsym)
+
+-- Check the same arithmetic and selection hypotheses as before, now
+-- against the tables found in the current file.
+private def exportPlan (parts : Directory.Parts) (patch : Candidates.Patch) :
+    Option (Gnu.Plan parts.dynsym) := do
+  let strings ← parts.strings
+  let table ← parts.hash
+  let request : Candidates.Request := ⟨patch,strings⟩
+  if wide : 2^36 ≤ Std.Usize.max then
+    if valid : (Gnu.inputs parts.dynsym request table).isSome then
+      let raw := (Gnu.inputs parts.dynsym request table).get valid
+      if success : (Candidates.spec raw).isSome then
+        let out := (Candidates.spec raw).get success
+        if checks : Selection.Checks out then
+          some ⟨request,table,wide,valid,success,checks⟩
+        else none
+      else none
+    else none
+  else none
+
+def resolve (settings : Settings) (patch : Option Candidates.Patch) (parts : Directory.Parts) :
+    Option Plan :=
+  match patch with
+  | none => some ⟨settings,parts.dynsym,none⟩
+  | some change => (exportPlan parts change).map fun p => ⟨settings,parts.dynsym,some p⟩
 
 def Plan.index (p : Plan) := p.exports.map fun e => Selection.spec e.base.selected
 
@@ -365,4 +393,51 @@ private def testSlot (change : Change) (xs : List Rela) :=
 #guard testSlot .Removed [descriptor, descriptor] == some ([], [])
 #guard (testSlot .Removed []).isNone
 #guard testSlot (.Created 9#u64) [] == some ([9], [])
+
+-- Exercise the path from ELF header bytes to a checked export plan.
+-- Section 1 links to 2. Only section 4 names sections. There is a
+-- second dynsym and a second .gnu.hash after the extended index table.
+namespace DirectoryTests
+
+private def record (label kind off size link : Nat) :=
+  octets 4 label ++ octets 4 kind ++ octets 16 0 ++ octets 8 off ++
+    octets 8 size ++ octets 4 link ++ octets 20 0
+
+private def file (extended : Bool) (link hashPos symPos : Nat) : Names.Text :=
+  let header := [127,69,76,70,2,1] ++ octets 34 0 ++ octets 8 144 ++ octets 10 0 ++
+    octets 2 64 ++ octets 2 (if extended then 0 else 8) ++ octets 2 (if extended then 65535 else 4)
+  let payload := [0,46,103,110,117,46,104,97,115,104,0] ++ [0,97,0] ++ octets 24 0 ++
+    [2,0,1,0] ++ octets 4 2 ++ octets 4 1 ++ octets 4 1 ++ octets 4 5 ++ octets 22 0
+  let directory := record 0 0 0 8 4 ++ record 255 11 symPos 24 link ++ record 0 3 75 3 0 ++
+    record 1 0x6ffffff6 hashPos 32 0 ++ record 0 3 64 11 0 ++ record 0 18 102 4 0 ++
+    record 0 11 78 24 2 ++ record 1 0x6ffffff6 106 32 0
+  let data := (header ++ payload ++ directory).map (scalar (ty := .U8))
+  if h : data.length ≤ Std.Usize.max then Slice.from data h else Slice.from [] (by scalar_tac)
+
+private def patch : Candidates.Patch :=
+  ⟨[],0#usize,[],[],[],[],none,Slice.from [] (by scalar_tac)⟩
+
+private def accepts (s : Names.Text) :=
+  (Directory.expected s).any fun p => (exportPlan p patch).isSome
+
+#guard accepts (file false 2 106 78)
+#guard accepts (file true 2 106 78)
+#guard ((Directory.expected (file true 2 106 78)).bind (·.strings)).map Slice.val ==
+  some [0#u8,97#u8,0#u8]
+#guard ((Directory.expected (file true 2 106 78)).bind (·.dynsym)).bind
+    (fun t => t.extended.map Slice.val) == some [2#u8,0#u8,1#u8,0#u8]
+#guard !(accepts (file true 99 106 78))
+#guard !(accepts (file true 2 9999 78))
+#guard !(accepts (file true 2 106 9999))
+-- A queued change to sh_link affects the next read. Changing the first
+-- byte of ".gnu.hash" hides both matching headers. With no exports,
+-- an absent table is allowed even though an unreadable one was rejected.
+#guard !(accepts (Replay.save (file true 2 106 78) [(144+64+40,[99])]))
+#guard accepts (Replay.save (file true 2 9999 78) [(65,[0])])
+#guard ((Directory.expected (Replay.save (file false 2 106 78) [(144+128+4,[8])])).bind
+  (·.strings)).map Slice.val == some []
+#guard (Directory.expected (Slice.from (List.replicate 64 0#u8) (by simp; scalar_tac))).any
+  (fun p => p.dynsym.isNone && p.strings.isNone && p.hash.isSome)
+
+end DirectoryTests
 end Relr.Extracted.Changes

@@ -121,30 +121,30 @@ theorem readEncoded (s : Bytes) (p : Nat) (r : Rela) (a : Std.Array Std.U8 24#us
 
 #print axioms readEncoded
 
-structure Update extends Replay.Request where
+structure Bound extends Replay.Request where
   plan : Changes.Plan
 
 def readRows (b : Snapshot) (p size : Nat) : List Rela :=
   (List.range (size / 24)).map fun i => readRow b.packed.input (p + i * 24)
 
-def kept (src : Source) (b : Snapshot) (e : Update) :=
+def kept (src : Source) (b : Snapshot) (e : Bound) :=
   (readRows b src.offset src.size).filter (Changes.keep e.plan e.gone)
 
-def lazyRows (b : Snapshot) (e : Update) : Changes.LazyTable :=
+def lazyRows (b : Snapshot) (e : Bound) : Changes.LazyTable :=
   e.plan.plt.bind fun (p, size) =>
     if p + size ≤ b.packed.input.val.length then some (p, readRows b p size) else none
 
-def prepared (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :=
+def prepared (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) :=
   Changes.prepare e.plan (lazyRows b e) (kept src b e) new
 
 def before (q : Queue) (out : Residual.Output) :=
   out.map fun (a, writes) => (a, q ++ writes)
 
-def whole (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residual.Output := do
+def whole (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) : Residual.Output := do
   let (xs, q) ← prepared src b e new
   before q (Residual.predict b.area src.fields xs e.kind)
 
-noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
+noncomputable def replaceRows (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) :
     Result Residual.Output := do
   let withdrawn ← Changes.withdrawn e.plan
   let symbols ← Changes.Dynsym.readFilter e.plan.dynsym
@@ -165,7 +165,7 @@ structure Candidate where
 
 /-- Require a count field before staging, so the default used to
 project its address in the success branch is unreachable. -/
-def candidate (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+def candidate (src : Source) (b : Snapshot) (e : Bound) (new : List Rela)
     (limits : Option (Nat × Nat)) : Option Candidate := do
   let (count, n) ← limits
   let _ ← src.fields.count
@@ -174,21 +174,21 @@ def candidate (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
   some ⟨all.take n, new.filter (Residual.first e.kind),
     others ++ new.filter (fun r => !Residual.first e.kind r)⟩
 
-def eligible (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :=
+def eligible (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) :=
   if e.plan.plain then candidate src b e new (InPlace.allowed b.packed.input b.area src.tagged src.count) else none
 
-def attempt (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Residual.Output :=
+def attempt (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) : Residual.Output :=
   (eligible src b e new).bind fun x =>
     InPlace.predict b.area src.fields.size (src.fields.count.getD 0) (fun r => e.gone r.offset) x.old x.coming x.tail
 
-noncomputable def trySparse (src : Source) (b : Snapshot) (e : Update) (new : List Rela) :
+noncomputable def trySparse (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) :
     Result InPlace.Staged := do
   let limits ← extent b.packed.input b.area src.tagged src.count
   match candidate src b e new (InPlace.projectExtent limits) with
   | none => ok (none, [])
   | some x => InPlace.stage b.area (fun r => e.gone r.offset) x.old x.coming x.tail
 
-def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
+def Room (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) : Prop :=
   (∀ x, eligible src b e new = some x →
     let bytes := (x.old.length + x.coming.length + x.tail.length) * 24
     bytes ≤ Std.Usize.max ∧ b.area.offset.val + bytes < 2^64) ∧
@@ -198,12 +198,12 @@ def Room (src : Source) (b : Snapshot) (e : Update) (new : List Rela) : Prop :=
       xs.length * 24 ≤ Std.Usize.max ∧ xs.length * 24 < 2^64))
 
 /-- The sparse writer can fill the queue before it checks capacity. -/
-def Space (src : Source) (b : Snapshot) (e : Update) (new : List Rela) (prior : Queue) : Prop :=
+def Space (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) (prior : Queue) : Prop :=
   prior.length ≤ Std.Usize.max ∧ ∀ x, eligible src b e new = some x →
     prior.length + (InPlace.planned b.area (fun r => e.gone r.offset) x.old x.coming x.tail).2.length
       ≤ Std.Usize.max
 
-noncomputable def dispatch (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+noncomputable def dispatch (src : Source) (b : Snapshot) (e : Bound) (new : List Rela)
     (prior : Queue) : Result (Queue × Residual.Output) := do
   let (out, q) ← Changes.routeRows e.plan.index.isSome e.plan.template prior
     (fun _ => trySparse src b e new)
@@ -213,7 +213,7 @@ noncomputable def dispatch (src : Source) (b : Snapshot) (e : Update) (new : Lis
     let delta := q.drop prior.length
     ok (q.take prior.length, InPlace.publish src.fields.size (src.fields.count.getD 0) (some next, delta))
 
-theorem routeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela) (prior : Queue)
+theorem routeEq (src : Source) (b : Snapshot) (e : Bound) (new : List Rela) (prior : Queue)
     (h : Room src b e new) (space : Space src b e new prior) :
     dispatch src b e new prior = ok (prior, attempt src b e new) := by
   unfold dispatch attempt
@@ -254,7 +254,7 @@ theorem routeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela) (pr
 
 #print axioms routeEq
 
-private theorem wholeEq (src : Source) (b : Snapshot) (e : Update) (new : List Rela)
+private theorem wholeEq (src : Source) (b : Snapshot) (e : Bound) (new : List Rela)
     (h : Room src b e new) (no : attempt src b e new = none) :
     replaceRows src b e new = ok (whole src b e new) := by
   obtain ⟨slots, fits⟩ := h.2 no
@@ -276,14 +276,14 @@ private theorem wholeEq (src : Source) (b : Snapshot) (e : Update) (new : List R
 
 abbrev Attempt := Report × Residual.Output
 
-def predictOne (b : Snapshot) (e : Update) : Attempt :=
+def predictOne (b : Snapshot) (e : Bound) : Attempt :=
   let r := Replay.predictOne b.packed e.toRequest
   (r, match r.1 with
   | .Err _ => none
   | .Ok (new, _) => (expected (imageFromBytes b.packed.input)).bind fun src =>
       (attempt src b e new).orElse fun _ => whole src b e new)
 
-noncomputable def applyRows (src : Source) (b : Snapshot) (e : Update) (r : Report) : Result Attempt := do
+noncomputable def applyRows (src : Source) (b : Snapshot) (e : Bound) (r : Report) : Result Attempt := do
   match r.1 with
   | .Err _ => ok (r, none)
   | .Ok (new, _) =>
@@ -307,44 +307,63 @@ def store (b : Snapshot) (r : Attempt) : Result Snapshot := do
     let file ← Mapped.execute b.packed.input (writes (r.1.2.2 ++ q))
     ok ⟨⟨file, r.1.2.1⟩, area⟩
 
+/-- The caller supplies patch data. Bind it to the section directory in
+the current snapshot, including after a previous queue changed the file. -/
+structure Update extends Replay.Request where
+  settings : Changes.Settings
+  exports : Option Changes.Candidates.Patch
+
+def Update.bind (u : Update) (parts : Option Directory.Parts) : Option Bound :=
+  match parts.bind (Changes.resolve u.settings u.exports) with
+  | none => none
+  | some plan => some ⟨u.toRequest,plan⟩
+
 noncomputable def run : Snapshot → List Update → Result (List Attempt × Snapshot)
   | b, [] => ok ([], b)
-  | b, e :: es => do
+  | b, u :: es => do
     let accepted ← identify b.packed.input
     let sections ← Sections.headers b.packed.input
     if accepted.isSome && sections then
-      let opened ← reopen b.packed.input
-      match opened with
+      let parts ← Directory.locate b.packed.input
+      match u.bind parts with
       | none => fail .panic
-      | some img =>
-        let table ← lookup img
-        match table with
+      | some e =>
+        let opened ← reopen b.packed.input
+        match opened with
         | none => fail .panic
-        | some src =>
-          let out ← decode.rewrite e.gn img b.packed.layout e.g e.rows e.kind e.asked e.prior
-          let r ← applyRows src b e (report out)
-          let next ← store b r
-          let (later, last) ← run next es
-          ok (r :: later, last)
+        | some img =>
+          let table ← lookup img
+          match table with
+          | none => fail .panic
+          | some src =>
+            let out ← decode.rewrite e.gn img b.packed.layout e.g e.rows e.kind e.asked e.prior
+            let r ← applyRows src b e (report out)
+            let next ← store b r
+            let (later, last) ← run next es
+            ok (r :: later, last)
     else fail .panic
 
 def forecast : Snapshot → List Update → List Attempt × Snapshot
   | b, [] => ([], b)
-  | b, e :: es =>
-    let r := predictOne b e
-    let later := forecast (advance b r) es
-    (r :: later.1, later.2)
+  | b, u :: es =>
+    match u.bind (Directory.expected b.packed.input) with
+    | none => ([], b)
+    | some e =>
+      let r := predictOne b e
+      let later := forecast (advance b r) es
+      (r :: later.1, later.2)
 
-def Fits (src : Source) (b : Snapshot) (e : Update) : Prop :=
+def Fits (src : Source) (b : Snapshot) (e : Bound) : Prop :=
   ∀ new ext, (Replay.predictOne b.packed e.toRequest).1 = .Ok (new, ext) →
     Room src b e new ∧ Space src b e new (Replay.predictOne b.packed e.toRequest).2.2
 
 def Admissible : Snapshot → List Update → Prop
   | _, [] => True
-  | b, e :: es =>
+  | b, u :: es =>
     let s := b.packed.input
-    let r := predictOne b e
     Sections.extent s (field s 40 8) (field s 60 2) ∧
+    ∃ e, u.bind (Directory.expected s) = some e ∧
+    let r := predictOne b e
     ∃ src, expected (imageFromBytes s) = some src ∧
     AreaRoom b.packed.layout ∧
     (∀ slots xs, ReaderSpec.table s.val.length (file s) = .found slots xs →
@@ -355,7 +374,7 @@ def Admissible : Snapshot → List Update → Prop
 
 def Ready (b : Snapshot) : Prop := Replay.Ready b.packed ∧ identityOK b.packed.input
 
-private theorem rows (b : Snapshot) (e : Update) (src : Source)
+private theorem rows (b : Snapshot) (e : Bound) (src : Source)
     (found : expected (imageFromBytes b.packed.input) = some src) (fit : Fits src b e) :
     applyRows src b e (Replay.predictOne b.packed e.toRequest) = ok (predictOne b e) := by
   unfold applyRows predictOne
@@ -396,8 +415,9 @@ theorem replay (b : Snapshot) (es : List Update) (start : Ready b)
     run b es = ok (forecast b es) ∧ Ready (forecast b es).2 := by
   induction es generalizing b with
   | nil => exact ⟨rfl, start⟩
-  | cons e es ih =>
-    obtain ⟨sectionFit, src, found, areas, room, fit, bounds, rest⟩ := admitEdits
+  | cons u es ih =>
+    obtain ⟨sectionFit, e, bound, src, found, areas, room, fit, bounds, rest⟩ := admitEdits
+    have located := Directory.locateEq _ start.1.1.header sectionFit
     obtain ⟨_, sections, agree⟩ := returned (sectionBounds _ start.1.1.header)
     cases agree.mpr sectionFit
     obtain ⟨_, identity, eq⟩ := returned (elfIdentity b.packed.input)
@@ -408,12 +428,12 @@ theorem replay (b : Snapshot) (es : List Update) (start : Ready b)
     obtain ⟨out, executed, eq⟩ := returned edit
     change report out = Replay.predictOne b.packed e.toRequest at eq
     obtain ⟨later, final⟩ := ih _ (nextReady b _ start bounds) rest
-    refine ⟨?_, final⟩
+    refine ⟨?_, by simpa only [forecast,bound] using final⟩
     have ready := checkpointReady _ start.1.1 start.1.2
     have cold := coldRead _ ready.small ready.ph ready.dyn
     rw [opened, WP.spec_ok, Option.some.injEq] at cold
     have tags : lookup image = ok (some src) := by rw [cold, lookupEq _ ready.fits, found]
-    simp [run, identity, sections, opened, tags, executed, eq, rows b e src found fit,
+    simp [run, identity, sections, located, bound, opened, tags, executed, eq, rows b e src found fit,
       storeEq b _ start bounds, later, forecast]
     cases forecast (advance b (predictOne b e)) es; rfl
 
