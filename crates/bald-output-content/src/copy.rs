@@ -9,7 +9,7 @@ use bald_input_types::{FileRef, InputSectionId, SectionId};
 use bald_layout_merge_types::{MergeWrite, MergeWriteGroup, OutputSection};
 use bald_output_apply_types::prefetch_job_source;
 use bald_output_apply_types::{Job, JobGap, JobSpan};
-use bald_output_bytes::{copy_bytes, copy_bytes_unchecked};
+use bald_output_bytes::copy_bytes;
 use bald_output_compare::Context;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
 use bald_output_content_validate::{ValidatedOutput, validate_jobs, validate_reused_gaps, validate_spans};
@@ -86,25 +86,21 @@ impl<'link> JobWriter<'_, 'link> {
         let destination = unsafe { self.output.range(start..end) };
         let relaxed = self.context.layout.deletions.relaxed(job.section, source);
         let result = self.context.materialize::<true>(par, job, object, destination, source, &relaxed, |to, from| {
-            // SAFETY: the validated job and immutable deletions prove equal lengths.
-            unsafe { copy_section_bytes(par, to, from, self.cache) };
+            copy_section_bytes(par, to, from, self.cache);
         });
         if let Err(error) = result {
             self.error.with(|slot| *slot = Some(error));
         }
     }
 }
-/// # Safety
-/// Source and destination must have equal lengths.
-unsafe fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8], cache: cache::CacheRecorder<'_>) {
+fn copy_section_bytes(par: &Par, destination: &mut [u8], source: &[u8], cache: cache::CacheRecorder<'_>) {
     if bald_output_content_tables::input_hash::copy(cache, source, destination) {
         return;
     }
     let Some(chunk) =
         bald_output_policy::output::PRODUCTION.large_section_copy_chunk(source.len(), rayon::current_num_threads)
     else {
-        // SAFETY: equal lengths are the caller's contract.
-        unsafe { copy_bytes_unchecked(destination, source) };
+        copy_bytes(destination, source);
         return;
     };
     par.chunks(source, chunk)

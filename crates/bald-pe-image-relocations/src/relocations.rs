@@ -107,8 +107,9 @@ pub fn apply(
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
 ) -> Result<Applied> {
-    // Small images retain section parallelism: discovery is cheap, even for one object.
-    let jobs = if file.len() < 8 * 1024 * 1024 {
+    // Split small images by section so even one object can use several workers.
+    // With one worker, copy each section as we discover it and skip the job buffer.
+    let jobs = if file.len() < 8 * 1024 * 1024 && rayon::current_num_threads() > 1 {
         let mut jobs = Vec::new();
         for (object_index, object) in objects.iter().enumerate() {
             object_jobs(object_index, object, prepared, file.len(), |job| {
@@ -126,9 +127,10 @@ pub fn apply(
     // Free the results before the job buffer. Reversing that order raised
     // peak memory by 1 MiB on a 160-object PDB link with the magazine allocator.
     let results = if let Some(jobs) = &jobs {
+        // Accumulate relocations in section order within each parallel batch.
+        // This avoids a separate set of result vectors for every short copy.
         par.iter(jobs)
-            .map(|job| {
-                let mut applied = Applied::default();
+            .try_fold(Applied::default, |mut applied, job| {
                 apply_section(output, &inputs, job, &mut applied, stage_debug)?;
                 Ok(applied)
             })
@@ -206,8 +208,7 @@ fn apply_section(
     // source and checks image bounds. Both dispatch paths assign each retained
     // section to one worker; finalized placements and thunk slots are disjoint.
     let file = unsafe { output.range(job.file.clone()) };
-    // SAFETY: section_job used the same object's section_data length.
-    unsafe { bald_output_bytes::copy_bytes_unchecked(file, source) };
+    bald_output_bytes::copy_bytes(file, source);
     if let Some(crcs) = opts.data_crcs {
         crcs.record(objects, job.input);
     }

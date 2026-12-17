@@ -100,56 +100,10 @@ impl Write for SparseFileWriter<'_> {
     }
 }
 
-/// Copy equal-length byte slices. Copies below 256 bytes use unaligned words
-/// to avoid memcpy dispatch overhead for small output contributions.
-///
-/// Panics if the slices have different lengths.
+/// Copy equal-length byte slices. Panics before writing if the lengths differ.
 #[inline]
 pub fn copy_bytes(dst: &mut [u8], src: &[u8]) {
-    assert_eq!(dst.len(), src.len());
-    // SAFETY: equal lengths were checked above; the borrows ensure disjointness.
-    unsafe { copy_bytes_unchecked(dst, src) };
-}
-
-/// Copy bytes whose lengths have already been proved equal.
-///
-/// # Safety
-///
-/// `dst.len()` must equal `src.len()`.
-///
-/// ```compile_fail
-/// bald_output_bytes::copy_bytes_unchecked(&mut [0; 8], &[1; 8]);
-/// ```
-#[inline]
-pub unsafe fn copy_bytes_unchecked(dst: &mut [u8], src: &[u8]) {
-    let n = dst.len();
-    debug_assert_eq!(n, src.len());
-    if n >= 256 {
-        dst.copy_from_slice(src);
-        return;
-    }
-    // SAFETY: the caller guarantees equal lengths; slice borrows guarantee
-    // disjointness. Every word and tail access stays within n bytes.
-    unsafe {
-        let d = dst.as_mut_ptr();
-        let s = src.as_ptr();
-        let mut i = 0usize;
-        while i + 8 <= n {
-            (d.add(i).cast::<u64>()).write_unaligned(s.add(i).cast::<u64>().read_unaligned());
-            i += 8;
-        }
-        if i < n {
-            if n >= 8 {
-                // Overlapping tail word covers the remainder.
-                d.add(n - 8).cast::<u64>().write_unaligned(s.add(n - 8).cast::<u64>().read_unaligned());
-            } else {
-                while i < n {
-                    *d.add(i) = *s.add(i);
-                    i += 1;
-                }
-            }
-        }
-    }
+    dst.copy_from_slice(src);
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -214,27 +168,21 @@ mod copy_tests {
 
     #[test]
     fn copies_all_small_lengths_and_unaligned_slices() {
-        let source: Vec<u8> = (0..520).map(|i| i as u8).collect();
+        let source: Vec<u8> = (0..528).map(|i| (i % 251) as u8).collect();
         for len in 0..=512 {
-            let mut output = vec![0xa5; len + 2];
-            copy_bytes(&mut output[1..=len], &source[3..3 + len]);
-            assert_eq!(&output[1..=len], &source[3..3 + len]);
-            assert_eq!(output[0], 0xa5);
-            assert_eq!(output[len + 1], 0xa5);
-            output.fill(0xa5);
-            // SAFETY: both slices are constructed with length `len`.
-            unsafe {
-                super::copy_bytes_unchecked(&mut output[1..=len], &source[3..3 + len]);
+            for (from, to) in [(0, 0), (3, 1), (1, 15), (15, 8)] {
+                let mut output = [0xff; 528];
+                copy_bytes(&mut output[to..to + len], &source[from..from + len]);
+                assert_eq!(&output[to..to + len], &source[from..from + len]);
+                assert!(output[..to].iter().chain(&output[to + len..]).all(|&byte| byte == 0xff));
             }
-            assert_eq!(&output[1..=len], &source[3..3 + len]);
-            assert_eq!(output[0], 0xa5);
-            assert_eq!(output[len + 1], 0xa5);
         }
     }
 
     #[test]
     fn rejects_mismatched_lengths_before_accessing_memory() {
-        for (dst, src) in [(1, 0), (8, 7), (255, 254), (256, 255), (0, 1)] {
+        for (dst, src) in [(0, 1), (1, 0), (2, 3), (4, 3), (8, 7), (16, 15), (31, 32), (32, 31), (255, 254), (256, 255)]
+        {
             let mut output = vec![0xa5; dst];
             let source = vec![0; src];
             assert!(
