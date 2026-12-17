@@ -11,8 +11,11 @@ pub struct Inputs<'a> {
     pub forced: &'a [bool],
 }
 
-/// Only the loaded-bit transition schedules a finish, so the private sequence
-/// contains each node once. Consume it to separate members from eager reads.
+/// Each node is recorded when its loaded bit first flips, so the private
+/// sequence contains it once, in the order definitions are published: an
+/// input before the members its references fetch, as ld64 and ld64.lld
+/// resolve them, so the first weak copy in this order is the one they keep.
+/// Consume it to separate members from eager reads.
 pub struct LoadOrder {
     nodes: Vec<usize>,
     eager: usize,
@@ -42,7 +45,6 @@ pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, 
     enum Task {
         Load(usize, usize),
         Reference(usize),
-        Finish(usize),
     }
     let mut tasks = Vec::new();
     for &node in input.order {
@@ -68,7 +70,6 @@ pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, 
             }
             while let Some(task) = tasks.pop() {
                 match task {
-                    Task::Finish(node) => result.push(node),
                     Task::Reference(id) => {
                         state.reference(id)?;
                         if !state.is_defined(id) && providers[id] != usize::MAX {
@@ -88,7 +89,7 @@ pub fn extract(input: Inputs<'_>, roots: &[usize], mut cause: impl FnMut(usize, 
                             (&symbols.defined, &symbols.undefined)
                         };
                         state.add_definitions(defined.iter().copied())?;
-                        tasks.push(Task::Finish(node));
+                        result.push(node);
                         tasks.extend(undefined.iter().rev().copied().map(Task::Reference));
                     }
                 }

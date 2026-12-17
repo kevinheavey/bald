@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::support::{link_with_puts, target};
-use bald_test_support_macho::image::symbol_table;
+use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::Md;
 /// ld64 and ld64.lld 23 resolve the undefined names of the loaded objects
 /// against the archives in command-line order (ld64.lld extracts a member as
@@ -121,5 +121,38 @@ fn thin_archive_members_are_placed_in_archive_order() {
     assert_eq!(functions(&t.path("thin")), expected);
     for _ in 0..10 {
         assert!(std::fs::read(link("thin", &thin)).unwrap() == first, "thin-archive links differ");
+    }
+}
+
+/// ld64 and ld64.lld 23 keep the weak copy whose definitions were published
+/// first: an input's own definitions come before those of the archive members
+/// it fetches, and a member's before those of the members it fetches in turn.
+/// With `libl.a main.o`, where `libl.a` holds `p.o` (weak `f_val` = 11,
+/// defines `k`, calls `h`) and `q.o` (weak `f_val` = 12, defines `h`), and
+/// `main.o` calls `k`, the copy kept is `main.o`'s own (1), or `p.o`'s (11)
+/// when `main.o` defines none. Bald ordered the objects as their loads
+/// finished, after the members they fetched, so `q.o`'s copy won.
+#[test]
+fn weak_copies_follow_load_order_when_archives_come_first() {
+    let Some(t) = Md::with_tools() else { return };
+    for arch in ["arm64", "x86_64"] {
+        let tgt = target(arch);
+        let cc =
+            |name: &str, src: &str| t.compile(&["clang", "-target", &tgt], &format!("{name}_{arch}.c"), src, &["-O1"]);
+        let p = cc("wp", "__attribute__((weak)) int f_val = 11;\nvoid h(void);\nvoid k(void) { h(); }\n");
+        let q = cc("wq", "__attribute__((weak)) int f_val = 12;\nvoid h(void) {}\n");
+        let own =
+            cc("wown", "__attribute__((weak)) int f_val = 1;\nvoid k(void);\nint main(void) { k(); return f_val; }\n");
+        let plain = cc("wplain", "extern int f_val;\nvoid k(void);\nint main(void) { k(); return f_val; }\n");
+        let lib = t.archive(&format!("libweakorder_{arch}.a"), &[&p, &q]);
+        for (tag, main, expected) in [("own", &own, 1), ("plain", &plain, 11)] {
+            let (path, out) = link_with_puts(&t, &format!("weakorder_{tag}_{arch}"), arch, &[&lib, main], &[], "1319");
+            assert!(out.status.success(), "{arch} {tag}: {}", String::from_utf8_lossy(&out.stderr));
+            let image = std::fs::read(&path).unwrap();
+            let symbol = symbol_table(&image).into_iter().find(|s| s.name == "_f_val").expect("_f_val");
+            let bytes = read_at_vmaddr(&image, symbol.n_value, 4).expect("_f_val bytes");
+            let value = i32::from_le_bytes(bytes.try_into().unwrap());
+            assert_eq!(value, expected, "{arch} {tag}: the wrong weak copy of f_val was kept");
+        }
     }
 }
