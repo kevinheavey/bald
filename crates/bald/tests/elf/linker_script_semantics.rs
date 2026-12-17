@@ -6964,3 +6964,19 @@ fn uncovered_pt_phdr_is_refused() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("could not allocate headers"));
 }
+
+/// A GNU PROVIDE that a later self-update reads still fires when another
+/// assignment read the symbol in between: the self-update cannot define the
+/// symbol first, so it starts from the PROVIDE's value.
+#[test]
+fn gnu_provide_read_before_its_self_update_still_fires() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("p.s", ".globl _start\n.text\n_start: ret\n.data\n.quad y9\n");
+    let exe = link_ok(
+        &t,
+        "p",
+        "PROVIDE(y9 = 1); s1 = y9; y9 += 4;\nSECTIONS { .text : { *(.text) } .data : { *(.data) } }\n",
+        &[],
+    );
+    assert_eq!((sym(&exe, "s1"), sym(&exe, "y9")), (1, 5));
+}
