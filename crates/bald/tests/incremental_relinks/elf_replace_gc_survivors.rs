@@ -217,3 +217,69 @@ fn replace_keeps_a_strong_definition_an_unchanged_losing_weak_copy_still_calls()
     let relinked = status("out");
     assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
 }
+
+/// A function a re-place moves to another object leaves a jump at its old
+/// place in the object it left, which the new owner's code is bound to. A
+/// weak copy of another name in the same patch has the plan elect owners,
+/// which once hid the move: a later edit of only the old owner freed its
+/// old range, the jump with it, and the new owner's call trapped.
+#[test]
+fn replace_keeps_a_moved_functions_jump_when_its_old_object_changes_again() {
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let entry = |call: &str| {
+        format!(
+            "unsigned long long sum = 1469598103934665603ULL;\n\
+             void mix(unsigned long long v) {{ sum = (sum ^ v) * 1099511628211ULL; }}\nint ea(int); int ec(int);\n\
+             void _start(void) {{ for (int i = 0; i < 3; i++) {{ {call} }} \
+             __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"((int)(sum & 255))); __builtin_unreachable(); }}\n"
+        )
+    };
+    let six = "int f6(int x) { int r = x * 79 - 93; mix((unsigned)r); return r & 0xffff; }\n";
+    let two = "int f2(int x) { mix(211494ULL + (unsigned)x); return (x ^ 211494) & 0xffff; }\n";
+    let states = [
+        [
+            format!("void mix(unsigned long long);\n{two}{six}int ea(int x) {{ return x; }}\n"),
+            "int f13(int x) { return x * 57 - 83; }\n".to_owned(),
+            "int ec(int x) { return x; }\n".to_owned(),
+            entry("mix(ea(i));"),
+        ],
+        [
+            format!(
+                "void mix(unsigned long long);\nint f13(int x) {{ return (x ^ 484414) & 0xffff; }}\n{two}int ea(int x) {{ return x; }}\n"
+            ),
+            "__attribute__((weak)) int f13(int x) { return x * 57 - 83; }\n".to_owned(),
+            format!("void mix(unsigned long long);\n{six}int ec(int x) {{ return x + f6(x & 0xff); }}\n"),
+            entry(""),
+        ],
+        [
+            "int f13(int x) { return (x ^ 484414) & 0xffff; }\nint ea(int x) { return x; }\n".to_owned(),
+            "__attribute__((weak)) int f13(int x) { return x * 57 - 83; }\n".to_owned(),
+            format!("void mix(unsigned long long);\n{six}int ec(int x) {{ return x + f6(x & 0xff); }}\n"),
+            entry("mix(ec(i));"),
+        ],
+    ];
+    let names = ["a.c", "b.c", "c.c", "entry.c"];
+    let objects = ["a.o", "b.o", "c.o", "entry.o"];
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    let link = |out: &str, cache: &str, extra: &[&str]| {
+        let options = ["--incremental", "--no-fork", "-static", "-e", "_start", "--gc-sections", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &objects, extra].concat())
+    };
+    let mut stats = String::new();
+    for state in &states {
+        for (name, source) in names.iter().zip(state) {
+            write(dir, name, source);
+        }
+        checked(dir, "gcc", "0", &[&["-O1", "-fno-function-sections", "-fdata-sections", "-c"], &names[..]].concat());
+        stats = link("out", cache, &["--stats"]);
+    }
+    link("fresh", "0", &[]);
+    let status = |image: &str| Command::new(dir.join(image)).current_dir(dir).status().unwrap();
+    let fresh = status("fresh");
+    assert!(fresh.code().is_some(), "fresh: {fresh:?}");
+    let relinked = status("out");
+    assert_eq!(relinked.code(), fresh.code(), "relinked image {relinked:?} after:\n{stats}");
+}

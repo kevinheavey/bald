@@ -465,6 +465,9 @@ pub fn plan(
     }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
     let competing = options.gc && made.len() < defines.iter().map(FxHashSet::len).sum::<usize>();
+    // Which object had each name before: an election fills in the owner of
+    // a name its old one no longer defines, but that name changed hands.
+    let had = competing.then(|| owner.clone());
     if competing {
         bald_elf_replace_copies::elect(objects.iter().map(|p| p.0), &defines, &mut owner, options.order)?;
     }
@@ -549,8 +552,9 @@ pub fn plan(
     if plan.retemplate {
         return Ok(plan);
     }
+    let had = had.as_ref().unwrap_or(&owner);
     plan.shared_ownership = plan.defined.iter().enumerate().any(|(k, names)| {
-        names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != ObjectIndex(k)))
+        names.keys().any(|name| had.get(name.as_slice()).is_some_and(|&before| before != ObjectIndex(k)))
     });
     let reused = reused.holds();
     for (_, old) in objects {
