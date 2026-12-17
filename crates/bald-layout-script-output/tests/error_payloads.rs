@@ -21,7 +21,7 @@ fn removed_sections_keep_valid_at_and_tolerate_unused_at_errors() {
     };
     assert_eq!(
         absent_header(&output, 0x403008, 0x403008, false, true, evaluate).unwrap(),
-        (0x404000, 4096, Some(0x700000))
+        (0x404000, 4096, Some(0x700000), 0x403008)
     );
     assert_eq!(absent_header(&output, 0x403008, 0x403008, false, false, evaluate).unwrap().2, Some(0x700000));
     let invalid_at = |expression: &Expr, dot, address| {
