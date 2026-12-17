@@ -61,3 +61,25 @@ fn exporting_the_real_name_of_a_lazy_wrapped_function_fails() {
         assert!(result.stderr.contains("symbol exported via --export not found: __real_foo"), "{}", result.stderr);
     }
 }
+
+/// `-u f` and `--export=f` give wasm-ld no symbol for `f` to wrap, archive
+/// or not, so `__real_f` stays an ordinary undefined function, imported.
+#[test]
+fn a_wrap_of_a_name_only_options_ask_for_does_nothing() {
+    let Some(t) = W::new() else { return };
+    let wrapper = t.obj(
+        "wrap_unseen",
+        "int __real_f(int);\nint __wrap_f(int x){return __real_f(x)+1;}\nint run(void){return __wrap_f(2);}",
+        &[],
+    );
+    let unrelated = t.obj("wrap_unrelated", "int unrelated(void){return 1;}", &[]);
+    t.llvm_ar(&["rcs", "wrap_unrelated.a", p(&unrelated)]);
+    for option in ["--export=f", "--undefined=f"] {
+        let flags = ["--wrap=f", option, "--export=run", "--allow-undefined"];
+        for linker in [BALD, LLD] {
+            let out = t.link(&[p(&wrapper), "wrap_unrelated.a"], &flags, linker);
+            let result = crate::harness::execute_with(&out, "e.run()", "{env:{__real_f:x=>x*10}}");
+            assert_eq!(result, 21, "{linker:?} {option}");
+        }
+    }
+}

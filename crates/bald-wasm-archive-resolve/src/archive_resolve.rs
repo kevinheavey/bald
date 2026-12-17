@@ -383,9 +383,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     roots.push("__wasm_call_dtors".into());
                 }
             } else if wraps.next(|name| {
-                names
-                    .find(name)
-                    .is_some_and(|id| needed.contains(&id) || extraction.first_unselected_provider(&id).is_some())
+                // As in wasm-ld, a name only -u or --export asks for has no
+                // symbol to wrap: an input must reference, define or offer it.
+                names.find(name).is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
                     || lto.has_symbol(name)
                     || shared_definitions.contains_key(name)
                     || wrap::in_objects(&objects, &active, name)
