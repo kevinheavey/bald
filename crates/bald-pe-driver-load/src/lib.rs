@@ -298,7 +298,8 @@ pub fn load<'link>(
     (paths, datas) = (object_paths, object_datas);
     let definition = def_data.zip(module_definition.as_ref());
     let staged = (&mut paths, &mut datas, &mut object_modes);
-    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg)?;
+    let phase = &mut |name| timer.phase(name);
+    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
     let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));

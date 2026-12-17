@@ -27,6 +27,7 @@ jobs:
       - uses: ./.github/actions/pinned-windows
       # MSVC LTCG is independent of the optional LLVM LTO adapter.
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
+      - run: cargo test --locked --profile ci-test -p bald-c2 --lib
       - uses: actions/upload-artifact@v7
         with:
           name: bald-pe

@@ -19,4 +19,8 @@ bald-env.workspace = true
 bald-c2-inputs.workspace = true
 bald-coff-types.workspace = true
 bald-par.workspace = true
+memmap2.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

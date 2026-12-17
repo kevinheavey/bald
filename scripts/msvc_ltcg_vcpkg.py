@@ -95,9 +95,18 @@ def corpus(root, linker, rounds, run):
         for n in range(rounds + 1):
             for name in order:
                 exe = root / f"{mode}-{name}-{n}.exe"
+                # Report phases on the warmup only. Keep the measured commands
+                # free of tracing, especially LINK's verbose per-member timings.
+                timing = [] if n else ["/time" if name == "Bald" else "/time+"]
                 start = perf_counter()
-                run(root, tools[name], *flags, f"/out:{exe.name}")
+                log = run(root, tools[name], *flags, *timing, f"/out:{exe.name}")
                 elapsed = perf_counter() - start
+                if not n:
+                    if name == "Bald" and "pe-c2-codegen:" not in log:
+                        raise RuntimeError(f"No C2 code generation reported for {mode}")
+                    for line in log.splitlines():
+                        if any(key in line for key in ("pe-ltcg-", "pe-c2-", "LTCG CodeGen", "Final Total time")):
+                            print(f"vcpkg {mode} {name} warmup {line.strip()}")
                 if run(root, exe).strip() != "verified":
                     raise RuntimeError(f"Wrong result from {exe}")
                 if n:

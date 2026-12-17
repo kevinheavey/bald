@@ -8,6 +8,13 @@ use std::process::Command;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows;
 
+#[derive(Clone, Copy)]
+pub struct Originals<'a> {
+    pub bytes: &'a [&'a [u8]],
+    /// Absent when the loader used a virtual filesystem or remapped paths.
+    pub paths: Option<&'a [PathBuf]>,
+}
+
 pub struct Generated {
     pub selection: Vec<u8>,
     pub object: Option<Vec<u8>>,
@@ -31,11 +38,17 @@ fn compiler(machine: u16) -> Result<PathBuf> {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub fn native(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>) -> Result<Generated> {
+pub fn native(
+    dir: &Path,
+    manifest: &[u8],
+    originals: Option<Originals<'_>>,
+    phase: &mut (dyn FnMut(&'static str) + Send),
+) -> Result<Generated> {
     // C2 has process-global compiler state. Serialize calls even when Bald
     // is invoked from multiple threads in an embedding application.
     static LOCK: bald_par::Mutex<()> = bald_par::Mutex::new(());
-    LOCK.with(|_| windows::generate(dir, manifest, originals)).map_err(|e| anyhow::anyhow!("MSVC LTCG failed: {e:#}"))
+    LOCK.with(|_| windows::generate(dir, manifest, originals, phase))
+        .map_err(|e| anyhow::anyhow!("MSVC LTCG failed: {e:#}"))
 }
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -59,15 +72,17 @@ pub fn generate(
     dir: &Path,
     manifest: &[u8],
     helper: Option<&Path>,
-    _inputs: &[&[u8]],
+    _inputs: Originals<'_>,
+    phase: &mut (dyn FnMut(&'static str) + Send),
     stage_external: impl FnOnce() -> Result<()>,
 ) -> Result<Generated> {
+    phase("pe-ltcg-inputs");
     let mut cmd = if let Some(path) = helper {
         ensure!(path.is_absolute(), "MSVC LTCG requires an absolute backend path");
         Command::new(path)
     } else {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        return native(dir, manifest, Some(_inputs));
+        return native(dir, manifest, Some(_inputs), phase);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         wine(u16::from_le_bytes(manifest.get(4..6).context("invalid C2 manifest")?.try_into()?))?
     };
@@ -80,6 +95,7 @@ pub fn generate(
         .arg("@inputs.c2")
         .output()
         .context("starting Windows C2 backend")?;
+    phase("pe-c2-helper");
     if !result.status.success() {
         let detail = format!("{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
         ensure!(

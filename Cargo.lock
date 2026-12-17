@@ -1365,7 +1365,9 @@ dependencies = [
  "bald-coff-types",
  "bald-env",
  "bald-par",
+ "memmap2",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

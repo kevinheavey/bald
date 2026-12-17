@@ -95,9 +95,11 @@ it is supported by the built-in backend.
 
 1. Bald builds a [manifest](../crates/bald-pe-msvc-ltcg/src/manifest.rs)
    with native references, archive symbols, offsets and explicit roots.
-   On x64 Windows, Bald copies an input to a private directory when C2
-   first needs an IR unit from that input. Later members reuse the same
-   file and path. Unused archives require no copy. The manifest, selection
+   On x64 Windows, Bald opens an input on first selection and compares
+   its bytes with the loaded snapshot while denying writes and deletion.
+   C2 reopens the verified path under that guard. If the input was remapped,
+   has changed, or cannot be locked, Bald stages the loaded bytes privately.
+   Later archive members reuse the same path. The manifest, selection
    and native COFF result stay in memory. External helpers still receive
    all IR inputs before launch. The [Rust backend](../crates/bald-c2/src/windows/mod.rs)
    passes absolute paths to C2 without changing the working directory.
@@ -115,6 +117,8 @@ it is supported by the built-in backend.
 4. C2 supplies the generated sections, relocations, symbol table and
    auxiliary records through in-memory interfaces. The [COFF writer](../crates/bald-c2/src/windows/coff.rs)
    preserves their indices and restores the IR directives in `.drectve`.
+   It computes the final layout before copying payloads, then copies each
+   section and relocation buffer once into an exactly sized COFF object.
    Ordinary links use full LTCG. For the previous code generation strategy,
    pass `/LTCG:INCREMENTAL`. This can reduce optimization time on larger
    programs. It creates a fresh IPDB each time, even with `/INCREMENTAL:NO`,
@@ -376,7 +380,11 @@ that needs only zlib. The lazy mode uses the full C++ consumer. Both select
 members on demand with `/OPT:REF,ICF`. The whole mode links the full consumer
 with `/WHOLEARCHIVE` on each package library and `/OPT:NOREF,NOICF`.
 Each mode alternates the linker order, discards one warmup pair and runs
-every executable. Timings cover only the link commands. vcpkg builds the
+every executable. Only the warmup uses `/time` (Bald) or `/time+` (LINK).
+Bald reports input preparation (`pe-ltcg-inputs`), compiler setup and member
+selection (`pe-c2-load`), the generator call (`pe-c2-codegen`) and in-memory
+COFF construction (`pe-c2-coff`). An external helper reports a single
+`pe-c2-helper` phase. Timings cover only the link commands. vcpkg builds the
 input archives with its normal tools. The comparison covers the final
 consumer links.
 

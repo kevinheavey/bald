@@ -37,6 +37,7 @@ macro_rules! call {
 }
 mod coff;
 mod loader;
+mod source;
 
 impl Ptr {
     const NULL: Self = Self(ptr::null_mut());
@@ -173,10 +174,10 @@ struct Definition {
 }
 #[derive(Default)]
 struct Compilation<'a> {
-    originals: Option<&'a [&'a [u8]]>,
+    originals: Option<super::Originals<'a>>,
     definitions: FxHashMap<Rc<[u8]>, Definition>,
     directives: Vec<u8>,
-    paths: FxHashMap<u32, Vec<u16>>,
+    paths: FxHashMap<u32, source::Source>,
 }
 impl Compilation<'_> {
     fn select(
@@ -200,21 +201,15 @@ impl Compilation<'_> {
         if !unit.ir {
             return Ok(());
         }
-        // C2 reopens the file at each member's original offset. Stage the
-        // exact bytes only on the first selection and retain the path buffer
-        // through code generation. External helpers already have the files.
+        // Keep the path and any read guard through code generation. Each
+        // selected archive member uses its original offset in the same file.
         let path = match self.paths.entry(unit.input) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let ext = if unit.offset == 0 { "obj" } else { "lib" };
-                let file = dir.join(format!("{}.{ext}", unit.input));
-                if let Some(inputs) = self.originals {
-                    let data = inputs.get(unit.input as usize).context("invalid C2 input index")?;
-                    std::fs::write(&file, data)?;
-                }
-                entry.insert(wide(file)?)
+                entry.insert(source::Source::open(dir, self.originals, unit)?)
             }
         }
+        .path
         .as_ptr();
         // Unit addresses are stable until generation has finished.
         let token = ptr::from_ref(unit);
@@ -279,7 +274,12 @@ const IMAGE_ID: Guid = Guid([0xb0, 0x0b, 0x47, 0xa9, 0x1f, 0x91, 0xd1, 0x11, 0xa
 const PROGRESS_ID: Guid =
     Guid([0x95, 0x14, 0xc2, 0xc0, 0x42, 0x76, 0x6b, 0x4e, 0x81, 0x81, 0x94, 0xca, 0x77, 0x89, 0xb2, 0x41]);
 
-pub(super) fn generate(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>) -> Result<super::Generated> {
+pub(super) fn generate(
+    dir: &Path,
+    manifest: &[u8],
+    originals: Option<super::Originals<'_>>,
+    phase: &mut dyn FnMut(&'static str),
+) -> Result<super::Generated> {
     let inputs = Inputs::parse(manifest)?;
     let machine = inputs.machine;
     let dll = super::compiler(machine)?;
@@ -310,7 +310,7 @@ pub(super) fn generate(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>)
         if unit.ir
             && let Some(data) = originals
         {
-            unit.check_producer(data, version)?;
+            unit.check_producer(data.bytes, version)?;
         }
         g.select(i, unit)?;
         job.select(handler, g, unit, machine, dir, &mut object)
@@ -333,10 +333,13 @@ pub(super) fn generate(dir: &Path, manifest: &[u8], originals: Option<&[&[u8]]>)
     let empty = Handles { vtable: &TABLE, values: &[] };
     let arg = wide(if inputs.dll { "-GD" } else { "-GA" })?;
     let (mut modules, mut extra, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
+    phase("pe-c2-load");
     call!(generator,15,1=>u32,&arg.as_ptr()=>*const *const u16,&roots=>&Handles,
         &empty=>&Handles,&empty=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
+    phase("pe-c2-codegen");
     let image = object.query(&IMAGE_ID)?;
     let object = coff::write(image, machine, &job.directives).context("serializing generated COFF")?;
+    phase("pe-c2-coff");
     Ok(super::Generated { selection, object: Some(object) })
 }

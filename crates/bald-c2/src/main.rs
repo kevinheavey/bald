@@ -5,7 +5,7 @@ fn main() -> anyhow::Result<()> {
     use std::fs;
     anyhow::ensure!(std::env::args_os().skip(1).eq(["@inputs.c2"]), "expected Bald's staged inputs");
     let dir = std::env::current_dir()?;
-    let result = bald_c2::native(&dir, &fs::read(dir.join("inputs.c2"))?, None)?;
+    let result = bald_c2::native(&dir, &fs::read(dir.join("inputs.c2"))?, None, &mut |_| {})?;
     if !result.selection.is_empty() {
         fs::write(dir.join("selected.c2"), result.selection)?;
     }

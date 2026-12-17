@@ -57,11 +57,12 @@ pub fn prepare<'a>(
     definition: Definition<'_>,
     inputs: Inputs<'_, 'a>,
     implicit_ltcg: bool,
+    phase: &mut (dyn FnMut(&'static str) + Send),
 ) -> Result<Prepared> {
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     if pe.msvc_ltcg.is_some() || (direct && pe.lld_link && !pe.lld_mingw) {
-        generate(context, request, dirs, definition, inputs, direct)
+        generate(context, request, dirs, definition, inputs, direct, phase)
     } else {
         Ok(Prepared::default())
     }
@@ -75,6 +76,7 @@ fn generate<'a>(
     definition: Definition<'_>,
     (paths, datas, modes): Inputs<'_, 'a>,
     direct: bool,
+    phase: &mut (dyn FnMut(&'static str) + Send),
 ) -> Result<Prepared> {
     let mut machine = request.options.machine;
     let mut kinds = paths
@@ -188,7 +190,7 @@ fn generate<'a>(
         cmd.args(&pe.directives);
         (None, Some(cmd))
     };
-    // LINK needs every input. In-process C2 stages files during selection.
+    // LINK needs every input. In-process C2 opens files during selection.
     // An external C2 helper needs the IR files before it starts.
     let mut files = String::new();
     let mut eager = false;
@@ -211,7 +213,8 @@ fn generate<'a>(
         files.push('\n');
     }
     let (generated, selected, log) = if let Some(graph) = manifest {
-        let result = bald_c2::generate(work.path(), &graph.finish(), link, datas, || {
+        let inputs = bald_c2::Originals { bytes: datas, paths: context.host_input_paths().then_some(paths) };
+        let result = bald_c2::generate(work.path(), &graph.finish(), link, inputs, phase, || {
             for (i, (data, kind)) in datas.iter().zip(&kinds).enumerate() {
                 if !matches!(kind, Kind::Native) {
                     let ext = if is_archive(data) { "lib" } else { "obj" };
