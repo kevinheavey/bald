@@ -518,6 +518,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                 let ExtractionView::Summary { syms, lazy: true, .. } = files[file_index].extraction_view() else {
                     continue;
                 };
+                let member = MemberIndex::new(file_index).expect("archive member index out of range");
                 let archive = order.archive_start(file_index);
                 let count = if PARTITION { records.len() } else { syms.len().min(metadata.len()) };
                 for position in 0..count {
@@ -539,7 +540,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                         (position, meta.c, meta.len, real, meta.flags & GsymMeta::DEFAULT_VERSION != 0)
                     };
                     if versioned {
-                        versioned_list.push((file_index, index, real));
+                        versioned_list.push((member, index, real));
                     }
                     match table.entry(
                         confirm,
@@ -559,25 +560,18 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                                 }
                             }
                             if real && provider.real_member.is_none() {
-                                provider.real_member =
-                                    // SAFETY: extraction checked all compact file indexes.
-                                    Some(unsafe { MemberIndex::from_usize_unchecked(file_index) });
+                                provider.real_member = Some(member);
                             }
                             if entry.ordinal.multi() || provider.any_member.index() < archive {
-                                note_provider(&order, &mut providers, entry, provider, file_index, real);
+                                note_provider(&order, &mut providers, entry, provider, member, real);
                             } else {
                                 entry.ordinal =
                                     entry.ordinal.with_flags(false, provider.any_member.index() != file_index);
                             }
                         }
                         hashbrown::hash_table::Entry::Vacant(vacant) => {
-                            metadata_slots[used] = Some(ProviderMetadata {
-                                /* SAFETY: extraction checked all compact file indexes. */
-                                any_member: unsafe { MemberIndex::from_usize_unchecked(file_index) },
-                                real_member: real
-                                    // SAFETY: extraction checked all compact file indexes.
-                                    .then(|| unsafe { MemberIndex::from_usize_unchecked(file_index) }),
-                            });
+                            metadata_slots[used] =
+                                Some(ProviderMetadata { any_member: member, real_member: real.then_some(member) });
                             vacant.insert(LazyEntry {
                                 confirm,
                                 name_len: len,
@@ -632,7 +626,8 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
         order,
     };
     let mut independent_names: FxHashMap<usize, FxHashSet<&[u8]>> = FxHashMap::default();
-    for &(file_index, index, _) in &versioned {
+    for &(member, index, _) in &versioned {
+        let file_index = member.index();
         let ExtractionView::Summary { syms, .. } = files[file_index].extraction_view() else {
             continue;
         };
@@ -680,11 +675,9 @@ fn note_provider(
     providers: &mut FxHashMap<(u64, u32), Vec<Provider>>,
     entry: &mut LazyEntry,
     metadata: &ProviderMetadata,
-    file_index: usize,
+    member: MemberIndex,
     real: bool,
 ) {
-    // SAFETY: extraction checked all compact file indexes.
-    let member = unsafe { MemberIndex::from_usize_unchecked(file_index) };
     let list = providers
         .entry((entry.confirm, entry.name_len))
         .or_insert_with(|| vec![bald_resolve_lazy_providers::first(order, *metadata)]);
@@ -698,14 +691,15 @@ fn note_provider(
 fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
     keys: &NameHashKeys,
     files: &[T],
-    versioned: &[(usize, usize, bool)],
+    versioned: &[(MemberIndex, usize, bool)],
     shards: &mut [hashbrown::HashTable<LazyEntry>],
     bloom: &[AtomicU64],
     slots: &mut Slots<ProviderMetadata>,
     (order, providers): (&ScanOrder, &mut [ProviderShard]),
 ) {
     let mask = shards.len() - 1;
-    for &(file_index, index, real) in versioned {
+    for &(member, index, real) in versioned {
+        let file_index = member.index();
         let ExtractionView::Summary { syms, .. } = files[file_index].extraction_view() else {
             continue;
         };
@@ -721,8 +715,6 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
             let (hash, confirm) = (name_hash(alias), name_confirm(keys, alias));
             let (word, bit) = LazyTable::bloom_slot(hash);
             bloom[word].fetch_or(bit, Ordering::Relaxed);
-            // SAFETY: extraction checked all compact file indexes.
-            let member = unsafe { MemberIndex::from_usize_unchecked(file_index) };
             let shard = hash as usize & mask;
             match shards[shard].entry(
                 confirm,

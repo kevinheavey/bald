@@ -5,23 +5,20 @@ use std::num::NonZeroU32;
 /// `index + 1` lets `Option<MemberIndex>` remain four bytes without reserving
 /// a valid raw index as a magic value.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct MemberIndex(NonZeroU32);
 
 impl MemberIndex {
+    /// Panics if the one-based file index cannot fit in a `u32`.
     #[inline(always)]
-    /// # Safety
-    /// The caller must prove `index < u32::MAX`.
-    pub unsafe fn from_usize_unchecked(index: usize) -> Self {
-        debug_assert!(index < u32::MAX as usize);
-        // SAFETY: the phase-entry check proves `index + 1` is in
-        // `1..=u32::MAX`, so the compact optional representation is non-zero.
-        Self(unsafe { NonZeroU32::new_unchecked(index as u32 + 1) })
+    pub fn from_usize_unchecked(index: usize) -> Self {
+        Self::new(index).expect("archive member index out of range")
     }
 
     /// Input `index`, unless it is past what the table can index.
+    #[inline]
     pub fn new(index: usize) -> Option<Self> {
-        u32::try_from(index + 1).ok().and_then(NonZeroU32::new).map(Self)
+        NonZeroU32::MIN.checked_add(u32::try_from(index).ok()?).map(Self)
     }
 
     #[inline]
@@ -92,4 +89,13 @@ pub fn first(order: &ScanOrder, metadata: Metadata) -> Provider {
             .real_member
             .filter(|real| order.archive_start(real.index()) == order.archive_start(metadata.any_member.index())),
     }
+}
+
+#[test]
+fn compact_member_index_bounds() {
+    let last = u32::MAX as usize - 1;
+    assert_eq!(MemberIndex::new(0).unwrap().index(), 0);
+    assert_eq!(MemberIndex::new(last).unwrap().index(), last);
+    assert_eq!(MemberIndex::new(u32::MAX as usize), None);
+    assert_eq!(MemberIndex::new(usize::MAX), None);
 }
