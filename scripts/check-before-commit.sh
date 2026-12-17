@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run the checks AGENTS.md requires before every commit, and optionally some
+# tests, stopping at the first failure:
+#
+#   scripts/check-before-commit.sh                         # the seven checks and clippy
+#   scripts/check-before-commit.sh --test elf_options_output -p bald-args
+#
+# --test NAME runs `cargo test --profile ci-test -p bald --test NAME` (an
+# end-to-end target under crates/bald/tests/); -p CRATE runs that crate's
+# tests. Both repeat. Clippy fails on any warning, as AGENTS.md requires.
+#
+# Run it again after rebasing onto a newer main: two changes that each pass
+# can together put a crate over its size limit.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tests=()
+packages=()
+while (($#)); do
+    case "$1" in
+    --test) tests+=("$2"); shift 2 ;;
+    -p) packages+=(-p "$2"); shift 2 ;;
+    -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "check-before-commit: unknown argument $1 (see --help)" >&2; exit 2 ;;
+    esac
+done
+
+fail() {
+    echo "check-before-commit: FAILED: $*" >&2
+    exit 1
+}
+
+for check in check-crate-size check-wildcard-imports check-path-attributes check-env-reads \
+    check-pub-use check-rayon-in-once check-git-size; do
+    echo "check-before-commit: $check"
+    python3 "scripts/$check.py" || fail "$check"
+done
+
+echo "check-before-commit: cargo clippy --release --workspace --all-targets"
+clippy=$(cargo clippy --release --workspace --all-targets 2>&1)
+status=$?
+if ((status != 0)) || grep -qE '^(warning|error)' <<<"$clippy"; then
+    grep -E '^(warning|error)' -A8 <<<"$clippy" | head -80 >&2
+    fail "clippy"
+fi
+
+for test in "${tests[@]}"; do
+    echo "check-before-commit: cargo test --profile ci-test -p bald --test $test"
+    cargo test --profile ci-test -p bald --test "$test" || fail "test target $test"
+done
+if ((${#packages[@]})); then
+    echo "check-before-commit: cargo test --profile ci-test ${packages[*]}"
+    cargo test --profile ci-test "${packages[@]}" || fail "crate tests"
+fi
+echo "check-before-commit: all checks passed"
