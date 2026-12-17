@@ -155,6 +155,16 @@ pub fn for_script(
     arch: bald_elf_types::Arch,
     order: &[OutputSectionId],
 ) -> Option<Bound> {
+    // A replacing script places the headers itself, so the image base is no
+    // stand-in for them. GNU ld reads both names as undefined there: it
+    // defines `__ehdr_start` after the script, `__executable_start` only in
+    // its default script.
+    let replacing = !script.default_precedes
+        && script.insert().is_none()
+        && script.commands().iter().any(|command| matches!(command, bald_script_sections::Command::Output(_)));
+    if !script.lld && replacing && matches!(name, b"__ehdr_start" | b"__executable_start") {
+        return None;
+    }
     let original = bound(name, outputs, base)?;
     if script.lld {
         return Some(match original {

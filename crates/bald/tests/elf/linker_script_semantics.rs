@@ -7432,3 +7432,19 @@ fn reserved_space_takes_the_region_its_attributes_select() {
     let address = |name: &str| table.iter().find(|s| s.0 == name).map(|s| s.1);
     assert_eq!((address(".e"), address(".data")), (Some(0x40001), Some(0x40021)), "{table:?}");
 }
+
+/// GNU ld defines `__ehdr_start` after it evaluates the script, and
+/// `__executable_start` only in its default script, so a replacing script
+/// cannot read them; the image base is not their value.
+#[test]
+fn gnu_script_cannot_read_the_header_symbols() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad x, __ehdr_start\n");
+    for name in ["__ehdr_start", "__executable_start"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .text : {{ *(.text) }} .data : {{ *(.data) }} x = {name}; }}\n"
+        );
+        let error = link_err(&t, "header", &script, &[]);
+        assert!(error.contains(&format!("undefined symbol `{name}` in a script expression")), "{error}");
+    }
+}
