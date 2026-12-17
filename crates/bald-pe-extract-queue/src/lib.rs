@@ -62,6 +62,10 @@ pub struct Parsed {
     /// Whether its directives name a library not loaded yet, which a later
     /// round may add.
     pub requests_unloaded: bool,
+    /// The command line's `/DEFAULTLIB`s its `/NODEFAULTLIB`s name: read
+    /// once the queue drains, they are not read at all if it loads first.
+    /// One its own `/DEFAULTLIB` names is read with its other libraries.
+    pub suppresses: Vec<usize>,
 }
 
 /// The `/ALTERNATENAME` pairs `object` declares, by symbol ID; `intern`
@@ -244,6 +248,7 @@ impl Queue<'_> {
         for &library in &parsed.libraries {
             self.queue_library(library);
         }
+        self.selection.read.extend(parsed.suppresses.iter().copied());
         self.selection.declared.extend_from_slice(&parsed.alternates);
         Ok(())
     }
@@ -755,6 +760,47 @@ impl ReadLibraries {
     pub fn named_by(&self, object: &ParsedCoff<'_>) -> bool {
         (object.directive_values(DirectiveOption::DefaultLib)).any(|name| !self.0.contains(&library_file_name(name)))
     }
+}
+
+/// The libraries `object` queues, with the `deferred` ones its directives
+/// request in their order among its `own` (each a slot and the lowercase
+/// path `spell` resolves a name to, as lld-link compares them), and the
+/// deferred ones it suppresses: a request after its own suppression of the
+/// library reads nothing.
+pub fn deferred_directives(
+    object: &ParsedCoff<'_>,
+    own: &[(usize, Vec<u8>)],
+    deferred: &[(usize, Vec<u8>)],
+    spell: impl Fn(&[u8]) -> Vec<u8>,
+) -> (Vec<usize>, Vec<usize>) {
+    let (mut requested, mut suppressed) = (Vec::new(), Vec::new());
+    if deferred.is_empty() {
+        return (own.iter().map(|&(slot, _)| slot).collect(), suppressed);
+    }
+    for (option, value) in object.directives() {
+        let request = DirectiveOption::DefaultLib.is(option);
+        if !request && !DirectiveOption::NoDefaultLib.is(option) && !DirectiveOption::DisallowLib.is(option) {
+            continue;
+        }
+        let Some(name) = value.filter(|name| !name.is_empty()) else { continue };
+        let path = spell(name);
+        let find = |list: &[(usize, Vec<u8>)]| list.iter().find(|(_, spelled)| *spelled == path).map(|&(slot, _)| slot);
+        if let Some(slot) = find(deferred) {
+            if !request {
+                suppressed.push(slot);
+            } else if !suppressed.contains(&slot) && !requested.contains(&slot) {
+                requested.push(slot);
+            }
+        } else if let Some(slot) = find(own).filter(|slot| request && !requested.contains(slot)) {
+            requested.push(slot);
+        }
+    }
+    for &(slot, _) in own {
+        if !requested.contains(&slot) {
+            requested.push(slot);
+        }
+    }
+    (requested, suppressed)
 }
 
 /// A `/DEFAULTLIB` name as the file it names, lowercase: its last path

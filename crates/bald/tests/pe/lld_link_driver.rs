@@ -351,3 +351,114 @@ fn positional_module_definition_is_refused_by_lld_link() {
     run(t.as_lld_link().args(["/dll", "/noentry"]).path_arg("/out", &dll).arg(&object).path_arg("/def", &definition));
     assert!(readobj(&["--coff-exports"], &dll).contains("Name: f"));
 }
+
+/// lld-link reads the command line's `/DEFAULTLIB`s once its queue drains:
+/// after the libraries that members' directives name, even members a
+/// library supplies, so such a library defines a name first.
+#[test]
+fn command_line_default_libraries_follow_those_members_name() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
+    let x =
+        t.assemble("x", TRIPLE, ".text\n.globl x\nx: ret\n.section .drectve,\"yn\"\n.ascii \" /defaultlib:named\"\n");
+    let named = t.assemble("named_y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    let late = t.assemble("late_y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    let members = t.llvm_lib("members.lib", &[&x]);
+    t.llvm_lib("named.lib", &[&named]);
+    t.llvm_lib("late.lib", &[&late]);
+    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+    command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/defaultlib:late"]);
+    command.path_arg("/libpath", &t.path("")).path_arg("/map", &t.path("a.map"));
+    run(command.path_arg("/out", &t.path("a.exe")).arg(&main).arg(&members));
+    let map = std::fs::read_to_string(t.path("a.map")).unwrap();
+    let y = map.lines().find(|line| line.split_whitespace().nth(1) == Some("y")).unwrap();
+    assert!(y.ends_with("named:named_y.obj"), "{y}");
+}
+
+/// A member that loads before lld-link reads the command line's
+/// `/DEFAULTLIB`s can suppress one: it is never read.
+#[test]
+fn members_suppress_command_line_default_libraries_before_they_are_read() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
+    let x = t.assemble(
+        "x",
+        TRIPLE,
+        ".text\n.globl x\nx: ret\n.section .drectve,\"yn\"\n.ascii \" /nodefaultlib:late.lib\"\n",
+    );
+    let late = t.assemble("late_y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    let members = t.llvm_lib("members.lib", &[&x]);
+    t.llvm_lib("late.lib", &[&late]);
+    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+    command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/defaultlib:late"]);
+    command.path_arg("/libpath", &t.path("")).path_arg("/out", &t.path("a.exe")).arg(&main).arg(&members);
+    let error = run_err(&mut command);
+    assert!(error.contains("undefined symbol") && error.contains('y'), "{error}");
+}
+
+/// A directive's `/NODEFAULTLIB` and `/DEFAULTLIB` name the library their
+/// name resolves to, as lld-link compares them: not every library of that
+/// file name.
+#[test]
+fn directives_name_command_line_default_libraries_by_resolved_path() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    std::fs::create_dir_all(t.path("sub")).unwrap();
+    std::fs::create_dir_all(t.path("lp")).unwrap();
+    let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
+    let directive = ".section .drectve,\"yn\"\n.ascii \" /nodefaultlib:late.lib\"\n";
+    let x = t.assemble("x", TRIPLE, &format!(".text\n.globl x\nx: ret\n{directive}"));
+    let searched = t.assemble("searched_y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    let named = t.assemble("named_y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    let members = t.llvm_lib("members.lib", &[&x]);
+    t.llvm_lib("lp/late.lib", &[&searched]);
+    let late = t.llvm_lib("sub/late.lib", &[&named]);
+    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+    command.args(["--no-fork", "/entry:entry", "/subsystem:console"]).path_arg("/defaultlib", &late);
+    command.path_arg("/libpath", &t.path("lp")).path_arg("/map", &t.path("a.map"));
+    run(command.path_arg("/out", &t.path("a.exe")).arg(&main).arg(&members));
+    let map = std::fs::read_to_string(t.path("a.map")).unwrap();
+    let y = map.lines().find(|line| line.split_whitespace().nth(1) == Some("y")).unwrap();
+    assert!(y.ends_with("late:named_y.obj"), "{y}");
+}
+
+/// A bare `/DEFAULTLIB` skips a library of its file name only when the
+/// command line gives that library, not when a directive named its path.
+#[test]
+fn bare_default_libraries_read_beside_a_same_named_default_library() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    std::fs::create_dir_all(t.path("sub")).unwrap();
+    std::fs::create_dir_all(t.path("lp")).unwrap();
+    let other = t.path("sub/l1.lib");
+    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", other.display());
+    let main = t.assemble("main", TRIPLE, &format!(".text\n.globl entry\nentry: call y\nret\n{directive}"));
+    let z = t.assemble("z", TRIPLE, ".text\n.globl z\nz: ret\n");
+    let y = t.assemble("y", TRIPLE, ".text\n.globl y\ny: ret\n");
+    t.llvm_lib("sub/l1.lib", &[&z]);
+    t.llvm_lib("lp/l1.lib", &[&y]);
+    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+    command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/defaultlib:l1.lib"]);
+    run(command.path_arg("/libpath", &t.path("lp")).path_arg("/out", &t.path("a.exe")).arg(&main));
+}
+
+/// A member a later default library keeps lld-link from loading never names
+/// its own default libraries, even ones that do not exist.
+#[test]
+fn members_a_default_library_supersedes_request_nothing() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    std::fs::create_dir_all(t.path("sub")).unwrap();
+    let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call s0\nret\n");
+    let other = t.path("sub/l0.lib");
+    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", other.display());
+    let first = t.assemble("m0", TRIPLE, &format!(".text\n.globl s2\ns2: call s3\nret\n{directive}"));
+    let missing = ".section .drectve,\"yn\"\n.ascii \" /defaultlib:missing_lib\"\n";
+    let second = t.assemble("m1", TRIPLE, &format!(".text\n.globl s1\ns1: ret\n{missing}"));
+    let x0 = t.assemble("x0", TRIPLE, ".text\n.globl s0, s1\ns0: ret\ns1: nop\nret\n");
+    let members = t.llvm_lib("l1.lib", &[&first, &second]);
+    t.llvm_lib("sub/l0.lib", &[&x0]);
+    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+    command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/alternatename:s3=s1", "/include:s2"]);
+    run(command.path_arg("/map", &t.path("a.map")).path_arg("/out", &t.path("a.exe")).arg(&main).arg(&members));
+    let map = std::fs::read_to_string(t.path("a.map")).unwrap();
+    let s1 = map.lines().find(|line| line.split_whitespace().nth(1) == Some("s1")).unwrap();
+    assert!(s1.ends_with("l0:x0.obj"), "{s1}");
+}

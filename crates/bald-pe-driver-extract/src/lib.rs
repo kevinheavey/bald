@@ -19,6 +19,8 @@ pub struct Fallbacks<'a> {
     /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
     pub force_multiple: bool,
     pub checkpoint: bald_pe_extract_traverse::Checkpoint<'a>,
+    /// lld-link's resolution of directives' library names.
+    pub speller: Option<bald_pe_driver_paths::Speller<'a>>,
 }
 impl<'a> Fallbacks<'a> {
     /// Keep a round's result for the next to continue, instead of walking
@@ -130,6 +132,11 @@ pub fn extract_coff_inputs<'a>(
             None
         }
     };
+    // lld-link reads these once its queue drains, after any a directive names.
+    cache.deferred_libraries = (fallbacks.requesters.iter())
+        .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
+        .map(|&(slot, _)| slot)
+        .collect();
     let (objects, imports) = match bald_pe_extract_load::prepare(par, paths, datas, entry, lazy, cache, lto, phase)? {
         bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
@@ -164,6 +171,7 @@ pub fn extract_coff_inputs<'a>(
                     library_indexes: &mut fallbacks.library_indexes,
                     force_multiple: fallbacks.force_multiple,
                     resume: &mut fallbacks.checkpoint,
+                    speller: fallbacks.speller.as_deref(),
                 },
             )?
         }
@@ -244,11 +252,15 @@ pub fn add_next_pe_default_libraries<'a>(
         }
         added = true;
     }
-    Ok(added)
+    match cache.missing.take() {
+        Some(error) if !added => anyhow::bail!("{error}"),
+        _ => Ok(added),
+    }
 }
 
-/// [`Inputs`] without the archive origins, which the extraction cache holds.
-type EagerInputs<'b, 'a> = (&'b mut Vec<PathBuf>, &'b mut Vec<&'a [u8]>, &'b mut Vec<(usize, String)>);
+/// [`Inputs`] with the extraction's fallbacks for the requesters: the
+/// extraction cache holds the archive origins.
+type EagerInputs<'b, 'a> = (&'b mut Vec<PathBuf>, &'b mut Vec<&'a [u8]>, &'b mut Fallbacks<'a>);
 
 /// Add the default libraries the command line's objects and its own
 /// `/DEFAULTLIB`s name before the first walk, as lld-link reads them before
@@ -263,10 +275,11 @@ pub fn add_eager_default_libraries<'a>(
     phase: &mut dyn FnMut(&str),
     libraries: &mut bald_pe_driver_paths::DefaultLibraryCache,
     search: (&[PathBuf], bool, bool),
-    recorder: bald_input_cache_state::CacheRecorder<'_>,
-    (paths, datas, requested): EagerInputs<'_, 'a>,
+    recorder: bald_input_cache_state::CacheRecorder<'a>,
+    (paths, datas, fallbacks): EagerInputs<'_, 'a>,
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
+    fallbacks.speller = Some(libraries.speller(search.0, recorder));
     // A retained selection is reused as it stands.
     if cache.completed.is_some() {
         return Ok(false);
@@ -276,7 +289,7 @@ pub fn add_eager_default_libraries<'a>(
             objects
         }
     };
-    let inputs = (paths, datas, &mut cache.archive_origins, requested);
+    let inputs = (paths, datas, &mut cache.archive_origins, &mut fallbacks.requesters);
     add_next_pe_default_libraries(par, &objects, libraries, search, recorder, inputs, read)
 }
 

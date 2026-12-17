@@ -28,7 +28,7 @@ pub(super) fn infer(
                 if let Some(sibling) = sibling {
                     let encoded = bald_input_file_name::of_path(&sibling);
                     let (path, found) =
-                        find_pe_default_library(encoded.as_bytes(), &[], recorder, cache.overlay.as_ref(), false)?;
+                        find_pe_default_library(encoded.as_bytes(), &[], recorder, cache.overlay.as_deref(), false)?;
                     if found {
                         if !cache.loaded.contains(&path) && !is_suppressed(&path) {
                             return Ok(Some((path, SOURCE.to_owned(), mode)));
