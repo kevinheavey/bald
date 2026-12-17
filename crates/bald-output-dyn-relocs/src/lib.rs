@@ -205,6 +205,7 @@ fn write_imports_and_ifuncs(
     dynamic: RelocationInfo<'_>,
     offset: &mut usize,
 ) -> Result<()> {
+    let name = |global: bald_input_types::GlobalId| String::from_utf8_lossy(resolution.globals[global.index()].name());
     let mut emit = |global_index: bald_input_types::GlobalId, slot, addend| {
         layout.put(
             out,
@@ -222,10 +223,7 @@ fn write_imports_and_ifuncs(
             Some(&slot) => emit(global_index, slot, 0)?,
             None if layout.got.addends.is_some()
                 || layout.got.get(&GotEntry::AuthAddr(GotTarget::global(global_index))).is_some() => {}
-            None => bail!(
-                "internal error: no GOT slot for import {}",
-                String::from_utf8_lossy(resolution.globals[global_index.index()].name())
-            ),
+            None => bail!("internal error: no GOT slot for import {}", name(global_index)),
         }
     }
     if layout.got.addends.is_some() {
@@ -243,8 +241,8 @@ fn write_imports_and_ifuncs(
         |r_offset, symbol: u64| Rela { r_offset, r_info: (symbol << 32) | r_copy(layout.arch) as u64, r_addend: 0 };
     for record in dynamic.copies.iter().filter(|record| !record.duplicate) {
         if record.address == 0 {
-            let name = String::from_utf8_lossy(resolution.globals[record.global.index()].name());
-            return Err(bald_error::invalid_invocation(format!("a script discarded the COPY storage of `{name}'")));
+            let message = format!("a script discarded the COPY storage of `{}'", name(record.global));
+            return Err(bald_error::invalid_invocation(message));
         }
         let symbol = dynamic.dynsym_map.index(record.global).get() as u64;
         layout.put(out, offset, copy(record.address, symbol))?;
