@@ -121,9 +121,16 @@ pub fn patch(
     // reads only the names: rust-analyzer's state is 120 MB, and reading it ahead took the plain patch from 17
     // to 70 ms. So with the output's tables, which a patched output's clone has out of the cache. An advisory
     // read the checksum's threads then fault behind beat `madvise`, which reads alone before it returns (82
-    // against 100 ms of rust-analyzer's patch-load, cold).
-    bald_macho_incr_image::image::read_ahead(&state_file, &[(0, state_map.len() as u64)]);
-    read_tables_ahead(request.output);
+    // against 100 ms of rust-analyzer's patch-load, cold). On macOS the advice itself waits about as long as
+    // queueing the reads takes (9 ms for typst's 56 MB state, 46 for its whole 179 MB image), so another thread
+    // gives it while the checksum starts. Hints only: without the thread, none.
+    let (state_len, state_ahead, output) = (state_map.len() as u64, state_file.try_clone(), request.output.to_owned());
+    let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
+        if let Ok(state) = state_ahead {
+            bald_macho_incr_image::image::read_ahead(&state, &[(0, state_len)]);
+        }
+        read_tables_ahead(&output);
+    });
     let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
         Some(snapshot) => *snapshot,
