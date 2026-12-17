@@ -430,8 +430,17 @@ fn link_inner(
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating LTO object directory {}", parent.display()))?;
         }
-        write_artifact(par, path, bytes, output_transaction)
+        let mut file = bald_output_io::create_artifact(par, path, output_transaction)
             .with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
+        let written = bytes.chunks(8 << 20).try_for_each(|piece| std::io::Write::write_all(&mut file, piece));
+        let modified = written.and_then(|()| file.metadata()?.modified());
+        let modified = modified.with_context(|| format!("cannot write -object_path_lto {}", path.display()))?;
+        // The debug map records the staged file's date, which commit keeps.
+        let seconds = modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as u32);
+        let name = path.display().to_string();
+        for object in objects.iter_mut().filter(|object| object.lto_generated && object.name == name) {
+            object.lto_mtime = seconds;
+        }
     }
     // As ld64.lld: the index files, or the bitcode, are the output.
     if index_only {

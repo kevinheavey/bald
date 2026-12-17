@@ -197,6 +197,22 @@ fn archive_debug_map_dates_are_the_members_own() {
         .map(|stab| stab.n_value)
         .collect();
     assert_eq!(dates, BTreeSet::from([1_704_067_200, 1_735_689_600]), "{:?}", image.stabs());
+    // A member whose own name holds a parenthesis: the archive path ends at
+    // the first `(` that leaves an archive, not at the last one.
+    let paren = t.path("d3/f(1).o");
+    std::fs::create_dir_all(paren.parent().unwrap()).unwrap();
+    std::fs::copy(&one, &paren).unwrap();
+    set_date(&paren, 1_704_067_200);
+    let paren_archive = t.path("libp.a");
+    ar(&["qcU".as_ref(), "--format=darwin".as_ref(), paren_archive.as_os_str(), paren.as_os_str()]);
+    let main = t.cc("arm64", "int one(int);\nint api(void) { return one(1); }\n", &["-g"], "c");
+    let image = link(&[&main, &paren_archive]);
+    assert!(
+        (image.stabs().iter())
+            .any(|stab| stab.n_type == N_OSO && stab.name.ends_with("libp.a(f(1).o)") && stab.n_value == 1_704_067_200),
+        "{:?}",
+        image.stabs()
+    );
     // A universal archive with an x86_64 slice beside the arm64 one.
     let x86 = t.cc("x86_64", "int one(int x) { return x + 1; }\n", &["-g"], "c");
     let (arm_archive, x86_archive, fat) = (t.path("la.a"), t.path("lx.a"), t.path("fat.a"));
@@ -216,4 +232,39 @@ fn archive_debug_map_dates_are_the_members_own() {
         "{:?}",
         image.stabs()
     );
+}
+
+/// The `-object_path_lto` object is published only when the link commits,
+/// after the debug map is written: its date must be the staged file's own,
+/// not zero on a first link or the replaced file's on a relink.
+#[test]
+fn lto_object_debug_map_date_is_the_written_files() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let one = t.cc("arm64", "int one(int x) { return x + 1; }\n", &["-g", "-O1", "-flto"], "c");
+    let main = t.cc("arm64", "int one(int);\nint api(void) { return one(1); }\n", &["-g", "-O1", "-flto"], "c");
+    let (object, out) = (t.path("lto.o"), t.path("lto.dylib"));
+    for _ in 0..2 {
+        let output = std::process::Command::new(bald_test_support_base::bald_executable())
+            .args(["--no-fork", "-dylib", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0"])
+            .arg("-object_path_lto")
+            .arg(&object)
+            .arg("-o")
+            .arg(&out)
+            .args([&main, &one])
+            .env("ZERO_AR_DATE", "0")
+            .env("BALD_CACHE", "0")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let written = std::fs::metadata(&object).unwrap().modified().unwrap();
+        let written = written.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let image = Image::read(&out);
+        let dates: Vec<u64> = (image.stabs().into_iter())
+            .filter(|stab| stab.n_type == N_OSO && stab.name.ends_with("lto.o"))
+            .map(|stab| stab.n_value)
+            .collect();
+        assert_eq!(dates, [written], "{:?}", image.stabs());
+        // Let the relink's file get a later date than this one.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
 }

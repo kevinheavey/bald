@@ -30,9 +30,20 @@ impl OsoPathResolver {
         if self.zero_dates {
             return Ok(0);
         }
-        if let Some((archive, member)) = name.rsplit_once('(')
-            && let Some(member) = member.strip_suffix(')')
-        {
+        // Staged by this link: the file is published only at commit.
+        if object.lto_generated {
+            return Ok(u64::from(object.lto_mtime));
+        }
+        // `archive(member)`, where either may hold parentheses: the archive
+        // is the first prefix that is a file, unless the whole name is one.
+        let is_file = |path: &str| std::fs::metadata(bald_input_file_name::path(path)).is_ok_and(|m| m.is_file());
+        let split = (name.strip_suffix(')').filter(|_| !is_file(name))).and_then(|inner| {
+            inner
+                .match_indices('(')
+                .map(|(at, _)| (&inner[..at], &inner[at + 1..]))
+                .find(|(archive, _)| is_file(archive))
+        });
+        if let Some((archive, member)) = split {
             let file = std::fs::read(bald_input_file_name::path(archive))?;
             let bytes = if bald_macho_fat::is_fat(&file) {
                 bald_macho_fat::fat_slice_for(archive, &file, object.cputype, Some(object.cpusubtype))

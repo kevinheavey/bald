@@ -215,6 +215,9 @@ pub struct MachoObject<'link> {
     pub has_weak_definitions: bool,
     /// Generated in this link, rather than an original native definition.
     pub lto_generated: bool,
+    /// The modification time, in seconds, of the `-object_path_lto` file a
+    /// generated object was written to; zero when it was not written.
+    pub lto_mtime: u32,
     /// Native weak copies preempted by earlier IR; retain their atoms for local references.
     pub lto_weak_losers: Option<Box<Vec<usize>>>,
     pub sections: Vec<MachoSection>,
@@ -859,6 +862,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         has_indirect_symbols,
         has_weak_definitions,
         lto_generated: false,
+        lto_mtime: 0,
         lto_weak_losers: None,
         sym_name_lens,
         sym_name_hashes,
