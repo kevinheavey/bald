@@ -7,7 +7,7 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::Placement;
 use bald_layout_script_body_index::data::{needs_capture, needs_lma};
 use bald_layout_script_defaults::provide;
-use bald_layout_script_empty::EmptySections;
+use bald_layout_script_empty::{EmptySections, removed_dot};
 use bald_layout_script_order::events::{events, section_events};
 use bald_layout_script_output::{is_tbss, pass, place_absorbed};
 use bald_layout_script_phdr::LldLoadLmas as Lmas;
@@ -135,9 +135,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             Event::Command(index) => {
                 self.dot = insert_entry(inputs, self.outsecs, index, self.dot)?;
                 let command = &script.commands()[index];
-                // GNU ld runs the commands after the final INSERT before the
-                // default script; an LLD final link runs them after the
-                // image (see `events`), where `.` is the end of the layout.
+                // GNU ld runs the commands after the final INSERT before the default script; an LLD final link
+                // runs them after the image (see `events`), where `.` is the end of the layout.
                 if script.insert_trailing().start == index && (!inputs.lld || inputs.relocatable) {
                     self.dot = 0;
                 }
@@ -455,7 +454,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 !self.body_assignments.contains_key(&id)
             })
         {
-            self.dot = before;
+            let (output, address) = (description.and_then(Command::output), self.outsecs[section].addr);
+            self.dot = removed_dot(inputs.lld, output, |a| !inputs.unused_provide(a), (before, address));
         }
         if vma_region.is_none() && inputs.resume_empty_output(&self.outsecs[section], plan) {
             self.section_resume = Some(before);

@@ -6980,3 +6980,16 @@ fn gnu_provide_read_before_its_self_update_still_fires() {
     );
     assert_eq!((sym(&exe, "s1"), sym(&exe, "y9")), (1, 5));
 }
+
+/// GNU ld applies an empty output section's ALIGN for the symbols it
+/// assigns, and later assignments see the aligned `.`, even when the body
+/// also moves `.` by nothing.
+#[test]
+fn gnu_removed_symbol_body_keeps_its_align_for_later_assignments() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("e.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let script = "SECTIONS { .text : { *(.text) } . = 0x1001;\n\
+                  .e2 : ALIGN(0x40) { y1 = 0; . += 0; } s0 = .; .data : { *(.data) } }\n";
+    let exe = link_ok(&t, "e", script, &["-static"]);
+    assert_eq!((sym(&exe, "y1"), sym(&exe, "s0")), (0x1040, 0x1040));
+}
