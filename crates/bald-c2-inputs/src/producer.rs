@@ -36,6 +36,37 @@ fn embedded_types(data: &[u8]) -> bool {
         && matches!(u16::from_le_bytes([*lo, *hi]), 0x1001 | 0x1002 | 0x1201 | 0x1504 | 0x1505 | 0x1509)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeSource {
+    Embedded,
+    Server([u8; 16]),
+    Unknown,
+}
+
+/// CVTCIL sessions can contend for a compiler PDB. Only inspect the
+/// type-server GUID. Paths in the input never select files for the driver.
+pub fn type_source(object: &[u8]) -> TypeSource {
+    let Some(data) = section(object, b".cil$db\0") else { return TypeSource::Unknown };
+    if embedded_types(data) {
+        return TypeSource::Embedded;
+    }
+    let [12, 0 | 1, 10, 0, 3, 4, 4, 0, 0, 0, 11, rest @ ..] = data else { return TypeSource::Unknown };
+    // Length of the first CodeView record, excluding the CIL prefix.
+    let (size, rest) = match rest {
+        [n @ 0..=127, tail @ ..] => (usize::from(*n), tail),
+        [0x80, lo, hi, tail @ ..] => (usize::from(u16::from_le_bytes([*lo, *hi])), tail),
+        _ => return TypeSource::Unknown,
+    };
+    if let Some([0x15, 0x15, record @ ..]) = rest.get(..size)
+        && record.len() >= 21
+        && record[20..].contains(&0)
+        && let Ok(guid) = record[..16].try_into()
+    {
+        return TypeSource::Server(guid);
+    }
+    TypeSource::Unknown
+}
+
 impl Unit {
     /// Check the selected member and report whether it may need the PDB service.
     pub fn check_producer(&self, input: &[u8], expected: [u16; 4]) -> Result<bool> {

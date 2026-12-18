@@ -363,12 +363,14 @@ fn generate<'a>(
         if pe.msvc_ltcg_off {
             ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
             ensure!(!eager || !selected.conversions.is_empty(), "no /GL inputs selected for /LTCG:OFF");
-            selected.convert(par, datas, |modules| {
+            let requests = selected.conversion_inputs(datas)?;
+            let converted = bald_c2_driver::batches::run(par, &requests, |modules| {
                 let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
                 let batch = Manifest::conversions(machine, modules)?;
                 let inputs = modules.iter().map(|&(_, bytes)| bytes);
                 let objects = bald_c2_driver::convert(dir.path(), batch, inputs, one_shot).with_context(|| {
-                    let paths = modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
+                    let mut paths = modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
+                    paths.dedup();
                     format!("converting {}", paths.join(", "))
                 })?;
                 for object in &objects {
@@ -379,6 +381,7 @@ fn generate<'a>(
                 }
                 Ok(objects)
             })?;
+            selected.convert(datas, converted)?;
             for (i, object) in selected.converted.drain(..) {
                 datas[i] = context.storage().retain(object).as_slice();
                 modes[i].lazy = false;

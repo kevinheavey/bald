@@ -216,11 +216,16 @@ CVTCIL converter for each selected module. Bald uses
 directly. It performs the library search once and sends the selected
 objects to at most four workers at a time because C2 also runs its own
 threads. Each worker handles up to eight independent compiler sessions
-before exiting to release process-scoped resources. Results are collected
-in input order, so scheduling cannot decide which COMDAT wins. Calls
-between source files use the ordinary ABI. The PE linker receives individual native
-objects with the original directives, archive member names and debug
-sections. No combined IOBJ or IPDB is written, even with `/LTCGOUT`.
+before exiting to release process-scoped resources. Conversions that
+share a `/Zi` compiler PDB run serially in the same queue. Bald compares
+type-server GUIDs, so different paths to the same PDB cannot put it in
+two queues. For an unfamiliar type stream, all potential type-server
+users share a queue. Known embedded streams can still run in parallel.
+Results are collected in input order, so scheduling cannot decide which
+COMDAT wins. Calls between source files use the ordinary ABI. The PE
+linker receives individual native objects with the original directives,
+archive member names and debug sections. No combined IOBJ or IPDB is
+written, even with `/LTCGOUT`.
 An unused indexed archive member requires no conversion. This mode
 requires the same MSVC compiler as the inputs and the automatic backend.
 

@@ -2,7 +2,6 @@
 use crate::manifest::gl;
 use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
-use rayon::iter::ParallelIterator;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
@@ -38,53 +37,31 @@ impl Selection {
     /// Preserve standalone input positions and archive member names. Only
     /// chosen IR goes through the per-file compiler. An unused member can
     /// be incompatible with the selected toolset.
-    pub fn convert(
-        &mut self,
-        par: &bald_par::Par,
-        inputs: &[&[u8]],
-        lower: impl Fn(&[(usize, &[u8])]) -> Result<Vec<Vec<u8>>> + Sync,
-    ) -> Result<()> {
-        // C2 starts its own compiler threads. Use the link pool, but cap
-        // the number of live compiler processes on high-core-count hosts.
-        // Collect in input order so completion order never decides a COMDAT.
-        let requests = std::mem::take(&mut self.conversions);
-        let batch = requests.len().div_ceil(4).max(1);
-        let results: Vec<_> = par
-            .chunks(&requests, batch)
-            .map(|group| {
-                let mut converted = Vec::with_capacity(group.len());
-                for chunk in group.chunks(bald_c2_inputs::CONVERSION_BATCH) {
-                    let modules = chunk
-                        .iter()
-                        .map(|(slot, range)| {
-                            let input = inputs.get(*slot).context("invalid /GL object number")?;
-                            ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
-                            let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
-                            Ok((*slot, bytes))
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    let objects = lower(&modules)?;
-                    ensure!(chunk.len() == objects.len(), "missing /GL conversion result");
-                    converted.extend(
-                        chunk.iter().zip(objects).map(|((slot, range), object)| (*slot, range.clone(), object)),
-                    );
-                }
-                Ok::<_, anyhow::Error>(converted)
+    pub fn conversion_inputs<'a>(&self, inputs: &[&'a [u8]]) -> Result<Vec<(usize, &'a [u8])>> {
+        self.conversions
+            .iter()
+            .map(|(slot, range)| {
+                let input = inputs.get(*slot).context("invalid /GL object number")?;
+                ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
+                let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
+                Ok((*slot, bytes))
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn convert(&mut self, inputs: &[&[u8]], objects: Vec<Vec<u8>>) -> Result<()> {
+        ensure!(objects.len() == self.conversions.len(), "missing /GL conversion result");
         let mut archives = BTreeMap::<usize, FxHashMap<usize, (usize, Vec<u8>)>>::new();
-        for result in results {
-            for (slot, range, object) in result? {
-                if range.start == 0 {
-                    self.converted.push((slot, object));
-                } else {
-                    let old = archives.entry(slot).or_default().insert(range.start, (range.len(), object));
-                    ensure!(old.is_none(), "duplicate /GL conversion");
-                }
+        for ((slot, range), object) in self.conversions.drain(..).zip(objects) {
+            if range.start == 0 {
+                self.converted.push((slot, object));
+            } else {
+                let old = archives.entry(slot).or_default().insert(range.start, (range.len(), object));
+                ensure!(old.is_none(), "duplicate /GL conversion");
             }
         }
         for (slot, mut offsets) in archives {
-            let data = inputs[slot];
+            let data = *inputs.get(slot).context("invalid /GL archive number")?;
             let archive = Archive::parse_serial(data)?;
             let mut converted = Vec::with_capacity(offsets.len());
             for ((header, member), name) in archive.members.into_iter().zip(archive.names) {

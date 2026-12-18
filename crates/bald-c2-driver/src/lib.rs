@@ -1,5 +1,7 @@
 //! Host-side MSVC code generation and lazy input indexing. Both share
 //! the same version checks, validated companion selection and Wine setup.
+pub mod batches;
+mod protocol;
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Resolver};
 use std::fs;
@@ -186,7 +188,7 @@ pub fn generate(
     fs::write(dir.join("inputs.c2"), manifest)?;
     cmd.current_dir(dir).env_remove("LINK").env_remove("_LINK_").arg(request);
     let result = if manifest.starts_with(b"BC26") {
-        bald_c2_inputs::resolver::run(dir, &mut cmd, resolver)?
+        protocol::run(dir, &mut cmd, resolver)?
     } else {
         cmd.output().context("starting Windows C2 backend")?
     };

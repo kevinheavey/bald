@@ -89,15 +89,10 @@ fn conversion_replaces_standalone_inputs_and_keeps_only_named_archive_members() 
     let mut kinds = [Kind::Omit, Kind::Omit];
     let records = [u32::MAX - 3, 0, 0, 33, u32::MAX - 3, 1, at, 33].map(u32::to_le_bytes);
     let mut selection = promote(records.as_flattened(), &inputs, &mut kinds).unwrap();
-    bald_test_support_par::par(|par| {
-        selection
-            .convert(par, &inputs, |modules| {
-                let &[(i, bytes)] = modules else { panic!("expected a single module") };
-                assert_eq!(bytes[32], [42, 43][i]);
-                Ok(vec![vec![bytes[32]; 20]])
-            })
-            .unwrap();
-    });
+    let modules = selection.conversion_inputs(&inputs).unwrap();
+    assert_eq!(modules, [(0, first.as_slice()), (1, second.as_slice())]);
+    assert!(selection.convert(&inputs, Vec::new()).is_err());
+    selection.convert(&inputs, modules.iter().map(|(_, bytes)| vec![bytes[32]; 20]).collect()).unwrap();
     assert_eq!(selection.converted, [(0, vec![42; 20])]);
     let selected = Archive::parse_serial(&selection.members[0].1).unwrap();
     assert_eq!(selected.index.len(), 1);
@@ -107,39 +102,4 @@ fn conversion_replaces_standalone_inputs_and_keeps_only_named_archive_members() 
         let row = [u32::MAX - 3, bad[0], bad[1], bad[2]].map(u32::to_le_bytes);
         assert!(promote(row.as_flattened(), &inputs, &mut kinds).is_err());
     }
-}
-
-#[test]
-fn conversion_collects_inputs_and_errors_in_selection_order() {
-    use bald_pe_msvc_inputs::archive::Selection;
-    let data = header();
-    let inputs = [data.as_slice(); 39];
-    let order: [usize; 39] = std::array::from_fn(|i| 38 - i);
-    let pending = || Selection { conversions: order.map(|i| (i, 0..data.len())).to_vec(), ..Selection::default() };
-    bald_test_support_par::par(|par| {
-        let mut selection = pending();
-        let batches = std::sync::atomic::AtomicUsize::new(0);
-        selection
-            .convert(par, &inputs, |modules| {
-                assert!((1..=bald_c2_inputs::CONVERSION_BATCH).contains(&modules.len()));
-                batches.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                Ok(modules.iter().map(|&(i, _)| vec![i as u8]).collect())
-            })
-            .unwrap();
-        assert_eq!(batches.into_inner(), 8);
-        assert!(pending().convert(par, &inputs, |_| Ok(Vec::new())).is_err());
-        assert_eq!(selection.converted, order.map(|i| (i, vec![i as u8])));
-        let error = pending()
-            .convert(par, &inputs, |modules| {
-                modules
-                    .iter()
-                    .map(|&(i, _)| {
-                        anyhow::ensure!(![37, 20, 0].contains(&i), "failed on {i}");
-                        Ok(vec![i as u8])
-                    })
-                    .collect()
-            })
-            .unwrap_err();
-        assert_eq!(error.to_string(), "failed on 37");
-    });
 }

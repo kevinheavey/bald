@@ -6,7 +6,7 @@ use rustc_hash::{FxHashMap as Map, FxHashSet as Set};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-mod producer;
+pub mod producer;
 pub mod resolver;
 
 type Name = Rc<[u8]>;

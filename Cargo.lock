@@ -1387,6 +1387,9 @@ dependencies = [
  "bald-c2-inputs",
  "bald-c2-toolset",
  "bald-input-name",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "tempfile",
 ]
 
@@ -18424,15 +18427,11 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
- "bald-c2-inputs",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
- "bald-par",
  "bald-pe-comdat",
  "bald-pe-implib-archive",
- "bald-rayon",
- "bald-test-support-par",
  "rustc-hash",
  "tempfile",
  "twox-hash",

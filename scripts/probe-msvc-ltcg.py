@@ -468,6 +468,17 @@ def debug_links(directory, tools, driver, env, pdbutil):
             raise RuntimeError(f"{name} PDB has unexpected live procedures or line ranges")
 
 
+    if tools.name.lower() == "x64" and driver[-1] == "/ltcg":
+        # All three /Zi objects refer to compile.pdb. Concurrent converters
+        # can fail with C1090 if they open that compiler PDB at the same time.
+        for _ in range(2):
+            run(directory, [*driver, *flags, "/ltcg:off", "/debug:full", "/opt:ref",
+                            "/out:shared.exe", "caller.obj", "f.obj", "g.obj"], env)
+            run(directory, [directory / "shared.exe"], env, 42)
+            counts = pdb_check(directory, "shared", pdbutil, ["caller.c", "f.c", "g.c"])
+            if counts[:2] != (3, 3):
+                raise RuntimeError(f"/LTCG:OFF lost shared type-server debug records: {counts}")
+
     if tools.name.lower() != "x64" and driver[-1] == "/ltcg":
         # Reuse the archive and the original CRT-free caller on both targets.
         prefix = "_" if tools.name.lower() == "x86" else ""
