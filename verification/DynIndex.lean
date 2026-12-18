@@ -1,4 +1,5 @@
 import DynIndexMir
+import DynHash
 
 namespace Relr.Dynamic.Index
 open Mir

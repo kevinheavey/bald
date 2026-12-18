@@ -41,6 +41,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   and provider selection. [Writer.lean](../verification/aeneas/control/Writer.lean)
   proves byte equality for all five record constructors given their
   field values and checks the branches and strides in the Rust loops.
+* Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
+  dimensions and the total table size have functional proofs. The writer
+  checks use the actual Aeneas operands for every per-export calculation.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

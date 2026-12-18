@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=b0fdcbee68de4e22d96c56d0625c4e8b30c28836
+pin=63705e4d735f64e00941a815fbfd10249748c860
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -78,11 +78,12 @@ control() {
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
     compile Operands.lean
+    compile Scalar.lean
     cp "$v/DynImportsMir.lean" .
     compile DynImportsMir.lean
     cp "$v/DynLayoutMir.lean" .
     compile DynLayoutMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -212,6 +213,22 @@ requirements() {
         requirements.log
 }
 
+hash_index() {
+    translate elf_hash elf-hash --start-from crate::gnu_hash --start-from crate::gnu_hash_cstr \
+        --start-from crate::GnuHashShape::new --start-from crate::GnuHashShape::table_size
+    cp "$v/DynIndexMir.lean" "$src"/DynHash{Loops,Groups,Refines}.lean .
+    local modules=(ElfHash DynIndexMir DynHashLoops DynHashGroups DynHashRefines)
+    local m thm
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in GNU hash proof" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee hash.log
+    for thm in plain string dimensions tableSize; do
+        grep -Fxq "'Relr.Dynamic.Index.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" hash.log
+    done
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -230,6 +247,7 @@ octets
 planner
 repair
 requirements
+hash_index
 control
 retention
 allocation

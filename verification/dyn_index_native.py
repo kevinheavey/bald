@@ -1,4 +1,4 @@
-"""Compare Bald output with the dev-MIR GNU hash construction."""
+"""Compare Bald output with the Aeneas-checked GNU hash contract."""
 import argparse
 import itertools
 from pathlib import Path

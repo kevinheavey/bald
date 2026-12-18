@@ -16,16 +16,22 @@ of each needed chain walk. It requires no successful output revalidation.
 
 ## Production code and proof
 
-`verification/dyn_index.py` invokes rustc on `bald-elf-hash` and
-`bald-output-dyn-meta`, checks the normal dev MIR graphs against pinned
-digests, translates scalar data flow and regenerates
-`verification/DynIndexMir.lean`. The default command compares the generated
-text to the checked-in file. The graph checks include the writer's
-preflight, hash source selection, order predicate, index calculation and
-store paths. The scalar translation recovers both byte recurrences,
-the four-byte test, bloom arithmetic, bucket comparisons, symbol number
-and mask from MIR locals. The reviewed loop skeleton models range
-iteration, slice chunks, branches, stores, and the final terminator.
+Aeneas translates the production `bald-elf-hash` code. The
+[loop](../verification/aeneas/DynHashLoops.lean),
+[chunk](../verification/aeneas/DynHashGroups.lean) and
+[entry point](../verification/aeneas/DynHashRefines.lean) proofs establish
+`gnu_hash` and `gnu_hash_cstr` for arbitrary byte slices on the pinned
+little-endian target. They cover both iterators, the first 16 bytes,
+early exits and the packed NUL test. They also prove the table dimensions
+for a positive word width and the table size for words of at most eight
+bytes. The proof discharges the overflow bound for `next_power_of_two`.
+
+The [writer check](../verification/aeneas/control/Hash.lean) evaluates
+the Aeneas operands for a single export with arbitrary inputs. The bucket,
+symbol number, bloom word and bits, and chain fingerprint agree with
+[the standalone contract](../verification/DynIndexMir.lean). Separate
+checks cover the header, hash source, ordered-bucket test, end markers
+and store paths. The writer's mutable loop remains modeled.
 
 `verification/DynIndex.lean` proves the following steps.
 
@@ -49,8 +55,7 @@ iteration, slice chunks, branches, stores, and the final terminator.
 
 ## Evidence and boundaries
 
-The MIR parser, pinned control skeleton, rustc and Rust library semantics
-are trusted. The model starts with an ordered suffix. Upstream selection,
+The proofs trust rustc, Charon, Aeneas and the standard library models. The model starts with an ordered suffix. Upstream selection,
 sorting and assignment of aliases to dynamic symbol indices remain
 separate obligations. The writer uses word-valued functions for its
 mutable arrays, assuming successful section bounds, representable offsets
@@ -63,7 +68,7 @@ candidate proof uses the ELF64 reader.
 With the workspace toolchain, Lean modules and Bald linker built, run
 
 ```sh
-python3 verification/dyn_index.py
+scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_index_native.py --linker target/debug/bald-elf
 ```
 

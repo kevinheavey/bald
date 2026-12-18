@@ -109,7 +109,6 @@ check_dynamic_mir() {
     python3 verification/dyn_emit.py --check
     python3 verification/dyn_flow.py --check
     python3 verification/dyn_select.py
-    python3 verification/dyn_index.py
     python3 verification/dyn_plt_x86.py --check
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_tls_layout.py --check
