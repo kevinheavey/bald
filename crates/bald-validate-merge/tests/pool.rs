@@ -1025,7 +1025,7 @@ fn retired_fixed_width_constants_never_satisfy_current_references() {
     let run = |data: &[u8]| {
         let mut out = output(data);
         out.sections[1] = Section { flags: 2, align: 8, entsize: 0, ..out.sections[1] };
-        bald_validate_merge::check_pool(&objects, &out, &BTreeSet::new(), 0, false, &retired)
+        bald_validate_merge::check_pool(&objects, &out, &BTreeSet::new(), 0, false, &retired, None)
     };
     let mut p = run(b"ABCDEFGH").unwrap();
     // Two objects originally shared one atom. Only one moved and changed.
@@ -1127,6 +1127,7 @@ fn changed_boundaries_do_not_expose_retired_addresses_as_live() {
             0,
             false,
             &[((0, 1), old.as_slice())].into(),
+            None,
         )
     };
     let mut p = run(&objects).unwrap();

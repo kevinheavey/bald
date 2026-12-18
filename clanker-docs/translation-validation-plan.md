@@ -771,6 +771,22 @@ three validator gaps, each closed with a regression test:
 The replay then verified the sealed image and rejected the stale startup
 object.
 
+The same day, ClickHouse release and Firefox debug no longer verified,
+although Bald's images still passed the validator from `29ed7b64c1`. The
+DWARF field check added on 16 December (`c247a25900`) had three gaps,
+each now covered by a regression test:
+
+- An output debug section whose inputs are all empty (`.debug_pubnames`
+  from Firefox's libjpeg assembly) is kept by LLD and Bald; GNU ld drops it.
+- DWARF fields into merged strings (`.rodata.str1.1` section symbol plus
+  offset, from `.debug_addr` and `.debug_info`) had no placement. The
+  string pool now resolves them with the ordinary references, and a field
+  naming a string section that collection dropped expects the tombstone.
+- A name with no regular definition (`FT_Done_Size`, from a template
+  argument whose only code use did not survive) is 0 outside allocated
+  sections, as LLD and GNU ld write it, unless an executable imports it
+  and could give it a canonical PLT.
+
 Repeated wall time and peak RSS measurements remain open for all seven.
 Use the [corpus workflow](../.github/workflows/validator-corpus.yml) on a
 provisioned runner before setting scheduling budgets.

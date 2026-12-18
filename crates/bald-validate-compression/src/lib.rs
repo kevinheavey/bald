@@ -113,6 +113,8 @@ pub fn prepare(
     }
     let mut pending = fields::Pending::default();
     let mut expected = BTreeMap::<_, Vec<Part<'_>>>::new();
+    // LLD keeps an output section whose inputs are all empty (GNU ld drops it).
+    let mut empty = BTreeSet::new();
     // Account for inter-object alignment gaps, without trusting alignments
     // or sizes from the compressed output to bound allocation.
     let budget = inputs
@@ -126,7 +128,11 @@ pub fn prepare(
                 fields.entry(r.section).or_default().push(*r);
             }
         }
-        for (index, &source) in obj.sections.iter().enumerate().filter(|(_, s)| is_debug(s) && s.size != 0) {
+        for (index, &source) in obj.sections.iter().enumerate().filter(|(_, s)| is_debug(s)) {
+            if source.size == 0 {
+                empty.insert(source.name);
+                continue;
+            }
             let mut fields = fields.remove(&index).unwrap_or_default();
             fields.sort_unstable_by_key(|r| r.offset);
             expected.entry(source.name).or_default().push(Part { id: (file, index), source, fields });
@@ -143,7 +149,12 @@ pub fn prepare(
         if !section.name.starts_with(b".debug_") || section.flags & 2 != 0 {
             continue;
         }
-        let parts = expected.remove(section.name).ok_or("unexpected or duplicate DWARF section")?;
+        if section.size == 0 && !expected.contains_key(section.name) && empty.contains(section.name) {
+            continue;
+        }
+        let parts = expected.remove(section.name).ok_or_else(|| {
+            format!("unexpected or duplicate DWARF section {:?}", String::from_utf8_lossy(section.name))
+        })?;
         if !is_debug(section)
             || parts.iter().any(|p| p.source.flags != section.flags)
             || parts.iter().map(|p| p.source.align.max(1)).max() != Some(section.align)

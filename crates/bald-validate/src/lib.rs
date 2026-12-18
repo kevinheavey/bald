@@ -102,8 +102,7 @@ impl HostedHistory {
     }
 }
 
-/// Ordered, independently authenticated linker captures. No failed edit
-/// can supply evidence for a later publication.
+/// Ordered, independently authenticated linker captures; no failed edit evidences a later publication.
 pub struct CaptureHistory(Chain);
 
 enum Chain {
@@ -477,7 +476,8 @@ fn check<'a>(
         layout.aligned_for_edits(&objects, &out, &old.grown, &old.prior, &mut old.released, plugin.is_some())?;
     let plain = layout.rodata_size();
     retired::check(initial, &out, moved, plain)?;
-    let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms)?;
+    let dw = dwarf.as_ref().ok().map(|d| &d.merged); // DWARF fields into pooled strings
+    let mut pool = bald_validate_merge::check_pool(&objects, &out, &dead, plain, options.gc_sections, &old.atoms, dw)?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     let pie_got = options.pie.is_some() && request.is_none() && bald_validate_evidence::pie::uses_got(&objects, &dead);
     let pie_tls = !pie_got && options.pie.is_some() && out.segments.iter().any(|s| s.kind == 7);
@@ -794,7 +794,7 @@ fn check<'a>(
     checks.folding = options.icf.is_some();
     coverage.folded = code.folded.len();
     coverage.dynamic_fields = iplt.finish()?;
-    dwarf?.check(&objects, &bindings, &locations, (&dead, &code.folded), &out, lld)?;
+    dwarf?.check(&objects, &bindings, (&locations, |f, r| pool.resolve(f, r)), (&dead, &code.folded), &out, lld)?;
     coverage.excluded_debug = excluded_debug;
     coverage.frames = bald_validate_frames::check_resolved(
         &objects,

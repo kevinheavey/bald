@@ -610,13 +610,14 @@ pub fn check(
     plain_rodata_size: u64,
     gc: bool,
 ) -> Result<Pool, Error> {
-    check_pool(objects, image, dead, plain_rodata_size, gc, &BTreeMap::new())
+    check_pool(objects, image, dead, plain_rodata_size, gc, &BTreeMap::new(), None)
 }
 
 /// Recover original pooled addresses before rebinding whole-section copies.
 /// Retired bytes may only come from the corresponding mergeable input section
 /// in a verified initial link. The caller must redirect every such section
-/// to an independently checked live copy before using this pool.
+/// to an independently checked live copy before using this pool. `debug` adds, per file,
+/// removed DWARF relocations into pooled sections; the DWARF check expects a tombstone for dead ones.
 pub fn check_pool(
     objects: &[Elf<'_>],
     image: &Elf<'_>,
@@ -624,6 +625,7 @@ pub fn check_pool(
     plain_rodata_size: u64,
     gc: bool,
     retired: &BTreeMap<SectionId, &[u8]>,
+    debug: Option<&BTreeMap<usize, Vec<Rela>>>,
 ) -> Result<Pool, Error> {
     let mut pool = Pool { output_size: plain_rodata_size, ..Pool::default() };
     let mut strings = Strings::default();
@@ -747,7 +749,8 @@ pub fn check_pool(
         }
         let mut tables = embedded_tables(obj, file, dead);
         tables.extend(relative_arrays(obj));
-        for r in &obj.relas {
+        let live = |r: &&Rela| !dead.contains(&(file, obj.symbols[r.symbol].section));
+        for r in obj.relas.iter().chain(debug.and_then(|d| d.get(&file)).into_iter().flatten().filter(live)) {
             let s = obj.symbols[r.symbol];
             if dead.contains(&(file, r.section)) || !obj.sections.get(s.section).is_some_and(is_merge) {
                 continue;

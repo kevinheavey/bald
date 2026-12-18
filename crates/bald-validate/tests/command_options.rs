@@ -2141,3 +2141,34 @@ fn script_gc_checks_implicit_roots_and_fileless_loads() {
         }
     })
 }
+
+#[test]
+fn dwarf_names_pooled_and_dropped_strings_unresolved_names_and_empty_sections() {
+    // Firefox and ClickHouse debug: DWARF fields into merged strings, into a
+    // string section collection drops, to a name nothing regular defines
+    // (S is 0), and an empty debug section that LLD keeps.
+    let body = r#".globl f
+.type f,@function
+f: lea .Lkept(%rip), %rax
+ret
+.size f,.-f
+.section .rodata.str1.1,"aMS",@progbits,1
+.Lkept: .asciz "kept"
+.section .rodata.dropped,"aMS",@progbits,1
+.Ldropped: .asciz "dropped"
+.section .debug_pubnames,"",@progbits
+.section .debug_info,"",@progbits
+.quad .Lkept
+.quad .Ldropped
+.quad elsewhere
+.zero 4096"#;
+    both(|f| {
+        let words = "-shared --gc-sections --hash-style=both -soname libf.so lib.o";
+        f.assemble("lib.o", body);
+        let image = f.verified(words);
+        f.assemble("lib.o", &body.replace(".quad elsewhere", ".quad f"));
+        f.contradiction(words, &image);
+        f.assemble("lib.o", &body.replace(".quad .Lkept", ".quad .Lkept+1"));
+        f.contradiction(words, &image);
+    });
+}

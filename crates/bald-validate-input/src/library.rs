@@ -18,8 +18,7 @@ macro_rules! classify {
     };
 }
 
-// Unlike an executable there is no entry root. Only exported, winning
-// definitions survive without a live edge or an explicit retention rule.
+// No entry root: only exported winners survive without a live edge or an explicit retention rule.
 fn select<'a>(
     objects: &mut [Elf<'a>],
     request: Request<'_>,
@@ -112,7 +111,8 @@ pub fn verify<'a>(
     coverage.checks.build_id = true;
     let has_frame = out.sections.iter().any(|s| s.name == b".eh_frame" && s.size != 0);
     bald_validate_mapping::check_dynamic(out, true, header && has_frame)?;
-    properties::check_with_driver(&objects, out, driver == Some(Driver::Lld))?;
+    let lld = driver == Some(Driver::Lld);
+    properties::check_with_driver(&objects, out, lld)?;
     bald_validate_startup::check_stack(&objects, out, driver, execstack)?;
     coverage.checks.protections = true;
     crate::hosted::check_strip(out, stripped, false)?;
@@ -120,7 +120,8 @@ pub fn verify<'a>(
         return Err("library strip mode".into());
     }
     let plain = layout.rodata_size();
-    let pool = bald_validate_merge::check_pool(&objects, out, &dead, plain, gc, &Default::default())
+    let rows = dwarf.as_ref().ok().map(|d| &d.merged);
+    let pool = bald_validate_merge::check_pool(&objects, out, &dead, plain, gc, &Default::default(), rows)
         .map_err(classify!(bald_validate_merge))?;
     let pooled = (pool.output_size > plain).then_some(pool.output_size);
     let mut locations = layout
@@ -167,7 +168,7 @@ pub fn verify<'a>(
         }
     }
     dwarf?
-        .check(&objects, &bindings, &locations, (&dead, &folded), out, driver == Some(Driver::Lld))
+        .check(&objects, &bindings, (&locations, |f, r| pool.resolve(f, r)), (&dead, &folded), out, lld)
         .map_err(classify!(bald_validate_bindings))?;
     let address = |file, section| locations.get(&(file, section)).map(|l| l.address);
     let exports = bald_validate_dynsym::check_with_dependencies(

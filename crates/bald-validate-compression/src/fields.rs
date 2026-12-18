@@ -12,6 +12,8 @@ type Id = (usize, usize);
 pub struct Fields {
     rows: Vec<(usize, Rela, u64)>,
     tls: BTreeSet<usize>,
+    /// Rows aimed into mergeable sections, by file: the pool places them.
+    pub merged: BTreeMap<usize, Vec<Rela>>,
 }
 
 #[derive(Default)]
@@ -40,6 +42,9 @@ impl Pending {
                 if matches!(r.kind, 17 | 21) {
                     runtime.tls.insert(file);
                 }
+                if obj.sections.get(sym.section).is_some_and(|s| s.flags & 0x12 == 0x12) {
+                    runtime.merged.entry(file).or_default().push(r);
+                }
                 runtime.rows.push((file, r, actual));
                 continue;
             };
@@ -61,6 +66,22 @@ impl Pending {
     }
 }
 
+/// A shared library: no PT_INTERP.
+fn library(out: &Elf<'_>) -> bool {
+    out.kind == 3 && !out.segments.iter().any(|p| p.kind == 3)
+}
+
+/// Whether the output's dynamic symbol table has an undefined `name`.
+fn imported(out: &Elf<'_>, name: &[u8]) -> bool {
+    let Some(table) = out.sections.iter().find(|s| s.kind == 11) else { return false };
+    let Some(strings) = out.sections.get(table.link).map(|s| s.data) else { return false };
+    table.data.as_chunks::<24>().0.iter().skip(1).any(|row| {
+        let at = u32::from_le_bytes([row[0], row[1], row[2], row[3]]) as usize;
+        row[6..8] == [0, 0]
+            && strings.get(at..).and_then(|s| s.strip_prefix(name)).is_some_and(|s| s.first() == Some(&0))
+    })
+}
+
 impl Fields {
     pub fn tls(&self, file: usize) -> bool {
         self.tls.contains(&file)
@@ -70,7 +91,7 @@ impl Fields {
         self,
         objects: &[Elf<'_>],
         bindings: &Bindings<'_>,
-        locations: &Locations,
+        (locations, pooled): (&Locations, impl Fn(usize, &Rela) -> Option<u64>),
         (dead, folded): (&Discarded, &Discarded),
         out: &Elf<'_>,
         lld: bool,
@@ -79,7 +100,14 @@ impl Fields {
         for (file, r, actual) in self.rows {
             let obj = &objects[file];
             let sym = obj.symbols[r.symbol];
-            let target = bindings.target(file, r.symbol, sym)?;
+            // No regular definition: outside allocated sections S is 0, as LLD and
+            // GNU ld write it, unless an executable may give the import a canonical PLT.
+            let unbound = || library(out) || !imported(out, sym.name);
+            let target = match bindings.target(file, r.symbol, sym) {
+                Err(Error::Contradiction(_)) if unbound() => None,
+                Ok(Some((owner, row))) if objects[owner].symbols[row].section == 0 && unbound() => None,
+                other => other?,
+            };
             let discarded = target.is_some_and(|(owner, row)| {
                 let id = (owner, objects[owner].symbols[row].section);
                 dead.contains(&id) || lld && obj.sections[r.section].name != b".debug_line" && folded.contains(&id)
@@ -94,7 +122,15 @@ impl Fields {
                     _ => 0,
                 }
             } else {
-                let mut value = bindings.resolved_address(objects, locations, target)?;
+                let merged = target.is_some_and(|(owner, row)| {
+                    let section = objects[owner].sections.get(objects[owner].symbols[row].section);
+                    section.is_some_and(|s| s.flags & 0x12 == 0x12)
+                });
+                let mut value = if merged {
+                    pooled(file, &r).ok_or_else(|| Error::Unsupported("unplaced pooled DWARF target".into()))?
+                } else {
+                    bindings.resolved_address(objects, locations, target)?
+                };
                 if matches!(r.kind, 17 | 21) {
                     let base = tls.ok_or_else(|| Error::Contradiction("missing DWARF TLS module".into()))?.vaddr;
                     value = value.checked_sub(base).ok_or_else(|| Error::Contradiction("invalid DTPOFF".into()))?;
