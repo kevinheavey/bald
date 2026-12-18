@@ -50,20 +50,26 @@ a removed marker and duplicated observations.
 
 ## Production control flow
 
-[The translator](../verification/dyn_archive.py) checks 16 normal MIR
-graphs and the flag constants. It symbolically follows all assignments
-and branches of the two flag update functions. It projects the relative
-scan class, visit and sweep rules, group growth gate and the decision
-leading to the live-bit store of `serial_step`. It also pins supporting
-functions whose iterator and lookup contracts are supplied by the model.
-The controls reverse 27 edges and require a change to the projection.
+[Aeneas](aeneas.md) translates the Rust flag updates, scan key, visit and
+sweep. [DynArchiveFlags](../verification/aeneas/DynArchiveFlags.lean)
+proves both the new byte and the growth signal for every flag byte and
+reference kind. [DynArchiveOrder](../verification/aeneas/DynArchiveOrder.lean)
+proves the class and input ordinal, pass number and sweep number given
+the table entries and representable counters. The LLD fast path needs no
+table entries. [ArchivePaths](../verification/aeneas/control/ArchivePaths.lean)
+also checks the pass gate and the decision and destination of the live-bit
+store in `serial_step`.
+
 [A compiled probe](../verification/dyn_archive_probe.rs) compares the
 160 flag transitions of Bald's Event enum and 288 scan-order cases
 including movement near the u32 counter limit.
 
-[The queue translator](../verification/dyn_archive_queue.py) checks an
-additional 59 MIR graphs for the seed, claim, speculative worker and
-definition publication paths. [DynArchiveQueue](../verification/DynArchiveQueue.lean)
+[ArchiveQueue](../verification/aeneas/control/ArchiveQueue.lean) checks the
+surrounding Rust branches for regular and merged definitions, seed
+retention, the speculative filter and claim arbitration. The checks
+reverse individual successors and vary the outcomes of lookups.
+
+[DynArchiveQueue](../verification/DynArchiveQueue.lean)
 proves the following properties.
 
 * `visibility` and `seed_filter` characterize regular versus merged lookup,
@@ -106,7 +112,12 @@ state. It uses the existing relaxed load and conditional store.
 observed value is at most the current value and both are valid states.
 This relies on per-location atomic coherence and the absence of resets
 during a segment. Ordered serial paths keep the single-writer walk.
-Nine mutation checks cover the selection and both publication paths.
+[DynArchiveState](../verification/aeneas/DynArchiveState.lean) checks all
+four discriminants and proves that Real is greatest.
+[ArchivePublication](../verification/aeneas/control/ArchivePublication.lean)
+checks the worker call, the shared-mode argument, alias paths, ordering,
+comparisons and atomic operands. Negative controls exchange successors,
+change the shared-mode argument and replace atomic maxima with stores.
 [The Rust regression](../crates/bald-resolve-extract-drain/tests/equivalence.rs)
 checks the final definition table as well as extraction order and causes.
 It includes 1,024 distinct member claims with 512 shared secondary names.
@@ -125,8 +136,9 @@ symbol classes. The member scanner skips the index payload. The driver
 and report parser are executable checks. The proof does not establish
 equivalence of all preparatory Rust data structures, speculative conflict
 restart and worker scheduling, or all scripts, DSO, LTO, thin archive,
-alias and repeated archive combinations. The MIR translator and rustc
-remain trusted.
+alias and repeated archive combinations. The checks rely on rustc,
+Charon, Aeneas, the standard-library contracts and the interpretation
+of call and lookup results in the control checks.
 
 ## Reproduction
 
@@ -135,8 +147,7 @@ DynArchiveQueue. DynArchiveInput also requires DynFlowInput. With the
 compiled modules on LEAN_PATH, run the following in the repository.
 
 ```sh
-python3 verification/dyn_archive.py --check
-python3 verification/dyn_archive.py --linker target/debug/bald-elf
-python3 verification/dyn_archive_queue.py --check
-python3 verification/dyn_archive_queue.py --native
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_archive_native.py --linker target/debug/bald-elf
+cargo test --locked -p bald-resolve-extract-drain --test equivalence
 ```

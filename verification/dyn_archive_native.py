@@ -1,4 +1,5 @@
 """Build real archives and run the Lean verifier on their delivered ELF images."""
+import argparse
 from itertools import permutations
 from pathlib import Path
 import subprocess
@@ -108,3 +109,9 @@ def run(linker):
             case("ld.lld", f"--fortran-common {member}.a tent.o")
         (work / "cases").write_text("\n".join(cases)+"\n")
         subprocess.run([*lean_command("DynArchiveReplay"), work], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linker", type=Path, required=True)
+    run(parser.parse_args().linker.resolve())

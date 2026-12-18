@@ -100,7 +100,7 @@ control() {
     compile HeaderOrder.lean
     cp "$v/DynScratchMir.lean" .
     compile DynScratchMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -355,6 +355,17 @@ backend() {
     grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
 }
 
+archive_selection() {
+    translate growing resolve-group-growing --no-code-duplication \
+        --start-from crate::note_definition --start-from crate::note_reference
+    translate visits resolve-scan-order --no-code-duplication --start-from crate::ScanOrder::key \
+        --start-from crate::ScanOrder::next_visit --start-from crate::ScanOrder::next_sweep
+    translate arch_state resolve-lazy-table --no-code-duplication --start-from crate::Definition::is_defined
+    cp "$v"/DynArchive{,Queue}Mir.lean "$src"/DynArchive{Flags,Order,State}.lean .
+    local modules=(DynArchiveMir DynArchiveQueueMir Growing Visits ArchState DynArchiveFlags DynArchiveOrder DynArchiveState)
+    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep encoding defined greatest
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -379,6 +390,7 @@ placement
 wire
 merge_sections
 backend
+archive_selection
 control
 retention
 allocation

@@ -109,10 +109,8 @@ check_dynamic_mir() {
     python3 verification/dyn_select.py
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_wire_native.py
-    python3 verification/dyn_archive.py --check
     python3 verification/dyn_order.py
-    python3 verification/dyn_archive_queue.py --check
-    python3 verification/dyn_archive_queue.py --native
+    cargo test --locked -p bald-resolve-extract-drain --test equivalence
     python3 verification/dyn_restart.py --check
     python3 verification/dyn_lto.py --check
     python3 verification/dyn_script.py --check
@@ -221,7 +219,7 @@ check_dynamic_images() {
     python3 verification/dyn_plt_arch.py --linker "$linker"
     python3 verification/dyn_tls_layout_native.py --linker "$linker"
     python3 verification/dyn_select_native.py --linker "$linker"
-    python3 verification/dyn_archive.py --linker "$linker"
+    python3 verification/dyn_archive_native.py --linker "$linker"
     python3 verification/dyn_gc.py --linker "$linker"
     python3 verification/dyn_place_native.py --linker "$linker"
     python3 verification/dyn_merge_native.py --linker "$linker"

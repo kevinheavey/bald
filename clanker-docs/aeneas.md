@@ -73,6 +73,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   reservations and IFUNC decisions. The [PLT checks](dyn-scratch.md)
   derive the scratch sizes from typed arithmetic and follow the
   guards that control which bytes are copied.
+* [Archive extraction](dyn-archive.md) proves group flag updates, scan
+  order, visits, sweeps and definition encoding. The control checks
+  follow seed filtering, serial commits, worker claims and atomic
+  publication to both the name and its optional plain alias.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo
