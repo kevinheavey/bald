@@ -219,13 +219,17 @@ fn assemble<'link>(
     scratch.try_reserve_exact(scratch_len).ok()?;
     scratch.resize(scratch_len, 0);
     let output_offset = usize::try_from(osec.offset).ok()?;
-    // Each job's place in `scratch`, all checked before any is written.
-    let mut places = Vec::with_capacity(jobs.len());
+    // Validate every job before applying any relocations. Only ordered,
+    // disjoint jobs can take their destinations from a shrinking suffix.
+    let output_end = output_offset.checked_add(scratch_len)?;
+    let mut previous_end = output_offset;
+    let mut apart = true;
     for job in jobs {
-        let relative = job.output.start().checked_sub(output_offset)?;
-        let end = relative.checked_add(job.output.len())?;
-        (end <= scratch.len()).then_some(())?;
-        places.push(relative..end);
+        if job.output.start() < output_offset || job.output.end() > output_end {
+            return None;
+        }
+        apart &= previous_end <= job.output.start();
+        previous_end = job.output.end();
     }
     let copy = |par: &Par, job: &Job, dst: &mut [u8]| -> Option<()> {
         let obj = files.get(job.section.file().index())?;
@@ -237,20 +241,23 @@ fn assemble<'link>(
         copy_bytes(dst, &relaxed);
         apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src).ok()
     };
-    // A large section's jobs, in order and apart, relocate on several workers.
-    let apart = places.windows(2).all(|pair| pair[0].end <= pair[1].start);
     if apart && jobs.len() > 1 && scratch_len >= 256 << 10 {
-        let output = bald_parallel_write::SharedMut::new(&mut scratch);
+        let mut rest = scratch.as_mut_slice();
+        let mut base = output_offset;
+        let mut destinations = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            rest.split_off_mut(..job.output.start() - base)?;
+            destinations.push(rest.split_off_mut(..job.output.len())?);
+            base = job.output.end();
+        }
         par.iter(jobs)
-            .zip(par.iter(&places))
+            .zip(par.into_iter(destinations))
             .with_max_len(1)
-            .try_for_each_par(|par, (job, place)| {
-                // SAFETY: the places are in bounds and in increasing, disjoint order.
-                copy(par, job, unsafe { output.range(place.clone()) }).ok_or(())
-            })
+            .try_for_each_par(|par, (job, dst)| copy(par, job, dst).ok_or(()))
             .ok()?;
     } else {
-        for (job, place) in jobs.iter().zip(places) {
+        for job in jobs {
+            let place = job.output.start() - output_offset..job.output.end() - output_offset;
             copy(par, job, scratch.get_mut(place)?)?;
         }
     }

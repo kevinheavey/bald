@@ -70,3 +70,43 @@ fn gnu_compressed_debug_sections_take_the_compression_header_alignment() {
         }
     }
 }
+
+/// Cross the parallel assembly threshold with two relocated contributions
+/// and an alignment gap. The compressed section must decode to the same
+/// bytes the ordinary writer lays out.
+#[test]
+fn parallel_debug_compression_preserves_relocations_and_padding() {
+    if !bald_test_support_base::elf_tools::available("llvm-objcopy") {
+        eprintln!("skipping: llvm-objcopy is missing");
+        return;
+    }
+    let case = Case::new(
+        ".text\n.globl _start\n_start: ret\n.section .debug_aaa,\"\",@progbits\n.quad _start\n.fill 131073,1,7\n",
+        &[],
+    );
+    std::fs::write(
+        case.dir.join("b.s"),
+        ".section .debug_aaa,\"\",@progbits\n.p2align 6\n.quad _start+1\n.fill 131072,1,3\n",
+    )
+    .unwrap();
+    Command::new("as").args(["b.s", "-o", "b.o"]).current_dir(&case.dir).checked_output();
+    let dump = |file: &str| {
+        Command::new("llvm-objcopy")
+            .args(["--dump-section", ".debug_aaa=bytes", file, "copy"])
+            .current_dir(&case.dir)
+            .checked_output();
+        std::fs::read(case.dir.join("bytes")).unwrap()
+    };
+    case.link(&["b.o", "--threads=1"]);
+    let raw = dump("out");
+    assert!(raw.len() > 256 * 1024);
+    case.link(&["b.o", "--threads=4", "--compress-debug-sections=zlib"]);
+    assert!(case.compressed_sections().iter().any(|(name, _, _)| name == ".debug_aaa"));
+    Command::new("llvm-objcopy")
+        .args(["--decompress-debug-sections", "out", "decoded"])
+        .current_dir(&case.dir)
+        .checked_output();
+    let decoded = dump("decoded");
+    assert_eq!(decoded.len(), raw.len());
+    assert!(decoded == raw);
+}

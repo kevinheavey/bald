@@ -305,6 +305,14 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     // Only concurrent section writers need to share the prefix. Once they
     // join, the caller can use its original slice for addends and patches.
     let write_sections = |par: &bald_par::Par, content: &mut [u8]| {
+        // Static links can still emit interpreter bytes and IFUNC relocations.
+        let dynamic = layout.dynamic.info.is_some()
+            || layout.synthetic.ifunc_sections.is_some()
+            || layout.synthetic.interp_phdr.is_some();
+        let unwind = layout.synthetic.eh_sec.is_some();
+        if !dynamic && !unwind {
+            return (content_side(par, content), Ok(Default::default()));
+        }
         let (copied, (addends, eh)) = if serial {
             bald_join::serial_with(
                 content,
@@ -315,23 +323,28 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             // Keep the unwind tables alongside the copy (ClickHouse: 17 ms
             // with nothing beside them if written afterwards).
             let view = bald_parallel_write::SharedMut::new(content);
+            let write_dynamic = |par: &bald_par::Par| {
+                // SAFETY: this arm writes only synthetic dynamic sections.
+                // REL addends that may land in .eh_frame wait for the join.
+                dyn_side(par, unsafe { view.as_mut_slice() })
+            };
+            let write_unwind = |par: &bald_par::Par| {
+                // SAFETY: this arm writes only .eh_frame and .eh_frame_hdr.
+                eh_side(par, unsafe { view.as_mut_slice() })
+            };
             par.join(
                 |par| {
                     // SAFETY: this arm owns input content and its padding ranges.
                     content_side(par, unsafe { view.as_mut_slice() })
                 },
                 |par| {
-                    par.join(
-                        |par| {
-                            // SAFETY: this arm writes only synthetic dynamic sections.
-                            // REL addends that may land in .eh_frame wait for the join.
-                            dyn_side(par, unsafe { view.as_mut_slice() })
-                        },
-                        |par| {
-                            // SAFETY: this arm writes only .eh_frame and .eh_frame_hdr.
-                            eh_side(par, unsafe { view.as_mut_slice() })
-                        },
-                    )
+                    if !dynamic {
+                        (Ok(Default::default()), write_unwind(par))
+                    } else if !unwind {
+                        (write_dynamic(par), Ok(()))
+                    } else {
+                        par.join(write_dynamic, write_unwind)
+                    }
                 },
             )
         };

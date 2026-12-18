@@ -13950,7 +13950,6 @@ dependencies = [
  "bald-output-build",
  "bald-output-bytes",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-types",
