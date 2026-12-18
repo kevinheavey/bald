@@ -46,6 +46,8 @@ UNPINNED = {
     ("npm-release.yml", "attach"): "release automation",
     ("npm-release.yml", "publish"): "release automation",
     ("wasm.yml", "native-packages"): "macOS and Windows only",
+    ("ci-msvc-ltcg.yml", "cross"): "pinned MSVC 14.44 has no ARM64 CRT on VS 2026; uses the image's tools, pinned SDK",
+    ("ci-msvc-ltcg.yml", "run-arm64"): "only runs the images the cross job built",
 }
 # Matrix entries that cannot be pinned: Ubuntu's snapshot service has no ARM ports archive.
 UNPINNED_RUNNERS = {"ubuntu-24.04-arm"}

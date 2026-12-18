@@ -53,10 +53,17 @@ fn detected_formats(binaries: &Binaries, inputs: &Inputs, root: &Path) {
     }
 }
 
+/// Each executable reports its own package version (`bald` 1.1.0 ships
+/// beside `bald-wasm` 1.0.2): compare the rest of the banner.
+fn unversioned(text: &str) -> String {
+    let Some((head, tail)) = text.split_once("(bald-") else { return text.to_owned() };
+    tail.split_once(')').map_or_else(|| text.to_owned(), |(_, rest)| format!("{head}(bald-VERSION){rest}"))
+}
+
 fn wasm_information(binaries: &Binaries, object: &Path, root: &Path) {
     let output = root.join("information-must-not-link.wasm");
     for request in ["--help", "--version"] {
-        let expected = ok(binaries.linker("bald-wasm").arg(request));
+        let expected = unversioned(&ok(binaries.linker("bald-wasm").arg(request)));
         for flavor in [&[][..], &["--flavor", "wasm-ld"][..]] {
             for args in [
                 &[request, "--no-entry", text(object)][..],
@@ -65,11 +72,11 @@ fn wasm_information(binaries: &Binaries, object: &Path, root: &Path) {
                 &[request, text(object), "--allow-undefined-file=missing-allowlist"][..],
             ] {
                 let result = ok(binaries.linker("bald").args(flavor).args(args).arg("-o").arg(&output));
-                assert_eq!(result, expected, "{args:?}");
+                assert_eq!(unversioned(&result), expected, "{args:?}");
                 assert!(!output.exists());
             }
             let result = run(binaries.linker("bald").args(flavor).args([request, text(object), "--badflag"]), false);
-            assert_eq!(result.stdout, expected);
+            assert_eq!(unversioned(&result.stdout), expected);
             assert!(result.stderr.contains("--badflag"), "{}", result.stderr);
         }
     }

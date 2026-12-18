@@ -2339,7 +2339,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-input-fingerprint"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -2351,6 +2351,7 @@ dependencies = [
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
+ "bald-macho-sans-debug",
  "bald-par",
  "bald-reloc-wire",
  "bytemuck",
@@ -3521,6 +3522,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-sans-debug"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-macho-section-name"
 version = "1.0.0"
 
@@ -3728,6 +3737,7 @@ dependencies = [
  "bald-par",
  "libc",
  "nix",
+ "rustix",
 ]
 
 [[package]]
