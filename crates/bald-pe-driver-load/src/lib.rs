@@ -44,13 +44,7 @@ pub fn load<'link>(
         bald_pe_driver_paths::backslash_dirs(&mut search_dirs, pe_args.lld_link, input_context.cache_recorder());
     let overlay = bald_pe_driver_paths::overlay::read(par, input_context, pe_args.vfs_overlay.as_deref())?;
     if pe_args.print_search_paths {
-        let mut listing = String::from("Library search paths:\n  (cwd)\n");
-        for dir in lib_dirs {
-            let dir = dir.to_string_lossy();
-            listing.push_str(&format!("  {}\n", if dir.is_empty() { "(cwd)" } else { &dir }));
-        }
-        use std::io::Write as _;
-        writeln!(std::io::stdout().lock(), "{listing}").context("cannot write /print-search-paths output")?;
+        bald_pe_driver_search::print_search_paths(lib_dirs)?;
     }
     let mut warnings = Vec::new();
     if let Some(message) = request.side_output_conflict() {
@@ -264,6 +258,7 @@ pub fn load<'link>(
         } else {
             // GNU archive occurrences are distinct scan events.
             if lld && coff_archive::is_archive(data) {
+                msvc::detect_thin(input_context, request, implicit_ltcg || pe_args.msvc_c2, &path, data)?;
                 let key = (data.as_ptr() as usize, data.len());
                 if let Some(&first) = seen_archives.get(&key) {
                     // `x.lib /WHOLEARCHIVE:x.lib` links x.lib whole.
@@ -549,6 +544,11 @@ pub fn load<'link>(
     let mut eager_entry_definitions = None;
     let mut fallbacks = Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
     let mut includes = inputs::DefaultIncludes::new(&pe_args.include_optional, &pe_args.include_glob);
+    let read_library = |path: &std::path::Path| {
+        let data = mmap_input(par, input_context, path)?;
+        msvc::detect_thin(input_context, request, implicit_ltcg || ltcg.direct, path, data)?;
+        Ok(data)
+    };
     if pe_args.lld_link && !pe_args.lld_mingw {
         bald_pe_driver_extract::add_eager_default_libraries(
             par,
@@ -560,7 +560,7 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, true),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut fallbacks),
-            |path| mmap_input(par, input_context, path),
+            read_library,
         )?;
     }
     let (mut objects, imports) = loop {
@@ -643,7 +643,7 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, lld),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
-            |path| mmap_input(par, input_context, path),
+            read_library,
         )? {
             // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
             if lld

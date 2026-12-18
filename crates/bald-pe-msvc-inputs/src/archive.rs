@@ -1,6 +1,6 @@
 //! Partition staged libraries for Bald's final native archive walk.
 use crate::manifest::gl;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
 use rustc_hash::FxHashSet;
 use std::collections::BTreeMap;
@@ -24,6 +24,8 @@ pub fn classify(data: &[u8], machine: &mut Option<u16>) -> Result<Kind> {
 #[derive(Default)]
 pub struct Selection {
     pub members: Vec<(usize, Vec<u8>)>,
+    pub objects: Vec<usize>,
+    pub thin: Vec<(usize, FxHashSet<usize>)>,
     pub required: Vec<Vec<u8>>,
     pub import_roots: Vec<String>,
     pub optional: Vec<Vec<u8>>,
@@ -58,10 +60,19 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
             out.required.push(name.to_vec());
             continue;
         }
+        if offset == 0 {
+            ensure!(inputs.get(i).is_some_and(|data| bald_coff::is_coff(data)), "invalid C2 object selection");
+            out.objects.push(i);
+            continue;
+        }
         ensure!(files.entry(i).or_default().insert(offset), "duplicate C2 archive selection");
     }
     for (i, mut offsets) in files {
         let data = inputs.get(i).context("invalid C2 input number")?;
+        if crate::thin::is_thin(data) {
+            out.thin.push((i, offsets));
+            continue;
+        }
         let (rest, forced) = partition(data, &mut None, &mut offsets)?;
         ensure!(offsets.is_empty(), "C2 selected a missing or non-native member");
         kinds[i] = rest;
@@ -92,8 +103,7 @@ fn partition(
                     keep.push((offset, name, bytes));
                 }
             }
-            Member::Meta => {}
-            Member::Thin(_) => bail!("MSVC LTCG does not support thin archives"),
+            Member::Meta | Member::Thin(_) => {}
         }
     }
     let rest = if !changed {
@@ -107,7 +117,7 @@ fn partition(
     Ok((rest, selected))
 }
 
-fn rebuild(keep: Vec<Stored<'_>>, definitions: &[(&[u8], u64)]) -> Result<Vec<u8>> {
+pub(super) fn rebuild(keep: Vec<Stored<'_>>, definitions: &[(&[u8], u64)]) -> Result<Vec<u8>> {
     let mut slots = rustc_hash::FxHashMap::default();
     let mut names = Vec::new();
     let mut members = Vec::new();

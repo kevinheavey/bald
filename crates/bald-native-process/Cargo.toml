@@ -30,6 +30,9 @@ anyhow.workspace = true
 [lints]
 workspace = true
 
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+bald-c2-driver.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

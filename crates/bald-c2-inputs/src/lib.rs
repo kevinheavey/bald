@@ -332,7 +332,7 @@ impl Graph {
             if !self.defined.contains(&name)
                 && let Some(i) = self.lookup(&name)
             {
-                if units[i].ir {
+                if units[i].ir || units[i].offset == 0 || units[i].size == 0 {
                     self.retained.push(name.clone());
                 }
                 self.reference(name, true, true);

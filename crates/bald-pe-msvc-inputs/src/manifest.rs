@@ -116,6 +116,21 @@ impl Manifest {
         self.symbol(b'D', name)
     }
 
+    fn header(&mut self, tag: u8, eager: bool, fields: [usize; 3]) -> Result<()> {
+        self.data.extend([tag, u8::from(eager)]);
+        for n in fields {
+            self.data.extend(u32::try_from(n).context("MSVC LTCG input too large")?.to_le_bytes());
+        }
+        Ok(())
+    }
+
+    // A deferred member of size zero identifies a thin member by header
+    // offset. The external COFF or /GL file is opened only on selection.
+    pub fn thin(&mut self, index: usize, offset: u64) -> Result<()> {
+        ensure!(self.data[3] == b'6' && offset != 0, "thin archives require the automatic MSVC LTCG backend");
+        self.header(b'P', false, [index, usize::try_from(offset)?, 0])
+    }
+
     pub fn unit(&mut self, i: usize, offset: usize, bytes: &[u8], eager: bool) -> Result<()> {
         let ir = gl(bytes, &mut None)?;
         // The low two bits of IMPORT_OBJECT_HEADER.Type distinguish code
@@ -124,17 +139,14 @@ impl Manifest {
             b'G'
         } else if bald_coff_archive::is_short_import(bytes) && bytes.get(18).is_some_and(|ty| ty & 3 == 0) {
             b'M'
-        } else if self.data[3] == b'6' && !eager && bald_coff::is_coff(bytes) {
+        } else if self.data[3] == b'6' && !eager && offset != 0 && bald_coff::is_coff(bytes) {
             // Send only the index for lazy native COFF. The driver
             // supplies directives and references on actual selection.
             b'P'
         } else {
             b'N'
         };
-        self.data.extend([tag, u8::from(eager)]);
-        for n in [i, offset, bytes.len()] {
-            self.data.extend(u32::try_from(n).context("MSVC LTCG input too large")?.to_le_bytes());
-        }
+        self.header(tag, eager, [i, offset, bytes.len()])?;
         if tag == b'N' && bald_coff::is_coff(bytes) {
             let obj = CoffObject::parse("native LTCG input", bytes)?;
             for (name, value) in obj.directives() {
@@ -150,7 +162,9 @@ impl Manifest {
                     // A library's index names only one copy of a COMDAT.
                     // A different selected member can also call its own
                     // copy. Report those definitions once we select it.
-                    if !defined || eager {
+                    // /START-LIB objects have no archive index. Their
+                    // own external symbols provide the lazy definitions.
+                    if !defined || eager || offset == 0 {
                         self.symbol(if defined { b'D' } else { b'R' }, obj.symbol_name(sym))?;
                     }
                 } else if sym.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
@@ -167,6 +181,16 @@ impl Manifest {
         Ok(())
     }
 
+    pub fn lazy(&mut self, index: usize, data: &[u8], names: &mut &[u8]) -> Result<()> {
+        let ir = bald_coff_archive::is_msvc_gl(data);
+        ensure!(ir || bald_coff::is_coff(data), "expected a COFF or MSVC /GL object in /start-lib");
+        self.unit(index, 0, data, false)?;
+        if ir {
+            index_names(names, |name| self.definition(name))?;
+        }
+        Ok(())
+    }
+
     pub fn input(&mut self, index: usize, data: &[u8], whole: bool) -> Result<()> {
         if !is_archive(data) {
             return self.unit(index, 0, data, true);
@@ -177,9 +201,17 @@ impl Manifest {
             definitions.entry(offset).or_default().push(name);
         }
         for (offset, member) in archive.members {
-            let (Member::Coff(bytes) | Member::Import(bytes)) = member else { continue };
-            let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
-            self.unit(index, start, bytes, whole)?;
+            match member {
+                Member::Coff(bytes) | Member::Import(bytes) => {
+                    let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
+                    self.unit(index, start, bytes, whole)?;
+                }
+                Member::Thin(_) if definitions.contains_key(&offset) => {
+                    ensure!(!whole, "unexpanded whole thin archive");
+                    self.thin(index, offset)?;
+                }
+                Member::Meta | Member::Thin(_) => continue,
+            }
             if let Some(names) = definitions.remove(&offset) {
                 for name in names {
                     self.symbol(b'D', name)?;
@@ -192,6 +224,19 @@ impl Manifest {
     pub fn finish(mut self) -> Vec<u8> {
         self.data.push(b'!');
         self.data
+    }
+}
+
+/// Byte names grouped by input order. An empty name ends a group.
+pub fn index_names(data: &mut &[u8], mut add: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    loop {
+        let n = data.iter().position(|&b| b == 0).context("truncated /GL symbol index")?;
+        let (name, rest) = data.split_at(n + 1);
+        *data = rest;
+        if n == 0 {
+            return Ok(());
+        }
+        add(&name[..n])?;
     }
 }
 

@@ -1381,6 +1381,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-c2-driver"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-c2",
+ "bald-c2-inputs",
+]
+
+[[package]]
 name = "bald-c2-inputs"
 version = "1.0.0"
 dependencies = [
@@ -13101,6 +13110,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-spelling",
  "bald-bumpalloc",
+ "bald-c2-driver",
  "bald-driver-options",
  "bald-dynamic-library",
  "bald-env",
@@ -16267,7 +16277,7 @@ name = "bald-pe-driver-msvc"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-c2",
+ "bald-c2-driver",
  "bald-c2-inputs",
  "bald-coff",
  "bald-coff-archive",
@@ -16281,7 +16291,6 @@ dependencies = [
  "bald-pe-driver-paths",
  "bald-pe-driver-types",
  "bald-pe-export-request",
- "bald-pe-implib-archive",
  "bald-pe-library-machine",
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
@@ -18398,6 +18407,7 @@ name = "bald-pe-msvc-inputs"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-ar",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",

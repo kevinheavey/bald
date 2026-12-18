@@ -1,6 +1,6 @@
 //! Resolve selected /DEFAULTLIB directives while the compiler still has
 //! the original IR. Reuse the driver's overlay, suppression and path cache.
-use super::{Inputs, Kind, Manifest, classify, is_archive};
+use super::{Inputs, Kind, Manifest, classify, is_archive, thin};
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Originals, Resolver};
 use bald_coff::CoffObject;
@@ -19,6 +19,8 @@ pub(super) struct Search<'v, 'a> {
     pub dirs: &'v [PathBuf],
     pub machine: u16,
     pub external: Option<PathBuf>,
+    pub work: &'v Path,
+    pub thin: &'v mut thin::Catalog<'a>,
     pub command: &'v [String],
     pub directives: Vec<u8>,
     pub index: Index<'a>,
@@ -98,6 +100,23 @@ impl Resolver for Search<'_, '_> {
             for record in requests {
                 let [index, offset, size] =
                     std::array::from_fn(|i| u32::from_le_bytes(record.as_chunks::<4>().0[i]) as usize);
+                if size == 0 {
+                    let archive = paths.get(index).context("invalid thin input number")?;
+                    let (path, bytes) =
+                        self.thin.select((index, offset), archive, |p| mmap_input(self.par, self.context, p))?;
+                    if bald_pe_msvc_inputs::manifest::gl(bytes, &mut Some(self.machine))? {
+                        let slot = paths.len();
+                        stage(self.external.as_deref(), slot, bytes, &Kind::Omit)?;
+                        manifest.unit(slot, 0, bytes, true)?;
+                        paths.push(path);
+                        datas.push(bytes);
+                        modes.push(super::InputMode::default());
+                        self.kinds.push(Kind::Omit);
+                    } else {
+                        manifest.unit(index, offset, bytes, true)?;
+                    }
+                    continue;
+                }
                 let bytes = datas
                     .get(index)
                     .and_then(|d| d.get(offset..))
@@ -152,8 +171,17 @@ impl Resolver for Search<'_, '_> {
                     Ok((data, index))
                 })
                 .collect();
+            let mut extra = Vec::new();
             for ((path, whole), result) in pending.into_iter().zip(batch) {
-                let (data, index) = result.with_context(|| format!("reading {} for MSVC LTCG", path.display()))?;
+                let (mut data, index) = result.with_context(|| format!("reading {} for MSVC LTCG", path.display()))?;
+                if thin::is_thin(data) {
+                    let load = |p: &Path| mmap_input(self.par, self.context, p);
+                    if whole {
+                        data = self.context.storage().retain(thin::whole(&path, data, load)?).as_slice();
+                    } else {
+                        extra.extend(self.thin.register(paths.len(), &path, data, load)?);
+                    }
+                }
                 let kind = if let Some(library) = index {
                     // Send matching index entries as candidates. The
                     // backend decides which remain lazy after selection.
@@ -182,6 +210,21 @@ impl Resolver for Search<'_, '_> {
                 modes.push(super::InputMode { whole, ..Default::default() });
                 self.kinds.push(kind);
             }
+            if !extra.is_empty() {
+                let groups = super::lazy_index(self.work, self.machine, extra.iter().map(|&(_, data)| data))?;
+                let mut index = groups.as_slice();
+                for (path, data) in extra {
+                    bald_pe_msvc_inputs::manifest::gl(data, &mut Some(self.machine))?;
+                    let slot = paths.len();
+                    stage(self.external.as_deref(), slot, data, &Kind::Omit)?;
+                    manifest.lazy(slot, data, &mut index)?;
+                    paths.push(path);
+                    datas.push(data);
+                    modes.push(super::InputMode { lazy: true, ..Default::default() });
+                    self.kinds.push(Kind::Omit);
+                }
+                ensure!(index.is_empty(), "trailing /GL symbol index records");
+            }
         }
         for name in names.split(|&b| b == 0).filter(|s| !s.is_empty()).chain(optional) {
             let Some((lib, first)) = self.index.libraries.iter_mut().find_map(|lib| {
@@ -199,20 +242,21 @@ impl Resolver for Search<'_, '_> {
                 if !lib.sent.insert(offset) {
                     continue;
                 }
-                let (Member::Coff(bytes) | Member::Import(bytes), _) =
-                    lib.members.get(offset).context("missing C2 library member")?
-                else {
-                    anyhow::bail!("unsupported C2 library member")
-                };
-                let data = datas[slot];
-                if matches!(self.kinds[slot], Kind::Native) && bald_coff_archive::is_msvc_gl(bytes) {
-                    // Partition only libraries that supply IR. The normal
-                    // native extraction pass still receives the other members.
-                    self.kinds[slot] = classify(data, &mut Some(self.machine))?;
-                    stage(self.external.as_deref(), slot, data, &self.kinds[slot])?;
+                match lib.members.get(offset).context("missing C2 library member")?.0 {
+                    Member::Thin(_) => manifest.thin(slot, offset)?,
+                    Member::Meta => anyhow::bail!("unsupported C2 library member"),
+                    Member::Coff(bytes) | Member::Import(bytes) => {
+                        let data = datas[slot];
+                        if matches!(self.kinds[slot], Kind::Native) && bald_coff_archive::is_msvc_gl(bytes) {
+                            // Partition only libraries that supply IR. The normal
+                            // native extraction pass still receives the other members.
+                            self.kinds[slot] = classify(data, &mut Some(self.machine))?;
+                            stage(self.external.as_deref(), slot, data, &self.kinds[slot])?;
+                        }
+                        let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
+                        manifest.unit(slot, start, bytes, false)?;
+                    }
                 }
-                let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
-                manifest.unit(slot, start, bytes, false)?;
                 for &(definition, _) in lib.symbols[first..].iter().take_while(|s| s.1 == offset) {
                     manifest.definition(definition)?;
                 }
