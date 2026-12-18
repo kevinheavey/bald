@@ -8334,3 +8334,17 @@ fn lld_region_grows_by_a_section_placed_below_it() {
     let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
     assert_eq!(addr(".text2"), 0x800009, "{table:?}");
 }
+
+/// GNU reads a symbol set from `.` outside output sections as a number
+/// while it evaluates: `y = x` is absolute, as Bald's symbol table said,
+/// yet its relocation planning gave `y` a RELATIVE in a PIE, so a pointer
+/// to it moved with the image.
+#[test]
+fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad y\n");
+    let exe = link_ok(&t, "copy", "SECTIONS { x = .; y = x; } INSERT AFTER .text;\n", &["-flavor", "ld.bfd", "-pie"]);
+    let relocations = readelf_ok(&["-rW"], &exe);
+    assert!(!relocations.contains("R_X86_64_RELATIVE"), "{relocations}");
+    assert_eq!(contents(&exe, ".data"), sym(&exe, "y").to_le_bytes());
+}
