@@ -15,6 +15,7 @@ workspace = true
 anyhow.workspace = true
 bald-c2.workspace = true
 bald-c2-inputs.workspace = true
+bald-c2-toolset.workspace = true
 
 [target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
 bald-input-name.workspace = true

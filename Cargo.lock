@@ -1372,12 +1372,10 @@ dependencies = [
  "anyhow",
  "bald-c2-inputs",
  "bald-c2-symbols",
+ "bald-c2-toolset",
  "bald-coff-types",
- "bald-env",
  "bald-par",
- "memmap2",
  "rustc-hash",
- "tempfile",
 ]
 
 [[package]]
@@ -1387,6 +1385,7 @@ dependencies = [
  "anyhow",
  "bald-c2",
  "bald-c2-inputs",
+ "bald-c2-toolset",
  "bald-input-name",
  "tempfile",
 ]
@@ -1409,6 +1408,17 @@ dependencies = [
  "bald-c2-inputs",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-c2-toolset"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-c2-inputs",
+ "bald-env",
+ "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -16220,6 +16230,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-input-policy",
  "bald-pe-library-machine",
+ "bald-pe-msvc-inputs",
  "bald-pe-selection-facts",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -18416,8 +18427,11 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-par",
  "bald-pe-comdat",
  "bald-pe-implib-archive",
+ "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
  "tempfile",
  "twox-hash",

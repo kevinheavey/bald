@@ -161,8 +161,9 @@ pub struct PeArgs {
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
     pub msvc_c2: bool,
-    /// Explicit /LTCG:OFF also suppresses the automatic /GL retry.
+    /// /LTCG:OFF lowers each selected /GL input separately.
     pub msvc_ltcg_off: bool,
+    pub msvc_ltcg_status: bool,
     /// /LTCG:INCREMENTAL selects C2's incremental code generation strategy.
     /// Independent of PE incremental linking and Bald's relink cache.
     pub msvc_incremental_codegen: bool,
@@ -385,12 +386,20 @@ impl PeArgs {
         self.machine.is_some() || self.lto_cache.is_some() || self.vfs_overlay.is_some()
     }
 
-    pub fn set_ltcg(&mut self, mode: Option<&str>) {
-        self.msvc_incremental_codegen = mode == Some("incremental");
+    pub fn set_ltcg(&mut self, mode: Option<&str>) -> Result<(), String> {
+        match mode {
+            None | Some("off" | "incremental") => self.msvc_incremental_codegen = mode == Some("incremental"),
+            Some("status" | "nostatus") => self.msvc_ltcg_status = mode == Some("status"),
+            Some("pginstrument" | "pgi" | "pgoptimize" | "pgo" | "pgupdate" | "pgu") => {
+                return Err("profile-guided MSVC LTCG is unsupported".into());
+            }
+            Some(other) => return Err(format!("invalid /LTCG option: {other}")),
+        }
         self.msvc_ltcg_off = mode == Some("off");
         if self.msvc_ltcg.is_none() {
             self.msvc_c2 = !self.msvc_ltcg_off;
         }
+        Ok(())
     }
 
     pub fn ltcg_outputs(&self, image: &Path) -> Option<(PathBuf, Option<PathBuf>)> {

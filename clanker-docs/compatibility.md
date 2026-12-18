@@ -1024,16 +1024,17 @@ validation](../scripts/windows-perf.md)).
 ### ARM64
 
 On ARM64 an ADRP or ADR to an absolute address out of reach (an undefined
-weak at zero) becomes a MOVZ of the address where lld-link truncates; an
-address that is negative or above 0xffff is refused. ARM64 output has not
-been run on a native Windows loader.
+weak at zero) becomes a MOVZ of the address where lld-link truncates.
+Bald rejects negative addresses and addresses above 0xffff. The
+[MSVC LTCG suite](msvc-ltcg.md#end-to-end-probe) runs ARM64 applications
+on Windows 11 on Arm. It does not exercise this specific relocation case.
 
 ## LLVM LTO (Mach-O and PE)
 
 - The MSVC-style PE driver has [experimental MSVC LTCG](msvc-ltcg.md)
   for x64, x86 and ARM64. Bald detects selected `/GL` inputs automatically
-  or starts C2 selection immediately with `/LTCG`. `/LTCG:OFF` disables
-  detection. `/LTCG:INCREMENTAL` reuses compatible compiler outputs and
+  or starts C2 selection immediately with `/LTCG`. `/LTCG:OFF` compiles
+  each selected module independently. `/LTCG:INCREMENTAL` reuses compatible compiler outputs and
   `/LTCGOUT` names the native object. The compiler must match the inputs.
   The explicit `--msvc-ltcg=<absolute-path-to-link.exe>` backend also
   supports VS 2017 x64.

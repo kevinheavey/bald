@@ -885,7 +885,7 @@ pub fn load<'link>(
         .collect::<Result<Vec<_>>>()?;
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
     if !ltcg.required.is_empty() && !pe_args.force_unresolved && !request.noinhibit_exec {
-        msvc::check_required(&ltcg.required, &objects, &imports)?;
+        bald_pe_msvc_inputs::check_required(&ltcg.required, &objects, &imports)?;
     }
     // pep.em fixes up silently; only i386 warns.
     stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings && i386, pe_args.lld_link, &mut warnings);
@@ -893,7 +893,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
-            msvc_ltcg: msvc::generated_index(ltcg.generated, &objects),
+            msvc_ltcg: bald_pe_msvc_inputs::generated_index(ltcg.generated, &objects),
             msvc_weak,
             symbol_names: Some(symbol_names),
             implicit_assignments,

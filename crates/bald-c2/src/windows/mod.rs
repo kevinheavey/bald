@@ -2,16 +2,17 @@
 //! thread. Only the version-checked loader can construct the first one.
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::{
-    Graph, Inputs, Unit,
+    Graph, Inputs, Mode, Unit,
     resolver::{Originals, Resolver},
 };
 use bald_c2_symbols::Symbols;
+use bald_c2_toolset::{source, verify::wide};
 use rustc_hash::FxHashMap;
-use std::ffi::{OsStr, c_void};
-use std::os::windows::ffi::OsStrExt;
+use std::ffi::c_void;
 use std::path::Path;
 use std::ptr;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 #[repr(C, align(4))]
 #[derive(PartialEq)]
@@ -43,8 +44,8 @@ macro_rules! call {
     }}
 }
 mod coff;
+mod convert;
 mod loader;
-mod source;
 
 // One owning reference, distinct from the borrowed ABI pointer used
 // while calling C2. Early returns must release enumerators before their
@@ -131,13 +132,6 @@ impl Ptr {
 fn trim(data: &[u8]) -> &[u8] {
     data.split(|&b| b == 0).next().unwrap_or_default()
 }
-fn wide(path: impl AsRef<OsStr>) -> Result<Vec<u16>> {
-    let mut out: Vec<_> = path.as_ref().encode_wide().collect();
-    ensure!(!out.contains(&0), "NUL in compiler path");
-    out.push(0);
-    Ok(out)
-}
-
 // C2 asks for a progress sink and handle buffers. Each has an IUnknown
 // prefix, but neither transfers ownership. VS 2026 adds the last sink slot.
 #[repr(C)]
@@ -173,6 +167,19 @@ extern "system" fn progress(_: *const Host, _: u32, _: u32) -> i32 {
     0
 }
 static HOST: Host = Host(&Vtable { query, add_ref: retain, release, report, progress, type_server: report });
+static LAST_PERCENT: AtomicU32 = AtomicU32::new(0);
+extern "system" fn status(_: *const Host, done: u32, total: u32) -> i32 {
+    use std::io::Write as _;
+    // Never panic through a compiler callback, even on a closed pipe.
+    if total != 0 && done <= total {
+        let percent = (u64::from(done) * 100 / u64::from(total)) as u32;
+        if LAST_PERCENT.fetch_max(percent, Relaxed) < percent {
+            let _ = writeln!(std::io::stdout().lock(), "LTCG {percent}%");
+        }
+    }
+    0
+}
+static STATUS: Host = Host(&Vtable { query, add_ref: retain, release, report, progress: status, type_server: report });
 
 #[repr(C)]
 struct Handles<'a> {
@@ -257,7 +264,9 @@ impl Compilation {
         Ok((object.checked()?, token))
     }
 
-    fn select(
+    // The /LTCG:OFF library walk needs names, weak fallbacks and
+    // directives, but no cross-module handles or duplicate resolution.
+    fn select<const PER_FILE: bool>(
         &mut self,
         handler: Ptr,
         graph: &mut Graph,
@@ -266,7 +275,7 @@ impl Compilation {
         dir: &Path,
         object: &mut Ptr,
     ) -> Result<()> {
-        if unit.code_import {
+        if !PER_FILE && unit.code_import {
             for name in &unit.defines {
                 self.symbols.import(name.clone())?;
             }
@@ -281,8 +290,10 @@ impl Compilation {
         if !options.is_null() {
             Interface(options).bytes(|bytes| {
                 let text = trim(bytes);
-                self.directives.push(b' ');
-                self.directives.extend_from_slice(text);
+                if !PER_FILE {
+                    self.directives.push(b' ');
+                    self.directives.extend_from_slice(text);
+                }
                 graph.directives(text)
             })??;
         }
@@ -290,24 +301,32 @@ impl Compilation {
         while let Some(symbol) = symbols.next()? {
             let kind = symbol.value(7)?;
             let mut key = ptr::null();
-            if matches!(kind, 1 | 2 | 4 | 8) {
+            if !PER_FILE && matches!(kind, 1 | 2 | 4 | 8) {
                 call!(*symbol,4,&mut key=>&mut *const c_void);
             }
-            if (self.gc || self.symbols.has_largest()) && matches!(kind, 2 | 4 | 8) {
+            if !PER_FILE && (self.gc || self.symbols.has_largest()) && matches!(kind, 2 | 4 | 8) {
                 self.dependencies(*symbol, key)?;
             }
             match kind {
                 1 => {
                     let name = symbol.name(6)?;
-                    self.symbols.reference(name.clone(), key);
+                    if !PER_FILE {
+                        self.symbols.reference(name.clone(), key);
+                    }
                     graph.ir_reference(name);
                 }
                 6 | 7 => {
                     let extended = symbol.query(&EXTENDED_SYMBOL_ID)?;
                     let target = extended.name(8)?;
-                    self.symbols.weak_target(target.clone());
+                    if !PER_FILE {
+                        self.symbols.weak_target(target.clone());
+                    }
                     graph.weak_reference(symbol.name(6)?, if kind == 6 { 1 } else { 2 }, Some(target));
                 }
+                2 | 4 if PER_FILE => {
+                    graph.defined.insert(symbol.name(6)?);
+                }
+                _ if PER_FILE => {}
                 2 | 4 => {
                     let name = symbol.name(6)?;
                     graph.defined.insert(name.clone());
@@ -350,9 +369,9 @@ pub(super) fn generate(
     index: Option<&mut Vec<u8>>,
 ) -> Result<super::Generated> {
     let mut inputs = Inputs::parse(manifest)?;
-    ensure!(index.is_none() || !inputs.incremental, "invalid C2 index mode");
+    ensure!(index.is_none() || (inputs.mode == Mode::Link && !inputs.incremental), "invalid C2 index mode");
     let machine = inputs.machine;
-    let dll = super::compiler(machine)?;
+    let dll = bald_c2_toolset::compiler(machine)?;
     let (handler, version) = loader::load(&dll, machine)?;
     let handler = Interface(handler);
     let minor = version[1];
@@ -362,8 +381,11 @@ pub(super) fn generate(
         call!(*generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
         Ok(())
     };
-    if minor >= 50 {
+    if minor >= 50 || inputs.mode == Mode::Convert {
         init_pdb().context("initializing mspdbcore.dll beside c2.dll")?;
+    }
+    if inputs.mode == Mode::Convert {
+        return convert::object(dir, &inputs, *handler, version);
     }
     let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
     let timestamp = if inputs.incremental { u32::from(version[3]) } else { 0 };
@@ -383,7 +405,13 @@ pub(super) fn generate(
         options.push(wide(format!("-tsiobj{timestamp}"))?);
     }
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
-    call!(*handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
+    let host = if inputs.mode == Mode::Status {
+        LAST_PERCENT.store(0, Relaxed);
+        &STATUS
+    } else {
+        &HOST
+    };
+    call!(*handler,4,host=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let debug = inputs.debug;
     let mut job = Compilation { machine, version, gc: inputs.gc, debug, ..Compilation::default() };
     // The first open returns the session's object reference. Later
@@ -416,11 +444,15 @@ pub(super) fn generate(
         let originals = resolver.originals();
         let mut select = |i: usize, g: &mut Graph| -> Result<()> {
             let unit = &inputs.units[i];
-            if !unit.largest.is_empty() {
+            if inputs.mode != Mode::Select && !unit.largest.is_empty() {
                 job.symbols.native_largest(unit, g);
             }
             g.select(i, unit)?;
-            job.select(*handler, g, unit, originals, dir, &mut object.0)
+            if inputs.mode == Mode::Select {
+                job.select::<true>(*handler, g, unit, originals, dir, &mut object.0)
+            } else {
+                job.select::<false>(*handler, g, unit, originals, dir, &mut object.0)
+            }
         };
         for (i, unit) in inputs.units.iter().enumerate().skip(start) {
             if unit.eager {
@@ -441,8 +473,11 @@ pub(super) fn generate(
             inputs.units.extend(extra.units);
         }
     }
-    let selection = graph.selection(&inputs.units)?;
-    if object.is_null() {
+    let mut selection = graph.selection(&inputs.units)?;
+    if inputs.mode == Mode::Select {
+        graph.conversions(&inputs.units, &mut selection);
+    }
+    if object.is_null() || inputs.mode == Mode::Select {
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
     }
     if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
@@ -481,8 +516,15 @@ pub(super) fn generate(
                 .bytes(|functions| data.checked()?.bytes(|globals| owners.collect(count, functions, globals))?)??;
         }
     }
-    let object = coff::write(*image, machine, &job.directives, timestamp, inputs.omit_types, &mut owners)
-        .context("serializing generated COFF")?;
+    let object = coff::write(
+        *image,
+        machine,
+        coff::Directives::Append(&job.directives),
+        timestamp,
+        inputs.omit_types,
+        &mut owners,
+    )
+    .context("serializing generated COFF")?;
     phase("pe-c2-coff");
     Ok(super::Generated { selection, object: Some(object), owners: owners.finish() })
 }

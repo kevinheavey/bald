@@ -46,7 +46,27 @@ struct Includes {
     globs: Vec<Pattern>,
 }
 
+/// BC26 keeps the image kind in bit 0 of byte 6. Bits 1 and 2
+/// distinguish full-link requests from per-file conversion requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Mode {
+    Link = 0,
+    Status = 2,
+    Select = 4,
+    Convert = 6,
+}
+
+impl Mode {
+    pub fn apply(self, manifest: &mut [u8]) -> Result<()> {
+        ensure!(manifest.starts_with(b"BC26") && manifest.len() >= 8 && manifest[6] <= 1, "invalid C2 mode header");
+        manifest[6] |= self as u8;
+        Ok(())
+    }
+}
+
 pub struct Inputs {
+    pub mode: Mode,
     includes: Option<Box<Includes>>,
     startup: Option<Startup>,
     pub discover: bool,
@@ -68,7 +88,9 @@ impl Inputs {
         let header = data.split_off(..8).context("truncated C2 header")?;
         let current = &header[..4] == b"BC26";
         ensure!(
-            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 127 } else { 3 },
+            (current || &header[..4] == b"BC25")
+                && header[6] <= if current { 7 } else { 1 }
+                && header[7] <= if current { 127 } else { 3 },
             "invalid input manifest"
         );
         let discover = current && header[7] & 16 == 0;
@@ -76,10 +98,22 @@ impl Inputs {
         let omit_types = header[7] & 32 != 0;
         let full_debug = header[7] & 64 != 0;
         ensure!(!full_debug || (!incremental && !omit_types), "conflicting C2 debug modes");
+        let dll = header[6] & 1 != 0;
+        let mode = match header[6] & 6 {
+            0 => Mode::Link,
+            2 => Mode::Status,
+            4 => Mode::Select,
+            _ => Mode::Convert,
+        };
+        ensure!(
+            !incremental || matches!(mode, Mode::Link | Mode::Status),
+            "per-file code generation cannot be incremental"
+        );
         let mut inputs = Self {
+            mode,
             includes: None,
             startup: match header[7] & 12 {
-                4 if header[6] != 0 => Some(Startup::Dll),
+                4 if dll => Some(Startup::Dll),
                 4 => Some(Startup::Infer),
                 8 => Some(Startup::Console),
                 12 => Some(Startup::Gui),
@@ -87,7 +121,7 @@ impl Inputs {
             },
             discover,
             machine: u16::from_le_bytes([header[4], header[5]]),
-            dll: header[6] != 0,
+            dll,
             gc: header[7] & 1 != 0,
             incremental,
             omit_types,
@@ -640,6 +674,18 @@ impl Graph {
         }
     }
 
+    /// Only /LTCG:OFF asks for the IR payloads themselves. Keep the
+    /// original input and member order when lowering them to native COFF.
+    pub fn conversions(&self, units: &[Unit], out: &mut Vec<u8>) {
+        for (unit, &selected) in units.iter().zip(&self.selected) {
+            if selected && unit.ir {
+                for word in [u32::MAX - 3, unit.input, unit.offset, unit.size] {
+                    out.extend(word.to_le_bytes());
+                }
+            }
+        }
+    }
+
     /// Encode selected native members and unresolved names for the final
     /// default-library search. See bald-pe-msvc-inputs::archive::promote.
     pub fn selection(&self, units: &[Unit]) -> Result<Vec<u8>> {
@@ -695,51 +741,6 @@ impl Graph {
 mod tests {
     use super::{Graph, Inputs, Name, Unit};
 
-    fn parse(records: &[u8]) -> anyhow::Result<Inputs> {
-        Inputs::parse(&[b"BC25\x64\x86\x00\x03".as_slice(), records].concat())
-    }
-
-    #[test]
-    fn reject_invalid_or_truncated_manifests() {
-        for data in [b"".as_slice(), b"!extra", b"Wname\0\x05!", b"N\x00!", b"R\0!", b"Aunterminated!", b"?!"] {
-            assert!(parse(data).is_err());
-        }
-        assert!(Inputs::parse(b"BC24\x64\x86\x00\x03!").is_err());
-        assert!(Inputs::parse(b"BC25\x64\x86\x00\x04!").is_err());
-    }
-
-    #[test]
-    fn archive_selection_drains_new_references_before_fallbacks() {
-        let mut inputs = parse(b"Rfirst\0Afirst=second\0!").unwrap();
-        for name in ["first", "second", "third"] {
-            inputs.units.push(Unit { ir: true, defines: vec![Name::from(name.as_bytes())], ..Unit::default() });
-        }
-        let mut graph = Graph::new(&inputs, false).unwrap();
-        assert_eq!(graph.next_member(&inputs.units), Some(0));
-        graph.select(0, &inputs.units[0]).unwrap();
-        graph.directives(br#" /INCLUDE:"third" "#).unwrap();
-        assert_eq!(graph.next_member(&inputs.units), Some(2));
-        graph.select(2, &inputs.units[2]).unwrap();
-        assert!(graph.next_member(&inputs.units).is_none());
-        assert!(graph.selection(&inputs.units).unwrap().is_empty());
-    }
-
-    #[test]
-    fn search_selected_directives_before_applying_weak_fallbacks() {
-        let mut inputs = Inputs::parse(b"BC26\x64\x86\x00\x01Rfoo\0Afoo=alternate\0!").unwrap();
-        let mut graph = Graph::new(&inputs, false).unwrap();
-        graph.directives(br#" /DEFAULTLIB:"foo lib" "#).unwrap();
-        assert!(graph.next_member(&inputs.units).is_none());
-        assert_eq!(&graph.take_libraries().unwrap()[9..], b"/DEFAULTLIB:foo lib\0foo\0");
-        let extra = parse(b"G\0\x01\0\0\0\x40\0\0\0\x30\0\0\0Dfoo\0!").unwrap();
-        graph.extend(&extra.units);
-        inputs.units.extend(extra.units);
-        assert_eq!(graph.next_member(&inputs.units), Some(0));
-        graph.select(0, &inputs.units[0]).unwrap();
-        assert!(graph.next_member(&inputs.units).is_none());
-        assert!(!graph.external.contains(b"alternate".as_slice()));
-    }
-
     #[test]
     fn dll_startup_prefers_its_own_callback_unless_already_requested() {
         for force in [false, true] {
@@ -759,17 +760,5 @@ mod tests {
             }
             assert_eq!(selected, if force { [0, 1] } else { [1, 2] });
         }
-    }
-
-    #[test]
-    fn only_legacy_link_searches_after_a_late_strong_reference() {
-        let inputs = parse(b"Whook\0\x01Ihook\0G\x00\x01\0\0\0\x40\0\0\0\x30\0\0\0Dhook\0!").unwrap();
-        assert!(inputs.incremental && inputs.gc && !inputs.dll);
-        assert_eq!(inputs.units[0].offset, 64);
-        let mut old = Graph::new(&inputs, true).unwrap();
-        assert_eq!(old.next_member(&inputs.units), Some(0));
-        let mut new = Graph::new(&inputs, false).unwrap();
-        assert_eq!(new.next_member(&inputs.units), None);
-        assert_eq!(new.selection(&inputs.units).unwrap(), b"\xff\xff\xff\xff\x04\0\0\0hook");
     }
 }

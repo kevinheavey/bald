@@ -45,7 +45,19 @@ impl Fingerprint {
             hash.write(&word.to_le_bytes());
         }
         field(&mut hash, b'C', dll.as_os_str().as_encoded_bytes());
-        field(&mut hash, b'M', manifest);
+        // Progress reporting cannot change generated code. Normalize just
+        // that bit, without copying an arbitrarily large archive manifest.
+        if inputs.mode == bald_c2_inputs::Mode::Status {
+            let Some((header, rest)) = manifest.split_first_chunk::<8>() else { return Self::default() };
+            let mut header = *header;
+            header[6] &= !(bald_c2_inputs::Mode::Status as u8);
+            hash.write(b"M");
+            hash.write(&(manifest.len() as u64).to_le_bytes());
+            hash.write(&header);
+            hash.write(rest);
+        } else {
+            field(&mut hash, b'M', manifest);
+        }
         Self(Some(hash))
     }
 

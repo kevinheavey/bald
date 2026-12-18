@@ -34,7 +34,10 @@ fn manifest(flags: u8) -> Vec<u8> {
 }
 
 fn key(flags: u8, version: [u16; 4], payload: &[u8], server: bool, edit: &str) -> Vec<u8> {
-    let bytes = manifest(flags);
+    let mut bytes = manifest(flags);
+    if edit == "status" {
+        bald_c2_inputs::Mode::Status.apply(&mut bytes).unwrap();
+    }
     let inputs = Inputs::parse(&bytes).unwrap();
     let mut graph = Graph::new(&inputs, false).unwrap();
     let mut hash = Fingerprint::start(&inputs, version, Path::new("c2.dll"), &bytes);
@@ -61,6 +64,7 @@ fn full_debug_and_external_type_servers_do_not_offer_a_replay_key() {
 fn track_live_ir_toolset_and_native_selection_independently() {
     let original = key(34, VERSION, b"xxabcYY", false, "");
     assert_eq!(original.len(), 17);
+    assert_eq!(original, key(34, VERSION, b"xxabc", false, "status"));
     // Adjacent archive members are irrelevant.
     assert_eq!(original, key(34, VERSION, b"00abc11", false, ""));
     assert_ne!(original, key(34, VERSION, b"xxadcYY", false, ""));
