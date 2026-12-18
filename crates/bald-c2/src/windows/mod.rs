@@ -187,6 +187,7 @@ struct Compilation {
     gc: bool,
     debug: bool,
     type_server: bool,
+    fingerprint: bald_c2_symbols::reuse::Fingerprint,
     symbols: Symbols,
     directives: Vec<u8>,
     paths: FxHashMap<u32, source::Source>,
@@ -225,7 +226,9 @@ impl Compilation {
             }
         };
         let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
-        self.type_server |= unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
+        let bytes = bytes.context("missing /GL input")?;
+        self.type_server |= unit.check_producer(bytes, self.version)?;
+        self.fingerprint.module(unit, bytes, self.type_server)?;
         let path = source.path.as_ptr();
         let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
         if self.debug {
@@ -353,7 +356,7 @@ pub(super) fn generate(
         options.push(wide("-incremental")?);
         let database = dir.join("generated.ipdb");
         let previous = dir.join("previous.iobj");
-        if previous.is_file() && !loader::compatible_ipdb(&database, version) {
+        if previous.is_file() && !bald_c2_symbols::reuse::compatible_ipdb(&database, version) {
             std::fs::remove_file(&previous)?;
             std::fs::remove_file(&database)?;
         }
@@ -389,6 +392,7 @@ pub(super) fn generate(
         }
         return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
     }
+    job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
     let mut graph = Graph::new(&inputs, minor < 36)?;
     let mut object = Ptr::NULL;
     let mut start = 0;
@@ -409,7 +413,9 @@ pub(super) fn generate(
         }
         let Some(request) = graph.take_libraries() else { break };
         start = inputs.units.len();
-        let extra = Inputs::parse(&resolver.libraries(&request)?)?;
+        let response = resolver.libraries(&request)?;
+        job.fingerprint.library(&request, &response);
+        let extra = Inputs::parse(&response)?;
         ensure!(extra.machine == machine && extra.discover, "invalid C2 library manifest");
         if !extra.units.is_empty() {
             graph.extend(&extra.units);
@@ -418,6 +424,11 @@ pub(super) fn generate(
     }
     let selection = graph.selection(&inputs.units)?;
     if object.is_null() {
+        return Ok(super::Generated { selection, object: None, owners: Vec::new() });
+    }
+    if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
+        phase("pe-c2-reuse");
+        println!("Bald reused the unchanged MSVC LTCG object");
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
     }
     // Older C2s need the type server for /Zi on full-codegen
@@ -444,7 +455,7 @@ pub(super) fn generate(
     let mut owners = lists.owners;
     if owners.needed() {
         let db = dir.join("generated.ipdb");
-        if !inputs.incremental || !db.is_file() || loader::compatible_ipdb(&db, version) {
+        if !inputs.incremental || !db.is_file() || bald_c2_symbols::reuse::compatible_ipdb(&db, version) {
             let count = image.value(4)?;
             code.checked()?
                 .bytes(|functions| data.checked()?.bytes(|globals| owners.collect(count, functions, globals))?)??;

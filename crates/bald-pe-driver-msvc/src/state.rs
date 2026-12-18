@@ -3,16 +3,12 @@
 //! trailer is outside the COFF string table and is stripped before reuse.
 use anyhow::{Context, Result, ensure};
 use bald_pe_driver_types::LinkRequest;
+use bald_pe_msvc_inputs::pair::Trailer;
 use bald_pe_msvc_ltcg::reuse::{Inlinees, Reuse, compare};
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use twox_hash::XxHash3_128;
 
-const TRAILER: usize = 48;
-
-// Mark private input stamps. C2 writes a fresh stamp on output but can
-// leave its input IPDB untouched when it declines incremental generation.
 pub(super) fn database(dir: &Path) -> Result<Option<Vec<u8>>> {
     match fs::read(dir.join("generated.ipdb")) {
         Ok(data) => Ok(Some(data)),
@@ -25,7 +21,9 @@ pub(super) struct Outputs {
     object: PathBuf,
     database: Option<PathBuf>,
     key: [u8; 8],
-    previous: Option<[u8; TRAILER]>,
+    previous: Option<Trailer>,
+    selected: Option<[u8; 16]>,
+    verified: Option<Vec<u8>>,
 }
 
 impl Outputs {
@@ -39,46 +37,36 @@ impl Outputs {
             | u8::from(request.gc_sections) << 1
             | u8::from(request.options.debug) << 2
             | u8::from(request.options.msvc_ltcg_out.is_some()) << 3;
-        let key = [b'B', b'L', b'T', b'C', 1, lo, hi, flags];
-        Ok(Some(Self { object, database, key, previous: None }))
+        let key = [b'B', b'L', b'T', b'C', 2, lo, hi, flags];
+        Ok(Some(Self { object, database, key, previous: None, selected: None, verified: None }))
     }
 
-    fn trailer(&self, object: &[u8], database: &[u8]) -> [u8; TRAILER] {
-        let mut bytes = [0; TRAILER];
-        bytes[..8].copy_from_slice(&self.key);
-        bytes[8..16].copy_from_slice(&(database.len() as u64).to_le_bytes());
-        bytes[16..32].copy_from_slice(&XxHash3_128::oneshot(object).to_le_bytes());
-        bytes[32..].copy_from_slice(&XxHash3_128::oneshot(database).to_le_bytes());
-        bytes
+    // C2 asks only after selecting its live inputs. An older companion
+    // never asks and therefore cannot claim a reusable selection.
+    pub(super) fn unchanged(&mut self, dir: &Path, key: &[u8]) -> Result<Vec<u8>> {
+        ensure!(self.selected.is_none(), "duplicate MSVC LTCG selection fingerprint");
+        let key = key.try_into().context("invalid MSVC LTCG selection fingerprint")?;
+        self.selected = Some(key);
+        // A compiler version mismatch removes the staged files.
+        let hit = self.verified.is_some()
+            && self.previous.is_some_and(|old| old.selection() == key)
+            && dir.join("previous.iobj").is_file();
+        if !hit {
+            self.verified = None;
+        }
+        Ok(vec![u8::from(hit)])
     }
 
-    fn snapshot(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
-        let database = self.database.as_ref()?;
-        let regular_size = |path: &Path| {
-            let meta = fs::symlink_metadata(path).ok()?;
-            (meta.is_file() && meta.len() <= u64::from(u32::MAX)).then_some(meta.len())
-        };
-        let length = regular_size(&self.object)?.checked_sub(TRAILER as u64)?;
-        let mut file = File::open(&self.object).ok()?;
-        file.seek(SeekFrom::Start(length)).ok()?;
-        let mut trailer = [0; TRAILER];
-        file.read_exact(&mut trailer).ok()?;
-        if trailer[..8] != self.key || trailer[8..16] != regular_size(database)?.to_le_bytes() {
-            return None;
-        }
-        file.rewind().ok()?;
-        let mut bytes = Vec::with_capacity(length as usize);
-        file.take(length).read_to_end(&mut bytes).ok()?;
-        let data = fs::read(database).ok()?;
-        if self.trailer(&bytes, &data) != trailer {
-            return None;
-        }
-        self.previous = Some(trailer);
-        Some((bytes, data))
+    pub(super) fn replay(&mut self) -> Option<Vec<u8>> {
+        let object = self.verified.take();
+        self.selected?;
+        object
     }
 
     pub(super) fn restore(&mut self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
-        if let Some((mut object, mut database)) = self.snapshot() {
+        if let Some(path) = &self.database
+            && let Some((pair, mut object, mut database)) = Trailer::read(&self.object, path, self.key)
+        {
             let stamp = if bald_coff_archive::is_bigobj(&object) { 8 } else { 4 };
             if database.len() < 24 || object.len() < stamp + 4 {
                 return Ok(None);
@@ -89,11 +77,20 @@ impl Outputs {
             } else {
                 None
             };
-            object[stamp + 2] = 1;
+            // Mark private input stamps. C2 writes a fresh stamp on output but can
+            // leave its input IPDB untouched when it declines incremental generation.
+            let original = std::mem::replace(&mut object[stamp + 2], 1);
             database[10] = 1;
             // A helper that selects no IR must never return an old object.
             fs::write(dir.join("previous.iobj"), &object)?;
             fs::write(dir.join("generated.ipdb"), database)?;
+            self.previous = Some(pair);
+            if !debug && pair.selection() != [0; 16] {
+                // Keep the already checked bytes until selection finishes.
+                // On a hit even an external companion need not copy them back.
+                object[stamp + 2] = original;
+                self.verified = Some(object);
+            }
             return Ok(inlinees);
         }
         Ok(None)
@@ -122,32 +119,40 @@ impl Outputs {
         let prior = self.previous.filter(|_| {
             database.is_some_and(|db| db.get(10..12) == Some(&[1, 0])) && dir.join("previous.iobj").is_file()
         });
-        let digest = prior.map(|_| XxHash3_128::oneshot(bytes).to_le_bytes());
-        if let (Some(old), Some(hash)) = (&prior, digest)
-            && old[16..32] == hash
+        // A different input (even a compiler timestamp change) can
+        // produce identical output. In that case update the selection
+        // without rechecking the COFF symbol order or rewriting the IPDB.
+        let identical = prior.filter(|old| old.with_object(bytes, old.selection()) == *old);
+        if let Some(old) = identical
+            && self.selected.is_none_or(|key| key == old.selection())
         {
             return Ok(None);
         }
-        let previous = prior.and_then(|_| fs::read(dir.join("previous.iobj")).ok());
-        let release = !request.options.debug && request.options.msvc_ltcg_out.is_none();
-        let reuse = previous.as_ref().map_or(Reuse::Invalidate, |old| compare(old, bytes, release));
+        let mut previous = None;
+        let reuse = if identical.is_some() {
+            Reuse::UpdateObject
+        } else {
+            previous = prior.and_then(|_| fs::read(dir.join("previous.iobj")).ok());
+            let release = !request.options.debug && request.options.msvc_ltcg_out.is_none();
+            previous.as_ref().map_or(Reuse::Invalidate, |old| compare(old, bytes, release))
+        };
         if reuse == Reuse::KeepPair {
             return Ok(previous);
         }
+        let selected = self.selected.unwrap_or_default();
         let transaction = request.output_transaction;
         let mut file = bald_output_io::create_artifact(par, &self.object, transaction)?;
         file.write_all(bytes).with_context(|| format!("writing {}", self.object.display()))?;
-        if let (Some(mut old), Some(hash)) = (prior, digest) {
+        if let Some(old) = prior {
             // Keep the last IPDB. A changed layout or function body gets
             // a plain, replayable object without a cache signature. The
             // next incremental link will start fresh in that case.
             if reuse == Reuse::UpdateObject {
-                old[16..32].copy_from_slice(&hash);
-                file.write_all(&old)?;
+                file.write_all(old.with_object(bytes, selected).bytes())?;
             }
         } else if let (Some(path), Some(data)) = (&self.database, database) {
             if request.options.msvc_ltcg.is_none() {
-                file.write_all(&self.trailer(bytes, data))?;
+                file.write_all(Trailer::new(self.key, bytes, data, selected).bytes())?;
             }
             bald_output_io::write_artifact(par, path, data, transaction)?;
         }
@@ -157,31 +162,43 @@ impl Outputs {
 
 #[cfg(test)]
 mod tests {
-    use super::{Outputs, fs};
+    use super::{Outputs, Trailer, fs};
 
     #[test]
-    fn rejects_partial_changed_and_incompatible_pairs() {
+    fn reuse_requires_a_matching_query_and_compatible_compiler() {
         let dir = tempfile::tempdir().unwrap();
         let object = dir.path().join("out.iobj");
-        let db = dir.path().join("out.ipdb");
-        let mut state =
-            Outputs { object: object.clone(), database: Some(db.clone()), key: *b"BLTC1x64", previous: None };
-        let trailer = state.trailer(b"coff", b"database");
-        let mut bytes = [b"coff".as_slice(), &trailer].concat();
-        fs::write(&object, &bytes).unwrap();
-        assert!(state.snapshot().is_none());
-        fs::write(&db, b"database").unwrap();
-        assert_eq!(state.snapshot(), Some((b"coff".to_vec(), b"database".to_vec())));
-        state.key[7] ^= 1;
-        assert!(state.snapshot().is_none());
-        state.key[7] ^= 1;
-        fs::write(&db, b"databas!").unwrap();
-        assert!(state.snapshot().is_none());
-        fs::write(&db, b"database").unwrap();
-        bytes[0] ^= 1;
-        fs::write(&object, &bytes).unwrap();
-        assert!(state.snapshot().is_none());
-        fs::write(&object, b"coff").unwrap();
-        assert!(state.snapshot().is_none());
+        let database = dir.path().join("out.ipdb");
+        let key = *b"BLTC2x64";
+        let bytes = b"compiler output";
+        let data = [0; 24];
+        let pair = Trailer::new(key, bytes, &data, [7; 16]);
+        fs::write(&object, [bytes.as_slice(), pair.bytes()].concat()).unwrap();
+        fs::write(&database, data).unwrap();
+        let restore = || {
+            let mut state = Outputs {
+                object: object.clone(),
+                database: Some(database.clone()),
+                key,
+                previous: None,
+                selected: None,
+                verified: None,
+            };
+            state.restore(dir.path(), false).unwrap();
+            state
+        };
+        assert!(restore().replay().is_none());
+        let mut state = restore();
+        assert_eq!(state.unchanged(dir.path(), &[7; 16]).unwrap(), [1]);
+        assert!(state.unchanged(dir.path(), &[7; 16]).is_err());
+        assert_eq!(state.replay().unwrap(), bytes);
+        assert!(state.replay().is_none());
+        let mut state = restore();
+        assert_eq!(state.unchanged(dir.path(), &[6; 16]).unwrap(), [0]);
+        assert!(state.replay().is_none());
+        let mut state = restore();
+        fs::remove_file(dir.path().join("previous.iobj")).unwrap();
+        assert_eq!(state.unchanged(dir.path(), &[7; 16]).unwrap(), [0]);
+        assert!(state.replay().is_none());
     }
 }

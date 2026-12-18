@@ -19,3 +19,7 @@ bald-coff-archive.workspace = true
 bald-pe-implib-archive.workspace = true
 bald-coff-types.workspace = true
 rustc-hash.workspace = true
+twox-hash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -700,10 +700,23 @@ def bigobj_link(directory, tools, driver, env, pdbutil):
         lines, procedures, _ = pdb_check(directory, name, pdbutil, [u + ".c" for u in units])
         if (lines, procedures) != (count, count):
             raise RuntimeError(f"{name}: expected {count} live functions, got {lines} ranges and {procedures} procedures")
-    with (directory / "ref.iobj").open("rb") as file:
-        header = file.read(56)
-    if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
-        raise RuntimeError("large test did not produce a bigobj")
+    objects = ["ref.iobj"]
+    if "/ltcg" in driver:
+        from msvc_ltcg_incremental import REUSED
+        objects.append("large-release.iobj")
+        for warm in (False, True):
+            log = bytearray()
+            run(directory, [*driver, *flags, "/ltcg:incremental", "/opt:ref,noicf",
+                            "/out:large-release.exe", *inputs], env, capture=log)
+            verify_pe(directory / "large-release.exe")
+            run(directory, [directory / "large-release.exe"], env, 42)
+            if (REUSED in log) != warm:
+                raise RuntimeError(f"unexpected bigobj reuse on warm={warm}: {log!r}")
+    for obj in objects:
+        with (directory / obj).open("rb") as file:
+            header = file.read(56)
+        if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
+            raise RuntimeError(f"{obj} is not a bigobj with 32-bit section numbers")
     print("Bigobj image, unwind info and multi-module PDB passed")
 
 
@@ -867,7 +880,10 @@ def main():
                 directory = root / "thin"
                 directory.mkdir()
                 thin_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_incremental import incremental_links
+                from msvc_ltcg_incremental import incremental_links, release_links
+                directory = root / "release-reuse"
+                directory.mkdir()
+                release_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 directory = root / "incremental"
                 directory.mkdir()
                 incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)

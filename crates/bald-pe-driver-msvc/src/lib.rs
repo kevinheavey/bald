@@ -27,28 +27,6 @@ type Inputs<'v, 'a> = (
     &'v mut bald_pe_driver_paths::DefaultLibraryCache,
 );
 
-/// LINK discovers /DEFAULTLIB directives inside the compiler IR. The
-/// generated object drops them. Replay searched library names through
-/// Bald's regular library lookup, excluding our explicit staged inputs.
-fn defaults(log: &[u8]) -> Result<Vec<String>> {
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut libraries = Vec::new();
-    for line in log.split(|&b| b == b'\n') {
-        let Some(file) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
-            continue;
-        };
-        let mut parts = file.rsplitn(2, |b| matches!(b, b'/' | b'\\'));
-        let (Some(name), Some(_)) = (parts.next(), parts.next()) else { continue };
-        if !name.to_ascii_lowercase().ends_with(b".lib") || !seen.insert(name.to_ascii_lowercase()) {
-            continue;
-        }
-        let name = std::str::from_utf8(name).context("non-UTF8 library name in LINK search output")?;
-        ensure!(!name.contains(['"', ':', '\0']), "invalid library name from MSVC LINK");
-        libraries.push(format!("/defaultlib:{name}"));
-    }
-    Ok(libraries)
-}
-
 #[derive(Default)]
 pub struct Prepared {
     pub defaults: Vec<String>,
@@ -356,6 +334,7 @@ fn generate<'a>(
             external: None,
             work: work.path(),
             thin: &mut thin,
+            state: state.as_mut(),
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
@@ -395,6 +374,10 @@ fn generate<'a>(
         };
         (object, Selection::default(), output.stdout, Vec::new())
     };
+    let cached = state.as_mut().and_then(state::Outputs::replay);
+    let reused = cached.is_some();
+    ensure!(!reused || generated.is_none(), "unexpected C2 output during MSVC LTCG reuse");
+    let generated = cached.or(generated);
     if let Some(bytes) = &generated {
         ensure!(
             bytes.starts_with(&machine.to_le_bytes())
@@ -446,13 +429,13 @@ fn generate<'a>(
     }
     let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, optional };
     let Some(mut generated) = generated else { return Ok(prepared) };
-    let database = if incremental { state::database(work.path())? } else { None };
+    let database = if incremental && !reused { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees
         && work.path().join("previous.iobj").is_file()
     {
         inlinees.restore(&mut generated)?;
     }
-    let previous = if let Some(state) = &state {
+    let previous = if !reused && let Some(state) = &state {
         state.publish(par, request, work.path(), database.as_deref(), &generated)?
     } else {
         None
@@ -472,7 +455,7 @@ fn generate<'a>(
     datas.insert(at, context.storage().retain(generated).as_slice());
     modes.insert(at, InputMode::default());
     if !pe.no_default_libraries && !direct {
-        prepared.defaults = defaults(&log)?;
+        prepared.defaults = bald_pe_msvc_inputs::defaults(&log)?;
     }
     Ok(prepared)
 }
@@ -507,14 +490,4 @@ pub fn check_required(
         bail!("MSVC LTCG: unresolved external symbol {}", String::from_utf8_lossy(name));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn discovered_defaults_preserve_search_order_and_ignore_staged_inputs() {
-        let log = b"    Searching C:\\VC\\MSVCRT.lib:\r\n    Searching 1.lib:\n    Searching C:\\VC\\msvcrt.LIB:\n    Searching C:\\libs\\other lib.lib:\n";
-        assert_eq!(super::defaults(log).unwrap(), ["/defaultlib:MSVCRT.lib", "/defaultlib:other lib.lib"]);
-        assert!(super::defaults(br#"Searching C:\bad\injected".lib:"#).is_err());
-    }
 }

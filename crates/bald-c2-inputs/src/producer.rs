@@ -45,17 +45,16 @@ impl Unit {
             .context("invalid /GL member range")?;
         let size = bytes.get(28..32).context("truncated /GL input")?;
         ensure!(u32::from_le_bytes(size.try_into()?) as usize == bytes.len() - 32, "invalid /GL payload size");
-        if let Some(version) = producer(bytes) {
-            let [a, b, c, d] = version;
-            let [w, x, y, z] = expected;
-            ensure!(
-                version == expected,
-                "incompatible /GL input {} at offset {} built by {a}.{b}.{c}.{d}, selected C2 is {w}.{x}.{y}.{z}",
-                self.input,
-                self.offset
-            );
-        }
-        Ok(expected[1] >= 50 || !section(bytes, b".cil$db\0").is_some_and(embedded_types))
+        let Some(version) = producer(bytes) else { return Ok(true) };
+        let [a, b, c, d] = version;
+        let [w, x, y, z] = expected;
+        ensure!(
+            version == expected,
+            "incompatible /GL input {} at offset {} built by {a}.{b}.{c}.{d}, selected C2 is {w}.{x}.{y}.{z}",
+            self.input,
+            self.offset
+        );
+        Ok(!section(bytes, b".cil$db\0").is_some_and(embedded_types))
     }
 }
 

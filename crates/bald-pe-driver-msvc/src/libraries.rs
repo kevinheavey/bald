@@ -21,6 +21,7 @@ pub(super) struct Search<'v, 'a> {
     pub external: Option<PathBuf>,
     pub work: &'v Path,
     pub thin: &'v mut thin::Catalog<'a>,
+    pub state: Option<&'v mut super::state::Outputs>,
     pub command: &'v [String],
     pub directives: Vec<u8>,
     pub index: Index<'a>,
@@ -92,6 +93,9 @@ impl Resolver for Search<'_, '_> {
         let mut manifest = Manifest::new(self.machine, false, false, false);
         manifest.automatic(true, false);
         let (&tag, records) = directives.split_first().context("missing C2 library query")?;
+        if tag == b'K' {
+            return self.state.as_mut().context("unexpected LTCG fingerprint")?.unchanged(self.work, records);
+        }
         if tag == b'P' {
             // Only selected native members need parsing. Batch all requests
             // at a given search depth for the out-of-process companion.
