@@ -9,7 +9,10 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
     }
     let Some(mut fragment) = elf.layout.section_ordering_script.take() else { return Ok(()) };
     let base = elf.script.script_sections.take().map(std::sync::Arc::unwrap_or_clone);
-    let replacing = base.as_ref().is_some_and(|base| base.commands().iter().any(|c| c.output().is_some()));
+    // An INSERT script adds to the default script rather than replacing it.
+    let inserting = base.as_ref().is_some_and(|base| base.insert().is_some_and(|insert| insert.anchor().is_some()));
+    let replacing =
+        !inserting && base.as_ref().is_some_and(|base| base.commands().iter().any(|c| c.output().is_some()));
     for output in fragment.commands().iter().filter_map(Command::output) {
         let exists = if replacing {
             base.as_ref().unwrap().commands().iter().filter_map(Command::output).any(|o| o.name == output.name)
@@ -72,8 +75,10 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
             Some(base) => bald_script_append::append(base, *fragment),
             None => *fragment,
         };
-        combined.default_precedes = true;
-        combined.inserts = vec![bald_script_decls::Insert::after_last(0..combined.commands().len())];
+        if !inserting {
+            combined.default_precedes = true;
+            combined.inserts = vec![bald_script_decls::Insert::after_last(0..combined.commands().len())];
+        }
         combined
     };
     elf.script.defsyms_only = false;
