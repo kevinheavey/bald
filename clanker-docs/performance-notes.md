@@ -3100,6 +3100,35 @@ attempt costs, not the policy. Change detection itself is cheap when
 too much changed (it gives up in ~5 ms with 130+ candidates) and 13-35
 ms when it hashes what an attempt then uses (xxh3 already).
 
+Where a refused attempt's time goes (December 18, `--stats` phases
+`relink-check` and `patch-resting` added for it; typst series, 100
+steps, incremental ÷ full 1.073):
+- `relink-check` (the input proof, `cached_foreign_relink`) is ~40 ms at
+  7-8 CPUs with ~52k faults on refused and resting links, 19 ms on
+  links that patched. A library edit makes Cargo rewrite ~11 rlibs (836
+  MB). Nearly all of it is the parallel read-and-hash of those rlibs.
+  Hashing the same files on 8 threads through fresh mappings takes 19 ms
+  (fault-bound; `pread` into a buffer 24 ms; `MADV_WILLNEED` or
+  `MADV_SEQUENTIAL` no faster). Hashing them largest first changed
+  nothing measurable. The churn path (`churned`) is unused there: typst's
+  debug units keep their names.
+- Ranking the losses: closure refusals (9 × 76 ms median), resting
+  links whose plain proof declines (18 × 26 ms), paused links (41 ×
+  4 ms, the cost of recording the cache), against 7 patches (−69 ms
+  median).
+- Which crates were rebuilt does not predict the outcome: typst-library
+  edits patched (3 of 13) as well as refused, and small edits also
+  refused on the closure (steps 5 and 26).
+- Running the full link's `load` beside the attempt is not safe as
+  `load` stands: it records input notes in the cache recorder, orders the
+  dependency list and prints warnings, all of which a patch that
+  succeeds must not see.
+Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
+captured link's inputs and arguments (a linker stand-in, `wrap.py`)
+and links one capture incrementally, then the next. It must wait about
+3 s after the base link before rewriting inputs, or the base link's
+cache is not compatible.
+
 Series bench artifact (fixed in 0f65856108): Clang runs the script as
 the linker, and the arms run one after another in rotating order. After
 a 20-second typst compile on a 16 GB Mac, ~0.9 GB of the link's unchanged
