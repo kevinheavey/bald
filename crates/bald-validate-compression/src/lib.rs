@@ -3,16 +3,17 @@
 #![forbid(unsafe_code)]
 pub mod codec;
 pub mod fields;
+mod replaced;
 
 use bald_validate_bindings::debug::is_debug;
 use bald_validate_elf::{Elf, ReadError, ReadError::Unsupported, Rela, Section};
 use bald_validate_invocation::{Driver, Invocation};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Part<'a> {
-    id: (usize, usize),
-    source: Section<'a>,
-    fields: Vec<Rela>,
+pub(crate) struct Part<'a> {
+    pub(crate) id: (usize, usize),
+    pub(crate) source: Section<'a>,
+    pub(crate) fields: Vec<Rela>,
 }
 
 // Debug-origin relocations remain excluded from the runtime proof. The
@@ -36,11 +37,7 @@ fn check_bytes(output: &Section<'_>, parts: &[Part<'_>], pending: &mut fields::P
             if data.get(start..end).is_none() || data[start..end] != part.source.data[start..end] {
                 return Err("changed DWARF bytes before relocation".into());
             }
-            let width = match r.kind {
-                1 | 17 => 8,
-                10 | 21 => 4,
-                _ => return Err(Unsupported("DWARF relocation kind".into())),
-            };
+            let width = replaced::width(r.kind)?;
             start = end.checked_add(width).filter(|&n| n <= data.len()).ok_or("invalid DWARF field")?;
             let mut bytes = [0; 8];
             bytes[..width].copy_from_slice(&data[end..start]);
@@ -60,7 +57,7 @@ fn check_bytes(output: &Section<'_>, parts: &[Part<'_>], pending: &mut fields::P
 
 // Mergeable debug strings may be shared as suffixes. Reversing the
 // strings makes one ordered lookup sufficient for each suffix query.
-fn check_strings(output: &Section<'_>, parts: &[Part<'_>]) -> Result<(), ReadError> {
+fn check_strings(output: &Section<'_>, parts: &[Part<'_>], replaced: bool) -> Result<(), ReadError> {
     let strings = |data: &[u8]| {
         data.split_inclusive(|&b| b == 0).map(|s| s.iter().rev().copied().collect::<Vec<_>>()).collect::<BTreeSet<_>>()
     };
@@ -72,7 +69,8 @@ fn check_strings(output: &Section<'_>, parts: &[Part<'_>]) -> Result<(), ReadErr
         expected.extend(strings(part.source.data));
     }
     let actual = strings(output.data);
-    if !actual.is_subset(&expected)
+    // A re-placing link keeps the strings of the contributions it replaced.
+    if !replaced && !actual.is_subset(&expected)
         || expected.iter().any(|s| !actual.range::<Vec<u8>, _>(s..).next().is_some_and(|v| v.starts_with(s)))
     {
         return Err("wrong merged DWARF strings".into());
@@ -112,6 +110,9 @@ pub fn prepare(
         return Ok(fields::Fields::default());
     }
     let mut pending = fields::Pending::default();
+    // A re-placing link appends edited contributions and empties the old.
+    let replaced = out.sections.iter().any(|s| s.name.starts_with(b".bald."));
+    let mut deferred = Vec::new();
     let mut expected = BTreeMap::<_, Vec<Part<'_>>>::new();
     // LLD keeps an output section whose inputs are all empty (GNU ld drops it).
     let mut empty = BTreeSet::new();
@@ -145,7 +146,7 @@ pub fn prepare(
     if let Some(codec) = codec {
         codec::expand(&mut sections, &mut storage, budget, align, codec)?;
     }
-    for (raw, section) in out.sections.iter().zip(&sections) {
+    for (output, (raw, section)) in out.sections.iter().zip(&sections).enumerate() {
         if !section.name.starts_with(b".debug_") || section.flags & 2 != 0 {
             continue;
         }
@@ -171,13 +172,24 @@ pub fn prepare(
             return Err("missing requested DWARF compression".into());
         }
         if section.flags & 0x10 != 0 {
-            check_strings(section, &parts)?;
+            check_strings(section, &parts, replaced)?;
+        } else if replaced && codec.is_none() {
+            let mut cold = fields::Pending::default();
+            if check_bytes(section, &parts, &mut cold).is_ok() {
+                pending.offsets.extend(cold.offsets);
+                pending.rows.extend(cold.rows);
+            } else {
+                deferred.push((output, parts));
+            }
         } else {
             check_bytes(section, &parts, &mut pending)?;
         }
     }
     if !expected.is_empty() {
         return Err("missing DWARF section".into());
+    }
+    if !deferred.is_empty() {
+        replaced::locate(objects, &sections, deferred, &mut pending)?;
     }
     pending.resolve(objects, &sections)
 }

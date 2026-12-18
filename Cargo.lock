@@ -23021,6 +23021,7 @@ dependencies = [
  "bald-validate-groups",
  "bald-validate-invocation",
  "bald-validate-placement",
+ "memchr",
  "miniz_oxide",
  "ruzstd",
 ]

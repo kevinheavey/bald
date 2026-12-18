@@ -34,9 +34,10 @@ pub struct Pool {
     /// Non-contiguous pools cannot use a single section base for objects.
     pub symbols: BTreeMap<(usize, usize, u64), (usize, u64)>,
     pub separate: bool,
-    // Checked current references to edited strings have no address
+    // Checked current references to edited strings, DWARF fields too (`debug`), have no address
     // until the whole current contribution is independently located.
     targets: BTreeMap<(usize, usize, u64), Option<u64>>,
+    debug: BTreeMap<usize, Vec<Rela>>,
     alternatives: BTreeMap<(usize, usize, u64), u64>,
     awaiting: BTreeSet<SectionId>,
 }
@@ -44,8 +45,7 @@ pub struct Pool {
 const SEPARATE: &[u8] = b"rodata.cst32";
 
 impl Pool {
-    /// Rebind whole-section copies after checking their bytes, extents and
-    /// ownership. Preserve pool obligations and discard dead references.
+    /// Rebind whole-section copies after checking bytes, extents and ownership; keep obligations, drop dead references.
     pub fn redirect(&mut self, objects: &[Elf<'_>], copies: &BTreeMap<SectionId, (usize, u64)>) -> Result<(), Error> {
         if self.awaiting.iter().any(|id| !copies.contains_key(id)) {
             return Err(Error::Contradiction("edited strings lack a checked current placement".into()));
@@ -82,7 +82,7 @@ impl Pool {
                     pending.remove(&id);
                 }
             }
-            for r in &obj.relas {
+            for r in obj.relas.iter().chain(self.debug.get(&file).into_iter().flatten()) {
                 let Some(address) = self.targets.get_mut(&(file, r.section, r.offset)) else { continue };
                 let s =
                     obj.symbols.get(r.symbol).ok_or_else(|| Error::Unsupported("missing merged copy symbol".into()))?;
@@ -627,7 +627,8 @@ pub fn check_pool(
     retired: &BTreeMap<SectionId, &[u8]>,
     debug: Option<&BTreeMap<usize, Vec<Rela>>>,
 ) -> Result<Pool, Error> {
-    let mut pool = Pool { output_size: plain_rodata_size, ..Pool::default() };
+    let mut pool =
+        Pool { output_size: plain_rodata_size, debug: debug.cloned().unwrap_or_default(), ..Pool::default() };
     let mut strings = Strings::default();
     let mut edited = Strings::default();
     let mut constants = fixed::Fixed::default();
