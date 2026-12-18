@@ -8187,3 +8187,36 @@ fn gnu_empty_generated_at_section_leaves_no_load_offset() {
         assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{pattern}\n{phdrs}");
     }
 }
+
+/// An empty section placed inside the previous one (`.text.f2 0x10100 : {
+/// . = ALIGN(16); }` over `.rodata`, or `.data.b 0x11080` over `.data`)
+/// joins that section's LOAD, as BFD moves its load address to the LOAD's
+/// end. It started a LOAD of its own over the text page, which the kernel
+/// mapped again from another file page, or truncated the data LOAD's file
+/// size at its address, so the rest of `.data` read as zeros.
+#[test]
+fn gnu_empty_section_inside_the_previous_one_keeps_its_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "e.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n add w(%rip), %edi\n mov $60, %eax\n syscall\n\
+         .section .text.f2,\"ax\"\nret\n.section .rodata,\"a\"\n.fill 0x100,1,1\n\
+         .data\nv: .long 40\n.fill 0x100,1,0\n.section .data.b,\"aw\"\nw: .long 2\n.bss\n.zero 0x100\n",
+    );
+    for (name, script) in [
+        (
+            "code",
+            "SECTIONS { . = 0x10000; .text : { *(.text*) } .text.f2 0x10100 : { . = ALIGN(16); }\n\
+             .rodata : { *(.rodata) } .data : { *(.data*) } .bss : { *(.bss) } }\n",
+        ),
+        (
+            "data",
+            "SECTIONS { . = 0x10000; .text : { *(.text*) } .rodata : { *(.rodata) } . = ALIGN(0x1000);\n\
+             .data : { *(.data*) } .data.b 0x11080 : { . = ALIGN(32); } .bss : { *(.bss) } }\n",
+        ),
+    ] {
+        let exe = link_ok(&t, name, script, &["-flavor", "ld.bfd"]);
+        let phdrs = readelf_ok(&["-lW"], &exe);
+        assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{name}\n{phdrs}");
+    }
+}

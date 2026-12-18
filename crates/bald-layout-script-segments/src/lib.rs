@@ -125,11 +125,9 @@ impl<'a> LoadExtent<'a> {
     fn of(section: &'a OutputSection) -> Option<Self> {
         (!is_tbss(section)).then_some(Self(section))
     }
-
     fn advance(self, cursor: &mut u128) {
         *cursor = u128::from(self.0.lma.get()) + u128::from(self.0.size);
     }
-
     fn memory_end(self) -> u64 {
         self.0.addr + self.0.size
     }
@@ -289,12 +287,14 @@ fn layout_retained(
     for &(position, s) in &sections {
         let o = &outsecs[s];
         // TLS NOBITS occupies the thread block, not the process image. It
-        // neither starts a LOAD nor changes the previous file-backed end.
-        if is_tbss(o) {
-            if policy.rules.lld.is_none()
-                && last.is_some_and(|(lma, vma, size, _)| {
-                    lma.wrapping_sub(vma) == o.lma.get().wrapping_sub(o.addr)
-                        && vma.wrapping_add(size).saturating_sub(1) / page == o.addr / page
+        // neither starts a LOAD nor changes the previous file-backed end; nor does an empty GNU
+        // section inside the previous one (BFD moves its LMA to that LOAD's end, past overlap).
+        let (tbss, gnu) = (is_tbss(o), policy.rules.lld.is_none());
+        let same = |(lma, vma, ..): (u64, u64, u64, bool)| lma.wrapping_sub(vma) == o.lma.get().wrapping_sub(o.addr);
+        if tbss || gnu && o.size == 0 && last.is_some_and(|l| same(l) && o.lma.get().wrapping_sub(l.0) < l.2) {
+            if gnu
+                && last.is_some_and(|l @ (_, vma, size, _)| {
+                    same(l) && (!tbss || vma.wrapping_add(size).saturating_sub(1) / page == o.addr / page)
                 })
                 && let Some(group) = groups.last_mut()
             {
@@ -604,7 +604,7 @@ fn layout_retained(
             } else {
                 o.offset = FileOffset::new(section_offset);
                 let filesz = section_offset + o.size - segment.offset;
-                segment.filesz = if declared { segment.filesz.max(filesz) } else { filesz };
+                segment.filesz = if declared || o.size == 0 { segment.filesz.max(filesz) } else { filesz };
                 offset = offset.max(section_offset + o.size);
             }
             // `.tbss` takes no room in the segment, not even its address.
