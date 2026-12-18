@@ -392,57 +392,14 @@ impl Layout {
         Ok((offsets, cursor))
     }
 
-    /// Whether `.bss` holds each file's contributions as one block. NOBITS
-    /// has no padding to tell that from ordinary placement when both extents
-    /// fit. Bald's serial binning (small links) places each section as GNU
-    /// ld does, its parallel binning each file's block at the block's
-    /// strongest alignment (bald_layout_bin_core), in either mode: in GNU
-    /// mode the final word rounding can absorb a block's gap (bald-elf's own
-    /// .bss), and in LLD mode a gap can move (Clang debug's ordinary .bss put
-    /// one in front of a 32-byte-aligned COMDAT section and came to the same
-    /// extent). A symbol of the first member the two place apart decides;
-    /// without one, LLD mode takes the blocks. Every symbol and relocation is
-    /// then checked against the choice.
+    /// Whether `.bss` holds each file's contributions as one block.
     fn chunked_bss(&self, objects: &[Elf<'_>], image: &Elf<'_>) -> Result<bool, Error> {
-        let Some((index, out)) = image.sections.iter().enumerate().find(|(_, s)| s.name == b".bss") else {
-            return Ok(false);
-        };
-        let fits = |extent: u64| {
-            if self.gnu {
-                out.addr.checked_add(extent).and_then(|v| v.checked_next_multiple_of(8))
-                    == out.addr.checked_add(out.size)
-            } else {
-                out.size == extent
-            }
-        };
         let (grouped, extent) = self.grouped(objects, b".bss")?;
-        if !fits(self.sizes.get(&b".bss"[..]).copied().unwrap_or(0)) {
-            return Ok(true);
-        }
-        if !fits(extent) {
-            return Ok(false);
-        }
-        for (&(file, member), &chunked) in &grouped {
-            let Some(&(_, ordinary)) = self.offsets.get(&(file, member)).filter(|(_, at)| *at != chunked) else {
-                continue;
-            };
-            let defined = objects[file].symbols.iter().filter(|s| s.section == member && s.kind != 3 && s.kind != 4);
-            for symbol in defined.filter(|s| !s.name.is_empty()) {
-                let placed = |start: u64| {
-                    let address = out.addr.checked_add(start).and_then(|a| a.checked_add(symbol.value));
-                    image
-                        .symbols
-                        .iter()
-                        .any(|s| s.name == symbol.name && s.section == index && Some(s.value) == address)
-                };
-                match (placed(ordinary), placed(chunked)) {
-                    (true, false) => return Ok(false),
-                    (false, true) => return Ok(true),
-                    _ => {}
-                }
-            }
-        }
-        Ok(!self.gnu)
+        let ordinary = self.sizes.get(&b".bss"[..]).copied().unwrap_or(0);
+        let apart = grouped.iter().filter_map(|(&id, &block)| {
+            self.offsets.get(&id).map(|&(_, plain)| (id, plain, block)).filter(|&(_, plain, _)| plain != block)
+        });
+        Ok(bald_validate_nobits::blocks(objects, image, self.gnu, (ordinary, extent), apart))
     }
 
     pub fn live(&self) -> impl Iterator<Item = (Input, &'static [u8])> + '_ {

@@ -23244,6 +23244,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-nobits"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
+
+[[package]]
 name = "bald-validate-paths"
 version = "0.1.0"
 dependencies = [
@@ -23275,6 +23282,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-history",
+ "bald-validate-nobits",
  "bald-validate-section-family",
  "object",
 ]
