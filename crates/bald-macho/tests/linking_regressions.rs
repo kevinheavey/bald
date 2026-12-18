@@ -494,3 +494,32 @@ fn islands_between_unwound_functions_keep_their_unwind_entries() {
         assert!(info.contains(&format!("function offset=0x{at:08x}")), "_far{i} at {at:#x}: {info}");
     }
 }
+
+#[test]
+fn relocation_errors_follow_input_order_across_workers() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let target = "arm64-apple-macos11";
+    // The first job succeeds slowly. Workers can find errors in later
+    // batches before the first worker reaches the second object.
+    let slow = t.cc_for(target, "slow.s", ".text\n.globl _main\n_main:\n.rept 22000\nbl _ok\n.endr\nret\n");
+    let errors: Vec<_> =
+        (0..11).map(|i| t.cc_for(target, &format!("bad{i}.s"), ".text\nbl _unaligned\nret\n")).collect();
+    let defs = t.cc_for(
+        target,
+        "defs.s",
+        ".text\n.globl _ok\n_ok: ret\n.data\n.p2align 3\n.byte 1\n.globl _unaligned\n_unaligned: .quad 0\n",
+    );
+    let objects: Vec<_> = std::iter::once(&slow).chain(&errors).chain([&defs]).map(PathBuf::as_path).collect();
+    for threads in ["1", "4"] {
+        let (_, output) = link(
+            &t,
+            "errors",
+            "arm64",
+            &objects,
+            &["-static", "-e", "_main", "--no-incremental", "-thread_count", threads],
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(stderr.contains("bad0.o: BRANCH26 out of range"), "{stderr}");
+    }
+}

@@ -110,7 +110,9 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         }
         check_tlv_got(&context)?;
         tls::check(par, &context, &jobs, arch)?;
-        par.into_iter(jobs).try_for_each(|(object_index, section_index, placement)| -> Result<()> {
+        // Jobs are in input order. A later error may stop work to its
+        // right, but must not cancel an earlier job still being relocated.
+        let error = par.into_iter(jobs).find_map_first(|(object_index, section_index, placement)| {
             // SAFETY: every job owns its placement's non-overlapping range.
             let output = unsafe { view.as_mut_slice() };
             let object = &objects[object_index.index()];
@@ -124,9 +126,12 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
                 Arch::Arm64 => apply_relocs_arm64(output, &context, object_index, section_index, placement),
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
                 Arch::Arm => bald_macho_reloc::arm::apply(output, &context, object_index, section_index, placement),
-            }?;
-            Ok(())
-        })?;
+            }
+            .err()
+        });
+        if let Some(error) = error {
+            return Err(error);
+        }
     }
 
     if optimize_hints && arch == Arch::Arm64 {
