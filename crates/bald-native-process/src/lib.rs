@@ -96,7 +96,7 @@ fn run<const PE_FRONTEND: bool>(
         bald_execution::set_process_maximum(maximum);
     }
     let argv: Vec<&str> = arguments.iter().collect();
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     if isolated.is_none()
         && let [worker @ (bald_c2_driver::INDEX_WORKER | bald_c2_driver::CODEGEN_WORKER)] = argv.as_slice()
         && std::env::args_os().skip(1).eq([*worker])

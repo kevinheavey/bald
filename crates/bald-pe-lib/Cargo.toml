@@ -24,7 +24,7 @@ bald-native-types.workspace = true
 [lints]
 workspace = true
 
-[target.'cfg(all(windows, target_arch = "x86_64"))'.dev-dependencies]
+[target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dev-dependencies]
 tempfile.workspace = true
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",

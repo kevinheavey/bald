@@ -32,9 +32,26 @@ pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
     )
 }
 
+/// Hostarm64 uses its own compiler binaries. A matching Hostx64
+/// version number alone says nothing about this interface.
+pub fn host_arm64(version: [u16; 4], machine: u16) -> bool {
+    machine == 0xaa64 && matches!(version, [19, 44, 35230, 0] | [19, 52, 37032, 0])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::host_x64;
+    use super::{host_arm64, host_x64};
+
+    #[test]
+    fn native_arm64_has_its_own_target_and_version_checks() {
+        for version in [[19, 44, 35230, 0], [19, 52, 37032, 0]] {
+            assert!(host_arm64(version, 0xaa64));
+            assert!(!host_arm64(version, 0x8664));
+            assert!(!host_arm64(version, 0x14c));
+        }
+        assert!(!host_arm64([19, 44, 35217, 0], 0xaa64));
+        assert!(!host_arm64([19, 52, 37032, 1], 0xaa64));
+    }
 
     #[test]
     fn match_the_full_patch_and_target() {

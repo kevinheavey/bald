@@ -30,7 +30,7 @@ fn value<'a>(block: &'a [u8], key: &str, unit: usize) -> Result<&'a [u8]> {
 }
 
 pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
-    ensure!(dll.is_absolute(), "set BALD_C2_DLL to the absolute path of a trusted Hostx64 c2.dll");
+    ensure!(dll.is_absolute(), "set BALD_C2_DLL to the absolute path of a trusted c2.dll for this host");
     let path = wide(dll)?;
     // SAFETY: path is NUL terminated, block is allocated with the reported length.
     let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), &mut 0) };
@@ -56,11 +56,12 @@ pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
     // A disposable validation build accepts only the compiler specified
     // at build time, never a version supplied by a linker invocation.
     let supported = match option_env!("BALD_INTERNAL_C2_VERSION") {
+        _ if cfg!(target_arch = "aarch64") => bald_c2_symbols::version::host_arm64(version, machine),
         Some(candidate) => machine == 0x8664 && a == 19 && b >= 29 && candidate == format!("{a}.{b}.{c}.{d}"),
         None => bald_c2_symbols::version::host_x64(version, machine),
     };
     if !supported {
-        if machine == 0x8664 && a == 19 && b >= 29 {
+        if cfg!(target_arch = "x86_64") && machine == 0x8664 && a == 19 && b >= 29 {
             return Err(crate::UnknownPatch(version).into());
         }
         anyhow::bail!("unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");

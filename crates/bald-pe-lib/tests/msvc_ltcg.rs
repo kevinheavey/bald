@@ -1,6 +1,6 @@
 //! Reuse the same embedded PE linker and replace the same paths between links.
 //! Only the compiler should run in the sibling process.
-#![cfg(all(windows, target_arch = "x86_64"))]
+#![cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 
 use bald_pe_lib::{LinkOptions, link};
 use std::fs;

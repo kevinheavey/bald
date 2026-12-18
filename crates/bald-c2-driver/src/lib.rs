@@ -10,7 +10,7 @@ pub const INDEX_WORKER: &str = bald_c2::INDEX_WORKER;
 pub const CODEGEN_WORKER: &str = "--bald-c2-codegen-worker";
 const REQUEST: &str = "@inputs.c2";
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn companion(error: anyhow::Error) -> Result<Command> {
     let Some(bald_c2::UnknownPatch([a, b, c, d])) = error.downcast_ref() else { return Err(error) };
     let name = format!("bald-c2-bc26-x64-{a}.{b}.{c}.{d}.exe");
@@ -21,7 +21,7 @@ fn companion(error: anyhow::Error) -> Result<Command> {
     Ok(Command::new(path))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn index_worker() -> Result<()> {
     match bald_c2::index_worker() {
         Ok(()) => Ok(()),
@@ -29,7 +29,7 @@ pub fn index_worker() -> Result<()> {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn codegen_worker() -> Result<()> {
     if let Err(error) = bald_c2::codegen_worker() {
         // A separately validated patch can take over before any requests.
@@ -69,7 +69,7 @@ pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
     fs::read(dir.join("index.c2")).context("missing MSVC /GL index worker output")
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
     let host = std::env::current_exe()?;
     // Only Bald's command-line frontends implement INDEX_WORKER. Relaunching
@@ -80,7 +80,7 @@ fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
     embedded_command(&host)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn embedded_command(host: &Path) -> Result<Command> {
     fn identity(path: &Path) -> Result<(u64, u64)> {
         let file = fs::File::open(path)?;
@@ -95,14 +95,14 @@ fn embedded_command(host: &Path) -> Result<Command> {
     Ok(Command::new(worker))
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn index_command(_: bool, requests: &[u8]) -> Result<Command> {
     wine(u16::from_le_bytes(requests.get(4..6).context("invalid C2 index request")?.try_into()?))
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn wine(machine: u16) -> Result<Command> {
-    ensure!(!cfg!(windows), "MSVC /LTCG requires an x64 Windows host");
+    ensure!(!cfg!(windows), "MSVC /LTCG requires an x64 or ARM64 Windows host");
     let helper = std::env::current_exe()?.with_file_name("bald-c2.exe");
     ensure!(helper.is_file(), "MSVC /LTCG requires the Windows bald-c2.exe beside Bald");
     let dll = bald_c2::compiler(machine)?;
@@ -130,7 +130,7 @@ pub fn generate(
         ensure!(path.is_absolute(), "MSVC LTCG requires an absolute backend path");
         (Command::new(path), REQUEST)
     } else {
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
         if one_shot {
             let error = match bald_c2::native(dir, manifest, resolver, phase) {
                 Ok(generated) => return Ok(generated),
@@ -143,7 +143,7 @@ pub fn generate(
             // in a fresh worker for each embedded link.
             (embedded_command(&std::env::current_exe()?)?, CODEGEN_WORKER)
         }
-        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        #[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
         {
             let _ = one_shot;
             let machine = u16::from_le_bytes(manifest.get(4..6).context("invalid C2 manifest")?.try_into()?);
@@ -175,7 +175,7 @@ pub fn generate(
     Generated::read(dir)
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
 fn embedded_compilation_never_starts_the_host_or_an_alias() {
     let dir = tempfile::tempdir().unwrap();

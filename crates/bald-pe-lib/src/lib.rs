@@ -19,7 +19,7 @@
 //! With `default-features = false`, no LLVM is needed and LLVM bitcode
 //! inputs are unavailable. MSVC `/GL` support is independent of this feature.
 //!
-//! On x64 Windows, place a matching `bald-pe.exe` beside the host application
+//! On x64 and ARM64 Windows, place a matching `bald-pe.exe` beside the host application
 //! for automatic MSVC `/GL` links. The library runs the compiler there so its
 //! handles and memory are released after every link. Applications that use
 //! [`LinkOptions::with_isolated_linker`] already provide the executable.

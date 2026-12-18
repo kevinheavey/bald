@@ -6,7 +6,7 @@ retries input loading once when native extraction reaches a whole-program
 object. An unused indexed member does not trigger the retry. `/LTCG:OFF`
 disables automatic detection.
 
-For supported toolsets, x64 Windows Bald loads Microsoft's `c2.dll` directly.
+The Windows CLI loads Microsoft's `c2.dll` directly on x64 and ARM64.
 Linux Bald runs the same Rust backend in a Windows companion under Wine.
 Bald writes the PE image in both cases. Native-only inputs skip C2 entirely.
 The automatic path follows `/DEFAULTLIB` from the command line and selected
@@ -20,7 +20,7 @@ precedence for callers that already supply a backend.
 
 ## Direct C2 backend
 
-Use Hostx64 tools from a matching Visual Studio installation. Bald
+Use tools from a matching Visual Studio installation. Bald
 checks the [exact DLL file version](../crates/bald-c2-symbols/src/version.rs) and target
 before loading C2. The toolset directory can stay the same across patches.
 For example, 14.44.35207 contains both tested 19.44 versions in different
@@ -36,6 +36,12 @@ and ARM64. Use the matching target's DLL and libraries.
 | VS 2022 | 19.40.33821.0, 19.41.34123.0, 19.42.34444.0, 19.43.34810.0, 19.44.35217.0, 19.44.35230.0 |
 | VS 2026 | 19.50.35741.0, 19.51.36263.0, 19.52.37032.0, 19.53.37101.0 |
 
+Native Windows ARM64 Bald accepts Hostarm64 C2 **19.44.35230.0** and
+**19.52.37032.0** for ARM64 output. Use the x64 build of Bald for x86
+or x64 output. Compiler file versions are checked separately for each
+host. Even for the same ARM64 output and toolset, changing the compiler
+host triggers a fresh incremental build.
+
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
 backend with its matching toolset instead. Keep the toolset's
 `mspdbcore.dll` beside C2. VS 2026 requires it at startup. Earlier toolsets
@@ -46,11 +52,12 @@ separate validation.
 
 ### Windows
 
-Use a matching x64 Native Tools PowerShell prompt. Bald finds the
-Hostx64 compiler under `VCToolsInstallDir` for the target encoded in the
-objects. No extra executable is required. To select a trusted installation
-outside that environment, set `BALD_C2_DLL` to the absolute path of its
-matching compiler DLL.
+Use a matching Native Tools PowerShell prompt. Bald finds the compiler
+under `VCToolsInstallDir` using the running linker's architecture
+(`Hostx64` or `Hostarm64`) and the target encoded in the objects.
+The CLI needs no extra executable. To select a trusted installation outside
+that environment, set `BALD_C2_DLL` to the absolute path of its matching
+compiler DLL.
 
 ```powershell
 cargo build -p bald-pe --no-default-features
@@ -81,7 +88,7 @@ returns, including on a cache hit or a duplicate definition. The
 host, rewrites the inputs and checks for sustained handle growth.
 
 To compare process memory and handle counts on Windows, run from a
-Visual Studio x64 Native Tools PowerShell. The test alternates two inputs
+Visual Studio Native Tools PowerShell. The test alternates two inputs
 and checks their exit codes at the beginning and end of each series.
 The three series share a host, so compare the change within each series.
 
@@ -555,7 +562,7 @@ and matching launcher, install Unicorn 2.1.4 in the Python environment,
 and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
 probe executes just the CRT-free entry in Unicorn.
 
-To exercise the target CRT, select Hostx64 tools and the x86 or ARM64
+To exercise the target CRT, select the matching tools and x86 or ARM64
 libraries in a Visual Studio cross tools prompt. Build into a new directory
 and run the images on a Windows host that supports that architecture.
 
@@ -566,8 +573,11 @@ python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --pdbutil llvm-pdbu
 
 The Windows workflow runs the x86 images on Windows Server 2025 and
 transfers only the ARM64 test executables to Windows 11 on Arm. Both
-sets cover a C++ caller with the dynamic and static CRT, then incremental
-links with a static library. Replacing a member changes the expected sum
+sets cover a C++ caller with the dynamic and static CRT, a lazy
+`/start-lib` input and incremental links with a static library. The
+[native ARM64 job](../scripts/ci/windows-ltcg-arm64.ps1) also builds
+and runs this suite with the ARM64 linker and native compiler.
+Replacing a member changes the expected sum
 and process exit code from 42 to 46. The PDB must record the current
 checksum of that source, even when C2 inlines the entire function.
 
