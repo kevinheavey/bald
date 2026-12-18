@@ -305,13 +305,13 @@ def weak_archive(work, driver, cold_selected, fault=None, checks=None):
                 recovery = "bald: fast relink declined"
             elif fault in ("missing", "quiet-missing"):
                 ledger.unlink()
-                recovery = "the archive ledger does not match the committed output"
+                recovery = "the re-placement state does not match the committed output"
             elif fault == "damaged":
                 ledger.write_bytes(previous[:-1] + bytes([previous[-1] ^ 128]))
                 recovery = "the matching re-placement state is malformed"
         if stage == 3 and fault == "replayed":
             ledger.write_bytes(previous)
-            recovery = "the archive ledger does not match the committed output"
+            recovery = "the re-placement state does not match the committed output"
         log = verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted),
                           None if recovery else "replace-link", checks)
         if recovery:
