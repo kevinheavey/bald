@@ -8688,3 +8688,19 @@ fn lld_class_spill_counts_alignment_padding_once() {
     let (_, addr, size) = table.iter().find(|(n, ..)| n == ".ro1").unwrap().clone();
     assert_eq!(addr + size, 0x1050, "{table:?}");
 }
+
+/// Under INSERT, ld.lld honours the address a description of a linker-made
+/// section's own name gives it. Bald ignored the address.
+#[test]
+fn lld_insert_description_addresses_a_linker_made_section() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl f\n.text\nf: mov g@GOTPCREL(%rip), %rax\nret\n.data\n.globl g\ng: .quad 1\n");
+    let exe = link_ok(
+        &t,
+        "insert_got",
+        "SECTIONS { .got 0x900000 : { *(.got) } } INSERT AFTER .data;\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared"],
+    );
+    let table = section_table(&exe);
+    assert!(table.iter().any(|&(ref name, addr, _)| name == ".got" && addr == 0x900000), "{table:?}");
+}
