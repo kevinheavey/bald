@@ -236,6 +236,15 @@ impl<'a> ExprParser for Parser<'a> {
             }
             self.pos = save;
         }
+        // LLD narrows a class reference by the INPUT_SECTION_FLAGS before it.
+        let mut narrow = InputSpec::new(InputSpecId::from_u32(0), FilePattern::any());
+        if !(self.st.lld && self.unquoted_word_is("INPUT_SECTION_FLAGS")) {
+            self.pos = save;
+        } else if self.input_flags(&mut narrow).is_err() || !self.unquoted_word_is("CLASS") {
+            (self.pos, narrow) = (save, InputSpec::new(InputSpecId::from_u32(0), FilePattern::any()));
+        } else {
+            self.pos -= b"CLASS".len();
+        }
         let raw = self.wild_slice()?;
         match std::str::from_utf8(raw).unwrap_or("") {
             "CLASS" if self.st.lld && self.src[self.pos - 1] != b'"' => {
@@ -244,7 +253,11 @@ impl<'a> ExprParser for Parser<'a> {
                 self.expect(")")?;
                 let class =
                     self.st.classes.get_mut(&name).ok_or_else(|| format!("undefined section class '{name}'"))?;
-                out.extend(class.inputs.iter().cloned().map(SecCommand::Input));
+                out.extend(class.inputs.iter().cloned().map(|mut input| {
+                    (input.want_flags, input.reject_flags) =
+                        (input.want_flags | narrow.want_flags, input.reject_flags | narrow.reject_flags);
+                    SecCommand::Input(input)
+                }));
                 class.used = true;
                 self.st.class_references.push(name);
             }

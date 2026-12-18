@@ -8823,3 +8823,23 @@ fn lld_file_pattern_leaves_linker_made_sections_alone() {
     assert_eq!(startup.2, 8, "{table:?}");
     assert!(table.iter().any(|s| s.0 == ".got" && s.2 == 8), "{table:?}");
 }
+
+/// LLD narrows a class reference by the INPUT_SECTION_FLAGS before it. Bald
+/// read `CLASS` there as a file name and refused the class as unreferenced.
+#[test]
+fn lld_flag_narrowed_class_reference_places_its_members() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata.a,\"a\",@progbits\n.byte 1\n\
+         .section .rodata.c,\"ax\",@progbits\n.byte 3\n.section .rodata.d,\"a\",@progbits\n.byte 4\n",
+    );
+    let exe = link_ok(
+        &t,
+        "lld_flag_class",
+        "SECTIONS { CLASS(c) { *(.rodata.c) }\n\
+         .rodata : { *(.rodata.*) INPUT_SECTION_FLAGS(SHF_EXECINSTR) CLASS(c) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(contents(&exe, ".rodata"), [1, 4, 3]);
+}
