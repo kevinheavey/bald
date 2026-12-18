@@ -57,7 +57,6 @@ fn separated_shards_initialize_before_exclusions() {
         let part = s / 2;
         assert!(region_len == sizes[part] as usize);
         let base = bases[s];
-        let region_ptr = region.as_mut_ptr().cast::<Global>();
         let mut ready = [0u64];
         let mut initialized = 0usize;
         for visit in 0..3 {

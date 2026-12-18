@@ -581,7 +581,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let mut ready = vec![0u64; region.len().div_ceil(64)];
         let mut initialized = 0usize;
         let region_len = region.len();
-        let region_ptr = region.as_mut_ptr().cast::<Global<'link>>();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -796,7 +795,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         debug_assert_eq!(initialized, region_len);
         // SAFETY: the walk initialized every global of the region.
-        let globals: &mut [Global<'link>] = unsafe { std::slice::from_raw_parts_mut(region_ptr, initialized) };
+        let globals = unsafe { region[..initialized].assume_init_mut() };
         let undefined = (globals.iter().enumerate())
             .filter(|(_, global)| global.rank == RANK_UNDEF)
             .map(|(index, _)| GlobalId::from_u32(base + index as u32))

@@ -167,10 +167,7 @@ fn scan_sections<'link>(
         attributes_section: None,
         names: Default::default(),
     };
-    let name_lengths = storage.with_arena(|arena| {
-        // SAFETY: one four-byte length per much larger, already-valid Shdr.
-        unsafe { arena.slice_zeroed_trusted_len::<SectionNameLength>(headers.sections.len()) }
-    });
+    let name_lengths = storage.with_arena(|arena| arena.slice_zeroed::<SectionNameLength>(headers.sections.len()));
     let mut names = bald_input_section_classify::NameScan::new(headers.sections, headers.shstrtab, name_lengths)?;
     for (i, shdr) in headers.sections.iter().enumerate() {
         if let Some(ahead) = headers.sections.get(i + 16)
@@ -488,11 +485,7 @@ fn global_symbol_metadata<'link>(
     if let Some(metadata) = prehashed_globals.filter(|metadata| metadata.len() == nglobals) {
         return metadata;
     }
-    let m = storage.with_arena(|arena| {
-        // SAFETY: GsymMeta has the same width as each Sym in the
-        // already-valid suffix that supplies this count.
-        unsafe { arena.slice_zeroed_trusted_len::<GsymMeta>(nglobals) }
-    });
+    let m = storage.with_arena(|arena| arena.slice_zeroed::<GsymMeta>(nglobals));
     for (i, sym) in symbols.symbols[symbols.first_global..].iter().enumerate() {
         let (nm, h, c) = c_str_hash2(name_hash_keys, symbols.strtab, sym.st_name);
         m[i] = GsymMeta {

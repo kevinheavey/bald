@@ -60,3 +60,20 @@ fn script_sysroot_markers_follow_personality() {
         assert_eq!(context.expand_search_dir(Path::new("=lib")), expected);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn lld_script_input_keeps_native_bytes_and_both_separators() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let storage = LinkStorage::new();
+    let cache = CacheHandles::new(None);
+    let context = InputContext::new(&storage, cache.recorder(), false, false, None).with_lld(true);
+    let script = Path::new("a.ld");
+    let input = Path::new(OsStr::from_bytes(b"=/lib/\xff.so"));
+    let plain = context.script_input_path(script, input, &OnceCell::new());
+    assert_eq!(plain.as_os_str().as_bytes(), b"/lib/\xff.so");
+    let context = context.with_sysroot(Some(Path::new("/sdk")));
+    let rooted = context.script_input_path(script, input, &OnceCell::new());
+    assert_eq!(rooted.as_os_str().as_bytes(), b"/sdk//lib/\xff.so");
+}

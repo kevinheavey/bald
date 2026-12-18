@@ -12,9 +12,17 @@ pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
     name.extend_from_slice(&bytes[..end]);
     name.push(b'.');
     name.extend_from_slice(extension.as_bytes());
-    // SAFETY: the prefix is the original OS string, optionally split before
-    // an ASCII dot. A dot and a valid UTF-8 extension are appended.
-    unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(name) }.into()
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(name).into()
+    }
+    #[cfg(not(unix))]
+    {
+        // SAFETY: the native prefix ends at an ASCII dot or the end of
+        // the path, followed by a dot and a UTF-8 extension.
+        unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(name) }.into()
+    }
 }
 
 /// First incompatible GNU option for each target when inputs determine the PE machine.

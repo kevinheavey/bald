@@ -641,19 +641,15 @@ fn build_object_symbols_inner<
         };
     let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
-        // SAFETY: both output records are smaller than each Sym in
-        // the already-valid symbol table supplying this count.
-        let values = unsafe { arena.slice_zeroed_trusted_len::<SymbolValue>(object.symbols.len()) };
-        let symbol_flags = unsafe { arena.slice_uninit_trusted_len::<u8>(object.symbols.len()) };
+        let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
+        let symbol_flags = arena.slice_uninit::<u8>(object.symbols.len());
         let local_symbols = if context.prep.emit_symtab && !context.discard_locals && !split {
             arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity)
         } else {
             &mut []
         };
         let local_indices = if context.prep.record_origins && !split {
-            // SAFETY: local_capacity is bounded by the validated
-            // Sym table and u32 is smaller than Sym.
-            unsafe { arena.slice_zeroed_trusted_len::<u32>(local_record_capacity) }
+            arena.slice_zeroed::<u32>(local_record_capacity)
         } else {
             &mut []
         };

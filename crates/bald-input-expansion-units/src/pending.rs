@@ -134,18 +134,13 @@ fn group<'a, const PLAIN: bool>(
         };
         let prefix = bytes.get(..name.len() + 1)?;
         let encoded = if PLAIN {
-            // The private full-scan certificate proves original-data names.
-            let start = name.as_ptr() as usize - record.member.data.as_ptr() as usize;
-            let end = start + name.len() + 1;
-            debug_assert!(end <= record.member.data.len());
-            // SAFETY: PLAIN is selected only for the original native table.
-            unsafe { record.member.data.get_unchecked(start..end) }
+            let start = name.as_ptr().addr() - record.member.data.as_ptr().addr();
+            // SAFETY: the PLAIN certificate covers the native name and its NUL
+            // terminator in this member, exactly the length of the prefix.
+            unsafe { record.member.data.get_unchecked(start..start + prefix.len()) }
         } else {
-            // Weak/COMDAT/common names can prove membership too, without
-            // claiming PLAIN eligibility or changing any semantic metadata.
             let start = (name.as_ptr() as usize).checked_sub(record.member.data.as_ptr() as usize)?;
-            let end = start.checked_add(name.len())?.checked_add(1)?;
-            let encoded = record.member.data.get(start..end)?;
+            let encoded = record.member.data.get(start..)?.get(..prefix.len())?;
             if encoded.last() != Some(&0) {
                 return None;
             }
@@ -171,19 +166,9 @@ fn equal(left: &[u8], right: &[u8]) -> bool {
         return left == right;
     }
     if length >= 8 {
-        // SAFETY: both slices have the same proven length, at least8.
-        unsafe {
-            left.as_ptr().cast::<u64>().read_unaligned() == right.as_ptr().cast::<u64>().read_unaligned()
-                && left.as_ptr().add(length - 8).cast::<u64>().read_unaligned()
-                    == right.as_ptr().add(length - 8).cast::<u64>().read_unaligned()
-        }
+        left.first_chunk::<8>() == right.first_chunk::<8>() && left.last_chunk::<8>() == right.last_chunk::<8>()
     } else if length >= 4 {
-        // SAFETY: both slices have the same proven length, at least4.
-        unsafe {
-            left.as_ptr().cast::<u32>().read_unaligned() == right.as_ptr().cast::<u32>().read_unaligned()
-                && left.as_ptr().add(length - 4).cast::<u32>().read_unaligned()
-                    == right.as_ptr().add(length - 4).cast::<u32>().read_unaligned()
-        }
+        left.first_chunk::<4>() == right.first_chunk::<4>() && left.last_chunk::<4>() == right.last_chunk::<4>()
     } else {
         left == right
     }

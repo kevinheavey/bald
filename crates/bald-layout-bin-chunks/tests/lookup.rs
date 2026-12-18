@@ -125,3 +125,18 @@ fn mixed_legacy_and_native_lists_keep_the_array_type_in_both_orders() {
         }
     }
 }
+
+#[test]
+fn chunks_keep_their_order_and_mutations_across_spills() {
+    let mut chunks = Chunks::new();
+    assert!(chunks.as_slice().is_empty());
+    for i in 0..33 {
+        let index = chunks.push(first(b".text", ContribRank::ORPHAN, SHT_PROGBITS, 0, i as u64));
+        assert_eq!(index, i);
+        chunks.as_mut_slice()[index].size += 1;
+        assert_eq!(chunks.as_slice().len(), i + 1);
+        for (j, chunk) in chunks.as_slice().iter().enumerate() {
+            assert_eq!(chunk.size, j as u64 + 1);
+        }
+    }
+}

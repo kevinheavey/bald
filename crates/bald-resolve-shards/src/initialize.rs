@@ -15,16 +15,17 @@
     let gidx = ShardGlobalId::from_u32(local);
     let (word, bit) = (gidx.index() / 64, 1u64 << (gidx.index() % 64));
     assert!(gidx.index() < region_len);
-    if ready[word] & bit == 0 {
-        ready[word] |= bit;
+    let slot = &mut region[gidx.index()];
+    let g = if ready[word] & bit == 0 {
         let (name, _) = name_of(file_idx, obj, occ);
-        // SAFETY: in the region (checked above), and not yet
-        // initialized (its bit was clear).
-        unsafe { region_ptr.add(gidx.index()).write(Global::undefined(name)) };
+        let global = slot.write(Global::undefined(name));
+        ready[word] |= bit;
         initialized += 1;
-    }
-    // SAFETY: initialized (its bit is set), and this walk alone
-    // reaches the region.
-    let g = unsafe { &mut *region_ptr.add(gidx.index()) };
+        global
+    } else {
+        // SAFETY: only this shard accesses the region. A set bit records a
+        // completed write to this slot on an earlier visit.
+        unsafe { slot.assume_init_mut() }
+    };
     (gidx, g)
 }

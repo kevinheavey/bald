@@ -145,15 +145,19 @@ pub fn map_path(path: &Path, output: &Path) -> PathBuf {
     let Some(at) = bytes.iter().position(|&b| b == b'%') else {
         return path.to_path_buf();
     };
-    // ASCII is a self-synchronizing boundary in OsStr's encoding; concatenating
-    // complete encoded OsStr values at this boundary preserves its invariants.
-    let mut name = unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[..at]) }.to_os_string();
+    #[cfg(unix)]
+    let (prefix, suffix) = {
+        use std::os::unix::ffi::OsStrExt;
+        (OsStr::from_bytes(&bytes[..at]), OsStr::from_bytes(&bytes[at + 1..]))
+    };
+    #[cfg(not(unix))]
+    // SAFETY: the two halves of the native path meet an ASCII delimiter.
+    let (prefix, suffix) = unsafe {
+        (OsStr::from_encoded_bytes_unchecked(&bytes[..at]), OsStr::from_encoded_bytes_unchecked(&bytes[at + 1..]))
+    };
+    let mut name = prefix.to_os_string();
     name.push(output.as_os_str());
-    if at + 1 == bytes.len() {
-        name.push(".map");
-    } else {
-        name.push(unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[at + 1..]) });
-    }
+    name.push(if suffix.is_empty() { OsStr::new(".map") } else { suffix });
     name.into()
 }
 

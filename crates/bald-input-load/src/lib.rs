@@ -390,26 +390,19 @@ impl<'a> InputContext<'a> {
     /// Absolute INPUT/GROUP names in scripts inside the sysroot are rooted there. Explicit `=` and `$SYSROOT` names request this even in outside scripts.
     pub fn script_input_path(&self, script: &Path, input: &Path, inside: &std::cell::OnceCell<bool>) -> PathBuf {
         if self.lld
-            && let Some(tail) = input.as_os_str().as_encoded_bytes().strip_prefix(b"=")
+            && let Some(tail) = bald_script_text::sysroot_rest(input)
         {
-            // LLD concatenates a separator even when the requested path starts
-            // with one. This spelling is observable in a DSO's DT_NEEDED.
-            // Without a sysroot it only drops the marker.
-            let Some(root) = self.sysroot.as_deref() else {
-                // SAFETY: stripping the ASCII marker preserves native encoding.
-                return PathBuf::from(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(tail) });
-            };
+            // LLD only recognizes the equals marker in INPUT and GROUP.
+            if !input.as_os_str().as_encoded_bytes().starts_with(b"=") {
+                return input.to_path_buf();
+            }
+            // The extra separator even before an absolute tail is observable
+            // in a DSO's DT_NEEDED. Without a sysroot just drop the marker.
+            let Some(root) = self.sysroot.as_deref() else { return tail.to_path_buf() };
             let mut path = root.as_os_str().to_os_string();
             path.push("/");
-            // SAFETY: stripping the ASCII marker preserves native encoding.
-            path.push(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(tail) });
+            path.push(tail.as_os_str());
             return path.into();
-        }
-        if self.lld
-            && (input.as_os_str().as_encoded_bytes().starts_with(b"$SYSROOT")
-                || input.as_os_str().as_encoded_bytes().starts_with(b"${SYSROOT}"))
-        {
-            return input.to_path_buf();
         }
         let root = self.sysroot.as_deref();
         let chroot = self.chroot.as_deref();

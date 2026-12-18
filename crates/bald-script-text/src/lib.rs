@@ -77,9 +77,13 @@ pub fn sysroot_rest(input: &std::path::Path) -> Option<&std::path::Path> {
         .strip_prefix(b"=")
         .or_else(|| bytes.strip_prefix(b"${SYSROOT}"))
         .or_else(|| bytes.strip_prefix(b"$SYSROOT"))?;
+    #[cfg(unix)]
+    let rest: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(rest);
+    #[cfg(not(unix))]
     // SAFETY: the slice comes from as_encoded_bytes and is split only at
     // ASCII boundaries, which cannot split a native multibyte encoding.
-    Some(std::path::Path::new(unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(rest) }))
+    let rest = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(rest) };
+    Some(std::path::Path::new(rest))
 }
 
 /// The filename after a linker script's explicit sysroot prefix, relative to
@@ -98,6 +102,9 @@ pub fn script_parent(script: &std::path::Path) -> &std::path::Path {
             let end = at + usize::from(at == 0 || cfg!(windows) && bytes.get(at.wrapping_sub(1)) == Some(&b':'));
             &bytes[..end]
         });
+    #[cfg(unix)]
+    let parent: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(parent);
+    #[cfg(not(unix))]
     // SAFETY: as_encoded_bytes is split only at an ASCII directory separator.
     let parent = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(parent) };
     std::path::Path::new(parent)
