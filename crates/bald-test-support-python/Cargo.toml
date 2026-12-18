@@ -26,6 +26,7 @@ serde_json = "1"
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { workspace = true, features = ["fs", "resource", "signal", "user"] }
 bald-test-support-par.workspace = true
 libc.workspace = true
 

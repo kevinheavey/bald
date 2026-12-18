@@ -19,10 +19,11 @@ fn modes(triple: &str, flags: &[&str], regular: bool) {
         if !triple.starts_with("wasm") {
             command.arg("--no-fork");
         }
+        let permissions = nix::sys::stat::Mode::from_bits_truncate(mask as libc::mode_t);
         // SAFETY: umask is async-signal-safe and runs only in the child.
         unsafe {
             command.pre_exec(move || {
-                libc::umask(mask as libc::mode_t);
+                nix::sys::stat::umask(permissions);
                 Ok(())
             });
         }

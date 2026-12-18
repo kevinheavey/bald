@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{CString, OsStr};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{Seek, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -69,10 +69,9 @@ fn copy_package(source: &Path, destination: &Path) {
 fn add_devices(root: &Path) {
     for (name, minor) in [("null", 3), ("zero", 5), ("random", 8), ("urandom", 9)] {
         let path = root.join("dev").join(name);
-        let name = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
-        // SAFETY: name is NUL terminated and valid for the duration of the call.
-        let result = unsafe { libc::mknod(name.as_ptr(), libc::S_IFCHR | 0o666, libc::makedev(1, minor)) };
-        assert_eq!(result, 0, "{path:?}: {}", std::io::Error::last_os_error());
+        use nix::sys::stat::{Mode, SFlag, makedev, mknod};
+        mknod(&path, SFlag::S_IFCHR, Mode::from_bits_truncate(0o666), makedev(1, minor))
+            .unwrap_or_else(|error| panic!("{path:?}: {error}"));
     }
 }
 
@@ -271,7 +270,7 @@ fn check_removed_backend(root: &mut IsolatedRoot, backend: &Path, build: &Path) 
 #[ignore = "requires Linux root, a packaged Wasm toolchain, patchelf, Clang, and Node"]
 fn packaged_llvm_runs_without_a_host_installation() {
     // SAFETY: geteuid takes no arguments and has no preconditions.
-    assert_eq!(unsafe { libc::geteuid() }, 0, "requires root for the isolated filesystem");
+    assert!(nix::unistd::geteuid().is_root(), "requires root for the isolated filesystem");
     let package = PathBuf::from(std::env::var_os("BALD_TEST_WASM_PACKAGE").expect("set BALD_TEST_WASM_PACKAGE"))
         .canonicalize()
         .unwrap();

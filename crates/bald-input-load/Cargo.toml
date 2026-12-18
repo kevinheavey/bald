@@ -32,7 +32,6 @@ bald-input-io.workspace = true
 bald-input-note.workspace = true
 bald-script-text.workspace = true
 anyhow.workspace = true
-libc.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
@@ -57,3 +56,6 @@ bald-input-page-discard.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { workspace = true, features = ["fs"] }

@@ -31,18 +31,8 @@ int main(void) { printf("lto=%d\n", compute(10)); return compute(10) - 41; }
         cmd.args(["-O2", "-flto"]).args(extra).output_file(&exe).args([&m, &a, &b]);
         // Offering every system-archive member to the plugin must fit an
         // ordinary 256-descriptor limit.
-        #[cfg(unix)]
-        unsafe {
-            use std::os::unix::process::CommandExt;
-            cmd.pre_exec(|| {
-                let limit = libc::rlimit { rlim_cur: 256, rlim_max: 256 };
-                if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
-                    Ok(())
-                } else {
-                    Err(std::io::Error::last_os_error())
-                }
-            });
-        }
+        #[cfg(target_os = "linux")]
+        bald_test_support_drivers::child_limits(&mut cmd, &[(nix::sys::resource::Resource::RLIMIT_NOFILE, 256)]);
         output_ok(&mut cmd, &format!("LTO link ({extra:?})"));
         let res = run(&exe);
         assert_eq!(String::from_utf8_lossy(&res.stdout), "lto=41\n", "extra={extra:?}");

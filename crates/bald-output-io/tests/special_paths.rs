@@ -10,9 +10,8 @@ fn artifacts_write_through_fifos_and_devices() {
     bald_test_support_par::par(|par| {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("report.fifo");
-        let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-        // SAFETY: a NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        use nix::sys::stat::Mode;
+        nix::unistd::mkfifo(&fifo, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
         let reader = {
             let fifo = fifo.clone();
             std::thread::spawn(move || std::fs::read(fifo).unwrap())

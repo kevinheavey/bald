@@ -44,11 +44,11 @@ fn forwards_termination_to_a_running_command() {
         sleep(Duration::from_millis(10));
     }
     let started = marker.exists();
-    // SAFETY: child is the runner process started above and has not been reaped.
-    let signal = unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    use nix::sys::signal::{Signal, kill};
+    let signal = kill(bald_test_support_drivers::child_pid(&child), Signal::SIGTERM);
     let status = wait_child(&mut child, Duration::from_secs(5));
     assert!(started, "command did not start");
-    assert_eq!(signal, 0);
+    signal.unwrap();
     assert_eq!(status.and_then(|status| status.code()), Some(128 + libc::SIGTERM));
 }
 

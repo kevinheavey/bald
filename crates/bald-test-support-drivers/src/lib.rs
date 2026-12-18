@@ -11,6 +11,33 @@ use std::time::{Duration, Instant};
 pub mod gcc;
 pub mod glibc;
 
+/// The positive ID of an unreaped child, suitable for kill or killpg.
+/// Zero and negative IDs have special meanings for Unix signals.
+#[cfg(unix)]
+pub fn child_pid(child: &std::process::Child) -> nix::unistd::Pid {
+    let pid = i32::try_from(child.id()).expect("child PID fits pid_t");
+    assert!(pid > 0);
+    nix::unistd::Pid::from_raw(pid)
+}
+
+/// Apply equal hard and soft limits to a fixture and its descendants.
+#[cfg(target_os = "linux")]
+pub fn child_limits(
+    command: &mut Command,
+    limits: &'static [(nix::sys::resource::Resource, nix::sys::resource::rlim_t)],
+) {
+    // SAFETY: the child only reads a static array and calls setrlimit.
+    // Converting errno to a raw OS error does not allocate.
+    unsafe {
+        command.pre_exec(move || {
+            for &(resource, value) in limits {
+                nix::sys::resource::setrlimit(resource, value, value)?;
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Run test tools that must succeed, preserving their diagnostics at the call site.
 pub trait CheckedCommand {
     /// Select the output of a compiler, assembler or linker.
@@ -258,9 +285,10 @@ pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output,
         }
         if start.elapsed() >= timeout {
             #[cfg(unix)]
-            // SAFETY: process_group(0) made the unreaped child's PID its process group ID.
-            unsafe {
-                libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+            {
+                use nix::sys::signal::{Signal, killpg};
+                // process_group(0) made the unreaped child's PID its process group ID.
+                let _ = killpg(child_pid(&child), Signal::SIGKILL);
             }
             let _ = child.kill();
             break (child.wait().unwrap(), true);
@@ -285,6 +313,20 @@ mod timeout_tests {
     use std::os::unix::net::UnixStream;
     use std::process::Command;
     use std::time::Duration;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn resource_limits_only_apply_to_the_spawned_tool() {
+        use nix::sys::resource::{Resource, getrlimit};
+        let before = getrlimit(Resource::RLIMIT_NOFILE).unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "ulimit -Sn && ulimit -Hn && ulimit -c"]);
+        super::child_limits(&mut command, &[(Resource::RLIMIT_NOFILE, 20), (Resource::RLIMIT_CORE, 0)]);
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"20\n20\n0\n");
+        assert_eq!(getrlimit(Resource::RLIMIT_NOFILE).unwrap(), before);
+    }
 
     #[test]
     #[cfg(target_os = "linux")]

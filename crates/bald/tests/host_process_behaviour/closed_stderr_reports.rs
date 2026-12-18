@@ -6,16 +6,11 @@
 //! status 101 and wrote no output.
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
-use std::os::fd::{FromRawFd, OwnedFd};
 use std::process::{Command, Stdio};
 
 /// The write end of a pipe whose read end is already closed.
-fn closed_pipe() -> OwnedFd {
-    let mut fds = [0; 2];
-    // SAFETY: `fds` has room for both descriptors pipe2 returns.
-    assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
-    // SAFETY: pipe2 succeeded, so both descriptors are open and owned here.
-    let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+fn closed_pipe() -> std::io::PipeWriter {
+    let (read, write) = std::io::pipe().unwrap();
     drop(read);
     write
 }
@@ -37,7 +32,7 @@ fn reports_to_a_closed_stderr_pipe_do_not_fail_the_link() {
             .arg("-o")
             .arg(&out)
             .stdout(Stdio::null())
-            .stderr(Stdio::from(closed_pipe()))
+            .stderr(closed_pipe())
             .status()
             .unwrap();
         assert!(status.success(), "{driver} {option} with a closed stderr pipe: {status}");

@@ -200,9 +200,8 @@ fn interrupt_keeps_a_readable_invalid_report() {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    unsafe {
-        libc::kill(child.id() as i32, libc::SIGINT);
-    }
+    use nix::sys::signal::{Signal, kill};
+    kill(bald_test_support_drivers::child_pid(&child), Signal::SIGINT).unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(2));
     assert_eq!(f.read()["status"], "invalid");
 }

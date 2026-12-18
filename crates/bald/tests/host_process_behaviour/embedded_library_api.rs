@@ -507,9 +507,9 @@ fn embedded_umask_child() {
         return;
     };
     // This test runs alone in a child process, before its host worker starts.
-    unsafe {
-        libc::umask(0o077);
-    }
+    use nix::sys::stat::{Mode, umask};
+    let mask = Mode::S_IRWXG | Mode::S_IRWXO;
+    umask(mask);
     let done = Arc::new(AtomicBool::new(false));
     std::thread::scope(|threads| {
         let stop = done.clone();
@@ -532,7 +532,7 @@ fn embedded_umask_child() {
         }
         done.store(true, Ordering::Release);
     });
-    assert_eq!(unsafe { libc::umask(0o077) }, 0o077);
+    assert_eq!(umask(mask), mask);
 }
 
 #[cfg(unix)]

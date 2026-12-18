@@ -1255,7 +1255,7 @@ dependencies = [
  "anyhow",
  "bald-bench-support",
  "bald-sha256",
- "libc",
+ "bald-test-support-drivers",
  "nix",
  "serde",
  "serde_json",
@@ -6187,6 +6187,7 @@ version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -6292,8 +6293,8 @@ dependencies = [
  "bald-special-output",
  "bald-test-support-par",
  "bald-wrap-rename",
- "libc",
  "memmap2",
+ "nix",
  "rustc-hash",
  "tempfile",
 ]
@@ -14531,8 +14532,8 @@ dependencies = [
  "bald-rayon",
  "bald-special-output",
  "bald-test-support-par",
- "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
@@ -22242,7 +22243,7 @@ version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
  "bald-test-support-dynamic",
- "libc",
+ "nix",
  "shlex",
  "tempfile",
 ]
@@ -22492,6 +22493,7 @@ dependencies = [
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "libc",
+ "nix",
  "serde_json",
  "tempfile",
  "windows-sys",
@@ -23642,7 +23644,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-output-kind",
  "bald-wasm-unresolved",
- "libc",
+ "nix",
 ]
 
 [[package]]

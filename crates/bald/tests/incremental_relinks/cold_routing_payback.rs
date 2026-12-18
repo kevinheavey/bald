@@ -214,7 +214,7 @@ fn valuable_compression_and_disabled_cache_do_not_enter_policy() {
 #[test]
 fn inability_to_invalidate_retains_normal_recording() {
     use std::os::unix::fs::PermissionsExt;
-    if unsafe { libc::geteuid() } == 0 {
+    if nix::unistd::geteuid().is_root() {
         return;
     }
     let dir = &trained_fixture(&[]);
