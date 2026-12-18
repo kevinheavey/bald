@@ -7,7 +7,7 @@ open bald_layout_merge_types
 namespace Relr.Dynamic.TlsLayout.Extracted
 
 abbrev Scan := chain.Chain (core.iter.sources.once.Once OutputSection)
-  (filter.Filter (core.slice.iter.Iter OutputSection) tls_layout_in.closure)
+  (filter_map.FilterMap (enumerate.Enumerate (core.slice.iter.Iter OutputSection)) tls_layout_in.closure)
 abbrev next := chain.Chain.next (IteratorOnce OutputSection) selected
 abbrev Fields := Std.U64 × Std.U64 × Std.U64 × Std.U64 × Std.U64 × Std.U64
 

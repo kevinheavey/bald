@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-from dyn_flow import walk
+from proof_mir import walk
 from proof_mir import graphs
 from lean_replay import lean_command
 from proof_mir import emit_mir

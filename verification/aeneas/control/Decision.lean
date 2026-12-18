@@ -37,4 +37,22 @@ def decisions {E : Type} [DecidableEq E] [Repr E]
     IO Unit :=
   sequences name p bits query (fun b => [answer b]) sites r sensitive
 
+/-- Exchange two named arms of a multiway match. Check that the original
+observation holds and that this change breaks it. -/
+def rejectExchange {E : Type} [DecidableEq E] [Repr E] (p : Program) (pc : Nat)
+    (a b : String) (expected : List (List E)) (sites : List (Site E)) (r : Region) :
+    IO Unit := do
+  check "match" p expected sites [] r
+  let some (some block) := p[pc]? | throw (IO.userError s!"missing bb{pc}")
+  let .switch test cases other := block.exit | throw (IO.userError s!"not a switch at bb{pc}")
+  let target := fun (s : String) => (cases.filter fun c => label (.arm c.1) == s).map Prod.snd
+  let [x] := target a | throw (IO.userError s!"expected one {a} arm")
+  let [y] := target b | throw (IO.userError s!"expected one {b} arm")
+  let changed := cases.map fun (k,t) =>
+    let key := label (.arm k)
+    (k, if key == a then y else if key == b then x else t)
+  let q := p.set! pc (some { block with exit := .switch test changed other })
+  if let some ws := words q r sites [] then
+    if same ws expected then throw (IO.userError s!"insensitive to {a} / {b} at bb{pc}")
+
 end Observe

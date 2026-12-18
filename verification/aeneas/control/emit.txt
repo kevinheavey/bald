@@ -10,7 +10,7 @@ output-dyn-records +fast tls::symbolic_tpoff
 output-dyn-records +tls tls::write_impl
 output-dyn-relocs +dynamic bald_output_dyn_relocs::write_dynamic_impl
 output-dyn-relocs +ifunc bald_output_dyn_relocs::write_ifunc_records
-output-dyn-relocs imports bald_output_dyn_relocs::write_imports_and_ifuncs
+output-dyn-relocs +imports bald_output_dyn_relocs::write_imports_and_ifuncs
 output-dyn-relocs +copyRel write_imports_and_ifuncs::{impl * for *::{closure#2}<*>}::call
 output-dyn-relocs +iplt bald_output_dyn_relocs::write_iplt
 output-plt +jump PltSymbols<*>}::jump_slot

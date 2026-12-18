@@ -85,10 +85,11 @@ def main : IO Unit := do
   rejectChanges data_fn_fast (fun t => matchesRow {fast := t} (.fast 11 7 3))
     [(29,"_70",.binary (.shl .panic) (.move "_71" .u64) (.int .i32 24))]
   rejectChanges data_fn_put Lifecycle.stride
-    [(8,"_15",.binary (.add .panic) (.copy "_14" .usize) (.int .usize 16))]
+    [(8,"_15",.binary (.add .panic) (.copy "_14" .usize) (.int .usize 16)),
+     (11,"_20",.binary (.add .panic) (.copy "(*_3)" .usize) (.int .usize 16))]
   let push (x y : String) := Rhs.call "bald_output_dyn_tables::table::push"
     [.move x .other, .read "bald_elf_types::DT_INIT" .i64, .move y .u64]
   rejectChanges data_fn_emitTags (fun t => (Lifecycle.tags t 1 2 (3,4) (5,6) (7,8)).isSome)
     [(95,"_189",push "_190" "_192"), (103,"_217",.use (.copy "(*_218).addr" .u64)),
      (91,"_181",push "_182" "_184")]
-  IO.println "Checked 20 RELA constructors, lifecycle tags, GOT stores and 21 mutations."
+  IO.println "Checked 20 RELA constructors, lifecycle tags, GOT stores and 22 mutations."

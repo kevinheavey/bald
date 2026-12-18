@@ -38,7 +38,13 @@ The names below belong to `Relr.Dynamic.TlsLayout`.
   a zero pointer. `Extracted.reservation` proves `has_tls_sections_in`
   for every input slice. Both include the Rust input and NOBITS tests.
   [IteratorStream](../verification/aeneas/IteratorStream.lean) follows
-  the slice, filter, once and chain states through the first exhaustion.
+  the input slice, once and chain states through the first exhaustion.
+  [IteratorIndex](../verification/aeneas/IteratorIndex.lean) and
+  [DynTlsFilter](../verification/aeneas/DynTlsFilter.lean) follow the
+  enumerated slice through `filter_map`. A section assigned to PT_TLS
+  by index is included even when empty. The proof allows any member list,
+  including duplicates, and checks membership before removing any sections.
+  `Mir.ordinary` recovers the original model for an empty member list.
 
 * `selection` and `absent` distinguish contributions to the size
   calculation from the decision to reserve a program header. GNU can

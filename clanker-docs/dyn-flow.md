@@ -17,7 +17,7 @@ The other writer proofs check specific decisions listed below.
   lookup results, when the indexed-address shortcut fires, no TLS entry
   was appended. `allocatedRefines` uses this result to justify skipping
   the scan. Manually constructed tables need the invariant explicitly.
-* `selected` compares a generated control expression against a separate
+* `selected` compares the writer decision model against a separate
   TLS policy. The expression handles global versus local targets,
   interposability, loader availability, shared objects, lld compatibility,
   the optional descriptor layout, PLT versus data passes, and missing
@@ -58,24 +58,29 @@ The other writer proofs check specific decisions listed below.
 
 ## How the check works
 
-[The extractor](../verification/dyn_flow.py) compiles six production
-crates with the workspace Rust compiler. It fingerprints 36 dev MIR bodies
-including the constructors shared with DynEmit. It walks normal successors
-between function entries, iterator boundaries and operation sites. It
-specializes enum discriminants and architecture constants, propagates
-boolean assignments, and follows both successors of run-time conditions.
-The [generated Lean](../verification/DynFlowMir.lean) contains the resulting
-branches. Any unrecognized switch or uncut cycle in a traversed region fails
-extraction.
+Run `scripts/check-aeneas.sh /path/to/aeneas`. The
+[manifest](../verification/aeneas/control/flow.txt) extends the writer
+selection in [emit.txt](../verification/aeneas/control/emit.txt).
+The checks compare the [Lean model](../verification/DynFlowMir.lean)
+with the normal successors and typed writes exported by Aeneas.
 
-With the Lean modules on `LEAN_PATH`, run
-`python3 verification/dyn_flow.py --check`. The repository proof script
-builds the modules and runs this check. After a reviewed compiler or source
-change, `--generate` rewrites the projection subject to the same fingerprints.
+* [GotFlow](../verification/aeneas/control/GotFlow.lean) checks dense and
+  sparse insertion, addend lookup and the symbolic fast path predicates.
+* [FlowSlots](../verification/aeneas/control/FlowSlots.lean) follows the
+  fast path, its failure exits and the ordinary loop over the nine entry
+  kinds in the x86-64 model.
+* [Flow](../verification/aeneas/control/Flow.lean) checks dispatch,
+  import and COPY selection, IFUNC placement, PLT addends and lifecycle
+  tags. The GLOB_DAT, symbolic record and PLT offset equations hold for
+  arbitrary operands under the successful arithmetic model.
 
-The check bypasses the fingerprints for 17 deliberate MIR mutations and
-asks Lean to prove a distinguishing observation for each projected change.
-It also compares a [compiled production probe](../verification/dyn_flow_probe.rs)
+The checks reverse branch successors and change typed operands, including
+the TLS threshold, record widths and symbol sentinels. The mutations run
+after extraction, independently of the source fingerprints.
+With the standalone Lean modules on `LEAN_PATH`, run
+`python3 verification/dyn_flow_native.py`. The repository proof script
+builds these modules and runs the comparison. It compares a
+[compiled production probe](../verification/dyn_flow_probe.rs)
 with [Lean replay](../verification/DynFlowReplay.lean) on 115 configurations.
 The comparison includes the full output buffer and guard bytes, status,
 indexed shortcut, and the caller-visible cursor where present. Cases include
@@ -87,7 +92,7 @@ generic destination failures.
 
 ## Trust boundary
 
-The Rust compiler, MIR parser, association of MIR locals with layout
+The Rust compiler, Charon, Aeneas, association of locals with layout
 inputs and operations, standard library contracts and POD byte order remain
 trusted. The projection checks branch behavior conditional on supplied GOT
 offsets, resolver and symbol values, flag bytes, table lookups and allocation

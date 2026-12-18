@@ -57,3 +57,53 @@ def emit_mir(package, path):
 if __name__ == "__main__":
     package, output = sys.argv[1:]
     emit_mir(package, output)
+
+
+def walk(g, start, cuts, tests, actions=None):
+    """Compose branch decisions to the next cut, including every nested fork."""
+    actions = actions or {}
+
+    def visit(pc, env, path):
+        if pc in cuts:
+            return cuts[pc]
+        check(pc not in path, ("uncut cycle", pc))
+        bb = g[pc]
+        env = env.copy()
+        for s in bb[:-1]:
+            if m := re.fullmatch(r"(_\d+) = (?:const (true|false)|copy (_\d+))", s):
+                if m[2]:
+                    env[m[1]] = int(m[2] == "true")
+                elif m[3] in env:
+                    env[m[1]] = env[m[3]]
+        last = bb[-1]
+
+        def follow(n):
+            return visit(int(n), env, path + [pc])
+
+        if last.startswith("switchInt("):
+            edges = dict(re.findall(r"(\d+|otherwise): bb(\d+)", last))
+
+            def branch(v):
+                return follow(edges.get(str(v), edges["otherwise"]))
+
+            key = re.search(r"switchInt\((?:copy |move )?([^)]*)\)", last)[1]
+            test = tests.get(pc, env.get(key))
+            check(test is not None, ("untranslated test", pc, last))
+            if isinstance(test, int):
+                result = branch(test)
+            else:
+                test, positive, negative = test if isinstance(test, tuple) else (test, 1, 0)
+                yes, no = branch(positive), branch(negative)
+                result = yes if yes == no else f"(if {test} then {yes} else {no})"
+        else:
+            edge = re.search(r"(?:return: |success: |goto -> )bb(\d+)", last)
+            check(edge, ("untranslated terminator", pc, last))
+            result = follow(edge[1])
+        if pc in actions:
+            value = actions[pc]
+            if callable(value):
+                value = value(path)
+            result = value + " (" + result + ")"
+        return result
+
+    return visit(start, {}, [])

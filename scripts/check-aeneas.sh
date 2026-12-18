@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=dfaf29c39901a271ae201e7b71359336e67f61b9
+pin=cc3513a6d328af36e9d47bacf707a6e7eda4952d
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -85,10 +85,12 @@ control() {
     compile DynLayoutMir.lean
     cp "$v"/Dyn{Emit,PltX86}Mir.lean .
     compile DynEmitMir.lean
+    cp "$v/DynFlowMir.lean" .
+    compile DynFlowMir.lean
     compile DynPltX86Mir.lean
     compile ElfExpr.lean
     compile RelaFields.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -207,8 +209,8 @@ requirements() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
     cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
-    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{DynBytes,DynEncodeRefines}.lean .
-    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
+    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{IteratorIndex,DynBytes,DynEncodeRefines}.lean .
+    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir IteratorIndex DynBytes DynEncodeRefines)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in version encoder proof" >&2
         exit 1

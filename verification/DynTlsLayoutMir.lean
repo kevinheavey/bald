@@ -59,6 +59,31 @@ def layout (lld : Bool) (xs : List Section) : Option Header :=
   | [] => none
   | s::ss => some (finish ((s::ss).foldl advance (initial s)))
 
+/-- Script-assigned PT_TLS members retain their original section indices.
+Membership is independent of the size and ordinary flag test. -/
+def includeAt (lld : Bool) (members : List Nat) (i : Nat) (s : Section) :=
+  chosen lld s || members.contains i
+
+def selectedFrom {T : Type} (view : T → Section) (lld : Bool) (members : List Nat) :
+    Nat → List T → List T
+  | _, [] => []
+  | i, s :: ss =>
+    let tail := selectedFrom view lld members (i+1) ss
+    if includeAt lld members i (view s) then s :: tail else tail
+
+def layoutIn (lld : Bool) (members : List Nat) (xs : List Section) : Option Header :=
+  match selectedFrom id lld members 0 xs with
+  | [] => none
+  | s::ss => some (finish ((s::ss).foldl advance (initial s)))
+
+theorem ordinary (lld : Bool) (xs : List Section) : layoutIn lld [] xs = layout lld xs := by
+  have eq (i : Nat) : selectedFrom id lld [] i xs = xs.filter (chosen lld) := by
+    induction xs generalizing i with
+    | nil => rfl
+    | cons x xs ih => cases h : chosen lld x <;> simp [selectedFrom, includeAt, List.filter, ih, h]
+  unfold layoutIn layout
+  rw [eq]
+
 def roundUp (x n : Nat) := (((x + (n - 1)) % limit) &&& ((limit - 1) ^^^ (n - 1)))
 def threadPointer (h : Header) := (roundUp (h.vaddr + h.memsz) h.align)
 

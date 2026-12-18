@@ -106,7 +106,7 @@ check_dynamic_mir() {
     python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
     python3 verification/dyn_requirements.py
-    python3 verification/dyn_flow.py --check
+    python3 verification/dyn_flow_native.py
     python3 verification/dyn_select.py
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_wire.py --replay

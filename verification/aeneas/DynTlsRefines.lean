@@ -60,10 +60,10 @@ def project (r : Option bald_layout_types.TlsInfo × Std.U64) : Option Mir.Heade
 def outcome (h : Option Mir.Header) : Option Mir.Header × Nat :=
   (h, (h.map Mir.threadPointer).getD 0)
 
-theorem found (ss : Slice OutputSection) (lld : Bool) (page : Std.U64) (s : OutputSection)
+theorem found (ss : Slice OutputSection) (lld : Bool) (members : Members) (page : Std.U64) (s : OutputSection)
     (xs : List OutputSection) (safe : ∀ x ∈ s::xs, valid x)
-    {j} (first : selected.next ⟨⟨ss,0⟩,lld⟩ = ok (some s,j)) (tail : Reads selected.next j xs) :
-    tls_layout_in ss .X86_64 page lld ⦃ r =>
+    {j} (first : selected.next ⟨⟨⟨ss,0⟩,0#usize⟩,(lld,members)⟩ = ok (some s,j)) (tail : Reads selected.next j xs) :
+    tls_layout_in ss .X86_64 page (lld,members) ⦃ r =>
       project r = outcome (some (Mir.finish (summary s xs))) ⦄ := by
   have steps := IteratorStream.chain (IteratorOnce OutputSection) selected (once s) tail
   obtain ⟨⟨v,p,o,a,f,m⟩, exec, spec⟩ := walk steps
@@ -78,9 +78,10 @@ theorem found (ss : Slice OutputSection) (lld : Bool) (page : Std.U64) (s : Outp
   obtain ⟨_,subOne,_⟩ := result (Std.U64.sub_spec (x := a) (y := 1#u64) pos)
   obtain ⟨e,add,endVal⟩ := result (Std.U64.add_spec (x := v) (y := n) (by scalar_tac))
   obtain ⟨tp,done,tpVal⟩ := result (align e a power)
-  change core.iter.adapters.filter.Filter.next scan chooseFn _ = _ at first
+  change core.iter.adapters.filter_map.FilterMap.next indexed chooseFn _ = _ at first
   simp only [run] at exec
-  simp [tls_layout_in, core.slice.Slice.iter, Iterator.filter.default, first,
+  simp [tls_layout_in, core.slice.Slice.iter, Iterator.enumerate.trait_default,
+    Iterator.enumerate.default, Iterator.filter_map.default, first,
     bald_address_domains.Lma.get, bald_address_domains.FileOffset.get, core.iter.sources.once.make,
     Iterator.chain.default,
     core.iter.traits.collect.IntoIterator.Blanket.into_iter, exec, sub, lift, subOne, add, done]
@@ -90,25 +91,35 @@ theorem found (ss : Slice OutputSection) (lld : Bool) (page : Std.U64) (s : Outp
 /-- All x86-64 sections selected by the scan have a representable
 exclusive end and zero or power-of-two alignment. No assumption on
 ordering, NOBITS placement, or the existence of a TLS section. -/
-theorem layout (ss : Slice OutputSection) (lld : Bool) (page : Std.U64)
-    (safe : ∀ x ∈ ss.val.filter (keep lld), valid x) :
-    tls_layout_in ss .X86_64 page lld ⦃ r =>
-      project r = outcome (Mir.layout lld (ss.val.map view)) ⦄ := by
-  have read := IteratorStream.filter scan chooseFn lld (keep lld) (choose lld) (slice ss)
-  have same : (ss.val.map view).filter (Mir.chosen lld) =
-      (ss.val.filter (keep lld)).map view := by rw [List.filter_map]; rfl
-  unfold Mir.layout
+theorem layout (ss : Slice OutputSection) (lld : Bool) (members : Members) (page : Std.U64)
+    (safe : ∀ x ∈ selectedSections lld members ss.val, valid x) :
+    tls_layout_in ss .X86_64 page (lld,members) ⦃ r =>
+      project r = outcome (Mir.layoutIn lld (indices members) (ss.val.map view)) ⦄ := by
+  have read := readSections ss lld members 0#usize ss.val (by rfl)
+  have same (ys : List OutputSection) (i : Nat) :
+      Mir.selectedFrom id lld (indices members) i (ys.map view) =
+      (Mir.selectedFrom view lld (indices members) i ys).map view := by
+    induction ys generalizing i with
+    | nil => rfl
+    | cons s xs ih =>
+      simp only [List.map_cons, Mir.selectedFrom, id, ih]
+      split <;> rfl
+  unfold Mir.layoutIn
   rw [same]
-  generalize ss.val.filter (keep lld) = xs at *
+  change Reads selected.next ⟨⟨⟨ss,0⟩,0#usize⟩,(lld,members)⟩
+    (selectedSections lld members ss.val) at read
+  unfold selectedSections at *
+  generalize Mir.selectedFrom view lld (indices members) 0 ss.val = xs at *
   cases xs with
   | nil =>
     cases read with
     | nil stop =>
-      change core.iter.adapters.filter.Filter.next scan chooseFn _ = _ at stop
-      simp [tls_layout_in, core.slice.Slice.iter, Iterator.filter.default, stop, project, outcome]
+      change core.iter.adapters.filter_map.FilterMap.next indexed chooseFn _ = _ at stop
+      simp [tls_layout_in, core.slice.Slice.iter, Iterator.enumerate.trait_default,
+        Iterator.enumerate.default, Iterator.filter_map.default, stop, project, outcome]
   | cons s xs =>
     cases read with
-    | cons first tail => exact found ss lld page s xs safe first tail
+    | cons first tail => exact found ss lld members page s xs safe first tail
 
 #print axioms layout
 #print axioms reservation

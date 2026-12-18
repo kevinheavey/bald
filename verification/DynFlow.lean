@@ -76,7 +76,7 @@ theorem span_exact (word : Nat) (xs : List Entry) :
     CfgMir.span word xs = true ↔
     word = 8 ∧ xs ≠ [] ∧ ∀ i e, xs[i]? = some e →
       e.kind = .tp ∧ external e = true ∧ e.slot = ((xs.headD e).slot + i*8) % 2^64 := by
-  simp [CfgMir.span,List.all_eq_true,Prod.forall,List.mem_enum_iff_getElem?,CfgMir.spanSlot,
+  simp [CfgMir.span,← List.enum_eq_zip_range,List.all_eq_true,Prod.forall,List.mem_enum_iff_getElem?,CfgMir.spanSlot,
     (target _).2,and_assoc]
 
 def fastRows (c : Cfg) (xs : List Entry) : List Emit.Request :=

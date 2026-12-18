@@ -28,6 +28,7 @@ def code (getter : Table) (field : String) (index : Nat) (name : String)
   constant source .u32
 
 def relocation : String → Option Nat
+  | "bald_elf_arch_dynamic::r_glob_dat" => code data_fn_globCode "glob_dat" 1 "GLOB_DAT" data_fn_globNum
   | "bald_elf_arch_dynamic::r_jump_slot" => code data_fn_jumpCode "jump_slot" 2 "JUMP_SLOT" data_fn_jumpNum
   | "bald_elf_arch_dynamic::r_copy" => code data_fn_copyCode "copy" 4 "COPY" data_fn_copyNum
   | "bald_elf_arch_dynamic::r_irelative" => code data_fn_irCode "irelative" 5 "IRELATIVE" data_fn_irNum
@@ -35,6 +36,7 @@ def relocation : String → Option Nat
   | "bald_elf_arch_dynamic::r_tlsdesc" => code data_fn_descCode "tlsdesc" 7 "TLSDESC" data_fn_descNum
   | "bald_elf_arch_dynamic::r_dtpmod" => code data_fn_modCode "dtpmod" 8 "DTPMOD64" data_fn_modNum
   | "bald_elf_arch_dynamic::r_dtpoff" => code data_fn_dtpCode "dtpoff" 9 "DTPOFF64" data_fn_dtpNum
+  | "bald_elf_types::{bald_elf_types::Arch}::reloc_entry_size" => some 24
   | "bald_elf_types::{bald_elf_types::Arch}::word_size" => some 8
   | _ => none
 
@@ -42,6 +44,7 @@ def operand (e : Env) (a : Arg) : Option Nat := (arg e a).map Prod.snd
 
 def evaluate (e : Env) : Rhs → Option Nat
   | .use a => operand e a
+  | .cast .usize (.move p .u64) => e.lookup p
   | .cast .i64 a => operand e a
   | .cast .u32 (.move p .i64) | .cast .u32 (.move p .u64) => (e.lookup p).map (· % 2^32)
   | .cast .u32 (.move p .usize) => e.lookup p -- representable PLT ordinal
