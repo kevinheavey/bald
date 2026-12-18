@@ -7,7 +7,7 @@ import tempfile
 
 from dyn_writer import graphs
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, check
+from proof_mir import ROOT, check
 
 TARGET = Path(__file__).with_name("DynMergeRust.lean")
 CRATES = {

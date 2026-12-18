@@ -2,7 +2,7 @@
 
 The [in-place writer](../crates/bald-elf-replace-tables/src/in_place.rs)
 can update a few records in a large table without rebuilding that table.
-[The translated writer](../verification/RelrSparseMir.lean) follows the
+[The standalone contract](../verification/RelrSparseMir.lean) follows the
 same three passes. It pairs arrivals with holes, appends any remaining
 arrivals and fills the holes that still matter by reading backwards from
 the old tail. A final contiguous write replaces the nonrelative suffix.
@@ -10,9 +10,8 @@ the old tail. A final contiguous write replaces the nonrelative suffix.
 The [Aeneas path](relr-rust-decode.md#mixed-edits) extracts all three
 loops from the production macro and [proves their ordered writes](../verification/aeneas/RelrSparseFill.lean)
 against the shared [compaction plan](../verification/RelrSparsePlan.lean).
-It also checks admission, size, offsets and encoding without the Python
-translator. The MIR check below independently checks the Rust loops
-and their wiring into the surrounding writer.
+It also checks admission, size, offsets and encoding. A second Aeneas
+pass checks their wiring into the surrounding production writer.
 
 ## Which records move
 
@@ -66,19 +65,19 @@ symbolic loader operations or prove symbol resolution.
 
 ## Implementation boundary
 
-[The reader](../verification/relr_sparse_mir.py) recognizes the normal
-control-flow graph of `in_place` and its ten closures in rustc
-1.100.0 dev MIR. It checks call arguments, closure bindings, checked
-arithmetic, switch edges, both donation failure branches and the loop
-back edges. Source positions are replaced by closure identities.
-Comparisons, operand choices, slice starts, range bounds, the suffix
-limit and returned count feed the translation. An unrecognized normal
-block or a difference from the checked-in Lean program fails the check.
-For thirteen synthetic MIR variants, Lean runs the translated programs
-and requires changed observations on concrete inputs. The witnesses
-compare guard decisions at the two boundaries, ordered writes, sizes
-and counts in scenarios forcing donation, growth and suffix retention.
-Another 21 unsupported graph changes are rejected.
+[Tables.lean](../verification/aeneas/control/Tables.lean) observes the
+normal control flow of `in_place` and its closures, extracted from the
+workspace by Aeneas. It checks the three loop back edges, both donation
+failure branches, and the order of suffix writes, capacity admission
+and caller rollback. The manifest also pins every generated operation
+and edge for review when code changes.
+
+[The native probe](../verification/relr_sparse_probe.rs) uses the actual
+ELF parser, iterator, area and queue. It compares return values and every
+staged byte with [the Lean replay](../verification/RelrTableProbe.lean)
+on donation, growth, suffix retention and late refusal. It tests both
+sides of the 4,096-row boundary. Twenty-four changes to the compiled
+Rust must produce different observations.
 
 The input to the index computation is a valid immutable table of
 complete 24-byte records, split at the supplied relative count.
@@ -99,11 +98,6 @@ offsets fit, even on late rejection. Rust allocation and slice validity
 remain separate requirements.
 
 Run `scripts/check-relr-proof.sh` with Lean 4.12.0 and the workspace
-toolchain. With the compiled Lean modules on `LEAN_PATH`, run the
-sparse translation and mutation witnesses separately with
-
-```sh
-out=$(mktemp -d)
-cargo rustc --locked --lib -p bald-elf-replace-tables -- --emit="mir=$out/tables.mir"
-python3 verification/relr_sparse_mir.py --mir "$out/tables.mir" --check
-```
+toolchain for the history and native checks. Run `scripts/check-aeneas.sh ../aeneas`
+and `scripts/check-relr-aeneas.sh ../aeneas` with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork)
+for the production graphs and functional proofs.

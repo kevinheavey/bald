@@ -11,7 +11,7 @@ from dyn_flow import walk
 from dyn_writer import graphs
 from lean_replay import lean_command
 from proof_mir import emit_mir
-from relr_encode_mir import check
+from proof_mir import check
 
 DEST = Path(__file__).with_name("DynPlaceMir.lean")
 PINS = {

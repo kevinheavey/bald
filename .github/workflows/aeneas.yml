@@ -58,3 +58,5 @@ jobs:
           tests/lean_control/check.sh
       - name: Check Bald against fresh Aeneas translations
         run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify RELR and mixed RELA in both overflow modes
+        run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"

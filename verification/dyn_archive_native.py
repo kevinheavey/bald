@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 from lean_replay import lean_command
-from relr_encode_mir import ROOT
+from proof_mir import ROOT
 from link_probe import build_probe
 
 

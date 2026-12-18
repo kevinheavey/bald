@@ -17,7 +17,7 @@ import tempfile
 import dyn_emit
 from dyn_writer import graphs
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, check
+from proof_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynFlowMir.lean")
 PINS = {

@@ -49,27 +49,26 @@ every slot.
 
 ## Crossing the Rust boundary
 
-The build regenerates Lean definitions from the pinned rustc 1.100.0
-textual mid-level intermediate representation (MIR). The narrowly scoped
-Python readers check the expected control flow, operands and calls. A
-change to generated output or an unsupported shape fails the build.
-Review changes to both the reader and the generated program when updating
-the compiler.
+[The Aeneas job](../.github/workflows/aeneas.yml) extracts Lean from Rust
+on each run. The [functional proofs](relr-rust-decode.md#independent-aeneas-proof)
+cover the encoder, settlement, reader, editor and both RELA strategies.
+[Production graph checks](../verification/aeneas/control/Tables.lean)
+follow the calls around the extracted slices. They include both rollback
+paths, iterator back edges, table selection and the count tests.
 
-For example, [the edit reader](../verification/relr_edit_mir.py) traces
-normal paths through classification, retention, routing, staging, finish,
-publication and the rewrite loop. It checks the iterator back edges, both
-rollback paths and checked arithmetic. Its [output](../verification/RelrRustEditMir.lean)
-uses the comparison with the machine's relative kind as a Boolean, stores
+Lean 4.12 still checks the history contracts independently. For example,
+[the editor contract](../verification/RelrRustEditMir.lean) represents
+the comparison with the machine's relative kind as a Boolean, stores
 signed addends modulo 2⁶⁴ and keeps residual records in order. The second
-table consumes those residual records. The history reads the proposed
-packed payload from the queue. Sixteen edit controls check that changes
-either alter the translation or are rejected. These are translator tests.
+table consumes those residual records. [Native witnesses](../verification/relr_native.py)
+compare the compiled code with those contracts and mutate the Rust in
+temporary directories. [Seven block certificates](relr-validate.md)
+also round-trip directly to the workspace compiler's MIR.
 
-Lean checks the translated definitions. The compiler, the translations
-themselves, allocation success and library contracts including sorting and
-iteration remain trusted. The schedule model specifies the allowed ordering
-of byte events. It does not verify Rayon, a filesystem or an OS loader.
+The compiler, Charon, Aeneas, harness boundaries, allocation success and
+library contracts including sorting and iteration remain trusted. The
+schedule model specifies the allowed ordering of byte events. It does
+not verify Rayon, a filesystem or an OS loader.
 [RelrCheck](../verification/RelrCheck.lean) checks the transitive axioms
 of the main results against Lean's standard three logical axioms.
 
@@ -94,6 +93,8 @@ of the main results against Lean's standard three logical axioms.
 
 ## Reproduction
 
+Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
+with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 Run `scripts/check-relr-proof.sh` with Lean 4.12.0 and the workspace
 toolchain. Add `--images` on [Linux x86-64](relr-files.md#reproduction-and-evidence)
 to build the linker and check both file suites. Run

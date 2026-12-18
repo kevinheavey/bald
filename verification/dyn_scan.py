@@ -6,7 +6,7 @@ import re
 import tempfile
 
 import dyn_backend as mir
-from relr_encode_mir import check
+from proof_mir import check
 
 HERE = Path(__file__).resolve().parent
 METHODS = {

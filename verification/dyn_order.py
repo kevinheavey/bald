@@ -8,7 +8,7 @@ import tempfile
 
 from dyn_select import tree
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, check, functions
+from proof_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("DynOrderMir.lean")
 PINS = {

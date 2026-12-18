@@ -3,7 +3,7 @@ import RelrRustEdit
 
 /-!
 Round-trip certificates for the admission, retention, routing and queue
-updates of bald-elf-replace-relr. relr_validate.py checks the renderings
+updates of bald-elf-replace-relr. RelrValidateText.lean checks the renderings
 against rustc. All user data, callback outcomes and queue lengths below
 are symbolic. The block fuel bounds each invocation, not the number of
 records in the table or the number of revisions.

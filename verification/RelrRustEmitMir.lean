@@ -1,4 +1,4 @@
--- Generated from rustc MIR by verification/relr_emit_mir.py.
+-- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
 import RelrStore
 namespace Relr.RustEmit.Mir
 open Store

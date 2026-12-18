@@ -6,11 +6,9 @@ the reader and editor. It runs without the Python translators. The
 separate check described here still binds the Lean 4.12 history to
 the exact text of the workspace compiler's MIR.
 
-Seven functions have a second, independent translation check against
-the dev MIR emitted by rustc 1.100.0. The [original path
-reader](../verification/relr_edit_mir.py) substitutes locals, follows
-branches and recognizes a high-level transaction. An error in those
-steps could make Lean prove a property of the wrong transaction.
+This check uses dev MIR emitted by rustc 1.100.0. The certificates
+provide a second way to check the routing and rollback contracts
+without trusting a symbolic interpreter written outside Lean.
 
 [RelrValidateMir](../verification/RelrValidateMir.lean) gives each
 supported instruction two meanings. One prints its MIR syntax, including
@@ -20,7 +18,7 @@ executes it over locals and the three queues. The
 with typed instruction constructors. They have no arbitrary text fields.
 Block indices come from list positions.
 
-The [checker](../verification/relr_validate.py) selects one body per
+The [checker](../verification/RelrValidateText.lean) selects one body per
 signature, checks the field declarations behind numeric projections and
 copies every nonempty line from the first block through the last block
 into Lean string literals. For each body the Lean kernel checks by
@@ -59,11 +57,9 @@ are distinct from Rust returning a refusal.
 
 Run `scripts/check-relr-proof.sh`. The check uses fresh MIR from
 `bald-elf-replace-relr` and `bald-elf-replace-elf`. It also requires
-seven changed bodies to fail their own reflexivity proofs. To inspect
-the exact generated statements, run
-`python3 verification/relr_validate.py --mir relr.mir --elf elf.mir`
-on those files. A changed MIR shape, including a moved closure
-location, requires review.
+seven altered bodies to differ from the certificates. To inspect the
+exact equalities, see [RelrValidateText](../verification/RelrValidateText.lean).
+A changed MIR shape, including a moved closure location, requires review.
 
 The model assumes rustc emits faithful, well-typed MIR with valid borrows
 and move uses. Immutable references denote values, mutable references

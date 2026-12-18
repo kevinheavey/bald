@@ -10,7 +10,7 @@ import tempfile
 from dyn_flow import walk
 from dyn_writer import declarations, graphs
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, check
+from proof_mir import ROOT, check
 
 DEST = Path(__file__).with_name("DynTlsLayoutMir.lean")
 LAYOUT = "tls_layout_in"

@@ -8,7 +8,7 @@ import tempfile
 
 from link_probe import build_probe
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, check, functions
+from proof_mir import ROOT, check, functions
 
 HERE = Path(__file__).resolve().parent
 DEST = HERE / "DynWireMir.lean"

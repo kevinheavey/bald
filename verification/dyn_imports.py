@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from relr_encode_mir import check, functions
+from proof_mir import check, functions
 
 DEST = Path(__file__).with_name("DynImportsMir.lean")
 PINS = {

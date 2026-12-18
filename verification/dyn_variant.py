@@ -10,7 +10,7 @@ from dyn_flow_file import LOADER
 from dyn_tls_use import build
 from lean_replay import lean_command
 from link_probe import artifacts, HERE
-from relr_encode_mir import ROOT
+from proof_mir import ROOT
 
 
 def assemble(path, name, text):

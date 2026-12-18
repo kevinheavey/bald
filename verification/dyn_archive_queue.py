@@ -8,7 +8,7 @@ import tempfile
 
 from dyn_archive import branch, pins
 from proof_mir import emit_mir
-from relr_encode_mir import ROOT, functions, check
+from proof_mir import ROOT, functions, check
 
 DEST = Path(__file__).with_name('DynArchiveQueueMir.lean')
 FILES = {'queue': ('definition_state', 'settled'), 'worklist': ('queue_file_seeds', 'keeps_seed'),

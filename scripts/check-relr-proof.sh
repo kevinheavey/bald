@@ -334,7 +334,7 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
-for crate in elf image relr tables; do
+for crate in elf relr; do
     python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
 wait "$modules"
@@ -361,16 +361,9 @@ link_mir=$!
     "$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
 ) &
 codec=$!
-python3 verification/relr_validate.py --elf "$out/elf.mir" --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
-python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_decode_tables.py --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_edit_mir.py --mir "$out/relr.mir" --check
-python3 verification/relr_order_mir.py --tables "$out/tables.mir" --elf "$out/elf.mir" --check
-python3 verification/relr_sparse_mir.py --mir "$out/tables.mir" --check
-python3 verification/relr_encode_mir.py --check
-python3 verification/relr_settle_mir.py --check
-python3 verification/relr_emit_mir.py --check
+text_check="$PWD/verification/RelrValidateText.lean"
+(cd "$out" && lean -DwarningAsError=true "$text_check")
+python3 verification/relr_native.py
 wait "$dynamic_mir"
 wait "$link_mir"
 wait "$codec"

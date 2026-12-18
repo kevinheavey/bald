@@ -72,7 +72,7 @@ control() {
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }

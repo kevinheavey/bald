@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from relr_encode_mir import ROOT, check, functions
+from proof_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("DynWriterMir.lean")
 WRITER = "write_version_tables"

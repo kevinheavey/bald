@@ -7,7 +7,7 @@ import re
 import tempfile
 
 from proof_mir import emit_mir
-from relr_encode_mir import check, functions
+from proof_mir import check, functions
 
 DEST = Path(__file__).with_name("DynArchiveMir.lean")
 CRATES = {"group-growing": ("note_definition", "note_reference", "allows", "note"),

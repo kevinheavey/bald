@@ -7,7 +7,7 @@ import tempfile
 
 from dyn_writer import graphs
 from proof_mir import emit_mir
-from relr_encode_mir import check
+from proof_mir import check
 
 DEST = Path(__file__).with_name("DynIndexMir.lean")
 PINS = {

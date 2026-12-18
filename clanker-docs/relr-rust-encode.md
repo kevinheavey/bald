@@ -4,7 +4,7 @@ For the independent Aeneas proof and build instructions, see
 [Checking RELR with the Aeneas fork](#checking-relr-with-the-aeneas-fork).
 
 The [publication theorem](../verification/RelrRustEmit.lean) joins three
-executions extracted from the workspace compiler. It starts with the
+standalone contracts. It starts with the
 sites and available space at successive layout passes, then follows the
 encoder, the decision to retry or settle, and the writer. The theorem
 predicts the complete file as a function of the initial file and those
@@ -33,7 +33,7 @@ construction of the placements and the rest of layout outside the claim.
 
 ## What the extraction covers
 
-| Rust input | Generated Lean | Kernel proof |
+| Rust input | Lean 4.12 contract | Kernel proof |
 | --- | --- | --- |
 | [Public encoder and driver](../crates/bald-elf-relr/src/lib.rs), [bitmap and scans](../crates/bald-elf-relr/src/window.rs), [sorted view](../crates/bald-elf-relr/src/sites.rs) | [RelrRustEncodeMir](../verification/RelrRustEncodeMir.lean) | [RelrRustEncode](../verification/RelrRustEncode.lean) |
 | [Layout decision and settled payload](../crates/bald-layout-records/src/relr.rs) | [RelrRustSettleMir](../verification/RelrRustSettleMir.lean) | [RelrRustSettle](../verification/RelrRustSettle.lean) |
@@ -83,41 +83,17 @@ big-endian target. The loader theorem uses little-endian data.
 
 Run `scripts/check-relr-proof.sh` with the pinned 64-bit Rust toolchain,
 Lean 4.12.0 and executable temporary storage. It compiles the checked-in
-definitions and proofs, compares the extractions and rejects unexpected
-axioms. To regenerate the definitions after a deliberate change, run
-the following from the repository root.
-
-```sh
-python3 verification/relr_encode_mir.py --write
-python3 verification/relr_settle_mir.py --write
-python3 verification/relr_emit_mir.py --write
-scripts/check-relr-proof.sh
-```
-
-Review the generated differences when updating a translator. Each
-`--check` invocation requires equality with the corresponding tracked
-module and also changes real Rust operations in temporary copies. The
-encoder checks 15 mutations including dispatch, parity, the two paired
+contracts and proofs and rejects unexpected axioms. [The native checks](../verification/relr_native.py)
+compare compiled Rust against [the Lean contracts](../verification/RelrNative.lean).
+The encoder checks 15 mutations including dispatch, parity, the two paired
 attempts and wrapped arithmetic. Settlement checks five including exact
 fit and unrelated blockers. The writer checks six including a misplaced
-range, omitted slots, a changed boundary and wrong padding. Each mutant
-must yield a different translated execution and the altered Rust binary
-must agree with that execution on the witness. The writer and settlement
-checks compare the unmodified isolated translations with those from the
-workspace crates before running the isolated mutants. The writer checks
+range, omitted slots, a changed boundary and wrong padding. Each altered
+binary must give a different answer on its witness. The writer compares
 all output bytes, including a guard byte before the section.
 
-The proof trusted by the Lean kernel concerns the generated definitions.
-The [encoder translator](../verification/relr_encode_mir.py) symbolically
-follows normal rustc MIR edges and reuses that logic for the
-[settler](../verification/relr_settle_mir.py) and
-[writer](../verification/relr_emit_mir.py). It translates assignments
-and branches into Lean expressions, exposes the live state at selected
-loop heads, and lowers calls to known functions and library operations.
-The translator, the selected cut points, rustc's textual MIR and the
-compiler remain trusted. The extraction uses generic MIR with overflow
-checks disabled. The assembly, optimizer and unwinding paths are outside
-the model.
+The Aeneas proofs below check fresh Rust translations in both overflow
+modes. The optimizer, assembly and unwinding paths are outside the model.
 
 The call contracts assume successful allocations and ordinary slice,
 sort, vector, intrinsic and destructor behavior. Layout supplies a valid
@@ -183,7 +159,7 @@ Unlike the mathematical loader, the incremental reader rejects overflow
 of the exclusive cursor even for empty padding. See the
 [decoder contract](relr-rust-decode.md#independent-aeneas-proof) for the
 size bound and the [shared restart proof](relr-rust-decode.md#connecting-the-two-lean-versions)
-for the remaining Python-based checks.
+for the connection to the standalone history.
 
 On x86-64 Linux, use an active OCaml 5 opam switch, rustup and elan.
 Build the pinned fork once, then run the last command from Bald.
@@ -199,8 +175,9 @@ git -C ../aeneas checkout --detach 31006d7575cba72ec6dd694aadd1fb48a480f3c4
   make build-dev
   cd backends/lean
   lake exe cache get
-  lake build Aeneas
+  lake build Aeneas Aeneas.Control
 )
+scripts/check-aeneas.sh ../aeneas
 scripts/check-relr-aeneas.sh ../aeneas
 ```
 

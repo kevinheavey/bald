@@ -10,7 +10,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from relr_encode_mir import ROOT, check, functions
+from proof_mir import ROOT, check, functions
 
 DEST = Path(__file__).with_name("DynEncodeMir.lean")
 PIN = "77bad4e20ae0ce2be1640854"
