@@ -37,7 +37,7 @@ if [[ -n "${1:-}" ]]; then
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
         --exe DynMirReplay --exe DynPlaceReplay --exe DynPlaceScriptReplay --exe DynMergeReplay
-        --exe DynOrderReplay --exe DynHeadersReplay --exe DynBackendReplay
+        --exe DynOrderReplay --exe DynWireReplay --exe DynHeadersReplay --exe DynBackendReplay
         --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
         --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
         --exe DynHashReplay --exe DynLifecycleReplay --exe DynFlowInputReplay --exe DynThinReplay
@@ -47,7 +47,7 @@ fi
 compile_modules() {
     python3 ../scripts/compile-lean.py "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
-        DynHash DynVersionTypes DynVersion DynResolve DynAbi DynApply DynObject DynGroup \
+        DynHash DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
         DynIfunc DynIfuncElf DynCopy DynMixed DynMixedElf \
         DynSearch DynSearchVerify DynIncremental DynIncrementalPhysical DynWriterMir DynWriter \
@@ -108,7 +108,7 @@ check_dynamic_mir() {
     python3 verification/dyn_flow_native.py
     python3 verification/dyn_select.py
     python3 verification/dyn_plt_arch.py --check
-    python3 verification/dyn_wire.py --replay
+    python3 verification/dyn_wire_native.py
     python3 verification/dyn_archive.py --check
     python3 verification/dyn_merge.py --check
     python3 verification/dyn_order.py

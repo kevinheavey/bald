@@ -60,6 +60,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Program headers](dyn-headers.md) compare 13 compiler layouts with
   both ABI tables. Separate proofs read the reservation sum and the GNU
   and LLD iterator chains from the compiled writer.
+* [Relocation records](dyn-wire.md) prove both ELF32 conversions,
+  including the first failing field, record stride and architecture
+  accessors for all 21 targets. The caller checks cover cursor updates,
+  implicit addends and byte swapping.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

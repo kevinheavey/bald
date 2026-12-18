@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=563aa02898c94e8862d377e27039252dd15cb558
+pin=855d2c9619bc2cdd294710e2a1a94a1b7a13cb05
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -97,7 +97,7 @@ control() {
     cp "$v/DynHeadersRust.lean" .
     compile DynHeadersRust.lean
     compile HeaderOrder.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -281,6 +281,27 @@ placement() {
     audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
 }
 
+wire() {
+    translate elf_types elf-types --no-code-duplication \
+        --start-from crate::Arch::big_endian --start-from crate::Arch::is_32bit \
+        --start-from crate::Arch::uses_rela --start-from crate::Arch::word_size \
+        --start-from crate::Arch::reloc_entry_size --start-from crate::Arch::e_machine
+    translate elf_arch_dynamic elf-arch-dynamic --no-code-duplication \
+        --start-from crate::dynamic --start-from crate::r_abs64 --start-from crate::r_copy \
+        --start-from crate::r_dtpmod --start-from crate::r_dtpoff --start-from crate::r_glob_dat \
+        --start-from crate::r_irelative --start-from crate::r_jump_slot --start-from crate::r_relative \
+        --start-from crate::r_tlsdesc --start-from crate::r_tpoff64 --start-from crate::dtv_bias \
+        --include bald_elf_types --include bald_elf_loongarch --include bald_elf_m68k \
+        --include bald_elf_ppc32 --include bald_elf_ppc64 --include bald_elf_ppc64_abi \
+        --include bald_elf_sh4 --include bald_elf_sparc64 --include bald_elf_sparc64_plt
+    translate wire_abi elf-abi --no-code-duplication \
+        --start-from '{impl core::convert::TryFrom for crate::Rela32}::try_from'
+    translate elf_byteorder elf-byteorder --no-code-duplication --start-from crate::record_size
+    cp "$v"/{DynTargets,DynWireMir}.lean "$src"/{DynTargetsRefines,DynWireRefines,DynRecordSize}.lean .
+    local modules=(DynTargets DynWireMir ElfTypes ElfArchDynamic DynTargetsRefines WireAbi DynWireRefines ElfByteorder DynRecordSize)
+    audit_modules Relr.Dynamic.Wire.Extracted formats codes narrowRel narrowRela recordSize
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -302,6 +323,7 @@ requirements
 hash_index
 tls_layout
 placement
+wire
 control
 retention
 allocation
