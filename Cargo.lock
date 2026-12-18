@@ -18424,6 +18424,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
+ "bald-c2-inputs",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",

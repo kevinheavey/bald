@@ -361,6 +361,11 @@ pub(super) fn index(dir: &Path, manifest: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn init_pdb(generator: Ptr, pdb: &[u16]) -> Result<()> {
+    call!(generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
+    Ok(())
+}
+
 pub(super) fn generate(
     dir: &Path,
     manifest: &[u8],
@@ -372,20 +377,16 @@ pub(super) fn generate(
     ensure!(index.is_none() || (inputs.mode == Mode::Link && !inputs.incremental), "invalid C2 index mode");
     let machine = inputs.machine;
     let dll = bald_c2_toolset::compiler(machine)?;
+    let pdb = wide(dll.with_file_name("mspdbcore.dll"))?;
+    if inputs.mode == Mode::Convert {
+        return convert::batch(dir, &inputs, &dll, &pdb);
+    }
     let (handler, version) = loader::load(&dll, machine)?;
     let handler = Interface(handler);
     let minor = version[1];
     let generator = handler.query(&GENERATOR_ID)?;
-    let pdb = wide(dll.with_file_name("mspdbcore.dll"))?;
-    let init_pdb = || -> Result<()> {
-        call!(*generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
-        Ok(())
-    };
-    if minor >= 50 || inputs.mode == Mode::Convert {
-        init_pdb().context("initializing mspdbcore.dll beside c2.dll")?;
-    }
-    if inputs.mode == Mode::Convert {
-        return convert::object(dir, &inputs, *handler, version);
+    if minor >= 50 {
+        init_pdb(*generator, &pdb).context("initializing mspdbcore.dll beside c2.dll")?;
     }
     let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
     let timestamp = if inputs.incremental { u32::from(version[3]) } else { 0 };
@@ -488,7 +489,7 @@ pub(super) fn generate(
     // Older C2s need the type server for /Zi on full-codegen
     // fallback (/Gy-), including links without an output PDB.
     if minor < 50 && job.type_server {
-        init_pdb().context("initializing mspdbcore.dll beside c2.dll")?;
+        init_pdb(*generator, &pdb).context("initializing mspdbcore.dll beside c2.dll")?;
     }
     let lists = job.symbols.resolve(&graph.external, inputs.gc);
     let roots = Handles { vtable: &TABLE, values: &lists.external };

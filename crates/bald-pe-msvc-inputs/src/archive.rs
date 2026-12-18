@@ -42,7 +42,7 @@ impl Selection {
         &mut self,
         par: &bald_par::Par,
         inputs: &[&[u8]],
-        lower: impl Fn(usize, &[u8]) -> Result<Vec<u8>> + Sync,
+        lower: impl Fn(&[(usize, &[u8])]) -> Result<Vec<Vec<u8>>> + Sync,
     ) -> Result<()> {
         // C2 starts its own compiler threads. Use the link pool, but cap
         // the number of live compiler processes on high-core-count hosts.
@@ -52,15 +52,24 @@ impl Selection {
         let results: Vec<_> = par
             .chunks(&requests, batch)
             .map(|group| {
-                group
-                    .iter()
-                    .map(|(slot, range)| {
-                        let input = inputs.get(*slot).context("invalid /GL object number")?;
-                        ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
-                        let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
-                        Ok((*slot, range.clone(), lower(*slot, bytes)?))
-                    })
-                    .collect::<Result<Vec<_>>>()
+                let mut converted = Vec::with_capacity(group.len());
+                for chunk in group.chunks(bald_c2_inputs::CONVERSION_BATCH) {
+                    let modules = chunk
+                        .iter()
+                        .map(|(slot, range)| {
+                            let input = inputs.get(*slot).context("invalid /GL object number")?;
+                            ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
+                            let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
+                            Ok((*slot, bytes))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    let objects = lower(&modules)?;
+                    ensure!(chunk.len() == objects.len(), "missing /GL conversion result");
+                    converted.extend(
+                        chunk.iter().zip(objects).map(|((slot, range), object)| (*slot, range.clone(), object)),
+                    );
+                }
+                Ok::<_, anyhow::Error>(converted)
             })
             .collect();
         let mut archives = BTreeMap::<usize, FxHashMap<usize, (usize, Vec<u8>)>>::new();

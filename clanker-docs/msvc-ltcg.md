@@ -208,10 +208,11 @@ Microsoft LINK implements `/LTCG:OFF` on `/GL` inputs by invoking its
 CVTCIL converter for each selected module. Bald uses
 [C2's per-file interface](../crates/bald-c2/src/windows/convert.rs)
 directly. It performs the library search once and sends the selected
-objects to separate compiler workers. The link pool runs at most four
-conversions at once because C2 also runs its own threads. Conversions
-are collected in input order, so scheduling cannot decide which COMDAT
-wins. Calls between source files use the ordinary ABI. The PE linker receives individual native
+objects to at most four workers at a time because C2 also runs its own
+threads. Each worker handles up to eight independent compiler sessions
+before exiting to release process-scoped resources. Results are collected
+in input order, so scheduling cannot decide which COMDAT wins. Calls
+between source files use the ordinary ABI. The PE linker receives individual native
 objects with the original directives, archive member names and debug
 sections. No combined IOBJ or IPDB is written, even with `/LTCGOUT`.
 An unused indexed archive member requires no conversion. This mode

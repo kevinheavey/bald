@@ -46,6 +46,10 @@ struct Includes {
     globs: Vec<Pattern>,
 }
 
+/// A worker may run several independent compiler sessions. Retire it
+/// before process-scoped compiler allocations can accumulate further.
+pub const CONVERSION_BATCH: usize = 8;
+
 /// BC26 keeps the image kind in bit 0 of byte 6. Bits 1 and 2
 /// distinguish full-link requests from per-file conversion requests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

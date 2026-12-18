@@ -132,6 +132,16 @@ impl Manifest {
         self.header(b'P', false, [index, usize::try_from(offset)?, 0])
     }
 
+    /// Number a private batch independently of the original input slots.
+    pub fn conversions(machine: u16, modules: &[(usize, &[u8])]) -> Result<Vec<u8>> {
+        let mut batch = Self::new(machine, false, false, false);
+        batch.automatic(false, false);
+        for (i, (_, bytes)) in modules.iter().enumerate() {
+            batch.unit(i, 0, bytes, true)?;
+        }
+        Ok(batch.finish())
+    }
+
     pub fn unit(&mut self, i: usize, offset: usize, bytes: &[u8], eager: bool) -> Result<()> {
         let ir = gl(bytes, &mut None)?;
         // The low two bits of IMPORT_OBJECT_HEADER.Type distinguish code

@@ -363,15 +363,21 @@ fn generate<'a>(
         if pe.msvc_ltcg_off {
             ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
             ensure!(!eager || !selected.conversions.is_empty(), "no /GL inputs selected for /LTCG:OFF");
-            selected.convert(par, datas, |i, bytes| {
+            selected.convert(par, datas, |modules| {
                 let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
-                let mut single = Manifest::new(machine, false, false, false);
-                single.automatic(false, false);
-                single.unit(0, 0, bytes, true)?;
-                let object = bald_c2_driver::convert(dir.path(), single.finish(), bytes, one_shot)
-                    .with_context(|| format!("converting {}", paths[i].display()))?;
-                ensure!(bald_pe_library_machine::coff_data_machine(&object) == Some(machine), "invalid converted COFF");
-                Ok(object)
+                let batch = Manifest::conversions(machine, modules)?;
+                let inputs = modules.iter().map(|&(_, bytes)| bytes);
+                let objects = bald_c2_driver::convert(dir.path(), batch, inputs, one_shot).with_context(|| {
+                    let paths = modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
+                    format!("converting {}", paths.join(", "))
+                })?;
+                for object in &objects {
+                    ensure!(
+                        bald_pe_library_machine::coff_data_machine(object) == Some(machine),
+                        "invalid converted COFF"
+                    );
+                }
+                Ok(objects)
             })?;
             for (i, object) in selected.converted.drain(..) {
                 datas[i] = context.storage().retain(object).as_slice();

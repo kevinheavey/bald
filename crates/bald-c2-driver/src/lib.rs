@@ -115,12 +115,20 @@ fn wine(machine: u16) -> Result<Command> {
     Ok(cmd)
 }
 
-/// CVTCIL uses one compiler session per translation unit. The worker
-/// cannot see other IR, the archive index, or the final image path.
-pub fn convert(dir: &Path, mut request: Vec<u8>, bytes: &[u8], one_shot: bool) -> Result<Vec<u8>> {
+/// Use a short-lived process for a small set of independent compiler
+/// sessions. The worker has no archive index or final image path.
+pub fn convert<'a>(
+    dir: &Path,
+    mut request: Vec<u8>,
+    modules: impl ExactSizeIterator<Item = &'a [u8]>,
+    one_shot: bool,
+) -> Result<Vec<Vec<u8>>> {
     bald_c2_inputs::Mode::Convert.apply(&mut request)?;
     let mut cmd = worker_command(one_shot, &request)?;
-    fs::write(dir.join("0.obj"), bytes)?;
+    let count = modules.len();
+    for (i, bytes) in modules.enumerate() {
+        fs::write(dir.join(format!("{i}.obj")), bytes)?;
+    }
     fs::write(dir.join("inputs.c2"), request)?;
     let output = cmd
         .arg(if cfg!(windows) { CODEGEN_WORKER } else { REQUEST })
@@ -137,7 +145,7 @@ pub fn convert(dir: &Path, mut request: Vec<u8>, bytes: &[u8], one_shot: bool) -
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    fs::read(dir.join("generated.iobj")).context("missing converted MSVC object")
+    (0..count).map(|i| fs::read(dir.join(format!("{i}.native"))).context("missing converted MSVC object")).collect()
 }
 
 /// An explicit legacy helper still receives BC25. In-process codegen
