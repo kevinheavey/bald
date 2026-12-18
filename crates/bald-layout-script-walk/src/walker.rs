@@ -845,7 +845,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section, proposed));
         let outsec = &self.outsecs[section];
         pass::note_input_load(
-            (script, plan),
+            (script, plan, inputs.linker_made),
             &mut self.loads,
             outsec,
             (vma_region, tracking_region, lma_region),

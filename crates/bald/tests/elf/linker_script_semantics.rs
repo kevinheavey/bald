@@ -8157,3 +8157,33 @@ fn gnu_binary_image_ignores_noload_overlaps() {
     );
     assert_eq!(std::fs::read(&image).unwrap(), [0xc3, 1, 0, 0, 0]);
 }
+
+/// A description with `AT()` whose only pattern names a section the linker
+/// may make (`*(.got)`, `*(.data.rel.ro)`) but left empty is dropped, as GNU
+/// ld 2.44 drops it: `.data` keeps its own load address. Its LMA took the
+/// dropped section's offset, which split a second LOAD onto the text page
+/// that the kernel then mapped without execute permission.
+#[test]
+fn gnu_empty_generated_at_section_leaves_no_load_offset() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "g.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n mov $60, %eax\n syscall\n.data\nv: .long 42\n",
+    );
+    for pattern in [".got", ".data.rel.ro"] {
+        let exe = link_ok(
+            &t,
+            &format!("g{}", pattern.replace('.', "_")),
+            &format!(
+                "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }}\n\
+                 .w : AT(ADDR(.w) + 0x100000) {{ *({pattern}) }} .data : {{ *(.data) }} }}\n"
+            ),
+            &["-flavor", "ld.bfd"],
+        );
+        let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
+        let phdrs = readelf_ok(&["-lW"], &exe);
+        assert!(!phdrs.contains("0x0000000000110"), "{pattern}: .data loads at its VMA\n{phdrs}");
+        assert_eq!(data.1, 0x1000d, "{phdrs}");
+        assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{pattern}\n{phdrs}");
+    }
+}
