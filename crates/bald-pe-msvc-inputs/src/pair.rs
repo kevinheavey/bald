@@ -11,6 +11,35 @@ const SIZE: usize = 64;
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct Trailer([u8; SIZE]);
 
+/// The copier needs a marked timestamp in its private input. Never publish
+/// that marker, including when only the selection fingerprint changes.
+#[derive(Clone, Copy)]
+pub struct Snapshot {
+    pub trailer: Trailer,
+    index: usize,
+    original: u8,
+}
+
+impl Snapshot {
+    pub fn mark(trailer: Trailer, object: &mut [u8]) -> Option<Self> {
+        let stamp = if bald_coff_archive::is_bigobj(object) { 8 } else { 4 };
+        let index = stamp + 2;
+        let original = std::mem::replace(&mut object.get_mut(stamp..stamp + 4)?[2], 1);
+        Some(Self { trailer, index, original })
+    }
+
+    pub fn unmark(self, object: &mut [u8]) -> Option<()> {
+        *object.get_mut(self.index)? = self.original;
+        Some(())
+    }
+
+    pub fn read(self, dir: &Path) -> Option<Vec<u8>> {
+        let mut object = fs::read(dir.join("previous.iobj")).ok()?;
+        self.unmark(&mut object)?;
+        Some(object)
+    }
+}
+
 impl Trailer {
     pub fn new(tag: [u8; 8], object: &[u8], database: &[u8], selection: [u8; 16]) -> Self {
         let mut bytes = [0; SIZE];
@@ -29,6 +58,10 @@ impl Trailer {
         self.0[16..32].copy_from_slice(&hash.finish_128().to_le_bytes());
         self.0[48..].copy_from_slice(&selection);
         self
+    }
+
+    pub fn matches_object(self, object: &[u8]) -> bool {
+        self.with_object(object, self.selection()) == self
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -62,7 +95,38 @@ impl Trailer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Trailer, fs};
+    use super::{Snapshot, Trailer, fs};
+
+    #[test]
+    fn selection_changes_keep_the_original_object_and_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("previous.iobj");
+        for big in [false, true] {
+            let mut bytes = [0x56; 56];
+            if big {
+                bytes[..4].copy_from_slice(&[0, 0, 0xff, 0xff]);
+                bytes[12..28].copy_from_slice(&[
+                    0xc7, 0xa1, 0xba, 0xd1, 0xee, 0xba, 0xa9, 0x4b, 0xaf, 0x20, 0xfa, 0xf6, 0x6a, 0xa4, 0xdc, 0xb8,
+                ]);
+            }
+            let tag = *b"BLTC2x64";
+            let pair = Trailer::new(tag, &bytes, b"database", [1; 16]);
+            assert!(Snapshot::mark(pair, &mut bytes[..7]).is_none());
+            let mut private = bytes;
+            let snapshot = Snapshot::mark(pair, &mut private).unwrap();
+            assert_eq!(private[if big { 10 } else { 6 }], 1);
+            assert!(!pair.matches_object(&private));
+            fs::write(&path, private).unwrap();
+            let original = snapshot.read(dir.path()).unwrap();
+            assert_eq!(original, bytes);
+            assert!(pair.matches_object(&original));
+            let updated = pair.with_object(&original, [2; 16]);
+            assert!(updated == Trailer::new(tag, &bytes, b"database", [2; 16]));
+            private[31] ^= 1;
+            fs::write(&path, private).unwrap();
+            assert!(!pair.matches_object(&snapshot.read(dir.path()).unwrap()));
+        }
+    }
 
     #[test]
     fn rejects_partial_changed_and_incompatible_pairs() {

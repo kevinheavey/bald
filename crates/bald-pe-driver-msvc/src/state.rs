@@ -3,7 +3,7 @@
 //! trailer is outside the COFF string table and is stripped before reuse.
 use anyhow::{Context, Result, ensure};
 use bald_pe_driver_types::LinkRequest;
-use bald_pe_msvc_inputs::pair::Trailer;
+use bald_pe_msvc_inputs::pair::{Snapshot, Trailer};
 use bald_pe_msvc_ltcg::reuse::{Inlinees, Reuse, compare};
 use std::fs;
 use std::io::Write;
@@ -21,7 +21,7 @@ pub(super) struct Outputs {
     object: PathBuf,
     database: Option<PathBuf>,
     key: [u8; 8],
-    previous: Option<Trailer>,
+    previous: Option<Snapshot>,
     selected: Option<[u8; 16]>,
     verified: Option<Vec<u8>>,
 }
@@ -49,7 +49,7 @@ impl Outputs {
         self.selected = Some(key);
         // A compiler version mismatch removes the staged files.
         let hit = self.verified.is_some()
-            && self.previous.is_some_and(|old| old.selection() == key)
+            && self.previous.is_some_and(|old| old.trailer.selection() == key)
             && dir.join("previous.iobj").is_file();
         if !hit {
             self.verified = None;
@@ -67,8 +67,7 @@ impl Outputs {
         if let Some(path) = &self.database
             && let Some((pair, mut object, mut database)) = Trailer::read(&self.object, path, self.key)
         {
-            let stamp = if bald_coff_archive::is_bigobj(&object) { 8 } else { 4 };
-            if database.len() < 24 || object.len() < stamp + 4 {
+            if database.len() < 24 {
                 return Ok(None);
             }
             let inlinees = if debug {
@@ -79,16 +78,16 @@ impl Outputs {
             };
             // Mark private input stamps. C2 writes a fresh stamp on output but can
             // leave its input IPDB untouched when it declines incremental generation.
-            let original = std::mem::replace(&mut object[stamp + 2], 1);
+            let Some(snapshot) = Snapshot::mark(pair, &mut object) else { return Ok(None) };
             database[10] = 1;
             // A helper that selects no IR must never return an old object.
             fs::write(dir.join("previous.iobj"), &object)?;
             fs::write(dir.join("generated.ipdb"), database)?;
-            self.previous = Some(pair);
+            self.previous = Some(snapshot);
             if !debug && pair.selection() != [0; 16] {
                 // Keep the already checked bytes until selection finishes.
                 // On a hit even an external companion need not copy them back.
-                object[stamp + 2] = original;
+                snapshot.unmark(&mut object).context("missing IOBJ timestamp")?;
                 self.verified = Some(object);
             }
             return Ok(inlinees);
@@ -122,32 +121,43 @@ impl Outputs {
         // A different input (even a compiler timestamp change) can
         // produce identical output. In that case update the selection
         // without rechecking the COFF symbol order or rewriting the IPDB.
-        let identical = prior.filter(|old| old.with_object(bytes, old.selection()) == *old);
-        if let Some(old) = identical
-            && self.selected.is_none_or(|key| key == old.selection())
-        {
+        let trailer = prior.map(|s| s.trailer);
+        let new_selection = self.selected.zip(trailer).is_some_and(|(key, old)| key != old.selection());
+        let identical = trailer.is_some_and(|old| old.matches_object(bytes));
+        if identical && !new_selection {
             return Ok(None);
         }
         let mut previous = None;
-        let reuse = if identical.is_some() {
+        let reuse = if identical {
             Reuse::UpdateObject
         } else {
-            previous = prior.and_then(|_| fs::read(dir.join("previous.iobj")).ok());
+            previous = prior.and_then(|s| s.read(dir));
             let release = !request.options.debug && request.options.msvc_ltcg_out.is_none();
             previous.as_ref().map_or(Reuse::Invalidate, |old| compare(old, bytes, release))
         };
-        if reuse == Reuse::KeepPair {
-            return Ok(previous);
-        }
+        let bytes = if reuse == Reuse::KeepPair {
+            if !new_selection {
+                return Ok(previous);
+            }
+            // C2 can permute symbols when copying. Rebind the original
+            // slots to the new selection and leave the IPDB unchanged.
+            let original = previous.as_deref().context("missing previous MSVC LTCG object")?;
+            if !trailer.is_some_and(|old| old.matches_object(original)) {
+                return Ok(previous);
+            }
+            original
+        } else {
+            bytes
+        };
         let selected = self.selected.unwrap_or_default();
         let transaction = request.output_transaction;
         let mut file = bald_output_io::create_artifact(par, &self.object, transaction)?;
         file.write_all(bytes).with_context(|| format!("writing {}", self.object.display()))?;
-        if let Some(old) = prior {
+        if let Some(old) = trailer {
             // Keep the last IPDB. A changed layout or function body gets
             // a plain, replayable object without a cache signature. The
             // next incremental link will start fresh in that case.
-            if reuse == Reuse::UpdateObject {
+            if reuse != Reuse::Invalidate {
                 file.write_all(old.with_object(bytes, selected).bytes())?;
             }
         } else if let (Some(path), Some(data)) = (&self.database, database) {
