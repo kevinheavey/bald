@@ -79,6 +79,21 @@ fn any_duplicates_still_allow_later_largest_promotion() {
 }
 
 #[test]
+fn gnu_newest_keeps_first() {
+    bald_test_support_par::par(|par| {
+        let bytes = [object_bytes(b"newest", 7, &[1]), object_bytes(b"newest", 7, &[2, 3])];
+        let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("newest", b).unwrap()).collect();
+        let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+        let mut warnings = Vec::new();
+        let kept = select_comdats_gnu(par, &objects, &roles, None, &mut warnings).unwrap();
+        assert!(kept[0][0]);
+        assert!(!kept[1][0]);
+        assert!(warnings.is_empty());
+        assert!(select_comdats(par, &objects, &roles, false, None).is_err());
+    })
+}
+
+#[test]
 fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy() {
     bald_test_support_par::par(|par| {
         let any = IMAGE_COMDAT_SELECT_ANY;
