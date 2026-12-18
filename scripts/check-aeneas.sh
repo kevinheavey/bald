@@ -94,13 +94,14 @@ control() {
     compile DynFlowMir.lean
     compile DynPltX86Mir.lean
     compile ElfExpr.lean
+    compile PltFields.lean
     compile RelaFields.lean
     cp "$v/DynHeadersRust.lean" .
     compile DynHeadersRust.lean
     compile HeaderOrder.lean
     cp "$v/DynScratchMir.lean" .
     compile DynScratchMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort PltRisc PltWords PltI386; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -355,6 +356,34 @@ backend() {
     grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
 }
 
+plt_arch() {
+    translate riscv_encoding riscv-encoding --no-code-duplication \
+        --start-from crate::patch_hi20 --start-from crate::patch_lo12_i
+    translate elf_loongarch elf-loongarch --no-code-duplication --start-from crate::plt_entry
+    translate elf_ppc32 elf-ppc32 --no-code-duplication --start-from crate::ha --start-from crate::lo
+    translate elf_ppc64 elf-ppc64 --no-code-duplication --start-from crate::ha --start-from crate::lo
+    translate output_plt_ppc64 output-plt-ppc64 --no-code-duplication --start-from crate::branch
+    translate elf_sparc64 elf-sparc64 --no-code-duplication --include bald_elf_sparc64_plt \
+        --start-from crate::small_plt_entry --start-from crate::large_plt_entry
+    translate x86_retpoline x86-retpoline --no-code-duplication --start-from crate::i386_lazy_slot
+    # Select the instruction closures and their transitive callees, including patch_adr.
+    frontend --no-code-duplication --start-from crate::write_plt_aarch64 --start-from crate::arm_plt_split \
+        --start-from crate::write_plt_s390x \
+        --include bald_aarch64_encoding --include bald_input_types::GlobalId --dest-file "$out/plt_insn.llbc" \
+        -- --locked -p bald-output-plt --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure}*}::call' \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure#1}*}::call' \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure#2}*}::call' \
+        -focus-function 'arm_plt_split::{impl * for *::{closure}*}::call' \
+        -focus-function 'write_plt_s390x::{impl * for *::{closure}*}::call' -dest . plt_insn.llbc
+    cp "$v/DynPltArchRust.lean" "$src"/DynPlt{Bits,Power,Riscv,Sparc,Loong,Arm,S390}.lean .
+    local modules=(DynPltArchRust RiscvEncoding ElfLoongarch ElfPpc32 ElfPpc64 OutputPltPpc64
+        ElfSparc64 X86Retpoline PltInsn DynPltBits DynPltPower DynPltRiscv DynPltSparc DynPltLoong DynPltArm DynPltS390)
+    audit_modules Relr.Dynamic.PltArch.Extracted power32 power64 branch lazySlot high low riscv sparcSmall \
+        sparcLarge hiPage loongJump loongLoad loong splitField armImmediate patchAdr adrp armAdd armLdr aarch64 s390
+}
+
 provider_order() {
     translate import_type dso-definitions --no-code-duplication \
         --start-from crate::DsoSym::import_type --include bald_elf_types
@@ -411,6 +440,7 @@ merge_sections
 backend
 archive_selection
 provider_order
+plt_arch
 control
 retention
 allocation

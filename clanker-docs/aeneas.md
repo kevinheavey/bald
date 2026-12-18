@@ -73,6 +73,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   reservations and IFUNC decisions. The [PLT checks](dyn-scratch.md)
   derive the scratch sizes from typed arithmetic and follow the
   guards that control which bytes are copied.
+* [PLT instruction fields](dyn-plt-arch.md) include functional proofs of
+  patchers, writer closures and address arithmetic. Separate operand and
+  branch checks cover the callers, templates and remaining architectures.
 * [Archive extraction](dyn-archive.md) proves group flag updates, scan
   order, visits, sweeps and definition encoding. The control checks
   follow seed filtering, serial commits, worker claims and atomic

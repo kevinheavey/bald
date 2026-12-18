@@ -69,14 +69,16 @@ def evaluate (e : Env) : Rhs → Option Nat
 abbrev Trace := List (Nat × List Nat)
 def reg (i : Nat) := "_" ++ toString i
 
-def trace (t : Table) (e : Env) (path : Trace) : Option Env := do
+def traceWith (eval : Env → Rhs → Option Nat) (t : Table) (e : Env) (path : Trace) : Option Env := do
   let mut state := e
   for (pc, locals) in path do
     for i in locals do
       let p := reg i
-      let n ← evaluate state (← at? t pc p)
+      let n ← eval state (← at? t pc p)
       state := (p,n) :: state
   return state
+
+def trace := traceWith evaluate
 
 def record (t : Table) (pc i : Nat) (e : Env) : Option (List Nat) := do
   let args ← fieldArgs t pc (reg i) "bald_elf_abi::Rela"
