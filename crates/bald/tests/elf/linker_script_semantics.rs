@@ -8392,3 +8392,30 @@ fn lld_header_table_holds_the_settled_headers() {
     let headers = readelf_ok(&["-lW"], &exe);
     assert!(headers.contains("PHDR") && headers.contains("GNU_RELRO"), "{headers}");
 }
+
+/// LLD keeps an OVERWRITE_SECTIONS description at its name's built-in place
+/// when the script also INSERTs: Bald moved it ahead of the image, out of
+/// RELRO, and left `.dynamic` writable (with `.tbss` it refused the link).
+#[test]
+fn lld_overwrite_with_insert_keeps_its_place() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n\
+         .section .tdata,\"awT\",@progbits\n.quad 1\n.section .tbss,\"awT\",@nobits\n.zero 8\n",
+    );
+    for name in [".data.rel.ro", ".tbss"] {
+        let script = format!(
+            "SECTIONS {{ .mydata : {{ *(.mydatax) }} }} INSERT AFTER .data;\n\
+             OVERWRITE_SECTIONS {{ {name} : {{ *({name}) }} }}\n"
+        );
+        let exe = link_ok(&t, "overwrite", &script, &["-flavor", "ld.lld", "--no-fork", "-pie"]);
+        let table = section_table(&exe);
+        let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+        assert!(addr(name) > addr(".text"), "{name}: {table:?}");
+        let headers = readelf_ok(&["-lW"], &exe);
+        let relro = headers.lines().find(|line| line.contains("GNU_RELRO")).expect("GNU_RELRO");
+        let start = u64::from_str_radix(relro.split_whitespace().nth(2).unwrap().trim_start_matches("0x"), 16).unwrap();
+        assert!(start <= addr(".dynamic"), "{name}: {headers}");
+    }
+}

@@ -335,15 +335,13 @@ pub fn insert_order(
     let group_order = insert::group_order(sc, arch)?;
     let groups: Vec<_> = if group_order.len() > 1 { sc.insert_groups().collect() } else { Vec::new() };
     let names: Vec<&[u8]> = sc.names().collect();
-    let (trailing, mut leading) = (sc.insert_trailing(), Vec::new());
-    order.retain(|&section| {
-        let lead = outsecs[section].script_index().is_some_and(|ci| trailing.contains(&ci));
-        if lead {
-            leading.push(section);
-        }
-        !lead
-    });
-    order.splice(0..0, leading);
+    // LLD keeps OVERWRITE_SECTIONS at the built-in place of their name.
+    let lead = |ci: usize| !(sc.lld && matches!(&sc.commands()[ci], Command::Output(o) if o.overwrite_orphan));
+    let trailing = sc.insert_trailing();
+    let (mut leading, rest): (Vec<_>, Vec<_>) =
+        order.iter().partition(|&&s| outsecs[s].script_index().is_some_and(|ci| trailing.contains(&ci) && lead(ci)));
+    leading.extend(rest);
+    *order = leading;
     for &group in group_order.iter() {
         let (ins, commands) =
             if groups.is_empty() { sc.insert_groups().next().unwrap() } else { groups[group].clone() };
