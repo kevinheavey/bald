@@ -8262,3 +8262,31 @@ fn lld_empty_tdata_leads_its_thread_block() {
     );
     assert_eq!(contents(&exe, ".text")[..7], [0x48, 0xc7, 0xc7, 0x80, 0xff, 0xff, 0xff]);
 }
+
+/// An LLD description of data alone inserted after `.dynamic` takes its
+/// neighbour's WA flags before the default LOADs are cut: Bald mapped it in a
+/// read-only LOAD of its own, so a store to it faulted, as LLD's does not.
+#[test]
+fn lld_inserted_data_after_dynamic_is_writable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl f\n.text\nf: ret\n.data\n.long 2\n");
+    let lib = link_ok(
+        &t,
+        "inserted.so",
+        "SECTIONS { .extra : { extra_sym = .; LONG(5) } } INSERT AFTER .dynamic;\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared"],
+    );
+    let table = section_table(&lib);
+    let extra = table.iter().find(|(n, ..)| n == ".extra").map(|&(_, a, _)| a).unwrap();
+    let headers = readelf_ok(&["-lW"], &lib);
+    let load = (headers.lines())
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .find(|line| {
+            let field = |i: usize| {
+                u64::from_str_radix(line.split_whitespace().nth(i).unwrap().trim_start_matches("0x"), 16).unwrap()
+            };
+            (field(2)..field(2) + field(5)).contains(&extra)
+        })
+        .unwrap_or_else(|| panic!("no LOAD holds .extra:\n{headers}"));
+    assert!(load.contains("RW"), "{load}\n{headers}");
+}
