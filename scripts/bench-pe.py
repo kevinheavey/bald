@@ -473,10 +473,14 @@ def write_response(work: Path, paths: list[Path]) -> Path:
 
 
 def remove_outputs(executable: Path) -> None:
+    # The default relink cache: in the user's cache directory, or beside the
+    # output where an older Bald, or a directory marked as a cache, kept it.
+    cache = default_cache_dir(executable)
     targets = [
         executable,
         Path(f"{executable}.bald-cache"),
-        default_cache_dir(executable),
+        executable.parent / f".{executable.name}.bald-cache.d",
+        *([cache] if cache is not None else []),
         *(
             executable.with_suffix(suffix)
             for suffix in (".pdb", ".ilk", ".lib", ".exp", ".rdi")

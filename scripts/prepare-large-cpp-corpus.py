@@ -49,7 +49,7 @@ def fetch(workload, root):
         source=None, recipe=None, key=None, allow_host_differences=False))
 
 
-def extract(archive_path, download, root, workloads):
+def verify_archive(archive_path, download):
     if not archive_path.exists() and download:
         archive_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = archive_path.with_suffix(".download")
@@ -59,6 +59,9 @@ def extract(archive_path, download, root, workloads):
         digest = hashlib.file_digest(source, "md5").hexdigest()
     if digest != ARCHIVE_MD5 or archive_path.stat().st_size != ARCHIVE_BYTES:
         raise RuntimeError("archive size/checksum does not match pinned Zenodo input")
+
+
+def extract(archive_path, root, workloads):
     print(f"Archive verified; extracting {len(workloads)} workloads", flush=True)
     with tarfile.open(archive_path, "r|gz") as archive:
         for member in archive:
@@ -83,18 +86,20 @@ def main():
     workloads = tuple(args.workload or SUITES[args.suite])
     if not set(workloads) <= set(SUITES[args.suite]):
         parser.error(f"--workload must name workloads of the {args.suite} suite")
+    published = mirrored(args.suite, workloads) if args.download and not args.archive.exists() else ()
+    rest = tuple(workload for workload in workloads if workload not in published)
+    if rest:
+        verify_archive(args.archive, args.download)
     if args.destination.exists() and any(args.destination.iterdir()):
         raise RuntimeError(
             "destination must be empty to prevent mixing corpus versions"
         )
     root = args.destination / "bench"
     root.mkdir(parents=True, exist_ok=True)
-    published = mirrored(args.suite, workloads) if args.download and not args.archive.exists() else ()
     for workload in published:
         fetch(workload, root)
-    rest = tuple(workload for workload in workloads if workload not in published)
     if rest:
-        extract(args.archive, args.download, root, rest)
+        extract(args.archive, root, rest)
     # The pinned inventory itself; verification hashes the requested workloads' files.
     shutil.copyfile(manifest_path(args.suite), root / inventory_name(args.suite))
     verify_inventory(root, args.suite, workloads)

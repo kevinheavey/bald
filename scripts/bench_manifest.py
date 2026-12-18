@@ -17,8 +17,10 @@ from pathlib import Path
 
 _FILE_DIGESTS: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
 _STRACE_RESULT = re.compile(r"= [0-9]+<(.+)>$")
-# /dev/shm holds runtime state such as Bald's shared link-count tables, not inputs.
-_PSEUDO_FILESYSTEMS = ("/proc/", "/sys/", "/dev/shm/")
+_PSEUDO_FILESYSTEMS = ("/proc/", "/sys/")
+# Bald's shared link-count tables (/dev/shm/bald-<name>-<uid>, bald_exiting)
+# are runtime state, not inputs; other files on tmpfs can be inputs.
+_RUNTIME_TABLE = re.compile(r"/dev/shm/bald-[^/]+")
 # Timestamps come from a coarse kernel clock, so two same-size writes a few
 # milliseconds apart can leave a file's identity unchanged. Only cache files
 # whose last change is older than this.
@@ -185,7 +187,7 @@ def parse_strace_inputs(trace: Path, excluded: Iterable[Path] = ()) -> list[Path
         if match is None:
             continue
         text = match.group(1).removesuffix(" (deleted)")
-        if not text.startswith("/") or text.startswith(_PSEUDO_FILESYSTEMS):
+        if not text.startswith("/") or text.startswith(_PSEUDO_FILESYSTEMS) or _RUNTIME_TABLE.fullmatch(text):
             continue
         path = Path(text)
         try:
