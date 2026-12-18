@@ -23,12 +23,9 @@ pub fn merge<'link>(context: &InputContext<'link>, files: &mut [FileRef<'link>])
         let mut data = object.decompressed.cloned().unwrap_or_default();
         data.insert(si as u32, (replacement, 1));
         object.sections = storage.retain(headers);
-        // SAFETY: the map and ObjectFile only borrow link-owned storage,
-        // and their destructors do not access the borrowed contents.
-        unsafe {
-            object.decompressed = Some(storage.retain_borrowed(data));
-            files[fi] = storage.retain_borrowed(object);
-        }
+        // SAFETY: dropping the map does not read its borrowed section contents.
+        object.decompressed = Some(unsafe { storage.retain_borrowed(data) });
+        files[fi] = storage.retain_no_drop(object);
     }
     Ok(())
 }

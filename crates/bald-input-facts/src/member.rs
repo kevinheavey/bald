@@ -393,9 +393,7 @@ impl<'link> MemberSymbols<'link> {
     }
 
     fn retained(storage: &'link LinkStorage, symbols: Vec<LazySym<'link>>, metadata: Vec<GsymMeta>) -> Self {
-        // SAFETY: the rows borrow retained input bytes and dropping them never
-        // reads those bytes. Link storage outlives all returned views.
-        let rows = unsafe { storage.retain_borrowed(symbols) }.as_slice();
+        let rows = storage.retain_copy_slice(symbols);
         Self { symbols: LazyRows::Ready(rows), metadata: storage.retain(metadata).as_slice() }
     }
 

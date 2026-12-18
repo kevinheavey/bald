@@ -574,8 +574,7 @@ pub fn claim_veneers<'link>(
     let keep: Vec<bool> = locals.iter().map(|(_, name)| !claimed.contains(name)).collect();
     let kept: Vec<(Sym, &'link [u8])> =
         locals.iter().zip(&keep).filter_map(|(local, &keep)| keep.then_some(*local)).collect();
-    // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-    *locals = unsafe { storage.retain_borrowed(kept) }.as_slice();
+    *locals = storage.retain_copy_slice(kept);
     if !indices.is_empty() {
         let kept: Vec<u32> = indices.iter().zip(&keep).filter_map(|(&index, &keep)| keep.then_some(index)).collect();
         *indices = storage.retain(kept).as_slice();

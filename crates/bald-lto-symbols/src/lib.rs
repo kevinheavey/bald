@@ -108,17 +108,14 @@ fn rewritten_member<'link>(
     let summary = scan_member_retained(par, storage, original.name, data)?;
     let symbols = retained_catalog(storage, original, summary.symbols);
     Ok(storage.with_arena(|arena| {
-        // SAFETY: member bytes, name and symbol views belong to link storage.
-        RawInput::Member(unsafe {
-            arena.boxed_borrowed(MemberUnit {
-                data,
-                symbols,
-                grouped: original.grouped.load(Ordering::Relaxed).into(),
-                read_until: original.read_until.load(Ordering::Relaxed).into(),
-                has_deplibs: has_deplibs.unwrap_or(summary.has_deplibs),
-                ..*original
-            })
-        })
+        RawInput::Member(arena.boxed_no_drop(MemberUnit {
+            data,
+            symbols,
+            grouped: original.grouped.load(Ordering::Relaxed).into(),
+            read_until: original.read_until.load(Ordering::Relaxed).into(),
+            has_deplibs: has_deplibs.unwrap_or(summary.has_deplibs),
+            ..*original
+        }))
     }))
 }
 

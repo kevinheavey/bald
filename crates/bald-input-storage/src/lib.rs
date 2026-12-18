@@ -351,6 +351,13 @@ impl<'link> LinkArena<'_, 'link> {
         unsafe { self.boxed_borrowed(val) }
     }
 
+    /// Initialize one borrowed record without registering a destructor.
+    #[inline(always)]
+    pub fn boxed_no_drop<T: Send + 'link>(&mut self, value: T) -> &'link mut T {
+        const { assert!(!needs_drop::<T>()) }
+        self.slice_uninit::<T>(1)[0].write(value)
+    }
+
     /// Move a value with link-owned borrows into the arena.
     /// # Safety
     /// Borrowed data accessed by T's destructor must remain live until the
@@ -383,9 +390,7 @@ impl<'link> LinkArena<'_, 'link> {
         }
     }
 
-    /// Bump-allocate a link-owned ZEROED slice without writing it: arena blocks are
-    /// fresh anonymous mappings and the bump pointer never moves backwards, so
-    /// every byte handed out is virgin kernel-zeroed memory. This skips the
+    /// Allocate a zeroed slice without filling it. Fresh anonymous pages start at zero.
     pub fn slice_zeroed<T: Copy + bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
         const {
             assert!(align_of::<T>() <= 8, "LinkArena::slice_zeroed: alignment above 8 unsupported");

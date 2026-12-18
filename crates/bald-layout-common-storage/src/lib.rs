@@ -387,39 +387,35 @@ fn common_object<'link>(
     ];
     let sections = storage.retain(sections).as_slice();
     let class = storage.retain(sections.iter().map(SectionClass::of).collect::<Vec<_>>()).as_slice();
-    // SAFETY: link storage owns every substituted array and retains source borrows.
-    // Metadata teardown drops owned containers without reading borrowed input.
-    unsafe {
-        storage.retain_borrowed(ObjectFile {
-            cache_record: None,
-            common_storage: std::num::NonZeroU32::new(owner + 1),
-            section_features: if large { source.section_features } else { Default::default() },
-            has_deplibs: false,
-            attributes_section: None,
-            sections,
-            shstrtab: if large { b"\0LARGE_COMMON\0" } else { b"\0COMMON\0" },
-            sec_name_lens: &[],
-            sec_class: class,
-            symbols: storage.retain(symbols).as_slice(),
-            strtab: storage.retain(strtab).as_slice(),
-            shndx_ext: &[],
-            first_global: 1,
-            relas: bald_input_relocations::RelaTables::empty(),
-            lazy_relas: &[],
-            alloc_rela_count: 0,
-            comdat_groups: &[],
-            comdat_order: &[],
-            gsym_meta: &[],
-            copied_bytes: 0,
-            merge_bytes: 0,
-            versioned_globals: false,
-            symbol_features: Default::default(),
-            has_merge_symbol: false,
-            may_have_link_order: false,
-            decompressed: None,
-            ..*source
-        })
-    }
+    storage.retain_no_drop(ObjectFile {
+        cache_record: None,
+        common_storage: std::num::NonZeroU32::new(owner + 1),
+        section_features: if large { source.section_features } else { Default::default() },
+        has_deplibs: false,
+        attributes_section: None,
+        sections,
+        shstrtab: if large { b"\0LARGE_COMMON\0" } else { b"\0COMMON\0" },
+        sec_name_lens: &[],
+        sec_class: class,
+        symbols: storage.retain(symbols).as_slice(),
+        strtab: storage.retain(strtab).as_slice(),
+        shndx_ext: &[],
+        first_global: 1,
+        relas: bald_input_relocations::RelaTables::empty(),
+        lazy_relas: &[],
+        alloc_rela_count: 0,
+        comdat_groups: &[],
+        comdat_order: &[],
+        gsym_meta: &[],
+        copied_bytes: 0,
+        merge_bytes: 0,
+        versioned_globals: false,
+        symbol_features: Default::default(),
+        has_merge_symbol: false,
+        may_have_link_order: false,
+        decompressed: None,
+        ..*source
+    })
 }
 
 /// COMMON remains a writable input for ONLY_IF tests even when its symbols

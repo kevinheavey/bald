@@ -471,8 +471,7 @@ where
                 .origin
                 .try_with_load_order(order, extracted[input] != 0)
                 .ok_or_else(|| anyhow::anyhow!("native load order exceeds 31 bits"))?;
-            // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-            *object = unsafe { storage.retain_borrowed(bald_input_types::ObjectFile { origin, ..(**object).clone() }) };
+            *object = storage.retain_no_drop(bald_input_types::ObjectFile { origin, ..(**object).clone() });
         }
         Ok(())
     };

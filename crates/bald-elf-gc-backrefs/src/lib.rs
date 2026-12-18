@@ -159,11 +159,7 @@ fn object<'link>(
     file: &InputRef<'_, 'link>,
 ) -> Option<&'link ObjectFile<'link>> {
     match file.extraction_view() {
-        ExtractionView::Object(object) => {
-            // SAFETY: the generic view borrows its record; its fields still
-            // borrow link-owned data. Teardown drops owned containers only.
-            Some(unsafe { storage.retain_borrowed((*object).clone()) })
-        }
+        ExtractionView::Object(object) => Some(storage.retain_no_drop((*object).clone())),
         ExtractionView::Summary { name, data, meta, lazy: true, .. }
             if data.starts_with(b"\x7fELF") && !file.is_plugin_input() =>
         {
@@ -223,8 +219,7 @@ fn filtered<'link>(
         }
         ExtractionView::Dso(_) => return None,
     };
-    // SAFETY: every symbol name borrows the link's retained input data.
-    let syms = unsafe { storage.retain_borrowed(syms) }.as_slice();
+    let syms = storage.retain_copy_slice(syms);
     Some(InputSummary::new(*original, name, data, (syms, storage.retain(meta).as_slice()), lazy))
 }
 

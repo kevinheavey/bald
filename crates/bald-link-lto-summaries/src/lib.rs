@@ -105,8 +105,8 @@ pub fn claim<'link>(
             }
             // Every occurrence needs its own cache identity, including repeated
             // paths. Borrowed rows belong to storage; teardown only drops metadata.
-            let replacement = storage.with_arena(|arena| unsafe {
-                arena.boxed_borrowed(LtoUnit {
+            let replacement = storage.with_arena(|arena| {
+                arena.boxed_no_drop(LtoUnit {
                     grouped: unit.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
                     archive_offset: unit.archive_offset,
                     syms,

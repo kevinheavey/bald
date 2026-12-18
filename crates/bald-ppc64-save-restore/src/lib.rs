@@ -291,9 +291,8 @@ pub fn append_member<'link>(
     };
     let data: &'link [u8] = storage.retain(object(big_endian));
     let scan = bald_input_scan::scan_member_retained(par, storage, MEMBER_NAME, data)?;
-    // SAFETY: metadata teardown does not read borrowed input.
-    raw.push(RawInput::Member(storage.with_arena(|arena| unsafe {
-        arena.boxed_borrowed(MemberUnit {
+    raw.push(RawInput::Member(storage.with_arena(|arena| {
+        arena.boxed_no_drop(MemberUnit {
             grouped: false.into(),
             has_deplibs: false,
             name: MEMBER_NAME,

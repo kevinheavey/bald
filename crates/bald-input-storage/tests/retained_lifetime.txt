@@ -28,3 +28,30 @@ let storage = LinkStorage::new();
 }
 drop(storage);
 ```
+
+Records that borrow temporary data must not run destructors at teardown.
+
+```compile_fail,E0080
+use bald_input_storage::LinkStorage;
+LinkStorage::new().with_arena(|arena| { arena.boxed_no_drop(String::new()); });
+```
+
+```compile_fail,E0080
+use bald_input_storage::LinkStorage;
+LinkStorage::new().retain_no_drop(String::new());
+```
+
+```compile_fail,E0277
+use bald_input_storage::LinkStorage;
+LinkStorage::new().retain_copy_slice(vec![String::new()]);
+```
+
+```compile_fail,E0597
+use bald_input_storage::LinkStorage;
+let storage = LinkStorage::new();
+let record = {
+    let text = String::from("temporary");
+    storage.with_arena(|arena| arena.boxed_no_drop(text.as_str()))
+};
+assert_eq!(*record, "temporary");
+```

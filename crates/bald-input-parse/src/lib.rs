@@ -820,9 +820,8 @@ fn object_parse_impl<'link>(
     } else {
         None
     };
-    // SAFETY: metadata teardown does not read borrowed input.
-    Ok(ObjectParse::Object(storage.with_arena(|arena| unsafe {
-        arena.boxed_borrowed(ObjectFile {
+    Ok(ObjectParse::Object(storage.with_arena(|arena| {
+        arena.boxed_no_drop(ObjectFile {
             name,
             cache_record,
             data: headers.data,

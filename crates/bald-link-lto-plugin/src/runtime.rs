@@ -245,8 +245,7 @@ pub fn select<'link>(
                                 lazy: false,
                                 ..**input
                             };
-                            // SAFETY: metadata teardown never reads borrowed inputs.
-                            RawInput::Lto(context.storage().with_arena(|arena| unsafe { arena.boxed_borrowed(copy) }))
+                            RawInput::Lto(context.storage().with_arena(|arena| arena.boxed_no_drop(copy)))
                         }
                         RawInput::Member(input) if *live => {
                             // A previously extracted native member is irrevocable too.
@@ -265,8 +264,7 @@ pub fn select<'link>(
                                 meta: input.symbols.metadata(),
                                 lazy: false,
                             };
-                            // SAFETY: metadata teardown never reads borrowed inputs.
-                            RawInput::Lto(context.storage().with_arena(|arena| unsafe { arena.boxed_borrowed(copy) }))
+                            RawInput::Lto(context.storage().with_arena(|arena| arena.boxed_no_drop(copy)))
                         }
                         RawInput::Dso(input) if initial_kept.contains(&index) => {
                             let mut copy = input.clone();

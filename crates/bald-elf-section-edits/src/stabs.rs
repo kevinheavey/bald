@@ -149,12 +149,13 @@ pub fn discard<'link>(
                 let strings = storage.with_arena(|arena| arena.copy_slice(&strings));
                 contents.insert(index as u32, (strings, original.sections[index].sh_addralign));
             }
-            // SAFETY: the map and object borrow only this link's storage.
+            // SAFETY: dropping the map does not read its borrowed section contents.
             edited.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
             edited.relas = original.relas.replaced(storage, original.sections.len(), si, &rows);
             let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target() as usize != si).cloned().collect();
+            // SAFETY: dropping the lazy tables does not read the borrowed input.
             edited.lazy_relas = unsafe { storage.retain_borrowed(lazy) }.as_slice();
-            files[fi] = unsafe { storage.retain_borrowed(edited) };
+            files[fi] = storage.retain_no_drop(edited);
             changed = true;
         }
     }

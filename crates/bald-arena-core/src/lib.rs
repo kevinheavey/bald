@@ -78,11 +78,8 @@ impl StorageOwner {
         Self::with_policy::<false>()
     }
 
-    /// Storage for the executable's single-link process boundary.
-    ///
-    /// Link data still has an explicit owner, but callers may use this bit to
-    /// skip teardown that process exit will perform more cheaply. Embedders
-    /// should use `new`, which requests ordinary scoped destruction.
+    /// The single-link executable can skip teardown on process exit.
+    /// Embedders should use `new` for scoped destruction.
     pub fn new_one_shot() -> Self {
         Self::with_policy::<true>()
     }
@@ -119,6 +116,19 @@ impl StorageOwner {
     pub fn retain<T: Send + 'static>(&self, value: T) -> &T {
         // SAFETY: an owned 'static value cannot borrow expired stack data.
         unsafe { self.retain_borrowed(value) }
+    }
+    /// Retain a borrowed record that needs no destruction.
+    #[inline]
+    pub fn retain_no_drop<'link, T: Send + 'link>(&'link self, value: T) -> &'link T {
+        const { assert!(!std::mem::needs_drop::<T>()) }
+        // SAFETY: teardown cannot read the record's borrows without drop glue.
+        unsafe { self.retain_borrowed(value) }
+    }
+    /// Retain a vector in place, allowing its elements to borrow input.
+    #[inline]
+    pub fn retain_copy_slice<'link, T: Copy + Send + 'link>(&'link self, rows: Vec<T>) -> &'link [T] {
+        // SAFETY: Copy elements have no destructors. Dropping the vector only frees its buffer.
+        unsafe { self.retain_borrowed(rows) }.as_slice()
     }
     /// Retain a value containing link-owned borrows.
     /// # Safety

@@ -752,15 +752,13 @@ pub fn assign_addresses<'link>(
             },
             &b""[..],
         )];
-        // SAFETY: metadata teardown never reads the retained symbol names.
-        local_chunks.push(unsafe { storage.retain_borrowed(boundary) }.as_slice());
+        local_chunks.push(storage.retain_copy_slice(boundary));
         if prep.record_origins {
             local_idxs.push(&[]);
         }
     }
     if prep.emit_symtab && !metadata_locals.is_empty() {
-        // SAFETY: names are static literals and retained records live with the link.
-        local_chunks.push(unsafe { storage.retain_borrowed(metadata_locals) }.as_slice());
+        local_chunks.push(storage.retain_copy_slice(metadata_locals));
         if prep.record_origins {
             local_idxs.push(&[]);
         }
@@ -830,8 +828,7 @@ pub fn assign_addresses<'link>(
         },
     )?;
     if let Some(section_syms) = section_syms {
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        local_chunks.push(unsafe { storage.retain_borrowed(section_syms) }.as_slice());
+        local_chunks.push(storage.retain_copy_slice(section_syms));
         if prep.record_origins {
             local_idxs.push(&[]);
         }

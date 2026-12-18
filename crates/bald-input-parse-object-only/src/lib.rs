@@ -75,14 +75,10 @@ pub fn native_inputs<'link>(
             let file = if file.origin.load_order() == 0 {
                 file
             } else {
-                // SAFETY: the descriptor borrows retained input and teardown
-                // never reads it. Only this pass's shallow copy changes order.
-                unsafe {
-                    storage.retain_borrowed(bald_input_types::ObjectFile {
-                        origin: file.origin.without_load_order(),
-                        ..(*file).clone()
-                    })
-                }
+                storage.retain_no_drop(bald_input_types::ObjectFile {
+                    origin: file.origin.without_load_order(),
+                    ..(*file).clone()
+                })
             };
             if file.origin.archive_name_len() == 0 {
                 standalone.push(file);

@@ -27,9 +27,8 @@ pub fn extract<'link>(par: &bald_par::Par, storage: &'link LinkStorage, raw: &mu
         };
         ensure!(is_bitcode(data), "{name}: .llvm.lto is not LLVM bitcode");
         let scan = scan_member_retained(par, storage, name, data)?;
-        // SAFETY: the link arena owns both the payload and every borrowed table.
-        *unit = RawInput::Lto(storage.with_arena(|arena| unsafe {
-            arena.boxed_borrowed(LtoUnit {
+        *unit = RawInput::Lto(storage.with_arena(|arena| {
+            arena.boxed_no_drop(LtoUnit {
                 read_until: 0,
                 has_object_only: false,
                 grouped: false.into(),
@@ -85,8 +84,7 @@ pub fn native_member<'link>(
         data: unit.data,
         symbols: scan.symbols,
     };
-    // SAFETY: the arena owns all input bytes and the retained symbol tables.
-    Ok(Some(RawInput::Member(storage.with_arena(|arena| unsafe { arena.boxed_borrowed(member) }))))
+    Ok(Some(RawInput::Member(storage.with_arena(|arena| arena.boxed_no_drop(member)))))
 }
 
 /// A selected member whose IR was declined has already been loaded. Keep its

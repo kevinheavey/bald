@@ -392,8 +392,7 @@ pub fn align_icf_members<'link>(
         let file = files[index];
         let mut object = (*file).clone();
         object.sections = file.storage.retain(headers);
-        // SAFETY: replacement headers and original slices share link storage.
-        files[index] = unsafe { file.storage.retain_borrowed(object) };
+        files[index] = file.storage.retain_no_drop(object);
     }
     merge
 }

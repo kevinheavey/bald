@@ -68,8 +68,8 @@ pub fn expand<'link>(
             Disposition::Scanned(scan) => Some(scan),
             Disposition::Unscanned => None,
             Disposition::Excluded => {
-                return Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
-                    arena.boxed_borrowed(MemberUnit {
+                return Ok(RawInput::Member(storage.with_arena(|arena| {
+                    arena.boxed_no_drop(MemberUnit {
                         grouped: grouped.into(),
                         has_deplibs: false,
                         name: member.name,
@@ -141,8 +141,8 @@ pub fn expand<'link>(
                 names.len(),
                 names.iter().copied().map(bald_input_types::LazySym::StrongDef),
             );
-            return Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
-                arena.boxed_borrowed(MemberUnit {
+            return Ok(RawInput::Member(storage.with_arena(|arena| {
+                arena.boxed_no_drop(MemberUnit {
                     grouped: grouped.into(),
                     has_deplibs: false,
                     name: member.name,
@@ -155,8 +155,8 @@ pub fn expand<'link>(
             })));
         }
         if foreign || (rlib && member.name.ends_with("(lib.rmeta)")) {
-            return Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
-                arena.boxed_borrowed(MemberUnit {
+            return Ok(RawInput::Member(storage.with_arena(|arena| {
+                arena.boxed_no_drop(MemberUnit {
                     grouped: grouped.into(),
                     has_deplibs: false,
                     name: member.name,

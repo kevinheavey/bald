@@ -41,9 +41,8 @@ fn lto_unit_at<'link, const LAZY: bool>(
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<HeaderOffset>,
 ) -> RawInput<'link> {
-    // SAFETY: metadata teardown does not read borrowed input.
-    RawInput::Lto(storage.with_arena(|arena| unsafe {
-        arena.boxed_borrowed(LtoUnit {
+    RawInput::Lto(storage.with_arena(|arena| {
+        arena.boxed_no_drop(LtoUnit {
             read_until: 0,
             has_object_only: scan.has_object_only,
             grouped: false.into(),
@@ -96,9 +95,8 @@ fn lazy_scanned_unit_at<'link>(
     if scan.is_lto() {
         return lto_unit_at::<true>(storage, name, data, scan, (archive_name_len, rank), archive_offset);
     }
-    // SAFETY: metadata teardown does not read borrowed input.
-    RawInput::Member(storage.with_arena(|arena| unsafe {
-        arena.boxed_borrowed(MemberUnit {
+    RawInput::Member(storage.with_arena(|arena| {
+        arena.boxed_no_drop(MemberUnit {
             grouped: false.into(),
             has_deplibs: scan.has_deplibs,
             name,

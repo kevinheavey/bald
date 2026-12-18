@@ -72,3 +72,28 @@ fn lto_member_offsets_preserve_native_bytes_and_end_with_the_link() {
     drop(storage);
     assert!(bald_input_origin::native::get(&name).is_none());
 }
+
+#[test]
+fn borrowed_records_expire_before_the_last_storage_owner() {
+    let storage = LinkStorage::new();
+    let last = storage.clone();
+    {
+        let text = String::from("member");
+        let name = text.as_str();
+        let record = storage.with_arena(|arena| arena.boxed_no_drop((name, AtomicUsize::new(1))));
+        assert_eq!(record.0, name);
+        assert_eq!(*record.1.get_mut(), 1);
+        let retained = storage.retain_no_drop((name, AtomicUsize::new(2)));
+        assert_eq!(retained.0, name);
+        assert_eq!(retained.1.load(Ordering::Relaxed), 2);
+        let mut rows = Vec::with_capacity(8);
+        rows.push(name);
+        let base = rows.as_ptr();
+        let slice = storage.retain_copy_slice(rows);
+        assert_eq!(slice.as_ptr(), base);
+        assert_eq!(slice, [name]);
+        assert!(storage.retain_copy_slice(Vec::<&str>::new()).is_empty());
+    }
+    drop(storage);
+    std::thread::spawn(move || drop(last)).join().unwrap();
+}

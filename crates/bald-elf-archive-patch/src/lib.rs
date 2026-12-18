@@ -528,8 +528,7 @@ fn record_enabled_members<'a>(
     };
     par.iter_mut(&mut members).enumerate().for_each(|(at, file)| {
         let cache_record = bald_input_types::CacheRecordId::from_index(first + at);
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        **file = unsafe { storage.retain_borrowed(bald_input_types::ObjectFile { cache_record, ..(***file).clone() }) };
+        **file = storage.retain_no_drop(bald_input_types::ObjectFile { cache_record, ..(***file).clone() });
     });
 }
 

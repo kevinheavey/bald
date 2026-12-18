@@ -5,8 +5,9 @@
 use bald_input_storage::LinkStorage;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 
-// `Option<EntryRef>` is one nonzero word: published rows are plain words.
+// EntryRef wraps a NonZeroUsize transparently. None is the zero word.
 const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
+const _: [(); std::mem::align_of::<usize>()] = [(); std::mem::align_of::<Option<EntryRef<'_>>>()];
 
 /// Publish the final selection's table, which `storage` retains, in place
 /// of anything published before.
@@ -60,21 +61,16 @@ pub fn publish_rows<'link, 'table>(
     rows: Vec<Option<EntryRef<'table>>>,
     members: &[(usize, usize, usize)],
 ) -> &'link [Option<EntryRef<'table>>] {
-    let rows = std::mem::ManuallyDrop::new(rows);
-    // SAFETY: the allocation came from a Vec of one-word values with
-    // usize's size and alignment; each is a nonzero handle or zero (None).
-    let words = unsafe { Vec::from_raw_parts(rows.as_ptr().cast_mut().cast::<usize>(), rows.len(), rows.capacity()) };
-    let words = storage.retain(words).as_slice();
+    let rows = storage.retain_copy_slice(rows);
     storage.with_name_keys(|keys| {
         keys.members.clear();
         keys.key_bound = key_bound;
         keys.members.reserve(members.len());
         for &(metadata, start, count) in members.iter().filter(|member| member.2 != 0) {
-            keys.members.insert(metadata, (words[start..start + count].as_ptr() as usize, count));
+            keys.members.insert(metadata, (rows[start..start + count].as_ptr() as usize, count));
         }
     });
-    // SAFETY: the words are the rows' handles, unchanged.
-    unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
+    rows
 }
 
 /// Each `(metadata address, row count)`'s published key words (each row's
@@ -100,7 +96,8 @@ pub fn rows(
         .into_iter()
         .map(|row| {
             row.map(|(rows, len)| {
-                // SAFETY: `publish_rows` retained the rows in this storage.
+                // SAFETY: publish_rows retained these immutable rows in this storage.
+                // Each Option<EntryRef> has usize's layout, including the zero niche.
                 unsafe { std::slice::from_raw_parts(rows as *const usize, len) }
             })
         })

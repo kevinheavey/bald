@@ -31,7 +31,6 @@ pub fn number_locals<'link>(storage: &'link LinkStorage, chunks: &mut [SymChunk<
             .zip(names)
             .map(|(&(sym, name), numbered)| (sym, if numbered.is_empty() { name } else { &numbered[..] }))
             .collect();
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        *chunk = unsafe { storage.retain_borrowed(renamed) }.as_slice();
+        *chunk = storage.retain_copy_slice(renamed);
     }
 }

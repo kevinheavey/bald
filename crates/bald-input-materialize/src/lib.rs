@@ -88,8 +88,8 @@ fn materialize_one<'link>(
                     if !lld {
                         // An unclaimed lazy member contributes no definitions,
                         // exactly as GNU's plugin archive scan treats it.
-                        return Ok(LoadedFile::Lazy(storage.with_arena(|arena| unsafe {
-                            arena.boxed_borrowed(MemberUnit {
+                        return Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
+                            arena.boxed_no_drop(MemberUnit {
                                 grouped: u.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
                                 has_deplibs: false,
                                 name,
@@ -109,9 +109,8 @@ fn materialize_one<'link>(
                 }
                 // A declined fat LTO member still links via its machine code.
                 let scan = scan_elf_member(par, storage, name, data)?;
-                // SAFETY: metadata teardown does not read borrowed input.
-                Ok(LoadedFile::Lazy(storage.with_arena(|arena| unsafe {
-                    arena.boxed_borrowed(MemberUnit {
+                Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
+                    arena.boxed_no_drop(MemberUnit {
                         grouped: u.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
                         has_deplibs: scan.has_deplibs,
                         name,

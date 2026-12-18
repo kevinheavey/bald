@@ -71,14 +71,12 @@ pub fn preserve<'link>(
                     LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) if settled(name))
                 });
                 *unit = storage.with_arena(|arena| {
-                    RawInput::Member(unsafe {
-                        arena.boxed_borrowed(MemberUnit {
-                            grouped: member.grouped.load(Ordering::Relaxed).into(),
-                            symbols,
-                            read_until: member.read_until.load(Ordering::Relaxed).into(),
-                            ..**member
-                        })
-                    })
+                    RawInput::Member(arena.boxed_no_drop(MemberUnit {
+                        grouped: member.grouped.load(Ordering::Relaxed).into(),
+                        symbols,
+                        read_until: member.read_until.load(Ordering::Relaxed).into(),
+                        ..**member
+                    }))
                 });
             }
             RawInput::Object(object) if !strong.is_empty() => {

@@ -75,10 +75,8 @@ pub fn retain_members<'link>(
             let order = ranks[index].checked_add(1).ok_or_else(overflow)?;
             let origin =
                 object.origin.try_with_load_order(order, object.origin.extraction_order() != 0).ok_or_else(overflow)?;
-            *unit = storage.with_arena(|arena| {
-                // SAFETY: the object and every borrowed view belong to link storage.
-                RawInput::Object(unsafe { arena.boxed_borrowed(ObjectFile { origin, ..(**object).clone() }) })
-            });
+            *unit = storage
+                .with_arena(|arena| RawInput::Object(arena.boxed_no_drop(ObjectFile { origin, ..(**object).clone() })));
         }
     }
     Ok(())
