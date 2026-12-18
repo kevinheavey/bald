@@ -57,7 +57,7 @@ impl<'link> JobWriter<'_, 'link> {
         }) {
             Ok(source) => source,
             Err(error) => {
-                self.error.with(|slot| *slot = Some(error));
+                self.error.report(job, error);
                 return;
             }
         };
@@ -90,7 +90,7 @@ impl<'link> JobWriter<'_, 'link> {
             copy_section_bytes(par, to, from, self.cache);
         });
         if let Err(error) = result {
-            self.error.with(|slot| *slot = Some(error));
+            self.error.report(job, error);
         }
     }
 }

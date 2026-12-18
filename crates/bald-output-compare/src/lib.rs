@@ -8,8 +8,30 @@ use bald_parallel_write::SharedMut;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
-/// The first copy error; [`run`]'s public signature names the type.
-type ErrorSlot = bald_par::Mutex<Option<anyhow::Error>>;
+/// Keep the first failing contribution in input order, independent of
+/// worker completion, output placement and comparison fallback.
+pub struct ErrorSlot(bald_par::Mutex<Option<((usize, usize), anyhow::Error)>>);
+
+impl Default for ErrorSlot {
+    fn default() -> Self {
+        Self(bald_par::Mutex::new(None))
+    }
+}
+impl ErrorSlot {
+    pub fn report(&self, job: &Job, error: anyhow::Error) {
+        self.record((job.section.file().index(), job.section.section().index()), error);
+    }
+    fn record(&self, key: (usize, usize), error: anyhow::Error) {
+        self.0.with(|slot| {
+            if slot.as_ref().is_none_or(|(prior, _)| key < *prior) {
+                *slot = Some((key, error));
+            }
+        });
+    }
+    pub fn into_inner(self) -> Option<anyhow::Error> {
+        self.0.into_inner().map(|(_, error)| error)
+    }
+}
 
 pub struct Context<'a, 'link> {
     pub files: &'a [FileRef<'link>],
@@ -171,7 +193,7 @@ pub unsafe fn run<F>(
             match result {
                 Ok(true) => {}
                 Ok(false) => fallback(par, job, (gap, code)),
-                Err(value) => error.with(|error| *error = Some(value)),
+                Err(value) => error.report(job, value),
             }
         });
     });

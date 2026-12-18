@@ -192,11 +192,11 @@ pub struct CopyMode {
 
 /// The copy's first error; `bald_output_compare::run`'s public signature
 /// names the type.
-type CopyError = bald_par::Mutex<Option<anyhow::Error>>;
+type CopyError = bald_output_compare::ErrorSlot;
 
 pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut [u8]) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
-    let copy_error = CopyError::new(None);
+    let copy_error = CopyError::default();
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
     // run after those stores, rather than racing their default trap fill.
     let fill = copy.inputs.layout.code_fill();

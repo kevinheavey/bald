@@ -143,3 +143,20 @@ fn metadata_budget_keeps_full_canonical_render_and_transactional_errors() {
     let mut output = vec![0x71; METADATA_LIMIT + 1];
     assert!(!update_bounded(&mut output, usize::MAX, |_| panic!("hard cap grew")).unwrap());
 }
+
+#[test]
+fn input_order_wins_even_if_the_last_worker_reports_a_later_section() {
+    for shift in 0..4 {
+        let slot = super::ErrorSlot::default();
+        let mut jobs = [(9, 1), (3, 9), (3, 2), (8, 0)];
+        jobs.rotate_left(shift);
+        std::thread::scope(|scope| {
+            for key in jobs {
+                let slot = &slot;
+                scope.spawn(move || slot.record(key, anyhow::anyhow!("{key:?}")));
+            }
+        });
+        slot.record((3, 4), anyhow::anyhow!("late"));
+        assert_eq!(slot.into_inner().unwrap().to_string(), "(3, 2)");
+    }
+}
