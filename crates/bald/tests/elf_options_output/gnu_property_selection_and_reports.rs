@@ -166,3 +166,29 @@ fn inputs_missing_a_forced_feature_are_reported_and_plts_land() {
         }
     }
 }
+
+/// `-z force-bti` still gives AArch64 PLT entries their landing pads when a
+/// script discards `.note.gnu.property`, as in GNU ld and LLD: the merged
+/// properties decide, not the note that would have carried them.
+#[test]
+fn forced_bti_plt_survives_a_discarded_property_note() {
+    let Some(links) = AsmLinks::ready(&["ar"], true) else { return };
+    let target = "aarch64-linux-gnu";
+    let main = links.obj_for("main", target, &[], ".text\n.globl _start\n_start:bl foo\nret\n");
+    let lib = links.obj_for("lib", target, &[], ".text\n.globl foo\n.type foo,@function\nfoo:ret\n");
+    std::fs::write(
+        links.path("dp.x"),
+        "SECTIONS { /DISCARD/ : { *(.note.gnu.property) } . = 0x400000 + SIZEOF_HEADERS;\n\
+         .text : { *(.text) } .plt : { *(.plt) } . = ALIGN(0x10000); .data : { *(.data) } }\n",
+    )
+    .unwrap();
+    let script = links.path("dp.x");
+    for gnu in [true, false] {
+        let [_, bald] = pair(&links, gnu);
+        links.link_to_ok(&bald, "lib.so", &["-shared", &lib], false);
+        let args = ["-z", "force-bti", "-T", script.to_str().unwrap(), main.as_str(), "lib.so"];
+        links.link_to_ok(&bald, "out", &args, false);
+        let elf = Image::read(&links.path("out"));
+        assert_eq!(&elf.contents(elf.expect(".plt"))[..4], &[0x5f, 0x24, 0x03, 0xd5], "gnu {gnu}");
+    }
+}

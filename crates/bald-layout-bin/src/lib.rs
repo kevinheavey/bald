@@ -553,6 +553,20 @@ pub fn bin_finish<'link>(
         osec.size = attributes.len() as u64;
         Some(MetadataSection::new(sec, attributes))
     };
+    // The merged properties decide, even when a script discards their note.
+    let pad_bit = if opts.arch.is_aarch64() {
+        Some((
+            bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND,
+            bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_BTI,
+        ))
+    } else if matches!(opts.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) {
+        Some((bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT))
+    } else {
+        None
+    };
+    let landing_pads = pad_bit.is_some_and(|(kind, bit)| {
+        gnu_properties.iter().any(|property| property.kind() == kind && property.first() as u32 & bit != 0)
+    });
     let gnu_property = if gnu_properties.is_empty() || discarded_note(opts.script, b".note.gnu.property") {
         None
     } else {
@@ -621,19 +635,7 @@ pub fn bin_finish<'link>(
         build_id,
         package,
         memtag,
-        landing_pads: gnu_property.as_ref().is_some_and(|note| {
-            let (kind, bit) = if opts.arch.is_aarch64() {
-                (
-                    bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_AND,
-                    bald_aarch64_encoding::GNU_PROPERTY_AARCH64_FEATURE_1_BTI,
-                )
-            } else if matches!(opts.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86) {
-                (bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT)
-            } else {
-                return false;
-            };
-            note.value.iter().any(|property| property.kind() == kind && property.first() as u32 & bit != 0)
-        }),
+        landing_pads,
         gnu_property,
         riscv_attributes,
         arm_attributes,
