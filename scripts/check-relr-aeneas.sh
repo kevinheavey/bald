@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=25cf4e204b379c82d2334f772be7cb51a2a8b8fd
+pin=31006d7575cba72ec6dd694aadd1fb48a480f3c4
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2

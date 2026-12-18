@@ -10,8 +10,6 @@ def alloc.vec.Vec.Insts.CoreIterTraitsCollectExtend.extend {T : Type _} (_ : Typ
     ok (Vec.from (v.val ++ extra.val) room)
   else fail .panic
 
-def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) := ok s.val.head?
-
 noncomputable def alloc.vec.Vec.retain {T F : Type _} (_ : Type _)
     (fn : core.ops.function.FnMut F T Bool) (v : Vec T) (c : F) : Result (Vec T) :=
   if relrPure fn c then

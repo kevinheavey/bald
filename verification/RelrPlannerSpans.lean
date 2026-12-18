@@ -151,20 +151,19 @@ private theorem contains_correct (a : Nat) (ss : List Span)
 /-- The production retirement boundary is the union of the old loaded
 ranges of replaced objects. Empty, overlapping and adjacent sections are
 allowed, as are repeated ranges, executable sections and overflow at 2^64. -/
-theorem retirement (os : List Old) (a : Nat) (fits : a < 2^64)
-    (bound : ∀ o ∈ os, ∀ r ∈ o.ranges, r.start < 2^64) :
-    contains (index os) a ↔
+theorem retirement_of_sorted (os : List Old) (a : Nat) (fits : a < 2^64)
+    (bound : ∀ o ∈ os, ∀ r ∈ o.ranges, r.start < 2^64)
+    (sorted : List Span) (order : Ordered sorted)
+    (perm : sorted.Perm (inputSpans os)) :
+    contains (compact sorted) a ↔
       ∃ o ∈ os, o.present = false ∧ ∃ r ∈ o.ranges, r.start ≤ a ∧ a < r.start + r.size := by
-  let raw := (os.bind (fun o => if o.present then [] else o.ranges)).filterMap occupied
-  let sorted := raw.mergeSort (fun x y => decide (x.first ≤ y.first))
-  have order : Ordered sorted := by
-    have h := List.mergeSort_sorted (le := fun x y : Span => decide (x.first ≤ y.first))
-      (by intro x y z; simp; omega) (by intro x y; simp; omega) raw
-    simpa [Ordered,sorted] using h
+  have flatten : os.foldr (fun o acc => ranges o ++ acc) [] = os.bind ranges := by
+    clear perm bound
+    induction os <;> simp_all [List.bind]
   have mem (s : Span) : s ∈ sorted ↔ ∃ o ∈ os, o.present = false ∧
       ∃ r ∈ o.ranges, occupied r = some s := by
-    rw [show s ∈ sorted ↔ s ∈ raw from (List.mergeSort_perm _ _).mem_iff]
-    simp only [raw, List.mem_filterMap, List.mem_bind]
+    rw [perm.mem_iff, inputSpans, flatten]
+    simp only [List.mem_filterMap, List.mem_bind, ranges]
     constructor
     · rintro ⟨r,⟨o,ho,h⟩,e⟩
       cases present : o.present <;> simp [present] at h
@@ -182,8 +181,7 @@ theorem retirement (os : List Old) (a : Nat) (fits : a < 2^64)
     have := bound o ho r hr
     simp only
     omega
-  have eq : contains (index os) a ↔ ∃ s ∈ sorted, Hit a s := by
-    change contains (compact sorted) a ↔ _
+  have eq : contains (compact sorted) a ↔ ∃ s ∈ sorted, Hit a s := by
     cases h : sorted with
     | nil => simp [compact, contains, Option.any]
     | cons c xs =>
@@ -207,5 +205,15 @@ theorem retirement (os : List Old) (a : Nat) (fits : a < 2^64)
     refine ⟨_, (mem _).mpr ⟨o,ho,h,r,hr,by rw [occupied, if_neg ne]⟩, ?_⟩
     simp only [Hit]
     omega
+
+theorem retirement (os : List Old) (a : Nat) (fits : a < 2^64)
+    (bound : ∀ o ∈ os, ∀ r ∈ o.ranges, r.start < 2^64) :
+    contains (index os) a ↔
+      ∃ o ∈ os, o.present = false ∧ ∃ r ∈ o.ranges, r.start ≤ a ∧ a < r.start + r.size := by
+  apply retirement_of_sorted os a fits bound ((inputSpans os).mergeSort (fun x y => decide (x.first ≤ y.first)))
+  · have h := List.mergeSort_sorted (le := fun x y : Span => decide (x.first ≤ y.first))
+      (by intro x y z; simp; omega) (by intro x y; simp; omega) (inputSpans os)
+    simpa [Ordered] using h
+  · exact List.mergeSort_perm _ _
 
 end Relr.Planner

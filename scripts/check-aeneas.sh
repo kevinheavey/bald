@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=25cf4e204b379c82d2334f772be7cb51a2a8b8fd
+pin=31006d7575cba72ec6dd694aadd1fb48a480f3c4
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -72,7 +72,7 @@ control() {
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -105,6 +105,7 @@ standalone() {
 # skipped proofs or new assumptions. Check the transitive proof dependencies.
 refines() {
     local gen=$1 name=$2 thm
+    local namespace=${proof_namespace:-$name}
     shift 2
     cp "$v/${name}Mir.lean" "$src/${name}Refines.lean" .
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
@@ -116,7 +117,7 @@ refines() {
     compile "${name}Mir.lean"
     compile "${name}Refines.lean" | tee "$name.log"
     for thm in "$@"; do
-        grep -Fxq "'$name.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$name.log"
+        grep -Fxq "'$namespace.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$name.log"
     done
 }
 
@@ -182,6 +183,14 @@ repair() {
     grep -Fxq "'LinkRepair.Extracted.writer' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
 }
 
+planner() {
+    cp "$v/RelrHistory.lean" .
+    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
+    translate planner_spans elf-replace-spans --start-from crate::Occupied::new \
+        --start-from crate::Occupied::join_if_connected --start-from crate::Spans::contains
+    proof_namespace=Relr.Planner refines PlannerSpans RelrPlanner make join lookup
+}
+
 retention() {
     bash "$root/scripts/cache-stamp-aeneas.sh" "$root" > cache_stamp.rs
     standalone cache_stamp --start-from crate::intact
@@ -189,6 +198,7 @@ retention() {
 }
 
 octets
+planner
 repair
 control
 retention

@@ -40,3 +40,29 @@ mutate lib.rs 's/tail.size >= 16/tail.size >= 17/'
 mutate lib.rs 's/room.size >= size/room.size > size/'
 mutate cursor.rs 's/next <= self.end/next < self.end/'
 echo "Rejected four allocator mutations."
+
+# Exercise the private compaction buffer as well as the public lookup.
+# Adjacency changes the former without changing the latter.
+lean -DwarningAsError=true --run verification/RelrPlannerProbe.lean >"$work/retired"
+test "$(wc -l <"$work/retired")" = 4096
+cp "$src/cursor.rs" "$work/"
+spans() {
+    sed "$1" "$src/lib.rs" >"$work/spans.rs"
+    cat verification/relr_planner_probe.rs >>"$work/spans.rs"
+    rustc --edition=2024 --extern "bald_arithmetic=$work/libbald_arithmetic.rlib" \
+        -o "$work/spans" "$work/spans.rs"
+    "$work/spans" >"$work/observed"
+}
+spans ''
+cmp "$work/retired" "$work/observed"
+for change in 's/saturating_sub(1) > self.last/saturating_sub(1) >= self.last/' \
+        's/eligible(\&entries\[half\])/eligible(\&entries[0])/' \
+        's/span.first <= address/span.first < address/' \
+        's/span.last >= address/span.last > address/'; do
+    spans "$change"
+    if cmp -s "$work/retired" "$work/observed"; then
+        echo "Ineffective span mutation $change" >&2
+        exit 1
+    fi
+done
+echo "Matched 4096 compacted span lists and 114688 lookups, rejected four Rust mutations."

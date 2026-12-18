@@ -334,10 +334,9 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
-for crate in elf image relr tables spans plan; do
+for crate in elf image relr tables; do
     python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
-python3 verification/proof_mir.py bald-elf-replace "$out/replace.mir"
 wait "$modules"
 # Read the completed MIR and Lean modules in independent groups.
 # The mutation probes and the codec examples use private outputs.
@@ -353,8 +352,6 @@ dynamic_mir=$!
     lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
     python3 verification/link_binding.py
     python3 verification/link_repair.py
-    python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
-        --replace "$out/replace.mir" --tables "$out/tables.mir"
     scripts/check-link-allocation.sh
 ) &
 link_mir=$!
