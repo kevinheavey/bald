@@ -140,11 +140,13 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
         }
     }
     // The tail — the slack `--incremental` leaves after the last
-    // contribution is padding too. Only for sections that received one:
-    // the linker's own executable sections (`.plt`, `.iplt`) have none,
-    // and their bytes are written by the code that knows what they are.
+    // contribution is padding too. Only for sections that received inputs,
+    // if only empty ones: the linker's own executable sections (`.plt`,
+    // `.iplt`) have none, and their bytes are written by the code that
+    // knows what they are.
     for (i, at) in cursor.iter().enumerate() {
-        if exec[i] && *at > 0 && layout.outsecs[i].size > *at && !jumbled[i] {
+        let inputs = *at > 0 || layout.outsecs[i].inputs.any();
+        if exec[i] && inputs && layout.outsecs[i].size > *at && !jumbled[i] {
             fills.push((OutputSectionId::from_usize_unchecked(i), *at, layout.outsecs[i].size - *at));
         }
     }

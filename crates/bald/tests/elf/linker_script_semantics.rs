@@ -8935,3 +8935,18 @@ fn lld_unused_provide_description_needs_no_region() {
     );
     assert!(!section_table(&exe).iter().any(|s| s.0 == ".heap"));
 }
+
+/// Padding in a code section is no-ops even when every input is empty (GNU
+/// ld's pr18963). Bald left zeros, which a symbol there would execute.
+#[test]
+fn gnu_code_padding_after_only_empty_inputs_is_nops() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .text.e,\"ax\"\n");
+    let exe = link_ok(
+        &t,
+        "empty_code_padding",
+        "SECTIONS { .text 0x1000 : { *(.text) } .t2 : { stub = .; *(.text.e) . += 8; } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(contents(&exe, ".t2"), [0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0]);
+}
