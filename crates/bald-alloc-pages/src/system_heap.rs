@@ -23,3 +23,21 @@ pub fn limit_native_arenas() {
         libc::mallopt(libc::M_ARENA_MAX, 1);
     }
 }
+
+/// Undo [`limit_native_arenas`] in a process forked to run LLVM (an LTO
+/// plugin host): glibc's default limit, eight arenas per CPU. Call before
+/// that process starts threads. A ThinLTO link's forked host held to one
+/// arena made 523,000 context switches against 690 and took 1.6 times as
+/// long.
+#[inline]
+pub fn restore_native_arenas() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        let arenas = i32::try_from(cpus.saturating_mul(8)).unwrap_or(i32::MAX);
+        // SAFETY: mallopt only adjusts glibc's allocator parameters.
+        unsafe {
+            libc::mallopt(libc::M_ARENA_MAX, arenas);
+        }
+    }
+}

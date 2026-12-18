@@ -82,6 +82,9 @@ pub unsafe fn prepare(worker: fn(File) -> Result<()>) -> Option<Prepared> {
     let forked = unsafe { bald_process_lifetime::unix::fork_reapable() }?;
     let nix::unistd::ForkResult::Parent { child: pid } = forked else {
         drop(parent);
+        // The link held glibc to one arena for its own workers; LLVM's
+        // threads allocate through malloc concurrently.
+        bald_alloc_pages::system_heap::restore_native_arenas();
         let code = match worker(child) {
             Ok(()) => 0,
             Err(error) => {
