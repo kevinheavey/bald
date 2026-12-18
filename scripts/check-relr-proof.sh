@@ -23,7 +23,6 @@ for var in "${sources[@]}"; do
     fi
 done
 # Source pins and the generated header model need neither Cargo nor Lean.
-python3 verification/dyn_headers.py --check
 
 out=$(mktemp -d)
 # Join outstanding checks even on an early exit, before removing their inputs.
@@ -38,7 +37,7 @@ if [[ -n "${1:-}" ]]; then
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
         --exe DynMirReplay --exe DynPlaceReplay --exe DynPlaceScriptReplay --exe DynMergeReplay
-        --exe DynOrderReplay --exe DynBackendReplay
+        --exe DynOrderReplay --exe DynHeadersReplay --exe DynBackendReplay
         --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
         --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
         --exe DynHashReplay --exe DynLifecycleReplay --exe DynFlowInputReplay --exe DynThinReplay
@@ -202,7 +201,7 @@ check_dynamic_images() {
     (
         python3 verification/dyn_shard.py --linker "$linker" --build-exact
         python3 verification/dyn_tls_use.py --linker "$linker"
-        python3 verification/dyn_headers.py --linker "$linker"
+        python3 verification/dyn_headers_native.py --linker "$linker"
         python3 verification/dyn_publish.py --linker "$linker"
         python3 verification/dyn_roots.py --linker "$linker"
     ) &

@@ -57,6 +57,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Placement](dyn-place.md) proves the segment and page calculations,
   all 18 script operators and both alignment policies. The caller checks
   cover section placement, segment accounting and script convergence.
+* [Program headers](dyn-headers.md) compare 13 compiler layouts with
+  both ABI tables. Separate proofs read the reservation sum and the GNU
+  and LLD iterator chains from the compiled writer.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo
@@ -73,6 +76,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   compare the resulting sets in both directions against the tables used
   by the proofs. The independent rustc text reader also replays all
   12 dispatch and 21 transaction tables.
+
+In a [manifest](../verification/aeneas/control/headers.txt), prefix
+a function alias with `+` for typed writes or a struct alias with `@`
+for its size, alignment and field offsets on the extraction target.
 
 The control checks concern call order and observable branches. They rely
 on the supplied event meanings, operand labels and call contracts. They

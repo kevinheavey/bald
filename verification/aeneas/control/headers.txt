@@ -1,0 +1,37 @@
+elf-abi +elf32 layout::ELF32
+elf-abi +elf64 layout::ELF64
+elf-abi +headerSize ElfClass}::header_size
+layout-placement +ehdr bald_layout_placement::ehdr_size
+layout-placement +classFor bald_layout_placement::elf_class
+layout-placement +phdr bald_layout_placement::phdr_size
+layout-placement +shdr bald_layout_placement::shdr_size
+layout-placement +sym bald_layout_placement::sym_size
+layout-placement +phdrBytes bald_layout_placement::PHDR_SIZE
+layout-placement +shdrBytes bald_layout_placement::SHDR_SIZE
+layout-placement +maps header_segment::{impl * for *::{closure}<*>}::call_mut
+layout-segments +advertise bald_layout_segments::has_phdr_header
+layout-segments +validate bald_layout_segments::validate_elf_program_header_count
+layout-assign-sections +prepare bald_layout_assign_sections::prepare
+layout-unloaded +room bald_layout_unloaded::room
+output-patch +headers bald_output_patch::write_elf_headers
+output-tail +names SectionNames}::headers
+output-tail +shndx after::{impl * for *::{closure}<*>}::call_once
+output +write bald_output::write_inner
+elf-abi @Ehdr bald_elf_abi::Ehdr
+elf-abi @Ehdr32 bald_elf_abi::Ehdr32
+elf-abi @Phdr bald_elf_abi::Phdr
+elf-abi @Phdr32 bald_elf_abi::Phdr32
+elf-abi @Shdr bald_elf_abi::Shdr
+elf-abi @Shdr32 bald_elf_abi::Shdr32
+elf-abi @Sym bald_elf_abi::Sym
+elf-abi @Sym32 bald_elf_abi::Sym32
+elf-abi @Rela bald_elf_abi::Rela
+elf-abi @Rela32 bald_elf_abi::Rela32
+elf-abi @Rel32 bald_elf_abi::Rel32
+elf-abi @Dyn bald_elf_abi::Dyn
+elf-abi @Dyn32 bald_elf_abi::Dyn32
+layout-assign-sections +filterInterp prepare::{impl * for *::{closure#16}<*>}::call_once
+layout-assign-sections nmagic prepare::{closure#16}::{promoted_const}
+layout-segments nonNormal has_phdr_header::{promoted_const#1}
+layout-segments normal has_phdr_header::{promoted_const}
+output-patch +lead write_elf_headers::{impl * for *::{closure#21}<*>}::call_mut

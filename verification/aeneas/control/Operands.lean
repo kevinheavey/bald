@@ -25,8 +25,8 @@ def change (t : Table) (edit : Definition) : IO Table := do
   let (pc, dest, value) := edit
   let some old := at? t pc dest | throw (IO.userError s!"ambiguous edit bb{pc} {dest}")
   if old == value then throw (IO.userError s!"ineffective edit bb{pc} {dest}")
-  let some (some row) := t[pc]? | throw (IO.userError s!"absent bb{pc}")
-  return t.set! pc (some (row.map fun w => if w.place == dest then ⟨dest, value⟩ else w))
+  let some row := t.row? pc | throw (IO.userError s!"absent bb{pc}")
+  return t.withRow pc (row.map fun w => if w.place == dest then ⟨dest, value⟩ else w)
 
 def rejectChanges (t : Table) (accept : Table → Bool) (edits : List Definition) : IO Unit := do
   unless accept t do throw (IO.userError "original operand check failed")

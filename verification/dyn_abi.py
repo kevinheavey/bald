@@ -76,11 +76,15 @@ def fixtures(linker, root, records):
                         "-o", root / f"{name}.so", obj], check=True)
 
 
-def run(linker, root):
+def target_records(root):
     probe = root / "abi"
     build_probe(Path(__file__).with_name("dyn_abi_probe.rs"), probe,
                 {"bald_elf_arch_dynamic", "bald_elf_types"})
-    records = subprocess.check_output([probe], text=True)
+    return subprocess.check_output([probe], text=True)
+
+
+def run(linker, root):
+    records = target_records(root)
     fixtures(linker, root, records.splitlines())
     (root / "records").write_text(records)
     subprocess.run(["lean", "-DwarningAsError=true", "--run",

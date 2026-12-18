@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=cc3513a6d328af36e9d47bacf707a6e7eda4952d
+pin=563aa02898c94e8862d377e27039252dd15cb558
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -61,6 +61,10 @@ control() {
         args=()
         while read -r pk alias pattern; do
             if [[ bald-$pk == "$crate" ]]; then
+                if [[ $alias == @* ]]; then
+                    args+=(-control-layout "${alias:1}=$pattern")
+                    continue
+                fi
                 # A leading + also requests typed operands and calls.
                 if [[ $alias == +* ]]; then
                     alias=${alias:1}
@@ -90,7 +94,10 @@ control() {
     compile DynPltX86Mir.lean
     compile ElfExpr.lean
     compile RelaFields.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript; do
+    cp "$v/DynHeadersRust.lean" .
+    compile DynHeadersRust.lean
+    compile HeaderOrder.lean
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
