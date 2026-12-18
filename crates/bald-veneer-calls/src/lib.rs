@@ -372,6 +372,9 @@ pub fn file_calls(
                             bald_arm_symbol_state::place_policy(files, layout.resolution, layout.lld, file_idx, sym)
                         })
                         .flatten()
+                        // GNU ld's stub reaches an absolute or script target
+                        // in the state its value's Thumb bit names.
+                        .filter(|&caller| layout.lld || caller)
                         .map(|caller| {
                             let bytes = obj.section_bytes(shndx).unwrap_or_default();
                             let at = rela.r_offset as usize;

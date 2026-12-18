@@ -136,3 +136,46 @@ fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
         std::fs::remove_file(&exe).unwrap();
     }
 }
+
+/// GNU ld's far stub from Thumb code to a script-defined Thumb entry
+/// (`rom_t = 0x3000001;`) keeps the value's Thumb bit: the veneer cleared
+/// it and the Thumb ROM code ran as ARM (SIGILL). GNU ld 2.44's program
+/// exits 16 under qemu-arm.
+#[test]
+fn gnu_far_veneer_to_a_script_thumb_address_enters_thumb() {
+    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    let d = &scratch_dir();
+    let triple = "armv7a-linux-gnueabihf";
+    let main = assemble(
+        d,
+        triple,
+        "main",
+        ".syntax unified\n.text\n.thumb\n.globl _start\n.thumb_func\n_start:\n bl rom_t\n mov r4, r0\n\
+         bl rom_t2\n add r0, r0, r4\n movs r7, #1\n svc #0\n",
+    );
+    let rom = assemble(
+        d,
+        triple,
+        "rom",
+        ".syntax unified\n.section .rom,\"ax\"\n.thumb\n.thumb_func\nromt: movs r0, #7\n bx lr\n\
+         .thumb_func\nromt2: movs r0, #9\n bx lr\n",
+    );
+    let script = d.join("rom.ld");
+    std::fs::write(
+        &script,
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .rom 0x3000000 : { *(.rom) } }\n\
+         rom_t = 0x3000001;\nPROVIDE(rom_t2 = 0x3000005);\n",
+    )
+    .unwrap();
+    let exe = d.join("a.out");
+    uncached(bald_as(d, "ld"))
+        .args(["-m", "armelf_linux_eabi", "--entry=0x10001", "-T"])
+        .arg(&script)
+        .arg(&main)
+        .input_output(&rom, &exe)
+        .checked_output();
+    if available("qemu-arm") {
+        let run = Command::new("qemu-arm").arg(&exe).output().unwrap();
+        assert_eq!(run.status.code(), Some(16), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+}
