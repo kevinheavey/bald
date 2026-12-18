@@ -36,9 +36,7 @@ pub struct Prepared<'a> {
     /// Set only when direct C2 actually processed /GL inputs.
     pub direct: bool,
     pub required: Vec<Vec<u8>>,
-    /// Optional archive roots already materialized by C2 and the
-    /// delayed-import helper if requested. An anti-dependency can still
-    /// remove the last delayed import before the writer needs the helper.
+    /// Optional archive roots and the helper for surviving delayed imports.
     pub optional: Vec<Vec<u8>>,
 }
 
@@ -334,7 +332,7 @@ fn generate<'a>(
     }
     ensure!(index.is_empty(), "trailing /GL symbol index records");
     let mut prepared = Prepared { direct, ..Prepared::default() };
-    let (generated, selected, log, owners) = if let Some(graph) = manifest {
+    let (generated, mut selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
             par,
             context,
@@ -438,20 +436,24 @@ fn generate<'a>(
         modes[i].lazy = false;
     }
     // Remove unindexed lazy IR supplied by default libraries even when C2 emitted no code.
-    if !lazy
-        && !pe.msvc_ltcg_off
-        && generated.is_none()
-        && selected.members.is_empty()
-        && selected.required.is_empty()
-        && kinds.iter().all(|k| matches!(k, Kind::Native))
-    {
+    let unchanged = selected.members.is_empty() && selected.required.is_empty() && generated.is_none();
+    if unchanged && !lazy && !pe.msvc_ltcg_off && kinds.iter().all(|k| matches!(k, Kind::Native)) {
         return Ok(Prepared::default());
     }
-    for (i, members) in selected.members {
-        paths.push(paths[i].clone());
-        datas.push(context.storage().retain(members).as_slice());
-        modes.push(InputMode { whole: true, ..modes[i] });
+    let n = paths.len();
+    for (i, members) in &mut selected.members {
+        paths.push(paths[*i].clone());
+        datas.push(context.storage().retain(std::mem::take(members)).as_slice());
+        modes.push(InputMode { whole: true, ..modes[*i] });
         kinds.push(Kind::Native);
+    }
+    if pe.msvc_ltcg_off && !selected.members.is_empty() {
+        bald_pe_msvc_inputs::archive::restore_order(n, &selected.members, |a, b| {
+            paths.swap(a, b);
+            datas.swap(a, b);
+            modes.swap(a, b);
+            kinds.swap(a, b);
+        });
     }
     let mut slot = 0;
     for (i, kind) in kinds.into_iter().enumerate() {
@@ -468,13 +470,13 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    let mut optional = selected.optional;
+    prepared.optional = selected.optional;
     if direct && !pe.delay_load.is_empty() {
-        optional.push(if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
+        let helper: &[u8] = if machine == X86 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" };
+        prepared.optional.push(helper.to_vec());
     }
     prepared.required = selected.required;
     prepared.defaults = selected.import_roots;
-    prepared.optional = optional;
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = if incremental && !reused { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees

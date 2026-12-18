@@ -103,3 +103,12 @@ fn conversion_replaces_standalone_inputs_and_keeps_only_named_archive_members() 
         assert!(promote(row.as_flattened(), &inputs, &mut kinds).is_err());
     }
 }
+
+#[test]
+fn promoted_groups_follow_their_inputs_in_selection_order() {
+    // A native group and a converted group can come from the same library.
+    let members = [(1, vec![]), (0, vec![]), (1, vec![]), (3, vec![])];
+    let mut order = ["a", "b", "imports", "c", "b1", "a1", "b2", "c1"];
+    bald_pe_msvc_inputs::archive::restore_order(4, &members, |a, b| order.swap(a, b));
+    assert_eq!(order, ["a", "a1", "b", "b1", "b2", "imports", "c", "c1"]);
+}

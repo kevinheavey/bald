@@ -428,8 +428,12 @@ its own selection rule. The generated contribution competes last. Native
 yields to either generated definition regardless of size. Bald identifies
 the combined object by its original input buffer.
 
-With `/LTCG:OFF`, converted objects compete in input order. The first
-pick-any wins a tie. A later `LARGEST` replaces a pick-any even if smaller.
+With `/LTCG:OFF`, converted objects compete in input order. Bald groups
+selected members with their original archive so that a later import
+library cannot displace a selected local function. If both a code import
+and its local definition are selected, Bald diagnoses the duplicate.
+The first pick-any wins a tie. A later `LARGEST` replaces a pick-any
+even if smaller.
 Once a `LARGEST` definition wins, only a larger contribution can replace it.
 In both modes a single `NEWEST` is accepted and a second one is rejected.
 When a `SAME_SIZE` or `EXACT_MATCH` definition encounters another with the

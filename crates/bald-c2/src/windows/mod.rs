@@ -448,6 +448,18 @@ pub(super) fn generate(
             if inputs.mode != Mode::Select && !unit.largest.is_empty() {
                 job.symbols.native_largest(unit, g);
             }
+            // Per-file code generation skips the combined handle table's
+            // duplicate check. Check selected imports before Graph::select
+            // installs their definitions. Unselected imports remain lazy.
+            if inputs.mode == Mode::Select && unit.code_import {
+                for name in &unit.defines {
+                    ensure!(
+                        !g.defined.contains(name),
+                        "duplicate symbol {} defined by an object and an import library",
+                        String::from_utf8_lossy(name)
+                    );
+                }
+            }
             g.select(i, unit)?;
             if inputs.mode == Mode::Select {
                 job.select::<true>(*handler, g, unit, originals, dir, &mut object.0)
