@@ -716,7 +716,7 @@ image. They exclude non-allocated DWARF contents and do not exercise edits.
 
 | Workload | Pinned files | Replay | Stale input | Contributions | Relocation fields | Unwind records | Dynamic fields |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
-| Clang debug | 219 | Unattempted | Unattempted | — | — | — | — |
+| Clang debug | 219 | Unsupported | Unattempted | — | — | — | — |
 | Clang release | 219 | Verified | Rejected | 232,073 | 3,057,047 | 165,289 | 261,536 |
 | ClickHouse release | 1,092 | Verified | Rejected | 1,619,607 | 11,804,803 | 718,243 | 1,171,665 |
 | Firefox debug | 2,652 | Verified | Rejected | 2,176,510 | 11,291,696 | 1,849,072 | 630,056 |
@@ -743,6 +743,17 @@ python3 scripts/validator-corpus.py --workload clang-debug --archive bench.tar.g
     --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
     --validator target/release/bald-validate --runs 0 --timeout 1800 --json clang-debug.json
 ```
+
+On 18 December 2026 the remaining case ran on a Ryzen 9 7950X3D host with
+125 GiB of RAM, from the extracted corpus (`--inputs`), with the release
+tools at `2bc3e5b2dc`. Bald linked the original response file and the
+inventory check passed, but the validator stopped at its first blocker:
+`unsupported: overlapping providers in reordered lazy members`
+([archive policy](../crates/bald-validate-archive/src/policy.rs)). Some
+archive members that this link extracts in the reverse of their placement
+order define the same names outside a shared COMDAT group, and the
+extraction model does not yet decide which copy wins after reordering.
+Replay and the stale-input control remain open until it does.
 
 Repeated wall time and peak RSS measurements remain open for all seven.
 Use the [corpus workflow](../.github/workflows/validator-corpus.yml) on a
