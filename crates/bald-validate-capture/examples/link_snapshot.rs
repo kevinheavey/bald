@@ -8,6 +8,10 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+/// Environment that places a linker's relink cache (Bald's `BALD_CACHE`, or
+/// the user's cache directory).
+const CACHE_LOCATION: [&str; 3] = ["BALD_CACHE", "HOME", "XDG_CACHE_HOME"];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args_os()
         .skip(1)
@@ -49,6 +53,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 record.environment.insert(EDIT_SPACING.into(), "0".into());
             }
             command.envs(&record.environment);
+            // Where a linker keeps its relink cache, which a history of links
+            // needs and the image does not depend on: not part of the record.
+            for key in CACHE_LOCATION {
+                if let Some(value) = env::var_os(key) {
+                    command.env(key, value);
+                }
+            }
             let prepared = record.prepare(Path::new(driver))?;
             if !command.status()?.success() {
                 return Err("linker failed".into());

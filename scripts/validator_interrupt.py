@@ -1,5 +1,6 @@
 """Interrupt a trusted local incremental link changing exactly one archive."""
 import json
+import os
 import signal
 import subprocess
 
@@ -21,7 +22,10 @@ def interrupt(snapshot, driver, previous, previous_pin, dest, changed, *, cwd=No
     entry, = [row for row in expected["files"] if row["path"] == str(changed)]
     require(entry["sha256"] != digest, "missing edit before interruption")
     entry["sha256"] = digest
-    env = dict(record["environment"], BALD_INTERNAL_TEST_COMMIT_CRASH="1")
+    # As link_snapshot run-edits does, place the relink cache from this
+    # process's environment: it is not part of the record.
+    location = {key: os.environ[key] for key in ("BALD_CACHE", "HOME", "XDG_CACHE_HOME") if key in os.environ}
+    env = dict(record["environment"], **location, BALD_INTERNAL_TEST_COMMIT_CRASH="1")
     run = subprocess.run([driver, *record["argv"]], cwd=work, env=env, capture_output=True, timeout=60)
     require(run.returncode == -signal.SIGABRT, f"expected interrupted commit: {run}")
     require(sha256_file(changed) == digest, "input changed during interrupted link")

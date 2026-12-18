@@ -176,6 +176,7 @@ def history(cc, name, args):
         wrapper.write_text('#!/bin/sh\nexec "$SNAPSHOT" run-edits "$DEST" "$REAL" "$@" >"$DEST.pin"\n')
         wrapper.chmod(0o700)
         env = dict(capture.apps.controlled_environment(), SNAPSHOT=str(args.snapshot.resolve()), REAL=str(driver))
+        env["BALD_CACHE"] = str(work / "cache")  # Not the controlled environment's 0: this history relinks.
         objects = [name + ".o", "dep.o"]
         stages = []
 
