@@ -51,7 +51,8 @@ def evaluate (e : Env) : Rhs → Option Nat
   | .call "core::num::{u64}::wrapping_add" [a,b]
   | .call "core::num::{i64}::wrapping_add" [a,b] =>
     do return ((← operand e a) + (← operand e b)) % 2^64
-  | .call "core::num::{u64}::wrapping_sub" [a,b] =>
+  | .call "core::num::{u64}::wrapping_sub" [a,b]
+  | .call "core::num::{i64}::wrapping_sub" [a,b] =>
     do return ((← operand e a) + 2^64 - (← operand e b)) % 2^64
   | .call "core::num::{i64}::wrapping_mul" [a,b] =>
     do return ((← operand e a) * (← operand e b)) % 2^64

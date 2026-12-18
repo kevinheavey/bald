@@ -109,7 +109,6 @@ check_dynamic_mir() {
     python3 verification/dyn_flow.py --check
     python3 verification/dyn_select.py
     python3 verification/dyn_plt_arch.py --check
-    python3 verification/dyn_tls_layout.py --check
     python3 verification/dyn_wire.py --replay
     python3 verification/dyn_archive.py --check
     python3 verification/dyn_place.py --check
@@ -228,7 +227,7 @@ check_dynamic_images() {
     python3 verification/dyn_plt_x86_native.py --linker "$linker"
     python3 verification/dyn_plt_extra.py --linker "$linker"
     python3 verification/dyn_plt_arch.py --linker "$linker"
-    python3 verification/dyn_tls_layout.py --linker "$linker"
+    python3 verification/dyn_tls_layout_native.py --linker "$linker"
     python3 verification/dyn_select_native.py --linker "$linker"
     python3 verification/dyn_archive.py --linker "$linker"
     python3 verification/dyn_gc.py --linker "$linker"

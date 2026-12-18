@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=63705e4d735f64e00941a815fbfd10249748c860
+pin=dfaf29c39901a271ae201e7b71359336e67f61b9
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -88,7 +88,7 @@ control() {
     compile DynPltX86Mir.lean
     compile ElfExpr.lean
     compile RelaFields.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -223,15 +223,34 @@ hash_index() {
         --start-from crate::GnuHashShape::new --start-from crate::GnuHashShape::table_size
     cp "$v/DynIndexMir.lean" "$src"/DynHash{Loops,Groups,Refines}.lean .
     local modules=(ElfHash DynIndexMir DynHashLoops DynHashGroups DynHashRefines)
-    local m thm
+    audit_modules Relr.Dynamic.Index.Extracted plain string dimensions tableSize
+}
+
+# Check complete translations and their proofs in dependency order.
+# Each caller supplies its local modules array and its public theorems.
+audit_modules() {
+    local ns=$1 m thm
+    shift
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
-        echo "Unexpected declaration in GNU hash proof" >&2
+        echo "Unexpected declaration in $ns" >&2
         exit 1
     fi
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee hash.log
-    for thm in plain string dimensions tableSize; do
-        grep -Fxq "'Relr.Dynamic.Index.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" hash.log
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee "$ns.log"
+    for thm in "$@"; do
+        grep -Fxq "'$ns.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$ns.log"
     done
+}
+
+tls_layout() {
+    translate layout_segments layout-segments \
+        --start-from crate::tls_layout_in --start-from crate::has_tls_sections_in \
+        --include bald_arithmetic --include bald_address_domains --include bald_elf_types \
+        --include bald_elf_ppc64::TP_OFFSET --include bald_elf_m68k::TP_OFFSET \
+        --include bald_layout_placement::TCB_SIZE_AARCH64 --include bald_output_section_bits \
+        --include bald_layout_merge_types --include bald_layout_types::TlsInfo
+    cp "$v/DynTlsLayoutMir.lean" "$src"/{IteratorStream,DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
+    local modules=(LayoutSegments IteratorStream DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
+    audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
 }
 
 planner() {
@@ -253,6 +272,7 @@ planner
 repair
 requirements
 hash_index
+tls_layout
 control
 retention
 allocation

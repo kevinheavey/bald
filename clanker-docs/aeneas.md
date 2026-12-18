@@ -48,6 +48,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
   read the classic stores and split IBT patches, including displacements,
   GOT initializers, file offsets and marked jump records.
+* [TLS layout](dyn-tls-layout.md) has functional proofs for the
+  x86-64 section scan and the reservation predicate. Additional checks
+  connect the template, program header and TP/DTP fields to the writers.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo
