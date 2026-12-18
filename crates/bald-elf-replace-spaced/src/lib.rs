@@ -20,7 +20,8 @@
 //! loss.
 //!
 //! Mach-O and MinGW PE patches are spaced and rest the same way, by the
-//! same record ([`attempt`]). Their refusals for what the edit is (see
+//! same record ([`attempt`]). A Mach-O patch measures its edit by the
+//! symbols it places ([`Record::large_symbols`]). Their refusals for what the edit is (see
 //! [`Attempt::foreseen`]) rest after two in a row, and cost enough at a
 //! quarter of a short link in full. A resting Mach-O link that is patched
 //! in place ends the rest ([`Record::served`]).
@@ -360,6 +361,19 @@ impl Record {
             },
             |tried| !tried,
         )
+    }
+
+    /// [`Record::large`] for a Mach-O patch, whose cost follows the symbols
+    /// of the objects it places, closure and all, rather than the bytes of
+    /// the objects that changed (mostly debug information): the record
+    /// keeps the count where it keeps an edit's KiB. A patch asks again for
+    /// each closure it grows to: the link is counted once.
+    pub fn large_symbols(&mut self, symbols: u64) -> bool {
+        let large = self.large(usize::try_from(symbols.saturating_mul(1 << 10)).unwrap_or(usize::MAX));
+        if self.lost.0 != 0 && symbols >= u64::from(self.lost.0) {
+            TRIED.with(move |tried| *tried = Some(!large));
+        }
+        large
     }
 
     pub fn placed(mut self, took: Duration) {
@@ -887,6 +901,17 @@ mod tests {
         assert!(of().large(8 << 20) && !of().large(7 << 20));
         assert_eq!((0..31).filter_map(|_| of().learned()).count(), 30);
         assert!(!of().large(8 << 20));
+        // A Mach-O patch measures its edit in symbols, asked for each
+        // closure it grows to, and counts the link once.
+        crate::TRIED.with(|tried| *tried = None);
+        of().placed(COSTLY);
+        assert!(!of().large_symbols(30_000));
+        of().placed(COSTLY * 5);
+        crate::TRIED.with(|tried| *tried = None);
+        let stopped = of().large_symbols(40_000);
+        assert!((0..4).all(|_| of().large_symbols(41_000) == stopped));
+        crate::TRIED.with(|tried| *tried = None);
+        assert!(!of().large_symbols(29_999));
     }
 
     #[test]

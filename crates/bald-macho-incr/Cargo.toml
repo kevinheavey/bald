@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-spaced.workspace = true
 bald-timing.workspace = true
 bald-elf-replace-churn.workspace = true
 bald-fast-relink-plan.workspace = true

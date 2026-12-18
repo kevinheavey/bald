@@ -11543,6 +11543,7 @@ name = "bald-macho-incr"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace-churn",
+ "bald-elf-replace-spaced",
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",

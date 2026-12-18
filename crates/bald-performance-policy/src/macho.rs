@@ -30,11 +30,12 @@ pub const PRODUCTION: MachoPolicy = MachoPolicy {
     // The same bound on the share of the image's symbols the objects a
     // patch places define and use, closure and all: placing, the symbol
     // table and the export trie cost a patch per symbol, several times
-    // what they cost a full link. Series patches (December 18) broke even
-    // near 2.4% on rust-analyzer (1.03M symbols: 24k won, 25k and more
-    // lost) and between 1.2% and 5.1% on ruff (291k); typst's (563k) still
-    // won at 5.0% and lost at 8.7%.
-    incremental_patch_max_symbol_permille: 25,
+    // what they cost a full link. Where patches break even is the
+    // project's (December 18 series: near 2.4% on rust-analyzer, 1.2-5.1%
+    // on ruff, past 5% on typst, which lost at 8.7%), which each output
+    // learns from a patch that lost (`bald_elf_replace_spaced`); this
+    // bounds what is tried before.
+    incremental_patch_max_symbol_permille: 80,
     incremental_patch_always_symbols: 5_000,
 };
 
@@ -105,12 +106,9 @@ mod tests {
         assert!(!PRODUCTION.incremental_patch_pays_placed(1_570_624, 4_643_364));
         // A small image patches whatever share of it changes.
         assert!(PRODUCTION.incremental_patch_pays_placed(600 << 10, 900 << 10));
-        // rust-analyzer's closures: 24k of 1.03M symbols patched in 272 ms
-        // against a 276 ms full link, 27k lost; ruff's lost at 14.7k of 291k.
-        assert!(PRODUCTION.incremental_patch_pays_symbols(24_316, 1_029_479));
-        assert!(!PRODUCTION.incremental_patch_pays_symbols(27_391, 1_029_479));
-        assert!(!PRODUCTION.incremental_patch_pays_symbols(14_693, 290_542));
-        assert!(PRODUCTION.incremental_patch_pays_symbols(3_508, 290_542));
+        // typst's closures: 28k of 563k symbols won, 48.6k of 559k lost.
+        assert!(PRODUCTION.incremental_patch_pays_symbols(28_205, 562_901));
+        assert!(!PRODUCTION.incremental_patch_pays_symbols(48_617, 558_971));
         // Small images always patch.
         assert!(PRODUCTION.incremental_patch_pays_symbols(900, 1_000));
     }

@@ -292,6 +292,15 @@ pub fn patch(
         // few objects but many symbols: rustc moving a unit's definitions
         // into members the image never linked.
         let symbols: u64 = objects.iter().map(|object| object.symbols.len() as u64).sum();
+        // A project's patches lose to its full link at a closure size of
+        // their own (ruff's at 2-5% of its symbols, typst's past 5%): past
+        // the bound, or as large as one that lost, the link runs in full.
+        if bald_elf_replace_spaced::Record::of(Some(cache_path)).large_symbols(symbols) {
+            return Err(bald_relink_reason::Decline::new(
+                bald_relink_reason::Kind::Performance,
+                format!("the objects to place hold {symbols} symbols, as many as a patch that lost to a full link"),
+            ));
+        }
         if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
             return Err(bald_relink_reason::Decline::new(
                 bald_relink_reason::Kind::Performance,
