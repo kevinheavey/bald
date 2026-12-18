@@ -8663,3 +8663,28 @@ fn lld_section_placed_back_on_an_earlier_page_joins_its_load() {
     let headers = readelf_ok(&["-lW"], &exe);
     assert_eq!(headers.lines().filter(|line| line.trim_start().starts_with("LOAD")).count(), 1, "{headers}");
 }
+
+/// After CLASS inputs spill to the next output, the source keeps only the
+/// padding `. = ALIGN(16)` really needs. Bald counted that padding a second
+/// time and reported the region overflowed.
+#[test]
+fn lld_class_spill_counts_alignment_padding_once() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata.a,\"a\"\n.fill 0x30,1,1\n\
+         .section .rodata.b,\"a\"\n.fill 0x30,1,2\n.section .rodata.c,\"a\"\n.fill 0x30,1,3\n\
+         .section .rodata.d,\"a\"\n.fill 0x10,1,4\n",
+    );
+    let exe = link_ok(
+        &t,
+        "class_spill",
+        "MEMORY { r1 : ORIGIN = 0x1000, LENGTH = 0x50\n r2 : ORIGIN = 0x2000, LENGTH = 0x1000 }\n\
+         SECTIONS { CLASS(c) { *(.rodata.a .rodata.b .rodata.c) }\n .text : { *(.text) } > r1\n\
+         .ro1 : { *(.rodata.d) . = ALIGN(16); CLASS(c) } > r1\n .ro2 : { CLASS(c) } > r2 }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let (_, addr, size) = table.iter().find(|(n, ..)| n == ".ro1").unwrap().clone();
+    assert_eq!(addr + size, 0x1050, "{table:?}");
+}

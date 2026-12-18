@@ -79,7 +79,14 @@ pub fn assign_refined(
             .sum();
         let longest = classes.values().map(|class| class.outputs.len()).max().unwrap_or(0);
         let mut spills = inputs_placed.saturating_mul(longest).saturating_add(1);
-        let mut geometry = None;
+        // Measure injected tails against binning's sizes, not a walk's.
+        let geometry = prepare_replay(
+            (arch, inputs.segments.paging == bald_layout_placement::Paging::OMagic),
+            inputs.sections,
+            outsecs,
+            plans,
+            placements,
+        )?;
         loop {
             let assigned = assign(
                 AssignInputs { object_symbols: std::mem::take(&mut inputs.object_symbols), ..inputs },
@@ -93,16 +100,6 @@ pub fn assign_refined(
             if assigned.plan.regions.iter().all(|r| r.used <= r.length) {
                 return Ok(assigned);
             }
-            if geometry.is_none() {
-                geometry = Some(prepare_replay(
-                    (arch, inputs.segments.paging == bald_layout_placement::Paging::OMagic),
-                    inputs.sections,
-                    outsecs,
-                    plans,
-                    placements,
-                )?);
-            }
-            let geometry = geometry.as_ref().unwrap();
             if spills == 0
                 || !bald_script_class_spill::spill(inputs.sections, &assigned.plan.regions, outsecs, plans, placements)
             {
