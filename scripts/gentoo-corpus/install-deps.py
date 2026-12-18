@@ -66,6 +66,16 @@ TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated"
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
 
 
+def required_use_fix(cpv: str, wanted: dict[str, bool]) -> dict[str, bool] | None:
+    """resolve-deps.py's REQUIRED_USE solver (installed beside this script)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "resolve_deps", os.path.join(os.path.dirname(os.path.abspath(__file__)), "resolve-deps.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.required_use_fix(cpv, wanted)
+
+
 def use_block(out: str) -> list[str]:
     """Atom lines of autounmask's "USE changes are necessary" block."""
     lines, inside = [], False
@@ -267,9 +277,14 @@ def main() -> int:
                 if flags and applied.get(atom) != flags:
                     new[atom] = flags
             for pkg, change in SUGGESTION.findall(out):
-                if "violates" in change:
-                    continue
                 flags = [f.lstrip("+") for f in change.split(",")[0].split()]
+                if "violates" in change:
+                    # Add what the package's REQUIRED_USE then needs too
+                    # (qttools[designer] needs qml and widgets).
+                    fix = required_use_fix(pkg, {f.lstrip("-"): not f.startswith("-") for f in flags})
+                    if not fix:
+                        continue
+                    flags = [f if on else f"-{f}" for f, on in fix.items()]
                 atom = f"={pkg}"
                 if applied.get(atom) == " ".join(flags):
                     continue
