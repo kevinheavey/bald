@@ -22,7 +22,9 @@
 //! On x64 Windows, lazy `/GL` objects without a library index need a
 //! separate indexing process. Place a matching `bald-pe.exe` beside the
 //! application, or use [`LinkOptions::with_isolated_linker`] to run the
-//! link in a dedicated Bald executable.
+//! link in a dedicated Bald executable. For a long-lived host that links
+//! many `/GL` inputs, process isolation also releases the compiler's private
+//! allocations at the end of each link. It costs one process launch per link.
 #![expect(clippy::pub_use, reason = "re-export the types `link` names so users need only this crate")]
 
 use bald_env::isolated::Target;

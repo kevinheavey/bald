@@ -66,3 +66,85 @@ fn cache_hits_and_failed_selections_release_all_gl_inputs() {
         fs::write(path, []).unwrap();
     }
 }
+
+// A native-only link is the control. Report memory after warmup and at the
+// end, without imposing runner- or compiler-specific memory limits.
+fn report_process(mode: &str, links: usize) {
+    use windows_sys::Win32::System::{
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
+        Threading::{GetCurrentProcess, GetProcessHandleCount},
+    };
+    let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    let mut memory = PROCESS_MEMORY_COUNTERS_EX { cb: size, ..Default::default() };
+    let mut handles = 0;
+    // SAFETY: the current-process pseudo-handle needs no close. Both buffers
+    // are writable and the size selects the extended memory counters.
+    unsafe {
+        let process = GetCurrentProcess();
+        assert_ne!(K32GetProcessMemoryInfo(process, std::ptr::from_mut(&mut memory).cast(), size), 0);
+        assert_ne!(GetProcessHandleCount(process, &mut handles), 0);
+    }
+    println!(
+        "{mode} after {links} links, {} KiB private, {} KiB resident, {handles} handles",
+        memory.PrivateUsage / 1024,
+        memory.WorkingSetSize / 1024
+    );
+}
+
+#[test]
+#[ignore = "needs x64 Native Tools, Windows SDK and BALD_TEST_PE_EXE pointing to bald-pe.exe"]
+fn repeated_edits_in_one_host_and_in_isolated_processes() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let direct = LinkOptions::default().with_program("lld-link");
+    let isolated = direct.clone().with_isolated_linker(std::env::var_os("BALD_TEST_PE_EXE").unwrap());
+    let exe = dir.join("repeat.exe");
+    let input = dir.join("current.obj");
+    let output = format!("/out:{}", exe.display());
+    let flags = [
+        "/nologo",
+        "/nodefaultlib",
+        "/entry:entry",
+        "/subsystem:console",
+        "/incremental:no",
+        "/threads:2",
+        "/ltcg",
+        "kernel32.lib",
+        &output,
+    ];
+    for (name, value) in [("left.c", 41), ("right.c", 42)] {
+        fs::write(
+            dir.join(name),
+            format!(
+                "__declspec(dllimport) void __stdcall ExitProcess(unsigned);\n\
+                     void entry(void) {{ ExitProcess({value}); }}\n"
+            ),
+        )
+        .unwrap();
+    }
+    for (flag, modes) in
+        [("/GL-", &[("native", &direct)][..]), ("/GL", &[("direct", &direct), ("isolated", &isolated)][..])]
+    {
+        let status = Command::new("cl.exe")
+            .current_dir(dir)
+            .args(["/nologo", "/c", flag, "/O2", "/GS-", "/Zl", "left.c", "right.c"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let objects = ["left.obj", "right.obj"].map(|name| fs::read(dir.join(name)).unwrap());
+        for &(mode, options) in modes {
+            for i in 0..104 {
+                fs::write(&input, &objects[i % 2]).unwrap();
+                link(flags.iter().map(std::ffi::OsStr::new).chain([input.as_os_str()]), options).unwrap();
+                fs::write(&input, []).unwrap();
+                if !(2..102).contains(&i) {
+                    let expected = if i % 2 == 0 { 41 } else { 42 };
+                    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(expected));
+                }
+                if i == 7 || i == 103 {
+                    report_process(mode, i + 1);
+                }
+            }
+        }
+    }
+}

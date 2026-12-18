@@ -18285,6 +18285,7 @@ dependencies = [
  "bald-native-types",
  "bald-pe-frontend",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]
