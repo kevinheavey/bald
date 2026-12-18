@@ -753,7 +753,13 @@ fn replace_layout(elf: &mut bald_args_elf::ElfArgs, common: &bald_args_common::C
             {
                 previous.inserts.retain(|insert| insert.anchor().is_some());
             }
-            let full = previous.insert().is_none() || layout.insert().is_none();
+            // LLD runs an OVERWRITE_SECTIONS-only script's descriptions before
+            // any INSERT, wherever either came from: the layout stays the default.
+            let anchored = |s: &Sections| s.inserts.iter().any(|insert| insert.anchor().is_some());
+            let overwrite = |s: &Sections, other: &Sections| s.lld && s.default_precedes && anchored(other);
+            let full = (previous.insert().is_none() || layout.insert().is_none())
+                && !overwrite(&previous, &layout)
+                && !overwrite(&layout, &previous);
             let gnu_prefix = !elf.linking.ld_lld && previous.inserts.is_empty();
             layout = bald_script_append::append(previous, layout);
             if gnu_prefix && let Some(first) = layout.inserts.first_mut() {

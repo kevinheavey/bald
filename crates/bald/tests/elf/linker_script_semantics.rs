@@ -9043,3 +9043,27 @@ fn lld_empty_insert_descriptions_take_their_orphans() {
     let want = ["text.3", "text.4", "text.5", ".text", ".data", "text.0", "text.1", "text.2", "text.6", "text.7", "text.8"];
     assert_eq!(names, want);
 }
+
+/// LLD runs OVERWRITE_SECTIONS before INSERT, whichever script file names
+/// either and in whatever order: the default layout stays, with `.foo.text`
+/// after `.foo.data` (lld/test/ELF/linkerscript/overwrite-sections.test).
+#[test]
+fn lld_separate_overwrite_and_insert_scripts_keep_the_default_layout() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n_start:\n.section .foo.text,\"ax\"\n.byte 1\n.section .foo.data,\"aw\"\n.byte 2\n\
+         .section .text.1,\"ax\"\n.byte 3\n.section .data.1,\"aw\"\n.byte 4\n",
+    );
+    let insert = t.write("ins.lds", "SECTIONS { .foo.text : { *(.foo.text) } } INSERT AFTER .foo.data;\n");
+    let overwrite = t.write("ow.lds", "OVERWRITE_SECTIONS { .foo.data : { *(.foo.data) } }\n");
+    let (insert, overwrite) = (insert.to_str().unwrap(), overwrite.to_str().unwrap());
+    for scripts in [[insert, overwrite], [overwrite, insert]] {
+        let exe = t.link_ok(&[&["-flavor", "ld.lld", "--no-fork"][..], &scripts].concat());
+        let address = |name: &str| section_table(&exe).iter().find(|s| s.0 == name).map(|s| s.1);
+        let (text, data) = (address(".text").unwrap(), address(".data").unwrap());
+        assert!(text >= 0x200000 && data > text, "{scripts:?}: the default layout");
+        assert_eq!(address(".text.1"), None, "{scripts:?}: .text.1 joins .text");
+        assert!(address(".foo.data") > Some(data) && address(".foo.text") > address(".foo.data"), "{scripts:?}");
+    }
+}

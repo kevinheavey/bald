@@ -91,7 +91,10 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
         insert.commands.end += offset;
         inserts.push(insert);
     }
-    if before.default_precedes {
+    // LLD marks an OVERWRITE_SECTIONS-only script so; a later INSERT group
+    // keeps its own range and leaves the default layout in place.
+    let overwritten = before.lld && before.default_precedes && inserts.iter().any(|insert| insert.anchor().is_some());
+    if before.default_precedes && !overwritten {
         if inserts.iter().any(|insert| insert.anchor().is_some()) {
             // An implicit append marker is not a source INSERT. The first
             // real INSERT owns that preceding program and the virtual default.
@@ -114,7 +117,7 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
     combined.cli_defined.append(std::mem::take(&mut after.cli_defined));
     combined.seed_assignments(selection);
     combined.pending_inserts = before.pending_inserts || after.pending_inserts;
-    combined.default_precedes = before.default_precedes;
+    combined.default_precedes = before.default_precedes && !overwritten;
     combined.common_before_default = before.common_before_default;
     combined.check_assignment_arithmetic = before.check_assignment_arithmetic || after.check_assignment_arithmetic;
     combined.lld = before.lld;
