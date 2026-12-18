@@ -33,17 +33,24 @@ impl Wide {
     }
 }
 
+// The safe imports take only scalar arguments. Domain and range
+// errors are reported by the CRT and require no caller memory guarantees.
 unsafe extern "C" {
-    fn exp(value: f64) -> f64;
-    fn log(value: f64) -> f64;
+    #[cfg(any(exp_denormal, power))]
+    safe fn exp(value: f64) -> f64;
+    #[cfg(power)]
+    safe fn log(value: f64) -> f64;
     fn expm1(value: f64) -> f64;
     fn expm1f(value: f32) -> f32;
     fn expm1l(value: Wide) -> Wide;
-    fn fmod(value: f64, divisor: f64) -> f64;
-    fn pow(value: f64, exponent: f64) -> f64;
+    #[cfg(remainder)]
+    safe fn fmod(value: f64, divisor: f64) -> f64;
+    #[cfg(any(powi, power))]
+    safe fn pow(value: f64, exponent: f64) -> f64;
     fn powl(value: Wide, exponent: Wide) -> Wide;
     fn sqrt(value: f64) -> f64;
-    fn _finite(value: f64) -> i32;
+    #[cfg(finite)]
+    safe fn _finite(value: f64) -> i32;
     fn _errno() -> *mut i32;
 }
 
@@ -57,7 +64,7 @@ fn equivalent(actual: f64, expected: f64) {
 
 #[cfg(exp_denormal)]
 fn testcase(_: i32) {
-    let denormal = unsafe { exp(black_box(-709.0)) };
+    let denormal = exp(black_box(-709.0));
     check(denormal > 0.0 && denormal.is_subnormal());
 }
 
@@ -79,7 +86,7 @@ fn testcase(_: i32) {
 fn testcase(_: i32) {
     for shift in 0..5 {
         for divisor in [0.05, 0.1, 0.5] {
-            let actual = unsafe { fmod(f64::from(1 << shift), black_box(divisor)) };
+            let actual = fmod(f64::from(1 << shift), black_box(divisor));
             check(actual >= 0.0 && actual < divisor);
         }
     }
@@ -87,11 +94,11 @@ fn testcase(_: i32) {
 
 #[cfg(powi)]
 fn testcase(_: i32) {
-    let multiplier = unsafe { pow(10.0, black_box(15.0)) };
+    let multiplier = pow(10.0, black_box(15.0));
     let mut previous = 0.0;
     for exponent in -300..-290 {
-        let result = unsafe { pow(10.0, f64::from(exponent)) };
-        let tiny = unsafe { pow(10.0, f64::from(exponent - 15)) };
+        let result = pow(10.0, f64::from(exponent));
+        let tiny = pow(10.0, f64::from(exponent - 15));
         check(result > previous && tiny > 0.0 && tiny.is_subnormal() == (exponent <= -293));
         check(((tiny * multiplier - result) / result).abs() < 1e-7);
         previous = result;
@@ -100,7 +107,7 @@ fn testcase(_: i32) {
 
 #[cfg(power)]
 extern "C" fn log_exp(base: f64, exponent: f64) -> f64 {
-    unsafe { exp(exponent * log(base)) }
+    exp(exponent * log(base))
 }
 
 #[cfg(power)]
@@ -148,7 +155,7 @@ fn testcase(_: i32) {
 
 #[cfg(finite)]
 fn testcase(argc: i32) {
-    check(unsafe { _finite(f64::from(argc as f32)) } != 0);
+    check(_finite(f64::from(argc as f32)) != 0);
 }
 
 #[cfg(matherr)]

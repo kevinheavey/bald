@@ -396,9 +396,11 @@ impl<'link> LinkArena<'_, 'link> {
             assert!(align_of::<T>() <= 8, "LinkArena::slice_zeroed: alignment above 8 unsupported");
         }
         let bytes = arena_array_size::<T>(len);
-        // SAFETY: `arena_array_size` proved that this element count is
-        // representable by a Rust slice.
-        unsafe { self.slice_zeroed_trusted_len_impl(len, bytes) }
+        let bytes = self.state.alloc(self.storage, bytes);
+        // SAFETY: fresh, aligned, never-reused arena memory; anonymous-map
+        // virgin pages are zero, and T: Zeroable makes all-zero bytes a
+        // valid T.
+        unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<T>(), len) }
     }
 
     /// Bump-allocate a zeroed slice whose byte length was established by the
@@ -409,24 +411,7 @@ impl<'link> LinkArena<'_, 'link> {
     /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
     #[inline(always)]
     pub unsafe fn slice_zeroed_trusted_len<T: Copy + bytemuck::Zeroable>(&mut self, len: usize) -> &'link mut [T] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice_zeroed_trusted_len: alignment above 8 unsupported");
-        }
-        // SAFETY: required by this function's contract.
-        unsafe { self.slice_zeroed_trusted_len_impl(len, len * size_of::<T>()) }
-    }
-
-    #[inline(always)]
-    unsafe fn slice_zeroed_trusted_len_impl<T: Copy + bytemuck::Zeroable>(
-        &mut self,
-        len: usize,
-        bytes: usize,
-    ) -> &'link mut [T] {
-        let bytes = self.state.alloc(self.storage, bytes);
-        // SAFETY: fresh, aligned, never-reused arena memory; anonymous-map
-        // virgin pages are zero, and T: Zeroable makes all-zero bytes a
-        // valid T.
-        unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<T>(), len) }
+        self.slice_zeroed(len)
     }
 
     /// Bump-allocate uninitialized slots for builders that write a prefix once.
@@ -435,9 +420,10 @@ impl<'link> LinkArena<'_, 'link> {
             assert!(align_of::<T>() <= 8, "LinkArena::slice_uninit: alignment above 8 unsupported");
         }
         let bytes = arena_array_size::<T>(len);
-        // SAFETY: `arena_array_size` proved that this element count is
-        // representable by a Rust slice.
-        unsafe { self.slice_uninit_trusted_len_impl(len, bytes) }
+        let bytes = self.state.alloc(self.storage, bytes);
+        // SAFETY: the arena returned fresh, 8-byte-aligned storage of exactly
+        // the requested size. `MaybeUninit<T>` permits arbitrary contents.
+        unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<MaybeUninit<T>>(), len) }
     }
 
     /// Bump-allocate uninitialized slots sized from a valid input slice or checked aggregate.
@@ -447,19 +433,7 @@ impl<'link> LinkArena<'_, 'link> {
     /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
     #[inline(always)]
     pub unsafe fn slice_uninit_trusted_len<T>(&mut self, len: usize) -> &'link mut [MaybeUninit<T>] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice_uninit_trusted_len: alignment above 8 unsupported");
-        }
-        // SAFETY: required by this function's contract.
-        unsafe { self.slice_uninit_trusted_len_impl(len, len * size_of::<T>()) }
-    }
-
-    #[inline(always)]
-    unsafe fn slice_uninit_trusted_len_impl<T>(&mut self, len: usize, bytes: usize) -> &'link mut [MaybeUninit<T>] {
-        let bytes = self.state.alloc(self.storage, bytes);
-        // SAFETY: the arena returned fresh, 8-byte-aligned storage of exactly
-        // the requested size. `MaybeUninit<T>` permits arbitrary contents.
-        unsafe { std::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast::<MaybeUninit<T>>(), len) }
+        self.slice_uninit(len)
     }
 
     /// Bump-allocate uninitialized slots and touch one byte per 4 KiB span in
@@ -530,9 +504,17 @@ impl<'link> LinkArena<'_, 'link> {
             assert!(align_of::<T>() <= 8, "LinkArena::slice: alignment above 8 unsupported");
         }
         let bytes = arena_array_size::<T>(len);
-        // SAFETY: `arena_array_size` proved that this element count is
-        // representable by a Rust slice.
-        unsafe { self.slice_trusted_len_impl(len, bytes, fill) }
+        let bytes = self.state.alloc(self.storage, bytes);
+        // SAFETY: the arena hands out fresh, 8-byte-aligned (≥ align_of::<T>,
+        // checked above), never-reused memory of exactly the right size;
+        // every element is initialized before the slice is formed.
+        unsafe {
+            let ptr = bytes.as_mut_ptr().cast::<T>();
+            for i in 0..len {
+                ptr.add(i).write(fill);
+            }
+            std::slice::from_raw_parts_mut(ptr, len)
+        }
     }
 
     pub fn copy_slice<T: Copy>(&mut self, source: &[T]) -> &'link mut [T] {
@@ -547,26 +529,7 @@ impl<'link> LinkArena<'_, 'link> {
     /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
     #[inline(always)]
     pub unsafe fn slice_trusted_len<T: Copy>(&mut self, len: usize, fill: T) -> &'link mut [T] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice_trusted_len: alignment above 8 unsupported");
-        }
-        // SAFETY: required by this function's contract.
-        unsafe { self.slice_trusted_len_impl(len, len * size_of::<T>(), fill) }
-    }
-
-    #[inline(always)]
-    unsafe fn slice_trusted_len_impl<T: Copy>(&mut self, len: usize, bytes: usize, fill: T) -> &'link mut [T] {
-        let bytes = self.state.alloc(self.storage, bytes);
-        // SAFETY: the arena hands out fresh, 8-byte-aligned (≥ align_of::<T>,
-        // checked above), never-reused memory of exactly the right size;
-        // every element is initialized before the slice is formed.
-        unsafe {
-            let ptr = bytes.as_mut_ptr().cast::<T>();
-            for i in 0..len {
-                ptr.add(i).write(fill);
-            }
-            std::slice::from_raw_parts_mut(ptr, len)
-        }
+        self.slice(len, fill)
     }
 }
 

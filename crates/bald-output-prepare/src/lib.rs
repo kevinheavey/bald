@@ -761,12 +761,6 @@ mod tests {
         }
     }
 
-    fn grow(file: &tempfile::NamedTempFile, map: MmapMut, size: u64) -> Result<MappedOutput> {
-        let request =
-            MapRequest { prepared_map: Some(map), reused: false, streaming_write: true, ..reused_file(file, size) };
-        bald_test_support_par::par(|par| map_output(par, request))
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn one_cpu_worker_prepares_output_without_a_helper() {
@@ -787,28 +781,35 @@ mod tests {
         });
     }
 
-    #[test]
-    fn prepared_mapping_grows_without_losing_content() {
+    fn grow_prepared(extend_file: bool) -> Result<()> {
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(8192).unwrap();
+        // SAFETY: the test owns this fresh file exclusively and only extends it
+        // while mapped. The old mapping is consumed by map_output.
         let mut map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
         map[8191] = 42;
-        file.as_file().set_len(32768).unwrap();
-        let MappedOutput { mut map, .. } = grow(&file, map, 32768).unwrap();
+        if extend_file {
+            file.as_file().set_len(32768).unwrap();
+        }
+        let request =
+            MapRequest { prepared_map: Some(map), reused: false, streaming_write: true, ..reused_file(&file, 32768) };
+        let MappedOutput { mut map, .. } = bald_test_support_par::par(|par| map_output(par, request))?;
         assert_eq!(map.bytes_mut()[8191], 42);
         map.bytes_mut()[32767] = 17;
         map.finish().unwrap();
         let bytes = std::fs::read(file.path()).unwrap();
         assert_eq!((bytes[8191], bytes[32767]), (42, 17));
+        Ok(())
+    }
+
+    #[test]
+    fn prepared_mapping_grows_without_losing_content() {
+        grow_prepared(true).unwrap();
     }
 
     #[test]
     fn growth_rejects_a_file_shorter_than_the_requested_mapping() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        file.as_file().set_len(8192).unwrap();
-        let map = unsafe { MmapMut::map_mut(file.as_file()) }.unwrap();
-        let result = grow(&file, map, 32768);
-        assert!(result.is_err());
+        assert!(grow_prepared(false).is_err());
     }
 
     #[test]
