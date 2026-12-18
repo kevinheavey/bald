@@ -116,7 +116,7 @@ def install_scripts(base: Path) -> None:
         if not target.exists() or target.read_bytes() != data:
             # Replace by rename: a running container's bash still reads
             # the old script, which an in-place rewrite would corrupt.
-            temp = target.with_name(f".{name}.new")
+            temp = target.with_name(f".{target.name}.new")
             temp.write_bytes(data)
             temp.chmod(0o755)
             os.lchown(temp, USERNS_BASE, USERNS_BASE)
