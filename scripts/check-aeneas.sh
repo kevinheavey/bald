@@ -68,11 +68,11 @@ control() {
     done
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
-    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter}Mir.lean .
+    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
-    for table in Dispatch Transaction Publication Movement Selection; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -82,8 +82,23 @@ translate() {
     shift 2
     frontend "$@" --dest-file "$out/$file.llbc" \
         -- --locked -p "bald-$package" --lib --no-default-features
+    extract "$file"
+}
+
+extract() {
+    local file=$1
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -strict-joins -dest . "$file.llbc"
+}
+
+# Standalone Rust harness with a small boundary for external services.
+standalone() {
+    local file=$1
+    shift
+    "$charon" rustc --preset=aeneas --sysroot default --no-doc-comments \
+        --dest-file "$out/$file.llbc" "$@" -- --crate-name "$file" --crate-type lib \
+        --edition 2024 -A dead_code -A unused_imports "$file.rs"
+    extract "$file"
 }
 
 # Each link must elaborate against a freshly generated function, with no
@@ -131,7 +146,33 @@ selection() {
     refines ElfReplaceCopies LinkPrefilter publish
 }
 
+allocation() {
+    translate elf_replace_spans elf-replace-spans --start-from crate::Room::place \
+        --start-from crate::Room::new --start-from crate::cursor::Cursor::take --include bald_arithmetic
+    # The cursor proof covers Err and the preserved state. It erases the
+    # diagnostic text after the checked subtraction in Cursor::full.
+    grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
+    sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
+    refines ElfReplaceSpans LinkAllocation create place append
+}
+
+octets() {
+    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" .
+    # RelrCodec is shared with Lean 4.12 where if_pos still has its old name.
+    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrCodec.olean RelrCodec.lean
+    compile RelrOctets.lean
+}
+
+retention() {
+    bash "$root/scripts/cache-stamp-aeneas.sh" "$root" > cache_stamp.rs
+    standalone cache_stamp --start-from crate::intact
+    refines CacheStamp LinkCacheWire bytes check
+}
+
 control
+octets
+retention
+allocation
 selection
 movement
 binding

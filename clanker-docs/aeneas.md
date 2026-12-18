@@ -26,6 +26,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [COMDAT](link-comdat.md) and [cache filtering](link-prefilter.md)
   combine proofs of the signature comparator and pinned-entry update
   with checks on the surrounding callers and callbacks.
+* [Free room placement and cursor reservation](link-allocation.md) have
+  arithmetic proofs and the free-list caller has control checks. The
+  [cache stamp](cache-wire.md) proof covers the 40-byte writer loop and
+  comparison given arbitrary metadata and read outcomes.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

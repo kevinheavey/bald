@@ -1,0 +1,11 @@
+# The handoff in lay_out is selected in selection.txt. Inspect the
+# implementations of the ordered set and per-kind callbacks here.
+elf-replace-spans order {impl core::cmp::Ord for *::Room}::cmp
+elf-replace-spans give FreeRooms}::give
+elf-replace-spans invalidates FreeRooms}::give::{impl *}::call_once
+elf-replace-spans take FreeRooms}::take
+elf-replace-spans found FreeRooms}::take::{closure}::{impl *}::call_once
+elf-replace-spans candidate FreeRooms}::take::{impl *}::call_mut
+elf-replace-spans release Own}::give
+elf-replace-spans reserve Own}::take
+elf-replace-spans kind Own}::take::{impl *}::call_mut
