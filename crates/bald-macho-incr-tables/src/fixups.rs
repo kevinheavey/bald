@@ -106,7 +106,7 @@ pub fn rechain(
         }
         pages
     };
-    let freed = bald_macho_incr_image::ranges::Ranges::new(freed);
+    let freed = bald_macho_incr_ranges::Ranges::new(freed);
     let freed_contains = |address: u64| freed.contains(address);
     for ((segment_index, page), added) in pages {
         let segment = directory.segment(segment_index);

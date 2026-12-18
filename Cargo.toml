@@ -747,6 +747,7 @@ bald-macho-incr-clear = { path = "crates/bald-macho-incr-clear", version = "1.0.
 bald-macho-incr-data = { path = "crates/bald-macho-incr-data", version = "6.0.0" }
 bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "1.0.0" }
 bald-macho-incr-image = { path = "crates/bald-macho-incr-image", version = "5.0.0" }
+bald-macho-incr-ranges = { path = "crates/bald-macho-incr-ranges", version = "1.0.0" }
 bald-macho-incr-read-ahead = { path = "crates/bald-macho-incr-read-ahead", version = "1.0.0" }
 bald-macho-incr-symtab-stale = { path = "crates/bald-macho-incr-symtab-stale", version = "1.0.0" }
 bald-macho-incr-import-strength = { path = "crates/bald-macho-incr-import-strength", version = "5.0.0" }
@@ -1183,7 +1184,7 @@ bald-pe-write-symbols = { path = "crates/bald-pe-write-symbols", version = "4.0.
 bald-pe-write-types = { path = "crates/bald-pe-write-types", version = "9.0.0" }
 bald-pe-write-validate = { path = "crates/bald-pe-write-validate", version = "3.0.0" }
 bald-pe-write-zero-fill = { path = "crates/bald-pe-write-zero-fill", version = "3.0.0" }
-bald-performance-policy = { path = "crates/bald-performance-policy", version = "2.1.0" }
+bald-performance-policy = { path = "crates/bald-performance-policy", version = "2.2.0" }
 bald-plt-unwind = { path = "crates/bald-plt-unwind", version = "13.0.0" }
 bald-plt-unwind-types = { path = "crates/bald-plt-unwind-types", version = "10.0.0" }
 bald-pool = { path = "crates/bald-pool", version = "11.0.0" }

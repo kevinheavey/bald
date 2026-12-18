@@ -1,4 +1,4 @@
-use bald_macho_incr_image::ranges::Ranges;
+use bald_macho_incr_ranges::Ranges;
 use bald_macho_incr_state::AtomState;
 #[kani::proof]
 #[kani::unwind(4)]

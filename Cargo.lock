@@ -11657,6 +11657,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-incr-image",
  "bald-macho-incr-place",
+ "bald-macho-incr-ranges",
  "bald-macho-incr-state",
  "bald-macho-types",
  "bald-macho-unwind",
@@ -11781,6 +11782,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-incr-image",
  "bald-macho-incr-place",
+ "bald-macho-incr-ranges",
  "bald-macho-incr-refs",
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
@@ -11912,6 +11914,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-incr-ranges"
+version = "1.0.0"
+
+[[package]]
 name = "bald-macho-incr-read-ahead"
 version = "1.0.0"
 dependencies = [
@@ -12025,6 +12031,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-image",
+ "bald-macho-incr-ranges",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-link-synthetics",
@@ -12048,6 +12055,7 @@ dependencies = [
  "bald-macho-incr-data",
  "bald-macho-incr-image",
  "bald-macho-incr-place",
+ "bald-macho-incr-ranges",
  "bald-macho-incr-thunks",
  "bald-macho-input",
  "bald-macho-link-util",
@@ -19460,7 +19468,7 @@ dependencies = [
 
 [[package]]
 name = "bald-performance-policy"
-version = "2.1.0"
+version = "2.2.0"
 
 [[package]]
 name = "bald-plt-unwind"

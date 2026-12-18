@@ -137,15 +137,17 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
     }
 
     pub fn zero(&mut self, at: u64, len: u64) -> Option<()> {
-        self.fill(at, len, 0)
+        self.fill(at, len, false)
     }
 
-    /// Fill a range without allocating a buffer the size of a whole atom.
-    pub fn fill(&mut self, at: u64, len: u64, value: u8) -> Option<()> {
+    /// Fill a range with zeros, or with x86 traps (0xcc), without allocating.
+    pub fn fill(&mut self, at: u64, len: u64, trap: bool) -> Option<()> {
         if at.checked_add(len)? > self.limit {
             return None;
         }
-        let pattern = vec![value; PAGE as usize];
+        // Freed atoms are filled one by one: the two pages are kept, not made per call.
+        static PAGES: [[u8; PAGE as usize]; 2] = [[0; PAGE as usize], [0xcc; PAGE as usize]];
+        let pattern = &PAGES[usize::from(trap)];
         let mut done = 0;
         while done < len {
             let count = (PAGE - (at + done) % PAGE).min(len - done);

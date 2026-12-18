@@ -6,6 +6,8 @@ pub struct MachoPolicy {
     incremental_patch_always_bytes: u64,
     incremental_patch_max_placed_permille: u64,
     incremental_patch_always_placed_bytes: u64,
+    incremental_patch_max_symbol_permille: u64,
+    incremental_patch_always_symbols: u64,
 }
 
 pub const PRODUCTION: MachoPolicy = MachoPolicy {
@@ -25,6 +27,14 @@ pub const PRODUCTION: MachoPolicy = MachoPolicy {
     incremental_patch_max_placed_permille: 150,
     // A small image's patch is quick whatever share of its code changes.
     incremental_patch_always_placed_bytes: 1 << 20,
+    // The same bound on the share of the image's symbols the objects a
+    // patch places define and use, closure and all: placing, the symbol
+    // table and the export trie cost a patch per symbol, several times
+    // what they cost a full link. A typst edit whose closure held 108k of
+    // 563k symbols (but 4% of the objects and 9% of the object bytes)
+    // patched in ~500 ms against a 280 ms full link; one of 18k, in 120.
+    incremental_patch_max_symbol_permille: 80,
+    incremental_patch_always_symbols: 20_000,
 };
 
 impl MachoPolicy {
@@ -52,6 +62,14 @@ impl MachoPolicy {
     pub fn incremental_patch_pays_placed(self, changed: u64, total: u64) -> bool {
         total <= self.incremental_patch_always_placed_bytes
             || changed.saturating_mul(1000) <= total.saturating_mul(self.incremental_patch_max_placed_permille)
+    }
+
+    /// Whether a patch placing objects of `symbols` symbol-table entries,
+    /// out of the `total` the image holds, beats a full link.
+    #[inline]
+    pub fn incremental_patch_pays_symbols(self, symbols: u64, total: u64) -> bool {
+        symbols <= self.incremental_patch_always_symbols
+            || symbols.saturating_mul(1000) <= total.saturating_mul(self.incremental_patch_max_symbol_permille)
     }
 
     #[inline]
@@ -86,5 +104,10 @@ mod tests {
         assert!(!PRODUCTION.incremental_patch_pays_placed(1_570_624, 4_643_364));
         // A small image patches whatever share of it changes.
         assert!(PRODUCTION.incremental_patch_pays_placed(600 << 10, 900 << 10));
+        // typst's closures: 18k of 559k symbols patched in 120 ms, 108k
+        // of 563k lost to a 280 ms full link; small images always patch.
+        assert!(PRODUCTION.incremental_patch_pays_symbols(18_206, 558_971));
+        assert!(!PRODUCTION.incremental_patch_pays_symbols(108_364, 562_901));
+        assert!(PRODUCTION.incremental_patch_pays_symbols(900, 1_000));
     }
 }

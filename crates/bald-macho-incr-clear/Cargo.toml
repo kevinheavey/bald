@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-ranges.workspace = true
 rustc-hash.workspace = true
 bald-macho-incr-image.workspace = true
 bald-macho-incr-place.workspace = true

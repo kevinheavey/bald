@@ -20,7 +20,7 @@ pub fn fill(
 ) -> Result<(), String> {
     // Bytes that the new image will overwrite need no clearing first.
     // Subtract exact writes, retaining traps/zeros in every freed tail/gap.
-    let covered = bald_macho_incr_image::ranges::Ranges::new(
+    let covered = bald_macho_incr_ranges::Ranges::new(
         &writes
             .iter()
             .map(|&(at, len)| Ok((at, at.checked_add(len).ok_or("a write extent overflows")?)))
@@ -55,16 +55,12 @@ pub fn fill(
                 cleared,
                 |a| image.file_offset(a),
                 || {
-                    let value = if image.head.arch() == bald_macho_core::Arch::X86_64
+                    let trap = image.head.arch() == bald_macho_core::Arch::X86_64
                         && image.sections.iter().any(|s| {
                             s.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
                                 && (s.addr..s.addr + s.size).contains(&atom.addr)
-                        }) {
-                        0xcc
-                    } else {
-                        0
-                    };
-                    move |at, len| overlay.fill(at, len, value)
+                        });
+                    move |at, len| overlay.fill(at, len, trap)
                 },
             )?;
         }
@@ -176,7 +172,7 @@ pub fn pad_frames(
 #[inline(always)]
 fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
     atom: &bald_macho_incr_state::AtomState,
-    covered: &bald_macho_incr_image::ranges::Ranges,
+    covered: &bald_macho_incr_ranges::Ranges,
     starts: impl FnOnce(u64) -> bool,
     cleared: impl FnOnce(u64) -> bool,
     file_offset: impl FnOnce(u64) -> Option<u64>,

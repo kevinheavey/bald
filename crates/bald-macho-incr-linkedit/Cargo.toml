@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-ranges.workspace = true
 bald-binary-read.workspace = true
 bald-macho-write-inputs.workspace = true
 bald-input-file-name.workspace = true

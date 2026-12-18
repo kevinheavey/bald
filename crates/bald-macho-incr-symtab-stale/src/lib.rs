@@ -5,7 +5,7 @@
 use bald_macho_core::Def;
 use bald_macho_ids::InputSymbolId;
 use bald_macho_incr_image::image::OutputImage;
-use bald_macho_incr_image::ranges::Ranges;
+use bald_macho_incr_ranges::Ranges;
 use bald_macho_incr_state::StateView;
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;

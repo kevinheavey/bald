@@ -286,6 +286,19 @@ pub fn patch(
                 (changed, objects)
             }
         };
+        // Placing costs a patch per symbol, and an edit's closure can hold
+        // few objects but many symbols: rustc moving a unit's definitions
+        // into members the image never linked.
+        let symbols: u64 = objects.iter().map(|object| object.symbols.len() as u64).sum();
+        if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
+            return Err(bald_relink_reason::Decline::new(
+                bald_relink_reason::Kind::Performance,
+                format!(
+                    "the objects to place hold {symbols} of the image's {} symbols, more than a patch pays for",
+                    image.symtab.nsyms
+                ),
+            ));
+        }
         match bald_macho_incr_place::place::prepare(
             par,
             image.head.arch(),

@@ -85,7 +85,7 @@ pub fn rewrite(
     };
     let (mut entries, personalities, end_off) = decoded.ok_or("__unwind_info is not one bald wrote")?;
     let base = image.base();
-    let freed = bald_macho_incr_image::ranges::Ranges::new(&mini.old_ranges);
+    let freed = bald_macho_incr_ranges::Ranges::new(&mini.old_ranges);
     let mut freed = freed.ascending();
     entries.retain(|entry| !freed(base + u64::from(entry.func_off)));
     // The changed objects' personalities, by the GOT slot the array names.

@@ -707,7 +707,7 @@ pub fn rebuild(
     let dic_blob = blob(image.data_in_code);
     let old_offsets: Vec<(u64, u64)> =
         (old_ranges.iter()).map(|&(from, to)| (from.saturating_sub(base), to.saturating_sub(base))).collect();
-    let old_offsets = bald_macho_incr_image::ranges::Ranges::new(&old_offsets);
+    let old_offsets = bald_macho_incr_ranges::Ranges::new(&old_offsets);
     let mut data_in_code: Vec<u8> = (dic_blob.as_chunks::<8>().0.iter())
         .filter(|entry| {
             let offset = u64::from(u32::from_le_bytes(entry[..4].try_into().unwrap_or_default()));
