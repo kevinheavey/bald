@@ -3,7 +3,8 @@
 #![cfg(target_os = "linux")]
 
 use bald_bumpalloc::{Bump, prefer_huge_pages};
-use std::alloc::{GlobalAlloc, Layout};
+use bald_test_support_alloc::block::Block;
+use std::alloc::Layout;
 
 const MIB: usize = 1 << 20;
 
@@ -11,44 +12,48 @@ fn on_worker<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T 
     std::thread::spawn(work).join().unwrap()
 }
 
-fn alloc_filled(size: usize, byte: u8) -> usize {
-    let ptr = unsafe { Bump.alloc(Layout::from_size_align(size, 16).unwrap()) };
-    assert!(!ptr.is_null());
-    unsafe { std::ptr::write_bytes(ptr, byte, size) };
-    ptr as usize
+fn alloc_filled(size: usize, byte: u8) -> Block<Bump> {
+    let mut block = Block::new(&Bump, Layout::from_size_align(size, 16).unwrap());
+    block.fill(byte);
+    block
 }
 
-fn filled(address: usize, size: usize, byte: u8) -> bool {
-    unsafe { std::slice::from_raw_parts(address as *const u8, size) }.iter().all(|&b| b == byte)
+fn filled(block: &Block<Bump>, byte: u8) -> bool {
+    block.prefix(block.layout().size()).iter().all(|&b| b == byte)
 }
 
 #[test]
 fn freed_large_blocks_split_across_workers() {
     prefer_huge_pages();
-    let freed = on_worker(|| alloc_filled(16 * MIB, 1));
+    let original = on_worker(|| alloc_filled(16 * MIB, 1));
+    let freed = original.as_ptr().addr();
     let within = |address: usize, size: usize| freed <= address && address + size <= freed + 16 * MIB;
-    on_worker(move || unsafe { Bump.dealloc(freed as *mut u8, Layout::from_size_align(16 * MIB, 16).unwrap()) });
+    on_worker(move || drop(original));
 
     // Two workers' smaller blocks come out of the freed one, disjoint.
-    let four = on_worker(|| alloc_filled(4 * MIB - 5, 2));
-    let eight = on_worker(|| alloc_filled(8 * MIB, 3));
+    let first = on_worker(|| alloc_filled(4 * MIB - 5, 2));
+    let second = on_worker(|| alloc_filled(8 * MIB, 3));
+    let four = first.as_ptr().addr();
+    let eight = second.as_ptr().addr();
     assert!(within(four, 4 * MIB) && within(eight, 8 * MIB));
     assert!(four + 4 * MIB <= eight || eight + 8 * MIB <= four);
 
     // A fresh worker's first carve chunk comes from the remaining 4 MiB, and
     // its small allocations stay inside that chunk.
-    let small = on_worker(|| (0..64).map(|i| (alloc_filled(1000 + i, 4), 1000 + i)).collect::<Vec<_>>());
-    for &(address, size) in &small {
+    let small = on_worker(|| (0..64).map(|i| alloc_filled(1000 + i, 4)).collect::<Vec<_>>());
+    for block in &small {
+        let address = block.as_ptr().addr();
+        let size = block.layout().size();
         assert!(within(address, size));
         assert!(address + size <= four || four + 4 * MIB <= address);
         assert!(address + size <= eight || eight + 8 * MIB <= address);
-        assert!(filled(address, size, 4));
+        assert!(filled(block, 4));
     }
-    assert!(filled(four, 4 * MIB - 5, 2) && filled(eight, 8 * MIB, 3));
+    assert!(filled(&first, 2) && filled(&second, 3));
 
     // Recycled blocks still honour zeroing.
-    unsafe { Bump.dealloc(four as *mut u8, Layout::from_size_align(4 * MIB - 5, 16).unwrap()) };
-    let zeroed = on_worker(|| unsafe { Bump.alloc_zeroed(Layout::from_size_align(3 * MIB, 16).unwrap()) as usize });
-    assert_eq!(zeroed, four);
-    assert!(filled(zeroed, 3 * MIB, 0));
+    drop(first);
+    let zeroed = on_worker(|| Block::zeroed(&Bump, Layout::from_size_align(3 * MIB, 16).unwrap()));
+    assert_eq!(zeroed.as_ptr().addr(), four);
+    assert!(filled(&zeroed, 0));
 }

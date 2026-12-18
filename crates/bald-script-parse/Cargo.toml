@@ -21,6 +21,7 @@ bald-script-types.workspace = true
 
 
 [dev-dependencies]
+bald-test-support-alloc.workspace = true
 bald-script-env = { path = "../bald-script-env" }
 bald-script-sections = { path = "../bald-script-sections" }
 bald-script-append = { path = "../bald-script-append" }

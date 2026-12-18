@@ -16,6 +16,7 @@ bald-script-sections.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-alloc.workspace = true
 bald-script = { path = "../bald-script" }
 
 [lints]

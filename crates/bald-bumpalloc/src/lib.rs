@@ -576,6 +576,7 @@ unsafe impl GlobalAlloc for Bump {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_test_support_alloc::block::Block;
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -586,8 +587,7 @@ mod tests {
             use nix::sys::resource::{Resource, setrlimit};
             setrlimit(Resource::RLIMIT_AS, bytes, bytes).unwrap();
             let layout = Layout::from_size_align(4096, 16).unwrap();
-            let ptr = unsafe { Bump.alloc_zeroed(layout) };
-            assert!(!ptr.is_null());
+            let block = Block::zeroed(&Bump, layout);
             let reserved = END.load(Ordering::Relaxed) - BASE.load(Ordering::Relaxed);
             assert!(reserved >= REGION_MIN && reserved as u64 <= bytes / 4);
             let workers: Vec<_> = (0..4)
@@ -601,7 +601,7 @@ mod tests {
             for worker in workers {
                 worker.join().unwrap();
             }
-            unsafe { Bump.dealloc(ptr, layout) };
+            drop(block);
             return;
         }
         for mib in [640, 768, 832, 1216, 1280, 1536] {
@@ -622,37 +622,22 @@ mod tests {
     #[test]
     fn zeroing_alignment_and_resize_across_allocation_routes() {
         for align in [16, PAGE, PAGE * 2] {
-            let mut layout = Layout::from_size_align(4096, align).unwrap();
-            let mut ptr = unsafe { Bump.alloc_zeroed(layout) };
-            assert!(!ptr.is_null());
-            assert!(unsafe { std::slice::from_raw_parts(ptr, layout.size()) }.iter().all(|&b| b == 0));
-            unsafe {
-                std::ptr::write_bytes(ptr, 0xa5, layout.size());
-            }
+            let mut block = Block::zeroed(&Bump, Layout::from_size_align(4096, align).unwrap());
+            assert!(block.prefix(4096).iter().all(|&b| b == 0));
+            block.fill(0xa5);
             // Magazine -> virtual pages -> a larger reservation -> a system
             // allocation after shrinking -> virtual pages, on Windows.
             for size in [SYS_BIG, SYS_BIG * 4 + 7, CHUNK * 4 + 7, 8192, SYS_BIG + 1] {
-                let next = unsafe { Bump.realloc(ptr, layout, size) };
-                assert!(!next.is_null());
-                assert_eq!(next as usize % align, 0);
-                assert!(
-                    unsafe { std::slice::from_raw_parts(next, layout.size().min(size)) }.iter().all(|&b| b == 0xa5)
-                );
-                unsafe {
-                    std::ptr::write_bytes(next, 0xa5, size);
-                }
-                ptr = next;
-                layout = Layout::from_size_align(size, align).unwrap();
+                let retained = block.layout().size().min(size);
+                block.resize(size);
+                assert_eq!(block.as_ptr().addr() % align, 0);
+                assert!(block.prefix(retained).iter().all(|&b| b == 0xa5));
+                block.fill(0xa5);
             }
-            unsafe {
-                Bump.dealloc(ptr, layout);
-            }
-            let zeroed = unsafe { Bump.alloc_zeroed(layout) };
-            assert!(!zeroed.is_null());
-            assert!(unsafe { std::slice::from_raw_parts(zeroed, layout.size()) }.iter().all(|&b| b == 0));
-            unsafe {
-                Bump.dealloc(zeroed, layout);
-            }
+            let layout = block.layout();
+            drop(block);
+            let zeroed = Block::zeroed(&Bump, layout);
+            assert!(zeroed.prefix(layout.size()).iter().all(|&b| b == 0));
         }
     }
 
@@ -662,29 +647,24 @@ mod tests {
         for size in [32 * 1024, 32 * 1024 + 1, 64 * 1024, 128 * 1024, 256 * 1024, 512 * 1024, 1024 * 1024, SYS_BIG - 1]
         {
             let layout = Layout::from_size_align(size, 16).unwrap();
-            let address = std::thread::spawn(move || unsafe {
-                let ptr = Bump.alloc(layout);
-                assert!(!ptr.is_null());
-                std::ptr::write_bytes(ptr, 0xa7, size);
-                ptr as usize
+            let block = std::thread::spawn(move || {
+                let mut block = Block::new(&Bump, layout);
+                block.fill(0xa7);
+                block
             })
             .join()
             .unwrap();
-            std::thread::spawn(move || unsafe {
-                let ptr = address as *mut u8;
-                assert!(std::slice::from_raw_parts(ptr, size).iter().all(|&b| b == 0xa7));
-                Bump.dealloc(ptr, layout);
+            std::thread::spawn(move || {
+                assert!(block.prefix(size).iter().all(|&b| b == 0xa7));
+                drop(block);
             })
             .join()
             .unwrap();
-            std::thread::spawn(move || unsafe {
-                let ptr = Bump.alloc_zeroed(layout);
-                assert!(!ptr.is_null());
-                assert!(std::slice::from_raw_parts(ptr, size).iter().all(|&b| b == 0));
-                let larger = Bump.realloc(ptr, layout, SYS_BIG + 17);
-                assert!(!larger.is_null());
-                assert!(std::slice::from_raw_parts(larger, size).iter().all(|&b| b == 0));
-                Bump.dealloc(larger, Layout::from_size_align(SYS_BIG + 17, 16).unwrap());
+            std::thread::spawn(move || {
+                let mut block = Block::zeroed(&Bump, layout);
+                assert!(block.prefix(size).iter().all(|&b| b == 0));
+                block.resize(SYS_BIG + 17);
+                assert!(block.prefix(size).iter().all(|&b| b == 0));
             })
             .join()
             .unwrap();
@@ -769,21 +749,15 @@ mod tests {
         // Isolate the irreversible process-wide backoff from other tests.
         assert!(ready());
         let layout = Layout::from_size_align(SYS_BIG + 117, 16).unwrap();
-        let old = unsafe { Bump.alloc_zeroed(layout) };
-        assert!(!old.is_null());
-        unsafe {
-            std::ptr::write_bytes(old, 0xa5, layout.size());
-        }
+        let mut old = Block::zeroed(&Bump, layout);
+        old.fill(0xa5);
         bald_alloc_pages::LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
         assert!(bald_alloc_pages::allocate_large_pages(0, CHUNK).is_err());
         // Old allocations remain readable/reallocatable after new allocations
         // switch to ordinary pages; deallocation still follows ownership.
-        let resized = unsafe { Bump.realloc(old, layout, SYS_BIG / 2) };
-        assert!(!resized.is_null());
-        assert!(unsafe { std::slice::from_raw_parts(resized, SYS_BIG / 2) }.iter().all(|&byte| byte == 0xa5));
-        unsafe {
-            Bump.dealloc(resized, Layout::from_size_align(SYS_BIG / 2, 16).unwrap());
-        }
+        old.resize(SYS_BIG / 2);
+        assert!(old.prefix(SYS_BIG / 2).iter().all(|&byte| byte == 0xa5));
+        drop(old);
         zeroing_alignment_and_resize_across_allocation_routes();
         medium_buffers_can_be_recycled_between_workers();
         // Exercise ordinary-page magazine reservation and collision handling
@@ -792,15 +766,14 @@ mod tests {
         if SPARSE_REGION.load(Ordering::Relaxed) {
             // Chunks carved after the backoff come from one ordinary run.
             let layout = Layout::from_size_align(CHUNK / 2, 16).unwrap();
-            let blocks: Vec<_> = (0..8).map(|_| unsafe { Bump.alloc(layout) }).collect();
+            let blocks: Vec<_> = (0..8).map(|_| Block::new(&Bump, layout)).collect();
             assert_ne!(bald_alloc_pages::run::start(), 0);
-            assert!(blocks.iter().any(|&block| bald_alloc_pages::run::contains(block as usize & !(CHUNK - 1), CHUNK)));
-            for block in blocks {
-                assert!(in_region(block));
-                unsafe {
-                    std::ptr::write_bytes(block, 0x5a, layout.size());
-                    Bump.dealloc(block, layout);
-                }
+            assert!(
+                blocks.iter().any(|block| bald_alloc_pages::run::contains(block.as_ptr().addr() & !(CHUNK - 1), CHUNK))
+            );
+            for mut block in blocks {
+                assert!(in_region(block.as_ptr()));
+                block.fill(0x5a);
             }
         }
     }
@@ -808,51 +781,42 @@ mod tests {
     #[test]
     fn huge_page_advice_preserves_live_allocations() {
         let layout = Layout::from_size_align(1024, 64).unwrap();
-        let ptr = unsafe { Bump.alloc(layout) };
-        assert!(!ptr.is_null());
-        unsafe {
-            std::ptr::write_bytes(ptr, 0x5a, layout.size());
-        }
+        let mut block = Block::new(&Bump, layout);
+        block.fill(0x5a);
         prefer_huge_pages();
-        assert!(unsafe { std::slice::from_raw_parts(ptr, layout.size()) }.iter().all(|&b| b == 0x5a));
+        assert!(block.prefix(layout.size()).iter().all(|&b| b == 0x5a));
         zeroing_alignment_and_resize_across_allocation_routes();
         // Exercise fresh worker magazines and a cross-thread free after advice.
-        let address = std::thread::spawn(move || {
-            let p = unsafe { Bump.alloc_zeroed(layout) };
-            assert!(!p.is_null());
-            assert_eq!(p as usize % layout.align(), 0);
-            assert!(unsafe { std::slice::from_raw_parts(p, layout.size()) }.iter().all(|&b| b == 0));
-            p as usize
+        let fresh = std::thread::spawn(move || {
+            let fresh = Block::zeroed(&Bump, layout);
+            assert_eq!(fresh.as_ptr().addr() % layout.align(), 0);
+            assert!(fresh.prefix(layout.size()).iter().all(|&b| b == 0));
+            fresh
         })
         .join()
         .unwrap();
-        unsafe {
-            Bump.dealloc(address as *mut u8, layout);
-            Bump.dealloc(ptr, layout);
-        }
+        drop(fresh);
+        drop(block);
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn retiring_startup_magazine_preserves_live_ranges_and_recycling() {
-        std::thread::spawn(|| unsafe {
+        std::thread::spawn(|| {
             let layout = Layout::from_size_align(1024, 64).unwrap();
-            let old = Bump.alloc(layout);
-            assert!(in_region(old));
-            std::ptr::write_bytes(old, 0x5a, layout.size());
+            let mut old = Block::new(&Bump, layout);
+            assert!(in_region(old.as_ptr()));
+            old.fill(0x5a);
             let old_end = LIM.get();
             retire_current_magazine();
-            let next = Bump.alloc_zeroed(layout);
-            assert!(in_region(next));
+            let next = Block::zeroed(&Bump, layout);
+            assert!(in_region(next.as_ptr()));
             // A recycled chunk can be below the retired one in the arena.
             assert_ne!(LIM.get(), old_end);
-            assert!(std::slice::from_raw_parts(next, layout.size()).iter().all(|&b| b == 0));
-            assert!(std::slice::from_raw_parts(old, layout.size()).iter().all(|&b| b == 0x5a));
-            let grown = Bump.realloc(old, layout, 8192);
-            assert!(!grown.is_null());
-            assert!(std::slice::from_raw_parts(grown, layout.size()).iter().all(|&b| b == 0x5a));
-            Bump.dealloc(next, layout);
-            Bump.dealloc(grown, Layout::from_size_align(8192, 64).unwrap());
+            assert!(next.prefix(layout.size()).iter().all(|&b| b == 0));
+            assert!(old.prefix(layout.size()).iter().all(|&b| b == 0x5a));
+            old.resize(8192);
+            assert!(old.prefix(layout.size()).iter().all(|&b| b == 0x5a));
         })
         .join()
         .unwrap();
@@ -865,46 +829,28 @@ mod tests {
         for align in [16, 64, PAGE, PAGE * 2] {
             for size in [SYS_BIG, SYS_BIG + 17, 256 * 1024, MAGAZINE_LIMIT - 1] {
                 let layout = Layout::from_size_align(size, align).unwrap();
-                let ptr = unsafe { Bump.alloc_zeroed(layout) };
-                assert!(!ptr.is_null());
-                assert_eq!(ptr as usize % align, 0);
-                assert!(unsafe { std::slice::from_raw_parts(ptr, size) }.iter().all(|&v| v == 0));
-                unsafe {
-                    std::ptr::write_bytes(ptr, 0x5a, size);
-                }
-                let enlarged = MAGAZINE_LIMIT + 17;
-                let ptr = unsafe { Bump.realloc(ptr, layout, enlarged) };
-                assert!(!ptr.is_null());
-                assert_eq!(ptr as usize % align, 0);
-                assert!(unsafe { std::slice::from_raw_parts(ptr, size) }.iter().all(|&v| v == 0x5a));
-                let layout = Layout::from_size_align(enlarged, align).unwrap();
+                let mut block = Block::zeroed(&Bump, layout);
+                assert_eq!(block.as_ptr().addr() % align, 0);
+                assert!(block.prefix(size).iter().all(|&v| v == 0));
+                block.fill(0x5a);
+                block.resize(MAGAZINE_LIMIT + 17);
+                assert_eq!(block.as_ptr().addr() % align, 0);
+                assert!(block.prefix(size).iter().all(|&v| v == 0x5a));
                 let small = SYS_BIG / 2;
-                let ptr = unsafe { Bump.realloc(ptr, layout, small) };
-                assert!(!ptr.is_null());
-                assert_eq!(ptr as usize % align, 0);
-                assert!(unsafe { std::slice::from_raw_parts(ptr, small) }.iter().all(|&v| v == 0x5a));
-                unsafe {
-                    Bump.dealloc(ptr, Layout::from_size_align(small, align).unwrap());
-                }
+                block.resize(small);
+                assert_eq!(block.as_ptr().addr() % align, 0);
+                assert!(block.prefix(small).iter().all(|&v| v == 0x5a));
             }
         }
         let size = 256 * 1024 + 7;
-        let address = std::thread::spawn(move || {
-            let layout = Layout::from_size_align(size, 16).unwrap();
-            let ptr = unsafe { Bump.alloc(layout) };
-            assert!(!ptr.is_null());
-            unsafe {
-                std::ptr::write_bytes(ptr, 0x6b, size);
-            }
-            ptr as usize
+        let block = std::thread::spawn(move || {
+            let mut block = Block::new(&Bump, Layout::from_size_align(size, 16).unwrap());
+            block.fill(0x6b);
+            block
         })
         .join()
         .unwrap();
-        let ptr = address as *mut u8;
-        assert!(unsafe { std::slice::from_raw_parts(ptr, size) }.iter().all(|&v| v == 0x6b));
-        unsafe {
-            Bump.dealloc(ptr, Layout::from_size_align(size, 16).unwrap());
-        }
+        assert!(block.prefix(size).iter().all(|&v| v == 0x6b));
     }
 
     #[cfg(target_os = "linux")]
@@ -918,43 +864,34 @@ mod tests {
                         .into_iter()
                         .map(|size| {
                             let layout = Layout::from_size_align(size, 16).unwrap();
-                            let ptr = unsafe { Bump.alloc(layout) };
-                            assert!(!ptr.is_null());
+                            let mut block = Block::new(&Bump, layout);
                             let byte = worker as u8 + 1;
-                            unsafe {
-                                std::ptr::write_bytes(ptr, byte, size);
-                            }
-                            (ptr as usize, size, byte)
+                            block.fill(byte);
+                            (block, byte)
                         })
                         .collect::<Vec<_>>()
                 })
             })
             .collect();
         let blocks: Vec<_> = workers.into_iter().flat_map(|worker| worker.join().unwrap()).collect();
-        for (index, &(address, size, byte)) in blocks.iter().enumerate() {
+        let extent = |block: &Block<Bump>| {
+            let size = block.layout().size();
+            if in_region(block.as_ptr()) { bucket_size(class_of(size)) } else { size }
+        };
+        for (index, (block, byte)) in blocks.iter().enumerate() {
+            let address = block.as_ptr().addr();
             assert_eq!(address % 16, 0);
-            let ptr = address as *mut u8;
-            assert!(unsafe { std::slice::from_raw_parts(ptr, size) }.iter().all(|&value| value == byte));
-            let extent = if in_region(ptr) { bucket_size(class_of(size)) } else { size };
-            for &(other, other_size, _) in &blocks[..index] {
-                let other_extent =
-                    if in_region(other as *mut u8) { bucket_size(class_of(other_size)) } else { other_size };
-                assert!(address + extent <= other || other + other_extent <= address);
+            assert!(block.prefix(block.layout().size()).iter().all(|value| value == byte));
+            for (other, _) in &blocks[..index] {
+                let start = other.as_ptr().addr();
+                assert!(address + extent(block) <= start || start + extent(other) <= address);
             }
         }
-        for &(address, size, _) in &blocks {
-            unsafe {
-                Bump.dealloc(address as *mut u8, Layout::from_size_align(size, 16).unwrap());
-            }
-        }
-        for &(_, size, _) in &blocks {
-            let layout = Layout::from_size_align(size, 16).unwrap();
-            let ptr = unsafe { Bump.alloc_zeroed(layout) };
-            assert!(!ptr.is_null());
-            assert!(unsafe { std::slice::from_raw_parts(ptr, size) }.iter().all(|&byte| byte == 0));
-            unsafe {
-                Bump.dealloc(ptr, layout);
-            }
+        let layouts: Vec<_> = blocks.iter().map(|(block, _)| block.layout()).collect();
+        drop(blocks);
+        for layout in layouts {
+            let block = Block::zeroed(&Bump, layout);
+            assert!(block.prefix(layout.size()).iter().all(|&byte| byte == 0));
         }
     }
 }

@@ -17,6 +17,7 @@ crc32fast.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-alloc.workspace = true
 
 [lints]
 workspace = true

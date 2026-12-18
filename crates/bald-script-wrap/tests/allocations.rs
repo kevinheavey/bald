@@ -1,45 +1,11 @@
 use bald_input_script::ImplicitScript;
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, Sections};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use bald_test_support_alloc::Calls;
 
-struct Counter;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-static REALLOCS: AtomicUsize = AtomicUsize::new(0);
-// SAFETY: all allocation operations delegate unchanged to System. Counting
-// touches only atomics, and never allocates or changes returned pointers.
-unsafe impl GlobalAlloc for Counter {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ACTIVE.load(Ordering::Relaxed) {
-            ALLOCS.fetch_add(1, Ordering::Relaxed);
-        }
-        // SAFETY: the caller supplied a valid allocation layout.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: ptr and layout come from this delegating allocator.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if ACTIVE.load(Ordering::Relaxed) {
-            REALLOCS.fetch_add(1, Ordering::Relaxed);
-        }
-        // SAFETY: the caller supplies a live allocation and valid new size.
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
 #[global_allocator]
-static ALLOCATOR: Counter = Counter;
-fn count(f: impl FnOnce()) -> (usize, usize) {
-    ALLOCS.store(0, Ordering::Relaxed);
-    REALLOCS.store(0, Ordering::Relaxed);
-    ACTIVE.store(true, Ordering::Relaxed);
-    f();
-    ACTIVE.store(false, Ordering::Relaxed);
-    (ALLOCS.load(Ordering::Relaxed), REALLOCS.load(Ordering::Relaxed))
-}
+static ALLOCATOR: Calls<false> = Calls::new();
+
 fn main() {
     // cargo nextest lists a binary's tests (`--list`), then runs each by name:
     // this harness is one test.
@@ -76,7 +42,7 @@ fn main() {
         }
         // No expression reads a wrapped name, so renaming copies nothing.
         let unchanged = format!("{base:?}");
-        let after = count(|| bald_script_wrap::rename_references(Some(&mut base), &mut [], &wrap));
+        let after = ALLOCATOR.count(|| bald_script_wrap::rename_references(Some(&mut base), &mut [], &wrap));
         assert!(after.0 <= 2, "{shape}: {after:?}");
         assert_eq!(after.1, 0);
         assert_eq!(format!("{base:?}"), unchanged);
@@ -92,12 +58,12 @@ fn main() {
         // Looking for an absent wrapped name reuses one scratch buffer
         // for each walk, regardless of the number of assignments.
         let mut roots = Vec::new();
-        let reads = count(|| bald_script_wrap::roots::original_implicit(&implicit, &wrap, &mut roots));
+        let reads = ALLOCATOR.count(|| bald_script_wrap::roots::original_implicit(&implicit, &wrap, &mut roots));
         assert!(roots.is_empty());
         assert!(reads.0 <= 2, "reads {shape}: {reads:?}");
         assert_eq!(reads.1, 0);
         let unchanged = format!("{:?}", (&implicit.assignments, &implicit.sections));
-        let after = count(|| bald_script_wrap::rename_implicit(&mut implicit, &wrap));
+        let after = ALLOCATOR.count(|| bald_script_wrap::rename_implicit(&mut implicit, &wrap));
         assert!(after.0 <= 2, "implicit {shape}: {after:?}");
         assert_eq!(after.1, 0);
         assert_eq!(format!("{:?}", (&implicit.assignments, &implicit.sections)), unchanged);

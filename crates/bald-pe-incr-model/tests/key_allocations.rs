@@ -3,59 +3,11 @@ use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::keys::section_keys;
 use bald_pe_write_types::InputSectionId;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use bald_test_support_alloc::Requests;
 
-struct Counter;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-static REALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-static REQUESTED: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: every operation delegates to System with unchanged arguments and
-// pointers. Accounting touches only atomics and does not allocate.
-unsafe impl GlobalAlloc for Counter {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCATIONS.fetch_add(1, Relaxed);
-            REQUESTED.fetch_add(layout.size(), Relaxed);
-        }
-        // SAFETY: the caller supplies a valid allocation layout.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            ALLOCATIONS.fetch_add(1, Relaxed);
-            REQUESTED.fetch_add(layout.size(), Relaxed);
-        }
-        // SAFETY: the caller supplies a valid allocation layout.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: the live pointer and layout came from this allocator.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if ACTIVE.load(Relaxed) {
-            REALLOCATIONS.fetch_add(1, Relaxed);
-            REQUESTED.fetch_add(size, Relaxed);
-        }
-        // SAFETY: the caller supplies a live allocation and valid new size.
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
 #[global_allocator]
-static ALLOCATOR: Counter = Counter;
+static ALLOCATOR: Requests<false> = Requests::new();
 
-fn counted<T>(make: impl FnOnce() -> T) -> (T, usize, usize, usize) {
-    ALLOCATIONS.store(0, Relaxed);
-    REALLOCATIONS.store(0, Relaxed);
-    REQUESTED.store(0, Relaxed);
-    ACTIVE.store(true, Relaxed);
-    let value = make();
-    ACTIVE.store(false, Relaxed);
-    (value, ALLOCATIONS.load(Relaxed), REALLOCATIONS.load(Relaxed), REQUESTED.load(Relaxed))
-}
 fn main() {
     // cargo nextest lists a binary's tests (`--list`), then runs each by name:
     // this harness is one test.
@@ -106,7 +58,8 @@ fn main() {
                         }
                     })
                     .collect();
-                let (keys, allocations, reallocations, _) = counted(|| section_keys(par, &object, &roles));
+                let (keys, counts) = ALLOCATOR.count(|| section_keys(par, &object, &roles));
+                let (allocations, reallocations) = (counts.allocations, counts.reallocations);
                 assert_eq!(keys.len(), count);
                 // Each key is one allocation that grows at most a few times; only
                 // COMDAT leaders and association chains need a second buffer.

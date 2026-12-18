@@ -16,3 +16,6 @@ bald-input-file-name.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-alloc.workspace = true

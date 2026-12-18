@@ -1,27 +1,10 @@
 //! Allocation and CPU-work diagnostic for real file-sensitive linker scripts.
-use std::alloc::{GlobalAlloc, Layout, System};
+use bald_test_support_alloc::Calls;
 use std::hint::black_box;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-struct Counted;
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-// SAFETY: allocation contracts and layouts are passed unchanged to System.
-unsafe impl GlobalAlloc for Counted {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(pointer, layout) }
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        unsafe { System.realloc(pointer, layout, size) }
-    }
-}
 #[global_allocator]
-static GLOBAL: Counted = Counted;
+static ALLOCATOR: Calls<true> = Calls::new();
 
 fn main() {
     let repeats: usize =
@@ -37,9 +20,9 @@ fn main() {
             if raw {
                 source.splice(20..20, b"\"raw-\xff.o\"(.text) ".iter().copied());
             }
-            let before = ALLOCATIONS.load(Ordering::Relaxed);
+            let before = ALLOCATOR.total();
             let parsed = bald_script_parse::parse_linking_bytes_for(black_box(&source), None, false, lld).unwrap();
-            let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+            let allocations = ALLOCATOR.total() - before;
             black_box(&parsed);
             let start = Instant::now();
             for _ in 0..repeats {

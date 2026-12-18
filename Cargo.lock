@@ -1349,6 +1349,7 @@ dependencies = [
  "bald-bumpalloc-classes",
  "bald-memory-advice",
  "bald-par",
+ "bald-test-support-alloc",
  "libc",
  "nix",
  "windows-sys",
@@ -5002,6 +5003,7 @@ dependencies = [
  "bald-env",
  "bald-error-core",
  "bald-input-file-name",
+ "bald-test-support-alloc",
 ]
 
 [[package]]
@@ -15650,6 +15652,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-par",
+ "bald-test-support-alloc",
  "crc32fast",
  "rustc-hash",
 ]
@@ -17482,6 +17485,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-test-support-alloc",
  "bald-test-support-par",
  "itoa",
  "rustc-hash",
@@ -21815,6 +21819,7 @@ dependencies = [
  "bald-script-parse-top",
  "bald-script-sections",
  "bald-script-types",
+ "bald-test-support-alloc",
 ]
 
 [[package]]
@@ -22113,6 +22118,7 @@ dependencies = [
  "bald-script-expr",
  "bald-script-name",
  "bald-script-sections",
+ "bald-test-support-alloc",
  "rustc-hash",
 ]
 
@@ -22284,6 +22290,10 @@ dependencies = [
  "memchr",
  "rustc-hash",
 ]
+
+[[package]]
+name = "bald-test-support-alloc"
+version = "1.0.0"
 
 [[package]]
 name = "bald-test-support-base"
