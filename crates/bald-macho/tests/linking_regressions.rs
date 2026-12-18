@@ -416,3 +416,31 @@ fn icf_keeps_functions_with_unsupported_exception_tables_distinct() {
         assert_ne!(sym_addr(&image, "_table0"), sym_addr(&image, "_tail0"));
     }
 }
+
+#[test]
+fn classic_fixups_distinguish_imports_local_pointers_and_tls_thunks() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let object = t.cc(
+        "mixed.s",
+        ".data
+.globl _ptr
+_ptr: .quad _ptr+8, _foreign+16
+.section __DATA,__thread_data,thread_local_regular
+_value: .quad 42
+.section __DATA,__thread_vars,thread_local_variables
+.globl _descriptor
+_descriptor: .quad __tlv_bootstrap,0,_value
+",
+    );
+    let library = t.path("mixed.tbd");
+    std::fs::write(&library, stub("/usr/lib/libmixed.dylib", "arm64", "_foreign, __tlv_bootstrap", "")).unwrap();
+    let image = linked(&t, "mixed", "arm64", &[&object, &library], &["-dylib", "-no_fixup_chains"]);
+    let binds = objdump(&["--macho", "--bind"], &image);
+    let foreign = binds.lines().find(|line| line.contains("_foreign")).unwrap();
+    assert!(foreign.split_whitespace().any(|word| word == "16"), "{binds}");
+    assert!(binds.contains("__tlv_bootstrap"), "{binds}");
+    let rebases = objdump(&["--macho", "--rebase"], &image);
+    assert_eq!(rebases.matches("pointer").count(), 1, "{rebases}");
+    assert_eq!(pointer(&image, "_ptr", 0), sym_addr(&image, "_ptr") + 8);
+    assert_eq!(pointer(&image, "_descriptor", 16), 0);
+}

@@ -6,9 +6,7 @@ use bald_macho_dyld::{self as macho_dyld, Bind, Rebase, WeakBind};
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSegmentId, TlvpSlotId};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::ImageLayout;
-use bald_macho_link_util::{
-    DataPointers, DirectBindInputs, NamedBind, RebaseInputs, collect_direct_binds, collect_rebases,
-};
+use bald_macho_link_util::{DataPointers, NamedBind, PointerInputs, collect_pointers};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_types::{BIND_SPECIAL_DYLIB_FLAT_LOOKUP, BIND_SPECIAL_DYLIB_WEAK_LOOKUP, S_ATTR_PURE_INSTRUCTIONS};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -172,9 +170,11 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     let mut seen_imports: FxHashSet<NameId> = FxHashSet::default();
 
     if output_mode.has_dyld() {
-        let DataPointers { mut rebases, mut weak_binds } = collect_rebases(
+        let DataPointers { mut rebases, mut weak_binds, direct_binds } = collect_pointers(
             par,
-            &RebaseInputs {
+            &PointerInputs {
+                names,
+                weak_imports,
                 out_sections: sections,
                 placements,
                 objects,
@@ -234,24 +234,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
                 weak: weak_imports.contains(name),
             });
         }
-        for NamedBind { name, bind } in {
-            collect_direct_binds(
-                par,
-                &DirectBindInputs {
-                    out_sections: sections,
-                    placements,
-                    objects,
-                    object_names,
-                    names,
-                    imports: &import_set,
-                    text_segment_index: text_segment,
-                    data_segments,
-                    image_base: base,
-                    text_vmsize: layout.text_vmsize,
-                    weak_imports,
-                },
-            )
-        }? {
+        for NamedBind { name, bind } in direct_binds {
             push_import(name, &mut import_symbols, &mut seen_imports);
             binds.push(bind);
         }

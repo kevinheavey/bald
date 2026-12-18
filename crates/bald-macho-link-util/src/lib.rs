@@ -128,8 +128,10 @@ fn auth_and_addend(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo
     Ok(Some(bald_macho_chain_encoding::decode_auth(field)))
 }
 
-/// Inputs used to find in-image pointers that dyld must slide.
-pub struct RebaseInputs<'a> {
+/// Inputs used to find pointers that dyld must fix up.
+pub struct PointerInputs<'a> {
+    pub names: &'a NameTable<'a>,
+    pub weak_imports: &'a FxHashSet<NameId>,
     pub out_sections: &'a [OutSec],
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
@@ -149,14 +151,18 @@ pub struct RebaseInputs<'a> {
     pub no_pie: bool,
 }
 
-/// The in-image pointers dyld fixes up at load time.
+/// The pointers dyld fixes up at load time.
+#[derive(Default)]
 pub struct DataPointers {
+    pub direct_binds: Vec<NamedBind>,
     pub rebases: Vec<Rebase>,
     pub weak_binds: Vec<WeakBind>,
 }
 
-pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<DataPointers> {
-    let &RebaseInputs {
+pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Result<DataPointers> {
+    let &PointerInputs {
+        names,
+        weak_imports,
         out_sections,
         placements,
         objects,
@@ -174,6 +180,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
     // Each object's entries depend on it alone; keep object order.
     let per_object: Vec<DataPointers> = {
         (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<DataPointers> {
+            let mut direct_binds = Vec::new();
             let mut rebases = Vec::new();
             let mut weak_binds = Vec::new();
             let object_id = ObjectId::from_usize_unchecked(oi);
@@ -185,9 +192,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                 // is BOUND (to __tlv_bootstrap) and the offset is rewritten to a
                 // region-relative value after relocation — neither is a pointer
                 // dyld should slide, so nothing in this section is rebased.
-                if sec.sect_type() == S_THREAD_LOCAL_VARIABLES {
-                    continue;
-                }
+                let descriptor = sec.sect_type() == S_THREAD_LOCAL_VARIABLES;
                 let Some(out_addr) = fixup_section_addr(out_sections, placements, oi, si) else {
                     continue;
                 };
@@ -202,11 +207,12 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                         continue;
                     }
                     let arm = obj.cputype == bald_macho_types::CPU_TYPE_ARM;
-                    if arm && !no_pie && r.r_type() == bald_macho_types::ARM_RELOC_HALF {
+                    if !descriptor && arm && !no_pie && r.r_type() == bald_macho_types::ARM_RELOC_HALF {
                         half_needs_fixup(obj, object_id, r, globals, object_names, imports, sec)?;
                         continue;
                     }
-                    let narrow = !arm && r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
+                    let narrow =
+                        !descriptor && !arm && r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
                     if !is_data_pointer(obj, r) && !narrow {
                         continue;
                     }
@@ -217,7 +223,7 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     let auth = signing.map(|(auth, _)| auth);
                     let mut weak_name = None;
                     let mut thumb_def = false;
-                    let mut bound = false;
+                    let mut bound = None;
                     if r.is_extern() {
                         let symbol_id = SymbolId::from_raw(r.symbolnum());
                         let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
@@ -229,8 +235,8 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                         {
                             continue;
                         }
-                        bound = import_ord(obj, *r, name, imports).is_some();
-                        if weak_defs.contains(&name) {
+                        bound = import_ord(obj, *r, name, imports).map(|ord| (name, ord));
+                        if bound.is_none() && weak_defs.contains(&name) {
                             weak_name = Some(obj.sym_name(symbol));
                             // The field of a pointer to a Thumb definition in
                             // this object carries the Thumb bit, which the
@@ -240,14 +246,14 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                                 && symbol.n_desc & bald_macho_types::N_ARM_THUMB_DEF != 0;
                         }
                     }
-                    if no_pie && !bound && weak_name.is_none() {
+                    if bound.is_none() && (descriptor || (no_pie && weak_name.is_none())) {
                         continue; // written in place, never slid
                     }
                     let field_addr = out_addr + r.r_address as u64;
                     // dyld fixes up 8-byte pointers in writable segments
                     // only. ld64 rejects anything else, as text or 32-bit
                     // relocations.
-                    let fixup = if bound { "bind" } else { "rebase" };
+                    let fixup = if bound.is_some() { "bind" } else { "rebase" };
                     if narrow {
                         bail!(
                             "{}: 32-bit pointer at {field_addr:#x} in {},{} needs a {fixup}, \
@@ -270,12 +276,29 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                             sec.sectname
                         );
                     }
-                    if bound {
-                        continue; // bound, not rebased
-                    }
                     let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
                         continue;
                     };
+                    if let Some((name, ord)) = bound {
+                        // dyld overwrites the field, so the bind carries its implicit addend.
+                        direct_binds.push(NamedBind {
+                            name,
+                            bind: Bind {
+                                seg,
+                                seg_off: field_addr - seg_base,
+                                dylib_ordinal: ord,
+                                // Use the canonical target of N_INDR and -alias imports.
+                                name: names[name].to_vec(),
+                                addend: match signing {
+                                    Some((_, addend)) => addend,
+                                    None => pointer_addend(obj, sec, r)?,
+                                },
+                                weak: weak_imports.contains(&name),
+                                auth,
+                            },
+                        });
+                        continue;
+                    }
                     if let Some(name) = weak_name {
                         // Record the input addend; the relocated field
                         // holds the linked definition plus that addend.
@@ -295,30 +318,17 @@ pub fn collect_rebases(par: &bald_par::Par, input: &RebaseInputs<'_>) -> Result<
                     rebases.push(Rebase { seg, seg_off: field_addr - seg_base, auth });
                 }
             }
-            Ok(DataPointers { rebases, weak_binds })
+            Ok(DataPointers { rebases, weak_binds, direct_binds })
         }))
         .collect::<Result<_>>()
     }?;
-    let mut pointers = DataPointers { rebases: Vec::new(), weak_binds: Vec::new() };
+    let mut pointers = DataPointers::default();
     for object in per_object {
+        pointers.direct_binds.extend(object.direct_binds);
         pointers.rebases.extend(object.rebases);
         pointers.weak_binds.extend(object.weak_binds);
     }
     Ok(pointers)
-}
-
-pub struct DirectBindInputs<'a> {
-    pub out_sections: &'a [OutSec],
-    pub placements: &'a MachoPlacements,
-    pub objects: &'a [MachoObject<'a>],
-    pub object_names: &'a ObjectNames,
-    pub names: &'a NameTable<'a>,
-    pub imports: &'a FxHashMap<NameId, DylibOrdinal>,
-    pub text_segment_index: OutputSegmentId,
-    pub data_segments: &'a [SegOut],
-    pub image_base: u64,
-    pub text_vmsize: u64,
-    pub weak_imports: &'a FxHashSet<NameId>,
 }
 
 /// A direct dyld bind together with the interned identity of its symbol.
@@ -327,94 +337,6 @@ pub struct DirectBindInputs<'a> {
 pub struct NamedBind {
     pub name: NameId,
     pub bind: Bind,
-}
-
-/// Direct 64-bit pointer imports (an UNSIGNED reloc to a dylib symbol), which
-/// dyld binds in place: one bind per such location.
-pub fn collect_direct_binds(par: &bald_par::Par, input: &DirectBindInputs<'_>) -> Result<Vec<NamedBind>> {
-    let &DirectBindInputs {
-        out_sections: out_secs,
-        placements,
-        objects,
-        object_names,
-        names,
-        imports,
-        text_segment_index: text_seg_idx,
-        data_segments: data_segs,
-        image_base,
-        text_vmsize,
-        weak_imports: weak,
-    } = input;
-    // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<Vec<_>> = {
-        (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<Vec<_>> {
-            let mut binds = Vec::new();
-            let object_id = ObjectId::from_usize_unchecked(oi);
-            for (si, sec) in obj.sections.iter().enumerate() {
-                if sec.relocs.is_empty() {
-                    continue;
-                }
-                // Debug data is never fixed up at load time, though its
-                // accelerator tables reach undefined symbols.
-                let Some(out_addr) = fixup_section_addr(out_secs, placements, oi, si) else {
-                    continue;
-                };
-                let mut owned = None;
-                for r in &sec.relocs {
-                    if !is_data_pointer(obj, r) || !r.is_extern() {
-                        continue;
-                    }
-                    if !*owned.get_or_insert_with(|| owns_fixups(out_secs, placements, oi, si)) {
-                        break;
-                    }
-                    let auth_and_addend = auth_and_addend(obj, sec, r)?;
-                    let symbol_id = SymbolId::from_raw(r.symbolnum());
-                    let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                    let Some(ord) = import_ord(obj, *r, name, imports) else {
-                        continue;
-                    };
-                    // An UNSIGNED relocation's addend is IMPLICIT, in the field,
-                    // which dyld overwrites wholesale, so the bind must carry it
-                    // (e.g. a typeinfo's `vtable + 16`).
-                    let addend = match auth_and_addend {
-                        Some((_, addend)) => addend,
-                        None => pointer_addend(obj, sec, r)?,
-                    };
-                    let field_addr = out_addr + r.r_address as u64;
-                    let Some((seg, seg_base)) = data_segment(data_segs, text_seg_idx, field_addr) else {
-                        // A bind dropped here leaves the field 0, as a thread-local
-                        // descriptor's thunk renamed into __TEXT would be.
-                        if field_addr < image_base + text_vmsize {
-                            bail!(
-                                "{}: pointer at {field_addr:#x} in read-only {},{} needs a bind (a text relocation)",
-                                obj.name,
-                                sec.segname,
-                                sec.sectname
-                            );
-                        }
-                        continue;
-                    };
-                    binds.push(NamedBind {
-                        name,
-                        bind: Bind {
-                            seg,
-                            seg_off: field_addr - seg_base,
-                            dylib_ordinal: ord,
-                            // ObjectNames canonicalizes N_INDR and -alias
-                            // imports; the input nlist still has the alias.
-                            name: names[name].to_vec(),
-                            addend,
-                            weak: weak.contains(&name),
-                            auth: auth_and_addend.map(|(auth, _)| auth),
-                        },
-                    });
-                }
-            }
-            Ok(binds)
-        }))
-        .collect::<Result<_>>()
-    }?;
-    Ok(per_object.into_iter().flatten().collect())
 }
 
 // Coalesced atoms share output bytes; only the recorded output part owns

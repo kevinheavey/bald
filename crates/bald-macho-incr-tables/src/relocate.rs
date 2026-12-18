@@ -2,7 +2,7 @@ use bald_macho_core::SegOut;
 use bald_macho_ids::OutputSegmentId;
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_place::place::Mini;
-use bald_macho_link_util::{DataPointers, DirectBindInputs, RebaseInputs};
+use bald_macho_link_util::{DataPointers, PointerInputs};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A pointer dyld must fix: a rebase to `target` (an offset from the base),
@@ -132,9 +132,11 @@ pub fn relocate(
         .collect();
     let text = &image.segments[text_index];
     let text_segment_index = OutputSegmentId::from_usize_unchecked(text_index);
-    let DataPointers { rebases, weak_binds } = bald_macho_link_util::collect_rebases(
+    let DataPointers { rebases, weak_binds, direct_binds: binds } = bald_macho_link_util::collect_pointers(
         par,
-        &RebaseInputs {
+        &PointerInputs {
+            names: &mini.names,
+            weak_imports: &mini.weak_imports,
             out_sections: &mini.out_secs,
             placements: &mini.placements,
             objects: &mini.objects,
@@ -154,23 +156,6 @@ pub fn relocate(
     if !weak_binds.is_empty() {
         return Err("a changed object points at a weak definition".into());
     }
-    let binds = bald_macho_link_util::collect_direct_binds(
-        par,
-        &DirectBindInputs {
-            out_sections: &mini.out_secs,
-            placements: &mini.placements,
-            objects: &mini.objects,
-            object_names: &mini.object_names,
-            names: &mini.names,
-            imports: &mini.import_ordinal,
-            text_segment_index,
-            data_segments: &data_segments,
-            image_base: text.vmaddr,
-            text_vmsize: text.vmsize,
-            weak_imports: &mini.weak_imports,
-        },
-    )
-    .map_err(|error| error.to_string())?;
     if image.static_image && !binds.is_empty() {
         return Err("a static image cannot bind a name".into());
     }
