@@ -56,9 +56,11 @@ pub fn events(
     // group's plain assignments but before its first dot assignment.
     let mut insert_ends: Vec<(usize, usize, usize)> = Vec::new();
     for (group, (insert, range)) in sections.insert_groups().enumerate() {
+        // An empty output keeps its place too: its flags follow its padding.
         let last = order.iter().rposition(|section| {
             let output = &outsecs[*section];
-            output.flags & SHF_ALLOC != 0 && output_command(output).is_some_and(|command| range.contains(&command))
+            (output.flags & SHF_ALLOC != 0 || output.size == 0)
+                && output_command(output).is_some_and(|command| range.contains(&command))
         });
         if let Some(last) = last {
             insert_ends.push((group, last + 1, usize::MAX));
