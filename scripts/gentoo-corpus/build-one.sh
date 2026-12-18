@@ -43,10 +43,13 @@ fi
 [ "$stage" = deps ] && exit 0
 
 # Another LLVM slot a dependency brought in (Thunderbird's LLVM 22) has its
-# own ld.lld, which that slot's clang runs for -fuse-ld=lld: point it at the
-# shim too, which runs the reference LLD (run-builds.py wrap_linkers covers
-# the base's slot).
-for lld in /usr/lib/llvm/*/bin/ld.lld; do
+# own ld.lld, which that slot's clang runs for -fuse-ld=lld; and rustc, when
+# an ebuild runs cargo outside cargo.eclass's cargo_env (cargo-c libraries),
+# links with its bundled LLD through gcc-ld/ld.lld. Point them at the shim,
+# which runs the reference LLD (run-builds.py wrap_linkers covers the base's
+# slot).
+for lld in /usr/lib/llvm/*/bin/ld.lld /opt/rust-bin-*/lib/rustlib/*/bin/gcc-ld/ld.lld \
+	/usr/lib/rust/*/lib/rustlib/*/bin/gcc-ld/ld.lld; do
 	[ -f "$lld" ] && [ ! -L "$lld" ] && ln -sf /usr/lib/corpus/ld-capture "$lld"
 done
 
