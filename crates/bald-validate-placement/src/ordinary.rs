@@ -285,12 +285,7 @@ impl Layout {
         // For NOBITS prefer ordinary layout if its extent fits. Otherwise
         // align the block after COMMON and every file to its strongest
         // member. locate() checks the extent including GNU word rounding.
-        // NOBITS has no padding to tell the two apart when both fit: LLD-mode
-        // Bald places a file's contributions as one chunk at its strongest
-        // alignment (bald_layout_bin_core), so there that layout wins (Clang
-        // debug's ordinary .bss moved a gap in front of a 32-byte-aligned
-        // COMDAT section and came to the same extent).
-        let grouped_bss = if self.gnu { None } else { Some(self.grouped_extent(objects, b".bss")?) };
+        let chunked_bss = self.chunked_bss(objects, image)?;
         let extents = self.sizes.clone();
         let mut current = &[][..];
         let mut cursor = 0u64;
@@ -308,13 +303,8 @@ impl Layout {
                 continue; // locate() rejects a missing nonempty output.
             };
             let base = if name == b".data.rel.ro" { self.relro_start } else { 0 };
-            let minimal = if self.gnu && name == b".bss" {
-                out.addr.checked_add(extents[name]).and_then(|v| v.checked_next_multiple_of(8))
-                    == out.addr.checked_add(out.size)
-            } else {
-                out.size.checked_sub(base) == Some(extents[name])
-            };
-            let minimal = minimal && !(name == b".bss" && grouped_bss == Some(out.size));
+            let minimal =
+                if name == b".bss" { !chunked_bss } else { out.size.checked_sub(base) == Some(extents[name]) };
             if name == b".bss" && minimal {
                 continue;
             }
@@ -382,8 +372,11 @@ impl Layout {
 
     /// The extent of `name` with every file's contributions placed as one
     /// block at its strongest alignment, after any COMMON prefix.
-    fn grouped_extent(&self, objects: &[Elf<'_>], name: &[u8]) -> Result<u64, Error> {
+    /// Each member's offset when every file's contributions to `name` form
+    /// one block at their strongest alignment, and the extent.
+    fn grouped(&self, objects: &[Elf<'_>], name: &[u8]) -> Result<(BTreeMap<Input, u64>, u64), Error> {
         let overflow = || Error::Contradiction("section extent overflow".into());
+        let mut offsets = BTreeMap::new();
         let mut cursor =
             if name == b".bss" && self.bss_prefix != 0 { self.block_start(objects, name, self.bss_prefix)? } else { 0 };
         for ((_, _, file), members) in self.groups.iter().filter(|((group, ..), _)| *group == name) {
@@ -391,13 +384,65 @@ impl Layout {
             let strongest = members.iter().map(|&i| input[i].align.max(1)).max().unwrap_or(1);
             for (position, &i) in members.iter().enumerate() {
                 let align = if position == 0 { strongest } else { input[i].align.max(1) };
-                cursor = cursor
-                    .checked_next_multiple_of(align)
-                    .and_then(|c| c.checked_add(input[i].size))
-                    .ok_or_else(overflow)?;
+                cursor = cursor.checked_next_multiple_of(align).ok_or_else(overflow)?;
+                offsets.insert((*file, i), cursor);
+                cursor = cursor.checked_add(input[i].size).ok_or_else(overflow)?;
             }
         }
-        Ok(cursor)
+        Ok((offsets, cursor))
+    }
+
+    /// Whether `.bss` holds each file's contributions as one block. NOBITS
+    /// has no padding to tell that from ordinary placement when both extents
+    /// fit. Bald's serial binning (small links) places each section as GNU
+    /// ld does, its parallel binning each file's block at the block's
+    /// strongest alignment (bald_layout_bin_core), in either mode: in GNU
+    /// mode the final word rounding can absorb a block's gap (bald-elf's own
+    /// .bss), and in LLD mode a gap can move (Clang debug's ordinary .bss put
+    /// one in front of a 32-byte-aligned COMDAT section and came to the same
+    /// extent). A symbol of the first member the two place apart decides;
+    /// without one, LLD mode takes the blocks. Every symbol and relocation is
+    /// then checked against the choice.
+    fn chunked_bss(&self, objects: &[Elf<'_>], image: &Elf<'_>) -> Result<bool, Error> {
+        let Some((index, out)) = image.sections.iter().enumerate().find(|(_, s)| s.name == b".bss") else {
+            return Ok(false);
+        };
+        let fits = |extent: u64| {
+            if self.gnu {
+                out.addr.checked_add(extent).and_then(|v| v.checked_next_multiple_of(8))
+                    == out.addr.checked_add(out.size)
+            } else {
+                out.size == extent
+            }
+        };
+        let (grouped, extent) = self.grouped(objects, b".bss")?;
+        if !fits(self.sizes.get(&b".bss"[..]).copied().unwrap_or(0)) {
+            return Ok(true);
+        }
+        if !fits(extent) {
+            return Ok(false);
+        }
+        for (&(file, member), &chunked) in &grouped {
+            let Some(&(_, ordinary)) = self.offsets.get(&(file, member)).filter(|(_, at)| *at != chunked) else {
+                continue;
+            };
+            let defined = objects[file].symbols.iter().filter(|s| s.section == member && s.kind != 3 && s.kind != 4);
+            for symbol in defined.filter(|s| !s.name.is_empty()) {
+                let placed = |start: u64| {
+                    let address = out.addr.checked_add(start).and_then(|a| a.checked_add(symbol.value));
+                    image
+                        .symbols
+                        .iter()
+                        .any(|s| s.name == symbol.name && s.section == index && Some(s.value) == address)
+                };
+                match (placed(ordinary), placed(chunked)) {
+                    (true, false) => return Ok(false),
+                    (false, true) => return Ok(true),
+                    _ => {}
+                }
+            }
+        }
+        Ok(!self.gnu)
     }
 
     pub fn live(&self) -> impl Iterator<Item = (Input, &'static [u8])> + '_ {
