@@ -457,7 +457,7 @@ pub fn validate_section_addresses(
     order: &[OutputSectionId],
     check_sections: bool,
     arch: Arch,
-    (lld, gold): (bool, bool),
+    (lld, gold, raw): (bool, bool, bool),
     script: Option<&bald_script_sections::Sections>,
 ) -> Result<()> {
     for section in outsecs.iter_mut() {
@@ -520,6 +520,8 @@ pub fn validate_section_addresses(
                 // A TLS NOBITS section is a thread-block image, not a range
                 // of the address space, so it overlaps by design.
                 && !(section.flags & SHF_TLS != 0 && section.is_nobits())
+                // GNU's binary image allocates no NOLOAD section.
+                && !(raw && script.and_then(|sc| sc.output(&section.name)).is_some_and(|o| o.noload))
         })
         .collect();
     // Loaded bytes may not share a load address, overlays or not: ld checks
@@ -962,13 +964,14 @@ mod tests {
         };
         let order: Vec<_> = (0..2).map(OutputSectionId::from_u32).collect();
         let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x10), section(b".text", 1 << 32, 0)];
-        super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false), None).unwrap();
+        super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None).unwrap();
         assert_eq!((outsecs[1].addr, outsecs[1].lma.get()), (0, 0));
         // A section with contents past the end still does not fit.
         let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x11)];
         let order = [OutputSectionId::from_u32(0)];
         assert!(
-            super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false), None).is_err()
+            super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None)
+                .is_err()
         );
     }
 }

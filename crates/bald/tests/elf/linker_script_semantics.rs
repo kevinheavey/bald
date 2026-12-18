@@ -8138,3 +8138,22 @@ fn gnu_section_after_non_allocated_ones_resumes_the_default_region() {
     let (data, size) = addr(".data");
     assert_eq!(addr("mylist").0, data + size, "{table:?}");
 }
+
+/// GNU's binary image allocates no NOLOAD section: a heap reserved after a
+/// NOLOAD `.bss` in RAM starts where `.data` ended, over `.bss`, and GNU ld
+/// 2.44 writes the image, where the link was refused as an overlap.
+#[test]
+fn gnu_binary_image_ignores_noload_overlaps() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("b.s", ".text\n.globl reset\nreset: ret\n.data\n.balign 32\n.long 1\n.bss\n.balign 32\n.space 64\n");
+    let image = link_ok(
+        &t,
+        "image",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 64K\n\
+         RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 16K }\n\
+         SECTIONS { .text : { *(.text*) } >FLASH .data : { *(.data*) } >RAM AT>FLASH\n\
+         .bss (NOLOAD) : { *(.bss*) } >RAM .heap : { . = . + 0x100; } >RAM }\n",
+        &["-flavor", "ld.bfd", "-e", "reset", "--oformat", "binary"],
+    );
+    assert_eq!(std::fs::read(&image).unwrap(), [0xc3, 1, 0, 0, 0]);
+}
