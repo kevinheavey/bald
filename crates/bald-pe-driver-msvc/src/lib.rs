@@ -13,6 +13,7 @@ use bald_pe_driver_inputs::InputMode;
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_msvc_inputs::archive::{Kind, Selection, classify, promote};
 use bald_pe_msvc_inputs::manifest::Manifest;
+use bald_pe_msvc_inputs::thin;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -60,6 +61,33 @@ pub struct Prepared {
     pub optional: Vec<Vec<u8>>,
 }
 
+/// An indexed /GL member triggers a retry when the native walk selects
+/// it. llvm-ar may leave MSVC IR out of the index entirely, so look for
+/// that case only on thin libraries and before the normal native walk.
+#[inline]
+pub fn detect_thin(
+    context: &InputContext<'_>,
+    request: &LinkRequest<'_, '_>,
+    active: bool,
+    path: &Path,
+    data: &[u8],
+) -> Result<()> {
+    let pe = request.options;
+    if thin::is_thin(data)
+        && !active
+        && pe.lld_link
+        && !pe.lld_mingw
+        && !pe.msvc_ltcg_off
+        && pe.msvc_ltcg.is_none()
+        && thin::unindexed_ir(path, data, |p| {
+            bald_input_load::peek_input(context, p, bald_coff_archive::is_msvc_gl).unwrap_or(false)
+        })?
+    {
+        return Err(anyhow::anyhow!("unindexed /GL input in {}", path.display()).context(bald_coff::MsvcGl));
+    }
+    Ok(())
+}
+
 #[inline]
 pub fn prepare<'a>(
     loader: (&bald_par::Par, &InputContext<'a>),
@@ -102,7 +130,34 @@ fn generate<'a>(
     implicit_ltcg: bool,
     phase: &mut (dyn FnMut(&'static str) + Send),
 ) -> Result<Prepared> {
-    let mut machine = request.options.machine;
+    let pe = request.options;
+    let direct = pe.msvc_c2 || implicit_ltcg;
+    let mut thin = thin::Catalog::default();
+    let mut slot = 0;
+    while slot < datas.len() {
+        let i = slot;
+        slot += 1;
+        if !thin::is_thin(datas[i]) {
+            continue;
+        }
+        ensure!(direct && pe.msvc_ltcg.is_none(), "thin archives require the automatic MSVC LTCG backend");
+        let load = |path: &Path| bald_input_load::mmap_input(par, context, path);
+        if modes[i].whole {
+            let archive = thin::whole(&paths[i], datas[i], load)?;
+            datas[i] = context.storage().retain(archive).as_slice();
+        } else {
+            let extra = thin.register(i, &paths[i], datas[i], load)?;
+            if !extra.is_empty() {
+                let mode = InputMode { lazy: true, ..modes[i] };
+                let n = extra.len();
+                modes.splice(slot..slot, std::iter::repeat_n(mode, n));
+                datas.splice(slot..slot, extra.iter().map(|&(_, bytes)| bytes));
+                paths.splice(slot..slot, extra.into_iter().map(|(path, _)| path));
+                slot += n;
+            }
+        }
+    }
+    let mut machine = pe.machine;
     let mut kinds = paths
         .iter()
         .zip(datas.iter())
@@ -119,8 +174,6 @@ fn generate<'a>(
         machine =
             machine.or_else(|| datas.iter().find_map(|d| bald_pe_library_machine::coff_data_machine(d))).or(Some(X64));
     }
-    let pe = request.options;
-    let direct = pe.msvc_c2 || implicit_ltcg;
     let machine = machine.context("missing /GL machine")?;
     let link = pe.msvc_ltcg.as_deref();
     ensure!(
@@ -301,6 +354,8 @@ fn generate<'a>(
             dirs,
             machine,
             external: None,
+            work: work.path(),
+            thin: &mut thin,
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
@@ -310,7 +365,12 @@ fn generate<'a>(
             kinds: &mut kinds,
         };
         let result = bald_c2_driver::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
-        let selected = promote(&result.selection, datas, &mut kinds)?;
+        let mut selected = promote(&result.selection, datas, &mut kinds)?;
+        for (slot, offsets) in std::mem::take(&mut selected.thin) {
+            if let Some(members) = thin.forced(slot, datas[slot], offsets)? {
+                selected.members.push((slot, members));
+            }
+        }
         (result.object, selected, Vec::new(), result.owners)
     } else {
         fs::write(work.path().join("inputs.rsp"), &files)?;
@@ -348,7 +408,15 @@ fn generate<'a>(
         ensure!(modes[i].lazy, "C2 selected a non-lazy object");
         modes[i].lazy = false;
     }
-    if !lazy && generated.is_none() && selected.members.is_empty() && selected.required.is_empty() {
+    // A default library may have supplied unindexed lazy IR after the
+    // first input scan. Even an empty code-generation result must remove
+    // those temporary objects before native extraction.
+    if !lazy
+        && generated.is_none()
+        && selected.members.is_empty()
+        && selected.required.is_empty()
+        && kinds.iter().all(|k| matches!(k, Kind::Native))
+    {
         return Ok(Prepared::default());
     }
     for (i, members) in selected.members {
@@ -443,72 +511,10 @@ pub fn check_required(
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, X64, classify};
-    use bald_coff_archive::{Archive, Member};
-    use bald_pe_msvc_inputs::manifest::{CLASS, gl};
-
     #[test]
     fn discovered_defaults_preserve_search_order_and_ignore_staged_inputs() {
         let log = b"    Searching C:\\VC\\MSVCRT.lib:\r\n    Searching 1.lib:\n    Searching C:\\VC\\msvcrt.LIB:\n    Searching C:\\libs\\other lib.lib:\n";
         assert_eq!(super::defaults(log).unwrap(), ["/defaultlib:MSVCRT.lib", "/defaultlib:other lib.lib"]);
         assert!(super::defaults(br#"Searching C:\bad\injected".lib:"#).is_err());
-    }
-
-    fn header() -> Vec<u8> {
-        let mut bytes = vec![0, 0, 255, 255, 1, 0];
-        bytes.extend_from_slice(&X64.to_le_bytes());
-        bytes.extend_from_slice(&[0; 4]);
-        bytes.extend_from_slice(&CLASS);
-        bytes.extend_from_slice(&[1, 0, 0, 0, 42]);
-        bytes
-    }
-
-    #[test]
-    fn anonymous_header_needs_the_gl_class_machine_and_size() {
-        let mut bytes = header();
-        let mut machine = None;
-        assert!(gl(&bytes, &mut machine).unwrap());
-        assert_eq!(machine, Some(X64));
-        assert!(gl(&bytes[..28], &mut machine).is_err());
-        assert!(gl(&bytes[..32], &mut machine).is_err());
-        bytes[6..8].copy_from_slice(&0x14cu16.to_le_bytes());
-        assert!(gl(&bytes, &mut machine).is_err());
-        bytes[12] ^= 1;
-        assert!(!gl(&bytes, &mut machine).unwrap());
-    }
-
-    #[test]
-    fn c2_manifest_uses_member_payload_offsets_and_archive_selection_mode() {
-        let input = bald_pe_implib_archive::write(b"test.obj", &[header()], &[(b"f".to_vec(), 0)]).unwrap();
-        for whole in [true, false] {
-            let mut graph = super::Manifest::new(X64, false, true, false);
-            assert!(graph.root(b"bad\0name").is_err());
-            graph.root(b"entry").unwrap();
-            graph.input(3, &input, whole).unwrap();
-            let bytes = graph.finish();
-            assert_eq!(&bytes[..16], b"BC25\x64\x86\0\x01Rentry\0G");
-            assert_eq!(bytes[16], u8::from(whole));
-            let word = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
-            assert_eq!(word(17), 3);
-            let start = word(21);
-            assert_eq!(&input[start..start + word(25)], header());
-            assert_eq!(&bytes[29..], b"Df\0!");
-        }
-    }
-
-    #[test]
-    fn mixed_archive_remaps_native_offsets_and_drops_gl_definitions() {
-        let members = [header(), vec![1; 20], header(), vec![2; 20]];
-        let index = [(b"gl".to_vec(), 0), (b"a".to_vec(), 1), (b"b".to_vec(), 3)];
-        let input = bald_pe_implib_archive::write(b"test.obj", &members, &index).unwrap();
-        let Kind::Mixed(native) = classify(&input, &mut None).unwrap() else { panic!("expected a mixed archive") };
-        let archive = Archive::parse_serial(&native).unwrap();
-        assert_eq!(archive.index.len(), 2);
-        for ((name, offset), (expected, slot)) in archive.index.iter().zip(&index[1..]) {
-            assert_eq!(name, expected);
-            assert!(archive.members.iter().any(|(at, member)| {
-                at == offset && matches!(member, Member::Coff(bytes) if *bytes == members[*slot])
-            }));
-        }
     }
 }

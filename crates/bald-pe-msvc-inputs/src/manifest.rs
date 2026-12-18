@@ -116,6 +116,21 @@ impl Manifest {
         self.symbol(b'D', name)
     }
 
+    fn header(&mut self, tag: u8, eager: bool, fields: [usize; 3]) -> Result<()> {
+        self.data.extend([tag, u8::from(eager)]);
+        for n in fields {
+            self.data.extend(u32::try_from(n).context("MSVC LTCG input too large")?.to_le_bytes());
+        }
+        Ok(())
+    }
+
+    // A deferred member of size zero identifies a thin member by header
+    // offset. The external COFF or /GL file is opened only on selection.
+    pub fn thin(&mut self, index: usize, offset: u64) -> Result<()> {
+        ensure!(self.data[3] == b'6' && offset != 0, "thin archives require the automatic MSVC LTCG backend");
+        self.header(b'P', false, [index, usize::try_from(offset)?, 0])
+    }
+
     pub fn unit(&mut self, i: usize, offset: usize, bytes: &[u8], eager: bool) -> Result<()> {
         let ir = gl(bytes, &mut None)?;
         // The low two bits of IMPORT_OBJECT_HEADER.Type distinguish code
@@ -131,10 +146,7 @@ impl Manifest {
         } else {
             b'N'
         };
-        self.data.extend([tag, u8::from(eager)]);
-        for n in [i, offset, bytes.len()] {
-            self.data.extend(u32::try_from(n).context("MSVC LTCG input too large")?.to_le_bytes());
-        }
+        self.header(tag, eager, [i, offset, bytes.len()])?;
         if tag == b'N' && bald_coff::is_coff(bytes) {
             let obj = CoffObject::parse("native LTCG input", bytes)?;
             for (name, value) in obj.directives() {
@@ -189,9 +201,17 @@ impl Manifest {
             definitions.entry(offset).or_default().push(name);
         }
         for (offset, member) in archive.members {
-            let (Member::Coff(bytes) | Member::Import(bytes)) = member else { continue };
-            let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
-            self.unit(index, start, bytes, whole)?;
+            match member {
+                Member::Coff(bytes) | Member::Import(bytes) => {
+                    let start = bytes.as_ptr() as usize - data.as_ptr() as usize;
+                    self.unit(index, start, bytes, whole)?;
+                }
+                Member::Thin(_) if definitions.contains_key(&offset) => {
+                    ensure!(!whole, "unexpanded whole thin archive");
+                    self.thin(index, offset)?;
+                }
+                Member::Meta | Member::Thin(_) => continue,
+            }
             if let Some(names) = definitions.remove(&offset) {
                 for name in names {
                     self.symbol(b'D', name)?;

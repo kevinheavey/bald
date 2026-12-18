@@ -16291,7 +16291,6 @@ dependencies = [
  "bald-pe-driver-paths",
  "bald-pe-driver-types",
  "bald-pe-export-request",
- "bald-pe-implib-archive",
  "bald-pe-library-machine",
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
@@ -18408,6 +18407,7 @@ name = "bald-pe-msvc-inputs"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-ar",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",

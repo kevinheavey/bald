@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-ar.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-implib-archive.workspace = true

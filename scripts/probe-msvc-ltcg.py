@@ -826,6 +826,8 @@ def main():
             directory.mkdir()
             weak_links(directory, tools, driver, env)
             if not args.backend:
+                from msvc_ltcg_libraries import weak_libraries
+                weak_libraries(directory, driver, env, run, verify_pe)
                 if args.runtime:
                     from msvc_ltcg_runtime import delay_links, startup_links
                     delay_links(directory, tools, driver, env, run, verify_pe)
@@ -841,7 +843,7 @@ def main():
                 directory = root / "definitions"
                 directory.mkdir()
                 definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_libraries import lazy_links, library_links, optional_links
+                from msvc_ltcg_libraries import lazy_links, library_links, optional_links, thin_links
                 directory = root / "libraries"
                 directory.mkdir()
                 library_links(directory, tools, driver, env, run, verify_pe, compile_units)
@@ -851,6 +853,9 @@ def main():
                 directory = root / "lazy"
                 directory.mkdir()
                 lazy_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "thin"
+                directory.mkdir()
+                thin_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 from msvc_ltcg_incremental import incremental_links
                 directory = root / "incremental"
                 directory.mkdir()
