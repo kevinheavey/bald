@@ -220,7 +220,7 @@ pub fn patch(
         }
     }
     merged.push((u64::from(image.symtab.symoff), u64::from(image.symtab.nsyms) * 16));
-    bald_macho_incr_image::image::read_ahead(&file, &merged);
+    bald_macho_incr_read_ahead::read_ranges_apart(&file, merged);
     let old_bytes =
         |address: u64, len: usize| image.file_offset(address).and_then(|at| OutputImage::read_at(&file, at, len));
     // Objects whose dropped definitions the changed ones need join them up front; another round finds any this misses.

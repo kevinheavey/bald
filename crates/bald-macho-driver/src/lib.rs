@@ -190,6 +190,11 @@ fn link_inner(
         if incremental {
             let _ = bald_elf_replace_spaced::begin();
         }
+        // What a patch reads whole, read meanwhile.
+        #[cfg(unix)]
+        if incremental && let Some(cache) = input_context.cache_read().cache_path() {
+            bald_macho_incr_read_ahead::read_patch_files_ahead(cache);
+        }
         // Read before this link's record of its arguments replaces it.
         #[cfg(unix)]
         let previous = incremental.then(|| bald_macho_incr_churn::exchange(input_context.cache_read()));

@@ -10,6 +10,8 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-incr-image.workspace = true
+bald-macho-incr-state.workspace = true
+bald-macho-patch-snapshot.workspace = true
 
 [lints]
 workspace = true

@@ -34,3 +34,32 @@ pub fn read_ahead_apart(state: &std::fs::File, state_len: u64, output: &std::pat
         read_tables_ahead(&output);
     });
 }
+
+/// Have the system read, from another thread, the incremental state and the
+/// patch snapshot kept beside `cache`, which an attempt reads whole once it
+/// knows what changed. A build pushes them out of the page cache: started
+/// with the input proof, their reads overlap its hashing instead of
+/// following it (typst's 56 MB state took 18 ms to parse there, 3.5 ms
+/// when cached).
+pub fn read_patch_files_ahead(cache: &std::path::Path) {
+    let files = [bald_macho_incr_state::path_beside(cache), bald_macho_patch_snapshot::path_beside(cache)];
+    let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
+        for path in files {
+            if let Ok(file) = std::fs::File::open(&path)
+                && let Ok(metadata) = file.metadata()
+            {
+                bald_macho_incr_image::image::read_ahead(&file, &[(0, metadata.len())]);
+            }
+        }
+    });
+}
+
+/// [`read_ahead`](bald_macho_incr_image::image::read_ahead) of `file`'s
+/// `ranges`, from another thread: the advice for a few hundred ranges took
+/// the caller 8 ms of waiting on macOS. Hints only.
+pub fn read_ranges_apart(file: &std::fs::File, ranges: Vec<(u64, u64)>) {
+    let Ok(file) = file.try_clone() else { return };
+    let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
+        bald_macho_incr_image::image::read_ahead(&file, &ranges);
+    });
+}

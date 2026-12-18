@@ -3161,6 +3161,19 @@ steps, incremental ÷ full 1.073):
   1.070 to 1.010. Cheaper attempts kept the ledger from pausing: 21 links
   patched (median 119 ms) against the baseline's 3, which spent 34 links
   paused because patches had lost.
+- Reaching a closure refusal (replayed, `--stats` marks inside the patch):
+  after the input proof it took ~50 ms. The plain-byte proof, which
+  declines on such edits, took 14-19 ms, mostly reading and decoding the
+  snapshot that the general patch needs anyway. `StateView::parse` took
+  18 ms at one CPU against 3.5 ms with the state cached: the state had
+  left the page cache, and its read-ahead was issued only just before.
+  Read-ahead advice for the changed atoms then waited 8 ms at 0.2 CPUs.
+  The closure itself took 2 ms. Now the driver asks for the state and the
+  snapshot to be read ahead from another thread when an attempt starts,
+  beside the input proof, and the atoms' advice is given from another
+  thread. The state took 3-7 ms, the refusal came ~25 ms sooner, and the
+  replayed closure refusal's median went from 284 to 239 ms (an early
+  "replaces placed code" refusal, before the state is read, unchanged).
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

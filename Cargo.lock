@@ -10988,6 +10988,7 @@ dependencies = [
  "bald-macho-incr-imports",
  "bald-macho-incr-linkedit",
  "bald-macho-incr-place",
+ "bald-macho-incr-read-ahead",
  "bald-macho-incremental-fits",
  "bald-macho-input",
  "bald-macho-link",
@@ -11904,6 +11905,8 @@ name = "bald-macho-incr-read-ahead"
 version = "1.0.0"
 dependencies = [
  "bald-macho-incr-image",
+ "bald-macho-incr-state",
+ "bald-macho-patch-snapshot",
 ]
 
 [[package]]
