@@ -7952,3 +7952,44 @@ fn lld_padding_after_code_keeps_the_code_read_only() {
         assert!(!(load.contains('W') && load.contains('E')), "{headers}");
     }
 }
+
+/// A top-level assignment moves GNU's default region cursor to `.`: an
+/// emptied description with no region starts there, not at address 0, and
+/// so does a following section whose address is `ALIGN(16)`.
+#[test]
+fn gnu_emptied_section_starts_at_the_default_region_cursor() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .stack,\"aw\",@nobits\n.zero 64\n");
+    let exe = link_ok(
+        &t,
+        "heap",
+        "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 0x100000\n RAM (rw!x) : ORIGIN = 0x600000, LENGTH = 0x10000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM .data : { *(.data) } > RAM _edata = .;\n\
+         .heap (NOLOAD) : { __heap_start = .; *(.heap*) }\n\
+         .stack ALIGN(16) (NOLOAD) : { *(.stack) } > RAM }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(sym(&exe, "__heap_start"), 0x600008);
+    let stack = section_table(&exe).into_iter().find(|(name, ..)| name == ".stack").unwrap();
+    assert_eq!(stack.1, 0x600010);
+}
+
+/// Without an address, a description's `AT>` region is its VMA region too:
+/// an emptied one that assigns a symbol leaves `.` there.
+#[test]
+fn gnu_emptied_section_with_only_an_lma_region_moves_dot_there() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .db,\"aw\"\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "at",
+        "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 0x100000\n RAM2 (rw) : ORIGIN = 0x610000, LENGTH = 0x8000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM .ra : { ra_end = .; *(.nothing) } AT> RAM2\n\
+         sym = .; .db ALIGN(0x10) : { *(.db) } > RAM2\n\
+         .e : { . += 1; } AT> ROM .f ALIGN(16) : { BYTE(1) } > ROM }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(sym(&exe, "sym"), 0x610000);
+    let db = section_table(&exe).into_iter().find(|(name, ..)| name == ".db").unwrap();
+    assert_eq!(db.1, 0x610000);
+}

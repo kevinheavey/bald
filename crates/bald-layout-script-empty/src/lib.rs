@@ -4,6 +4,8 @@ use rustc_hash::FxHashMap;
 pub struct EmptySections {
     pub next_section: Option<usize>,
     pub memory_cursor: Option<u64>,
+    /// GNU's `*default*` region cursor: `.` at the last top-level assignment.
+    pub default_region_dot: u64,
     pub made: &'static [(&'static [u8], u64)],
     pub listed: FxHashMap<Vec<u8>, (u64, u64)>,
     pub load_addresses: FxHashMap<Vec<u8>, u64>,

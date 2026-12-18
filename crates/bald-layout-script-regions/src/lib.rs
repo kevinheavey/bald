@@ -63,8 +63,9 @@ pub fn declared_in(
     bald_layout_script_state::declared_region(inputs.layout.sections, regions, output)
 }
 
-/// GNU ld gives a description with no inputs its default region (address 0)
-/// until a pass's dot advance allocates it; its attributes then pick a region.
+/// GNU ld gives a description with no inputs or `AT>` region (which would
+/// be its VMA region too) its default region until a pass's dot advance
+/// allocates it; its attributes then pick a region.
 pub fn gnu_default(
     inputs: &bald_layout_script_state::PassInputs<'_>,
     regions: &[Region],
@@ -75,6 +76,7 @@ pub fn gnu_default(
         && !regions.is_empty()
         && output.region.is_none()
         && output.addr.is_none()
+        && output.lma_region.is_none()
         && !section.inputs.any()
         && inputs.previous_sections.get(&section.name[..]).is_none_or(|previous| previous.size == 0)
 }
