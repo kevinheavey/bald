@@ -57,3 +57,50 @@ def library_links(directory, tools, driver, env, run, verify_pe, compile_units):
             if (directory / out).exists():
                 raise RuntimeError(f"link with a suppressed library created {out}")
     print("IR, native and command-line defaults, transitive and mixed archives and /NODEFAULTLIB passed")
+
+
+def optional_links(directory, tools, driver, env, run, verify_pe, compile_units):
+    sources = {
+        "eager": "int plugin_zero(void){return 9;} int entry(void){return 42;}",
+        "one": "int plugin_one(void){return 11;} int plugin_extra(void){return 13;}",
+        "two": "int plugin_two(void){return 12;}",
+        "bridge": "int plugin_one(void); int plugin_bridge(void){return plugin_one()+4;}",
+        "poison": '#pragma comment(lib,"missing-optional")\nint poison(void){return 0;}',
+        "native": "int entry(void){return 42;}",
+    }
+    compile_units(directory, tools, env, sources, set(sources) - {"bridge", "native"})
+    run(directory, [tools / "lib.exe", "/nologo", "/out:plugins.lib",
+                    "one.obj", "two.obj", "bridge.obj", "poison.obj"], env)
+    flags = ["/nologo", "/subsystem:console", "/entry:entry", "/incremental:no", "/opt:ref,noicf"]
+    cases = [
+        (["/includeoptional:absent"], []),
+        (["/includeoptional:plugin_zero"], []),
+        (["/includeoptional:plugin_one"], ["one"]),
+        (["/includeglob:plugin_[ot]*"], ["one", "two"]),
+        (["/includeglob:plugin_z*"], ["zero"]),
+        (["/includeglob:plugin_*"], ["zero", "one", "extra", "two", "bridge"]),
+        (["/includeoptional:plugin_bridge"], ["bridge", "one"]),
+        (["/include:plugin_one", "/includeoptional:plugin_extra"], ["one"]),
+        (["/includeglob:absent*"], []),
+        (["/includeoptional:plugin_one", "/includeoptional:plugin_extra"], ["one", "extra"]),
+    ]
+    # Expected roots from LLD with the same sources compiled /GL-.
+    # The native entry also tests implicit LTCG discovery when only a
+    # default library's optional index entries can trigger the retry.
+    for entry in ("eager", "native"):
+        cmd = [arg for arg in driver if entry == "eager" or arg != "/ltcg"]
+        for library in ("plugins.lib", "/defaultlib:plugins.lib"):
+            for i, (opts, expected) in enumerate(cases):
+                name = f"opt-{entry}-{i}"
+                exe = directory / (name + ".exe")
+                run(directory, [*cmd, *flags, "/out:" + exe.name, "/map:" + name + ".map",
+                                entry + ".obj", library, *opts], env)
+                verify_pe(exe)
+                run(directory, [exe], env, 42)
+                symbols = (directory / (name + ".map")).read_bytes()
+                present = {s for s in ("one", "two", "extra", "zero", "bridge")
+                           if ("plugin_" + s).encode() in symbols}
+                wanted = set(expected) - ({"zero"} if entry == "native" else set())
+                if present != wanted:
+                    raise RuntimeError(f"{entry} {library} {opts}: expected {wanted}, found {present}")
+    print("Optional includes, globs and retained C2 definitions passed")

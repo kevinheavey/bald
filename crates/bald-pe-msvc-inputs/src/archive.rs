@@ -26,6 +26,7 @@ pub struct Selection {
     pub members: Vec<(usize, Vec<u8>)>,
     pub required: Vec<Vec<u8>>,
     pub import_roots: Vec<String>,
+    pub optional: Vec<Vec<u8>>,
 }
 
 /// The helper reports (input number, payload offset) pairs, never file paths.
@@ -39,11 +40,16 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
         let row = records.split_off(..8).context("truncated C2 archive selection")?;
         let i = u32::from_le_bytes(row[..4].try_into()?) as usize;
         let offset = u32::from_le_bytes(row[4..].try_into()?) as usize;
-        // Reserved numbers carry a required COFF definition. An unresolved
-        // anti-dependency also needs the IAT slot from a default library.
-        if i >= (u32::MAX - 1) as usize {
+        // Reserved input numbers carry names. An anti-dependency can
+        // require an IAT slot. An optional root must stay optional after
+        // the C2-generated object replaces its original archive member.
+        if i >= (u32::MAX - 2) as usize {
             let name = records.split_off(..offset).context("truncated C2 required name")?;
             ensure!(!name.is_empty() && !name.contains(&0), "invalid C2 required name");
+            if i == (u32::MAX - 2) as usize {
+                out.optional.push(name.to_vec());
+                continue;
+            }
             if i == (u32::MAX - 1) as usize {
                 let name = std::str::from_utf8(name).context("non-UTF8 C2 import name")?;
                 ensure!(!name.contains(['"', '\r', '\n']), "invalid C2 import name");
@@ -136,6 +142,16 @@ mod tests {
         assert!(promote(&record, &[], &mut []).is_err());
         record.push(0);
         assert!(promote(&record, &[], &mut []).is_err());
+    }
+
+    #[test]
+    fn optional_code_generation_roots_do_not_create_hard_references() {
+        let mut record = (u32::MAX - 2).to_le_bytes().to_vec();
+        record.extend_from_slice(&4u32.to_le_bytes());
+        record.extend_from_slice(b"sym\xff");
+        let selection = promote(&record, &[], &mut []).unwrap();
+        assert_eq!(selection.optional, [b"sym\xff"]);
+        assert!(selection.import_roots.is_empty() && selection.required.is_empty());
     }
 
     #[test]

@@ -461,21 +461,26 @@ def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
         zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference)
 
 
-def check_provider(image, imported):
+def check_provider(image, imported, launcher):
     pe = Image(image.read_bytes())
     rva, size = pe.directory(IMPORT)
-    if not imported:
-        if size:
-            raise RuntimeError(f"{image}: local fallback retained a DLL import")
-        return
     reader = Checker(pe)
-    if not size:
-        raise RuntimeError(f"{image}: missing import table")
-    lookup, _, _, dll, iat = struct.unpack("<5I", reader.read(rva, 20))
-    names = reader.thunks(lookup or iat, "provider")
-    if (reader.cstring(dll) != b"provider.dll" or len(names) != 1 or
-            reader.cstring(names[0] + 2) != b"hook"):
-        raise RuntimeError(f"{image}: expected provider.dll!hook")
+    expected = [(b"kernel32.dll", b"ExitProcess")] if launcher else []
+    if imported:
+        expected.append((b"provider.dll", b"hook"))
+    observed = []
+    if size:
+        # verify_pe has already checked the table, names and terminator.
+        while True:
+            lookup, _, _, dll, iat = struct.unpack("<5I", reader.read(rva, 20))
+            if not dll:
+                break
+            name = reader.cstring(dll).lower()
+            for thunk in reader.thunks(lookup or iat, "provider"):
+                observed.append((name, reader.cstring(thunk + 2)))
+            rva += 20
+    if sorted(observed) != expected:
+        raise RuntimeError(f"{image}: expected imports {expected}, got {observed}")
 
 
 def weak_links(directory, tools, driver, env):
@@ -512,6 +517,11 @@ def weak_links(directory, tools, driver, env):
         "dllcall": "__declspec(dllimport) " + caller,
         "nativecall": "__declspec(dllimport) " + caller,
         "provider": "__declspec(dllexport) int hook(void) { return 61; }",
+        # Returning from a raw PE entry point terminates the initial thread.
+        # For DLL probes, set the process result even if a loader thread
+        # is still running. The test still checks the actual caller's value.
+        "launch": ("__declspec(dllimport) void __stdcall ExitProcess(unsigned); "
+                   "int entry(void); void launch(void) { ExitProcess(entry()); }"),
         "slot": "int local(void) { return 19; } int (*slot)(void) = local;",
         "hook": "int hook(void) { return 17; }", "alt": "int alt(void) { return 42; }",
         "unused": "int missing(void); int alt(void) { return missing(); }",
@@ -519,6 +529,9 @@ def weak_links(directory, tools, driver, env):
     run(directory, [tools / "link.exe", "/nologo", "/dll", "/noentry", "/nodefaultlib",
                     "/out:provider.dll", "/implib:provider.lib", "provider.obj"], env)
     verify_pe(directory / "provider.dll")
+    # The CRT-free toolset matrix can run without a Windows SDK.
+    (directory / "exit.def").write_text("LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n", encoding="ascii")
+    run(directory, [tools / "lib.exe", "/nologo", "/machine:x64", "/def:exit.def", "/out:exit.lib"], env)
     weak("forward.obj", b"hook", b"__imp_hook", 4, False)
     weak("reverse.obj", b"__imp_hook", b"hook", 4, False)
     weak("pointer.obj", b"__imp_hook", b"slot", 4, False)
@@ -597,9 +610,13 @@ def weak_links(directory, tools, driver, env):
         for name, linker in [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]:
             exe = f"{name}-{i}.exe"
             flags = [f for f in FLAGS if f != "/nodefaultlib" or "/defaultlib:provider.lib" not in inputs]
-            run(directory, [*linker, *flags, f"/out:{exe}", *inputs], env)
+            launcher = any(arg.endswith("provider.lib") for arg in inputs)
+            if launcher:
+                flags[flags.index("/entry:entry")] = "/entry:launch"
+            start = ["launch.obj", "exit.lib"] if launcher else []
+            run(directory, [*linker, *flags, f"/out:{exe}", *inputs, *start], env)
             verify_pe(directory / exe)
-            check_provider(directory / exe, result == 61)
+            check_provider(directory / exe, result == 61, launcher)
             run(directory, [directory / exe], env, result)
     # LINK exits with the fatal LNK number. Unix truncates the status
     # returned through Wine to its low byte.
@@ -810,10 +827,13 @@ def main():
                 directory = root / "definitions"
                 directory.mkdir()
                 definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_libraries import library_links
+                from msvc_ltcg_libraries import library_links, optional_links
                 directory = root / "libraries"
                 directory.mkdir()
                 library_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "optional"
+                directory.mkdir()
+                optional_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 from msvc_ltcg_incremental import incremental_links
                 directory = root / "incremental"
                 directory.mkdir()

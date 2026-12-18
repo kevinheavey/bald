@@ -247,6 +247,14 @@ aliases that select code from another library. A chain such as
 reference to `step` to activate the second rule. Defining `step` directly
 also works. COFF weak alias chains have separate rules.
 
+The automatic backend supports `/includeoptional:name` and
+`/includeglob:pattern` with `/GL`. Optional names pull a library member
+only if it is still lazy after the ordinary references have been resolved.
+A pattern can also retain definitions in direct objects. A missing match
+is harmless. When an optional request selects an IR member, Bald keeps
+the selected symbol alive through both C2 and final section GC. The
+legacy helper and explicit LINK backends require exact `/include` names.
+
 The backend reports native overrides by input number and member offset.
 Bald validates the offsets and splits those members out of the lazy
 archive. When a weak default cannot satisfy an independent reference,
@@ -294,8 +302,8 @@ accepts bigobj input and can generate bigobj debug objects per module.
   Windows linker. The Wine companion isolates C2 in its own process.
   There is no automatic fallback to LINK.
 - The selection pass handles ordinary indexed libraries, mixed archives,
-  `/wholearchive`, local exports and explicit includes. Thin archives,
-  `/start-lib` and optional or glob includes are unsupported. The selection
+  `/wholearchive`, local exports and includes. Thin archives and
+  `/start-lib` are unsupported. The selection
   pass can reject competing IR definitions with unusual COMDAT policies.
   Coverage of CRT startup, delayed imports and C++ runtime libraries is
   most extensive on x64.

@@ -22,6 +22,8 @@ pub(super) struct Search<'v, 'a> {
     pub command: &'v [String],
     pub directives: Vec<u8>,
     pub index: Index<'a>,
+    pub optional: &'v [String],
+    pub globs: Vec<bald_symbol_pattern::Pattern>,
     pub inputs: Inputs<'v, 'a>,
     pub kinds: &'v mut Vec<Kind>,
 }
@@ -110,6 +112,7 @@ impl Resolver for Search<'_, '_> {
         let size =
             usize::try_from(u64::from_le_bytes(records.get(..8).context("missing C2 directive size")?.try_into()?))?;
         let (added, names) = records[8..].split_at_checked(size).context("invalid C2 directive size")?;
+        let mut optional = Vec::new();
         if !added.is_empty() {
             self.directives.extend_from_slice(added);
             let records = self.directives.split(|&b| b == 0).filter(|s| !s.is_empty());
@@ -152,6 +155,19 @@ impl Resolver for Search<'_, '_> {
             for ((path, whole), result) in pending.into_iter().zip(batch) {
                 let (data, index) = result.with_context(|| format!("reading {} for MSVC LTCG", path.display()))?;
                 let kind = if let Some(library) = index {
+                    // Send matching index entries as candidates. The
+                    // backend decides which remain lazy after selection.
+                    optional
+                        .extend(self.optional.iter().map(String::as_bytes).filter(|n| library.owners.contains_key(n)));
+                    if !self.globs.is_empty() {
+                        optional.extend(
+                            library
+                                .symbols
+                                .iter()
+                                .map(|&(name, _)| name)
+                                .filter(|n| self.globs.iter().any(|p| p.matches(n))),
+                        );
+                    }
                     self.index.libraries.push(library);
                     Kind::Native
                 } else {
@@ -167,7 +183,7 @@ impl Resolver for Search<'_, '_> {
                 self.kinds.push(kind);
             }
         }
-        for name in names.split(|&b| b == 0).filter(|s| !s.is_empty()) {
+        for name in names.split(|&b| b == 0).filter(|s| !s.is_empty()).chain(optional) {
             let Some((lib, first)) = self.index.libraries.iter_mut().find_map(|lib| {
                 let &first = lib.owners.get(name)?;
                 Some((lib, first))

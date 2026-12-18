@@ -1,6 +1,7 @@
 //! Input graph shared by the native C2 backend and the Windows executable
 //! used under Wine. Symbols are byte strings, never file names.
 use anyhow::{Context, Result, ensure};
+use bald_symbol_pattern::Pattern;
 use rustc_hash::{FxHashMap as Map, FxHashSet as Set};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -38,7 +39,14 @@ enum Startup {
     Gui,
 }
 
+#[derive(Clone, Default)]
+struct Includes {
+    names: Vec<Name>,
+    globs: Vec<Pattern>,
+}
+
 pub struct Inputs {
+    includes: Option<Box<Includes>>,
     startup: Option<Startup>,
     pub discover: bool,
     pub machine: u16,
@@ -63,6 +71,7 @@ impl Inputs {
         );
         let discover = current && header[7] & 16 == 0;
         let mut inputs = Self {
+            includes: None,
             startup: match header[7] & 12 {
                 4 if header[6] != 0 => Some(Startup::Dll),
                 4 => Some(Startup::Infer),
@@ -111,11 +120,21 @@ impl Inputs {
                         ..Unit::default()
                     });
                 }
-                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' => {
+                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated symbol")?;
                     ensure!(end != 0, "empty input symbol");
                     let name = Name::from(&data[..end]);
                     data = &data[end + 1..];
+                    if matches!(tag, b'O' | b'B') {
+                        ensure!(current && inputs.units.is_empty(), "unexpected optional C2 include");
+                        let includes = inputs.includes.get_or_insert_with(Default::default);
+                        if tag == b'O' {
+                            includes.names.push(name);
+                        } else {
+                            includes.globs.push(Pattern::parse(std::str::from_utf8(&name)?));
+                        }
+                        continue;
+                    }
                     if tag == b'R' && inputs.units.is_empty() {
                         inputs.roots.push(name);
                         continue;
@@ -192,6 +211,8 @@ pub struct Graph {
     needed: VecDeque<Name>,
     pending: VecDeque<Name>,
     forced: Vec<usize>,
+    includes: Option<Box<Includes>>,
+    retained: Vec<Name>,
     discover: bool,
     missed: VecDeque<Name>,
     deferred: Vec<u8>,
@@ -204,6 +225,7 @@ pub struct Graph {
 impl Graph {
     pub fn new(inputs: &Inputs, legacy: bool) -> Result<Self> {
         let mut g = Self { legacy, startup: inputs.startup, i386: inputs.machine == 0x14c, ..Self::default() };
+        g.includes.clone_from(&inputs.includes);
         g.native(&inputs.command)?;
         g.discover = inputs.discover;
         // Command line directives are already held by the resolver and
@@ -288,6 +310,28 @@ impl Graph {
             request.push(0);
         }
         Some(request)
+    }
+
+    // Match the final COFF walk: consider all optional roots together,
+    // after ordinary extraction. Only a still-lazy definition is pulled
+    // in by /includeoptional. A glob also keeps a plain object definition.
+    fn optional(&mut self, units: &[Unit], mut options: Includes) {
+        if !options.globs.is_empty() {
+            let matches = |name: &&Name| options.globs.iter().any(|p| p.matches(name));
+            self.external.extend(self.defined.iter().filter(matches).cloned());
+            let lazy = units.iter().filter(|u| !u.eager).flat_map(|u| &u.defines);
+            options.names.extend(lazy.filter(matches).cloned());
+        }
+        for name in options.names {
+            if !self.defined.contains(&name)
+                && let Some(i) = self.lookup(&name)
+            {
+                if units[i].ir {
+                    self.retained.push(name.clone());
+                }
+                self.reference(name, true, true);
+            }
+        }
     }
 
     pub fn select(&mut self, i: usize, unit: &Unit) -> Result<()> {
@@ -560,7 +604,11 @@ impl Graph {
             if self.needs_search() || !self.deferred.is_empty() {
                 return None;
             }
-            let name = self.pending.pop_front()?;
+            let Some(name) = self.pending.pop_front() else {
+                let includes = self.includes.take()?;
+                self.optional(units, *includes);
+                continue;
+            };
             if self.defined.contains(&name) {
                 continue;
             }
@@ -583,6 +631,13 @@ impl Graph {
         for &i in &self.forced {
             out.extend(units[i].input.to_le_bytes());
             out.extend(units[i].offset.to_le_bytes());
+        }
+        // By the native walk an extracted /GL member is a plain object.
+        // Report its optional GC roots before the archive index disappears.
+        for name in self.retained.iter().filter(|n| self.defined.contains(*n)) {
+            out.extend((u32::MAX - 2).to_le_bytes());
+            out.extend(u32::try_from(name.len())?.to_le_bytes());
+            out.extend_from_slice(name);
         }
         let mut require = |name: &[u8], thunk: bool| -> Result<()> {
             out.extend((u32::MAX - u32::from(thunk)).to_le_bytes());
