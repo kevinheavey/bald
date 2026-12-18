@@ -52,7 +52,7 @@ jobs:
           RUSTUP_TOOLCHAIN: nightly-2026-11-25
         run: |
           cd "$RUNNER_TEMP/aeneas"
-          (cd backends/lean && lake build Aeneas.Control.Data)
+          (cd backends/lean && lake build Aeneas.Control.Boolean)
           export PATH="$PWD/charon/bin:$PATH"
           export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           tests/lean_control/check.sh

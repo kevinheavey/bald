@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=f30896491e9d127d8c38cccb7909a0afbbac1317
+pin=e5b777b41462b886e3bd62058061bb66cd099c4b
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -65,8 +65,11 @@ control() {
                     args+=(-control-layout "${alias:1}=$pattern")
                     continue
                 fi
-                # A leading + also requests typed operands and calls.
-                if [[ $alias == +* ]]; then
+                # Boolean graphs include the typed writes as well.
+                if [[ $alias == '?'* ]]; then
+                    alias=${alias:1}
+                    args+=(-control-boolean "$alias")
+                elif [[ $alias == +* ]]; then
                     alias=${alias:1}
                     args+=(-control-data "$alias")
                 fi
@@ -80,7 +83,12 @@ control() {
     cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
+    cp "$v/DynRestartSource.lean" .
+    local modules=(DynRestartSource RestartGates)
+    audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
+        lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
     compile Decision.lean
+    compile BooleanChanges.lean
     compile Operands.lean
     compile Scalar.lean
     compile ByteCases.lean
@@ -101,7 +109,7 @@ control() {
     compile HeaderOrder.lean
     cp "$v/DynScratchMir.lean" .
     compile DynScratchMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort PltRisc PltWords PltI386; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }

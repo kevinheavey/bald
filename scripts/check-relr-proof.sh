@@ -108,7 +108,6 @@ check_dynamic_mir() {
     python3 verification/dyn_flow_native.py
     python3 verification/dyn_wire_native.py
     cargo test --locked -p bald-resolve-extract-drain --test equivalence
-    python3 verification/dyn_restart.py --check
     python3 verification/dyn_lto.py --check
     python3 verification/dyn_script.py --check
     python3 verification/dyn_region.py --check
@@ -228,7 +227,7 @@ check_dynamic_images() {
     python3 verification/dyn_export.py --linker "$linker"
     python3 verification/dyn_scratch_native.py --linker "$linker"
     python3 verification/dyn_thin.py --linker "$linker"
-    python3 verification/dyn_restart.py --linker "$linker"
+    python3 verification/dyn_restart_native.py --linker "$linker"
     wait "$shard"
     wait "$links"
     python3 verification/dyn_dso.py --linker "$linker"

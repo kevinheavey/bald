@@ -6,7 +6,7 @@ pinned in the script, the fork's Charon revision, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
 compiler binaries and the main Lean library. Also run
-`lake build Aeneas.Control.Data` in the fork's `backends/lean` directory.
+`lake build Aeneas.Control.Boolean` in the fork's `backends/lean` directory.
 
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
@@ -80,6 +80,8 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   order, visits, sweeps and definition encoding. The control checks
   follow seed filtering, serial commits, worker claims and atomic
   publication to both the name and its optional plain alias.
+  [Restart checks](dyn-restart.md) recover eleven predicates from typed
+  Boolean branches and check the reset and retry sequence at seven sites.
 * [Provider selection](dyn-select.md) proves the Rust import-type mapping
   and checks retained providers, weak references and version filters.
   [Relocation order](dyn-order.md) uses `-focus-function` to translate the
@@ -104,8 +106,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   12 dispatch and 21 transaction tables.
 
 In a [manifest](../verification/aeneas/control/headers.txt), prefix
-a function alias with `+` for typed writes or a struct alias with `@`
-for its size, alignment and field offsets on the extraction target.
+a function alias with `+` for typed writes or `?` for both writes and
+typed Boolean branches. Prefix a struct alias with `@` for its size,
+alignment and field offsets on the extraction target.
 
 The control checks concern call order and observable branches. They rely
 on the supplied event meanings, operand labels and call contracts. They
