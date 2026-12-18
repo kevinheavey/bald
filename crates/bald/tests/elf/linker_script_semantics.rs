@@ -8533,3 +8533,23 @@ fn gnu_no_check_sections_allows_a_section_without_a_region() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && stderr.contains("warning: no memory region specified"), "{stderr}");
 }
+
+/// The loader maps a page two LOADs share with the later one's
+/// permissions, so read-only data followed by code on the same page is
+/// safe, as LLD leaves it. Bald moved the code to the next page, past a
+/// `start = .;` assigned just before it.
+#[test]
+fn lld_code_after_read_only_data_shares_its_page() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "shared_page",
+        "SECTIONS { . = SIZEOF_HEADERS; .rodata : { *(.rodata) } start = .; .text : { *(.text) }\n\
+         . = ALIGN(0x1000); .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-pie"],
+    );
+    let table = section_table(&exe);
+    let text = table.iter().find(|(n, ..)| n == ".text").map(|&(_, a, _)| a).unwrap();
+    assert_eq!(sym(&exe, "start"), text, "{table:?}");
+}

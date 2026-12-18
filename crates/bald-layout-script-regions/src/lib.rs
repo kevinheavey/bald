@@ -361,7 +361,9 @@ fn clobbers(
                 .skip_while(|id| id.index() != section)
                 .any(|id| in_relro(&outputs[id.index()], now))
     });
-    lld.breaks(lead, next) && ((lead ^ next) & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
+    // The loader maps the shared page with the later LOAD's permissions:
+    // only a lost one (code made non-executable, data read-only) breaks it.
+    lld.breaks(lead, next) && (lead & !next & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
 }
 
 fn separate_page(

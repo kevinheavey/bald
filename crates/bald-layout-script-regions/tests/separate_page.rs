@@ -75,10 +75,10 @@ fn a_harmful_permission_change_in_a_dynamic_image_starts_the_next_page() {
     let ro = SHF_ALLOC;
     let rx = SHF_ALLOC | SHF_EXECINSTR;
     let rw = SHF_ALLOC | SHF_WRITE;
-    // Execute permission changes, or writable data loses write permission;
-    // read-only data may still share a page that becomes writable.
+    // Code or writable data that would lose its permission starts a new page;
+    // read-only data may share a page that gains execute or write permission.
     for (previous, next, expected) in
-        [(ro, rx, 0x1760), (rx, ro, 0x1760), (rx, rw, 0x1760), (rw, ro, 0x1760), (ro, rw, 0x760), (ro, ro, 0x760)]
+        [(ro, rx, 0x760), (rx, ro, 0x1760), (rx, rw, 0x1760), (rw, ro, 0x1760), (ro, rw, 0x760), (ro, ro, 0x760)]
     {
         assert_eq!(dot_after(previous, next, true, 0x760), expected, "previous={previous:#x} next={next:#x}");
     }
