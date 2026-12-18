@@ -173,7 +173,7 @@ fn controls(saved: &Replay, previous: &[u8], edits: usize) {
 }
 
 fn setup() -> tempfile::TempDir {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = cache_tempdir();
     let dir = temp.path();
     symlink(fs::canonicalize(env::var_os("BALD_INTERNAL_TEST_GC_LINKER").unwrap()).unwrap(), dir.join("ld.bfd"))
         .unwrap();
@@ -962,4 +962,13 @@ fn local_helpers_in_two_edited_inputs_keep_their_individual_owners() {
     let swapped = i32::try_from(i128::from(other) - i128::from(next)).unwrap();
     edit.image[field..field + 4].copy_from_slice(&swapped.to_le_bytes());
     assert!(matches!(bald_validate::validate_after(&initial, &edit), Err(Error::Contradiction(_))));
+}
+
+/// A temporary directory marked as a cache (`CACHEDIR.TAG`), as Cargo marks
+/// `target/`. Links that run without HOME keep their default relink cache
+/// beside the output only there, and incremental edits need it.
+fn cache_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+    dir
 }

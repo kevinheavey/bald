@@ -246,13 +246,12 @@ fn bound(
         let value = s.addr.checked_add(if end { s.size } else { 0 }).ok_or("startup boundary overflow")?;
         return Ok(Bound { value, section, alternate: None });
     }
-    // A missing array has coincident bounds. In LLD mode Bald attaches
-    // them to .text at the image base. GNU mode follows script order.
+    // A missing array has coincident bounds. In LLD mode they are at the
+    // start of .text, within reach of PC-relative references (as ld.lld
+    // does since 89c89de8b0). GNU mode follows script order.
     if driver == Some(Driver::Lld) {
-        let section = sections().find(|(_, s)| s.name == b".text").ok_or("missing .text")?.0;
-        let load =
-            image.segments.iter().find(|p| p.kind == elf::PT_LOAD && p.offset == 0).ok_or("missing header load")?;
-        return Ok(Bound { value: load.vaddr, section, alternate: None });
+        let (section, text) = sections().find(|(_, s)| s.name == b".text").ok_or("missing .text")?;
+        return Ok(Bound { value: text.addr, section, alternate: None });
     }
     if let Some(&(section, next)) = arrays[phase + 1..].iter().flatten().next() {
         return Ok(Bound { value: next.addr, section, alternate: None });

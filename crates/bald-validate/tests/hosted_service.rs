@@ -173,7 +173,7 @@ fn stale(new: &Replay, old: &Replay, reason: &str) {
 #[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
 fn hosted_provider_and_client_edits() {
     for compiler in ["gcc", "clang"] {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = cache_tempdir();
         let build = Build::new(tmp.path(), compiler);
         build.main(1, 2);
         build.leaf(20);
@@ -265,7 +265,7 @@ fn hosted_imported_tls_edits() {
     const TLSGD: u32 = 19;
     const GOTPC32_TLSDESC: u32 = 34;
     for compiler in ["gcc", "clang"] {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = cache_tempdir();
         let build = Build::new(tmp.path(), compiler);
         build.compile(
             "main.c",
@@ -325,4 +325,13 @@ int main(void) {
             previous = app;
         }
     }
+}
+
+/// A temporary directory marked as a cache (`CACHEDIR.TAG`), as Cargo marks
+/// `target/`. Links that run without HOME keep their default relink cache
+/// beside the output only there, and incremental edits need it.
+fn cache_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+    dir
 }

@@ -37,7 +37,7 @@ int main(void){ printf("%d\n",answer(34)); }
 #[ignore = "requires GCC, Clang, glibc, Bald and the link_snapshot example"]
 fn hosted_dso_with_two_checked_clients() {
     for (cc, driver) in [("gcc", "bfd"), ("clang", "lld")] {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = hosted::cache_tempdir();
         let library = hosted::capture(
             tmp.path(),
             cc,
@@ -53,7 +53,7 @@ fn hosted_dso_with_two_checked_clients() {
             ("gcc", "bfd", ["-fPIE", "-pie", "-UOVERRIDE"], 42),
             ("clang", "lld", ["-fno-pie", "-no-pie", "-DOVERRIDE"], 15),
         ] {
-            let client = tempfile::tempdir().unwrap();
+            let client = hosted::cache_tempdir();
             let dir = client.path();
             fs::write(dir.join("libdemo.so"), &library.image).unwrap();
             let app = hosted::capture(dir, cc, driver, CLIENT, &[flags[0], flags[1], flags[2], "./libdemo.so"]);
@@ -217,7 +217,7 @@ fn publisher<'a>(dir: &'a std::path::Path, flags: &'a [&str]) -> impl FnMut(&str
 }
 
 fn incremental_provider(additions: usize) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     let mut link = publisher(dir, &[]);
     let mut publish = |route: &str, count: u8, grow: bool| {
@@ -234,7 +234,7 @@ fn incremental_provider(additions: usize) {
     let cold = publish("startup", 7, false);
     let mut history = bald_validate::HostedHistory::start(&cold).unwrap();
     mutations(&cold);
-    let client = tempfile::tempdir().unwrap();
+    let client = hosted::cache_tempdir();
     fs::write(client.path().join("libdemo.so"), &cold.image).unwrap();
     let app = hosted::capture(client.path(), "gcc", "bfd", CLIENT, &["-fPIE", "-pie", "./libdemo.so"]);
     validate_invocation(&app.invocation, &app.image).unwrap();
@@ -308,7 +308,7 @@ fn incremental_provider(additions: usize) {
 #[test]
 #[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
 fn two_exports_move_again_before_a_third_is_removed_and_restored() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     // Keep constructors in the ordinary text class for the section-count edit.
     let mut publish = publisher(dir, &["-fno-reorder-functions"]);
@@ -330,7 +330,7 @@ int answer(int value){{ return plus(value)+second(value)+counter; }}
     };
     let cold = publish("startup", Some(&source(0, true)));
     let mut history = bald_validate::HostedHistory::start(&cold).unwrap();
-    let client = tempfile::tempdir().unwrap();
+    let client = hosted::cache_tempdir();
     fs::write(client.path().join("libdemo.so"), &cold.image).unwrap();
     let main = r#"
 #include <dlfcn.h>

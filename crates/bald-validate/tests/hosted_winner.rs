@@ -15,7 +15,7 @@ fn pull_strong_member_then_restore_weak_winner() {
 }
 
 fn run(padding: usize) -> u64 {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     fs::write(
         dir.join("weak.c"),
@@ -60,7 +60,7 @@ extern __typeof__(extra) pick __attribute__((alias("extra"),visibility("hidden")
         "-o",
         "libdemo.so",
     ]);
-    let client = tempfile::tempdir().unwrap();
+    let client = hosted::cache_tempdir();
     let mut moved = None;
     for (step, pull) in [false, true, false].into_iter().enumerate() {
         let more = if pull { "call extra@PLT\nadd %eax,%ebx\n" } else { "" };

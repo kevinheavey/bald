@@ -20,7 +20,7 @@ pub fn link_with_input(
     input: &[u8],
     expected: &[u8],
 ) -> Replay {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = cache_tempdir();
     let dir = tmp.path();
     let saved = capture(dir, cc, driver, source, extra);
     let stdin = dir.join("stdin");
@@ -64,4 +64,14 @@ pub fn capture(dir: &std::path::Path, cc: impl AsRef<OsStr>, driver: &str, sourc
 
     assert_eq!(saved.image, fs::read(dir.join("app")).unwrap());
     saved
+}
+
+/// A temporary directory marked as a cache (`CACHEDIR.TAG`), as Cargo marks
+/// `target/`. Links that run without HOME keep their default relink cache
+/// beside the output only there, and incremental edits need it.
+#[allow(dead_code)]
+pub fn cache_tempdir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
+    dir
 }

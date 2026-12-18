@@ -54,6 +54,8 @@ fn publish(root: &Path, driver: &Path, name: &str, route: &str) -> Stage {
         argv: argv.map(String::from).to_vec(),
         environment: [(EDIT_SPACING.to_owned(), "0".to_owned())].into(),
     };
+    // With no HOME the default relink cache must live beside the output.
+    fs::write(cwd.join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").unwrap();
     let mut command = Command::new(driver);
     command.current_dir(cwd).env_clear().envs(&record.environment).args(argv);
     let prepared = record.prepare(driver).unwrap();

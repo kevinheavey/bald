@@ -53,7 +53,7 @@ fn hosted_tls_module_identity_and_interposition() {
     for (cc, driver, right_mode) in [("gcc", "bfd", "-mtls-dialect=gnu2"), ("clang", "lld", "-ftls-model=initial-exec")]
     {
         let library = |soname: &str, which: &str, mode: &str| {
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = hosted::cache_tempdir();
             let saved = hosted::capture(
                 tmp.path(),
                 cc,
@@ -79,7 +79,7 @@ fn hosted_tls_module_identity_and_interposition() {
         for (one, two, initial, order) in
             [("libleft.so", "libright.so", 101, "right\nleft"), ("libright.so", "libleft.so", 202, "left\nright")]
         {
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = hosted::cache_tempdir();
             let dir = tmp.path();
             fs::write(dir.join("libleft.so"), &left.image).unwrap();
             fs::write(dir.join("libright.so"), &right.image).unwrap();
@@ -246,7 +246,7 @@ fn shared_tls_imports_and_a_coherent_stale_reader() {
         ("clang", "lld", ["-ftls-model=initial-exec", "-ftls-model=global-dynamic"]),
     ] {
         let side = |name: &str, value: i32| {
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = hosted::cache_tempdir();
             let saved = hosted::capture(
                 tmp.path(),
                 cc,
@@ -276,7 +276,7 @@ fn shared_tls_imports_and_a_coherent_stale_reader() {
         };
         for (i, mode) in modes.into_iter().enumerate() {
             let reader = |order: &str| {
-                let tmp = tempfile::tempdir().unwrap();
+                let tmp = hosted::cache_tempdir();
                 write(tmp.path());
                 let saved = hosted::capture(
                     tmp.path(),
@@ -310,7 +310,7 @@ fn shared_tls_imports_and_a_coherent_stale_reader() {
                 "{stale}"
             );
 
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = hosted::cache_tempdir();
             let dir = tmp.path();
             write(dir);
             let path = dir.join("libreader.so");
@@ -412,7 +412,7 @@ int main(void){
 #[ignore = "requires GCC, glibc, Bald and the link_snapshot example"]
 fn tls_transfer_with_protected_pointers_and_renamed_exports() {
     let side = |name: &str, value: i32| {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = hosted::cache_tempdir();
         let source = format!(
             "#include <stdio.h>\n__thread int {name}={value};\nint from_{name}(int n){{return {value}+n;}}\n__attribute__((constructor)) static void init(void){{puts(\"{name}\");}}\n"
         );
@@ -436,7 +436,7 @@ fn tls_transfer_with_protected_pointers_and_renamed_exports() {
             assert!(selected.dsos.iter().any(|d| d.bytes.as_ref() == expected.image.as_slice()));
         }
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     fs::write(dir.join("libalpha.so"), &alpha.image).unwrap();
     fs::write(dir.join("libbeta.so"), &beta.image).unwrap();
@@ -489,7 +489,7 @@ fn tls_transfer_with_protected_pointers_and_renamed_exports() {
     };
     let cold = publish(3, 1, "plus", "startup");
     let mut history = HostedHistory::start(&cold).unwrap();
-    let client = tempfile::tempdir().unwrap();
+    let client = hosted::cache_tempdir();
     for name in ["libalpha.so", "libbeta.so", "libdemo.so"] {
         fs::copy(dir.join(name), client.path().join(name)).unwrap();
     }
@@ -594,7 +594,7 @@ fn reject_wrong_transfer(
 #[test]
 #[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
 fn local_dynamic_tls_binds_a_hidden_definition_in_another_object() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = hosted::cache_tempdir();
     fs::write(dir.path().join("slot.c"), "__attribute__((visibility(\"hidden\"))) __thread int slot[2] = {2, 3};\n")
         .unwrap();
     assert!(Command::new("clang").current_dir(dir.path()).args(["-fPIC", "-c", "slot.c"]).status().unwrap().success());
@@ -635,7 +635,7 @@ fn local_dynamic_tls_binds_a_hidden_definition_in_another_object() {
 #[test]
 #[ignore = "requires Clang, glibc, Bald and the link_snapshot example"]
 fn script_local_gd_pairs_retain_the_winning_tls_offsets() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = hosted::cache_tempdir();
     fs::write(dir.path().join("exports.map"), "HOOKS { global: read_slots; local: *; };").unwrap();
     fs::write(dir.path().join("slots.c"), "__thread int first = 11; __attribute__((weak)) __thread int second = 23;")
         .unwrap();

@@ -126,8 +126,8 @@ fn corrupt(history: &mut HostedHistory, edit: &mut Replay) {
 #[test]
 #[ignore = "requires GNU C++, libstdc++, glibc, Bald and link_snapshot"]
 fn moved_virtual_method_throws_across_the_library_boundary() {
-    let lib = tempfile::tempdir().unwrap();
-    let app = tempfile::tempdir().unwrap();
+    let lib = hosted::cache_tempdir();
+    let app = hosted::cache_tempdir();
     let mut provider = library(lib.path());
     let cold = provider(0);
     let mut history = HostedHistory::start(&cold).unwrap();

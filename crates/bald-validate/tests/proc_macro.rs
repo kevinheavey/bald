@@ -49,7 +49,7 @@ fn expand(dir: &std::path::Path, expected: u8) {
 }
 
 fn check(mode: &str) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     fs::write(
         dir.join("mini.rs"),
@@ -123,7 +123,7 @@ pub fn answer(_:TokenStream)->TokenStream { "42".parse().unwrap() }
 #[test]
 #[ignore = "requires rustc, GCC, glibc, Bald and the link_snapshot example"]
 fn patch_rust_dependency_and_reload_in_rustc() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     fs::write(
         dir.join("mini.rs"),

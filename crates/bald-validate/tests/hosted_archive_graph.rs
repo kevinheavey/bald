@@ -15,7 +15,7 @@ fn run(dir: &Path, tool: &str, args: &[&str]) {
 #[test]
 #[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
 fn change_winner_across_archive_rebuilds() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     // Use a versioned protected symbol from the last provider.
     fs::write(dir.join("dep.c"), r#"__attribute__((visibility("protected"))) int bonus(void){return 5;}"#).unwrap();
@@ -77,7 +77,7 @@ extern __typeof__(second) pick __attribute__((alias("second"),visibility("hidden
         "gcc",
         &["-fcommon", "-fPIE", "-O2", "-c", "main.c", "probe.s", "weak.c", "strong.c", "other.c", "marker.c"],
     );
-    let store = tempfile::tempdir().unwrap();
+    let store = hosted::cache_tempdir();
     let mut captures = Vec::new();
     let mut gcc = hosted::compiler(dir, "gcc", "bfd");
     gcc.args([
@@ -239,7 +239,7 @@ fn check(saved: &Replay, strong: bool) {
 #[test]
 #[ignore = "requires GCC, GNU ar, glibc, Bald and link_snapshot"]
 fn hosted_common_coalesces_size_and_alignment_after_bss() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     fs::write(dir.join("other.c"), "long marker[1] __attribute__((aligned(64)));").unwrap();
     run(dir, "gcc", &["-fcommon", "-O2", "-fPIE", "-c", "other.c"]);
@@ -314,7 +314,7 @@ int main(void) { marker[2] = 42; printf("%ld %d\n", *slot, optind); }
 #[test]
 #[ignore = "requires GNU as, ar, ld and Bald"]
 fn selected_archive_and_needed_libraries_are_independent_across_reorders() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     for (name, body) in [
         ("hello", "call dep@PLT; ret"),
@@ -379,7 +379,7 @@ fn pie(dir: &Path, driver: &str, order: &str) -> (bald_validate_invocation::Invo
 #[test]
 #[ignore = "requires GNU as, ar, ld and Bald"]
 fn earlier_dso_only_prevents_pulls_for_the_name_it_provides() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = hosted::cache_tempdir();
     let dir = tmp.path();
     for (name, body) in [
         ("worker", "mov $34,%eax; ret"),

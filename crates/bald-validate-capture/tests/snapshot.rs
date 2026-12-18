@@ -8,6 +8,20 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 
+/// Spawning forks this test binary. A file another test thread is still
+/// writing stays open in the child until its exec, and that late close
+/// reaches a capture's watch as a write. Fixture writes and spawns exclude
+/// each other; `Command::spawn` returns once the child has exec'd.
+static FORK: bald_par::Mutex<()> = bald_par::Mutex::new(());
+
+fn write(path: impl AsRef<Path> + Send, data: impl AsRef<[u8]> + Send) -> std::io::Result<()> {
+    FORK.with(|_| fs::write(path, data))
+}
+
+fn spawn(command: &mut std::process::Command) -> std::process::Child {
+    FORK.with(|_| command.spawn()).unwrap()
+}
+
 fn hash(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut name = String::new();
@@ -29,7 +43,7 @@ fn fixture(dir: &Path) -> Record {
         ("late/libpick.a", "!<arch>\n"),
         ("app", "image"),
     ] {
-        fs::write(dir.join(name), data).unwrap();
+        write(dir.join(name), data).unwrap();
     }
     record_for(dir)
 }
@@ -77,7 +91,7 @@ fn sealing_rechecks_every_lookup_including_absent_candidates() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let prepared = fixture(root).prepare(&root.join("ld.bfd")).unwrap();
-        fs::write(root.join(file), "changed").unwrap();
+        write(root.join(file), "changed").unwrap();
         let dir = root.join("snap");
         assert!(prepared.seal(&dir).is_err(), "{file}");
         assert!(!dir.join("manifest.json").exists());
@@ -106,7 +120,7 @@ fn a_pin_binds_every_path_and_digest_and_even_repinned_records_need_all_observat
             _ => bad["output_sha256"] = json!("../app"),
         }
         let bytes = serde_json::to_vec(&bad).unwrap();
-        fs::write(&file, &bytes).unwrap();
+        write(&file, &bytes).unwrap();
         assert!(replay(&dir, &pin).is_err(), "{change}");
         assert!(replay(&dir, &hash(&bytes)).is_err(), "{change}");
     }
@@ -118,7 +132,7 @@ fn read_manifest(dir: &Path) -> Value {
 
 fn reject_repinned(dir: &Path, manifest: &Value, reason: &str) {
     let bytes = serde_json::to_vec(manifest).unwrap();
-    fs::write(dir.join("manifest.json"), &bytes).unwrap();
+    write(dir.join("manifest.json"), &bytes).unwrap();
     let error = replay(dir, &hash(&bytes)).err().expect("accepted incomplete or inconsistent observations");
     assert!(error.to_string().contains(reason), "{error}");
 }
@@ -149,7 +163,7 @@ fn alias_lookups_cannot_disagree_about_which_library_exists() {
     let destination = tempfile::tempdir().unwrap();
     let root = source.path();
     let record = fixture(root);
-    fs::write(root.join("inner"), "-Learly -L./early -Llate entry.o -lpick").unwrap();
+    write(root.join("inner"), "-Learly -L./early -Llate entry.o -lpick").unwrap();
     let dir = destination.path().join("snapshot");
     let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
     source.close().unwrap();
@@ -172,7 +186,7 @@ fn aliases_preserve_input_occurrences_and_do_not_simplify_dot_dot() {
     let root = temp.path();
     let mut record = fixture(root);
     fs::create_dir_all(root.join("deep/nested")).unwrap();
-    fs::write(root.join("deep/entry.o"), "\x7fELFother").unwrap();
+    write(root.join("deep/entry.o"), "\x7fELFother").unwrap();
     std::os::unix::fs::symlink("deep/nested", root.join("through")).unwrap();
     record.argv.extend(["./entry.o".into(), "through/../entry.o".into()]);
     let dir = root.join("snapshot");
@@ -194,7 +208,7 @@ fn reusing_a_path_for_the_driver_or_output_cannot_change_its_content() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mut record = fixture(root);
-    fs::write(root.join("ld.bfd"), "\x7fELFdriver").unwrap();
+    write(root.join("ld.bfd"), "\x7fELFdriver").unwrap();
     record.argv.push("./ld.bfd".into());
     let dir = root.join("snapshot");
     let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
@@ -224,13 +238,13 @@ fn replay_rejects_missing_blobs_even_when_original_files_still_exist() {
         assert!(replay(&dir, &pin).is_err(), "{name}");
         let mut wrong = bytes.clone();
         wrong[0] ^= 1;
-        fs::write(&blob, wrong).unwrap();
+        write(&blob, wrong).unwrap();
         assert!(replay(&dir, &pin).is_err(), "{name}");
         fs::remove_file(&blob).unwrap();
         std::os::unix::fs::symlink(root.join(name), &blob).unwrap();
         assert!(replay(&dir, &pin).is_err(), "{name}");
         fs::remove_file(&blob).unwrap();
-        fs::write(&blob, bytes).unwrap();
+        write(&blob, bytes).unwrap();
     }
     replay(&dir, &pin).unwrap();
 }
@@ -260,7 +274,7 @@ fn unrecorded_environment_and_unknown_input_dependencies_block_capture() {
     record.environment.insert("UNRELATED".into(), "outside allowlist".into());
     assert!(record.prepare(&root.join("ld.bfd")).is_err());
     let record = Record { cwd: root.into(), argv: vec!["other.o".into()], environment: Default::default() };
-    fs::write(root.join("other.o"), "not an input format").unwrap();
+    write(root.join("other.o"), "not an input format").unwrap();
     assert!(record.prepare(&root.join("ld.bfd")).is_err());
 }
 
@@ -273,9 +287,9 @@ fn inventory_retains_unchecked_switches_and_seals_unused_thin_members() {
     let root = temp.path();
     let mut record = fixture(root);
     record.argv.extend(["--strip-debug".into(), "thin.a".into()]);
-    fs::write(root.join("member.s"), ".global unused\nunused: .byte 1\n").unwrap();
-    assert!(Command::new("as").args(["-o", "member.o", "member.s"]).current_dir(root).status().unwrap().success());
-    assert!(Command::new("ar").args(["crsT", "thin.a", "member.o"]).current_dir(root).status().unwrap().success());
+    write(root.join("member.s"), ".global unused\nunused: .byte 1\n").unwrap();
+    assert!(spawn(Command::new("as").args(["-o", "member.o", "member.s"]).current_dir(root)).wait().unwrap().success());
+    assert!(spawn(Command::new("ar").args(["crsT", "thin.a", "member.o"]).current_dir(root)).wait().unwrap().success());
     let dir = root.join("snapshot");
     let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
     let saved = replay(&dir, &pin).unwrap();
@@ -298,18 +312,18 @@ fn binary_input_tails_are_sealed_and_rechecked_even_for_repeated_digests() {
     archive[..8].copy_from_slice(b"!<arch>\n");
     record.argv.push("twin.o".into());
     for name in ["entry.o", "twin.o", "app"] {
-        fs::write(root.join(name), &object).unwrap();
+        write(root.join(name), &object).unwrap();
     }
-    fs::write(root.join("late/libpick.a"), &archive).unwrap();
+    write(root.join("late/libpick.a"), &archive).unwrap();
     let retry = Record { cwd: root.into(), argv: record.argv.clone(), environment: Default::default() };
     let prepared = record.prepare(&root.join("ld.bfd")).unwrap();
     let mut changed = object.clone();
     *changed.last_mut().unwrap() = 1;
-    fs::write(root.join("twin.o"), &changed).unwrap();
+    write(root.join("twin.o"), &changed).unwrap();
     let stale = root.join("stale");
     assert!(prepared.seal(&stale).is_err());
     assert!(!stale.join("manifest.json").exists());
-    fs::write(root.join("twin.o"), &object).unwrap();
+    write(root.join("twin.o"), &object).unwrap();
 
     let dir = root.join("sealed");
     let pin = retry.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
@@ -318,7 +332,7 @@ fn binary_input_tails_are_sealed_and_rechecked_even_for_repeated_digests() {
     assert_eq!(frozen.invocation.inputs[1].bytes.as_ref(), archive);
     assert_eq!(frozen.invocation.inputs[2].bytes.as_ref(), object);
     assert!(!dir.join("output.tmp").exists());
-    fs::write(dir.join(hash(&object)), changed).unwrap();
+    write(dir.join(hash(&object)), changed).unwrap();
     assert!(replay(&dir, &pin).is_err());
 }
 
@@ -328,9 +342,9 @@ fn an_archive_magic_prefix_alone_cannot_shorten_a_response_file() {
     let root = source.path();
     let mut record = fixture(root);
     record.argv = vec!["@outer".into()];
-    fs::write(root.join("!<arch>"), b"\x7fELF\0").unwrap();
+    write(root.join("!<arch>"), b"\x7fELF\0").unwrap();
     let text = format!("!<arch>\n{} -o app", " ".repeat(70000));
-    fs::write(root.join("outer"), &text).unwrap();
+    write(root.join("outer"), &text).unwrap();
     let dir = root.join("sealed");
     let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
     let saved = replay(&dir, &pin).unwrap();
@@ -356,7 +370,7 @@ fn shared_snapshots_reuse_only_immutable_blobs_and_remain_independently_replayab
         assert_eq!(ino(first.join(&digest)), ino(same.join(&digest)));
         assert_ne!(ino(first.join(digest)), ino(path));
     }
-    fs::write(root.join("app"), b"new output").unwrap();
+    write(root.join("app"), b"new output").unwrap();
     let changed = record_for(root).prepare(&driver).unwrap().seal_shared(&next, &same).unwrap();
     assert_ne!(pin, changed);
     fs::remove_dir_all(&first).unwrap();
@@ -379,15 +393,15 @@ fn sharing_rechecks_inputs_and_rejects_bad_blobs_before_publication() {
         record_for(root).prepare(&driver).unwrap().seal(&prior).unwrap();
         let stage = record.prepare(&driver).unwrap();
         match case {
-            0 => fs::write(&source, b"\x7fELFother").unwrap(),
-            1 => fs::write(&blob, b"\x7fELFother").unwrap(),
-            2 => fs::write(&blob, b"\x7fELFentr").unwrap(),
-            3 => fs::write(&blob, b"\x7fELFentryx").unwrap(),
+            0 => write(&source, b"\x7fELFother").unwrap(),
+            1 => write(&blob, b"\x7fELFother").unwrap(),
+            2 => write(&blob, b"\x7fELFentr").unwrap(),
+            3 => write(&blob, b"\x7fELFentryx").unwrap(),
             4 => {
                 fs::remove_file(&blob).unwrap();
                 std::os::unix::fs::symlink(&source, &blob).unwrap();
             }
-            5 => fs::write(prior.join(hash(b"image")), b"imagex").unwrap(),
+            5 => write(prior.join(hash(b"image")), b"imagex").unwrap(),
             _ => fs::remove_file(prior.join("manifest.json")).unwrap(),
         }
         assert!(stage.seal_shared(&next, &prior).is_err(), "{case}");
@@ -437,13 +451,13 @@ fn prelinked_blobs_require_the_exact_bytes_and_no_extras() {
         let blob = next.join(hash(b"\x7fELFentry"));
         let prepared = record_for(root).prepare(&driver).unwrap();
         match case {
-            0 => fs::write(next.join(hash(b"other")), b"other").unwrap(),
-            1 => fs::write(&blob, b"\x7fELFother").unwrap(),
+            0 => write(next.join(hash(b"other")), b"other").unwrap(),
+            1 => write(&blob, b"\x7fELFother").unwrap(),
             2 => std::os::unix::fs::symlink(root.join("entry.o"), &blob).unwrap(),
             3 => fs::create_dir(&blob).unwrap(),
             _ => {
-                fs::write(&blob, b"\x7fELFentry").unwrap();
-                fs::write(root.join("entry.o"), b"\x7fELFother").unwrap();
+                write(&blob, b"\x7fELFentry").unwrap();
+                write(root.join("entry.o"), b"\x7fELFother").unwrap();
             }
         }
         assert!(prepared.seal_prelinked(&next, &prior).is_err(), "{case}");
@@ -462,8 +476,8 @@ fn a_second_replay_can_reuse_equal_inputs_only_after_rechecking_the_blob() {
     let changed = root.join("changed");
     let pin = fixture(root).prepare(&driver).unwrap().seal(&cold).unwrap();
     let initial = replay(&cold, &pin).unwrap().invocation;
-    fs::write(root.join("entry.o"), b"\x7fELFother").unwrap();
-    fs::write(root.join("app"), b"new output").unwrap();
+    write(root.join("entry.o"), b"\x7fELFother").unwrap();
+    write(root.join("app"), b"new output").unwrap();
     let pin = record_for(root).prepare(&driver).unwrap().seal(&changed).unwrap();
     let checked = replay_reusing(&changed, &pin, Some(&initial)).unwrap();
     assert_eq!(checked.invocation, replay(&changed, &pin).unwrap().invocation);
@@ -472,7 +486,7 @@ fn a_second_replay_can_reuse_equal_inputs_only_after_rechecking_the_blob() {
     assert!(!Arc::ptr_eq(&checked.invocation.inputs[0].bytes, &initial.inputs[0].bytes));
     assert!(Arc::ptr_eq(&checked.invocation.inputs[1].bytes, &initial.inputs[1].bytes));
     let unchanged = changed.join(hash(&initial.inputs[1].bytes));
-    fs::write(&unchanged, b"!<arch>X").unwrap();
+    write(&unchanged, b"!<arch>X").unwrap();
     assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
     fs::remove_file(unchanged).unwrap();
     assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
@@ -489,7 +503,7 @@ fn command_line_replays_in_history_order_and_requires_every_snapshot() {
     let mut args = Vec::<OsString>::new();
     for name in ["latest", "cold", "edit"] {
         let dir = root.join(name);
-        fs::write(root.join("app"), name).unwrap();
+        write(root.join("app"), name).unwrap();
         let pin = record_for(root).prepare(&driver).unwrap().seal(&dir).unwrap();
         if !args.is_empty() {
             args.push("--after".into());
@@ -573,7 +587,7 @@ fn rooted_response_snapshot_rechecks_prior_candidates_and_needs_no_host_tree() {
         ("image/obj/x.o", "\x7fELFprovider"),
         ("image/bin/app", "rooted image"),
     ] {
-        fs::write(cwd.join(name), data).unwrap();
+        write(cwd.join(name), data).unwrap();
     }
     let prepare = || {
         Record {
@@ -586,7 +600,7 @@ fn rooted_response_snapshot_rechecks_prior_candidates_and_needs_no_host_tree() {
     };
     let prepared = prepare();
     let earlier = cwd.join("image/first/libx.a");
-    fs::write(&earlier, "!<arch>\n").unwrap();
+    write(&earlier, "!<arch>\n").unwrap();
     assert!(prepared.seal(&destination.path().join("changed")).is_err());
     fs::remove_file(&earlier).unwrap();
     let pin = prepare().seal(&snapshot).unwrap();
@@ -609,8 +623,8 @@ fn equal_bytes_do_not_excuse_a_different_file_generation() {
         let stage = fixture(root).prepare(&root.join("ld.bfd")).unwrap();
         let path = root.join(file);
         let bytes = fs::read(&path).unwrap();
-        fs::write(&path, "what the linker could have seen").unwrap();
-        fs::write(root.join("replacement"), bytes).unwrap();
+        write(&path, "what the linker could have seen").unwrap();
+        write(root.join("replacement"), bytes).unwrap();
         fs::rename(root.join("replacement"), &path).unwrap();
         let dir = root.join("snapshot");
         let error = stage.seal(&dir).unwrap_err();
@@ -639,7 +653,7 @@ fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
             ("real sdk/lib extra/libhello.a", "!<arch>\n"),
             ("app name", "result"),
         ] {
-            fs::write(root.join(name), contents).unwrap();
+            write(root.join(name), contents).unwrap();
         }
         let prepare = || {
             Record { cwd: root.clone(), argv: vec!["@rsp dir/outer".into()], environment: Default::default() }
@@ -647,7 +661,7 @@ fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
                 .unwrap()
         };
         let pending = prepare();
-        fs::write(root.join("inner inc.ld"), "GROUP( -lhello )").unwrap();
+        write(root.join("inner inc.ld"), "GROUP( -lhello )").unwrap();
         let error = pending.seal(&root.join("changed")).unwrap_err();
         assert!(error.to_string().contains("search result changed"), "{error}");
         fs::remove_file(root.join("inner inc.ld")).unwrap();
@@ -658,7 +672,7 @@ fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
         fs::create_dir(&moved).unwrap();
         for entry in fs::read_dir(saved).unwrap() {
             let entry = entry.unwrap();
-            fs::copy(entry.path(), moved.join(entry.file_name())).unwrap();
+            FORK.with(|_| fs::copy(entry.path(), moved.join(entry.file_name()))).unwrap();
         }
         source.close().unwrap();
         let cmd = replay(&moved, &pin).unwrap().invocation;
@@ -693,7 +707,7 @@ fn impossible_process_arguments_and_unrepresentable_paths_are_rejected_at_prepar
     fs::create_dir(&odd).unwrap();
     let record = Record { cwd: odd, argv: vec!["missing.o".into()], environment: Default::default() };
     assert!(matches!(record.prepare(&driver), Err(e) if e.to_string().contains("UTF-8")));
-    fs::write(root.join("inner"), b"-Llate \xff.o").unwrap();
+    write(root.join("inner"), b"-Llate \xff.o").unwrap();
     assert!(matches!(record_for(root).prepare(&driver), Err(e) if e.to_string().contains("UTF-8")));
 }
 
@@ -706,7 +720,7 @@ fn restored_redirects_and_transient_search_hits_prevent_publication() {
         let rec = fixture(dir);
         let rename = |a: &str, b: &str| fs::rename(dir.join(a), dir.join(b)).unwrap();
         let temporary = |file: &str| {
-            fs::write(dir.join(file), "temporary").unwrap();
+            write(dir.join(file), "temporary").unwrap();
             fs::remove_file(dir.join(file)).unwrap();
         };
         rename("ld.bfd", "original");
@@ -720,7 +734,7 @@ fn restored_redirects_and_transient_search_hits_prevent_publication() {
             symlink("../missing.a", dir.join("early/libpick.a")).unwrap();
         } else if case == "script" {
             rename("entry.o", "actual.o");
-            fs::write(dir.join("entry.o"), "INPUT(actual.o)").unwrap();
+            write(dir.join("entry.o"), "INPUT(actual.o)").unwrap();
             rename("entry.o", "script");
             symlink("script", dir.join("entry.o")).unwrap();
         }
@@ -769,11 +783,12 @@ fn closing_a_pre_dirtied_shared_mapping_blocks_publication() {
     fs::hard_link(root.join("entry.o"), root.join("alias")).unwrap();
     // Make the page writable before prepare. Neither the second write nor
     // restoration has to update the timestamps or generate IN_MODIFY.
-    let mut child = Command::new("python3")
-        .current_dir(root)
-        .args([
-            "-c",
-            r#"
+    let mut child = spawn(
+        Command::new("python3")
+            .current_dir(root)
+            .args([
+                "-c",
+                r#"
 import mmap
 with open('alias','r+b') as f, mmap.mmap(f.fileno(),0) as m:
     m[5] = m[5]
@@ -782,11 +797,10 @@ with open('alias','r+b') as f, mmap.mmap(f.fileno(),0) as m:
     m[5] ^= 1
     m[5] ^= 1
 "#,
-        ])
-        .stdout(Stdio::piped())
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
+            ])
+            .stdout(Stdio::piped())
+            .stdin(Stdio::piped()),
+    );
     let mut ready = [0];
     child.stdout.take().unwrap().read_exact(&mut ready).unwrap();
     assert_eq!(&ready, b"Y");
@@ -806,7 +820,7 @@ fn unobservable_search_directory_is_not_an_ordinary_search_miss() {
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     let record = fixture(root);
-    fs::write(root.join("inner"), "-L/proc -Llate entry.o -lpick").unwrap();
+    write(root.join("inner"), "-L/proc -Llate entry.o -lpick").unwrap();
     assert!(matches!(record.prepare(&root.join("ld.bfd")), Err(e)
         if e.to_string().contains("unverified capture filesystem")));
 }

@@ -22957,6 +22957,7 @@ dependencies = [
 name = "bald-validate-capture"
 version = "0.1.0"
 dependencies = [
+ "bald-par",
  "bald-validate-invocation",
  "rustix",
  "serde",
