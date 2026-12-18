@@ -3195,6 +3195,21 @@ steps, incremental ÷ full 1.073):
   objects' private names folded into the changed object's coalesced
   literal (`_anon.….llvm.…`); a name whose live definer did not change
   now stays. Tests: `dead_code_patches.rs`.
+  Paired typst series (75 steps, against the read-ahead build): no
+  closure refusals (10 before), 37 patches against 17, outputs equal,
+  but incremental total 13.81 s against 13.79 s (1.002; median step
+  0.991). One step (73) lost 884 ms: a 1,170 ms patch against a 286 ms
+  full link. Replayed, rustc had moved 7,761 live definitions out of the
+  2 changed units into 160 members the image never linked, so the
+  closure was real: 162 objects, 151 MB of 1.61 GB (under the 15%
+  bound), but only 6.4 MB of it not debug info and 3.4 MB of code. The
+  final `prepare` took 120 ms, finding the closure ~55 ms, tables 85 ms
+  and linkedit 46 ms, all at 1.2-1.4 CPUs (replay ~500 ms; the series
+  run faulted twice as much on cold members). Neither byte bound sees
+  it: the object-byte bound counts DWARF, and the placed-code bound
+  runs only on the edit's own objects. The other 33 patches gained
+  1.2 s net. Advancing past taken entries in `Gone::claim_same` changed
+  nothing measurable (reverted).
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
