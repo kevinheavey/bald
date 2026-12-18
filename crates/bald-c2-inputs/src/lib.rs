@@ -54,6 +54,7 @@ pub struct Inputs {
     pub gc: bool,
     pub incremental: bool,
     pub omit_types: bool,
+    pub debug: bool,
     pub units: Vec<Unit>,
     command: Unit,
     roots: Vec<Name>,
@@ -66,10 +67,14 @@ impl Inputs {
         let header = data.split_off(..8).context("truncated C2 header")?;
         let current = &header[..4] == b"BC26";
         ensure!(
-            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 63 } else { 3 },
+            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 127 } else { 3 },
             "invalid input manifest"
         );
         let discover = current && header[7] & 16 == 0;
+        let incremental = header[7] & 2 != 0;
+        let omit_types = header[7] & 32 != 0;
+        let full_debug = header[7] & 64 != 0;
+        ensure!(!full_debug || (!incremental && !omit_types), "conflicting C2 debug modes");
         let mut inputs = Self {
             includes: None,
             startup: match header[7] & 12 {
@@ -83,8 +88,9 @@ impl Inputs {
             machine: u16::from_le_bytes([header[4], header[5]]),
             dll: header[6] != 0,
             gc: header[7] & 1 != 0,
-            incremental: header[7] & 2 != 0,
-            omit_types: header[7] & 32 != 0,
+            incremental,
+            omit_types,
+            debug: full_debug || (incremental && !omit_types),
             units: Vec::new(),
             command: Unit::default(),
             roots: Vec::new(),

@@ -177,7 +177,7 @@ def zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference
     print("zlib warm codegen and partial edit matched the original debug records")
 
 
-def procedure_owners(info):
+def procedure_owners(info, modules=(b"main.obj", b"case.obj", b"provider.obj")):
     # Follow S_OBJNAME across the PDB's module streams. The output can
     # order modules differently from LINK. Some older C2s spell pointer
     # widths explicitly or keep the local class method decorated.
@@ -186,7 +186,7 @@ def procedure_owners(info):
     for line in info.splitlines():
         if b"S_OBJNAME " in line:
             module = line.split(b"`", 2)[1].replace(b"/", b"\\").rsplit(b"\\", 1)[-1].lower()
-        elif module in (b"main.obj", b"case.obj", b"provider.obj") and (
+        elif module in modules and (
                 b"S_GPROC32 " in line or b"S_LPROC32 " in line):
             name = line.split(b"`", 1)[1].removesuffix(b"`").replace(b" __ptr64", b"")
             if re.fullmatch(rb"\?value@Local@\?A0x[0-9a-fA-F]+@@UEBAHXZ", name):
@@ -220,18 +220,21 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
     files = ["main.cpp", "case.cpp"]
     compiler = [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/GL", "/O2", "/EHsc"]
     run(directory, [*compiler, "/Z7", *files], env)
-    flags = ["/nologo", "/ltcg:incremental", "/incremental:no", "/opt:ref,icf",
-             "/debug:full", "main.obj", "case.obj"]
+    flags = ["/nologo", "/incremental:no", "/opt:ref,icf", "/debug:full", "main.obj", "case.obj"]
 
-    def verify(label, incremental=True):
-        for step in range(4 if incremental else 3):
+    def verify(label, *, full=False, fallback=False):
+        mode = "/ltcg" if full else "/ltcg:incremental"
+        steps = 2 if full else (3 if fallback else 4)
+        for step in range(steps):
             name, cmd = ("reference", [tools / "link.exe"]) if step == 0 else ("copied", driver)
             name += "-" + label
             exe = directory / (name + ".exe")
             log = bytearray()
-            run(directory, [*cmd, *flags, f"/out:{exe.name}"], env, capture=log)
+            run(directory, [*cmd, mode, *flags, f"/out:{exe.name}"], env, capture=log)
             run(directory, [exe], env, 42)
-            if incremental and step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
+            if full and any(exe.with_suffix(ext).exists() for ext in (".iobj", ".ipdb")):
+                raise RuntimeError(f"full debug link left incremental state for {exe.name}")
+            if not fallback and step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
                 raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
             observed = pdb_check(directory, name, pdbutil, files)
             info = (directory / (name + ".txt")).read_bytes()
@@ -253,10 +256,12 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
                 raise RuntimeError("unresolved cross-scope IDs in the linked PDB")
             if observed != reference:
                 raise RuntimeError(f"C++ debug records differ from LINK: {reference} vs {observed}")
-        if incremental:
-            print("Two warm C++ links preserved reuse and PDB records", label, reference)
-        else:
+        if full:
+            print("C++ full /LTCG debug records matched LINK", label, reference)
+        elif fallback:
             print("Repeated C++ full codegen preserved PDB records", label, reference)
+        else:
+            print("Two warm C++ links preserved reuse and PDB records", label, reference)
 
     verify("embedded")
     # Cross-scope references can point to a different compiler PDB, even
@@ -265,8 +270,9 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
     verify("mixed")
     run(directory, [*compiler, "/Zi", "/Fdmain-types.pdb", files[0]], env)
     verify("separate")
+    verify("full-separate", full=True)
     (directory / "case-types.pdb").unlink()
-    run(directory, [*driver, *flags, "/out:missing.exe"], env, diagnostic=b"LNK4099")
+    run(directory, [*driver, "/ltcg:incremental", *flags, "/out:missing.exe"], env, diagnostic=b"LNK4099")
     run(directory, [directory / "missing.exe"], env, 42)
     pdb_check(directory, "missing", pdbutil, [files[0]])
 
@@ -297,4 +303,6 @@ extern "C" const void* local_address() {return &instance;}
             args = [*compiler, "/" + fmt, "/" + gy, "/Fpgroup.pch", "/Fdgroup.pdb"]
             run(directory, [*args, "/Ycgroup.h", "provider.cpp"], env)
             run(directory, [*args, "/Yugroup.h", *files], env)
-            verify(label, gy == "Gy")
+            verify(label, fallback=gy == "Gy-")
+            if gy == "Gy":
+                verify("full-" + label, full=True)

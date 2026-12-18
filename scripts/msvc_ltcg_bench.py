@@ -44,7 +44,7 @@ def check_reuse(log):
     return f"{match[1]} of {match[2]} functions recompiled"
 
 
-def projects(root, tools, driver, env, rounds, run, benchmark):
+def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None):
     reuse = "/ltcg" in driver
     flags = ["/nologo", "/incremental:no", "/opt:ref", "/opt:icf"]
     compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/MD", "/DNDEBUG"]
@@ -66,8 +66,9 @@ def projects(root, tools, driver, env, rounds, run, benchmark):
                manifest_parser metrics missing_deps parser state status string_piece_util
                util version subprocess-win32 includes_normalize-win32 msvc_helper-win32
                msvc_helper_main-win32 minidump-win32 ninja lexer depfile_parser""".split()
-    run(ninja, [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
-                "/D_CRT_SECURE_NO_WARNINGS", *(f"src/{u}.cc" for u in units), "src/getopt.c"], env)
+    build = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
+             "/D_CRT_SECURE_NO_WARNINGS", *(f"src/{u}.cc" for u in units), "src/getopt.c"]
+    run(ninja, build, env)
     inputs = [*(u + ".obj" for u in units), "getopt.obj", "kernel32.lib", "dbghelp.lib",
               "advapi32.lib", "user32.lib", "shell32.lib"]
     (ninja / "build.ninja").write_text("rule test\n  command = echo checked\nbuild out: test\n", encoding="ascii")
@@ -77,4 +78,25 @@ def projects(root, tools, driver, env, rounds, run, benchmark):
         run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
 
     benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja, reuse=reuse)
+    if reuse and debug_check:
+        # Keep the release benchmark on its original inputs. Build fresh
+        # /Z7 objects and compare the two full links on the same files.
+        from msvc_ltcg_incremental import procedure_owners
+        run(ninja, [*build, "/Z7"], env)
+        benchmark(ninja, tools, driver, inputs, [*flags, "/debug:full"], rounds, env, verify_ninja, full_debug=True)
+        modules = {name.encode().lower() for name in inputs if name.endswith(".obj")}
+
+        def records(name):
+            counts = debug_check(ninja, name, sources=["build.cc", "ninja.cc", "graph.cc"])
+            owners = procedure_owners((ninja / (name + ".txt")).read_bytes(), modules)
+            if not owners:
+                raise RuntimeError(f"missing Ninja procedure owners in {name}")
+            return counts, owners
+
+        reference, known = records(f"link-debug-{rounds}")
+        observed, owners = records(f"bald-debug-{rounds}")
+        if observed != reference or known != owners:
+            raise RuntimeError(f"Ninja PDBs differ: {reference} vs {observed}, "
+                               f"{sum((known - owners).values())} missing, {sum((owners - known).values())} extra")
+        print("Ninja full debug records and procedure owners matched LINK", observed, sum(owners.values()))
     return zlib

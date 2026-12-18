@@ -143,9 +143,10 @@ updating to another unlisted patch.
    preserves their indices and restores the IR directives in `.drectve`.
    It computes the final layout before copying payloads, then copies each
    section and relocation buffer once into an exactly sized COFF object.
-   Ordinary release links use full LTCG. Debug links request the IPDB
-   for its CodeView module assignments. If C2 declines incremental
-   generation, the automatic backend can still identify the compilands.
+   Automatic `/LTCG` uses full generation with or without `/DEBUG`.
+   C2 can make different inlining decisions in incremental mode. Only
+   `/LTCG:INCREMENTAL` asks for an IPDB on the automatic path. The explicit
+   BC25 and LINK backends require incremental generation for debug links.
    Bald resolves libraries, applies final section GC and writes the
    requested image and PDB.
 
@@ -189,14 +190,17 @@ object disables this reuse. When the IPDB still uses the previous symbol
 slots, Bald checks the new stream owners against the original object before
 using its module assignments for the new PDB.
 
-When C2 emits a full object with no usable IPDB, the automatic backend
+For full debug links and for incremental requests that C2 declines, the
+automatic backend
 [converts C2's section records](../crates/bald-c2-symbols/src/owners.rs)
 from opaque input tokens to module numbers. It uses the original symbol
 definitions for COMDATs such as vftables that are absent from those
 records. A local name shared by multiple compilands cannot identify an
 owner. The Wine companion sends only the numbered table through the
 private link directory. The public IOBJ stays a normal COFF object.
-Legacy helpers without the table can only resolve procedures with a
+The automatic BC26 companion must understand the full-debug request.
+Rebuild the companion alongside Bald, including any locally validated
+patch companion. Legacy helpers without the table can only resolve procedures with a
 unique function ID and name in an embedded type stream.
 
 Debug inputs can include a precompiled header. With `/Z7`, the `/Yc`
@@ -225,7 +229,8 @@ inputs and separate compiler PDBs. They check two successive warm links,
 compare PDB records and inlinee names with LINK, then remove a compiler PDB
 to test the warning and the surviving module's line information. The
 probe also tests `/Yc` and `/Yu` with both debug formats, with and without
-`/Gy`. It compares procedure ownership by object name across those links.
+`/Gy`. It checks full and incremental builds against matching LINK
+commands, including procedure ownership by object name.
 
 ### Weak externals and large objects
 
@@ -466,8 +471,12 @@ reuses one output name per linker, alternates order and checks that C2
 reuses at least 99% of functions on every measured link. The two linkers
 occasionally regenerated one of Ninja's 4,305 functions on unchanged inputs
 under Wine. The smaller controlled test still requires zero. Add
-`--pdbutil llvm-pdbutil.exe` to also verify debug records across a real
-edit of zlib's example. The focused workflow runs these tests on its
+`--pdbutil llvm-pdbutil.exe` to compare full and incremental debug links
+of zlib with separate LINK reference builds and verify a real edit. The
+same option rebuilds Ninja with `/Z7` after the release benchmark, times
+alternating full links with `/DEBUG:FULL`, checks the executables and
+compares the PDB line, procedure and inline-site counts and the procedure
+owners in Ninja objects. The focused workflow runs these tests on its
 pinned toolset, then validates the runner's newest complete x64 toolset.
 
 ### Upstream project builds
