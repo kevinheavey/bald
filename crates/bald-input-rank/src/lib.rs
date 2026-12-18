@@ -1,6 +1,6 @@
 //! Each input's place in GNU ld's archive scan (`Origin::rank`), which
 //! decides whether an archive is read again after an input.
-
+#![forbid(unsafe_code)]
 use bald_args_common::Input;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{LtoUnit, MemberUnit, ObjectFile, RawInput};
