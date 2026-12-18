@@ -112,10 +112,10 @@ fn generate<'a>(
     ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
     let link = pe.msvc_ltcg.as_deref();
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
-    let state = state::Outputs::new(request, machine, paths)?;
+    let mut state = state::Outputs::new(request, machine, paths)?;
     let inlinees = if direct
         && link.is_none()
-        && let Some(state) = &state
+        && let Some(state) = &mut state
     {
         state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
     } else {
@@ -125,8 +125,8 @@ fn generate<'a>(
         // Debug links always need C2's per-module IPDB, even with /OPT:REF.
         let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
-        if link.is_none() && !pe.no_default_libraries {
-            graph.enable_discovery();
+        if link.is_none() {
+            graph.automatic(!pe.no_default_libraries);
         }
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
@@ -332,17 +332,13 @@ fn generate<'a>(
     let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, delay_helper };
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = if pe.msvc_incremental_codegen || pe.debug { state::database(work.path())? } else { None };
-    let untouched = database.as_deref().is_some_and(|db| db.get(10..12) == Some(&[1, 0]))
-        && work.path().join("previous.iobj").is_file();
     if let Some(inlinees) = inlinees
         && work.path().join("previous.iobj").is_file()
     {
         inlinees.restore(&mut generated)?;
     }
-    if let Some(state) = &state
-        && !untouched
-    {
-        state.publish(par, request, database.as_deref(), &generated)?;
+    if let Some(state) = &state {
+        state.publish(par, request, work.path(), database.as_deref(), &generated)?;
     }
     if pe.debug {
         let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref())?;

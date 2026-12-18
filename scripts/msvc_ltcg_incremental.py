@@ -76,6 +76,20 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
     link("full", 109, ["/ltcg", "/ltcgout:full.iobj"])
     if not (directory / "full.iobj").is_file() or (directory / "full.ipdb").exists():
         raise RuntimeError("full LTCG should produce only the requested /LTCGOUT object")
+    # Reusing all functions can still change data. Independently replay
+    # the public object through LINK, including a switch to /Gy- and back.
+    compile_part("read", "extern volatile int value; int entry(void){return value;}")
+    inputs[:] = ["data.obj", "read.obj"]
+    for output in ("data.iobj", "explicit.iobj"):
+        extra = [] if output == "data.iobj" else ["/ltcgout:" + output]
+        for step, value in enumerate((42, 47, 47, 48, 49, 50, 50)):
+            if step not in (2, 6):
+                options = ["/Od", "/Gy-"] if step in (3, 4) else []
+                compile_part("data", f"volatile int value={value};", *options)
+            link("data" if not extra else "override", value, extra, "warm" if step in (2, 6) else None)
+            (directory / "replay.obj").write_bytes((directory / output).read_bytes())
+            run(directory, [tools / "link.exe", *common, "/ltcg:off", "/out:replay.exe", "replay.obj"], env)
+            run(directory, [directory / "replay.exe"], env, value)
     if pdbutil:
         # C2's incremental copier needs to rebase the inlinee type in a
         # copied function, even when a changed module supplied the table.

@@ -155,8 +155,11 @@ private copies to the matching compiler. Missing, changed or mismatched
 state triggers fresh generation. Treat the build directory as trusted.
 The checks detect accidental damage. A failed link does not commit the
 replacement files. C2 can decline incremental generation for inputs such
-as `/Gy-`. Bald then links the freshly generated object and leaves the
-previous cache alone. Explicit BC25 helpers do not receive previous state.
+as `/Gy-`. A data-only edit can also leave the compiler database untouched.
+Bald still publishes a changed native object and compares the code,
+relocations, section layout and symbol slots before reusing that database.
+A layout change without a matching database forces fresh code generation
+on the following link. Explicit BC25 helpers do not receive previous state.
 
 For debug links, C2 can change cross-module type indices when copying
 functions from a previous object. The [debug reader](../crates/bald-pe-msvc-ltcg/src/reuse.rs)
@@ -183,7 +186,9 @@ defaults, Bald keeps the first one unless a SEARCH_ALIAS replaces an
 anti-dependency. A later alias with a different default can be an error.
 
 The backend processes `/include` and `/alternatename` from the command line
-and from selected native and IR objects. A chain such as
+and from selected native and IR objects. The automatic path follows
+embedded `/ENTRY`, `/SUBSYSTEM` and `/EXPORT` directives, including
+aliases that select code from another library. A chain such as
 `/alternatename:hook=step /alternatename:step=alt` needs an independent
 reference to `step` to activate the second rule. Defining `step` directly
 also works. COFF weak alias chains have separate rules.
@@ -199,7 +204,11 @@ BC25 manifest and needs all IR libraries listed explicitly.
 For competing tentative and initialized IR definitions, the initialized
 definition supplies the compiler handle. Pick-any definitions in `/GL` take
 precedence over native pick-any definitions, including when the native
-object appears first. Conflicting strong definitions cause an error.
+object appears first. When a selected native object also defines a
+template or inline function, Bald marks the IR definition externally
+callable. Otherwise C2 can specialize the function for a constant seen
+only in IR, breaking native calls with different arguments. Conflicting
+strong definitions cause an error.
 
 For a function import, `hook` is executable code and `__imp_hook` is the
 address slot read by an indirect call. A code import can satisfy both
@@ -212,7 +221,10 @@ local pointer, so callers never load instruction bytes as a pointer.
 
 The automatic path infers console, GUI and wide entry points from active
 definitions. A CRT reference can pull an application entry point from an
-archive. DLL tests check the effect of the actual process attach callback.
+archive. Native startup routines in default libraries can reference further
+`/GL` members. A startup library can supply its own native `DllMain` stub
+before an unrelated lazy callback is selected. DLL tests check the effect
+of the actual process attach callback.
 For delayed imports, the compiler can select `__delayLoadHelper2` from IR
 and the PE writer checks for the helper when an import survives. Tests
 cover local and imported targets, anti-dependencies and the unload table.
@@ -330,7 +342,8 @@ python scripts/probe-msvc-ltcg.py --bald target\debug\bald-pe.exe --backend "$li
 
 On x64 automatic `/LTCG` also tests weak externals, conflicting
 definitions, library discovery and reuse across edits. Add `--runtime`
-for CRT startup and delayed imports. Add `--bigobj`
+for CRT startup, delayed imports and mixed C++ templates with RTTI and
+shared inline storage. Add `--bigobj`
 with `--pdbutil` to compile 34,000 functions across 17 `/GL /Z7` modules,
 call through a native function table and compare PDB counts against LINK.
 
@@ -387,7 +400,9 @@ compilation, PE verification and execution. Every zlib executable must
 pass the compression example. Every Ninja executable must report the
 expected version and dry-run a build. A separate two-way comparison
 reuses one output name per linker, alternates order and checks that C2
-reports zero functions recompiled on every measured link. Add
+reuses at least 99% of functions on every measured link. The two linkers
+occasionally regenerated one of Ninja's 4,305 functions on unchanged inputs
+under Wine. The smaller controlled test still requires zero. Add
 `--pdbutil llvm-pdbutil.exe` to also verify debug records across a real
 edit of zlib's example. The focused workflow runs these tests on its
 pinned toolset, then validates the runner's newest complete x64 toolset.
@@ -442,7 +457,7 @@ members on demand with `/OPT:REF,ICF`. The whole mode links the full consumer
 with `/WHOLEARCHIVE` on each package library and `/OPT:NOREF,NOICF`.
 The default mode names each package through `/DEFAULTLIB` and locates it
 with `/LIBPATH`. The warm mode repeats this test with `/LTCG:INCREMENTAL`
-and checks that the compiler reuses every function after the warmup.
+and checks for at least 99% reuse after the warmup.
 Each mode alternates the linker order, discards one warmup pair and runs
 every executable. Only the warmup uses `/time` (Bald) or `/time+` (LINK).
 Bald reports input preparation (`pe-ltcg-inputs`), compiler setup and member

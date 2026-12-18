@@ -10,6 +10,49 @@ use bald_codeview_types::{cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
 use rustc_hash::FxHashSet;
 
+/// A data-only edit can change the IOBJ while C2 keeps the previous IPDB.
+/// Check the section and symbol slots that database can refer to before
+/// associating it with a new object. C2 can compact debug streams when
+/// copying functions, so raw file offsets and debug lengths may differ.
+pub fn compatible(previous: &[u8], next: &[u8]) -> bool {
+    use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, Reloc};
+    let (Ok(old), Ok(new)) = (CoffObject::parse("previous.iobj", previous), CoffObject::parse("generated.iobj", next))
+    else {
+        return false;
+    };
+    if old.header.machine != new.header.machine
+        || old.sections.len() != new.sections.len()
+        || old.symbols.len() != new.symbols.len()
+    {
+        return false;
+    }
+    let reloc = |r: Reloc| (r.virtual_address, r.symbol, r.rtype);
+    for (i, (a, b)) in old.sections.iter().zip(&new.sections).enumerate() {
+        let name = old.section_name_at(i);
+        if name != new.section_name_at(i) || a.characteristics != b.characteristics {
+            return false;
+        }
+        if name == SYMBOLS || name == super::TYPES {
+            continue;
+        }
+        if a.contribution_size() != b.contribution_size()
+            || !old.relocs(i).map(reloc).eq(new.relocs(i).map(reloc))
+            || (a.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) != 0
+                && old.section_data(a) != new.section_data(b))
+        {
+            return false;
+        }
+    }
+    old.symbols.iter().zip(&new.symbols).all(|(a, b)| {
+        a.value == b.value
+            && a.section_number == b.section_number
+            && a.storage_class == b.storage_class
+            && a.aux_count == b.aux_count
+            && a.sym_type == b.sym_type
+            && old.symbol_name(a) == new.symbol_name(b)
+    })
+}
+
 const CALLERS: u16 = 0x115b;
 const INLINEES: u16 = 0x1168;
 
@@ -121,6 +164,40 @@ mod tests {
         put(&mut obj, 120, 1);
         put(&mut obj, 124, 0x80000003);
         obj
+    }
+
+    #[test]
+    fn data_only_edits_can_share_an_ipdb_but_new_slots_or_code_cannot() {
+        // One section, one ADDR32 relocation, one external symbol.
+        let mut old = vec![0u8; 96];
+        old[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
+        put(&mut old, 8, 74);
+        put(&mut old, 12, 1);
+        old[20..25].copy_from_slice(b".data");
+        put(&mut old, 36, 4);
+        put(&mut old, 40, 60);
+        put(&mut old, 44, 64);
+        old[52] = 1;
+        put(&mut old, 56, 0xc0000040);
+        old[72] = 2;
+        old[74] = b'a';
+        old[86] = 1;
+        old[90] = 2;
+        put(&mut old, 92, 4);
+        let mut edited = old.clone();
+        put(&mut edited, 60, 42);
+        assert!(super::compatible(&old, &edited));
+        for offset in [0, 20, 56, 64, 72, 74, 82, 90] {
+            let mut changed = edited.clone();
+            changed[offset] ^= 1;
+            assert!(!super::compatible(&old, &changed), "offset {offset}");
+        }
+        assert!(!super::compatible(&old, &edited[..74]));
+        for bytes in [&mut old, &mut edited] {
+            bytes[20..25].copy_from_slice(b".text");
+            put(bytes, 56, 0x60000020);
+        }
+        assert!(!super::compatible(&old, &edited));
     }
 
     #[test]

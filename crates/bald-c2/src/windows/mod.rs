@@ -361,9 +361,13 @@ pub(super) fn generate(
     let roots = Handles { vtable: &TABLE, values: &keys };
     let empty = Handles { vtable: &TABLE, values: &[] };
     let arg = wide(if inputs.dll { "-GD" } else { "-GA" })?;
+    // The CRT's selected operator new carries /ThrowingNew. A user
+    // replacement or nothrownew.obj must not inherit this assumption.
+    let throwing = wide("-ThrowingNew")?;
+    let args = [arg.as_ptr(), throwing.as_ptr()];
     let (mut modules, mut extra, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
-    call!(generator,15,1=>u32,&arg.as_ptr()=>*const *const u16,&roots=>&Handles,
+    call!(generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
         &empty=>&Handles,&empty=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
     phase("pe-c2-codegen");

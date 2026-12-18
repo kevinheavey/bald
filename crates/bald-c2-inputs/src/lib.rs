@@ -24,6 +24,7 @@ pub struct Unit {
     pub token: Option<Box<[u32; 3]>>,
     pub defines: Vec<Name>,
     libraries: Vec<Name>,
+    options: Vec<Name>,
     references: Vec<Name>,
     alternates: Vec<Name>,
     weak: Vec<(Name, u8)>,
@@ -108,7 +109,7 @@ impl Inputs {
                         ..Unit::default()
                     });
                 }
-                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' => {
+                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated symbol")?;
                     ensure!(end != 0, "empty input symbol");
                     let name = Name::from(&data[..end]);
@@ -124,6 +125,10 @@ impl Inputs {
                             ensure!((1..=4).contains(&search), "invalid weak search");
                             owner.weak.push((name, search));
                         }
+                        b'T' => {
+                            ensure!(current, "unexpected image directive");
+                            owner.options.push(name);
+                        }
                         b'L' => {
                             ensure!(discover, "unexpected default library directive");
                             owner.libraries.push(name);
@@ -136,6 +141,16 @@ impl Inputs {
                 _ => anyhow::bail!("invalid input record"),
             }
         }
+    }
+}
+
+/// The native CRT archive supplies a default process-attach callback
+/// alongside its startup routine on each target.
+pub fn dll_callback(startup: &[u8]) -> Option<&'static [u8]> {
+    match startup {
+        b"_DllMainCRTStartup" => Some(b"DllMain"),
+        b"__DllMainCRTStartup@12" => Some(b"_DllMain@12"),
+        _ => None,
     }
 }
 
@@ -161,7 +176,7 @@ impl Weak {
 
 #[derive(Default)]
 pub struct Graph {
-    probe_startup: Option<Name>,
+    pub throwing_new: bool,
     startup: Option<Startup>,
     i386: bool,
     legacy: bool,
@@ -258,10 +273,6 @@ impl Graph {
         request.append(&mut self.libraries);
         // Keep large CRT indexes in the driver. Ask only for entries
         // that can satisfy an outstanding request, in request order.
-        if let Some(name) = &self.probe_startup {
-            request.extend_from_slice(name);
-            request.push(0);
-        }
         for name in &self.missed {
             if self.defined.contains(name) {
                 continue;
@@ -288,6 +299,12 @@ impl Graph {
             }
         }
         self.defined.extend(unit.defines.iter().cloned());
+        if !unit.ir {
+            // A native COMDAT can also have a definition in IR. Its callers
+            // refer to a defined symbol, not an undefined external. C2 must
+            // preserve their ABI and cannot specialize for the IR calls alone.
+            self.external.extend(unit.defines.iter().cloned());
+        }
         self.native(unit)
     }
 
@@ -297,6 +314,10 @@ impl Graph {
         }
         for (name, search) in &unit.weak {
             self.weak_reference(name.clone(), *search, None);
+        }
+        for option in &unit.options {
+            let i = option.iter().position(|&b| b == b':').context("missing C2 option value")?;
+            self.image_option(&option[..i], &option[i + 1..])?;
         }
         for rule in &unit.alternates {
             self.alternate(rule)?;
@@ -359,6 +380,40 @@ impl Graph {
         }
     }
 
+    fn image_option(&mut self, key: &[u8], value: &[u8]) -> Result<()> {
+        if key.eq_ignore_ascii_case(b"export") {
+            if let Some(local) = bald_pe_symbol_plan::coff_local_export_target(value) {
+                // Unlike command-line exports these are COFF spellings.
+                self.reference(Name::from(local), true, true);
+            }
+        } else if key.eq_ignore_ascii_case(b"entry") {
+            ensure!(!value.is_empty(), "empty LTCG entry point");
+            // Match the native lld-link driver. Even an overridden entry
+            // directive keeps its symbol live, but the command line wins.
+            self.startup = None;
+            let name = if self.i386 && value[0] != b'?' {
+                Name::from([b"_".as_slice(), value].concat())
+            } else {
+                Name::from(value)
+            };
+            self.reference(name, true, true);
+        } else if key.eq_ignore_ascii_case(b"subsystem")
+            && matches!(self.startup, Some(Startup::Infer | Startup::Gui | Startup::Console))
+        {
+            let name = value.split(|&b| b == b',').next().unwrap_or_default();
+            self.startup = Some(if name.eq_ignore_ascii_case(b"windows") {
+                Startup::Gui
+            } else if name.eq_ignore_ascii_case(b"default") {
+                Startup::Infer
+            } else {
+                Startup::Console
+            });
+        } else if key.eq_ignore_ascii_case(b"throwingnew") {
+            self.throwing_new = true;
+        }
+        Ok(())
+    }
+
     pub fn directives(&mut self, text: &[u8]) -> Result<()> {
         let mut quoted = false;
         let mut token = Vec::new();
@@ -368,11 +423,10 @@ impl Graph {
             } else if ch != 0 && (quoted || !ch.is_ascii_whitespace()) {
                 token.push(ch);
             } else {
-                if matches!(token.first(), Some(b'/' | b'-'))
-                    && let Some(i) = token.iter().position(|&b| b == b':')
-                {
-                    let key = &token[1..i];
-                    let value = &token[i + 1..];
+                if matches!(token.first(), Some(b'/' | b'-')) {
+                    let mut option = token[1..].splitn(2, |&b| b == b':');
+                    let key = option.next().unwrap_or_default();
+                    let value = option.next().unwrap_or_default();
                     if key.eq_ignore_ascii_case(b"alternatename") {
                         self.alternate(value)?;
                     } else if key.eq_ignore_ascii_case(b"include") {
@@ -383,6 +437,8 @@ impl Graph {
                             .any(|name| key.eq_ignore_ascii_case(name))
                     {
                         self.library(Name::from(token.as_slice()));
+                    } else {
+                        self.image_option(key, value)?;
                     }
                 }
                 token.clear();
@@ -404,7 +460,7 @@ impl Graph {
         let gui = match choice {
             Startup::Dll => {
                 let name = if self.i386 { "__DllMainCRTStartup@12" } else { "_DllMainCRTStartup" };
-                self.startup_reference(Name::from(name.as_bytes()), true);
+                self.reference(Name::from(name.as_bytes()), true, true);
                 return;
             }
             Startup::Console => false,
@@ -421,24 +477,7 @@ impl Graph {
             "mainCRTStartup"
         };
         let name = if self.i386 { Name::from(format!("_{name}").into_bytes()) } else { Name::from(name.as_bytes()) };
-        self.startup_reference(name, if gui { win || wwin } else { main || wide });
-    }
-
-    fn startup_reference(&mut self, name: Name, has_entry: bool) {
-        // An implicit native CRT startup is already a root of the final
-        // native link. Once the application entry is known, traversing
-        // the CRT here duplicates that work and can pull an unrelated
-        // DllMain from a user archive ahead of the CRT's own default.
-        // Still look for a /GL startup in default libraries. Explicit
-        // startup providers and independent references are ordinary roots.
-        if has_entry && self.discover && self.lookup(&name).is_none() && !self.requested.contains_key(&name) {
-            self.external.insert(name.clone());
-            if !self.defined.contains(&name) {
-                self.probe_startup = Some(name);
-            }
-        } else {
-            self.reference(name, true, true);
-        }
+        self.reference(name, true, true);
     }
 
     fn lookup(&self, name: &[u8]) -> Option<usize> {
@@ -457,6 +496,23 @@ impl Graph {
                 let strong = self.requested[&name];
                 if policy.is_none_or(|p| p.search_library(self.legacy, strong)) {
                     if let Some(i) = self.lookup(&name) {
+                        // LINK can satisfy the startup member's new reference
+                        // within the same archive, before revisiting earlier
+                        // lazy libraries. An independent reference (including
+                        // /INCLUDE) has already established its own order.
+                        if !units[i].ir
+                            && let Some(callback) = dll_callback(&name)
+                            && !self.requested.contains_key(callback)
+                            && !self.defined.contains(callback)
+                            && let Some(peer) = units.iter().position(|u| {
+                                u.input == units[i].input
+                                    && !u.eager
+                                    && !u.ir
+                                    && u.defines.iter().any(|n| &**n == callback)
+                            })
+                        {
+                            self.index.insert(Name::from(callback), peer);
+                        }
                         if let Some(p) = policy
                             && !units[i].ir
                         {
@@ -489,14 +545,6 @@ impl Graph {
                 }
                 if policy.is_some_and(|p| p.target.is_some()) || self.alternates.contains_key(&name) {
                     self.pending.push_back(name);
-                }
-            }
-            if let Some(name) = &self.probe_startup
-                && let Some(i) = self.lookup(name)
-            {
-                self.probe_startup = None;
-                if units[i].ir {
-                    return Some(i);
                 }
             }
             if self.deferred.is_empty()
@@ -617,6 +665,44 @@ mod tests {
         graph.select(0, &inputs.units[0]).unwrap();
         assert!(graph.next_member(&inputs.units).is_none());
         assert!(!graph.external.contains(b"alternate".as_slice()));
+    }
+
+    #[test]
+    fn image_directives_work_with_library_search_disabled() {
+        let inputs =
+            Inputs::parse(b"BC26\x4c\x01\x00\x14Tentry:custom\0Texport:public=_internal,DATA\0Tthrowingnew:\0!")
+                .unwrap();
+        let mut graph = Graph::new(&inputs, false).unwrap();
+        assert!(graph.throwing_new && !inputs.discover);
+        assert!(graph.external.contains(b"_custom".as_slice()));
+        assert!(graph.external.contains(b"_internal".as_slice()));
+        graph.directives(b"/DEFAULTLIB:unused /EXPORT:fwd=other.func").unwrap();
+        assert!(graph.next_member(&inputs.units).is_none());
+        assert!(graph.take_libraries().is_none());
+        assert!(!graph.external.contains(b"other.func".as_slice()));
+        assert!(parse(b"Tentry:custom\0!").is_err());
+        assert!(Inputs::parse(b"BC26\x64\x86\0\x14L/defaultlib:x\0!").is_err());
+    }
+
+    #[test]
+    fn dll_startup_prefers_its_own_callback_unless_already_requested() {
+        for force in [false, true] {
+            let mut inputs = Inputs::parse(b"BC26\x64\x86\x01\x04!").unwrap();
+            for (input, ir, name) in [(0, true, "DllMain"), (1, false, "_DllMainCRTStartup"), (1, false, "DllMain")] {
+                inputs.units.push(Unit { input, ir, defines: vec![Name::from(name.as_bytes())], ..Unit::default() });
+            }
+            inputs.units[1].references.push(Name::from(b"DllMain".as_slice()));
+            let mut graph = Graph::new(&inputs, false).unwrap();
+            if force {
+                graph.directives(b"/include:DllMain").unwrap();
+            }
+            let mut selected = Vec::new();
+            while let Some(i) = graph.next_member(&inputs.units) {
+                selected.push(i);
+                graph.select(i, &inputs.units[i]).unwrap();
+            }
+            assert_eq!(selected, if force { [0, 1] } else { [1, 2] });
+        }
     }
 
     #[test]
