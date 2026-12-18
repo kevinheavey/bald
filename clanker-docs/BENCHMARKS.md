@@ -897,6 +897,17 @@ inventory `scripts/corpora/mold-readme.json.gz`). The workloads are about
 133.1 GiB; upstream recommends 200 GiB of free ext4 and 64 GiB of RAM. All 21
 also complete sequentially with 16 GiB of RAM on a 20 GiB scratch volume.
 
+With `--download` and no archive at `--archive`, each requested workload
+published in the `mold-readme-linux-x64` release of
+[bald-artifacts](https://github.com/kevinheavey/bald-artifacts) (pinned in
+`scripts/artifacts.json`) downloads on its own, with no credentials and
+without Zenodo; only workloads not yet published fall back to the whole
+archive. `--workload NAME` (repeatable) prepares a subset. Published so
+far: `clang-debug` and `clang-release`. The Ubuntu 24.04 system files those
+links name (glibc, libgcc, libstdc++, zlib, zstd) are published as captured,
+with their exact Ubuntu source packages, copyright files and license texts
+in the same release's `system-sources-noble` artifact.
+
 ```sh
 uv run --script scripts/prepare-large-cpp-corpus.py \
   --archive /path/to/bench.tar.gz --destination /path/to/corpus --download

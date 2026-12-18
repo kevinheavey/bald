@@ -198,6 +198,20 @@
    "sha256": "246fc27dd0e24b61c5b39bcb3b66306f31555ebc6041ee04de09408b3820e733"
   }
  },
+ "mold-readme-linux-x64": {
+  "clang-debug": {
+   "manifest": "clang-debug-ceb424118bd10349.json",
+   "sha256": "7996d1d26a3b24bfec250bade40165d17be5fe87f17d49c47a19b00fd7be8f53"
+  },
+  "clang-release": {
+   "manifest": "clang-release-badece7289575e94.json",
+   "sha256": "d9f1dd49100cece54e5955046a979f93b383a64808fc9d8f67b5c16628e0ccca"
+  },
+  "system-sources-noble": {
+   "manifest": "system-sources-noble-0f421211b2e6dce8.json",
+   "sha256": "8eb9ad80a69b6d8ae587f3dbb3993fd37c5c461f2e354e1f7afb122faa862c06"
+  }
+ },
  "sources-any": {
   "binutils-2.44": {
    "manifest": "binutils-2.44-2.44.json",

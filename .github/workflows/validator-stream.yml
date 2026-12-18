@@ -1,7 +1,9 @@
 name: Linux validator streamed workload
 
-# One original link on a GitHub-hosted runner. Keep this manual because
-# even a single workload requires reading the complete 27 GB archive.
+# One original link on a GitHub-hosted runner. A workload published in
+# bald-artifacts (scripts/artifacts.json, mold-readme-linux-x64) is fetched
+# alone; any other still streams the complete 27 GB Zenodo archive, so this
+# stays manual.
 on:
   workflow_dispatch:
     inputs:
@@ -44,7 +46,7 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          packages: time
+          packages: time python3-zstandard
       - name: Build tools and exercise the stream with miniature inputs
         run: |
           cargo build --locked --release -p bald-elf -p bald-validate
@@ -58,12 +60,19 @@ jobs:
           WORKLOAD: ${{ inputs.workload }}
         run: |
           set -euo pipefail
-          url=$(PYTHONPATH=scripts python3 -c 'from large_cpp_corpus import ARCHIVE_URL; print(ARCHIVE_URL)')
-          curl --proto '=https' --fail --location --show-error --silent "$url" |
-            python3 scripts/validator-corpus.py --archive - --workload "$WORKLOAD" \
-              --linker target/release/bald-elf --snapshot target/release/examples/link_snapshot \
-              --validator target/release/bald-validate --timeout 1800 --runs 3 \
-              --json "$RUNNER_TEMP/workload.json"
+          tools=(--linker target/release/bald-elf --snapshot target/release/examples/link_snapshot
+                 --validator target/release/bald-validate --timeout 1800 --runs 3
+                 --json "$RUNNER_TEMP/workload.json")
+          if python3 -c 'import json, os, sys
+          sys.exit(os.environ["WORKLOAD"] not in json.load(open("scripts/artifacts.json")).get("mold-readme-linux-x64", {}))'; then
+            python3 scripts/prepare-large-cpp-corpus.py --download --workload "$WORKLOAD" \
+              --archive "$RUNNER_TEMP/unused/bench.tar.gz" --destination "$RUNNER_TEMP/corpus"
+            python3 scripts/validator-corpus.py --inputs "$RUNNER_TEMP/corpus/bench" --workload "$WORKLOAD" "${tools[@]}"
+          else
+            url=$(PYTHONPATH=scripts python3 -c 'from large_cpp_corpus import ARCHIVE_URL; print(ARCHIVE_URL)')
+            curl --proto '=https' --fail --location --show-error --silent "$url" |
+              python3 scripts/validator-corpus.py --archive - --workload "$WORKLOAD" "${tools[@]}"
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:

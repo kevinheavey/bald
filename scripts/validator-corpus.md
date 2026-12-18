@@ -58,7 +58,12 @@ control and overall result for each workload. `requested` and
 A report containing `in_progress` is an incomplete checkpoint. The harness
 saves completed rows before starting each subsequent workload.
 
-To limit local storage, replace `--inputs /path/to/corpus/bench` with
+To prepare just the workloads you check, run
+`scripts/prepare-large-cpp-corpus.py --download --workload NAME` (see
+[BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#large-c-corpus)): workloads
+published in bald-artifacts download on their own, without Zenodo.
+
+Without a prepared corpus, replace `--inputs /path/to/corpus/bench` with
 `--archive /path/to/bench.tar.gz`. This reads the archive once per selected
 workload. For a single workload, `--archive - --workload clang-release` reads
 the archive from standard input. The script extracts just that workload under
@@ -98,8 +103,10 @@ For one workload without the dedicated runner, dispatch the
 gh workflow run validator-stream.yml --ref main -f workload=clang-release
 ```
 
-Each dispatch reads the entire 27 GB archive from Zenodo on a GitHub-hosted
-runner. Only the selected workload is extracted. The job checks the pins
+A workload published in bald-artifacts (`clang-debug` and `clang-release`
+so far) is fetched alone from there and checked against its pins. Any other
+dispatch reads the entire 27 GB archive from Zenodo on a GitHub-hosted
+runner, and only the selected workload is extracted. The job checks the pins
 and stale-input control described above and uploads the JSON report.
 The other six rows remain unmeasured. Large debug links can exceed the
 hosted runner's memory or temporary space.
