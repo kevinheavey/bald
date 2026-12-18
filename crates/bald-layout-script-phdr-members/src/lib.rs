@@ -214,7 +214,12 @@ fn collect_for<const LLD: bool>(
         // a LOAD alive. GNU strips them and unused linker-generated tables.
         // LLD adds each kept description to its headers too: an empty
         // `.tdata` still starts the thread block and gives it its alignment.
-        let kept = output.inputs.any() || own.is_some();
+        // LLD discards a description holding only input patterns once its
+        // empty linker-made sections are gone (`isDiscardable`).
+        let kept = output.inputs.any()
+            || own.is_some_and(|os| {
+                !LLD || os.body.iter().any(|item| !matches!(item, bald_script_sections::SecCommand::Input(_)))
+            });
         if (output.size == 0 && !(include_empty && LLD && kept) || unassigned_noload)
             && (LLD || unassigned_noload || !gnu_empty_member(output, own))
         {

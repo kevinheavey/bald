@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::{available, bald_ok, clang_object};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, readelf_ok, x86_64_host};
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
-use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
+use bald_test_support_elf::elf_script::{load_segments, section_table, symbol_value, system_ld};
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_host_tools::skip_unless;
 use std::path::{Path, PathBuf};
@@ -8842,4 +8842,48 @@ fn lld_flag_narrowed_class_reference_places_its_members() {
         &["-flavor", "ld.lld", "--no-fork"],
     );
     assert_eq!(contents(&exe, ".rodata"), [1, 4, 3]);
+}
+
+/// An INSERT script adds to GNU ld's default script, so a section-ordering
+/// file can still name the default `.text`. Bald took the script as replacing
+/// the default and refused `.text` as missing.
+#[test]
+fn gnu_section_ordering_file_with_an_insert_script() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.section .text._start,\"ax\"\n_start: ret\n.section .text.f2,\"ax\"\n.globl f2\nf2: ret\n\
+         .section .text.f1,\"ax\"\n.globl f1\nf1: ret\n.data\n.quad 1\n",
+    );
+    let order = t.write("order.txt", ".text : { *(.text.f2) }\n");
+    let exe = link_ok(
+        &t,
+        "ordering_insert",
+        "SECTIONS { .extra : { LONG(1) } } INSERT AFTER .data;\n",
+        &["-flavor", "ld.bfd", &format!("--section-ordering-file={}", order.display())],
+    );
+    assert!(sym(&exe, "f2") < sym(&exe, "_start"));
+    assert!(sym(&exe, "_start") < sym(&exe, "f1"));
+}
+
+/// LLD discards an empty linker-made section's description (here `.got`
+/// past a reserved MMIO window, as in Rust bare-metal kernels). Bald kept it
+/// in its PHDRS LOAD and stored `.bss` and the whole window in the file.
+#[test]
+fn lld_empty_linker_made_section_does_not_stretch_its_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 32\n");
+    let exe = link_ok(
+        &t,
+        "lld_empty_got_load",
+        "PHDRS { text PT_LOAD; data PT_LOAD; }\n\
+         SECTIONS { . = 0x10000; .text : { *(.text) } :text\n\
+         . = ALIGN(0x1000); .data : { *(.data) } :data\n\
+         .bss (NOLOAD) : { *(.bss) } :data\n\
+         . += 0x800000;\n\
+         .got : { *(.got) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let loads = load_segments(&exe);
+    assert!(loads.iter().all(|&(_, _, filesz, memsz)| filesz <= 0x1000 && memsz <= 0x1000), "{loads:x?}");
 }
