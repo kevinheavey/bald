@@ -11,7 +11,10 @@ use std::rc::Rc;
 type Key = *const c_void;
 type Name = Rc<[u8]>;
 
+pub mod owners;
+
 struct Definition {
+    module: u32,
     key: Key,
     common: bool,
     pick_any: bool,
@@ -19,6 +22,8 @@ struct Definition {
 
 #[derive(Default)]
 pub struct Symbols {
+    modules: Vec<u64>,
+    locals: Map<Name, u32>,
     definitions: Map<Name, Definition>,
     imports: Set<Name>,
     references: Vec<(Name, Key)>,
@@ -31,12 +36,21 @@ pub struct Symbols {
 
 #[derive(Default)]
 pub struct Lists {
+    pub owners: owners::Owners,
     pub external: Vec<Key>,
     pub imported: Vec<Key>,
     pub discarded: Vec<Key>,
 }
 
 impl Symbols {
+    /// Record the input order of the /GL units passed to C2. Its opaque
+    /// tokens are valid for this call only and never leave the backend.
+    pub fn module(&mut self, token: Key) -> Result<()> {
+        self.modules.push(token as usize as u64);
+        u32::try_from(self.modules.len())?;
+        Ok(())
+    }
+
     pub fn import(&mut self, name: Name) -> Result<()> {
         ensure!(
             !self.definitions.contains_key(&name),
@@ -60,6 +74,19 @@ impl Symbols {
         self.protected.push(target);
     }
 
+    pub fn local_name(&mut self, name: Name) {
+        // A static can have the same spelling in unrelated modules.
+        let index = self.modules.len() as u32;
+        self.locals
+            .entry(name)
+            .and_modify(|old| {
+                if *old != index {
+                    *old = 0;
+                }
+            })
+            .or_insert(index);
+    }
+
     pub fn local(&mut self, key: Key) {
         // Includes the compiler's initializer and termination records.
         self.pending.push(key);
@@ -70,7 +97,7 @@ impl Symbols {
         if common || !matches!(selection, 1 | 2 | 6) {
             self.pending.push(key);
         }
-        let candidate = Definition { key, common, pick_any: selection == 2 };
+        let candidate = Definition { module: self.modules.len() as u32, key, common, pick_any: selection == 2 };
         match self.definitions.entry(name.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(candidate);
@@ -129,7 +156,7 @@ impl Symbols {
             }
         }
         if !gc || self.incomplete {
-            return lists;
+            return lists.finish(self.modules, self.locals, self.definitions);
         }
         self.pending.extend(&lists.external);
         for name in self.protected {
@@ -147,7 +174,16 @@ impl Symbols {
             }
         }
         lists.discarded.extend(self.definitions.values().filter(|d| !live.contains(&d.key)).map(|d| d.key));
-        lists
+        lists.finish(self.modules, self.locals, self.definitions)
+    }
+}
+
+impl Lists {
+    fn finish(mut self, modules: Vec<u64>, locals: Map<Name, u32>, definitions: Map<Name, Definition>) -> Self {
+        if modules.len() > 1 {
+            self.owners = owners::Owners::new(modules, locals, definitions);
+        }
+        self
     }
 }
 
@@ -181,6 +217,43 @@ mod tests {
         s.weak_target(name("weak"));
         s.dependencies(key(7), 1).unwrap()[0] = key(8);
         s
+    }
+
+    #[test]
+    fn codegen_owners_take_precedence_over_public_and_local_names() {
+        let mut symbols = Symbols::default();
+        symbols.module(key(0x198)).unwrap();
+        symbols.define(name("vtable"), key(1), false, 2).unwrap();
+        symbols.local_name(name("local"));
+        symbols.local_name(name("ambiguous"));
+        symbols.module(key(0x124)).unwrap();
+        symbols.local_name(name("ambiguous"));
+        symbols.local_name(name("other"));
+        let mut owners = symbols.resolve(&Set::default(), false).owners;
+        let code = [0x124u32, 0, 3].map(u32::to_le_bytes).concat();
+        let data = [0x198u32, 0, 2].map(u32::to_le_bytes).concat();
+        owners.collect(6, &code, &data).unwrap();
+        owners.comdat(1, false, b"vtable");
+        owners.comdat(2, true, b"other");
+        owners.comdat(3, false, b"vtable");
+        owners.comdat(4, true, b"local");
+        owners.comdat(5, true, b"ambiguous");
+        owners.comdat(6, true, b"other");
+        assert_eq!(owners.finish(), [2u32, 1, 1, 2, 1, 0, 2].map(u32::to_le_bytes).concat());
+        assert!(!graph().resolve(&Set::default(), true).owners.needed());
+    }
+
+    #[test]
+    fn unknown_tokens_bad_sections_and_conflicts_are_rejected() {
+        let pairs = |token: u32, section: u32| [token, 0, section].map(u32::to_le_bytes).concat();
+        let mut s = Symbols::default();
+        s.module(key(1)).unwrap();
+        s.module(key(2)).unwrap();
+        let mut owners = s.resolve(&Set::default(), true).owners;
+        for invalid in [vec![1], pairs(3, 1), pairs(1, 0), pairs(2, 3)] {
+            assert!(owners.collect(2, &invalid, &[]).is_err());
+        }
+        assert!(owners.collect(2, &pairs(1, 1), &pairs(2, 1)).is_err());
     }
 
     #[test]

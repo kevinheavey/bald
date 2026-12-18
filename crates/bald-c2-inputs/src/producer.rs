@@ -4,25 +4,41 @@
 use crate::Unit;
 use anyhow::{Context, Result, ensure};
 
-fn producer(object: &[u8]) -> Option<[u16; 4]> {
+fn section<'a>(object: &'a [u8], name: &[u8; 8]) -> Option<&'a [u8]> {
     // Anonymous COFF header, then a second COFF header with section offsets
-    // relative to the payload. Recognize only the observed .cil$gl format.
+    // relative to the payload.
     let body = object.get(32..)?;
     let count = u16::from_le_bytes(body.get(2..4)?.try_into().ok()?) as usize;
     let optional = u16::from_le_bytes(body.get(16..18)?.try_into().ok()?) as usize;
     let headers = body.get(20 + optional..)?.get(..count * 40)?;
-    let section = headers.as_chunks::<40>().0.iter().find(|s| &s[..8] == b".cil$gl\0")?;
+    let section = headers.as_chunks::<40>().0.iter().find(|s| &s[..8] == name)?;
     let size = u32::from_le_bytes(section[16..20].try_into().ok()?) as usize;
     let offset = u32::from_le_bytes(section[20..24].try_into().ok()?) as usize;
-    let record = body.get(offset..)?.get(..size)?.get(..22)?;
+    body.get(offset..)?.get(..size)
+}
+
+fn producer(object: &[u8]) -> Option<[u16; 4]> {
+    let record = section(object, b".cil$gl\0")?.get(..22)?;
     if record[0] != 0x11 || record[12..16] != [0x32, 3, 0, 0] || record[18] != 0x80 {
         return None;
     }
     Some([record[16].into(), record[17].into(), u16::from_le_bytes([record[19], record[20]]), record[21].into()])
 }
 
+// A type server (LF_TYPESERVER2) replaces the embedded type stream.
+// Skip PDB initialization only for a recognized C13 prefix followed by
+// a short, local first type record. Long lengths and unfamiliar layouts
+// take the same conservative path as an external PDB.
+fn embedded_types(data: &[u8]) -> bool {
+    let [12, 0 | 1, 10, 0, 3, 4, 4, 0, 0, 0, 11, size, lo, hi, ..] = data else { return false };
+    (2..128).contains(size)
+        && data.len() >= 12 + usize::from(*size)
+        && matches!(u16::from_le_bytes([*lo, *hi]), 0x1001 | 0x1002 | 0x1201 | 0x1504 | 0x1505 | 0x1509)
+}
+
 impl Unit {
-    pub fn check_producer(&self, input: &[u8], expected: [u16; 4]) -> Result<()> {
+    /// Check the selected member and report whether it may need the PDB service.
+    pub fn check_producer(&self, input: &[u8], expected: [u16; 4]) -> Result<bool> {
         let bytes = input
             .get(self.offset as usize..)
             .and_then(|b| b.get(..self.size as usize))
@@ -39,13 +55,28 @@ impl Unit {
                 self.offset
             );
         }
-        Ok(())
+        Ok(expected[1] >= 50 || !section(bytes, b".cil$db\0").is_some_and(embedded_types))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Unit, producer};
+
+    #[test]
+    fn only_known_embedded_records_can_skip_the_type_server() {
+        let mut bytes = [12, 0, 10, 0, 3, 4, 4, 0, 0, 0, 11, 6, 1, 18, 0, 0, 0, 0];
+        assert!(super::embedded_types(&bytes));
+        for n in 0..bytes.len() {
+            assert!(!super::embedded_types(&bytes[..n]));
+        }
+        bytes[12..14].copy_from_slice(&0x1515u16.to_le_bytes());
+        assert!(!super::embedded_types(&bytes));
+        bytes[12..14].copy_from_slice(&0x1509u16.to_le_bytes());
+        assert!(super::embedded_types(&bytes));
+        bytes[11] = 0x80;
+        assert!(!super::embedded_types(&bytes));
+    }
 
     #[test]
     fn checks_the_member_range_and_version_before_codegen() {

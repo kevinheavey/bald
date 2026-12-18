@@ -8,7 +8,7 @@ use std::process::Command;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows;
 
-use bald_c2_inputs::resolver::Resolver;
+use bald_c2_inputs::resolver::{Generated, Resolver};
 
 // Only a trusted x64 compiler's checked file version can select a
 // locally validated companion. Never search PATH, the IR's directory or
@@ -27,11 +27,6 @@ impl std::fmt::Display for UnknownPatch {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 impl std::error::Error for UnknownPatch {}
-
-pub struct Generated {
-    pub selection: Vec<u8>,
-    pub object: Option<Vec<u8>>,
-}
 
 fn compiler(machine: u16) -> Result<PathBuf> {
     if let Some(path) = bald_env::c2_dll() {
@@ -134,10 +129,5 @@ pub fn generate(
         use std::io::Write as _;
         std::io::stdout().lock().write_all(&result.stdout)?;
     }
-    let read = |name| match fs::read(dir.join(name)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    };
-    Ok(Generated { selection: read("selected.c2")?.unwrap_or_default(), object: read("generated.iobj")? })
+    Generated::read(dir)
 }

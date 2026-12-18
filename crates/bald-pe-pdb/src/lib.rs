@@ -152,6 +152,8 @@ pub fn prepare_types_with_servers<'a>(
 
 #[derive(Default, Clone, Copy)]
 pub struct BuildOptions<'a> {
+    /// Per-module CodeView imports, empty when there are no cross-scope references.
+    pub type_imports: &'a [Vec<bald_pdb_model::TypeImport>],
     /// Linker-defined publics, including when no input object has a module.
     pub publics: &'a [bald_pdb_model::PublicSymbol<'a>],
     pub incremental_inputs: Option<&'a rustc_hash::FxHashSet<String>>,
@@ -345,7 +347,8 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
             par.iter_mut(&mut *modules)
                 .enumerate()
                 .map_par(|par, (i, module)| {
-                    let stream = build_module_stream_keyed(par, module, &name_ids, &merged.maps[i], &merged.ids)
+                    let types = bald_pdb_symbols::ModuleTypes::new(&merged, i, options.type_imports);
+                    let stream = build_module_stream_keyed(par, module, &name_ids, types, &merged.ids)
                         .with_context(|| format!("{}: writing PDB module", module.name));
                     module.release_stream_inputs();
                     if let (Some(hint), Ok(stream)) = (options.size_hint, &stream) {

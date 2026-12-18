@@ -100,6 +100,14 @@ pub struct ImportModule {
     pub characteristics: u32,
 }
 
+/// One DEBUG_S_CROSSSCOPEIMPORTS scope. The owner is a DBI module
+/// index. Its exports name records in that module's own type or ID space.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TypeImport {
+    pub module: usize,
+    pub indices: Vec<u32>,
+}
+
 #[derive(Default)]
 pub struct Module<'a> {
     pub name: String,

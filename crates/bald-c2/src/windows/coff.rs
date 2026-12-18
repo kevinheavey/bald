@@ -18,6 +18,7 @@ struct Section {
     raw: usize,
     aux_size: u32,
     directives: bool,
+    comdat: bool,
     relocations: usize,
 }
 
@@ -38,7 +39,14 @@ fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Re
     })?
 }
 
-pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32, omit_types: bool) -> Result<Vec<u8>> {
+pub(super) fn write(
+    image: Ptr,
+    machine: u16,
+    directives: &[u8],
+    timestamp: u32,
+    omit_types: bool,
+    owners: &mut bald_c2_symbols::owners::Owners,
+) -> Result<Vec<u8>> {
     let count = image.value(4)?;
     let symbols = image.value(7)?;
     let big = count > 0xfeff;
@@ -55,7 +63,7 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32,
     let mut added = false;
     for i in 0..count {
         let s = image.indexed(10, i + 1)?;
-        let mut section = Section { handle: s, raw: 0, aux_size: 0, directives: false, relocations: 0 };
+        let mut section = Section { handle: s, raw: 0, aux_size: 0, directives: false, comdat: false, relocations: 0 };
         let at = header + i as usize * HEADER;
         let is_directive = s.get(14)?.bytes(|data| {
             let name = super::trim(data);
@@ -70,13 +78,14 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32,
             name == b".drectve"
         })?;
         let flags = s.value(4)?;
+        section.comdat = flags & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0;
         put(&mut headers, at + 36, flags);
         let mut size = s.value(3)?;
         let n = s.value(6)?;
-        // LINK leaves the .debug$T slot and original auxiliary size
+        // LINK leaves the .debug$T or .debug$P slot and original auxiliary size
         // intact but writes no payload in a release incremental object.
         // C2's copier still uses the section numbering and .debug$S.
-        if omit_types && n == 0 && &headers[at..at + 8] == b".debug$T" {
+        if omit_types && n == 0 && matches!(&headers[at..at + 8], b".debug$T" | b".debug$P") {
             section.aux_size = size;
             size = 0;
         }
@@ -127,8 +136,20 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32,
     while i < symbols {
         let symbol = records.indexed(4, i)?;
         let mut rec = [0; 20];
+        let storage = symbol.value(6)? as u8;
+        let aux = symbol.value(3)?;
+        let section = symbol.value(4)?;
+        ensure!(section <= count || section >= u32::MAX - 1, "invalid COFF symbol section");
         symbol.get(8)?.bytes(|data| {
             let name = super::trim(data);
+            if owners.active()
+                && aux == 0
+                && matches!(storage, 2 | 3)
+                && (1..=count).contains(&section)
+                && sections[section as usize - 1].comdat
+            {
+                owners.comdat(section, storage == 3, name);
+            }
             if name.len() <= 8 {
                 rec[..name.len()].copy_from_slice(name);
             } else {
@@ -138,14 +159,10 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32,
             }
             Ok::<_, anyhow::Error>(())
         })??;
-        let storage = symbol.value(6)? as u8;
-        let section = symbol.value(4)?;
-        ensure!(section <= count || section >= u32::MAX - 1, "invalid COFF symbol section");
         put(&mut rec, 8, symbol.value(11)?);
         put(&mut rec, 12, section);
         short(&mut rec, width - 4, symbol.value(10)? as u16);
         rec[width - 2] = storage;
-        let aux = symbol.value(3)?;
         ensure!(aux <= 1 && aux < symbols - i, "unsupported auxiliary count");
         rec[width - 1] = aux as u8;
         symtab.extend_from_slice(&rec[..width]);

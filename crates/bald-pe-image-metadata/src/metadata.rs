@@ -7,7 +7,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pe_export as export;
 use bald_pe_pdb as pdb;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_name};
-use bald_pe_write_debug::{ModuleMetadata, collect_pdb_modules_with_metadata};
+use bald_pe_write_debug::{ModuleMetadata, collect_pdb_modules_and_scopes};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::ExportSymbol;
 use rayon::prelude::*;
@@ -338,7 +338,7 @@ pub fn pdb<'a>(
         )
         .ok()
     };
-    let mut modules = collect_pdb_modules_with_metadata(
+    let (mut modules, ltcg) = collect_pdb_modules_and_scopes(
         par,
         objects,
         &prepared.placements,
@@ -492,7 +492,9 @@ pub fn pdb<'a>(
     );
     phase("pe-pdb-synthetic");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
+    let type_imports = ltcg.imports(&pdb_objects)?;
     let build_options = pdb::BuildOptions {
+        type_imports: &type_imports,
         size_hint,
         publics: &linker_publics,
         linker_contributions: &synthetic.contributions,

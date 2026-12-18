@@ -17,4 +17,6 @@ bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
 bald-codeview-types.workspace = true
+bald-pdb-model.workspace = true
+bald-par.workspace = true
 rustc-hash.workspace = true

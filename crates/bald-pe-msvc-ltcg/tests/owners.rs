@@ -1,0 +1,77 @@
+use bald_coff::CoffObject;
+use bald_pe_msvc_ltcg::{Sources, split};
+
+fn put(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+// Two compilands, one untyped and one PCH provider. A separate symbol
+// stream is relocated against the function in section four.
+fn object() -> Vec<u8> {
+    let mut obj = vec![0; 20 + 5 * 40];
+    obj[..4].copy_from_slice(&[0x64, 0x86, 5, 0]);
+    let mut append = |i: usize, name: &[u8], data: &[u8]| {
+        let at = 20 + i * 40;
+        obj[at..at + name.len()].copy_from_slice(name);
+        let offset = obj.len() as u32;
+        put(&mut obj, at + 16, data.len() as u32);
+        put(&mut obj, at + 20, offset);
+        put(&mut obj, at + 36, 0x4210_0040);
+        obj.extend_from_slice(data);
+    };
+    let mut name = [4u32, 0xf1, 10, 0x11010008, 0, 97].map(u32::to_le_bytes).concat();
+    append(0, b".debug$S", &name);
+    name[20] = b'b';
+    append(1, b".debug$S", &name);
+    append(2, b".debug$P", &4u32.to_le_bytes());
+    append(3, b".text", &[0xc3]);
+    append(4, b".debug$S", &4u32.to_le_bytes());
+    let reloc = obj.len() as u32;
+    put(&mut obj, 20 + 4 * 40 + 24, reloc);
+    obj[20 + 4 * 40 + 32] = 1;
+    obj.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0xb, 0]);
+    put(&mut obj, 8, reloc + 10);
+    put(&mut obj, 12, 1);
+    let mut symbol = [0; 18];
+    symbol[0] = b'f';
+    symbol[12] = 4;
+    symbol[16] = 2;
+    obj.extend_from_slice(&symbol);
+    obj.extend_from_slice(&4u32.to_le_bytes());
+    obj
+}
+
+fn owners(count: u32, target: u32) -> Vec<u8> {
+    [count, 0, 0, 0, target, 0].map(u32::to_le_bytes).concat()
+}
+
+#[test]
+fn untyped_module_and_pch_provider_preserve_relocation_owners() {
+    for target in [1, 2] {
+        let mut bytes = object();
+        let split = split(&mut bytes, None, None, &owners(2, target)).unwrap();
+        assert_eq!(split.len(), 2);
+        let objects = [CoffObject::parse("generated", &bytes).unwrap()];
+        let sources = Sources::new(&objects);
+        for (i, data) in split.iter().enumerate() {
+            let part = CoffObject::parse("module", data).unwrap();
+            let mut expected = if i == 0 { vec![0] } else { vec![1, 2] };
+            if i == 1 {
+                assert_eq!(part.section_name_at(1), b".debug$P");
+            }
+            if i + 1 == target as usize {
+                expected.push(4);
+            }
+            assert_eq!(sources.source(&part).unwrap(), Some((0, expected)));
+        }
+    }
+}
+
+#[test]
+fn malformed_fallback_map_cannot_redirect_or_consume_debug_streams() {
+    for data in [owners(2, 0), owners(2, 3), owners(3, 1), vec![0; 5]] {
+        let mut bytes = object();
+        assert!(split(&mut bytes, None, None, &data).is_err());
+        assert_eq!(bytes, object());
+    }
+}
