@@ -128,32 +128,38 @@ its Wine companion returned the expected error in 1,000 repetitions of the
 same missing-symbol test and matched LINK in 300 definition comparisons.
 Treat abnormal process termination as a failed link.
 
-### Validating an installed x64 patch
+### Validating an installed patch
 
-For a trusted x64 toolset outside the table, use its Native Tools
-PowerShell environment with Python and llvm-pdbutil on PATH. Build Bald
-first. From the repository root run
+For a trusted MSVC 19.29 or later patch outside the table, open its
+Native Tools PowerShell for the intended host and target. Use x64 Bald
+with Hostx64 or ARM64 Bald with Hostarm64. Install the corresponding MSVC
+Rust target for the host, and have Python and llvm-pdbutil on PATH.
+Hostx64 targeting ARM64 also needs the Python package Unicorn 2.1.4.
+Build Bald first, then run this from the repository root.
 
 ```powershell
-$env:BALD_C2_DLL = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\c2.dll'
 ./scripts/validate-msvc-c2.ps1 -Bald $bald
 & $bald --flavor lld-link /LTCG /out:app.exe main.obj helper.obj
 ```
 
-The script builds a temporary Rust companion restricted to the installed
-DLL's four version fields and x64. It exercises the private interface in a child process, comparing
-with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
-PDBs. It then tests normal `/LTCG` discovery with an isolated copy of Bald.
-Only after both runs succeed does it install `bald-c2-bc26-x64-<version>.exe`
-beside the specified Bald executable. This location must be writable during
-validation and trusted at link time. For a new x64 patch Bald checks only
-this location for an exact match. Built-in versions always run in process.
-No link command changes are needed.
+The script builds a temporary Rust companion restricted to the host,
+target and four compiler version fields. It checks generated code, PDBs
+and normal discovery with an isolated copy of Bald. The x64 suite also
+tests weak symbols, archives, C++ runtimes and bigobj. The x86 and ARM64
+suites check incremental generation, lazy inputs, per-file code generation
+and C++ runtime images. For Hostx64 targeting ARM64 the script emulates
+the CRT-free entry and checks the C++ images and their debug records.
+The CI suite also runs those images on Windows on Arm.
 
-The companion keeps the private compiler interface in a child process.
-Validation covers the cases in the probe. New compiler interfaces and
-database layouts may require source changes. Repeat validation after
-updating to another unlisted patch.
+Only after the checks pass does the script install the companion beside
+Bald. This directory must be writable during validation and trusted at
+link time. The filename is `bald-c2-bc26-<platform>-<version>.exe`.
+Hostx64 uses `x64`, `x86` or `arm64`. Hostarm64 uses `arm64-native`.
+Bald checks only that location for an exact match. The validated
+companion keeps the private compiler interface in a child process.
+Built-in versions keep the normal compiler path. Repeat validation
+after updating to another unlisted patch. Changes to compiler interfaces
+or database layouts may require source changes.
 
 ### How it works
 
@@ -593,10 +599,10 @@ private directory, verifies the VSIX hashes and prepends it to PATH
 for the direct C2 tests. The installed CRT headers, libraries and SDK
 remain in use.
 
-For x86 and ARM64 select the corresponding Hostx64 target directory
-and matching launcher, install Unicorn 2.1.4 in the Python environment,
-and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
-probe executes just the CRT-free entry in Unicorn.
+For x86 and ARM64 select matching target tools and use `--pdbutil`
+without `--rounds` or `--runtime`. Windows runs x86 and native ARM64
+entries directly. On Linux and with Hostx64 targeting ARM64 install
+Unicorn 2.1.4 in the Python environment to emulate the CRT-free entry.
 
 To exercise the target CRT, select the matching tools and x86 or ARM64
 libraries in a Visual Studio cross tools prompt. Build into a new directory

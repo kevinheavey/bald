@@ -402,8 +402,17 @@ def pdb_check(directory, name, pdbutil, sources):
     return (len(lines), info.count(b"S_GPROC32 ") + info.count(b"S_LPROC32 "), info.count(b"S_INLINESITE "))
 
 
-def cross_entry(path, target):
-    # Cross-target probes only execute the CRT-free entry code.
+def cross_entry(path, tools, env):
+    # Windows x64 runs x86 code directly, as does Windows on Arm for
+    # its own compiler. A true cross-link can emulate this CRT-free entry.
+    target = tools.name.lower()
+    if os.name == "nt" and (target == "x86" or tools.parent.name.lower() == "hostarm64"):
+        if Image(path.read_bytes()).machine != {"x86": I386, "arm64": ARM64}[target]:
+            raise RuntimeError(f"wrong machine for {target}")
+        run(path.parent, [path], env, 42)
+        print(target, "native entry returned 42")
+        return
+
     import unicorn as uc
     from unicorn import arm64_const as arm
     from unicorn import x86_const as x86
@@ -452,7 +461,7 @@ def debug_links(directory, tools, driver, env, pdbutil):
         if tools.name.lower() == "x64":
             run(directory, [directory / (name + ".exe")], env, 42)
         else:
-            cross_entry(directory / (name + ".exe"), tools.name.lower())
+            cross_entry(directory / (name + ".exe"), tools, env)
         sources = ["caller.c"] if name == "gc" else ["caller.c", "f.c", "g.c"]
         lines, procedures, _ = pdb_check(directory, name, pdbutil, sources)
         if lines != len(sources) or procedures != len(sources):
@@ -469,7 +478,7 @@ def debug_links(directory, tools, driver, env, pdbutil):
             run(directory, [*driver, *flags, "caller.obj", "fg.lib"], dict(env, VSLANG="1033"), capture=log)
             if warm and b"0 of " not in log:
                 raise RuntimeError(f"expected unchanged cross-target code: {log!r}")
-            cross_entry(directory / "cross.exe", tools.name.lower())
+            cross_entry(directory / "cross.exe", tools, env)
             lines, procedures, _ = pdb_check(directory, "cross", pdbutil, ["caller.c", "f.c", "g.c"])
             if lines != 3 or procedures != 3:
                 raise RuntimeError("cross-target incremental link lost debug records")
@@ -881,7 +890,7 @@ def main():
     else:
         cl = shutil.which("cl.exe")
         if os.name != "nt" or not cl:
-            parser.error("Requires an x64 Visual Studio Native Tools prompt or --wine-msvc-bin")
+            parser.error("Requires a Visual Studio Native Tools prompt or --wine-msvc-bin")
         tools = Path(cl).resolve().parent
     if tools.name.lower() not in ("x64", "arm64", "x86") or not (tools / "cl.exe").is_file():
         parser.error("Select the x64, x86 or ARM64 MSVC target tools")

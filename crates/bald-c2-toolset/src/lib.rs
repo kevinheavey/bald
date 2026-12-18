@@ -8,22 +8,32 @@ pub mod source;
 pub mod verify;
 pub mod version;
 
-// Only a trusted x64 compiler's checked file version can select a
-// locally validated companion. Never search PATH, the IR's directory or
-// the current directory. The companion independently pins this version.
-#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+// Only a trusted compiler's checked version and the requested platform
+// can select a companion. Its own build must pin the same combination.
 #[derive(Debug)]
-pub struct UnknownPatch(pub [u16; 4]);
+pub struct UnknownPatch {
+    platform: &'static str,
+    version: [u16; 4],
+}
 
-#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
-impl std::fmt::Display for UnknownPatch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let [a, b, c, d] = self.0;
-        write!(f, "unsupported MSVC c2.dll {a}.{b}.{c}.{d} for x64, run scripts/validate-msvc-c2.ps1 with this toolset")
+impl UnknownPatch {
+    pub fn companion_name(&self) -> String {
+        let [a, b, c, d] = self.version;
+        format!("bald-c2-bc26-{}-{a}.{b}.{c}.{d}.exe", self.platform)
     }
 }
 
-#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+impl std::fmt::Display for UnknownPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a, b, c, d] = self.version;
+        write!(
+            f,
+            "unsupported MSVC c2.dll {a}.{b}.{c}.{d} for {}, run scripts/validate-msvc-c2.ps1 with this toolset",
+            self.platform
+        )
+    }
+}
+
 impl std::error::Error for UnknownPatch {}
 
 pub fn compiler(machine: u16) -> Result<PathBuf> {

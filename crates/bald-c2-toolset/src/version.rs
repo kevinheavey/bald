@@ -38,9 +38,64 @@ pub fn host_arm64(version: [u16; 4], machine: u16) -> bool {
     machine == 0xaa64 && matches!(version, [19, 44, 35230, 0] | [19, 52, 37032, 0])
 }
 
+/// Built-in versions run directly. An unlisted patch is eligible only
+/// for the companion restricted to this exact host, target and version.
+/// Keep the original Hostx64/x64 file name and compile-time pin.
+#[cfg(any(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")), test))]
+pub(crate) fn verify(version: [u16; 4], machine: u16, arm_host: bool, pin: Option<&str>) -> anyhow::Result<()> {
+    let [a, b, c, d] = version;
+    let platform = match (arm_host, machine) {
+        (false, 0x8664) => "x64",
+        (false, 0x14c) => "x86",
+        (false, 0xaa64) => "arm64",
+        (true, 0xaa64) => "arm64-native",
+        _ => anyhow::bail!("unsupported /GL host and target"),
+    };
+    anyhow::ensure!(a == 19 && b >= 29, "unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");
+    let supported = match pin {
+        Some(name) if platform == "x64" => name == format!("{a}.{b}.{c}.{d}"),
+        Some(name) => name == format!("{platform}-{a}.{b}.{c}.{d}"),
+        None if arm_host => host_arm64(version, machine),
+        None => host_x64(version, machine),
+    };
+    if !supported {
+        return Err(crate::UnknownPatch { platform, version }.into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{host_arm64, host_x64};
+    use super::{host_arm64, host_x64, verify};
+
+    #[test]
+    fn patch_helpers_are_specific_to_the_host_target_and_revision() {
+        let version = [19, 44, 35230, 2];
+        let cases = [
+            (false, 0x8664, "x64", "19.44.35230.2"),
+            (false, 0x14c, "x86", "x86-19.44.35230.2"),
+            (false, 0xaa64, "arm64", "arm64-19.44.35230.2"),
+            (true, 0xaa64, "arm64-native", "arm64-native-19.44.35230.2"),
+        ];
+        for (arm, target, platform, pin) in cases {
+            let err = verify(version, target, arm, None).unwrap_err();
+            let patch = err.downcast_ref::<crate::UnknownPatch>().unwrap();
+            assert_eq!(patch.companion_name(), format!("bald-c2-bc26-{platform}-19.44.35230.2.exe"));
+            for (_, _, _, candidate) in cases {
+                assert_eq!(verify(version, target, arm, Some(candidate)).is_ok(), pin == candidate);
+            }
+            // A validation build must not accept even a built-in patch in place of its pin.
+            assert!(verify([19, 44, 35230, 0], target, arm, Some(pin)).is_err());
+            assert!(verify([19, 44, 35230, 0], target, arm, None).is_ok());
+        }
+        for error in [
+            verify([19, 16, 27054, 0], 0x8664, false, Some("19.16.27054.0")),
+            verify([20, 44, 35230, 2], 0x8664, false, None),
+            verify(version, 0x14c, true, Some("x86-19.44.35230.2")),
+        ] {
+            assert!(!error.unwrap_err().is::<crate::UnknownPatch>());
+        }
+    }
 
     #[test]
     fn native_arm64_has_its_own_target_and_version_checks() {

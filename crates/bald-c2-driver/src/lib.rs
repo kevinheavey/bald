@@ -12,9 +12,8 @@ const REQUEST: &str = "@inputs.c2";
 
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn companion(error: anyhow::Error) -> Result<Command> {
-    let Some(bald_c2_toolset::UnknownPatch([a, b, c, d])) = error.downcast_ref() else { return Err(error) };
-    let name = format!("bald-c2-bc26-x64-{a}.{b}.{c}.{d}.exe");
-    let path = std::env::current_exe()?.with_file_name(name);
+    let Some(patch) = error.downcast_ref::<bald_c2_toolset::UnknownPatch>() else { return Err(error) };
+    let path = std::env::current_exe()?.with_file_name(patch.companion_name());
     if !path.is_file() {
         return Err(error);
     }
