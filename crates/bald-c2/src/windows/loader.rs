@@ -28,8 +28,8 @@ fn supported(version: [u16; 4], machine: u16) -> bool {
     if let Some(candidate) = option_env!("BALD_INTERNAL_C2_VERSION") {
         return machine == 0x8664 && minor >= 29 && candidate == format!("{major}.{minor}.{build}.{revision}");
     }
-    if machine != 0x8664 {
-        return version == [19, 44, 35230, 0];
+    if !matches!(machine, 0x8664 | 0x14c | 0xaa64) {
+        return false;
     }
     matches!(
         (minor, build, revision),
@@ -82,7 +82,6 @@ pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
     let word = |i: usize| u16::from_le_bytes([fixed[i], fixed[i + 1]]);
     let version = [word(10), word(8), word(14), word(12)];
     let [a, b, c, d] = version;
-    ensure!(supported(version, machine), "unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");
     let target = match machine {
         0x8664 => " x64 ",
         0xaa64 => " ARM64 ",
@@ -92,6 +91,12 @@ pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
     let desc = value(&block, r"\StringFileInfo\040904B0\FileDescription", 2)?;
     let text: Vec<_> = desc.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
     ensure!(String::from_utf16_lossy(&text).contains(target), "c2.dll does not match the /GL target machine");
+    if !supported(version, machine) {
+        if machine == 0x8664 && a == 19 && b >= 29 {
+            return Err(crate::UnknownPatch(version).into());
+        }
+        anyhow::bail!("unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");
+    }
     // SAFETY: the version and target have been checked. Resolve dependencies
     // only beside this trusted DLL and in System32. Keep C2 loaded because
     // the compiler owns its worker threads and process-global interfaces.
@@ -119,6 +124,6 @@ pub(super) fn compatible_ipdb(path: &Path, version: [u16; 4]) -> bool {
     let mut header = [0; 24];
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_ok()
         && header[..4] == 0x7f512e48u32.to_le_bytes()
-        && header[8..12] == u32::from(version[3]).to_le_bytes()
+        && header[8..12] == (0x10000 | u32::from(version[3])).to_le_bytes()
         && header[12..].as_chunks::<4>().0.iter().zip(version).all(|(a, b)| *a == u32::from(b).to_le_bytes())
 }

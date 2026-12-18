@@ -39,6 +39,27 @@ impl Manifest {
         Self { data }
     }
 
+    /// The automatic companion can request additional library manifests
+    /// before code generation. Explicit BC25 helpers keep their protocol.
+    pub fn enable_discovery(&mut self) {
+        self.data[3] = b'6';
+    }
+
+    /// The startup routine depends on definitions in selected IR units.
+    /// BC26 bits 2..3 request inferred, console, or GUI startup. Bit 4
+    /// retains /NODEFAULTLIB when inference is the only BC26 feature.
+    pub fn startup(&mut self, gui: Option<bool>) {
+        if self.data[3] == b'5' {
+            self.data[3] = b'6';
+            self.data[7] |= 16;
+        }
+        self.data[7] |= match gui {
+            None => 4,
+            Some(false) => 8,
+            Some(true) => 12,
+        };
+    }
+
     pub fn root(&mut self, name: &[u8]) -> Result<()> {
         self.symbol(b'R', name)
     }
@@ -48,6 +69,13 @@ impl Manifest {
             self.symbol(b'A', value)?;
         } else if name.eq_ignore_ascii_case(b"include") {
             self.symbol(b'I', value)?;
+        } else if self.data[3] == b'6'
+            && self.data[7] & 16 == 0
+            && [b"defaultlib".as_slice(), b"nodefaultlib", b"disallowlib"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key))
+        {
+            self.symbol(b'L', &[b"/".as_slice(), name, b":", value].concat())?;
         }
         Ok(())
     }
@@ -60,7 +88,11 @@ impl Manifest {
         Ok(())
     }
 
-    fn unit(&mut self, i: usize, offset: usize, bytes: &[u8], eager: bool) -> Result<()> {
+    pub fn definition(&mut self, name: &[u8]) -> Result<()> {
+        self.symbol(b'D', name)
+    }
+
+    pub fn unit(&mut self, i: usize, offset: usize, bytes: &[u8], eager: bool) -> Result<()> {
         let ir = gl(bytes, &mut None)?;
         // The low two bits of IMPORT_OBJECT_HEADER.Type distinguish code
         // imports (a thunk plus a pointer) from data imports (a pointer only).
@@ -68,6 +100,10 @@ impl Manifest {
             b'G'
         } else if bald_coff_archive::is_short_import(bytes) && bytes.get(18).is_some_and(|ty| ty & 3 == 0) {
             b'M'
+        } else if self.data[3] == b'6' && !eager && bald_coff::is_coff(bytes) {
+            // Send only the index for lazy native COFF. The driver
+            // supplies directives and references on actual selection.
+            b'P'
         } else {
             b'N'
         };
@@ -75,7 +111,7 @@ impl Manifest {
         for n in [i, offset, bytes.len()] {
             self.data.extend(u32::try_from(n).context("MSVC LTCG input too large")?.to_le_bytes());
         }
-        if !ir && bald_coff::is_coff(bytes) {
+        if tag == b'N' && bald_coff::is_coff(bytes) {
             let obj = CoffObject::parse("native LTCG input", bytes)?;
             for (name, value) in obj.directives() {
                 if let Some(value) = value {

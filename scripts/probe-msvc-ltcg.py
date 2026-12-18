@@ -158,28 +158,41 @@ def backend_path(bald, backend):
     return str(path)
 
 
-def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify):
-    # Rotate execution order. Every link, including warmups, uses a fresh name
-    # so LINK /LTCG:INCREMENTAL cannot consume a previous .iobj or .ipdb.
+def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, reuse=False):
+    # Keep the four-way fresh-output comparison separate from the two
+    # repeat-link commands. Only the latter should ever reuse state.
+    from msvc_ltcg_bench import check_reuse
     commands = {"link": [tools / "link.exe", "/ltcg"],
                 "incremental": [tools / "link.exe", "/ltcg:incremental"],
                 "bald": driver}
     if "/ltcg" in driver or any(str(arg).startswith("--msvc-c2=") for arg in driver):
         commands["bald-incremental"] = [*driver, "/ltcg:incremental"]
-    times = {label: [] for label in commands}
-    order = list(commands)
-    for n in range(rounds + 1):
-        for label in order:
-            exe = f"{label}-{n}.exe"
-            ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *inputs], env)
-            verify_pe(directory / exe)
-            verify(directory / exe)
-            if n:
-                times[label].append(ms)
-        order = order[1:] + order[:1]
-    for label, samples in times.items():
-        print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms",
-              "samples", " ".join(f"{t:.2f}" for t in samples))
+    env = dict(env, VSLANG="1033")
+    groups = [list(commands)]
+    if reuse:
+        commands["link-warm"] = commands["incremental"]
+        commands["bald-warm"] = commands["bald-incremental"]
+        groups.append(["link-warm", "bald-warm"])
+    for order in groups:
+        times = {label: [] for label in order}
+        for n in range(rounds + 1):
+            for label in order:
+                warm = label.endswith("-warm")
+                exe = f"{label}.exe" if warm else f"{label}-{n}.exe"
+                log = bytearray()
+                ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *inputs], env, capture=log)
+                verify_pe(directory / exe)
+                verify(directory / exe)
+                if n:
+                    if warm:
+                        total = check_reuse(log.decode(errors="replace"))
+                        if n == 1:
+                            print(directory.name, label, "reused all", total, "functions")
+                    times[label].append(ms)
+            order = order[1:] + order[:1]
+        for label, samples in times.items():
+            print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms",
+                  "samples", " ".join(f"{t:.2f}" for t in samples))
 
 
 def integrated(directory, tools, bald, env, backend, rounds):
@@ -378,6 +391,22 @@ def debug_links(directory, tools, driver, env, pdbutil):
             raise RuntimeError(f"{name} PDB has unexpected live procedures or line ranges")
 
 
+    if tools.name.lower() != "x64" and driver[-1] == "/ltcg":
+        # Reuse the archive and the original CRT-free caller on both targets.
+        prefix = "_" if tools.name.lower() == "x86" else ""
+        flags += ["/ltcg:incremental", "/debug:full", "/opt:ref", "/out:cross.exe",
+                  "/pdb:cross.pdb", f"/include:{prefix}f", f"/include:{prefix}g"]
+        for warm in (False, True):
+            log = bytearray()
+            run(directory, [*driver, *flags, "caller.obj", "fg.lib"], dict(env, VSLANG="1033"), capture=log)
+            if warm and b"0 of " not in log:
+                raise RuntimeError(f"expected unchanged cross-target code: {log!r}")
+            cross_entry(directory / "cross.exe", tools.name.lower())
+            lines, procedures, _ = pdb_check(directory, "cross", pdbutil, ["caller.c", "f.c", "g.c"])
+            if lines != 3 or procedures != 3:
+                raise RuntimeError("cross-target incremental link lost debug records")
+
+
 def runtime_links(directory, tools, driver, env, pdbutil):
     (directory / "main.cpp").write_text("""
 #include <windows.h>
@@ -406,7 +435,7 @@ int main() {
         print(runtime, "C++ and Windows SDK passed")
 
 
-def zlib_links(directory, tools, driver, env, pdbutil, source):
+def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
     files = sorted(source.glob("*.c"))
     for path in [*files, *source.glob("*.h"), source / "test" / "example.c"]:
         shutil.copyfile(path, directory / path.name)
@@ -429,6 +458,9 @@ def zlib_links(directory, tools, driver, env, pdbutil, source):
                 raise RuntimeError(f"line, procedure or inline-site counts differ: {reference} vs {observed}")
             print("Zlib matched LINK for line ranges, procedures and inline sites", observed)
         print("zlib", name, "passed")
+    if reuse and pdbutil:
+        from msvc_ltcg_incremental import zlib_edits
+        zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference)
 
 
 def check_provider(image, imported):
@@ -731,7 +763,12 @@ def main():
             print("Native Tools C2 discovery passed")
     if args.benchmark_projects:
         from msvc_ltcg_bench import projects
-        projects(root, tools, [bald, "--flavor", "lld-link", backend], env, args.rounds, run, benchmark)
+        driver = [bald, "--flavor", "lld-link", backend]
+        source = projects(root, tools, driver, env, args.rounds, run, benchmark)
+        if args.pdbutil:
+            directory = root / "zlib"
+            directory.mkdir()
+            zlib_links(directory, tools, driver, env, args.pdbutil, source, not args.backend)
         return 0
     # Record entry point names only. An export does not establish a usable ABI.
     run(root, [tools / "link.exe", "/dump", "/exports", tools / "c2.dll"], env)
@@ -760,6 +797,20 @@ def main():
             directory.mkdir()
             weak_links(directory, tools, driver, env)
             if not args.backend:
+                if args.runtime:
+                    from msvc_ltcg_runtime import delay_links, startup_links
+                    delay_links(directory, tools, driver, env, run, verify_pe)
+                    directory = root / "startup"
+                    directory.mkdir()
+                    startup_links(directory, tools, driver, env, run, verify_pe)
+                from msvc_ltcg_definitions import definition_links
+                directory = root / "definitions"
+                directory.mkdir()
+                definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                from msvc_ltcg_libraries import library_links
+                directory = root / "libraries"
+                directory.mkdir()
+                library_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 from msvc_ltcg_incremental import incremental_links
                 directory = root / "incremental"
                 directory.mkdir()
@@ -776,7 +827,8 @@ def main():
         if args.zlib:
             directory = root / "zlib"
             directory.mkdir()
-            zlib_links(directory, tools, driver, env, args.pdbutil, args.zlib.resolve())
+            zlib_links(directory, tools, driver, env, args.pdbutil, args.zlib.resolve(),
+                       args.direct_c2 and not args.backend)
     return int(failures != 0)
 
 

@@ -18,7 +18,7 @@ pub(super) struct Module<'a> {
     types: Vec<&'a [u8]>,
 }
 
-fn subsections(data: &[u8], mut visit: impl FnMut(u32, usize, &[u8]) -> Result<()>) -> Result<()> {
+pub(super) fn subsections(data: &[u8], mut visit: impl FnMut(u32, usize, &[u8]) -> Result<()>) -> Result<()> {
     ensure!(u32_at(data, 0)? == 4, "expected C13 symbols in MSVC LTCG object");
     let mut at = 4;
     while at < data.len() {
@@ -200,6 +200,65 @@ pub(super) fn resolve(modules: &[Module<'_>], i: usize, streams: &mut [Vec<u8>])
         }
     }
     Ok(())
+}
+
+// C2 can decline incremental generation (for example, /Gy-), leaving no
+// module database. A full-codegen module always starts with a symbol/type
+// pair. With mixed /Gy flags, bind outlying procedure streams only when
+// their function ID and name identify exactly one module's type table.
+pub(super) fn full_groups(obj: &CoffObject<'_>) -> Result<Vec<Vec<usize>>> {
+    let mut units = Vec::new();
+    let mut extra = Vec::new();
+    let mut i = 0;
+    while i < obj.sections.len() {
+        let name = obj.section_name_at(i);
+        ensure!(name != super::TYPES, "unpaired LTCG type stream");
+        if name == super::SYMBOLS {
+            if i + 1 < obj.sections.len() && obj.section_name_at(i + 1) == super::TYPES {
+                units.push(vec![i, i + 1]);
+                i += 1;
+            } else {
+                extra.push(i);
+            }
+        }
+        i += 1;
+    }
+    if extra.is_empty() {
+        return Ok(units);
+    }
+    let mut owners = FxHashMap::default();
+    for (index, unit) in units.iter().enumerate() {
+        let types = obj.section_data(&obj.sections[unit[1]]);
+        ensure!(u32_at(types, 0)? == 4, "expected C13 types in MSVC LTCG object");
+        for (slot, record) in record_iter(&types[4..]).enumerate() {
+            let record = record?;
+            if matches!(u16_at(record, 2)?, 0x1601 | 0x1602) {
+                let key = (FIRST + u32::try_from(slot)?, string(record, 12)?);
+                owners.entry(key).and_modify(|v| *v = None).or_insert(Some(index));
+            }
+        }
+    }
+    for section in extra {
+        let symbols = obj.section_data(&obj.sections[section]);
+        let mut owner = None;
+        subsections(symbols, |kind, _, body| {
+            if kind == 0xf1 {
+                for record in record_iter(body) {
+                    let record = record?;
+                    if matches!(u16_at(record, 2)?, 0x1146 | 0x1147) {
+                        let key = (u32_at(record, 28)?, string(record, 39)?);
+                        let unit =
+                            owners.get(&key).copied().flatten().context("ambiguous LTCG procedure without IPDB")?;
+                        ensure!(owner.is_none_or(|old| old == unit), "conflicting LTCG procedure owners");
+                        owner = Some(unit);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        units[owner.context("unowned LTCG debug section without IPDB")?].push(section);
+    }
+    Ok(units)
 }
 
 #[cfg(test)]

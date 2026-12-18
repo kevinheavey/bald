@@ -3,12 +3,23 @@
 //! trailer is outside the COFF string table and is stripped before reuse.
 use anyhow::{Context, Result, ensure};
 use bald_pe_driver_types::LinkRequest;
+use bald_pe_msvc_ltcg::reuse::Inlinees;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use twox_hash::XxHash3_128;
 
 const TRAILER: usize = 48;
+
+// Mark private input stamps. C2 writes a fresh stamp on output but can
+// leave its input IPDB untouched when it declines incremental generation.
+pub(super) fn database(dir: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(dir.join("generated.ipdb")) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).context("reading incremental LTCG database"),
+    }
+}
 
 pub(super) struct Outputs {
     object: PathBuf,
@@ -59,38 +70,47 @@ impl Outputs {
         (self.trailer(&bytes, &data) == trailer).then_some((bytes, data))
     }
 
-    pub(super) fn restore(&self, dir: &Path) -> Result<()> {
-        if let Some((object, database)) = self.snapshot() {
+    pub(super) fn restore(&self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
+        if let Some((mut object, mut database)) = self.snapshot() {
+            let stamp = if bald_coff_archive::is_bigobj(&object) { 8 } else { 4 };
+            if database.len() < 24 || object.len() < stamp + 4 {
+                return Ok(None);
+            }
+            let inlinees = if debug {
+                let Some(inlinees) = Inlinees::prepare(&mut object) else { return Ok(None) };
+                Some(inlinees)
+            } else {
+                None
+            };
+            object[stamp + 2] = 1;
+            database[10] = 1;
             // A helper that selects no IR must never return an old object.
-            fs::write(dir.join("previous.iobj"), object)?;
+            fs::write(dir.join("previous.iobj"), &object)?;
             fs::write(dir.join("generated.ipdb"), database)?;
+            return Ok(inlinees);
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(super) fn publish(
         &self,
         par: &bald_par::Par,
         request: &LinkRequest<'_, '_>,
-        dir: &Path,
+        database: Option<&[u8]>,
         bytes: &[u8],
     ) -> Result<()> {
+        if self.database.is_some() && database.is_none() && request.options.msvc_ltcg_out.is_none() {
+            // /Gy- and some data-only links fall back to full codegen.
+            return Ok(());
+        }
         let transaction = request.output_transaction;
         let mut file = bald_output_io::create_artifact(par, &self.object, transaction)?;
         file.write_all(bytes).with_context(|| format!("writing {}", self.object.display()))?;
-        if let Some(path) = &self.database {
-            let data = match fs::read(dir.join("generated.ipdb")) {
-                Ok(data) => data,
-                // Third-party helpers using BC25 need only supply COFF.
-                Err(e) if request.options.msvc_ltcg.is_some() && e.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(());
-                }
-                Err(e) => return Err(e).context("reading incremental LTCG database"),
-            };
+        if let (Some(path), Some(data)) = (&self.database, database) {
             if request.options.msvc_ltcg.is_none() {
-                file.write_all(&self.trailer(bytes, &data))?;
+                file.write_all(&self.trailer(bytes, data))?;
             }
-            bald_output_io::write_artifact(par, path, &data, transaction)?;
+            bald_output_io::write_artifact(par, path, data, transaction)?;
         }
         Ok(())
     }

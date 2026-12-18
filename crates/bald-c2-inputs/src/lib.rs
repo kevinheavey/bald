@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 mod producer;
+pub mod resolver;
 
 type Name = Rc<[u8]>;
 
@@ -14,16 +15,31 @@ pub struct Unit {
     pub ir: bool,
     pub eager: bool,
     pub code_import: bool,
+    deferred: bool,
     pub input: u32,
     pub offset: u32,
     pub size: u32,
+    // C2 retains an opaque per-unit token. The units vector can grow
+    // while adding default libraries, so its elements cannot be tokens.
+    pub token: Option<Box<[u32; 3]>>,
     pub defines: Vec<Name>,
+    libraries: Vec<Name>,
     references: Vec<Name>,
     alternates: Vec<Name>,
     weak: Vec<(Name, u8)>,
 }
 
+#[derive(Clone, Copy)]
+enum Startup {
+    Dll,
+    Infer,
+    Console,
+    Gui,
+}
+
 pub struct Inputs {
+    startup: Option<Startup>,
+    pub discover: bool,
     pub machine: u16,
     pub dll: bool,
     pub gc: bool,
@@ -34,12 +50,25 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    /// See bald-pe-msvc-ltcg::manifest. The helper must also reject malformed
+    /// See bald-pe-msvc-inputs::manifest. The helper must also reject malformed
     /// files when launched independently of the linker.
     pub fn parse(mut data: &[u8]) -> Result<Self> {
         let header = data.split_off(..8).context("truncated C2 header")?;
-        ensure!(&header[..4] == b"BC25" && header[6] <= 1 && header[7] <= 3, "invalid input manifest");
+        let current = &header[..4] == b"BC26";
+        ensure!(
+            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 31 } else { 3 },
+            "invalid input manifest"
+        );
+        let discover = current && header[7] & 16 == 0;
         let mut inputs = Self {
+            startup: match header[7] & 12 {
+                4 if header[6] != 0 => Some(Startup::Dll),
+                4 => Some(Startup::Infer),
+                8 => Some(Startup::Console),
+                12 => Some(Startup::Gui),
+                _ => None,
+            },
+            discover,
             machine: u16::from_le_bytes([header[4], header[5]]),
             dll: header[6] != 0,
             gc: header[7] & 1 != 0,
@@ -55,26 +84,31 @@ impl Inputs {
                     ensure!(data.is_empty(), "trailing input records");
                     return Ok(inputs);
                 }
-                b'G' | b'M' | b'N' => {
+                b'G' | b'M' | b'N' | b'P' => {
                     let eager = *data.split_off_first().context("missing input flags")?;
                     ensure!(eager <= 1, "invalid input flags");
+                    ensure!(tag != b'P' || (current && eager == 0), "invalid deferred native member");
                     let mut field = || {
                         data.split_off(..4)
                             .and_then(|s| s.try_into().ok())
                             .map(u32::from_le_bytes)
                             .context("truncated input record")
                     };
+                    let (input, offset, size) = (field()?, field()?, field()?);
+                    let ir = tag == b'G';
                     inputs.units.push(Unit {
-                        ir: tag == b'G',
+                        ir,
+                        token: ir.then(|| Box::new([input, offset, size])),
                         code_import: tag == b'M',
+                        deferred: tag == b'P',
                         eager: eager != 0,
-                        input: field()?,
-                        offset: field()?,
-                        size: field()?,
+                        input,
+                        offset,
+                        size,
                         ..Unit::default()
                     });
                 }
-                b'D' | b'R' | b'W' | b'A' | b'I' => {
+                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated symbol")?;
                     ensure!(end != 0, "empty input symbol");
                     let name = Name::from(&data[..end]);
@@ -89,6 +123,10 @@ impl Inputs {
                             let search = *data.split_off_first().context("missing weak search")?;
                             ensure!((1..=4).contains(&search), "invalid weak search");
                             owner.weak.push((name, search));
+                        }
+                        b'L' => {
+                            ensure!(discover, "unexpected default library directive");
+                            owner.libraries.push(name);
                         }
                         b'A' => owner.alternates.push(name),
                         b'D' => owner.defines.push(name),
@@ -123,6 +161,9 @@ impl Weak {
 
 #[derive(Default)]
 pub struct Graph {
+    probe_startup: Option<Name>,
+    startup: Option<Startup>,
+    i386: bool,
     legacy: bool,
     pub defined: Set<Name>,
     pub external: Set<Name>,
@@ -134,12 +175,25 @@ pub struct Graph {
     needed: VecDeque<Name>,
     pending: VecDeque<Name>,
     forced: Vec<usize>,
+    discover: bool,
+    missed: VecDeque<Name>,
+    deferred: Vec<u8>,
+    searching: bool,
+    changed: bool,
+    known_libraries: Set<Name>,
+    libraries: Vec<u8>,
 }
 
 impl Graph {
     pub fn new(inputs: &Inputs, legacy: bool) -> Result<Self> {
-        let mut g = Self { legacy, selected: vec![false; inputs.units.len()], ..Self::default() };
+        let mut g = Self { legacy, startup: inputs.startup, i386: inputs.machine == 0x14c, ..Self::default() };
         g.native(&inputs.command)?;
+        g.discover = inputs.discover;
+        // Command line directives are already held by the resolver and
+        // retain their own search precedence and suppression semantics.
+        if !inputs.command.libraries.is_empty() {
+            g.libraries.push(0);
+        }
         for name in &inputs.roots {
             let name = if inputs.machine == 0x14c && name[0] != b'?' {
                 Name::from([b"_".as_slice(), name].concat())
@@ -162,21 +216,85 @@ impl Graph {
         ] {
             g.external.insert(Name::from(entry.as_bytes()));
         }
-        for (i, unit) in inputs.units.iter().enumerate().filter(|(_, u)| !u.eager) {
+        g.extend(&inputs.units);
+        Ok(g)
+    }
+
+    pub fn extend(&mut self, units: &[Unit]) {
+        let start = self.selected.len();
+        self.selected.resize(start + units.len(), false);
+        for (i, unit) in units.iter().enumerate().filter(|(_, u)| !u.eager) {
             for name in &unit.defines {
-                g.index.entry(name.clone()).or_insert(i);
+                self.index.entry(name.clone()).or_insert(start + i);
             }
         }
-        Ok(g)
+        if units.iter().any(|u| !u.eager) {
+            self.needed.append(&mut self.missed);
+        }
+    }
+
+    fn library(&mut self, directive: Name) {
+        if self.discover && self.known_libraries.insert(directive.clone()) {
+            self.libraries.extend_from_slice(&directive);
+            self.libraries.push(0);
+        }
+    }
+
+    fn needs_search(&self) -> bool {
+        !self.libraries.is_empty() || (self.searching && self.changed && !self.missed.is_empty())
+    }
+
+    pub fn take_libraries(&mut self) -> Option<Vec<u8>> {
+        if !self.deferred.is_empty() {
+            return Some(std::mem::take(&mut self.deferred));
+        }
+        if !self.needs_search() {
+            return None;
+        }
+        self.searching = true;
+        self.changed = false;
+        let mut request = vec![b'L'];
+        request.extend((self.libraries.len() as u64).to_le_bytes());
+        request.append(&mut self.libraries);
+        // Keep large CRT indexes in the driver. Ask only for entries
+        // that can satisfy an outstanding request, in request order.
+        if let Some(name) = &self.probe_startup {
+            request.extend_from_slice(name);
+            request.push(0);
+        }
+        for name in &self.missed {
+            if self.defined.contains(name) {
+                continue;
+            }
+            if self.weak.get(name).is_some_and(|p| p.search == ANTI && !p.slot(name)) {
+                request.extend_from_slice(b"__imp_");
+                request.extend_from_slice(name);
+                request.push(0);
+            }
+            request.extend_from_slice(name);
+            request.push(0);
+        }
+        Some(request)
     }
 
     pub fn select(&mut self, i: usize, unit: &Unit) -> Result<()> {
         self.selected[i] = true;
+        if unit.deferred {
+            if self.deferred.is_empty() {
+                self.deferred.push(b'P');
+            }
+            for word in [unit.input, unit.offset, unit.size] {
+                self.deferred.extend(word.to_le_bytes());
+            }
+        }
         self.defined.extend(unit.defines.iter().cloned());
         self.native(unit)
     }
 
     fn native(&mut self, unit: &Unit) -> Result<()> {
+        for directive in &unit.libraries {
+            self.library(directive.clone());
+        }
         for (name, search) in &unit.weak {
             self.weak_reference(name.clone(), *search, None);
         }
@@ -204,6 +322,7 @@ impl Graph {
                 }
             }
         } else {
+            self.changed = true;
             self.requested.insert(name.clone(), strong);
             self.needed.push_back(name);
         }
@@ -258,12 +377,68 @@ impl Graph {
                         self.alternate(value)?;
                     } else if key.eq_ignore_ascii_case(b"include") {
                         self.reference(Name::from(value), true, true);
+                    } else if self.discover
+                        && [b"defaultlib".as_slice(), b"nodefaultlib", b"disallowlib"]
+                            .iter()
+                            .any(|name| key.eq_ignore_ascii_case(name))
+                    {
+                        self.library(Name::from(token.as_slice()));
                     }
                 }
                 token.clear();
             }
         }
         Ok(())
+    }
+
+    // LINK infers the subsystem and wide spelling from live definitions.
+    // An unused wmain in a library must not change the startup routine.
+    // Follow the CRT member's own reference to pull main from a library.
+    fn start(&mut self, choice: Startup) {
+        let candidates: [&[u8]; 4] = if self.i386 {
+            [b"_main", b"_wmain", b"_WinMain@16", b"_wWinMain@16"]
+        } else {
+            [b"main", b"wmain", b"WinMain", b"wWinMain"]
+        };
+        let [main, wide, win, wwin] = candidates.map(|name| self.defined.contains(name));
+        let gui = match choice {
+            Startup::Dll => {
+                let name = if self.i386 { "__DllMainCRTStartup@12" } else { "_DllMainCRTStartup" };
+                self.startup_reference(Name::from(name.as_bytes()), true);
+                return;
+            }
+            Startup::Console => false,
+            Startup::Gui => true,
+            Startup::Infer if main || wide => false,
+            Startup::Infer if win || wwin => true,
+            Startup::Infer => return,
+        };
+        let name = if gui {
+            if wwin && !win { "wWinMainCRTStartup" } else { "WinMainCRTStartup" }
+        } else if wide && !main {
+            "wmainCRTStartup"
+        } else {
+            "mainCRTStartup"
+        };
+        let name = if self.i386 { Name::from(format!("_{name}").into_bytes()) } else { Name::from(name.as_bytes()) };
+        self.startup_reference(name, if gui { win || wwin } else { main || wide });
+    }
+
+    fn startup_reference(&mut self, name: Name, has_entry: bool) {
+        // An implicit native CRT startup is already a root of the final
+        // native link. Once the application entry is known, traversing
+        // the CRT here duplicates that work and can pull an unrelated
+        // DllMain from a user archive ahead of the CRT's own default.
+        // Still look for a /GL startup in default libraries. Explicit
+        // startup providers and independent references are ordinary roots.
+        if has_entry && self.discover && self.lookup(&name).is_none() && !self.requested.contains_key(&name) {
+            self.external.insert(name.clone());
+            if !self.defined.contains(&name) {
+                self.probe_startup = Some(name);
+            }
+        } else {
+            self.reference(name, true, true);
+        }
     }
 
     fn lookup(&self, name: &[u8]) -> Option<usize> {
@@ -309,9 +484,31 @@ impl Graph {
                     self.forced.push(i);
                     return Some(i);
                 }
+                if self.discover {
+                    self.missed.push_back(name.clone());
+                }
                 if policy.is_some_and(|p| p.target.is_some()) || self.alternates.contains_key(&name) {
                     self.pending.push_back(name);
                 }
+            }
+            if let Some(name) = &self.probe_startup
+                && let Some(i) = self.lookup(name)
+            {
+                self.probe_startup = None;
+                if units[i].ir {
+                    return Some(i);
+                }
+            }
+            if self.deferred.is_empty()
+                && let Some(choice) = self.startup.take()
+            {
+                self.start(choice);
+                continue;
+            }
+            // Resolve newly discovered libraries before accepting weak
+            // fallbacks or following /alternatename.
+            if self.needs_search() || !self.deferred.is_empty() {
+                return None;
             }
             let name = self.pending.pop_front()?;
             if self.defined.contains(&name) {
@@ -330,7 +527,7 @@ impl Graph {
     }
 
     /// Encode selected native members and unresolved names for the final
-    /// default-library search. See bald-pe-msvc-ltcg::archive::promote.
+    /// default-library search. See bald-pe-msvc-inputs::archive::promote.
     pub fn selection(&self, units: &[Unit]) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for &i in &self.forced {
@@ -404,6 +601,22 @@ mod tests {
         graph.select(2, &inputs.units[2]).unwrap();
         assert!(graph.next_member(&inputs.units).is_none());
         assert!(graph.selection(&inputs.units).unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_selected_directives_before_applying_weak_fallbacks() {
+        let mut inputs = Inputs::parse(b"BC26\x64\x86\x00\x01Rfoo\0Afoo=alternate\0!").unwrap();
+        let mut graph = Graph::new(&inputs, false).unwrap();
+        graph.directives(br#" /DEFAULTLIB:"foo lib" "#).unwrap();
+        assert!(graph.next_member(&inputs.units).is_none());
+        assert_eq!(&graph.take_libraries().unwrap()[9..], b"/DEFAULTLIB:foo lib\0foo\0");
+        let extra = parse(b"G\0\x01\0\0\0\x40\0\0\0\x30\0\0\0Dfoo\0!").unwrap();
+        graph.extend(&extra.units);
+        inputs.units.extend(extra.units);
+        assert_eq!(graph.next_member(&inputs.units), Some(0));
+        graph.select(0, &inputs.units[0]).unwrap();
+        assert!(graph.next_member(&inputs.units).is_none());
+        assert!(!graph.external.contains(b"alternate".as_slice()));
     }
 
     #[test]

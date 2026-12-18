@@ -16257,6 +16257,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-c2",
+ "bald-c2-inputs",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
@@ -16264,10 +16265,14 @@ dependencies = [
  "bald-output-io",
  "bald-par",
  "bald-pe-definition-types",
+ "bald-pe-driver-directives",
  "bald-pe-driver-inputs",
+ "bald-pe-driver-paths",
  "bald-pe-driver-types",
  "bald-pe-export-request",
  "bald-pe-implib-archive",
+ "bald-pe-library-machine",
+ "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
  "rustc-hash",
  "tempfile",
@@ -18376,6 +18381,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-msvc-inputs"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-types",
+ "bald-pe-implib-archive",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-msvc-ltcg"
 version = "1.0.0"
 dependencies = [
@@ -18384,7 +18401,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
- "bald-pe-implib-archive",
  "rustc-hash",
 ]
 

@@ -1,6 +1,7 @@
 //! Experimental MSVC /GL code generation for COFF inputs.
 //! The selected backend emits one native object. Only Bald
 //! writes the requested image. Nothing names a tool based on input bytes.
+mod libraries;
 mod state;
 use anyhow::{Context, Result, bail, ensure};
 use bald_coff_archive::is_archive;
@@ -10,15 +11,20 @@ use bald_coff_types::{
 use bald_input_load::InputContext;
 use bald_pe_driver_inputs::InputMode;
 use bald_pe_driver_types::LinkRequest;
-use bald_pe_msvc_ltcg::archive::{Kind, Selection, classify, promote};
-use bald_pe_msvc_ltcg::manifest::Manifest;
+use bald_pe_msvc_inputs::archive::{Kind, Selection, classify, promote};
+use bald_pe_msvc_inputs::manifest::Manifest;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 type Definition<'a> = Option<(&'a [u8], &'a bald_pe_definition_types::ModuleDefinition)>;
 
-type Inputs<'v, 'a> = (&'v mut Vec<PathBuf>, &'v mut Vec<&'a [u8]>, &'v mut Vec<InputMode>);
+type Inputs<'v, 'a> = (
+    &'v mut Vec<PathBuf>,
+    &'v mut Vec<&'a [u8]>,
+    &'v mut Vec<InputMode>,
+    &'v mut bald_pe_driver_paths::DefaultLibraryCache,
+);
 
 /// LINK discovers /DEFAULTLIB directives inside the compiler IR. The
 /// generated object drops them. Replay searched library names through
@@ -48,6 +54,10 @@ pub struct Prepared {
     /// Set only when direct C2 actually processed /GL inputs.
     pub direct: bool,
     pub required: Vec<Vec<u8>>,
+    /// Search for the helper and retain an eager definition. A local
+    /// anti-dependency can remove the last delay IAT, so the writer
+    /// checks for an absent helper only if a delayed import survives.
+    pub delay_helper: Option<Vec<u8>>,
 }
 
 #[inline]
@@ -63,7 +73,7 @@ pub fn prepare<'a>(
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     if pe.msvc_ltcg.is_some() || (direct && pe.lld_link && !pe.lld_mingw) {
-        generate(loader, request, dirs, definition, inputs, direct, phase)
+        generate(loader, request, dirs, definition, inputs, implicit_ltcg, phase)
     } else {
         Ok(Prepared::default())
     }
@@ -75,8 +85,8 @@ fn generate<'a>(
     request: &LinkRequest<'_, '_>,
     dirs: &[PathBuf],
     definition: Definition<'_>,
-    (paths, datas, modes): Inputs<'_, 'a>,
-    direct: bool,
+    (paths, datas, modes, cache): Inputs<'_, 'a>,
+    implicit_ltcg: bool,
     phase: &mut (dyn FnMut(&'static str) + Send),
 ) -> Result<Prepared> {
     let mut machine = request.options.machine;
@@ -88,26 +98,51 @@ fn generate<'a>(
         })
         .collect::<Result<Vec<_>>>()?;
     if kinds.iter().all(|k| matches!(k, Kind::Native)) {
-        return Ok(Prepared::default());
+        if !implicit_ltcg {
+            return Ok(Prepared::default());
+        }
+        // Initial extraction reached a /GL member through a native
+        // object's directive. Resolve that search while C2 is selecting.
+        machine =
+            machine.or_else(|| datas.iter().find_map(|d| bald_pe_library_machine::coff_data_machine(d))).or(Some(X64));
     }
     let pe = request.options;
+    let direct = pe.msvc_c2 || implicit_ltcg;
     let machine = machine.context("missing /GL machine")?;
     ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
     let link = pe.msvc_ltcg.as_deref();
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let state = state::Outputs::new(request, machine, paths)?;
-    if direct
+    let inlinees = if direct
         && link.is_none()
         && let Some(state) = &state
     {
-        state.restore(work.path())?;
-    }
+        state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
+    } else {
+        None
+    };
     let (mut manifest, mut command) = if direct {
         // Debug links always need C2's per-module IPDB, even with /OPT:REF.
         let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
+        if link.is_none() && !pe.no_default_libraries {
+            graph.enable_discovery();
+        }
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
+        } else if !pe.entry.omitted() {
+            if request.common.shared && link.is_none() {
+                graph.startup(None);
+            } else if request.common.shared {
+                graph.root(if machine == X86 { b"_DllMainCRTStartup@12" } else { b"_DllMainCRTStartup" })?;
+            } else if pe.driver_wdm {
+                graph.root(b"_NtProcessStartup")?;
+            } else if link.is_none() {
+                graph.startup(pe.subsystem.map(|s| bald_pe_driver_types::is_gui_subsystem(Some(s))));
+            }
+        }
+        if !pe.delay_load.is_empty() {
+            graph.root(if machine == X86 { b"__delayLoadHelper2@8" } else { b"__delayLoadHelper2" })?;
         }
         for symbol in request.undefined {
             graph.directive(b"include", symbol.as_bytes())?;
@@ -199,7 +234,7 @@ fn generate<'a>(
         (None, Some(cmd))
     };
     // LINK needs every input. In-process C2 opens files during selection.
-    // An external C2 helper needs the IR files before it starts.
+    // A companion requests staging only if one is actually needed.
     let mut files = String::new();
     let mut eager = false;
     for (i, ((data, mode), kind)) in datas.iter().zip(modes.iter()).zip(&kinds).enumerate() {
@@ -221,16 +256,19 @@ fn generate<'a>(
         files.push('\n');
     }
     let (generated, selected, log) = if let Some(graph) = manifest {
-        let inputs = bald_c2::Originals { bytes: datas, paths: context.host_input_paths().then_some(paths) };
-        let result = bald_c2::generate(work.path(), &graph.finish(), link, inputs, phase, || {
-            for (i, (data, kind)) in datas.iter().zip(&kinds).enumerate() {
-                if !matches!(kind, Kind::Native) {
-                    let ext = if is_archive(data) { "lib" } else { "obj" };
-                    fs::write(work.path().join(format!("{i}.{ext}")), data)?;
-                }
-            }
-            Ok(())
-        })?;
+        let mut resolver = libraries::Search {
+            par,
+            context,
+            dirs,
+            machine,
+            external: None,
+            command: &pe.directives,
+            directives: Vec::new(),
+            index: Default::default(),
+            inputs: (paths, datas, modes, cache),
+            kinds: &mut kinds,
+        };
+        let result = bald_c2::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
         let selected = promote(&result.selection, datas, &mut kinds)?;
         (result.object, selected, Vec::new())
     } else {
@@ -289,22 +327,37 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots };
+    let delay_helper = (direct && !pe.delay_load.is_empty())
+        .then(|| if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
+    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, delay_helper };
     let Some(mut generated) = generated else { return Ok(prepared) };
-    if let Some(state) = &state {
-        state.publish(par, request, work.path(), &generated)?;
+    let database = if pe.msvc_incremental_codegen || pe.debug { state::database(work.path())? } else { None };
+    let untouched = database.as_deref().is_some_and(|db| db.get(10..12) == Some(&[1, 0]))
+        && work.path().join("previous.iobj").is_file();
+    if let Some(inlinees) = inlinees
+        && work.path().join("previous.iobj").is_file()
+    {
+        inlinees.restore(&mut generated)?;
+    }
+    if let Some(state) = &state
+        && !untouched
+    {
+        state.publish(par, request, database.as_deref(), &generated)?;
     }
     if pe.debug {
-        let modules = bald_pe_msvc_ltcg::split(&mut generated, &work.path().join("generated.ipdb"))?;
+        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref())?;
         for (index, module) in modules.into_iter().enumerate() {
             paths.push(request.output().with_extension(format!("ltcg-{index}.obj")));
             datas.push(context.storage().retain(module).as_slice());
             modes.push(InputMode::default());
         }
     }
-    paths.push(request.output().with_extension("iobj"));
-    datas.push(context.storage().retain(generated).as_slice());
-    modes.push(InputMode::default());
+    // LINK gives the C2 contribution priority over a matching native
+    // pick-any COMDAT in either input order. Native-only order stays intact.
+    let at = if direct { 0 } else { paths.len() };
+    paths.insert(at, request.output().with_extension("iobj"));
+    datas.insert(at, context.storage().retain(generated).as_slice());
+    modes.insert(at, InputMode::default());
     if !pe.no_default_libraries && !direct {
         prepared.defaults = defaults(&log)?;
     }
@@ -347,7 +400,7 @@ pub fn check_required(
 mod tests {
     use super::{Kind, X64, classify};
     use bald_coff_archive::{Archive, Member};
-    use bald_pe_msvc_ltcg::manifest::{CLASS, gl};
+    use bald_pe_msvc_inputs::manifest::{CLASS, gl};
 
     #[test]
     fn discovered_defaults_preserve_search_order_and_ignore_staged_inputs() {

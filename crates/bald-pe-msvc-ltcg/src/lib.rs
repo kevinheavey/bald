@@ -6,11 +6,9 @@ use bald_codeview_types::u32_at;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SCN_LNK_REMOVE};
 use rustc_hash::FxHashMap;
-use std::{fs, path::Path};
 
-pub mod archive;
 mod ipdb;
-pub mod manifest;
+pub mod reuse;
 mod scopes;
 
 const SYMBOLS: &[u8] = b".debug$S";
@@ -153,14 +151,20 @@ pub fn source(objects: &[CoffObject<'_>], module: &CoffObject<'_>) -> Result<Opt
     Ok(Some((index, result)))
 }
 
-pub fn split(bytes: &mut [u8], ipdb: &Path) -> Result<Vec<Vec<u8>>> {
+pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
     let obj = CoffObject::parse("generated.iobj", bytes).map_err(|e| e.into_anyhow())?;
     if (0..obj.sections.len()).filter(|&i| obj.section_name_at(i) == TYPES).take(2).count() < 2 {
         return Ok(Vec::new());
     }
     let header =
         if bald_coff_archive::is_bigobj(bytes) { 56 } else { 20 + usize::from(obj.header.size_of_optional_header) };
-    let units = groups(&obj, &fs::read(ipdb).context("reading generated.ipdb for LTCG module ownership")?)?;
+    let units = match ipdb {
+        // The previous database may be untouched if C2 reused all code.
+        // A new data-only module can then lack an entry in that database.
+        Some(db) if db.get(10..12) == Some(&[1, 0]) => groups(&obj, db).or_else(|_| scopes::full_groups(&obj))?,
+        Some(db) => groups(&obj, db)?,
+        None => scopes::full_groups(&obj)?,
+    };
     let modules = scopes::modules(&obj, &units)?;
     let mut parts = Vec::new();
     for (i, sections) in units.iter().enumerate() {

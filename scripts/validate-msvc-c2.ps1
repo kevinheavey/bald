@@ -21,9 +21,18 @@ try {
     $helper = Join-Path $work.FullName 'ci-test/bald-c2.exe'
     python -u scripts/probe-msvc-ltcg.py --bald $bald --direct-c2 --backend $helper --runtime --bigobj --pdbutil $pdbutil
     if ($LASTEXITCODE) { throw "C2 $version did not pass validation" }
-    $destination = "target/bald-c2-x64-$version.exe"
-    Move-Item -LiteralPath $helper -Destination $destination -Force
-    Write-Host "Validated helper at $destination"
+    # Test normal discovery and the interactive default-library protocol
+    # in isolation. Leave an existing installation alone on failure.
+    $name = "bald-c2-bc26-x64-$version.exe"
+    $candidate = Join-Path $work.FullName $name
+    $staged = Join-Path $work.FullName 'bald-pe.exe'
+    Move-Item -LiteralPath $helper -Destination $candidate
+    Copy-Item -LiteralPath $bald -Destination $staged
+    python -u scripts/probe-msvc-ltcg.py --bald $staged --direct-c2 --runtime --pdbutil $pdbutil
+    if ($LASTEXITCODE) { throw "Automatic /LTCG did not pass validation with C2 $version" }
+    $destination = Join-Path (Split-Path -Parent $bald) $name
+    Move-Item -LiteralPath $candidate -Destination $destination -Force
+    Write-Host "Validated $destination. This Bald executable now selects C2 $version automatically."
 } finally {
     $env:BALD_INTERNAL_C2_VERSION = $previous
     Remove-Item -LiteralPath $work.FullName -Recurse -Force

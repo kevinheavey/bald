@@ -171,6 +171,10 @@ pub struct DefaultLibraryCache {
     pub mingw: bool,
     overlay: Option<std::sync::Arc<bald_vfs_overlay::Overlay>>,
     loaded: bald_input_probe::CanonicalSet,
+    // A default directive is revisited for each new library. The path
+    // returned by resolve is stable. Avoid opening that same file again
+    // for canonicalization on every round. Aliases still use loaded.
+    inferred: FxHashSet<PathBuf>,
     loaded_names: FxHashSet<Vec<u8>>,
     /// The file names of the libraries the command line gives, which lld-link
     /// takes a bare `/DEFAULTLIB` to name; a default library's are not.
@@ -204,6 +208,7 @@ impl DefaultLibraryCache {
             self.asan_archives.promote(&path);
             self.whole.insert(path.clone());
         } else {
+            self.inferred.insert(path.clone());
             self.note_loaded(&path, whole);
         }
         let (mut new_paths, mut new_datas) = (vec![path], vec![data]);
@@ -231,11 +236,27 @@ impl DefaultLibraryCache {
         Ok(slot)
     }
 
+    /// Record the original filenames before LTCG partitions mixed inputs.
+    pub fn mark_inputs(&mut self, paths: &[PathBuf], datas: &[&[u8]], modes: &[inputs::InputMode]) {
+        for ((path, data), mode) in paths.iter().zip(datas).zip(modes) {
+            if bald_coff_archive::is_archive(data) {
+                self.mark_loaded(path, mode.whole);
+            }
+        }
+    }
+
     pub fn mark_loaded(&mut self, path: &Path, whole: bool) {
         if let Some(name) = self.note_loaded(path, whole) {
             self.supplied_names.insert(name);
         }
     }
+    /// The C2 selection pass also consumes default archives. Preserve
+    /// the distinction between a resolved path and a supplied filename.
+    pub fn mark_inferred(&mut self, path: &Path) {
+        self.inferred.insert(path.to_owned());
+        self.note_loaded(path, false);
+    }
+
     fn note_loaded(&mut self, path: &Path, whole: bool) -> Option<Vec<u8>> {
         self.loaded.insert(path);
         if whole {
@@ -423,7 +444,10 @@ impl Request<'_> {
             return Ok(None);
         }
         let library = cache.resolve(name, dirs, recorder)?.clone();
-        if self.suppressed.contains(&library.spelling) || cache.loaded.contains(&library.path) {
+        if self.suppressed.contains(&library.spelling)
+            || cache.inferred.contains(&library.path)
+            || cache.loaded.contains(&library.path)
+        {
             return Ok(None);
         }
         // link.exe gives an extensionless name `.lib`, as resolution does:

@@ -1,8 +1,8 @@
 //! C2 takes filenames, while Bald's input graph describes byte snapshots.
-use super::super::Originals;
 use super::wide;
 use anyhow::{Context, Result};
 use bald_c2_inputs::Unit;
+use bald_c2_inputs::resolver::Originals;
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;

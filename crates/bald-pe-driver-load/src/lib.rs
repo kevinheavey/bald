@@ -296,8 +296,11 @@ pub fn load<'link>(
         object_modes.push(InputMode::default());
     }
     (paths, datas) = (object_paths, object_datas);
+    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
+    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
+    default_libraries.mark_inputs(&paths, &datas, &object_modes);
     let definition = def_data.zip(module_definition.as_ref());
-    let staged = (&mut paths, &mut datas, &mut object_modes);
+    let staged = (&mut paths, &mut datas, &mut object_modes, &mut default_libraries);
     let phase = &mut |name| timer.phase(name);
     let ltcg = msvc::prepare((par, input_context), request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
@@ -311,13 +314,6 @@ pub fn load<'link>(
     }
     if i386 && !pe_args.entry.omitted() {
         entry = decorate(&entry, defaulted_entry);
-    }
-    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
-    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
-    for ((path, data), mode) in paths.iter().zip(&datas).zip(&object_modes) {
-        if coff_archive::is_archive(data) {
-            default_libraries.mark_loaded(path, mode.whole);
-        }
     }
     let mut scan_groups = Default::default();
     let mut archive_origins = Default::default();
@@ -429,13 +425,13 @@ pub fn load<'link>(
         }
     }
     append_definition_directives(&mut command_directives, module_definition.as_ref());
-    if !pe_args.delay_load.is_empty() {
+    let mut late_includes = Vec::new();
+    if !pe_args.delay_load.is_empty() && !ltcg.direct {
         let helper = if i386 { "___delayLoadHelper2@8" } else { "__delayLoadHelper2" };
         command_directives.push(DirectiveOption::Include.spell_str(helper));
     }
     let optional_start = command_directives.len();
     let imported_directives = whole_directives.len();
-    let mut late_includes = Vec::new();
     for (name, object) in inputs::driver_optional_includes(
         par,
         lld,
@@ -539,7 +535,11 @@ pub fn load<'link>(
     extraction_cache.same_bytes = same_bytes.clone();
     extraction_cache.rewrite_member = rewrite_member;
     extraction_cache.eager_imports = whole_imports.clone();
-    extraction_cache.optional_roots = late_includes.clone();
+    if let Some(name) = ltcg.delay_helper {
+        extraction_cache.optional_gc_roots.insert(name.clone());
+        late_includes.push(name);
+    }
+    extraction_cache.optional_roots = late_includes;
     extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
     extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();

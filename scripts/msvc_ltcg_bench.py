@@ -1,6 +1,7 @@
 """Reproducible /GL application benchmarks for probe-msvc-ltcg.py."""
 
 import hashlib
+import re
 import tarfile
 import urllib.request
 
@@ -34,7 +35,15 @@ def fetch_zlib(root):
                  "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c")
 
 
+def check_reuse(log):
+    match = re.search(r"(\d+) of (\d+) functions", log)
+    if not match or int(match[1]) or not int(match[2]):
+        raise RuntimeError(f"Expected C2 to reuse all functions on a warm link, got {log[-1000:]!r}")
+    return int(match[2])
+
+
 def projects(root, tools, driver, env, rounds, run, benchmark):
+    reuse = "/ltcg" in driver
     flags = ["/nologo", "/incremental:no", "/opt:ref", "/opt:icf"]
     compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/MD", "/DNDEBUG"]
     zlib = fetch_zlib(root)
@@ -45,7 +54,7 @@ def projects(root, tools, driver, env, rounds, run, benchmark):
     def verify_zlib(exe):
         run(zlib, [exe, exe.stem + ".gz"], env, diagnostic=b"large_inflate(): OK")
 
-    benchmark(zlib, tools, driver, ["example.obj", "zlib.lib"], flags, rounds, env, verify_zlib)
+    benchmark(zlib, tools, driver, ["example.obj", "zlib.lib"], flags, rounds, env, verify_zlib, reuse=reuse)
 
     ninja = fetch(root, "ninja-build/ninja", "1.12.1",
                   "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a")
@@ -65,4 +74,5 @@ def projects(root, tools, driver, env, rounds, run, benchmark):
         run(ninja, [exe, "--version"], env, diagnostic=b"1.12.1")
         run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
 
-    benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja)
+    benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja, reuse=reuse)
+    return zlib

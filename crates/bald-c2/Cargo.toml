@@ -14,9 +14,9 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-env.workspace = true
+bald-c2-inputs.workspace = true
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
-bald-c2-inputs.workspace = true
 bald-coff-types.workspace = true
 bald-par.workspace = true
 memmap2.workspace = true

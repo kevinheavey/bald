@@ -10,10 +10,10 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
     inputs = [s + ".obj" for s in sources]
     count = 50
 
-    def compile_part(name, source):
+    def compile_part(name, source, *options):
         (directory / (name + ".c")).write_text(source, encoding="ascii")
         run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/Z7", "/GS-", "/Zl",
-                        "/GL", name + ".c"], env)
+                        "/GL", *options, name + ".c"], env)
 
     def build_first(delta):
         compile_part("first", "".join(
@@ -76,4 +76,66 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
     link("full", 109, ["/ltcg", "/ltcgout:full.iobj"])
     if not (directory / "full.iobj").is_file() or (directory / "full.ipdb").exists():
         raise RuntimeError("full LTCG should produce only the requested /LTCGOUT object")
+    if pdbutil:
+        # C2's incremental copier needs to rebase the inlinee type in a
+        # copied function, even when a changed module supplied the table.
+        compile_part("callee", "int twice(int x) {return 2*x;}")
+        compile_part("outer", "int twice(int); int outer(int x) {return twice(x)+2;}")
+        compile_part("start", "int outer(int); int entry(void) {return outer(20);}")
+        inputs[:] = ["start.obj", "outer.obj", "callee.obj"]
+        flags = ["/debug:full", "/include:outer", "/include:twice", "/pdb:inlined.pdb"]
+        for iteration in range(4):
+            if iteration == 2:
+                compile_part("start", "int outer(int); int entry(void) {return outer(24);}")
+            link("inlined", 42 if iteration < 2 else 50, flags, "warm" if iteration % 2 else None)
+            pdb_check(directory, "inlined", pdbutil, ["start.c", "outer.c", "callee.c"])
+            info = (directory / "inlined.txt").read_bytes()
+            if b"S_CALLERS " in info or re.search(rb"inlinee[: =]+0x8[0-9A-Fa-f]{7}", info):
+                raise RuntimeError("unresolved or incorrectly tagged incremental inlinee")
+            names = re.findall(rb"inlinee: 0x\w+ \((.*?)\)", info)
+            if iteration == 0:
+                original = sorted(names)
+            elif sorted(names) != original:
+                raise RuntimeError("inlinee names changed between incremental generations")
+
+        # C2 declines incremental generation for /Gy- inputs. Even without
+        # an IPDB there can be separate type streams and /Gy functions.
+        for name in ("callee", "outer", "start"):
+            source = (directory / (name + ".c")).read_text(encoding="ascii")
+            compile_part(name, source, "/Od", "/Gy-")
+            link("fallback", 50, [*flags[:-1], "/pdb:fallback.pdb"])
+            pdb_check(directory, "fallback", pdbutil, ["start.c", "outer.c", "callee.c"])
     print("Incremental LTCG reuse, edit, rollback, damage recovery and /LTCGOUT passed")
+
+
+def zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference):
+    env = dict(env, VSLANG="1033")
+    for step in range(4):
+        if step == 2:
+            main = directory / "example.c"
+            main.write_bytes(main.read_bytes().replace(b"large_inflate(): OK", b"large_inflate(): edited"))
+            run(directory, [tools / "cl.exe", "/nologo", "/c", "/I.", "/MD", "/Z7", "/GL", "/O2", "example.c"], env)
+        log = bytearray()
+        run(directory, [*driver, "/ltcg:incremental", "/incremental:no", "/debug:full",
+                        "/out:edit.exe", "/pdb:edit.pdb", "example.obj", "zlib.lib"], env, capture=log)
+        run(directory, [directory / "edit.exe", "edit.gz"], env,
+            diagnostic=b"large_inflate(): edited" if step >= 2 else b"large_inflate(): OK")
+        stats = re.search(rb"(\d+) of (\d+) functions", log)
+        if step % 2 and (not stats or int(stats[1]) != 0):
+            raise RuntimeError(f"unchanged zlib functions were not reused: {log!r}")
+        if step == 2 and (not stats or not 0 < int(stats[1]) < int(stats[2])):
+            raise RuntimeError(f"expected a partial rebuild of zlib: {log!r}")
+        observed = pdb_check(directory, "edit", pdbutil, ["example.c", "deflate.c", "inflate.c"])
+        if reference != observed:
+            raise RuntimeError(f"zlib line ranges, procedures or inline sites differ: {reference} vs {observed}")
+        info = (directory / "edit.txt").read_bytes()
+        # LINK can leave cross-scope IDs in its PDB. Bald resolves these
+        # to local names. Check both lists and inline sites across edits.
+        names = sorted(re.findall(rb"inlinee([: =]+)0x\w+ \((.*?)\)", info))
+        if not names or b"S_CALLERS " in info or re.search(rb"inlinee[: =]+0x8[0-9A-Fa-f]{7}", info):
+            raise RuntimeError("zlib contains invalid inlinee records")
+        if not step:
+            original = names
+        elif names != original:
+            raise RuntimeError("zlib inlinee names differ from full code generation")
+    print("zlib warm codegen and partial edit matched the original debug records")

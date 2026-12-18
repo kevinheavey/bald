@@ -1,7 +1,10 @@
 //! MSVC Hostx64 private interfaces. All pointers stay on the calling
 //! thread. Only the version-checked loader can construct the first one.
 use anyhow::{Context, Result, ensure};
-use bald_c2_inputs::{Graph, Inputs, Unit};
+use bald_c2_inputs::{
+    Graph, Inputs, Unit,
+    resolver::{Originals, Resolver},
+};
 use rustc_hash::FxHashMap;
 use std::ffi::{OsStr, c_void};
 use std::os::windows::ffi::OsStrExt;
@@ -170,23 +173,24 @@ static TABLE: HandleTable = HandleTable { query: no_interface, add_ref: retain, 
 
 struct Definition {
     key: *const c_void,
-    replaceable: bool,
+    common: bool,
+    pick_any: bool,
 }
 #[derive(Default)]
-struct Compilation<'a> {
-    originals: Option<super::Originals<'a>>,
+struct Compilation {
+    machine: u16,
     version: [u16; 4],
     definitions: FxHashMap<Rc<[u8]>, Definition>,
     directives: Vec<u8>,
     paths: FxHashMap<u32, source::Source>,
 }
-impl Compilation<'_> {
+impl Compilation {
     fn select(
         &mut self,
         handler: Ptr,
         graph: &mut Graph,
         unit: &Unit,
-        machine: u16,
+        originals: Option<Originals<'_>>,
         dir: &Path,
         object: &mut Ptr,
     ) -> Result<()> {
@@ -207,19 +211,18 @@ impl Compilation<'_> {
         let source = match self.paths.entry(unit.input) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(source::Source::open(dir, self.originals, unit)?)
+                entry.insert(source::Source::open(dir, originals, unit)?)
             }
         };
-        let bytes = source.staged.as_deref().or_else(|| self.originals?.bytes.get(unit.input as usize).copied());
+        let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
         unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
         let path = source.path.as_ptr();
-        // Unit addresses are stable until generation has finished.
-        let token = ptr::from_ref(unit);
-        call!(handler,11,path=>*const u16,machine=>u16,unit.offset=>u32,unit.size=>u32,
-            token=>*const Unit,0=>u32,object=>&mut Ptr,&mut 0=>&mut u32);
+        let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
+        call!(handler,11,path=>*const u16,self.machine=>u16,unit.offset=>u32,unit.size=>u32,
+            token=>*const c_void,0=>u32,object=>&mut Ptr,&mut 0=>&mut u32);
         object.checked()?;
         let mut options = Ptr::NULL;
-        call!(*object,8,&mut options=>&mut Ptr,token=>*const Unit);
+        call!(*object,8,&mut options=>&mut Ptr,token=>*const c_void);
         if !options.is_null() {
             options.bytes(|bytes| {
                 let text = trim(bytes);
@@ -229,7 +232,7 @@ impl Compilation<'_> {
             })??;
         }
         let mut symbols = Ptr::NULL;
-        call!(*object,5,&mut symbols=>&mut Ptr,token=>*const Unit);
+        call!(*object,5,&mut symbols=>&mut Ptr,token=>*const c_void);
         symbols.checked()?;
         while let Some(symbol) = symbols.next()? {
             let kind = symbol.value(7)?;
@@ -248,16 +251,26 @@ impl Compilation<'_> {
                     let (mut comdat, mut selection) = (0, 0);
                     call!(symbol,4,&mut key=>&mut *const c_void);
                     call!(symbol,3,&mut comdat=>&mut i32,&mut selection=>&mut u8);
-                    let replaceable = kind == 4 || (comdat != 0 && selection == 2);
-                    let entry = self.definitions.entry(name.clone());
-                    if let std::collections::hash_map::Entry::Occupied(ref existing) = entry {
-                        ensure!(
-                            existing.get().replaceable && replaceable,
-                            "duplicate or unsupported competing /GL definition of {}",
-                            String::from_utf8_lossy(&name)
-                        );
-                    } else {
-                        entry.or_insert(Definition { key, replaceable });
+                    let candidate = Definition { key, common: kind == 4, pick_any: comdat != 0 && selection == 2 };
+                    use std::collections::hash_map::Entry;
+                    match self.definitions.entry(name.clone()) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(candidate);
+                        }
+                        Entry::Occupied(mut entry) => {
+                            let old = entry.get();
+                            if old.common && !candidate.common {
+                                // The old C2 handle can become undefined once
+                                // a later module supplies storage for a common.
+                                entry.insert(candidate);
+                            } else {
+                                ensure!(
+                                    candidate.common || (old.pick_any && candidate.pick_any),
+                                    "duplicate /GL definition of {}",
+                                    String::from_utf8_lossy(&name)
+                                );
+                            }
+                        }
                     }
                     if unit.eager && unit.offset != 0 {
                         graph.external.insert(name);
@@ -279,10 +292,10 @@ const PROGRESS_ID: Guid =
 pub(super) fn generate(
     dir: &Path,
     manifest: &[u8],
-    originals: Option<super::Originals<'_>>,
+    resolver: &mut dyn Resolver,
     phase: &mut dyn FnMut(&'static str),
 ) -> Result<super::Generated> {
-    let inputs = Inputs::parse(manifest)?;
+    let mut inputs = Inputs::parse(manifest)?;
     let machine = inputs.machine;
     let dll = super::compiler(machine)?;
     let (handler, version) = loader::load(&dll, machine)?;
@@ -312,20 +325,32 @@ pub(super) fn generate(
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut job = Compilation { originals, version, ..Compilation::default() };
+    let mut job = Compilation { machine, version, ..Compilation::default() };
     let mut object = Ptr::NULL;
-    let mut select = |i: usize, g: &mut Graph| -> Result<()> {
-        let unit = &inputs.units[i];
-        g.select(i, unit)?;
-        job.select(handler, g, unit, machine, dir, &mut object)
-    };
-    for (i, unit) in inputs.units.iter().enumerate() {
-        if unit.eager {
+    let mut start = 0;
+    loop {
+        let originals = resolver.originals();
+        let mut select = |i: usize, g: &mut Graph| -> Result<()> {
+            let unit = &inputs.units[i];
+            g.select(i, unit)?;
+            job.select(handler, g, unit, originals, dir, &mut object)
+        };
+        for (i, unit) in inputs.units.iter().enumerate().skip(start) {
+            if unit.eager {
+                select(i, &mut graph)?;
+            }
+        }
+        while let Some(i) = graph.next_member(&inputs.units) {
             select(i, &mut graph)?;
         }
-    }
-    while let Some(i) = graph.next_member(&inputs.units) {
-        select(i, &mut graph)?;
+        let Some(request) = graph.take_libraries() else { break };
+        start = inputs.units.len();
+        let extra = Inputs::parse(&resolver.libraries(&request)?)?;
+        ensure!(extra.machine == machine && extra.discover, "invalid C2 library manifest");
+        if !extra.units.is_empty() {
+            graph.extend(&extra.units);
+            inputs.units.extend(extra.units);
+        }
     }
     let selection = graph.selection(&inputs.units)?;
     if object.is_null() {
