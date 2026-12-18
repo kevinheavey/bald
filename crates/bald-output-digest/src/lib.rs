@@ -99,43 +99,17 @@ pub fn digest_chunk_scalar(ci: usize, chunk: &[u8]) -> DigestPartial {
 ///
 /// The caller must ensure that the current CPU supports AES-NI.
 pub unsafe fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
-    use std::arch::x86_64::{__m128i, _mm_aesenc_si128, _mm_loadu_si128, _mm_storeu_si128};
+    use std::arch::x86_64::{__m128i, _mm_aesenc_si128};
 
-    let mut h = digest_seeds(ci);
-    let mut off = 0usize;
-    // SAFETY: all vector accesses are unaligned; the loop bound proves each
-    // 16-byte input load in range and `h` is exactly 128 writable bytes.
-    unsafe {
-        let mut s0 = _mm_loadu_si128(h[0].as_ptr().cast::<__m128i>());
-        let mut s1 = _mm_loadu_si128(h[1].as_ptr().cast::<__m128i>());
-        let mut s2 = _mm_loadu_si128(h[2].as_ptr().cast::<__m128i>());
-        let mut s3 = _mm_loadu_si128(h[3].as_ptr().cast::<__m128i>());
-        let mut s4 = _mm_loadu_si128(h[4].as_ptr().cast::<__m128i>());
-        let mut s5 = _mm_loadu_si128(h[5].as_ptr().cast::<__m128i>());
-        let mut s6 = _mm_loadu_si128(h[6].as_ptr().cast::<__m128i>());
-        let mut s7 = _mm_loadu_si128(h[7].as_ptr().cast::<__m128i>());
-        while off + 128 <= chunk.len() {
-            let p = chunk.as_ptr().add(off);
-            s0 = _mm_aesenc_si128(s0, _mm_loadu_si128(p.cast::<__m128i>()));
-            s1 = _mm_aesenc_si128(s1, _mm_loadu_si128(p.add(16).cast::<__m128i>()));
-            s2 = _mm_aesenc_si128(s2, _mm_loadu_si128(p.add(32).cast::<__m128i>()));
-            s3 = _mm_aesenc_si128(s3, _mm_loadu_si128(p.add(48).cast::<__m128i>()));
-            s4 = _mm_aesenc_si128(s4, _mm_loadu_si128(p.add(64).cast::<__m128i>()));
-            s5 = _mm_aesenc_si128(s5, _mm_loadu_si128(p.add(80).cast::<__m128i>()));
-            s6 = _mm_aesenc_si128(s6, _mm_loadu_si128(p.add(96).cast::<__m128i>()));
-            s7 = _mm_aesenc_si128(s7, _mm_loadu_si128(p.add(112).cast::<__m128i>()));
-            off += 128;
+    let mut states: [__m128i; DIGEST_LANES] = bytemuck::cast(digest_seeds(ci));
+    let (blocks, remainder) = chunk.as_chunks::<128>();
+    for block in blocks {
+        let input: [__m128i; DIGEST_LANES] = bytemuck::cast(*block);
+        for i in 0..DIGEST_LANES {
+            states[i] = _mm_aesenc_si128(states[i], input[i]);
         }
-        _mm_storeu_si128(h[0].as_mut_ptr().cast::<__m128i>(), s0);
-        _mm_storeu_si128(h[1].as_mut_ptr().cast::<__m128i>(), s1);
-        _mm_storeu_si128(h[2].as_mut_ptr().cast::<__m128i>(), s2);
-        _mm_storeu_si128(h[3].as_mut_ptr().cast::<__m128i>(), s3);
-        _mm_storeu_si128(h[4].as_mut_ptr().cast::<__m128i>(), s4);
-        _mm_storeu_si128(h[5].as_mut_ptr().cast::<__m128i>(), s5);
-        _mm_storeu_si128(h[6].as_mut_ptr().cast::<__m128i>(), s6);
-        _mm_storeu_si128(h[7].as_mut_ptr().cast::<__m128i>(), s7);
     }
-    digest_tail(h, chunk, off)
+    digest_tail(bytemuck::cast(states), chunk, chunk.len() - remainder.len())
 }
 
 pub fn digest_chunk_partial(ci: usize, chunk: &[u8]) -> DigestPartial {
@@ -396,7 +370,7 @@ mod digest_tests {
     #[test]
     fn digest_chunk_aes_matches_scalar() {
         if bald_x86_features::has_aes() {
-            for &len in &[0, 1, 3, 4, 7, 31, 32, 33, 127, 1024, 1 << 20] {
+            for &len in &[0, 1, 3, 4, 7, 31, 32, 33, 127, 128, 129, 255, 256, 257, 1024, 1 << 20] {
                 let data: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(37).wrapping_add(11)).collect();
                 for &ci in &[0, 1, 47, usize::MAX >> 4] {
                     // SAFETY: guarded by the runtime AES-NI test.

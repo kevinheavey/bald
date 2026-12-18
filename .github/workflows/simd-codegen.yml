@@ -14,6 +14,8 @@ on:
       - 'Cargo.lock'
       - 'crates/bald-input-copy-hash/**'
       - 'crates/bald-gc-pre/**'
+      - 'crates/bald-output-digest/**'
+      - 'crates/bald-sha256/**'
       - 'crates/bald-x86-features/**'
       - 'crates/bald-npm-build/**'
   push:
@@ -44,8 +46,8 @@ jobs:
         with:
           disable-host-core-handler: 'false'
           packages: clang-18 llvm-18-dev
-      - name: Test hash arithmetic and GC ranks
-        run: cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre
+      - name: Test hash arithmetic, digests and GC ranks
+        run: cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre -p bald-output-digest -p bald-sha256
       # Reuse the release builder so feature selection and compiler flags stay in sync.
       - name: Build and inspect the packaged linker
         env:

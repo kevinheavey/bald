@@ -3647,6 +3647,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -4966,6 +4967,7 @@ name = "bald-sha256"
 version = "1.0.0"
 dependencies = [
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]

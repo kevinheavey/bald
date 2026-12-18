@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [target.'cfg(any(target_arch = "x86_64", target_arch = "x86"))'.dependencies]
 bald-x86-features.workspace = true
+bytemuck.workspace = true
 
 [[bench]]
 name = "digest"

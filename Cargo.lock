@@ -14114,6 +14114,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -22027,6 +22028,7 @@ name = "bald-sha256"
 version = "1.0.0"
 dependencies = [
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]

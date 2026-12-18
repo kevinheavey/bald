@@ -1,6 +1,6 @@
 //! Process pairs of the existing 128-bit digest lanes with vector AES.
 
-use std::arch::x86_64::{__m256i, _mm256_aesenc_epi128, _mm256_loadu_si256, _mm256_storeu_si256};
+use std::arch::x86_64::{__m256i, _mm256_aesenc_epi128};
 
 use crate::{DigestPartial, digest_seeds, digest_tail};
 
@@ -8,30 +8,15 @@ use crate::{DigestPartial, digest_seeds, digest_tail};
 /// The CPU must support VAES and AVX2, with OS-enabled YMM register state.
 #[target_feature(enable = "vaes,avx2")]
 pub(super) unsafe fn digest_chunk_vaes(ci: usize, chunk: &[u8]) -> DigestPartial {
-    let mut h = digest_seeds(ci);
-    let mut off = 0;
-    // SAFETY: h is 128 contiguous writable bytes. Every unaligned input load
-    // is within the complete 128-byte block established by the loop bound.
-    unsafe {
-        let state = h.as_mut_ptr().cast::<__m256i>();
-        let mut s0 = _mm256_loadu_si256(state);
-        let mut s1 = _mm256_loadu_si256(state.add(1));
-        let mut s2 = _mm256_loadu_si256(state.add(2));
-        let mut s3 = _mm256_loadu_si256(state.add(3));
-        while off + 128 <= chunk.len() {
-            let p = chunk.as_ptr().add(off).cast::<__m256i>();
-            s0 = _mm256_aesenc_epi128(s0, _mm256_loadu_si256(p));
-            s1 = _mm256_aesenc_epi128(s1, _mm256_loadu_si256(p.add(1)));
-            s2 = _mm256_aesenc_epi128(s2, _mm256_loadu_si256(p.add(2)));
-            s3 = _mm256_aesenc_epi128(s3, _mm256_loadu_si256(p.add(3)));
-            off += 128;
+    let mut states: [__m256i; 4] = bytemuck::cast(digest_seeds(ci));
+    let (blocks, remainder) = chunk.as_chunks::<128>();
+    for block in blocks {
+        let input: [__m256i; 4] = bytemuck::cast(*block);
+        for i in 0..4 {
+            states[i] = _mm256_aesenc_epi128(states[i], input[i]);
         }
-        _mm256_storeu_si256(state, s0);
-        _mm256_storeu_si256(state.add(1), s1);
-        _mm256_storeu_si256(state.add(2), s2);
-        _mm256_storeu_si256(state.add(3), s3);
     }
-    digest_tail(h, chunk, off)
+    digest_tail(bytemuck::cast(states), chunk, chunk.len() - remainder.len())
 }
 
 #[cfg(test)]

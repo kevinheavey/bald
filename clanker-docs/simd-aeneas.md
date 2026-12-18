@@ -115,12 +115,12 @@ runtime performance or support for other SIMD instruction families.
 
 ## Checking release code generation
 
-The XXH3 copy kernel and GC rank loops have separate code generation checks
-in `.github/workflows/simd-codegen.yml`. On x86-64 Linux with the release
-LLVM SDK, run
+The XXH3 copy kernel, GC rank loops, SHA-256 and build-ID digest kernels
+have code generation checks in `.github/workflows/simd-codegen.yml`.
+On x86-64 Linux with the release LLVM SDK, run
 
 ```sh
-cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre
+cargo test --locked --release -p bald-input-copy-hash -p bald-gc-pre -p bald-output-digest -p bald-sha256
 NPM_RELEASE_PACKAGES=bald cargo run --locked -p bald-npm-release -- build linux-x64-gnu
 python3 scripts/check-simd-codegen.py target/npm-artifacts/linux-x64-gnu/bald/bin/bald
 ```
@@ -138,3 +138,31 @@ rank loops. Compiler changes can alter instruction selection or loop layout.
 If a check fails, inspect the named function with
 `objdump -dC -M intel --disassemble=FUNCTION BINARY` and benchmark before
 accepting a new pattern.
+
+### SHA-256 and build-ID digests on x86-64
+
+The SHA-NI path decodes each 64-byte input as four groups of four
+big-endian words. The compiler combines the byte swaps in each group
+into one PSHUFB. The AES and VAES paths borrow complete 128-byte blocks
+and cast their values with bytemuck. No alignment requirement is imposed
+on the source bytes. The scalar code still handles the remainder.
+The checker looks for packed byte swaps and additions with SHA rounds
+in both the input and padding loops. It checks for full-width reads with
+eight AES lanes or four VAES pairs per block.
+These kernels have scalar comparisons and assembly checks. They are outside
+the Lean proofs above.
+
+With Rust 1.100.0 on an AMD EPYC 9V74, replacing the SHA round additions
+with array arithmetic slowed a 4 KiB SHA-NI benchmark by about 7% in an
+isolated ThinLTO build. Replacing the round shuffles as well cost about
+9% relative to the original. Keep the explicit round operations until
+another implementation performs as well. To compare the surrounding
+data handling across revisions, run the release benchmarks on a machine
+with SHA-NI, AES-NI and VAES. The dispatch benchmark uses VAES for inputs
+of at least 1024 bytes on a supported x86-64 CPU.
+
+```sh
+cargo bench --locked -p bald-sha256 --bench digest -- 4096 8192
+cargo bench --locked -p bald-output-digest --bench aes_lanes -- aes 1048576 256
+cargo bench --locked -p bald-output-digest --bench aes_lanes -- dispatch 1048576 256
+```
