@@ -3373,6 +3373,7 @@ dependencies = [
  "bald-elf-provide-facts",
  "bald-elf-reports",
  "bald-elf-types",
+ "bald-env",
  "bald-error",
  "bald-error-core",
  "bald-input-load",
@@ -5316,11 +5317,13 @@ dependencies = [
 
 [[package]]
 name = "bald-gcc-lto-discovery"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-default-cache",
  "bald-elf-abi",
+ "bald-env",
  "bald-llvm-irsymtab",
  "bald-llvm-locate",
  "memmap2",

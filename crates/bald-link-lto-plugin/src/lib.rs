@@ -25,6 +25,9 @@ pub struct PluginOptions<'a> {
     pub lld: bool,
     pub lld_driver_plugin: Option<&'a str>, // ld.lld mode: the driver's compiler plugin.
     pub script: bool,                       // A linker script's SECTIONS lay out the output.
+    /// Whether plugin discovery may remember the installed compiler's
+    /// answer: the link's cache setting (`--cache`, `BALD_CACHE`) is on.
+    pub remember_discovery: bool,
 }
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
@@ -101,7 +104,7 @@ fn load_plugin<'link>(
         let minimum = config.arguments.iter().any(|option| Control::is(option, &[Kind::UnifiedLto])).then_some(20);
         let configured = bald_elf_lto_relink::llvm_plugin(input_context)?;
         let named = configured.is_some();
-        (select_llvm_plugin(configured, bitcode, input_context.verbose(), minimum)?, named)
+        (select_llvm_plugin(configured, bitcode, input_context.verbose(), minimum, config.remember_discovery)?, named)
     } else {
         // ld.lld mode: the GCC that wrote the IR, not whichever `gcc` is on PATH.
         (driver.map(str::to_owned).or_else(default_plugin), false)

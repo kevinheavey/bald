@@ -226,6 +226,11 @@ pub fn prepare_link_expanded<'link>(
                         script: args.elf.script.script_sections.as_ref().is_some_and(|script| {
                             script.insert().is_none() && script.commands().iter().any(|c| c.output().is_some())
                         }),
+                        // The setting, not this link's cache session (LTO links have none).
+                        remember_discovery: !matches!(
+                            bald_env::cache(args.common.cache.as_deref(), false),
+                            bald_env::CacheMode::Disabled
+                        ),
                     },
                     symbols: lto::SymbolOptions {
                         duplicate_warnings: args.elf.linking.noinhibit_exec.then_some(diagnostics),

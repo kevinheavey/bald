@@ -395,7 +395,7 @@ bald-gc-start-stop = { path = "crates/bald-gc-start-stop", version = "5.0.0" }
 bald-gc-state = { path = "crates/bald-gc-state", version = "4.0.0" }
 bald-gc-unwind = { path = "crates/bald-gc-unwind", version = "4.0.0" }
 bald-gc-why-live = { path = "crates/bald-gc-why-live", version = "13.0.0" }
-bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "1.0.0" }
+bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "2.0.0" }
 bald-gcc-lto-policy = { path = "crates/bald-gcc-lto-policy", version = "1.0.0" }
 bald-gcc-lto-route = { path = "crates/bald-gcc-lto-route", version = "3.0.0" }
 bald-gcc-options = { path = "crates/bald-gcc-options", version = "1.0.0" }

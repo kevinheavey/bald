@@ -3881,8 +3881,11 @@ subprocess lifetimes taken from exec and `exit_group` events.
   link and holds it up, and the plugin host is then a fresh exec rather
   than the prestarted fork: tiny Clang LTO links take 43-48 ms against
   30-37 ms in GNU mode. Starting the probe earlier could hide at most the
-  3 ms before it; removing it needs the answer without running `clang`,
-  for example remembered across links per `clang` binary.
+  3 ms before it. Links whose cache setting is on now remember the answer
+  in the user's cache directory, per `clang` binary
+  (`bald_gcc_lto_discovery`'s `remembered`): tiny ld.lld-mode Clang LTO
+  links 47.6 -> 35.6 ms (full) and 54.1 -> 41.8 ms (thin), the 300-unit
+  ThinLTO link 1.4% faster. `BALD_CACHE=0` still asks every time.
 - The prestarted (forked) plugin host inherited the link's
   `M_ARENA_MAX=1`. ThinLTO's backend threads then shared one malloc
   arena: the 300-unit GNU-mode link took 1,750 ms with 523,000 context

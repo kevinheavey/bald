@@ -1,4 +1,5 @@
 pub mod dynamic;
+mod remembered;
 
 use bald_llvm_locate::compatibility::Selection;
 use std::io::Write as _;
@@ -38,14 +39,17 @@ pub fn default_lto_wrapper() -> Option<PathBuf> {
 }
 
 /// Use the configured plugin when present. Only automatic selection may search other toolchains.
+/// `remember` lets discovery keep the installed compiler's answer in the
+/// user's cache directory (`remembered`): links whose relink cache is on.
 pub fn select_llvm_plugin<'a>(
     configured: Option<String>,
     bitcode: impl Iterator<Item = &'a [u8]>,
     verbose: bool,
     minimum: Option<u32>,
+    remember: bool,
 ) -> anyhow::Result<Option<String>> {
     let Some(path) = configured else {
-        return default_llvm_plugin(bitcode, verbose, minimum);
+        return default_llvm_plugin(bitcode, verbose, minimum, remember);
     };
     let file = Path::new(&path);
     anyhow::ensure!(file.is_file(), "BALD_LLVM_PLUGIN is not a file: {path}");
@@ -109,8 +113,9 @@ pub fn default_llvm_plugin<'a>(
     bitcode: impl Iterator<Item = &'a [u8]>,
     verbose: bool,
     minimum: Option<u32>,
+    remember: bool,
 ) -> anyhow::Result<Option<String>> {
-    let found = installed_llvm_plugin();
+    let found = installed_llvm_plugin(remember);
     // Reading each file's producer is one block at its start.
     let producer = bitcode.filter_map(bald_llvm_irsymtab::producer_major).max();
     let Some(required) = producer.into_iter().chain(minimum).max() else {
@@ -154,12 +159,10 @@ pub fn default_llvm_plugin<'a>(
     )
 }
 
-fn installed_llvm_plugin() -> Option<String> {
-    let from_clang = ["clang", "cc"].into_iter().find_map(|driver| {
-        let output = std::process::Command::new(driver).arg("-print-file-name=LLVMgold.so").output().ok()?;
-        let reported = std::str::from_utf8(&output.stdout).ok()?.trim().to_owned();
-        Path::new(&reported).is_file().then_some(reported)
-    });
+fn installed_llvm_plugin(remember: bool) -> Option<String> {
+    let from_clang = ["clang", "cc"]
+        .into_iter()
+        .find_map(|driver| remembered::print_file_name(driver, "LLVMgold.so", remember));
     from_clang.or_else(|| {
         let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir("/usr/lib")
             .ok()?
@@ -187,7 +190,7 @@ mod tests {
         std::fs::create_dir_all(&lib).unwrap();
         let plugin = lib.join("LLVMgold.so");
         let path = plugin.to_str().unwrap();
-        let select = |minimum| select_llvm_plugin(Some(path.to_owned()), std::iter::empty(), false, minimum);
+        let select = |minimum| select_llvm_plugin(Some(path.to_owned()), std::iter::empty(), false, minimum, false);
         assert!(select(None).is_err());
         // Neither the directory nor an incidental library name establishes a release.
         std::fs::write(&plugin, b"libLLVM.so.18.1").unwrap();
@@ -229,7 +232,7 @@ mod tests {
             assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
         }
         let plugin = lib.join("LLVMgold.so").into_os_string().into_string().unwrap();
-        let select = |minimum| select_llvm_plugin(Some(plugin.clone()), std::iter::empty(), false, Some(minimum));
+        let select = |minimum| select_llvm_plugin(Some(plugin.clone()), std::iter::empty(), false, Some(minimum), false);
         assert_eq!(select(22).unwrap(), Some(plugin.clone()));
         let error = select(23).unwrap_err().to_string();
         assert!(error.contains("LLVM 22 plugin") && error.contains("requires LLVM 23"), "{error}");
