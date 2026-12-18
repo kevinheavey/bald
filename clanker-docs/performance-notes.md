@@ -3228,6 +3228,32 @@ steps, incremental ÷ full 1.073):
   (296 ms against a 1,024 ms patch), step 4 (261 against a 364 ms patch;
   full 184) and 5 the baseline linked in full too. A declined attempt
   still costs 70-150 ms before the full link.
+- Other projects (paired series against the build before the live-only
+  closures, December 18-19): rust-analyzer 0.952 (patches 47 to 64,
+  closure refusals 10 to 0), ruff 0.997. A rust-analyzer replay
+  (`~/bald-bench.noindex/replay-ra`, `wrap.py` matching `rust_analyzer`,
+  Cargo's new layout's output name) showed a fixed cost per patch:
+  `selection::check`'s reachability proof walked a million references
+  twice, serially (55 of 84 ms); one parallel pass resolving them to
+  provider indices took it to ~40. Its export trie (259k names) is
+  decoded and re-encoded whole when any entry changes (~50 ms; the
+  encoder is the full link's, already parallel).
+- `--stats` now prints `patch closure: N objects, M of T symbols`. Series
+  patches broke even near 24k of 1.03M symbols on rust-analyzer (every
+  closure of 25k and more lost), between 3.5k and 14.7k of 291k on ruff,
+  and past 28k of 563k on typst (48.6k lost): no share fits all three. A
+  2.5% bound gave rust-analyzer 0.955 but typst 1.046 (its 2.5% patches
+  won by 75 ms; declined, 45 ms lost). Now the closure's symbol count is
+  the Mach-O edit size in the replace-spaced record (`large_symbols`):
+  a patch slower than the full link by more than 50 ms is remembered,
+  closures as large are not tried but every 32nd, and the static bound
+  is back at 8% (5k floor). Against the 2.5% build: typst 0.983,
+  rust-analyzer 0.976 (learned at 27.4k after a 105 ms loss), ruff
+  1.001. Declines that came late in a rust-analyzer series (steps 83 and
+  99) cost 450-586 ms against a 280 ms full link: after any decline, the
+  full link's parse ran at ~2 CPUs instead of ~3.9, in both builds, and
+  slower still there; replayed, the same declines took 361-386 ms with a
+  normal parse.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
