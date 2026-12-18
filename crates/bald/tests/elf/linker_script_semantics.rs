@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
+use bald_test_support_base::elf_tools::{available, bald_ok, clang_object};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, readelf_ok, x86_64_host};
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
@@ -8347,4 +8347,23 @@ fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
     let relocations = readelf_ok(&["-rW"], &exe);
     assert!(!relocations.contains("R_X86_64_RELATIVE"), "{relocations}");
     assert_eq!(contents(&exe, ".data"), sym(&exe, "y").to_le_bytes());
+}
+
+/// An LLD header table sized for the LOADs the layout settled on holds
+/// every header: an earlier pass's larger LOAD estimate made Bald plan one
+/// more, past the header LOAD, and it stopped on an internal error
+/// (OVERWRITE_SECTIONS of `.data.rel.ro` with no `.bss`, as clang assembles).
+#[test]
+fn lld_header_table_holds_the_settled_headers() {
+    let Some(t) = TestDir::x86_64() else { return };
+    if !available("clang") {
+        return;
+    }
+    let source = ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n";
+    let object = clang_object(&t.path("relro.s"), source, &["--target=x86_64-linux-gnu"]);
+    let script = t.write("relro.ld", "OVERWRITE_SECTIONS { .data.rel.ro : { *(.data.rel.ro) } }\n");
+    let exe = t.path("relro");
+    bald_ok(&exe, &["-flavor", "ld.lld", "-T", script.to_str().unwrap()], &[&object]);
+    let headers = readelf_ok(&["-lW"], &exe);
+    assert!(headers.contains("PHDR") && headers.contains("GNU_RELRO"), "{headers}");
 }

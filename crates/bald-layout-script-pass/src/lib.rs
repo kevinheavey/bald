@@ -514,7 +514,8 @@ fn assign(
                 warnings,
                 plan: Plan {
                     segments: pass.segments,
-                    phnum: phdrs.as_ref().map_or(phnum, |headers| headers.len() as u64),
+                    // No more headers than the table the layout made room for.
+                    phnum: phdrs.as_ref().map_or(phnum.min(header_count), |headers| headers.len() as u64),
                     headers_size,
                     file_off: pass.file_offset,
                     image_end: pass.image_end,
