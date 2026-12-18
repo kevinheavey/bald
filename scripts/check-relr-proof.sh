@@ -37,7 +37,7 @@ if [[ -n "${1:-}" ]]; then
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
-        --exe DynMirReplay --exe DynPlaceReplay --exe DynMergeReplay
+        --exe DynMirReplay --exe DynPlaceReplay --exe DynPlaceScriptReplay --exe DynMergeReplay
         --exe DynOrderReplay --exe DynBackendReplay
         --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
         --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
@@ -111,13 +111,11 @@ check_dynamic_mir() {
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_wire.py --replay
     python3 verification/dyn_archive.py --check
-    python3 verification/dyn_place.py --check
     python3 verification/dyn_merge.py --check
     python3 verification/dyn_order.py
     python3 verification/dyn_backend.py --check
     python3 verification/dyn_archive_queue.py --check
     python3 verification/dyn_archive_queue.py --native
-    python3 verification/dyn_place_script.py --check
     python3 verification/dyn_backend_auth.py --check
     python3 verification/dyn_scratch.py --check
     python3 verification/dyn_restart.py --check
@@ -231,12 +229,12 @@ check_dynamic_images() {
     python3 verification/dyn_select_native.py --linker "$linker"
     python3 verification/dyn_archive.py --linker "$linker"
     python3 verification/dyn_gc.py --linker "$linker"
-    python3 verification/dyn_place.py --linker "$linker"
+    python3 verification/dyn_place_native.py --linker "$linker"
     python3 verification/dyn_merge_native.py --linker "$linker"
     python3 verification/dyn_order_native.py --linker "$linker"
     python3 verification/dyn_backend.py --linker "$linker"
     python3 verification/dyn_gc_comdat.py --linker "$linker"
-    python3 verification/dyn_place_script.py --linker "$linker"
+    python3 verification/dyn_place_script_native.py --linker "$linker"
     python3 verification/dyn_backend_auth.py --linker "$linker"
     python3 verification/dyn_export.py --linker "$linker"
     python3 verification/dyn_scratch.py --linker "$linker"

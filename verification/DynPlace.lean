@@ -144,6 +144,7 @@ theorem segment_start (v f page : Nat) (pad : Bool) (hp : 0 < page) :
   · have b := skew_min f 0 page hp
     exact ⟨av.1,af.1,av.2.1.trans af.2.1.symm,Nat.le_refl _,by
       change First f (up v page) page (up f page)
+      change First f 0 page (up f page) at b
       simpa [First,av.2.1] using b⟩
 
 /-- The current file cursor is at or below the LOAD's linear map.
@@ -169,7 +170,7 @@ theorem firstAligned (ok : checked c s x) :
 
 theorem startsAfter (ok : checked c s x) (h : x.tb = false) : s.v ≤ addr c s x := by
   have lo := (firstAligned ok).1
-  simp only [h, Bool.false_eq_true, if_false, initial] at lo
+  simp only [h, Bool.false_eq_true, ite_false, initial] at lo
   simp only [checked,Bool.and_eq_true] at ok
   have k := (aligned (s.v + extra c s x) c.page (valid_pos ok.1.1.1.2)).1
   split at lo <;> omega

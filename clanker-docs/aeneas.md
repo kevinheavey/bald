@@ -54,6 +54,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [TLS layout](dyn-tls-layout.md) has functional proofs for the
   x86-64 section scan and the reservation predicate. Additional checks
   connect the template, program header and TP/DTP fields to the writers.
+* [Placement](dyn-place.md) proves the segment and page calculations,
+  all 18 script operators and both alignment policies. The caller checks
+  cover section placement, segment accounting and script convergence.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

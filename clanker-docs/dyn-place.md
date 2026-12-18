@@ -77,16 +77,22 @@ the environment. There is no assumption that every program converges.
 
 ## Production comparisons
 
-The [placement extractor](../verification/dyn_place.py) pins nine MIR
-graphs across the built-in step, user placement, script segment and
-script output crates. It translates selected decisions and arithmetic
-into [DynPlaceMir](../verification/DynPlaceMir.lean). The
-[script extractor](../verification/dyn_place_script.py) pins five more
-graphs from the script operators and script pass crates. It translates
-the operator dispatch, alignment legality, restart bound and settlement
-and cycle tests into [DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean).
-Reversing each of 28 placement and 25 script branches changes the
-respective projection.
+Aeneas extracts the production page arithmetic and script operators.
+[Segment starts](../verification/aeneas/DynPlaceRefines.lean) agree with
+the model for every pair of cursors, permission masks and valid page
+size, including both checked overflow exits. The [congruent offset](../verification/aeneas/DynPlaceMath.lean)
+proof assumes the result fits. The [operator proofs](../verification/aeneas/DynOperators.lean)
+cover both linker modes, all 18 binary operators, alignment and legality
+on arbitrary words. The error model observes rejection and discards
+diagnostic text.
+
+The [placement](../verification/aeneas/control/Placement.lean) and
+[script](../verification/aeneas/control/PlacementScript.lean) checks
+read the surrounding decisions, operands and loop boundaries from
+[16 bodies](../verification/aeneas/control/placement.txt). They compare
+against [DynPlaceMir](../verification/DynPlaceMir.lean) and
+[DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean), and detect
+28 placement and 25 script branch reversals.
 
 | Check | Observations |
 | --- | --- |
@@ -127,11 +133,10 @@ without proving that every production policy selects those groups.
 
 ## Reproduction
 
-With the Lean modules built on LEAN_PATH, run from the checkout.
+Run the [Aeneas checks](aeneas.md) and the standalone image replays
+from the checkout.
 
 ```sh
-python3 verification/dyn_place.py --check
-python3 verification/dyn_place.py --linker target/debug/bald-elf
-python3 verification/dyn_place_script.py --check
-python3 verification/dyn_place_script.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+scripts/check-relr-proof.sh --images
 ```

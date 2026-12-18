@@ -90,7 +90,7 @@ control() {
     compile DynPltX86Mir.lean
     compile ElfExpr.lean
     compile RelaFields.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -255,6 +255,25 @@ tls_layout() {
     audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
 }
 
+placement() {
+    translate layout_script_output layout-script-output --start-from crate::congruent
+    translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
+        --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
+    frontend --start-from crate::eval --start-from crate::align_n --start-from crate::alignment \
+        --no-code-duplication --dest-file "$out/script_operators.llbc" \
+        -- --locked --lib --no-default-features -p bald-script-operators
+    mkdir ScriptOperators
+    cp "$src"/ScriptOperators/{TypesExternal,FunsExternal}.lean ScriptOperators/
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest ScriptOperators script_operators.llbc
+    cp "$v"/{DynPlaceMir,DynPlace,DynPlaceScriptMir}.lean \
+        "$src"/{DynOperators,DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
+    modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
+    audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -275,6 +294,7 @@ repair
 requirements
 hash_index
 tls_layout
+placement
 control
 retention
 allocation
