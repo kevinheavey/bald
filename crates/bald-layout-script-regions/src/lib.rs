@@ -760,10 +760,12 @@ pub fn advance_load_region(
     }
 }
 
-/// Diagnose an allocated address extent before spending MEMORY cursors.
-pub fn validate_extent(section: &bald_layout_merge_types::OutputSection) -> anyhow::Result<()> {
+/// Diagnose an allocated address extent before spending MEMORY cursors. GNU
+/// lets a section's last byte be the top of the address space.
+pub fn validate_extent(section: &bald_layout_merge_types::OutputSection, lld: bool) -> anyhow::Result<()> {
     let (address, size) = (section.addr, section.size);
-    if !(section.flags & bald_elf_types::SHF_TLS != 0 && section.is_nobits()) && address.checked_add(size).is_none() {
+    let last = if lld { size } else { size.saturating_sub(1) };
+    if !(section.flags & bald_elf_types::SHF_TLS != 0 && section.is_nobits()) && address.checked_add(last).is_none() {
         return Err(bald_error::invalid_invocation(format!(
             "linker script: cannot move location counter backwards: section `{}' at {address:#x} of size {size:#x} runs past the end of the address space",
             String::from_utf8_lossy(&section.name)

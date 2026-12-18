@@ -488,8 +488,10 @@ pub fn validate_section_addresses(
             section.lma = Lma::new(section.lma.get() & u64::from(u32::MAX));
         }
         let end = section.addr.checked_add(section.size);
+        // GNU lets a section's last byte be the top of the address space.
+        let last = if lld { section.size } else { section.size.saturating_sub(1) };
         anyhow::ensure!(
-            !allocated || end.is_some() && section.lma.checked_add(section.size.saturating_sub(1)).is_some(),
+            !allocated || section.addr.checked_add(last).is_some() && section.lma.checked_add(section.size.saturating_sub(1)).is_some(),
             "section {} address range overflows u64",
             String::from_utf8_lossy(&section.name)
         );

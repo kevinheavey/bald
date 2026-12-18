@@ -129,7 +129,9 @@ pub fn replay_script_section(
                 rel = to;
             }
             ScriptItem::Advance(n) => {
+                // A `.` that wraps to 0 moves backwards, unlike contents.
                 let to = add(rel, n)?;
+                add(sec_addr, to)?;
                 pad(rel, to, &fill, &mut out);
                 statement_end(rel, to, &fill, &mut out);
                 rel = to;
@@ -193,7 +195,8 @@ pub fn replay_script_section(
             }
         }
     }
-    add(sec_addr, rel)?;
+    // A GNU body may end exactly at the top of the address space.
+    add(sec_addr, if lld { rel } else { rel.saturating_sub(1) })?;
     out.size = rel;
     bald_layout_script_flags::clear_contents(plan, &mut out);
     Ok(out)
@@ -240,12 +243,20 @@ mod tests {
         ];
         let made = [LinkerMade { sh_type: 0, name: b".note.mock", id: None, size: 2, align: 1, flags: 0 }];
         for block in blocks {
-            for (address, prefix) in [(u64::MAX - 1, 0), (0, u64::MAX - 1)] {
+            for (address, prefix) in [(u64::MAX - 1, 1), (0, u64::MAX - 1)] {
                 let plan = plan(vec![ScriptItem::Advance(prefix), block.clone()]);
                 let error = replay_script_section(&plan, address, &made, &mut [], None).err().unwrap();
                 assert!(error.to_string().contains("address space"), "{error}");
             }
         }
+    }
+
+    #[test]
+    fn gnu_contents_may_end_at_the_top_of_the_address_space() {
+        let mut body = plan(vec![ScriptItem::Data { id: DataCommandId::from_u32(0), size: 2 }]);
+        assert_eq!(replay_script_section(&body, u64::MAX - 1, &[], &mut [], None).unwrap().size, 2);
+        body.input_policy |= 0x80;
+        assert!(replay_script_section(&body, u64::MAX - 1, &[], &mut [], None).is_err());
     }
 
     #[test]

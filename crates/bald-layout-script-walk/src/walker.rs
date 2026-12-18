@@ -792,7 +792,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let plan = self.plan(section);
         let output = command.and_then(|index| script.commands().get(index)).and_then(Command::output);
         let (address, size) = (self.outsecs[section].addr, self.outsecs[section].size);
-        bald_layout_script_regions::validate_extent(&self.outsecs[section])?;
+        bald_layout_script_regions::validate_extent(&self.outsecs[section], inputs.lld)?;
         let allocated = self.outsecs[section].flags & SHF_ALLOC != 0;
         let overlay_group = output.and_then(|output| output.overlay);
         let in_overlay = overlay_group.is_some() && overlay_group == self.overlay.group;

@@ -363,7 +363,9 @@ pub fn advance_cursor(
     let address = anchor.vma;
     let wraps =
         |what: &str, at: u64| anyhow::anyhow!("{what} {at:#x} plus size {size:#x} wraps around the address space");
-    let end = address.checked_add(size).ok_or_else(|| wraps("address", address))?;
+    // GNU's `.` wraps to 0 after a section whose last byte tops the space.
+    let exact = gnu && group.is_none() && address.checked_add(size.wrapping_sub(1)).is_some();
+    let end = address.checked_add(size).or(exact.then_some(0)).ok_or_else(|| wraps("address", address))?;
     match group {
         Some(group) => {
             if overlay.group != Some(group) {

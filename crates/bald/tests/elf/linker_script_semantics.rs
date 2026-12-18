@@ -8970,3 +8970,26 @@ fn gnu_type_leaves_linker_made_tables_their_own_type() {
         assert!(line.split_whitespace().any(|word| word == kind), "{name} keeps {kind}:\n{line}");
     }
 }
+
+/// GNU ld's ld-elf/seg.d: a reset vector's last byte may be the top of the
+/// 64-bit address space, after which `.` wraps to 0. GNU ld 2.44 maps
+/// `reset` and `boot` in one LOAD at 0xfffffffffffff000 of 0x1000 bytes.
+#[test]
+fn gnu_section_may_end_at_the_top_of_the_address_space() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section reset,\"ax\"\n.4byte 0xfedcba98\n.section boot,\"ax\"\n.4byte 0x76543210\n\
+         .text\n.globl _start\n_start: .4byte 0x12345678\n",
+    );
+    let exe = link_ok(
+        &t,
+        "seg",
+        "SECTIONS {\n reset - 4 : { *(reset) }\n boot - 0x1000 : { *(boot) } = 0xffff\n\
+         . = + SIZEOF_HEADERS;\n .text : { *(.text) }\n .data : { *(.data) }\n .bss : { *(.bss) }\n}\n",
+        &[],
+    );
+    assert_eq!(contents(&exe, "reset"), 0xfedcba98u32.to_le_bytes());
+    let top = load_segments(&exe).into_iter().find(|load| load.0 == 0xffff_ffff_ffff_f000);
+    assert_eq!(top.map(|load| (load.2, load.3)), Some((0x1000, 0x1000)), "{:?}", load_segments(&exe));
+}
