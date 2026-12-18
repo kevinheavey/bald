@@ -122,6 +122,9 @@ def required_use_fix(cpv: str, wanted: dict[str, bool]) -> dict[str, bool] | Non
             if (flag in use and flag in forced) or (flag not in use and flag in masked):
                 continue
             order.append(flag)
+    # The corpus root is OpenRC: enabling systemd pulls in packages that
+    # conflict with it, so try every other flag first (gamemode: elogind).
+    order.sort(key=lambda f: f == "systemd")
     for depth in range(1, 5):
         if len(order) ** depth > 2_000_000:
             break

@@ -63,6 +63,7 @@ BUILT_DIR = "/var/cache/binpkgs/corpus-built"
 TARGET = ""  # the job's package, set in main()
 FAILED = re.compile(r"ERROR: (\S+?)::\S+ failed \((configure|compile|install|prepare) phase\)")
 TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated", "No space left")
+UNMET = re.compile(r"has unmet requirements\.\n- (\S+?)::\S+ USE=", re.M)
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
 
 
@@ -276,6 +277,14 @@ def main() -> int:
                 atom, _, flags = line.partition(" ")
                 if flags and applied.get(atom) != flags:
                     new[atom] = flags
+            # "The ebuild selected to satisfy X has unmet requirements" names
+            # the cpv whose REQUIRED_USE fails as configured: solve it.
+            for pkg in UNMET.findall(out):
+                fix = required_use_fix(pkg, {})
+                if fix:
+                    flags = " ".join(f if on else f"-{f}" for f, on in sorted(fix.items()))
+                    if flags and applied.get(f"={pkg}") != flags:
+                        new[f"={pkg}"] = flags
             for pkg, change in SUGGESTION.findall(out):
                 flags = [f.lstrip("+") for f in change.split(",")[0].split()]
                 if "violates" in change:
