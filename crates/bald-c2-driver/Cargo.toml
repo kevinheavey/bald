@@ -15,3 +15,9 @@ workspace = true
 anyhow.workspace = true
 bald-c2.workspace = true
 bald-c2-inputs.workspace = true
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+bald-input-name.workspace = true
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dev-dependencies]
+tempfile.workspace = true

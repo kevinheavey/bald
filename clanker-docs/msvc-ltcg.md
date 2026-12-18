@@ -59,6 +59,13 @@ cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
 & $bald --flavor lld-link /LTCG /debug:full /out:app.exe main.obj helper.obj
 ```
 
+When using `bald-pe-lib` on Windows, the host application does not
+implement Bald's private index command. For unindexed lazy IR, the library
+runs a matching `bald-pe.exe` beside the application. It checks the file
+identity to avoid relaunching the host through an alias. Applications
+already using `LinkOptions::with_isolated_linker` need no sibling worker.
+Ordinary indexed libraries and direct objects skip this step.
+
 ### Linux
 
 Install `wine64` on PATH and place `bald-c2.exe` beside the Linux Bald

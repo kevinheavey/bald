@@ -1387,6 +1387,8 @@ dependencies = [
  "anyhow",
  "bald-c2",
  "bald-c2-inputs",
+ "bald-input-name",
+ "tempfile",
 ]
 
 [[package]]
