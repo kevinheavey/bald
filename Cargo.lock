@@ -1371,6 +1371,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-c2-inputs",
+ "bald-c2-symbols",
  "bald-coff-types",
  "bald-env",
  "bald-par",
@@ -1385,6 +1386,14 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-pe-symbol-plan",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-c2-symbols"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
  "rustc-hash",
 ]
 
@@ -16275,6 +16284,7 @@ dependencies = [
  "bald-pe-library-machine",
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
+ "bald-rayon",
  "rustc-hash",
  "tempfile",
  "twox-hash",

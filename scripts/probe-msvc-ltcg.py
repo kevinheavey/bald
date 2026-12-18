@@ -801,6 +801,11 @@ def main():
                     directory = root / "startup"
                     directory.mkdir()
                     startup_links(directory, tools, driver, env, run, verify_pe)
+                    if args.pdbutil:
+                        from msvc_ltcg_incremental import cpp_debug_links
+                        directory = root / "cpp-debug"
+                        directory.mkdir()
+                        cpp_debug_links(directory, tools, driver, env, args.pdbutil, run, pdb_check)
                 from msvc_ltcg_definitions import definition_links
                 directory = root / "definitions"
                 directory.mkdir()

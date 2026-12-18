@@ -126,7 +126,9 @@ fn generate<'a>(
         let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
         if link.is_none() {
-            graph.automatic(!pe.no_default_libraries);
+            // Keep explicit /LTCGOUT objects usable for later debug links.
+            let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
+            graph.automatic(!pe.no_default_libraries, omit_types);
         }
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
@@ -337,11 +339,13 @@ fn generate<'a>(
     {
         inlinees.restore(&mut generated)?;
     }
-    if let Some(state) = &state {
-        state.publish(par, request, work.path(), database.as_deref(), &generated)?;
-    }
+    let previous = if let Some(state) = &state {
+        state.publish(par, request, work.path(), database.as_deref(), &generated)?
+    } else {
+        None
+    };
     if pe.debug {
-        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref())?;
+        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref(), previous.as_deref())?;
         for (index, module) in modules.into_iter().enumerate() {
             paths.push(request.output().with_extension(format!("ltcg-{index}.obj")));
             datas.push(context.storage().retain(module).as_slice());

@@ -5,6 +5,7 @@ use bald_c2_inputs::{
     Graph, Inputs, Unit,
     resolver::{Originals, Resolver},
 };
+use bald_c2_symbols::Symbols;
 use rustc_hash::FxHashMap;
 use std::ffi::{OsStr, c_void};
 use std::os::windows::ffi::OsStrExt;
@@ -19,6 +20,9 @@ const GL_CLASS: Guid = Guid([56, 254, 179, 12, 165, 217, 171, 77, 172, 155, 214,
 const HANDLER_ID: Guid = Guid([216, 242, 55, 7, 108, 151, 103, 74, 169, 80, 69, 108, 197, 166, 93, 180]);
 const GENERATOR_ID: Guid = Guid([183, 121, 33, 81, 87, 174, 162, 64, 172, 30, 89, 134, 88, 106, 110, 77]);
 const EXTENDED_SYMBOL_ID: Guid = Guid([169, 175, 58, 242, 85, 54, 51, 75, 168, 77, 30, 235, 252, 226, 50, 211]);
+
+const DEPENDENCIES_ID: Guid =
+    Guid([0x71, 0xa3, 0xc0, 0x14, 0x54, 0x72, 0xb5, 0x4e, 0xb8, 0x6e, 0xc0, 0xd4, 0xdb, 0x84, 0x47, 0x20]);
 
 #[derive(Clone, Copy)]
 #[repr(transparent)]
@@ -171,20 +175,33 @@ extern "system" fn data(this: &Handles, out: &mut *const *const c_void, len: &mu
 }
 static TABLE: HandleTable = HandleTable { query: no_interface, add_ref: retain, release, data };
 
-struct Definition {
-    key: *const c_void,
-    common: bool,
-    pick_any: bool,
-}
 #[derive(Default)]
 struct Compilation {
     machine: u16,
     version: [u16; 4],
-    definitions: FxHashMap<Rc<[u8]>, Definition>,
+    gc: bool,
+    symbols: Symbols,
     directives: Vec<u8>,
     paths: FxHashMap<u32, source::Source>,
 }
 impl Compilation {
+    fn dependencies(&mut self, symbol: Ptr, key: *const c_void) -> Result<()> {
+        let Ok(info) = symbol.query(&DEPENDENCIES_ID) else {
+            self.gc = false;
+            self.symbols.disable_gc();
+            return Ok(());
+        };
+        let count = info.value(9)? as usize;
+        if count != 0 {
+            // The count and fill calls operate on the same current symbol.
+            // Slot 10 takes the address of the array pointer, not the array.
+            let span = self.symbols.dependencies(key, count)?;
+            call!(info,10,&mut span.as_mut_ptr()=>&mut *mut *const c_void);
+        }
+        info.release();
+        Ok(())
+    }
+
     fn select(
         &mut self,
         handler: Ptr,
@@ -196,11 +213,7 @@ impl Compilation {
     ) -> Result<()> {
         if unit.code_import {
             for name in &unit.defines {
-                ensure!(
-                    !self.definitions.contains_key(name),
-                    "duplicate symbol {} defined by /GL and an import library",
-                    String::from_utf8_lossy(name)
-                );
+                self.symbols.import(name.clone())?;
             }
         }
         if !unit.ir {
@@ -236,47 +249,37 @@ impl Compilation {
         symbols.checked()?;
         while let Some(symbol) = symbols.next()? {
             let kind = symbol.value(7)?;
-            let name = symbol.name(6)?;
+            let mut key = ptr::null();
+            if matches!(kind, 1 | 2 | 4 | 8) {
+                call!(symbol,4,&mut key=>&mut *const c_void);
+            }
+            if self.gc && matches!(kind, 2 | 4 | 8) {
+                self.dependencies(symbol, key)?;
+            }
             match kind {
-                1 => graph.ir_reference(name),
+                1 => {
+                    let name = symbol.name(6)?;
+                    self.symbols.reference(name.clone(), key);
+                    graph.ir_reference(name);
+                }
                 6 | 7 => {
                     let extended = symbol.query(&EXTENDED_SYMBOL_ID)?;
                     let target = extended.name(8)?;
                     extended.release();
-                    graph.weak_reference(name, if kind == 6 { 1 } else { 2 }, Some(target));
+                    self.symbols.weak_target(target.clone());
+                    graph.weak_reference(symbol.name(6)?, if kind == 6 { 1 } else { 2 }, Some(target));
                 }
                 2 | 4 => {
+                    let name = symbol.name(6)?;
                     graph.defined.insert(name.clone());
-                    let mut key = ptr::null();
                     let (mut comdat, mut selection) = (0, 0);
-                    call!(symbol,4,&mut key=>&mut *const c_void);
                     call!(symbol,3,&mut comdat=>&mut i32,&mut selection=>&mut u8);
-                    let candidate = Definition { key, common: kind == 4, pick_any: comdat != 0 && selection == 2 };
-                    use std::collections::hash_map::Entry;
-                    match self.definitions.entry(name.clone()) {
-                        Entry::Vacant(entry) => {
-                            entry.insert(candidate);
-                        }
-                        Entry::Occupied(mut entry) => {
-                            let old = entry.get();
-                            if old.common && !candidate.common {
-                                // The old C2 handle can become undefined once
-                                // a later module supplies storage for a common.
-                                entry.insert(candidate);
-                            } else {
-                                ensure!(
-                                    candidate.common || (old.pick_any && candidate.pick_any),
-                                    "duplicate /GL definition of {}",
-                                    String::from_utf8_lossy(&name)
-                                );
-                            }
-                        }
-                    }
-                    if unit.eager && unit.offset != 0 {
-                        graph.external.insert(name);
-                    }
+                    // /WHOLEARCHIVE selects the module. Its COMDATs still
+                    // participate in /OPT:REF like direct object inputs.
+                    self.symbols.define(name, key, kind == 4, if comdat != 0 { selection } else { 0 })?;
                 }
-                _ => {}
+                8 => self.symbols.local(key),
+                _ => self.symbols.disable_gc(),
             }
             symbol.release();
         }
@@ -325,7 +328,7 @@ pub(super) fn generate(
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut job = Compilation { machine, version, ..Compilation::default() };
+    let mut job = Compilation { machine, version, gc: inputs.gc, ..Compilation::default() };
     let mut object = Ptr::NULL;
     let mut start = 0;
     loop {
@@ -356,10 +359,10 @@ pub(super) fn generate(
     if object.is_null() {
         return Ok(super::Generated { selection, object: None });
     }
-    let keys: Vec<_> =
-        job.definitions.iter().filter(|(n, _)| graph.external.contains(*n)).map(|(_, d)| d.key).collect();
-    let roots = Handles { vtable: &TABLE, values: &keys };
-    let empty = Handles { vtable: &TABLE, values: &[] };
+    let lists = job.symbols.resolve(&graph.external, inputs.gc);
+    let roots = Handles { vtable: &TABLE, values: &lists.external };
+    let imports = Handles { vtable: &TABLE, values: &lists.imported };
+    let discarded = Handles { vtable: &TABLE, values: &lists.discarded };
     let arg = wide(if inputs.dll { "-GD" } else { "-GA" })?;
     // The CRT's selected operator new carries /ThrowingNew. A user
     // replacement or nothrownew.obj must not inherit this assumption.
@@ -368,11 +371,12 @@ pub(super) fn generate(
     let (mut modules, mut extra, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
     call!(generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
-        &empty=>&Handles,&empty=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
+        &imports=>&Handles,&discarded=>&Handles,&mut modules=>&mut Ptr,&mut extra=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
     phase("pe-c2-codegen");
     let image = object.query(&IMAGE_ID)?;
-    let object = coff::write(image, machine, &job.directives, timestamp).context("serializing generated COFF")?;
+    let object = coff::write(image, machine, &job.directives, timestamp, inputs.omit_types)
+        .context("serializing generated COFF")?;
     phase("pe-c2-coff");
     Ok(super::Generated { selection, object: Some(object) })
 }

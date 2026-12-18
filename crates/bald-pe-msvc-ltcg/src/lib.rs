@@ -151,7 +151,26 @@ pub fn source(objects: &[CoffObject<'_>], module: &CoffObject<'_>) -> Result<Opt
     Ok(Some((index, result)))
 }
 
-pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
+// An untouched IPDB refers to slots in the original IOBJ. C2 can issue
+// different slots for the same symbols during a copy. Use the original
+// module assignments only after checking each stream's new owner.
+fn copied_groups(obj: &CoffObject<'_>, db: &[u8], previous: &[u8]) -> Result<Vec<Vec<usize>>> {
+    let old = CoffObject::parse("previous.iobj", previous).map_err(|e| e.into_anyhow())?;
+    ensure!(obj.sections.len() == old.sections.len(), "changed LTCG section layout");
+    let units = groups(&old, db)?;
+    for (i, _) in old.sections.iter().enumerate() {
+        let name = old.section_name_at(i);
+        ensure!(name == obj.section_name_at(i), "changed LTCG section order");
+        if name == SYMBOLS {
+            let before = old.relocs(i).next().map(|r| reuse::symbol(&old, r.symbol.index()));
+            let after = obj.relocs(i).next().map(|r| reuse::symbol(obj, r.symbol.index()));
+            ensure!(before == after && before != Some(None), "changed LTCG section owner");
+        }
+    }
+    Ok(units)
+}
+
+pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
     let obj = CoffObject::parse("generated.iobj", bytes).map_err(|e| e.into_anyhow())?;
     if (0..obj.sections.len()).filter(|&i| obj.section_name_at(i) == TYPES).take(2).count() < 2 {
         return Ok(Vec::new());
@@ -161,7 +180,11 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>) -> Result<Vec<Vec<u8>>> {
     let units = match ipdb {
         // The previous database may be untouched if C2 reused all code.
         // A new data-only module can then lack an entry in that database.
-        Some(db) if db.get(10..12) == Some(&[1, 0]) => groups(&obj, db).or_else(|_| scopes::full_groups(&obj))?,
+        Some(db) if db.get(10..12) == Some(&[1, 0]) => match previous {
+            Some(old) => copied_groups(&obj, db, old),
+            None => groups(&obj, db),
+        }
+        .or_else(|_| scopes::full_groups(&obj))?,
         Some(db) => groups(&obj, db)?,
         None => scopes::full_groups(&obj)?,
     };
