@@ -51,8 +51,8 @@ theorem inputs :
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
     writes data_fn_sections [
-      (35,"_39",.binary .and (.move "_40" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
-      (35,"_38",.binary .ne (.move "_39" .u64) (.int .u64 0)), (36,"_44",.use (.copy "_38" .bool))] &&
+      (37,"_44",.binary .and (.move "_45" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+      (37,"_43",.binary .ne (.move "_44" .u64) (.int .u64 0)), (38,"_49",.use (.copy "_43" .bool))] &&
     writes data_fn_relocs [
       (29,"_63",.use (.copy "_5" .bool)), (65,"_110",.use (.copy "_5" .bool)),
       (70,"_119",.use (.copy "_5" .bool))] &&
@@ -95,13 +95,13 @@ def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
   require fn_merged [(0,"::MERGE_SEC")]
   require fn_ehFrame [(0,"::EH_FRAME_SEC")]
-  require fn_sections [(8,"::{promoted_const#2}"),(11,"::{promoted_const#1}"),
-    (15,"::{promoted_const}"),(35,"::DEBUG")]
+  require fn_sections [(8,"::get"),(9,"::unwrap"),(10,"::{promoted_const#2}"),
+    (13,"::{promoted_const#1}"),(17,"::{promoted_const}"),(37,"::DEBUG")]
   decisions "section" fn_sections 5
-    (fun b => [(9,bit (b 0)),(12,bit (b 1)),(16,bit (b 2)),(35,bit (b 3)),(36,bit (b 4))])
+    (fun b => [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),(38,bit (b 4))])
     (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4))
-    [(5,"::next",0),(17,"::eh_frame",1),(37,"::relas_for",2)]
-    {entry := 8,stop := [5,17,37]} [9,12,16,35,36]
+    [(5,"::next",0),(19,"::eh_frame",1),(39,"::relas_for",2)]
+    {entry := 8,stop := [5,19,39]} [11,14,18,37,38]
   require fn_relocs [(6,"::sym"),(7,"::len"),(8," >= "),(28,"::DEBUG"),(30,"::absolute")]
   decisions "bad symbol" fn_relocs 2
     (fun b => [(5,bit (b 0)),(8,bit (b 1))]) (fun b => Scan.Mir.bad (b 0) (b 1))
