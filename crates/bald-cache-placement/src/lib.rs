@@ -131,32 +131,20 @@ mod windows {
         GetLogicalProcessorInformationEx, LOGICAL_PROCESSOR_RELATIONSHIP, RelationCache, RelationProcessorCore,
         SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
     };
-    use windows_sys::Win32::System::Threading::{
-        GetActiveProcessorGroupCount, GetCurrentProcess, GetCurrentProcessorNumber, GetProcessAffinityMask,
-        SetProcessAffinityMask,
-    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcessorNumber;
 
     pub(super) static CONFINED: AtomicUsize = AtomicUsize::new(0);
     static BEFORE: AtomicU64 = AtomicU64::new(0);
 
     pub(super) fn confine() -> Option<usize> {
-        // SAFETY: takes no arguments.
-        if unsafe { GetActiveProcessorGroupCount() } != 1 {
-            return None;
-        }
-        let (mut process, mut system) = (0usize, 0usize);
-        // SAFETY: the pseudo-handle names this process; both outputs are writable.
-        if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) } == 0 {
-            return None;
-        }
+        let process = bald_execution::process_affinity()?;
         // SAFETY: takes no arguments.
         let cpu = unsafe { GetCurrentProcessorNumber() };
         let domains = masks(RelationCache)?;
         let cores = masks(RelationProcessorCore)?;
         let local = super::plan(process as u64, cpu, &domains, &cores)?;
         BEFORE.store(process as u64, Ordering::Relaxed);
-        // SAFETY: the pseudo-handle names this process; `local` is a subset of its mask.
-        if unsafe { SetProcessAffinityMask(GetCurrentProcess(), local as usize) } == 0 {
+        if !bald_execution::set_process_affinity(local as usize) {
             return None;
         }
         let cores = local.count_ones() as usize;
@@ -166,8 +154,7 @@ mod windows {
 
     pub(super) fn unconfine() -> bool {
         let before = BEFORE.load(Ordering::Relaxed);
-        // SAFETY: the pseudo-handle names this process; `before` was its own mask.
-        if before == 0 || unsafe { SetProcessAffinityMask(GetCurrentProcess(), before as usize) } == 0 {
+        if !bald_execution::set_process_affinity(before as usize) {
             return false;
         }
         CONFINED.store(0, Ordering::Relaxed);

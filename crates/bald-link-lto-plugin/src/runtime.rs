@@ -26,7 +26,7 @@ fn query(
     type Version = unsafe extern "C" fn() -> *const c_char;
     // LLVM 19 returns runtime symbols from a destroyed temporary vector.
     // Decline its optional hints and keep the existing target-aware fallback.
-    let version = unsafe { library.symbol(c"lto_get_version".as_ptr()) };
+    let version = library.symbol_cstr(c"lto_get_version");
     if !version.is_null() {
         let version: Version = unsafe { std::mem::transmute(version) };
         let version = unsafe { version() };
@@ -40,11 +40,11 @@ fn query(
         }
     }
     type Query = unsafe extern "C" fn(*mut usize) -> *const *const c_char;
-    // SAFETY: the stable libLTO C API returns a borrowed array while loaded.
-    let pointer = unsafe { library.symbol(c"lto_runtime_lib_symbols_list".as_ptr()) };
+    let pointer = library.symbol_cstr(c"lto_runtime_lib_symbols_list");
     if pointer.is_null() {
         return None;
     }
+    // SAFETY: the stable libLTO C API returns a borrowed array while loaded.
     let function: Query = unsafe { std::mem::transmute(pointer) };
     let mut count = 0;
     let names = unsafe { function(&mut count) };

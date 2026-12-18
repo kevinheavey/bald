@@ -806,8 +806,6 @@ fn mmap_opened_hinted<'link>(
                     "input changed size while being read",
                 ));
             }
-            // SAFETY: a complete latest allocation, with only its n-byte read written.
-            let buf = unsafe { arena.shrink_last(buf, n, n) };
             Ok(Some(bald_input_staged_transcode::transcode_staged(
                 par,
                 context.storage(),

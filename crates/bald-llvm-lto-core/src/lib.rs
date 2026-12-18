@@ -39,8 +39,7 @@ impl Lib {
     /// Older libLTO runtimes can omit this optional archive-selection query.
     pub fn has_objc_category(&self, data: &[u8]) -> Option<bool> {
         type Query = unsafe extern "C" fn(*const c_void, usize) -> bool;
-        // SAFETY: lookup is confined to this live library handle.
-        let symbol = unsafe { self.handle.symbol(c"lto_module_has_objc_category".as_ptr()) };
+        let symbol = self.handle.symbol_cstr(c"lto_module_has_objc_category");
         if symbol.is_null() {
             return None;
         }

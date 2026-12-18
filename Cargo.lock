@@ -1498,6 +1498,7 @@ dependencies = [
 name = "bald-cache-placement"
 version = "1.1.0"
 dependencies = [
+ "bald-execution",
  "bald-par",
  "bald-pool-topology",
  "nix",
@@ -19548,7 +19549,6 @@ dependencies = [
  "bald-par",
  "nix",
  "tempfile",
- "windows-sys",
 ]
 
 [[package]]

@@ -335,24 +335,38 @@ fn unbounded_helpers(requested: usize) -> usize {
     requested
 }
 
+/// The current process mask, if this host has a single processor group.
+#[cfg(windows)]
+pub fn process_affinity() -> Option<usize> {
+    use windows_sys::Win32::System::Threading::{
+        GetActiveProcessorGroupCount, GetCurrentProcess, GetProcessAffinityMask,
+    };
+    // SAFETY: takes no arguments.
+    if unsafe { GetActiveProcessorGroupCount() } != 1 {
+        return None;
+    }
+    let (mut process, mut system) = (0usize, 0usize);
+    // SAFETY: the pseudo-handle names this process and both outputs are writable.
+    let ok = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) };
+    (ok != 0 && process != 0).then_some(process)
+}
+
+/// Set or restore the current process's affinity. Windows rejects invalid masks.
+#[cfg(windows)]
+pub fn set_process_affinity(mask: usize) -> bool {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessAffinityMask};
+    // SAFETY: the pseudo-handle names this process. The mask is passed by value.
+    mask != 0 && unsafe { SetProcessAffinityMask(GetCurrentProcess(), mask) != 0 }
+}
+
 /// The CPUs this process may run on. Windows: those in its affinity mask, as
 /// Linux's count already is; std counts every CPU in the machine. A process
 /// that may span processor groups has no one mask to count, so it keeps
 /// std's count.
 pub fn allowed_cpus() -> usize {
     #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Threading::{
-            GetActiveProcessorGroupCount, GetCurrentProcess, GetProcessAffinityMask,
-        };
-        // SAFETY: takes no arguments.
-        if unsafe { GetActiveProcessorGroupCount() } == 1 {
-            let (mut process, mut system) = (0usize, 0usize);
-            // SAFETY: the pseudo-handle names this process; both outputs are writable.
-            if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) } != 0 && process != 0 {
-                return process.count_ones() as usize;
-            }
-        }
+    if let Some(mask) = process_affinity() {
+        return mask.count_ones() as usize;
     }
     std::thread::available_parallelism().map_or(1, usize::from)
 }

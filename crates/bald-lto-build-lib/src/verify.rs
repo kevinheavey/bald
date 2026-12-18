@@ -36,8 +36,7 @@ impl Drop for SearchDirectory {
 }
 
 fn symbol(library: &DynamicLibrary, name: &CStr) -> Result<*mut c_void> {
-    // SAFETY: the C string is terminated and the library remains loaded.
-    let address = unsafe { library.symbol(name.as_ptr()) };
+    let address = library.symbol_cstr(name);
     ensure!(!address.is_null(), "helper has no {}", name.to_string_lossy());
     Ok(address)
 }

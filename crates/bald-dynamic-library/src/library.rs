@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 #[cfg(unix)]
-use std::ffi::{CStr, CString};
-use std::ffi::{c_char, c_void};
+use std::ffi::CString;
+use std::ffi::{CStr, c_char, c_void};
 use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -123,6 +123,14 @@ impl DynamicLibrary {
         NonNull::new(handle).map(Self)
     }
 
+    /// Look up a symbol by name. The address may be null and is valid only
+    /// while this library stays loaded. Its ABI is still up to the caller.
+    #[inline]
+    pub fn symbol_cstr(&self, name: &CStr) -> *mut c_void {
+        // SAFETY: the name is terminated and this borrow keeps the handle live.
+        unsafe { self.symbol(name.as_ptr()) }
+    }
+
     /// Caller must use the exported function's exact C ABI and retain this owner.
     /// # Safety
     /// name must point to a valid NUL-terminated symbol name. The returned
@@ -163,8 +171,7 @@ impl Drop for DynamicLibrary {
 macro_rules! symbol {
     ($handle:expr, $name:literal, $ty:ty) => {{
         let name = std::ffi::CString::new($name).unwrap();
-        // SAFETY: the live handle and terminated name cover symbol lookup.
-        let p = unsafe { $handle.symbol(name.as_ptr()) };
+        let p = $handle.symbol_cstr(&name);
         anyhow::ensure!(!p.is_null(), "libLTO has no {}", $name);
         // SAFETY: the caller records the exact llvm-c/lto.h ABI for this name.
         unsafe { std::mem::transmute::<*mut std::ffi::c_void, $ty>(p) }

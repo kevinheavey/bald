@@ -14,6 +14,7 @@ nix = { workspace = true, features = ["sched"] }
 bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+bald-execution.workspace = true
 windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [lints]

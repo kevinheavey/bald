@@ -116,7 +116,7 @@ pub fn large_page_report() -> (u64, f64, bool) {
 #[cfg(windows)]
 pub fn allocate_large_pages(base: usize, size: usize) -> Result<std::ptr::NonNull<std::ffi::c_void>, LargePageError> {
     use windows_sys::Win32::{
-        Foundation::{ERROR_BUSY, ERROR_INVALID_ADDRESS, GetLastError},
+        Foundation::{ERROR_BUSY, ERROR_INVALID_ADDRESS},
         System::Memory::{MEM_COMMIT, MEM_LARGE_PAGES, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc},
     };
     // One request at a time. Windows zeroes (and, with physical memory
@@ -157,10 +157,12 @@ pub fn allocate_large_pages(base: usize, size: usize) -> Result<std::ptr::NonNul
     };
     // Preserve address-collision errors across timing: the sparse arena must
     // never commit an unrelated reservation after a failed large-page request.
-    let result = std::ptr::NonNull::new(address).ok_or_else(|| match unsafe { GetLastError() } {
-        ERROR_BUSY => LargePageError::Busy,
-        ERROR_INVALID_ADDRESS => LargePageError::AddressConflict,
-        _ => LargePageError::Unavailable,
+    let result = std::ptr::NonNull::new(address).ok_or_else(|| {
+        match std::io::Error::last_os_error().raw_os_error().unwrap() as u32 {
+            ERROR_BUSY => LargePageError::Busy,
+            ERROR_INVALID_ADDRESS => LargePageError::AddressConflict,
+            _ => LargePageError::Unavailable,
+        }
     });
     // Isolated slow calls also occur in otherwise fast Clang/LLD links. Use
     // cumulative time relative to acquired memory, allowing 64 ms of initial

@@ -115,8 +115,7 @@ impl Compiler {
         }
         // A helper of another request ABI would misread what is asked of it.
         type AbiVersion = unsafe extern "C" fn() -> u32;
-        // SAFETY: a lookup in the live library; the symbol is checked below.
-        let abi = unsafe { library.symbol(c"bald_lto_abi_version".as_ptr()) };
+        let abi = library.symbol_cstr(c"bald_lto_abi_version");
         // SAFETY: bald_lto_abi_version takes nothing and returns a u32.
         let abi = (!abi.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, AbiVersion>(abi)() });
         if abi != Some(ABI_VERSION) {

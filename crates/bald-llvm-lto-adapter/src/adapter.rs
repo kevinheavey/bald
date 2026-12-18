@@ -125,8 +125,7 @@ impl Options {
     pub fn tables_helper(&self, library: &Path, runtime: &Runtime) -> Result<PathBuf> {
         let path = self.helper(library, runtime)?;
         let helper = bald_dynamic_library::library::DynamicLibrary::open(&path)?;
-        // SAFETY: lookup only, in this live validated helper.
-        if !unsafe { helper.symbol(c"bald_lto_ir_tables".as_ptr()) }.is_null() {
+        if !helper.symbol_cstr(c"bald_lto_ir_tables").is_null() {
             return Ok(path);
         }
         ensure!(

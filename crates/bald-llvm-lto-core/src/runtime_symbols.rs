@@ -22,8 +22,7 @@ pub(super) fn query(lib: &Lib) -> Result<Option<Vec<Vec<u8>>>> {
     }
     let _operation = runtime::operation();
     let handle = lib.handle();
-    // SAFETY: the handle remains live and the lookup name is terminated.
-    let pointer = unsafe { handle.symbol(c"lto_runtime_lib_symbols_list".as_ptr()) };
+    let pointer = handle.symbol_cstr(c"lto_runtime_lib_symbols_list");
     if pointer.is_null() {
         return Ok(None);
     }
