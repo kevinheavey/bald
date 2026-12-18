@@ -121,6 +121,7 @@ enum Target {
     Unique(AtomId, u32),
 }
 
+#[derive(Clone, Copy)]
 struct Site {
     relocation: u32,
     offset: u64,
@@ -187,6 +188,10 @@ pub struct Planner {
     sections: Vec<SavedSection>,
     moved: Vec<(AtomId, Placement)>,
     rounds: usize,
+    watched: Vec<(AtomId, Vec<Site>)>,
+    bases: Vec<u64>,
+    max_shift: u64,
+    watched_shift: u64,
 }
 
 fn destination(
@@ -223,6 +228,34 @@ fn destination(
     sections[placement.out_sec.index()].addr.checked_add(placement.offset)?.checked_add(offset)
 }
 
+const MARGIN: u64 = REACH / 16;
+fn watched(place: u64, target: u64) -> bool {
+    let distance = i128::from(target) - i128::from(place);
+    let inner = i128::from(REACH - MARGIN);
+    !(-inner..inner).contains(&distance)
+}
+#[test]
+fn discarded_branches_cannot_escape_within_budget() {
+    let start = REACH * 2;
+    for d in [
+        -(REACH as i64),
+        -((REACH - MARGIN) as i64),
+        0,
+        (REACH - MARGIN - 4) as i64,
+        (REACH - MARGIN) as i64,
+        (REACH - 4) as i64,
+        REACH as i64,
+    ] {
+        let target = start.checked_add_signed(d).unwrap();
+        if !watched(start, target) {
+            assert!(reaches(start + MARGIN / 2, target - MARGIN / 2));
+            assert!(reaches(start - MARGIN / 2, target + MARGIN / 2));
+        }
+    }
+    assert!(watched(0, REACH - 4));
+    assert!(watched(REACH, 0));
+    assert!(!watched(0, 4));
+}
 fn reaches(place: u64, target: u64) -> bool {
     let distance = i128::from(target) - i128::from(place);
     (-i128::from(REACH)..i128::from(REACH)).contains(&distance)
@@ -261,31 +294,58 @@ impl Planner {
             }
         }
         let objects = inputs.objects;
-        let mut by_section = Vec::with_capacity(out_secs.len());
-        let mut changed = false;
-        for section in out_secs.iter() {
-            let mut parts = Vec::new();
-            if !section.zerofill {
+        // For a fixed link, targets, stub indices and atom identities stay
+        // fixed. Every endpoint moves by at most its section base delta plus
+        // the larger of the old and new nonnegative island shifts. Rebuild
+        // before either endpoint could invalidate a discarded site's slack.
+        let movement = out_secs
+            .iter()
+            .zip(&self.bases)
+            .map(|(s, &base)| s.addr.abs_diff(base))
+            .max()
+            .unwrap_or(0)
+            .saturating_add(self.max_shift.max(self.watched_shift));
+        if self.bases.len() != out_secs.len() || movement > MARGIN / 2 || self.rounds >= 8 {
+            self.bases = out_secs.iter().map(|s| s.addr).collect();
+            self.watched_shift = self.max_shift;
+            self.watched.clear();
+            for section in out_secs.iter().filter(|s| !s.zerofill) {
                 for &(atom, offset) in &section.parts {
                     let mut branches = sites(&objects[atom.object().index()], inputs.object_names, atom);
                     branches.retain(|site| {
-                        if self.thunks.sites.contains_key(&(atom, site.relocation)) {
-                            return true;
-                        }
-                        // A long cascade near the 128 MiB boundary falls back
-                        // to the all-sites bound, then needs no more growth.
-                        let keep = self.rounds >= 8
+                        self.rounds >= 8
+                            || self.thunks.sites.contains_key(&(atom, site.relocation))
                             || destination(site.target, &inputs, &stubs, out_secs, placements)
-                                .is_none_or(|target| !reaches(section.addr + offset + site.offset, target));
-                        changed |= keep;
-                        keep
+                                .is_none_or(|to| watched(section.addr + offset + site.offset, to))
                     });
                     if !branches.is_empty() {
-                        parts.push((offset, atom, branches));
+                        self.watched.push((atom, branches));
                     }
                 }
             }
-            by_section.push(parts);
+        }
+        let mut by_section: Vec<Vec<_>> = (0..out_secs.len()).map(|_| Vec::new()).collect();
+        let mut changed = false;
+        for &(atom, ref candidates) in &self.watched {
+            let pl = placements.get(atom).context("missing watched ARM64 branch placement")?;
+            let index = pl.out_sec.index();
+            let from = out_secs[index].addr + pl.offset;
+            let mut required = Vec::new();
+            for &site in candidates {
+                if !self.thunks.sites.contains_key(&(atom, site.relocation)) {
+                    if self.rounds < 8
+                        && destination(site.target, &inputs, &stubs, out_secs, placements)
+                            .is_some_and(|to| reaches(from + site.offset, to))
+                    {
+                        continue;
+                    }
+                    changed = true;
+                }
+                required.push(site);
+            }
+            if !required.is_empty() {
+                by_section[index].push((pl.offset, atom, required));
+            }
         }
         if !changed {
             return Ok(false);
@@ -303,6 +363,7 @@ impl Planner {
         for (atom, placement) in self.moved.drain(..) {
             placements.set(atom, Some(placement));
         }
+        self.max_shift = 0;
         let mut thunks = BranchThunks::default();
         for (index, mut parts) in by_section.into_iter().enumerate() {
             if parts.is_empty() {
@@ -361,6 +422,7 @@ impl Planner {
                 shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
                 islands.push((end, shift));
             }
+            self.max_shift = self.max_shift.max(shift);
             let moved = |offset| island_shift(&islands, offset);
             // Folded atoms share their representative's placement, so every
             // placement in the section moves, not just its parts.
