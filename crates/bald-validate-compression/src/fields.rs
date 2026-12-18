@@ -82,6 +82,75 @@ fn imported(out: &Elf<'_>, name: &[u8]) -> bool {
     })
 }
 
+/// The kept twin of a discarded COMDAT member, which a debug reference into
+/// the member follows instead of taking the tombstone. GNU ld
+/// (`_bfd_elf_check_kept_section`, `PRETEND`) resolves such a reference
+/// against the same-named member of the copy of the group it kept, when both
+/// are the same size: so a discarded inline copy's line table covers the kept
+/// code, and a `.debug_macro` import names the kept header. It does this for
+/// code and data (except thread-local) when the two define the same
+/// symbols; LLD only for non-allocated members.
+struct Twins<'o, 'a> {
+    objects: &'o [Elf<'a>],
+    signatures: Vec<Option<Vec<Option<&'a [u8]>>>>,
+}
+
+impl<'o, 'a> Twins<'o, 'a> {
+    fn new(objects: &'o [Elf<'a>]) -> Self {
+        Self { objects, signatures: vec![None; objects.len()] }
+    }
+
+    fn signatures(&mut self, file: usize) -> &[Option<&'a [u8]>] {
+        let objects = self.objects;
+        self.signatures[file]
+            .get_or_insert_with(|| bald_validate_groups::signatures(&objects[file]).unwrap_or_default())
+    }
+
+    fn signature(&mut self, file: usize, section: usize) -> Option<&'a [u8]> {
+        self.signatures(file).get(section).copied().flatten()
+    }
+
+    /// Where `section` of `file`, discarded, has its kept twin.
+    fn kept(&mut self, (file, section): Id, lld: bool, dead: &Discarded, locations: &Locations) -> Option<u64> {
+        const PROGBITS: u32 = 1;
+        const ALLOC: u64 = 0x2;
+        const TLS: u64 = 0x400;
+        let objects = self.objects;
+        let s = objects[file].sections.get(section)?;
+        if s.kind != PROGBITS || s.flags & ALLOC != 0 && (lld || s.flags & TLS != 0) {
+            return None;
+        }
+        let key = self.signature(file, section)?;
+        // COMDAT selection keeps the first copy in input order.
+        let owner = (0..objects.len()).find(|&f| self.signatures(f).contains(&Some(key)))?;
+        if owner == file {
+            return None;
+        }
+        let kept = &objects[owner];
+        let twin = (0..kept.sections.len()).find(|&k| {
+            let t = &kept.sections[k];
+            self.signatures[owner].as_ref().is_some_and(|sigs| sigs.get(k) == Some(&Some(key)))
+                && t.name == s.name
+                && t.size == s.size
+                && !dead.contains(&(owner, k))
+                && (lld || defined(&objects[file], section) == defined(kept, k))
+        })?;
+        locations.get(&(owner, twin)).map(|l| l.address)
+    }
+}
+
+/// The non-section symbols `section` defines, as GNU compares kept twins.
+fn defined<'a>(obj: &Elf<'a>, section: usize) -> Vec<(&'a [u8], u8, u8, u8)> {
+    let mut names: Vec<_> = obj
+        .symbols
+        .iter()
+        .filter(|s| s.kind != 3 && s.section == section)
+        .map(|s| (s.name, s.bind, s.kind, s.vis))
+        .collect();
+    names.sort_unstable();
+    names
+}
+
 impl Fields {
     pub fn tls(&self, file: usize) -> bool {
         self.tls.contains(&file)
@@ -97,6 +166,7 @@ impl Fields {
         lld: bool,
     ) -> Result<(), Error> {
         let tls = out.segments.iter().find(|p| p.kind == 7);
+        let mut twins = Twins::new(objects);
         for (file, r, actual) in self.rows {
             let obj = &objects[file];
             let sym = obj.symbols[r.symbol];
@@ -108,11 +178,19 @@ impl Fields {
                 Ok(Some((owner, row))) if objects[owner].symbols[row].section == 0 && unbound() => None,
                 other => other?,
             };
-            let discarded = target.is_some_and(|(owner, row)| {
-                let id = (owner, objects[owner].symbols[row].section);
+            let target_section = target.map(|(owner, row)| (owner, objects[owner].symbols[row].section));
+            let discarded = target_section.is_some_and(|id| {
                 dead.contains(&id) || lld && obj.sections[r.section].name != b".debug_line" && folded.contains(&id)
             });
-            let expected = if discarded {
+            let twin = target.zip(target_section).filter(|&(_, id)| discarded && dead.contains(&id)).and_then(
+                |((owner, row), id)| {
+                    let address = twins.kept(id, lld, dead, locations)?;
+                    Some(address.wrapping_add(objects[owner].symbols[row].value))
+                },
+            );
+            let expected = if let Some(address) = twin {
+                address.wrapping_add_signed(r.addend)
+            } else if discarded {
                 // The tombstone replaces the entire expression, including the addend.
                 match obj.sections[r.section].name {
                     b".debug_ranges" => 1,

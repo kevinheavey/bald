@@ -23016,6 +23016,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-bindings",
  "bald-validate-elf",
+ "bald-validate-groups",
  "bald-validate-invocation",
  "bald-validate-placement",
  "miniz_oxide",
