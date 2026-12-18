@@ -115,7 +115,7 @@ pub(super) fn bin<'link>(
                     && let Some(name) = bald_section_hints::HintedName::from_output(name)
                 {
                     hinted.section(&mut outsecs, name, c.first_flags, sh_type)
-                } else if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec)) {
+                } else if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec, name)) {
                     outsecs.get_script_sec(name, c.first_flags, sh_type, command)
                 } else if (e.0, e.1) == key && {
                     let previous = &outsecs.secs[e.2];

@@ -472,8 +472,7 @@ pub fn apply_script_order(
             None if lld && (os.overlay_lead || class_header.is_some()) => outsecs.get_script_sec(
                 os.name.as_bytes(), class_header.map_or(flags, |header| header.flags), class_header.map_or_else(|| empty_output_type(os.name.as_bytes()), |header| header.sh_type), ci,
             ),
-            // Generated inputs determine type and permissions before body-only
-            // fallbacks, even when the description also reserves or writes bytes.
+            // Generated inputs type the output before body-only fallbacks, even beside data.
             None if !claimed.is_empty() => {
                 let (first, _) = claimed[0];
                 let flags = claimed.iter().fold(0, |acc, (_, flags)| acc | flags);
@@ -559,8 +558,7 @@ pub fn apply_script_order(
         {
             inherited_flags = output.flags & (SHF_ALLOC | SHF_WRITE);
         }
-        // GNU rounds SUBALIGN; LLD requires a power of two.
-        // Only constants are safe before layout knows symbols and output sizes.
+        // GNU rounds SUBALIGN; LLD requires a power of two. Only constants are known here.
         let subalign = os
             .subalign
             .as_ref()
@@ -627,11 +625,17 @@ pub fn apply_script_order(
                     if class.is_some() {
                         items.push(ScriptItem::ClassSlot { rank, end: false });
                     }
-                    if class.is_some() && !emitted_classes.insert(rank) {
+                    if class.is_some() && !emitted_classes.insert((rank, idx)) {
                         items.push(ScriptItem::ClassSlot { rank, end: true });
                         continue;
                     }
-                    let run = &contribs[spec_range(rank)];
+                    // A class member sits at the first reference whose flags it meets.
+                    let members: Vec<_>;
+                    let mut run = &contribs[spec_range(rank)];
+                    if class.is_some() {
+                        members = run.iter().filter(|c| c.out_sec == idx).copied().collect();
+                        run = &members;
+                    }
                     if !link_order.is_empty()
                         && run.iter().any(|c| link_order.contains(&c.section))
                         && std::mem::replace(&mut linked, true)
@@ -656,8 +660,7 @@ pub fn apply_script_order(
                         let slot = ScriptItem::RelocationSlot { spec: rank };
                         items.insert(begin + at, slot);
                     }
-                    // Claimed linker sections sit where ld's internal input (the
-                    // first file) sits: after its sections, or by name if sorted.
+                    // Claimed linker sections sit after ld's internal input's own, or by name if sorted.
                     let claimed = linker_made.iter().filter(|(_, r)| *r == rank);
                     for (inserted, &name) in claimed.map(|(n, _)| n).enumerate() {
                         let at = match sc.sort_kind(rank) {
@@ -854,8 +857,7 @@ pub fn apply_backend_inputs(
                 output.sh_type = empty_output_type(&output.name);
             }
         }
-        // Data commands type the output only if they precede its first
-        // backend input. Assignments and fills do not supply a type.
+        // Data commands before the first backend input type the output; assignments do not.
         if let Some(sh_type) = plan.items.iter().find_map(|item| match item {
             ScriptItem::Data { .. } => Some(bald_elf_types::SHT_PROGBITS),
             ScriptItem::Synthetic { name } => linker_made.iter().find(|m| m.name == *name).map(|m| m.sh_type),
@@ -888,8 +890,7 @@ pub fn apply_backend_inputs(
                         Some(Some(bald_elf_types::SHT_PROGBITS))
                     }
                     ScriptItem::Input { .. } | ScriptItem::Commons { size: 1.., .. } => Some(None),
-                    // Merged ordinary inputs keep PROGBITS after a data prefix.
-                    // Synthetic-only hosts retain their earlier orphan contract.
+                    // Merged ordinary inputs keep PROGBITS after a data prefix; synthetic-only hosts don't.
                     ScriptItem::Merged { .. } => Some(data.then_some(bald_elf_types::SHT_PROGBITS)),
                     ScriptItem::Synthetic { name } if !data => {
                         linker_made.iter().find(|input| input.name == *name && input.size != 0).map(|input| {
@@ -964,8 +965,7 @@ pub fn apply_backend_inputs(
         let kept = !lld && description.sh_type.is_some() && !description.noload && !description.nonalloc;
         host.sh_type = natural.filter(|_| kept && !host.inputs.any()).unwrap_or(host.sh_type);
     }
-    // GNU's special .text output remains read-only after generated inputs
-    // contribute their flags, just as it does after ordinary input binning.
+    // GNU's special .text output stays read-only after generated inputs add their flags.
     let special = || bald_layout_script_flags::is_special_text(outsecs, plan.out_sec);
     if !relocatable && !lld && !sc.lld && !omagic && special() {
         outsecs[plan.out_sec].flags &= !bald_elf_types::SHF_WRITE;

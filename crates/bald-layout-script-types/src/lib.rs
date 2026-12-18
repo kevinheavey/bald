@@ -301,9 +301,8 @@ impl ScriptSecPlan {
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 72] = [(); std::mem::size_of::<ScriptSecPlan>()];
-/// A linker-made section's size and alignment as they stood before a walk
-/// replays the script sections holding it: the walk rewrites the output
-/// section sizes, and one of them may be the very section holding it.
+/// A linker-made section's size and alignment before a walk replays the script
+/// sections holding it, as the walk rewrites output section sizes.
 #[derive(Clone, Copy, Debug)]
 pub struct LinkerMade {
     pub sh_type: u32,
@@ -318,9 +317,8 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 /// What replaying a section's body produced.
 #[derive(Default)]
 pub struct ReplayOut {
-    /// A `. = <expr>` moving the counter backwards, as (assignment id, from, to),
-    /// only reported here. Layout ignores it on a first pass (which reads later
-    /// `--defsym`s as 0) and refuses it on the second, as ld and LLD do.
+    /// A `. = <expr>` moving the counter backwards, as (assignment id, from, to). Layout
+    /// ignores it on a first pass (later `--defsym`s read 0) and refuses it on the second.
     pub moved_back: Option<(AssignId, u64, u64)>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,
@@ -568,9 +566,8 @@ pub struct EhFrames {
 // Larger inline metadata multiplies stack frames through layout's value copies.
 const _: () = core::assert!(core::mem::size_of::<EhFrames>() <= 96);
 impl EhFrames {
-    /// Locate an input .eh_frame label in its surviving record, the next record
-    /// in input-section order, or the terminator (including crtbeginT's label),
-    /// with `.eh_frame` at `eh_sec` in `outsecs`.
+    /// Locate an input .eh_frame label in its surviving record, the next record in
+    /// input-section order, or the terminator (including crtbeginT's label).
     pub fn label(
         &self,
         (eh_sec, outsecs): (Option<OutputSectionId>, &[OutputSection]),
@@ -616,15 +613,15 @@ impl EhFrames {
         })
     }
 }
-/// Script input-spec identity to output-description identity.
+/// Each input spec's description; a rank shared by class references keeps each by name.
 #[derive(Default)]
-pub struct ScriptBindings(Vec<usize>);
+pub struct ScriptBindings(Vec<usize>, Vec<(bald_script_sections::InputSpecId, usize, Box<[u8]>)>);
 impl ScriptBindings {
     pub fn new(script: Option<&bald_script_sections::Sections>) -> Self {
         let Some(script) = script else {
             return Self::default();
         };
-        let mut bindings = Vec::new();
+        let (mut bindings, mut shared) = (Vec::new(), Vec::new());
         for (command, description) in script.commands().iter().enumerate() {
             if script.dropped(command) {
                 continue;
@@ -636,15 +633,19 @@ impl ScriptBindings {
                         bindings.resize(bindings.len().max(index + 1), usize::MAX);
                         if bindings[index] == usize::MAX {
                             bindings[index] = command;
+                        } else if script.classes.is_some() {
+                            shared.push((spec.rank, command, Box::from(output.name.as_bytes())));
                         }
                     }
                 }
             }
         }
-        Self(bindings)
+        Self(bindings, shared)
     }
-    pub fn command(&self, spec: bald_script_sections::InputSpecId) -> Option<usize> {
-        self.0.get(spec.get() as usize).copied().filter(|&command| command != usize::MAX)
+    pub fn command(&self, spec: bald_script_sections::InputSpecId, output: &[u8]) -> Option<usize> {
+        let first = self.0.get(spec.get() as usize).copied().filter(|&command| command != usize::MAX)?;
+        let mut shared = self.1.iter().filter(|(rank, ..)| *rank == spec);
+        Some(shared.find(|(.., name)| **name == *output).map_or(first, |&(_, command, _)| command))
     }
 }
 /// The description belonging to this actual output section.
@@ -836,9 +837,8 @@ pub fn update_output_size(
 fn filled(o: &bald_script_sections::OutputSection) -> bool {
     o.fill.is_some() || o.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Fill(_)))
 }
-/// PHDR state sees real zero-sized inputs even when their headers disappear.
-/// KEEP also retains their empty LOAD anchor. Record these already-known facts
-/// during body replay; the output-section record stays 88 bytes.
+/// PHDR state sees real zero-sized inputs even when their headers disappear, and KEEP
+/// retains their empty LOAD anchor: record that during replay, outside the 88-byte record.
 #[cold]
 fn phdr_empty_input(
     plan: &ScriptSecPlan,

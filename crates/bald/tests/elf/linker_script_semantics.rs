@@ -8719,6 +8719,31 @@ fn lld_class_spills_for_lma_regions_and_earlier_members() {
     }
 }
 
+/// A class member that fails the INPUT_SECTION_FLAGS of its class's first
+/// reference goes to the next reference, as in ld.lld. Bald made it an
+/// orphan instead.
+#[test]
+fn lld_narrowed_class_reference_leaves_members_to_the_next() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata.a,\"a\"\n.byte 1\n\
+         .section .rodata.c,\"ax\"\n.byte 3\n.section .rodata.d,\"a\"\n.byte 4\n",
+    );
+    let exe = link_ok(
+        &t,
+        "class_narrowed",
+        "SECTIONS { CLASS(cd) { *(.rodata.c) *(.rodata.d) }\n\
+         .rodata : { *(.rodata.a) INPUT_SECTION_FLAGS(SHF_EXECINSTR) CLASS(cd) }\n\
+         .x : { CLASS(cd) }\n .text : { *(.text) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert!(readelf_ok(&["-x", ".rodata"], &exe).contains(" 0103 "));
+    assert!(readelf_ok(&["-x", ".x"], &exe).contains(" 04 "));
+    let table = section_table(&exe);
+    assert!(!table.iter().any(|(name, ..)| name == ".rodata.d"), "{table:?}");
+}
+
 /// After a CLASS spill moves a linked section, ld.lld sorts SHF_LINK_ORDER
 /// inputs by their links' new outputs and links the output to the first.
 /// Bald kept the order and link from before the spill.

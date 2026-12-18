@@ -253,7 +253,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 .then(|| file_placements.get(shdr.sh_link as usize)?.out_sec.output_section())
                 .flatten();
             let idx = if !opts.mode.lld() && shdr.sh_flags & bald_layout_mbind::FLAG != 0 {
-                let command = rank.spec().and_then(|spec| bindings.command(spec));
+                let command = rank.spec().and_then(|spec| bindings.command(spec, name));
                 let id = mbind.section(&mut outsecs, name, shdr, command, (unique, relocatable, linked))?;
                 bald_layout_mbind::name_marker(&mut outsecs, in_name, id);
                 id
@@ -267,7 +267,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                     .entry((name, target))
                     .or_insert_with(|| outsecs.add_another(name, shdr.sh_flags, shdr.sh_type))
             } else {
-                match rank.spec().and_then(|spec| bindings.command(spec)) {
+                match rank.spec().and_then(|spec| bindings.command(spec, name)) {
                     Some(command) => outsecs.get_script_sec(name, shdr.sh_flags, shdr.sh_type, command),
                     None if relocatable && !opts.mode.lld() => {
                         partial_secs.section(&mut outsecs, name, shdr.sh_flags, shdr.sh_type)

@@ -364,8 +364,8 @@ pub fn bin_finish<'link>(
             _ => b".bss",
         };
         let command = opts.script.and_then(|script| match script.common_place()? {
-            bald_script_sections::Place::Into { rank, .. } => {
-                bald_layout_script_types::ScriptBindings::new(Some(script)).command(rank)
+            bald_script_sections::Place::Into { name, rank, .. } => {
+                bald_layout_script_types::ScriptBindings::new(Some(script)).command(rank, name)
             }
             bald_script_sections::Place::Discard => None,
         });
@@ -436,7 +436,7 @@ pub fn bin_finish<'link>(
         let place = opts.script.and_then(|sc| sc.place(sc.linker_file(), b".tcommon", flags));
         let (name, command) = match place {
             Some(bald_script_sections::Place::Into { name, rank, .. }) => {
-                (name, bald_layout_script_types::ScriptBindings::new(opts.script).command(rank))
+                (name, bald_layout_script_types::ScriptBindings::new(opts.script).command(rank, name))
             }
             _ => (b".tbss".as_slice(), None),
         };

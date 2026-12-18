@@ -151,7 +151,7 @@ fn spec_index(commands: &[Command], source_order: bool) -> (SpecIndex, bool, boo
         let overwrite = output.is_some_and(|os| os.overwrite);
         let dedup = classes && output.is_some_and(|os| os.only_if_write.is_none());
         for (item_index, spec) in cmd.indexed_specs() {
-            if dedup && !unconditional.insert((overwrite, spec.rank)) {
+            if dedup && !unconditional.insert((overwrite, spec.rank, spec.want_flags, spec.reject_flags)) {
                 continue;
             }
             sensitive |= spec.file_sensitive();
