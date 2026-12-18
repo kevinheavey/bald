@@ -177,3 +177,33 @@ fn gnu_provide_read_after_a_dropped_library_uses_the_retained_library_definition
         "libs1.so defines t1 before libbase.a, so the PROVIDE's read must not extract libbase.a(b.o)"
     );
 }
+
+/// GNU folds a PROVIDE of `.` in an output-section body before it opens
+/// inputs, so the PROVIDE satisfies `main.o`'s `lib_data2` and the
+/// `--as-needed` `libs0.so` defines nothing needed. GNU ld 2.44 prints `5`
+/// and writes no `DT_NEEDED libs0.so`.
+#[test]
+fn gnu_in_section_dot_provide_leaves_an_as_needed_library_unneeded() {
+    let Some(case) = have(&["gcc", "readelf"]).then(ProvideCase::new) else { return };
+    case.compile(
+        "gcc",
+        &["-fPIE"],
+        "main.c",
+        "main.o",
+        "#include <stdio.h>\nextern int lib_data2;\nint main(void) { printf(\"%d\\n\", lib_data2); return 0; }\n",
+    );
+    case.compile("gcc", &["-fPIC"], "s0.c", "s0.o", "int lib_data2 = 78;\n");
+    command_in("gcc", &case.dir).args(["-shared", "s0.o", "-o", "libs0.so", "-Wl,-soname,libs0.so"]).checked_output();
+    case.write("in.ld", "SECTIONS { .data.x : { PROVIDE(lib_data2 = . + 4); LONG(5) LONG(6) } } INSERT AFTER .data;\n");
+    let args = ["-pie", "main.o", "-Wl,-T,in.ld", "-L.", "-Wl,--as-needed", "-ls0", "-Wl,--no-as-needed"];
+    let needed = |linker: &str| {
+        let run = case.link_and_run("gcc", linker, false, &args);
+        let dynamic =
+            Command::new("readelf").args(["-dW", &format!("{linker}.out")]).current_dir(&case.dir).checked_output();
+        (run, String::from_utf8_lossy(&dynamic.stdout).contains("[libs0.so]"))
+    };
+    if case.reference_gnu() {
+        assert_eq!(needed("ref"), (Ok("6\n".to_string()), false), "GNU ld 2.44 drops libs0.so");
+    }
+    assert_eq!(needed("bald"), (Ok("6\n".to_string()), false), "the in-section PROVIDE satisfies lib_data2");
+}

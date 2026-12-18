@@ -161,9 +161,17 @@ pub fn record(
         .map(|provider| (provider.assignment, None))
         .collect();
     if !operands.is_empty() {
+        let in_section: FxHashSet<_> = script
+            .commands()
+            .iter()
+            .filter(|command| command.output().is_some())
+            .flat_map(bald_script_sections::Command::assignments)
+            .map(|assignment| assignment.id)
+            .collect();
         for assignment in script.effective_assignments().filter(|assignment| assignment.provide) {
             if let Some(operands) = operands.get_mut(&assignment.id) {
-                *operands = positional::guarded_arithmetic_reads(&assignment.expr);
+                let dot = in_section.contains(&assignment.id);
+                *operands = positional::section_arithmetic_reads(&assignment.expr, dot);
             }
         }
     }

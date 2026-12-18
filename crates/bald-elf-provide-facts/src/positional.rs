@@ -44,7 +44,7 @@ pub fn ir_references(provides: &[PositionalProvide], symbols: &[(Vec<u8>, usize,
 /// Arithmetic and DEFINED tests settle without section placement. Guarded
 /// value reads need only the branch whose name is not protected by DEFINED.
 pub fn arithmetic_reads(expression: &bald_script_expr::Expr) -> Option<Vec<&[u8]>> {
-    if !arithmetic(expression) {
+    if !arithmetic(expression, false) {
         return None;
     }
     let mut names = Vec::new();
@@ -52,34 +52,41 @@ pub fn arithmetic_reads(expression: &bald_script_expr::Expr) -> Option<Vec<&[u8]
     Some(names)
 }
 
-fn arithmetic(expression: &bald_script_expr::Expr) -> bool {
+fn arithmetic(expression: &bald_script_expr::Expr, dot: bool) -> bool {
     use bald_script_expr::Expr;
     !expression.any(&|node| {
-        !matches!(
-            node,
-            Expr::Num(_)
-                | Expr::Sym(_)
-                | Expr::Defined(_)
-                | Expr::Neg(_)
-                | Expr::Not(_)
-                | Expr::LogicalNot(_)
-                | Expr::Absolute(_)
-                | Expr::Bin(..)
-                | Expr::Chain(..)
-                | Expr::Max(..)
-                | Expr::Min(..)
-                | Expr::Cond(..)
-                | Expr::Log2Ceil(_)
-                | Expr::CommandLine(_)
-                | Expr::Align(Some(_), _)
-        )
+        !(dot && matches!(node, Expr::Dot)
+            || matches!(
+                node,
+                Expr::Num(_)
+                    | Expr::Sym(_)
+                    | Expr::Defined(_)
+                    | Expr::Neg(_)
+                    | Expr::Not(_)
+                    | Expr::LogicalNot(_)
+                    | Expr::Absolute(_)
+                    | Expr::Bin(..)
+                    | Expr::Chain(..)
+                    | Expr::Max(..)
+                    | Expr::Min(..)
+                    | Expr::Cond(..)
+                    | Expr::Log2Ceil(_)
+                    | Expr::CommandLine(_)
+                    | Expr::Align(Some(_), _)
+            ))
     })
 }
 
 /// Preserve DEFINED-only branch predicates until the input boundary's known
 /// definitions can choose which value operands are actually read.
 pub fn guarded_arithmetic_reads(expression: &bald_script_expr::Expr) -> Option<Vec<GuardedRead<'_>>> {
-    if !arithmetic(expression) {
+    section_arithmetic_reads(expression, false)
+}
+
+/// GNU folds an output-section body's `.` before inputs load (ldlang.c
+/// open_input_bfds), so there `.` is as ready as a constant.
+pub fn section_arithmetic_reads(expression: &bald_script_expr::Expr, dot: bool) -> Option<Vec<GuardedRead<'_>>> {
+    if !arithmetic(expression, dot) {
         return None;
     }
     let mut reads = Vec::new();
