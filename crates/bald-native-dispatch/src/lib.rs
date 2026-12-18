@@ -52,6 +52,7 @@ impl NativeBackend for Universal {
             bald_wasm_args::parse_link(argv, process)
         };
         if process {
+            bald_memory_advice::allow_thp_for_link();
             bald_memory_advice::process_heap::advise();
             bald_bumpalloc::prefer_huge_pages();
         }

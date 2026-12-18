@@ -50,8 +50,17 @@ pub fn metadata_pages(on: bool) {
     let _ = on;
 }
 
-/// A Wasm link takes transparent huge pages throughout, Bald's advice
-/// included: undo [`keep_thp_off`] before the link advises its heap.
+/// A Wasm or PE link takes transparent huge pages throughout, Bald's advice
+/// included: undo [`keep_thp_off`] before the link advises its heap. Mach-O
+/// links keep them off: small ones (most Apple-target links) were 5-20%
+/// faster without them, and no phase window or input size kept that while
+/// recovering the 5-10% they saved larger real links (2026-12-18).
+///
+/// A PE link lifts them on its pool: lifted before the workers start, tiny
+/// DLLs took 5-7% longer. Against huge pages off on the Ryzen 7950X3D
+/// (2026-12-18): MinGW ripgrep 0.72x the time, MSVC-target SQLite 0.82x and
+/// zstd 0.85x, synthetic 500-, 2000- and 8000-object DLLs 0.97x, 0.90x and
+/// 0.90x.
 ///
 /// Wasm links fill Bald's bump heap from start to finish, and every phase
 /// faulted 4 KiB pages without the advice. Against huge pages off
