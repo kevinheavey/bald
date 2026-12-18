@@ -86,7 +86,7 @@ jobs:
             python -m pip install '--only-binary=:all:' --require-hashes --no-deps --target $env:PYTHONPATH -r $requirements
             if ($LASTEXITCODE) { throw 'Failed to install the ARM64 entry point emulator' }
           }
-          & './scripts/validate-msvc-c2.ps1' -Bald 'target/ci-test/bald-pe.exe'
+          & './scripts/validate-msvc-c2.ps1' -Bald './bald-pe.exe'
       - name: Build C++ images and check the machine, PDB and incremental state
         run: |
           if ($env:VSCMD_ARG_TGT_ARCH -ne '${{ matrix.target }}') { throw 'Wrong target toolchain' }
