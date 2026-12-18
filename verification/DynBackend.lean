@@ -1,3 +1,4 @@
+import DynOrderInput
 import DynBackendMir
 
 /-! Input relocation routing, including the RELR split and the four file lanes.
@@ -88,8 +89,6 @@ def route (a : Arch) (o : Options) (s : Site) :=
     (Mir.unaligned_dynamic_word a o.lld s.address)
     (o.pack && !s.tagged) (Mir.relr_word_site a s.kind)
     (Mir.relr_packable (s.subalign.getD s.align) (s.offset ||| s.address) (layout a).t.width)
-
-def signed (x : Int) := (x+2^63)%2^64-2^63
 
 def movingValue (a : Arch) (s : Site) : Int :=
   if Mir.got_address_site a s.kind then s.gotTp + s.addend

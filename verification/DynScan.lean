@@ -1,3 +1,4 @@
+import DynLink
 import DynScanMir
 
 /-! Contracts of the common relocation scan loop, independent of the

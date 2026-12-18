@@ -1,5 +1,8 @@
 """Construct target-endian mixed input tables, including GOT requests."""
+import argparse
+from pathlib import Path
 import struct
+import tempfile
 import subprocess
 
 from link_probe import HERE, build_probe
@@ -142,3 +145,12 @@ call:
 def replay(linker, tmp):
     build(linker, tmp)
     subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "DynScanReplay.lean", tmp], check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linker", type=Path, required=True)
+    linker = parser.parse_args().linker.resolve()
+    with tempfile.TemporaryDirectory() as work:
+        tmp = Path(work)
+        replay(linker, tmp)

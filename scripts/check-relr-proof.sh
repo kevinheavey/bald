@@ -111,16 +111,12 @@ check_dynamic_mir() {
     python3 verification/dyn_wire_native.py
     python3 verification/dyn_archive.py --check
     python3 verification/dyn_order.py
-    python3 verification/dyn_backend.py --check
     python3 verification/dyn_archive_queue.py --check
     python3 verification/dyn_archive_queue.py --native
-    python3 verification/dyn_backend_auth.py --check
-    python3 verification/dyn_scratch.py --check
     python3 verification/dyn_restart.py --check
     python3 verification/dyn_lto.py --check
     python3 verification/dyn_script.py --check
     python3 verification/dyn_region.py --check
-    python3 verification/dyn_scan.py --check
     python3 verification/dyn_endian.py
     if [[ -n "${BALD_GLIBC_WAIT_SOURCE:-}" ]]; then
         python3 verification/dyn_futex.py "$BALD_GLIBC_WAIT_SOURCE"
@@ -212,7 +208,7 @@ check_dynamic_images() {
         python3 verification/dyn_mir.py --linker "$linker"
         python3 verification/dyn_script.py --linker "$linker"
         python3 verification/dyn_region.py --linker "$linker"
-        python3 verification/dyn_scan.py --linker "$linker"
+        python3 verification/dyn_scan_native.py --linker "$linker"
         python3 verification/dyn_variant.py --linker "$linker"
     ) &
     links=$!
@@ -230,12 +226,12 @@ check_dynamic_images() {
     python3 verification/dyn_place_native.py --linker "$linker"
     python3 verification/dyn_merge_native.py --linker "$linker"
     python3 verification/dyn_order_native.py --linker "$linker"
-    python3 verification/dyn_backend.py --linker "$linker"
+    python3 verification/dyn_backend_native.py --linker "$linker"
     python3 verification/dyn_gc_comdat.py --linker "$linker"
     python3 verification/dyn_place_script_native.py --linker "$linker"
-    python3 verification/dyn_backend_auth.py --linker "$linker"
+    python3 verification/dyn_backend_auth_native.py --linker "$linker"
     python3 verification/dyn_export.py --linker "$linker"
-    python3 verification/dyn_scratch.py --linker "$linker"
+    python3 verification/dyn_scratch_native.py --linker "$linker"
     python3 verification/dyn_thin.py --linker "$linker"
     python3 verification/dyn_restart.py --linker "$linker"
     wait "$shard"

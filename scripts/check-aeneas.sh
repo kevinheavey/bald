@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=0caf038236d23d69d0bc1faabe33a6e7510b6ae7
+pin=3d47c05f77a61344e8fa9fb7891842d520dacf03
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -98,7 +98,9 @@ control() {
     cp "$v/DynHeadersRust.lean" .
     compile DynHeadersRust.lean
     compile HeaderOrder.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking; do
+    cp "$v/DynScratchMir.lean" .
+    compile DynScratchMir.lean
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -316,6 +318,43 @@ merge_sections() {
     audit_modules Relr.Dynamic.Merge.Extracted sectionPrefix reserve advance traps
 }
 
+backend() {
+    # One extraction preserves type identity across dependencies and includes
+    # the private record writers in the root package.
+    translate backend output-dyn-relocs --no-code-duplication \
+        --start-from crate::symbolic_type --start-from crate::unaligned_type \
+        --start-from bald_elf_types::Arch::is_aarch64 --start-from bald_elf_types::Arch::got_reserved \
+        --start-from bald_reloc::size_site --start-from bald_reloc::loader_type_site \
+        --start-from bald_reloc::got_address_site --start-from bald_reloc::relr_word_site \
+        --start-from bald_reloc::unaligned_dynamic_word --start-from bald_reloc::relr_packable \
+        --start-from bald_elf_arch_dynamic::typed_relative_site --start-from bald_reloc_scan::tp_word \
+        --start-from bald_reloc_scan::module_tls_word --start-from bald_reloc_scan::loader_type_word \
+        --start-from bald_reloc_scan::nopie_weak_words --start-from bald_got_types::tls::own_module_dynamic \
+        --include bald_elf_m68k --include bald_elf_ppc32 --include bald_elf_ppc64_abi \
+        --include bald_elf_s390x --include bald_elf_sh4 --include bald_elf_sparc64_plt \
+        --include bald_elf_types --include bald_elf_loongarch --include bald_elf_ppc64 \
+        --include bald_elf_sparc64 --include bald_reloc_scan --include bald_got_types \
+        --include bald_reloc --include bald_elf_arch_dynamic
+    translate classify elf-m68k --no-code-duplication --start-from crate::classify
+    cp "$v"/{DynBackendMir,DynScanMir}.lean "$src/DynBackendRefines.lean" .
+    local modules=(DynBackendMir DynScanMir Backend Classify DynBackendRefines)
+    local ns=Relr.Dynamic.Backend.Extracted
+    audit_modules "$ns" m68k reserved lowByte scalarEq pack prefixed size absolute eqTarget tls got \
+        tp typed neTarget wide loaderWord loaderSite own weak word absCode unaligned adjust symbolic
+    grep -Fxq "'$ns.families' depends on axioms: [propext, Quot.sound]" "$ns.log"
+
+    translate auth aarch64-pauth-got --no-code-duplication --start-from crate::packed \
+        --start-from bald_pauth_data::Record::packable --start-from bald_aarch64_auth_relr::State::active \
+        --start-from bald_aarch64_auth_relr::State::reserve --start-from bald_aarch64_auth_relr::State::next_hints \
+        --include bald_aarch64_auth_relr --include bald_pauth_data --include bald_aarch64_pauth \
+        --include bald_elf_abi --include bald_layout_merge_types --include bald_input_types --include bald_indexed_ids
+    cp "$v/DynBackendAuthMir.lean" "$src/DynAuthRefines.lean" .
+    modules=(Auth DynBackendAuthMir DynAuthRefines)
+    ns=Relr.Dynamic.Backend.Auth.Extracted
+    audit_modules "$ns" packable data got reserve next
+    grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -339,6 +378,7 @@ tls_layout
 placement
 wire
 merge_sections
+backend
 control
 retention
 allocation

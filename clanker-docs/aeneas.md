@@ -67,6 +67,12 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Section merging](dyn-merge.md) proves the prefix test, incremental
   slot arithmetic and trap exclusions. Lean also checks section name and
   rank switches, canonical byte strings, ordering, padding and placement.
+* [Backend selection](dyn-backend.md) proves the target predicates,
+  type codes, TLS rules, authenticated packing and fallback updates.
+  The [scan checks](dyn-scan.md) cover all 21 scanner choices, GOT
+  reservations and IFUNC decisions. The [PLT checks](dyn-scratch.md)
+  derive the scratch sizes from typed arithmetic and follow the
+  guards that control which bytes are copied.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

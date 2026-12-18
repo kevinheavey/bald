@@ -20,9 +20,9 @@ The backend proof starts with an input relocation site, the symbol and layout in
 
 ## Source correspondence
 
-`verification/dyn_backend.py` obtains normal dev MIR from nine crates. It checks digests of 35 control-flow graphs and regenerates `DynBackendMir.lean` in memory. The scalar translator follows the typed helper arguments, assignments, promoted constants, comparisons, calls and switch edges. For larger file, symbol and TLS functions, the translator follows selected branches between named blocks. `dyn_backend_auth.py` does the same for 19 graphs in four authentication crates, including the high-word mask and relocation constants in `DynBackendAuthMir.lean`. Both checks require byte-for-byte agreement with the checked-in generated definitions. Swapping the successors of 30 ordinary and 25 authentication branches must change those definitions independently of the digest checks.
+[Aeneas](aeneas.md) translates the Rust predicates for target families, relocation widths, TLS, relative packing and type selection, including both private writer helpers. `DynBackendRefines.lean` proves their results for arbitrary Rust arguments. `DynAuthRefines.lean` checks signed narrowing, the data and GOT packers, section reservation, active state and retry hints against `DynBackendAuthMir.lean`. The reservation theorem includes the caller-supplied callback and its result.
 
-The trusted part includes rustc's MIR output, the Python translation, the mapping of Rust block inputs and sinks to Lean arguments and constructors, and the handwritten composition around those branches. A digest also detects changes outside the projected paths. A digest alone gives no semantic guarantee for those instructions.
+`BackendRoutes.lean` and `AuthPaths.lean` check the surrounding callers against Aeneas control flow. These checks exercise the architecture, lookup and mode choices, the TLS slots, authentication priority, error exits, and the typed writes for relocation fields and schema patching. They reverse successors and edit operands to check that those changes break the comparison. The checks rely on the mapping of block inputs and outputs to Lean values, plus the behavior of external calls. The generated program hashes also flag changes outside those paths.
 
 The input contract includes scanned sites in file order, successful and in-range lookups, resolved symbol flags and values, allocated GOT and IPLT slots, placement after remapping, merge and relaxation results, file backing and effective alignment. Values used in nonwrapping address arithmetic must fit their Rust types. These theorems do not establish those inputs from arbitrary raw objects, cover every specialized scanning or synthetic record loop, prove allocation or error handling, or verify Rust compilation. The AUTH proofs concern selection, schema and retry policy. General bitmap encoding and execution of authenticated instructions are outside these declarations.
 
@@ -31,10 +31,9 @@ The input contract includes scanned sites in file order, successful and in-range
 After compiling the Lean modules and building the debug linker, run the following from the repository root with the compiled modules on `LEAN_PATH`.
 
 ```sh
-python3 verification/dyn_backend.py --check
-python3 verification/dyn_backend_auth.py --check
-python3 verification/dyn_backend.py --linker target/debug/bald-elf
-python3 verification/dyn_backend_auth.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_backend_native.py --linker target/debug/bald-elf
+python3 verification/dyn_backend_auth_native.py --linker target/debug/bald-elf
 ```
 
 * The ordinary probe compares 87,696 Rust classifications with Lean across 21 targets, GNU and LLD modes, eight address residues and 261 type codes. It invokes the library helpers and compiles the two private writer helpers verbatim. The link checks read both the input ET_REL object and the output shared library for each target. They compare local relative and external symbolic records, including implicit addends and SH4 input words. All 252 tested edits to input and output fields are rejected.
