@@ -408,13 +408,14 @@ Bald together. An explicitly supplied `--msvc-c2` helper receives the older
 BC25 manifest and needs all IR libraries listed explicitly.
 
 For competing tentative and initialized IR definitions, the initialized
-definition supplies the compiler handle. Pick-any definitions in `/GL` take
-precedence over native pick-any definitions, including when the native
-object appears first. When a selected native object also defines a
-template or inline function, Bald marks the IR definition externally
-callable. Otherwise C2 can specialize the function for a constant seen
-only in IR, breaking native calls with different arguments. Conflicting
-strong definitions cause an error.
+definition supplies the compiler handle. In combined code generation,
+pick-any definitions in `/GL` take precedence over native pick-any
+definitions, including when the native object appears first. When a
+selected native object also defines a template or inline function,
+Bald marks the IR definition externally callable. Otherwise C2 can
+specialize the function for a constant seen only in IR, breaking native
+calls with different arguments. Conflicting strong definitions cause an
+error.
 
 When an earlier native `LARGEST` definition already satisfies native
 callers, a later pick-any needs an IR reference to enter code generation.
@@ -424,11 +425,19 @@ the final link, native leaders compete in input order. Each winner keeps
 its own selection rule. The generated contribution competes last. Native
 `LARGEST` wins a tie against either a generated pick-any or a generated
 `LARGEST`, such as an RTTI-enabled virtual table. A native pick-any
-yields to either generated definition regardless of size. An unopposed
-native `NEWEST` is accepted and a second `NEWEST` is rejected. These
-rules apply to links with an actual MSVC compiler contribution, identified
-by the original input buffer. Plain LLD, MinGW and GNU links retain their
-own selection rules.
+yields to either generated definition regardless of size. Bald identifies
+the combined object by its original input buffer.
+
+With `/LTCG:OFF`, converted objects compete in input order. The first
+pick-any wins a tie. A later `LARGEST` replaces a pick-any even if smaller.
+Once a `LARGEST` definition wins, only a larger contribution can replace it.
+In both modes a single `NEWEST` is accepted and a second one is rejected.
+When a `SAME_SIZE` or `EXACT_MATCH` definition encounters another with the
+same policy or a `LARGEST`, LINK compares the checksums recorded in the
+section definitions. Matching checksums keep the first definition.
+Bald reads the checksums during the existing COFF symbol walk.
+These rules apply only when an actual MSVC compiler contribution is
+present. Plain LLD, MinGW and GNU links retain their own selection rules.
 
 For a function import, `hook` is executable code and `__imp_hook` is the
 address slot read by an indirect call. A code import can satisfy both

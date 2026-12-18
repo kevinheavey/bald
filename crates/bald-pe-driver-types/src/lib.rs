@@ -7,8 +7,8 @@ use std::path::PathBuf;
 pub struct LoadedInputs<'link> {
     /// Use the same weak-default ordering in selection and final layout.
     pub msvc_weak: bool,
-    /// Index of the object emitted by MSVC whole-program code generation.
-    pub msvc_ltcg: Option<usize>,
+    /// MSVC contributions, with the object index for combined code generation.
+    pub msvc_ltcg: Option<bald_coff_types::MsvcCodegen<usize>>,
     /// Extraction's name table, which the objects' name IDs refer to.
     pub symbol_names: Option<std::sync::Arc<dyn bald_coff::SymbolNames + 'link>>,
     pub implicit_assignments: Vec<bald_script_expr::Assign>,

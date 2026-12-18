@@ -16488,6 +16488,7 @@ dependencies = [
  "bald-args-pe",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-input-load",
  "bald-output-io",
  "bald-par",
@@ -16798,6 +16799,7 @@ version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-pe-guid",
  "bald-pe-write-plan",
  "bald-pe-write-types",

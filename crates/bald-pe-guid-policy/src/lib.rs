@@ -161,9 +161,13 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
     let call_graph_profile_sort = !no_call_graph_profile_sort;
     let mingw_driver = !lld_link;
     let mut hash = PolicyHash(GuidHash::new());
-    if let Some(index) = msvc_ltcg {
-        "msvc-ltcg".hash(&mut hash);
-        index.hash(&mut hash);
+    match msvc_ltcg {
+        Some(bald_coff_types::MsvcCodegen::Combined(index)) => {
+            "msvc-ltcg".hash(&mut hash);
+            index.hash(&mut hash);
+        }
+        Some(bald_coff_types::MsvcCodegen::PerFile) => "msvc-ltcg-per-file".hash(&mut hash),
+        None => {}
     }
     if let Some(script) = script_sections {
         format!("{:?}{:?}", script.commands(), script.inserts).hash(&mut hash);

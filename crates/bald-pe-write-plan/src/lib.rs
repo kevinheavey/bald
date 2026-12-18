@@ -282,8 +282,8 @@ pub struct PeOptions {
     /// lld-link's duplicate weak definitions: error, or warning under `/FORCE:MULTIPLE`.
     pub duplicate_weak: Option<bool>,
     pub msvc_weak: bool,
-    /// Index of the object emitted by MSVC whole-program code generation.
-    pub msvc_ltcg: Option<usize>,
+    /// MSVC contributions, with the object index for combined code generation.
+    pub msvc_ltcg: Option<bald_coff_types::MsvcCodegen<usize>>,
     /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
     pub strict_msvc_absolutes: bool,
     /// GNU `-x`: that table without the inputs' local symbols.

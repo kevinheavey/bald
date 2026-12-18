@@ -4,14 +4,14 @@ import re
 import struct
 
 
-def native_comdat(path, policy, value, length=4):
+def native_comdat(path, policy, value, length=4, checksum=0):
     """One x64 COFF data COMDAT with a section auxiliary and external leader."""
     payload = struct.pack("<I", value).ljust(length, b"\0")
     section = b".data$x"
     header = struct.pack("<HHIIIHH", 0x8664, 1, 0, 60 + length, 3, 0, 0)
     contents = struct.pack("<8sIIIIIIHHI", section, 0, 0, length, 60, 0, 0, 0, 0, 0xc0301040)
     symbol = struct.pack("<8sIhHBB", section, 0, 1, 0, 3, 1)
-    aux = struct.pack("<IHHIhBBh", length, 0, 0, 0, 1, policy, 0, 0)
+    aux = struct.pack("<IHHIhBBh", length, 0, 0, checksum, 1, policy, 0, 0)
     leader = struct.pack("<8sIhHBB", b"chosen", 0, 1, 0, 2, 0)
     path.write_bytes(header + contents + payload + symbol + aux + leader + struct.pack("<I", 4))
 
@@ -36,6 +36,14 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
     native_comdat(directory / "largest8.obj", 6, 52, 8)
     native_comdat(directory / "newest.obj", 7, 61)
     native_comdat(directory / "second.obj", 7, 62)
+    native_comdat(directory / "same.obj", 3, 71, checksum=7)
+    native_comdat(directory / "exact.obj", 4, 72, checksum=7)
+    native_comdat(directory / "exact8.obj", 4, 73, 8, checksum=7)
+    native_comdat(directory / "changed.obj", 4, 72, checksum=8)
+    native_comdat(directory / "large8.obj", 6, 74, 8, checksum=7)
+    # LINK uses the section-definition checksum even when size and
+    # contents disagree with it. Keep the first matching contribution.
+    checksums = [("same large8 read", 71), ("exact exact8 read", 72), ("exact changed read", 1169)]
     cases = [
         ("any1 any2 read", 41), ("any2 any1 read", 42),
         # An earlier native LARGEST can remove the only external
@@ -58,21 +66,37 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
         ("strong any2 read", 1169), ("native strong read", 1169),
     ]
     flags = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:entry", "/incremental:no", "/opt:ref"]
-    for i, (names, result) in enumerate(cases):
-        for name, cmd in [("link", [tools / "link.exe", "/ltcg"]), ("bald", driver)]:
-            out = directory / f"{name}-{i}.exe"
-            args = [*cmd, *flags, f"/out:{out.name}", *(s + ".obj" for s in names.split())]
-            if result > 255:  # LINK diagnostic number
-                expect = (result if os.name == "nt" else result % 256) if name == "link" else 1
-                diagnostic = f"LNK{result}".encode() if name == "link" else b"chosen"
-                run(directory, args, env, expect=expect, diagnostic=diagnostic)
-                if out.exists():
-                    raise RuntimeError(f"duplicate definition produced {out}")
-                continue
-            run(directory, args, env)
-            verify_pe(out)
-            run(directory, [out], env, result)
-    print(len(cases), "COFF and IR common, pick-any, LARGEST, NEWEST and duplicate definitions matched LINK")
+    # Per-file code remains in input order, with no combined object to
+    # take precedence over an earlier native pick-any definition.
+    per_file = [
+        ("native any2 read", 44), ("any2 native read", 42),
+        ("largest any2 read", 51), ("any2 largest read", 51),
+        ("largest larger nread", 48), ("larger largest nread", 51),
+        ("larger largest read", 51), ("larger largest8 read", 52),
+        ("any2 largest native8 read", 53), ("native any2 caller more", 88),
+        ("newest read", 61), ("common newest read", 61), ("newest second read", 1163),
+    ]
+
+    def compare(label, mode, rows):
+        for i, (names, result) in enumerate(rows):
+            for name, cmd in [("link", [tools / "link.exe"]), ("bald", driver)]:
+                out = directory / f"{name}-{label}-{i}.exe"
+                args = [*cmd, mode, *flags, f"/out:{out.name}", *(s + ".obj" for s in names.split())]
+                if result > 255:  # LINK diagnostic number
+                    expect = (result if os.name == "nt" else result % 256) if name == "link" else 1
+                    diagnostic = f"LNK{result}".encode() if name == "link" else b"chosen"
+                    run(directory, args, env, expect=expect, diagnostic=diagnostic)
+                    if out.exists():
+                        raise RuntimeError(f"duplicate definition produced {out}")
+                    continue
+                run(directory, args, env)
+                verify_pe(out)
+                run(directory, [out], env, result)
+
+    compare("full", "/ltcg", cases + checksums)
+    compare("per-file", "/ltcg:off", per_file + checksums)
+    count = len(cases) + len(per_file) + 2 * len(checksums)
+    print(count, "combined and per-file COFF and IR definition cases matched LINK")
     reachability_links(directory, tools, driver, env, run, verify_pe, compile_units)
 
 
