@@ -270,6 +270,12 @@ pub fn notify_parent(Completion(mut writer): Completion) -> std::io::Result<()> 
     let _ = nix::sys::prctl::set_pdeathsig(None);
     writer.write_all(&[1])?;
     drop(writer);
+    // Let the parent exit before teardown takes this CPU. With one CPU the
+    // woken parent waited behind the teardown: tiny links took 7-12% longer
+    // than with --no-fork (Ryzen 7950X3D, one allowed CPU), and now take
+    // as long. Four CPUs: 3-4% faster; beside a busy loop per CPU, unchanged.
+    #[cfg(target_os = "linux")]
+    let _ = nix::sched::sched_yield();
     // What is left (the incremental state, the cache) is for a later link,
     // and the next command (a test run, another link) starts now: let it
     // have the cores first. macOS applies a process's nice value to every
