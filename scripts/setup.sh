@@ -53,31 +53,119 @@ mkdir -p "$REF"
 # Run apt/install steps as root only if needed.
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
-# Ephemeral cloud setup does not need per-file dpkg fsyncs on overlayfs.
+
+JOB_LOGS=$(mktemp -d)
+APT_TMP_ARCHIVES=""
+APT_STAGE_DIR=""
+# Stage downloaded .deb archives in RAM tmpfs when enough space is free so
+# overlayfs does not absorb gigabytes of temporary archive writes/deletes and
+# docker-clean does not wipe prefetched packages between transactions.
+if [ -d /dev/shm ] && [ "$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')" -ge 2500 ] 2>/dev/null; then
+    APT_TMP_ARCHIVES=$(mktemp -d /dev/shm/bald-apt.XXXXXX)
+    APT_STAGE_DIR=$(mktemp -d /dev/shm/bald-apt-stage.XXXXXX)
+    chmod 755 "$APT_TMP_ARCHIVES" "$APT_STAGE_DIR"
+    mkdir -p "$APT_TMP_ARCHIVES/partial"
+    chmod 1777 "$APT_TMP_ARCHIVES/partial"
+fi
+cleanup_setup() {
+    rm -rf "$JOB_LOGS" ${APT_TMP_ARCHIVES:+"$APT_TMP_ARCHIVES"} ${APT_STAGE_DIR:+"$APT_STAGE_DIR"}
+}
+trap cleanup_setup EXIT
+
+# Ephemeral cloud setup does not need per-file dpkg fsyncs, translations, docs,
+# manpages, locales, or llvm-22's unused static archives (bald-lto-build links
+# shared libLLVM-22.so).
 apt_get() {
+    local extra=()
+    [ -z "$APT_TMP_ARCHIVES" ] || extra+=(-o "Dir::Cache::Archives=$APT_TMP_ARCHIVES")
     $SUDO env DEBIAN_FRONTEND=noninteractive apt-get \
+        "${extra[@]}" \
+        -o Acquire::Languages=none \
         -o Dpkg::Options::="--force-unsafe-io" \
+        -o Dpkg::Options::="--path-exclude=/usr/share/doc/*" \
+        -o Dpkg::Options::="--path-exclude=/usr/share/man/*" \
+        -o Dpkg::Options::="--path-exclude=/usr/share/locale/*" \
+        -o Dpkg::Options::="--path-exclude=/usr/share/info/*" \
+        -o Dpkg::Options::="--path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a" \
         "$@"
 }
-# Download .deb files in parallel into APT's cache before apt-get install
-# unpacks them. Any cache miss falls back cleanly to apt-get.
-apt_prefetch() {
-    [ "$#" -gt 0 ] && [ -x /usr/lib/apt/apt-helper ] || return 0
-    $SUDO mkdir -p /var/cache/apt/archives/partial
+
+apt_archive_dir() {
+    echo "${APT_TMP_ARCHIVES:-/var/cache/apt/archives}"
+}
+
+# Collect 'URI FILENAME SHA256' lines for an apt-get install invocation.
+apt_collect_uris() {
+    local out=$1
+    shift
+    [ "$#" -gt 0 ] || return 0
     apt_get -qq --print-uris -o Acquire::ForceHash=SHA256 install --no-install-recommends "$@" 2>/dev/null \
-        | awk "/^'/ && \$4 ~ /^SHA256:/ { gsub(/^'|'\$/, \"\", \$1); print \$1, \$2, \$4 }" \
-        | $SUDO xargs -r -n3 -P8 bash -c '
-            uri=$1 name=$2 hash=$3
-            dest=/var/cache/apt/archives/$name
-            part=/var/cache/apt/archives/partial/$name.prefetch
+        | awk "/^'/ && \$4 ~ /^SHA256:/ { gsub(/^'|'\$/, \"\", \$1); sub(/^SHA256:/, \"\", \$4); print \$1, \$2, \$4 }" \
+        >>"$out" || true
+}
+
+# Download .deb files in parallel into a sibling staging directory (never
+# APT's partial/, which a concurrent apt-get install cleans) and verify
+# SHA-256 digests before moving them into APT's archive directory.
+apt_prefetch_file() {
+    local urifile=$1
+    [ -s "$urifile" ] || return 0
+    local dir stage_dir cfg sums
+    dir=$(apt_archive_dir)
+    if [ -n "$APT_STAGE_DIR" ]; then
+        stage_dir="$APT_STAGE_DIR"
+    else
+        stage_dir="$dir/bald-prefetch"
+        $SUDO mkdir -p "$stage_dir"
+    fi
+    cfg=$(mktemp "$JOB_LOGS/curl.XXXXXX")
+    sums=$(mktemp "$JOB_LOGS/sums.XXXXXX")
+    awk -v dir="$dir" -v stage="$stage_dir" '
+        !seen[$2]++ {
+            dest = dir "/" $2
+            if ((getline _ < dest) >= 0) { close(dest); next }
+            printf "url = \"%s\"\noutput = \"%s/%s.prefetch\"\n", $1, stage, $2 > cfg
+            printf "%s  %s/%s.prefetch\n", $3, stage, $2 > sums
+        }
+    ' cfg="$cfg" sums="$sums" "$urifile"
+    [ -s "$cfg" ] || { rm -f "$cfg" "$sums"; return 0; }
+    if command -v curl >/dev/null 2>&1 && curl --help all 2>/dev/null | grep -q -- '--parallel'; then
+        local runner=()
+        [ -n "$APT_TMP_ARCHIVES" ] || runner=($SUDO)
+        "${runner[@]}" curl -sSL --parallel --parallel-max 16 --retry 2 --connect-timeout 15 -K "$cfg" >/dev/null 2>&1 || true
+        "${runner[@]}" xargs -a "$sums" -r -n2 -P4 bash -c '
+            dir=$1 hash=$2 path=$3
+            [ -f "$path" ] || exit 0
+            if [ "$(sha256sum "$path" | cut -d" " -f1)" = "$hash" ]; then
+                mv -f -- "$path" "$dir/$(basename "$path" .prefetch)"
+            else
+                rm -f -- "$path"
+            fi
+        ' verify "$dir" || true
+    elif [ -x /usr/lib/apt/apt-helper ]; then
+        $SUDO xargs -a "$urifile" -r -n3 -P8 bash -c '
+            dir=$1 stage=$2 uri=$3 name=$4 hash=$5
+            dest=$dir/$name
+            part=$stage/$name.prefetch
             [ -f "$dest" ] && exit 0
             if /usr/lib/apt/apt-helper -o Acquire::Retries=1 -o Acquire::http::Timeout=15 \
-                download-file "$uri" "$part" "$hash" >/dev/null 2>&1; then
-                mv -f -- "$part" "$dest"
+                download-file "$uri" "$part" "SHA256:$hash" >/dev/null 2>&1; then
+                mv -f -- "$part" "$dir/$name"
             else
                 rm -f -- "$part"
             fi
-        ' prefetch || true
+        ' prefetch "$dir" "$stage_dir" || true
+    fi
+    rm -f "$cfg" "$sums"
+}
+
+apt_prefetch() {
+    [ "$#" -gt 0 ] || return 0
+    local urifile
+    urifile=$(mktemp "$JOB_LOGS/uris.XXXXXX")
+    apt_collect_uris "$urifile" "$@"
+    apt_prefetch_file "$urifile"
+    rm -f "$urifile"
 }
 
 log() { echo "==> $*"; }
@@ -93,7 +181,6 @@ GNU_LD="$TEST_PREFIX/binutils-2.44/bin/ld"
 MINGW_LD="$TEST_PREFIX/binutils-2.44-x86_64-w64-mingw32/bin/x86_64-w64-mingw32-ld"
 LIBCTF="$TEST_PREFIX/binutils-2.44/lib/libctf.so.0"
 
-JOB_LOGS=$(mktemp -d)
 JOBS=()
 background() {
     local name=$1
@@ -290,19 +377,58 @@ if [ "$GNU_LD_STARTED" = 0 ]; then
 fi
 
 if [ "${#MISSING_APT[@]}" -gt 0 ]; then
-    log "installing apt packages: ${MISSING_APT[*]}"
-    apt_prefetch "${MISSING_APT[@]}"
-    # wine64 may be unavailable on some releases; fall back to plain wine.
-    apt_get install -y --no-install-recommends "${MISSING_APT[@]}" \
-        || { MISSING_APT=("${MISSING_APT[@]/wine64/wine}"); \
-             apt_prefetch "${MISSING_APT[@]}"; \
-             apt_get install -y --no-install-recommends "${MISSING_APT[@]}"; }
+    # Pipeline download and unpack on fresh hosts: prefetch a small core batch
+    # (including g++-powerpc64-linux-gnu for ppc64be-musl), then download the
+    # remaining heavy packages + wine32 + LIB32 in the background while dpkg
+    # unpacks Batch 1.
+    BATCH1=()
+    BATCH2=()
+    for pkg in "${MISSING_APT[@]}"; do
+        case "$pkg" in
+            g++-mingw-w64-*|wine|wine64|clang-22|llvm-22-*|\
+            g++-aarch64-*|g++-riscv64-*|g++-powerpc64le-*|g++-powerpc-linux-*|\
+            g++-arm-*|g++-s390x-*|g++-sparc64-*|g++-sh4-*|g++-m68k-*|g++-14-loongarch64-*)
+                BATCH2+=("$pkg") ;;
+            *)
+                BATCH1+=("$pkg") ;;
+        esac
+    done
+    if [ "${#BATCH1[@]}" -gt 0 ] && [ "${#BATCH2[@]}" -gt 0 ]; then
+        log "installing apt batch 1: ${BATCH1[*]}"
+        URIS_B1=$(mktemp "$JOB_LOGS/uris-b1.XXXXXX")
+        URIS_REST=$(mktemp "$JOB_LOGS/uris-rest.XXXXXX")
+        apt_collect_uris "$URIS_B1" "${BATCH1[@]}"
+        apt_collect_uris "$URIS_REST" "${MISSING_APT[@]}"
+        [ -z "$WINE32" ] || apt_collect_uris "$URIS_REST" "$WINE32"
+        [ "${#MISSING_LIB32[@]}" -eq 0 ] || apt_collect_uris "$URIS_REST" "${MISSING_LIB32[@]}"
+        apt_prefetch_file "$URIS_B1"
+        apt_prefetch_file "$URIS_REST" &
+        PREFETCH_PID=$!
+        apt_get install -y --no-install-recommends "${BATCH1[@]}"
+        # powerpc64-linux-gnu-gcc is ready now; build ppc64be-musl concurrently
+        # with Batch 2, wine32, and LIB32.
+        background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
+        wait "$PREFETCH_PID" || true
+        log "installing apt batch 2: ${BATCH2[*]}"
+        # wine64 may be unavailable on some releases; fall back to plain wine.
+        apt_get install -y --no-install-recommends "${BATCH2[@]}" \
+            || { BATCH2=("${BATCH2[@]/wine64/wine}"); \
+                 apt_prefetch "${BATCH2[@]}"; \
+                 apt_get install -y --no-install-recommends "${BATCH2[@]}"; }
+    else
+        log "installing apt packages: ${MISSING_APT[*]}"
+        apt_prefetch "${MISSING_APT[@]}"
+        # wine64 may be unavailable on some releases; fall back to plain wine.
+        apt_get install -y --no-install-recommends "${MISSING_APT[@]}" \
+            || { MISSING_APT=("${MISSING_APT[@]/wine64/wine}"); \
+                 apt_prefetch "${MISSING_APT[@]}"; \
+                 apt_get install -y --no-install-recommends "${MISSING_APT[@]}"; }
+        background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
+    fi
 else
     log "apt packages already present: ${APT_PKGS[*]}"
+    background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
 fi
-# Start the ppc64be ELFv2 musl sysroot build as soon as powerpc64-linux-gnu-gcc
-# is present so it overlaps with wine32 and LIB32 installation.
-background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
 
 if [ -n "$WINE32" ]; then
     log "installing apt package: $WINE32"
