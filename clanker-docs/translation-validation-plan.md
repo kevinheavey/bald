@@ -716,7 +716,7 @@ image. They exclude non-allocated DWARF contents and do not exercise edits.
 
 | Workload | Pinned files | Replay | Stale input | Contributions | Relocation fields | Unwind records | Dynamic fields |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
-| Clang debug | 219 | Unsupported | Unattempted | — | — | — | — |
+| Clang debug | 219 | Verified | Rejected | 771,238 | 6,240,099 | 1,202,001 | 375,777 |
 | Clang release | 219 | Verified | Rejected | 232,073 | 3,057,047 | 165,289 | 261,536 |
 | ClickHouse release | 1,092 | Verified | Rejected | 1,619,607 | 11,804,803 | 718,243 | 1,171,665 |
 | Firefox debug | 2,652 | Verified | Rejected | 2,176,510 | 11,291,696 | 1,849,072 | 630,056 |
@@ -745,15 +745,31 @@ python3 scripts/validator-corpus.py --workload clang-debug --archive bench.tar.g
 ```
 
 On 18 December 2026 the remaining case ran on a Ryzen 9 7950X3D host with
-125 GiB of RAM, from the extracted corpus (`--inputs`), with the release
-tools at `2bc3e5b2dc`. Bald linked the original response file and the
-inventory check passed, but the validator stopped at its first blocker:
-`unsupported: overlapping providers in reordered lazy members`
-([archive policy](../crates/bald-validate-archive/src/policy.rs)). Some
-archive members that this link extracts in the reverse of their placement
-order define the same names outside a shared COMDAT group, and the
-extraction model does not yet decide which copy wins after reordering.
-Replay and the stale-input control remain open until it does.
+125 GiB of RAM, from the extracted corpus (`--inputs`). It first stopped at
+three validator gaps, each closed with a regression test:
+
+- **Reordered lazy members with overlapping providers.** Weak copies of a
+  `std::pair` constructor in several `libclangCodeGen.a` members, outside
+  one shared COMDAT signature, were refused. Bald loads a batch in input
+  order, and that order also decides between copies only load order
+  decides ([output-order policy](output-order-policy.md)); the
+  [archive policy](../crates/bald-validate-archive/src/policy.rs) now
+  places the batch so, and later checks verify the winner.
+- **GNU unique objects shadowing a DSO.** GCC emits C++ static data
+  members such as `std::numeric_limits<double>::max_digits10` as
+  `STB_GNU_UNIQUE`, and `libstdc++.so` defines them too. The archive model
+  now counts such a definition as a regular winner, and the export check
+  accepts it shadowing the DSO's object, keeping its binding.
+- **`.bss` placement with equal extents.** LLD-mode Bald places each file's
+  contributions as one chunk at its strongest alignment. The model
+  preferred ordinary placement whenever its extent fit, and here both came
+  to the same extent (`UniformityAnalysis.cpp.o` has a 32-byte-aligned
+  COMDAT `.bss`), so an exported `.bss` symbol appeared 8 bytes off. Where
+  both fit, the [placement model](../crates/bald-validate-placement/src/ordinary.rs)
+  now takes the chunked layout.
+
+The replay then verified the sealed image and rejected the stale startup
+object.
 
 Repeated wall time and peak RSS measurements remain open for all seven.
 Use the [corpus workflow](../.github/workflows/validator-corpus.yml) on a

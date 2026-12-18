@@ -5,9 +5,9 @@ pub mod debug;
 pub mod gc;
 const SHN_ABS: usize = 0xfff1;
 const SHN_COMMON: usize = 0xfff2;
-use bald_validate_placement::{Locations, ordinary::family};
 use bald_validate_startup::{is_boundary, is_data_limit};
 use gc::Discarded;
+use {bald_validate_placement::Locations, bald_validate_section_family::family};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {

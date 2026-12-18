@@ -181,35 +181,19 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    fn place_lazy(&mut self, start: usize, objects: &[Object<'a>], ordered: bool) -> Result<(), Error> {
-        let batch = &mut self.order[start..];
-        if !ordered && !batch.is_sorted() {
+    fn place_lazy(&mut self, start: usize, ordered: bool) {
+        if !ordered {
             // Extraction can discover members in the reverse of their
-            // placement order. Reordering cannot change the available names
-            // for a shared COMDAT signature: take() has already required
-            // identical export sets. Group selection and field validation
-            // must still check the actual winner in placement order.
-            let mut names = BTreeMap::new();
-            for &i in batch.iter() {
-                let obj = &objects[i];
-                for &(name, _) in &obj.definitions {
-                    // Reordering weak copies cannot displace a winner from before this batch.
-                    if matches!(self.defined.get(name), Some((Strength::Weak, first)) if *first < start) {
-                        continue;
-                    }
-                    if let Some(previous) = names.insert(name, i) {
-                        let same_group = obj.groups.iter().any(|(signature, exports)| {
-                            exports.contains_key(name) && objects[previous].groups.get(signature) == Some(exports)
-                        });
-                        if !same_group {
-                            return Err(Error::Unsupported("overlapping providers in reordered lazy members".into()));
-                        }
-                    }
-                }
-            }
-            batch.sort_unstable();
+            // placement order. Bald loads a batch in input order, and that
+            // order, not discovery, also decides between copies whose winner
+            // only load order decides: the first of several weak definitions,
+            // the first copy of a COMDAT signature
+            // (clanker-docs/output-order-policy.md). Reordering cannot change
+            // which members load or the names a shared signature exports:
+            // take() has already required identical export sets. Group
+            // selection and field validation check the winner in this order.
+            self.order[start..].sort_unstable();
         }
-        Ok(())
     }
 
     // Each admitted member starts its own placement batch. Include
@@ -246,7 +230,7 @@ impl<'a> Selection<'a> {
                         self.demand(&[name], &providers, objects)?;
                     }
                 }
-                self.place_lazy(start, objects, ordered)?;
+                self.place_lazy(start, ordered);
             }
             for i in op.objects.clone() {
                 let obj = &objects[i];
@@ -264,7 +248,7 @@ impl<'a> Selection<'a> {
                     let first = self.order.len() + usize::from(!op.lazy);
                     self.take(i, obj)?;
                     self.demand(&obj.demands, &providers, objects)?;
-                    self.place_lazy(first, objects, ordered)?;
+                    self.place_lazy(first, ordered);
                 }
             }
         }
@@ -277,7 +261,7 @@ impl<'a> Selection<'a> {
                 self.needed.insert(wrapper);
                 let start = self.order.len();
                 self.demand(&[wrapper], &providers, objects)?;
-                self.place_lazy(start, objects, ordered)?;
+                self.place_lazy(start, ordered);
             }
         }
         // Unlike GNU, the LLD driver forces the entry after regular inputs.
@@ -287,7 +271,7 @@ impl<'a> Selection<'a> {
             self.needed.insert(entry);
             let start = self.order.len();
             self.demand(&[entry], &providers, objects)?;
-            self.place_lazy(start, objects, ordered)?;
+            self.place_lazy(start, ordered);
         }
         Ok(())
     }

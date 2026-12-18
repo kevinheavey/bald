@@ -20,8 +20,9 @@ use bald_validate_elf::{
 use bald_validate_invocation::Icf;
 use bald_validate_placement::{
     Location,
-    ordinary::{code_alignment_padding, family, reserved_size, special_text_rank},
+    ordinary::{code_alignment_padding, reserved_size},
 };
+use bald_validate_section_family::{family, special_text_rank};
 use std::collections::BTreeMap;
 
 type Input = (usize, usize);

@@ -2,7 +2,8 @@
 //! a later final link. Derive concatenation and padding from input order.
 use crate::{Coverage, Error, Place};
 use bald_validate_elf::{Elf, Section};
-use bald_validate_placement::ordinary::{code_alignment_padding, family};
+use bald_validate_placement::ordinary::code_alignment_padding;
+use bald_validate_section_family::family;
 use std::collections::{BTreeMap, BTreeSet};
 
 // Only plain, non-mergeable DWARF contributions have concatenative layout.

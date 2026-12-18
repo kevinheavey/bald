@@ -4,7 +4,8 @@
 use crate::{Bad, Class, Error, Locations, resolved};
 use bald_validate_bindings::{Bindings, gc::Discarded};
 use bald_validate_elf::{Elf, Section};
-use bald_validate_placement::{Location, ordinary::family};
+use bald_validate_placement::Location;
+use bald_validate_section_family::family;
 use std::collections::BTreeMap;
 
 fn eligible(s: &Section<'_>) -> Option<&'static [u8]> {

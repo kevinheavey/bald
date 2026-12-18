@@ -434,3 +434,31 @@ fn lld_default_dynamic_function_precedes_later_weak_lazy_fallbacks() {
     assert_eq!(select("extra.o weak.so fallback.a").unwrap(), 2);
     assert!(matches!(select("hidden.o weak.so fallback.a"), Err(Error::Unsupported(_))));
 }
+
+#[test]
+fn gnu_unique_archive_object_preempts_a_shared_definition() {
+    // GCC emits C++ static data members such as
+    // std::numeric_limits<double>::max_digits10 as GNU unique objects, and
+    // libstdc++.so defines them too: the regular definition wins.
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for (name, source) in [
+        ("start.o", ".globl _start\n_start: call from_limits\nret\n"),
+        (
+            "limits.o",
+            ".globl from_limits\nfrom_limits: ret\n.data\n.globl limit\n.type limit, @gnu_unique_object\n\
+             .size limit, 4\nlimit: .long 17\n",
+        ),
+        ("shared.o", ".data\n.globl limit\n.type limit, @object\n.size limit, 4\nlimit: .long 17\n"),
+    ] {
+        fs::write(dir.join("source.s"), source).unwrap();
+        run(dir, "as", &["--64", "-o", name, "source.s"]);
+    }
+    run(dir, "ar", &["crs", "liblimits.a", "limits.o"]);
+    run(dir, "ld.bfd", &["-shared", "-o", "liblimits.so.1", "shared.o"]);
+    for driver in ["ld.bfd", "ld.lld"] {
+        let cmd = link(dir, &format!("{driver} start.o liblimits.a liblimits.so.1"));
+        let selected = select_dynamic(&cmd).unwrap();
+        assert_eq!(selected.objects, [cmd.inputs[0].bytes.as_ref(), fs::read(dir.join("limits.o")).unwrap().as_slice()]);
+    }
+}

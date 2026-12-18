@@ -591,7 +591,7 @@ impl<'a> Inputs<'a> {
                 if s.flags & 4 != 0 {
                     if s.flags != 6
                         || s.kind != 1
-                        || bald_validate_placement::ordinary::family(s.name) != Some(b".text")
+                        || bald_validate_section_family::family(s.name) != Some(b".text")
                     {
                         return Err(Unsupported("special code class in collected edit".into()));
                     }
@@ -601,7 +601,7 @@ impl<'a> Inputs<'a> {
                 }
             }
             others.sort_by_key(|&i| {
-                (bald_validate_placement::ordinary::family(obj.sections[i].name), is_merge(&obj.sections[i]))
+                (bald_validate_section_family::family(obj.sections[i].name), is_merge(&obj.sections[i]))
             });
             Ok((code, others))
         };
@@ -641,8 +641,8 @@ impl<'a> Inputs<'a> {
                 continue;
             }
             if (a.flags, a.align, a.kind) != (b.flags, b.align, b.kind)
-                || bald_validate_placement::ordinary::family(a.name)
-                    != bald_validate_placement::ordinary::family(b.name)
+                || bald_validate_section_family::family(a.name)
+                    != bald_validate_section_family::family(b.name)
             {
                 return Err(Unsupported(format!("changed ordinary contribution shape {file}:{j} -> {i}")));
             }

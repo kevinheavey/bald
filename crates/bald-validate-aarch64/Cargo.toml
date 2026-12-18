@@ -15,6 +15,7 @@ object = { version = "0.38.1", default-features = false, features = ["read_core"
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-mapping = { path = "../bald-validate-mapping" }
 bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-section-family = { path = "../bald-validate-section-family" }
 
 [dev-dependencies]
 tempfile.workspace = true

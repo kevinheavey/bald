@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-history = { path = "../bald-validate-history" }
+bald-validate-section-family = { path = "../bald-validate-section-family" }
 
 [dev-dependencies]
 object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }

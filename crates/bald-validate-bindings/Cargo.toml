@@ -19,5 +19,6 @@ bald-validate-tls = { path = "../bald-validate-tls" }
 bald-validate-groups = { path = "../bald-validate-groups" }
 bald-validate-startup = { path = "../bald-validate-startup" }
 bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-section-family = { path = "../bald-validate-section-family" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-elf-tables = { path = "../bald-validate-elf-tables" }

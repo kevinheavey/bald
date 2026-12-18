@@ -54,7 +54,7 @@ fn inventory(file: &Elf<'_>, object: bool, arm: bool) -> Result<(), Error> {
                     })
             }
             (name, kind, flags) if flags & 2 != 0 => {
-                let family = ordinary::family(name);
+                let family = bald_validate_section_family::family(name);
                 ((object && !arm) || family == Some(name))
                     && (s.entsize, s.info, s.link) == (0, 0, 0)
                     && matches!(

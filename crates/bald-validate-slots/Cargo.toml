@@ -18,3 +18,4 @@ bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-history = { path = "../bald-validate-history" }
 bald-validate-merge = { path = "../bald-validate-merge" }
 bald-validate-placement = { path = "../bald-validate-placement" }
+bald-validate-section-family = { path = "../bald-validate-section-family" }

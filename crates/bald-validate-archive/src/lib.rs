@@ -174,10 +174,12 @@ impl<'a> Object<'a> {
                     let vis = if hidden { elf::STV_DEFAULT } else { s.vis };
                     obj.groups.entry(group).or_default().insert(s.name, (s.bind, s.kind, vis));
                 }
+                // A regular definition, GNU unique objects included, wins
+                // over a DSO's: the executable exports it, keeping its binding.
                 if s.vis == elf::STV_HIDDEN
                     || s.vis == elf::STV_DEFAULT
                         && matches!(s.kind, STT_FUNC | STT_OBJECT)
-                        && matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK)
+                        && (matches!(s.bind, elf::STB_GLOBAL | elf::STB_WEAK) || unique)
                         && s.size > 0
                 {
                     obj.regular_winners.insert(s.name);

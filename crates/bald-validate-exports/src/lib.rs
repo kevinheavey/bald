@@ -88,13 +88,15 @@ impl<'a> Exports<'a> {
             // A selected regular definition can preempt a DSO's default
             // definition. Require one compatible provider, and only a strong
             // regular definition for a strong provider. The executable owns
-            // the storage and publishes an unversioned symbol.
+            // the storage and publishes an unversioned symbol. A GNU unique
+            // object (GCC's C++ static members, which libstdc++.so also
+            // defines) is strong, and keeps its binding in the export.
+            let strong = matches!(symbol.bind, elf::STB_GLOBAL | elf::STB_GNU_UNIQUE);
             let shadows_object = !explicit
                 && symbol.kind == elf::STT_OBJECT
                 && providers[name].len() == 1
                 && shared_objects.get(name).is_some_and(|&(bind, size)| {
-                    size == symbol.size
-                        && (bind == elf::STB_WEAK || bind == elf::STB_GLOBAL && symbol.bind == elf::STB_GLOBAL)
+                    size == symbol.size && (bind == elf::STB_WEAK || bind == elf::STB_GLOBAL && strong)
                 });
             // CRT data labels such as __data_start are zero-sized STT_NOTYPE.
             // Require a real section contribution, never a guessed COMMON or ABS address.
@@ -105,8 +107,9 @@ impl<'a> Exports<'a> {
             }
             // Bindings has proved that this is the winning grouped definition.
             // Keep GNU_UNIQUE in the output check, including its distinction from GLOBAL.
-            let unique_object =
-                export_all && !exports.shared() && (symbol.bind, symbol.kind) == (elf::STB_GNU_UNIQUE, elf::STT_OBJECT);
+            let unique_object = (export_all || shadows_object)
+                && !exports.shared()
+                && (symbol.bind, symbol.kind) == (elf::STB_GNU_UNIQUE, elf::STT_OBJECT);
             if !(symbol.kind == elf::STT_FUNC
                 || export_all && matches!(symbol.kind, elf::STT_NOTYPE | elf::STT_OBJECT | elf::STT_TLS)
                 || shadows_object

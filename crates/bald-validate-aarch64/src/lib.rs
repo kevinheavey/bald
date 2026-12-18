@@ -48,7 +48,7 @@ fn inventory(file: &Elf<'_>, input: bool) -> Result<(), Error> {
         if s.flags & 2 != 0 {
             let code = s.flags == 6;
             if !matches!(
-                (ordinary::family(s.name), s.kind, s.flags),
+                (bald_validate_section_family::family(s.name), s.kind, s.flags),
                 (Some(b".text" | b".fini"), 1, 6)
                     | (Some(b".rodata"), 1, 2)
                     | (Some(b".data"), 1, 3)

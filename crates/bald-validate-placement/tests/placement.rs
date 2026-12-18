@@ -481,3 +481,36 @@ fn grouped_bss_aligns_the_ordinary_block_after_common() {
         assert!(matches!(check(extent), Err(Error::Contradiction(_))));
     }
 }
+
+#[test]
+fn lld_bss_with_an_equal_extent_keeps_each_file_in_one_block() {
+    use bald_validate_elf::Segment;
+    use bald_validate_placement::ordinary::Layout;
+
+    // Clang debug's shape: a file whose ordinary .bss would start at 0x18
+    // has a 32-byte-aligned COMDAT member. Ordinary placement pads in
+    // front of that member, one block pads in front of the file; both
+    // end at 0xe8.
+    let bss = |size, align| Section { kind: 8, size, align, ..section(b".bss", 0, &[]) };
+    let (head, word, plain, wide, guard) = (bss(8, 8), bss(0x10, 8), bss(0x10, 8), bss(0xa0, 32), bss(8, 8));
+    let inputs = [elf(1, &[head], &[]), elf(1, &[word], &[]), elf(1, &[plain, wide, guard], &[])];
+    let place = |gnu: bool| {
+        let mut out = elf(3, &[Section { size: 0xe8, addr: 0x1000, ..wide }], &[]);
+        let dynamic = Segment { kind: 2, flags: 0, offset: 0, vaddr: 0, filesz: 0, memsz: 0, align: 1 };
+        out.segments.extend([dynamic, Segment { kind: 3, ..dynamic }]);
+        let order = vec![
+            ((0, 1), &head, false),
+            ((1, 1), &word, false),
+            ((2, 1), &plain, false),
+            ((2, 2), &wide, false),
+            ((2, 3), &guard, false),
+        ];
+        Layout::from_inputs(order, 0, gnu, !gnu, gnu, false)
+            .and_then(|layout| layout.aligned(&inputs, &out))
+            .and_then(|layout| layout.locate(&inputs, &out, gnu, None, |_| false))
+    };
+    let lld = place(false).unwrap();
+    assert_eq!([lld[&(2, 1)].address, lld[&(2, 2)].address, lld[&(2, 3)].address], [0x1020, 0x1040, 0x10e0]);
+    let gnu = place(true).unwrap();
+    assert_eq!([gnu[&(2, 1)].address, gnu[&(2, 2)].address, gnu[&(2, 3)].address], [0x1018, 0x1040, 0x10e0]);
+}

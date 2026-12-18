@@ -2,6 +2,7 @@
 use crate::{Error, Input, Location, Locations};
 use bald_validate_elf::ReadError::Unsupported;
 use bald_validate_elf::{Elf, ReadError, Section, parse};
+use bald_validate_section_family::{family, member, special_text_rank};
 use std::collections::BTreeMap;
 
 // Canonical multi-byte x86 NOPs up to 10 bytes, with the largest first.
@@ -23,52 +24,6 @@ const NOPS: [&[u8]; 11] = [
 /// canonical NOPs. This does not establish the length of the gap.
 pub fn code_alignment_padding(gap: &[u8]) -> bool {
     gap.iter().all(|&b| b == 0xcc) || gap.chunks(10).all(|c| c == NOPS[c.len()])
-}
-
-fn member(name: &[u8], prefix: &[u8]) -> bool {
-    name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with(b"."))
-}
-
-/// Text families accepted by both GNU and LLD, in GNU script order.
-/// LLD and ICF need the same membership without sorting by this rank.
-pub fn special_text_rank(name: &[u8]) -> Option<usize> {
-    [b".text.unlikely".as_slice(), b".text.exit", b".text.startup", b".text.hot", b".text.cold"]
-        .iter()
-        .position(|prefix| member(name, prefix))
-}
-
-// A suffix changes the input identity, never its output permissions.
-// Reject special ordering classes before computing placement.
-pub fn family(name: &[u8]) -> Option<&'static [u8]> {
-    match name {
-        b".debug_gdb_scripts" => return Some(b".debug_gdb_scripts"),
-        bald_validate_elf::properties::CRASHPAD => return Some(bald_validate_elf::properties::CRASHPAD),
-        bald_validate_elf::properties::TOOLKIT => return Some(bald_validate_elf::properties::TOOLKIT),
-        b".note.ABI-tag" => return Some(b".note.ABI-tag"),
-        b".stapsdt.base" => return Some(b".stapsdt.base"),
-        b".note.stapsdt" => return Some(b".note.stapsdt"),
-        b".init" => return Some(b".init"),
-        b".fini" => return Some(b".fini"),
-        _ if name.starts_with(b".data.rel.local.DW.ref.") => return Some(b".data"),
-        _ => {}
-    }
-    for base in [b".text".as_slice(), b".rodata", b".gcc_except_table", b".data.rel.ro", b".data", b".bss"] {
-        if name == base {
-            return Some(base);
-        }
-        if let Some(suffix) = name.strip_prefix(base).and_then(|n| n.strip_prefix(b".")) {
-            let first = suffix.split(|&b| b == b'.').next()?;
-            if first.is_empty() && !suffix.starts_with(b".L")
-                || base == b".text"
-                    && matches!(first, b"hot" | b"unlikely" | b"startup" | b"exit" | b"sorted" | b"cold")
-                || base == b".data" && matches!(first, b"rel" | b"relro")
-            {
-                return None;
-            }
-            return Some(base);
-        }
-    }
-    None
 }
 
 fn ordinary(section: &Section<'_>, gc: bool, name: &[u8]) -> bool {
@@ -330,6 +285,12 @@ impl Layout {
         // For NOBITS prefer ordinary layout if its extent fits. Otherwise
         // align the block after COMMON and every file to its strongest
         // member. locate() checks the extent including GNU word rounding.
+        // NOBITS has no padding to tell the two apart when both fit: LLD-mode
+        // Bald places a file's contributions as one chunk at its strongest
+        // alignment (bald_layout_bin_core), so there that layout wins (Clang
+        // debug's ordinary .bss moved a gap in front of a 32-byte-aligned
+        // COMDAT section and came to the same extent).
+        let grouped_bss = if self.gnu { None } else { Some(self.grouped_extent(objects, b".bss")?) };
         let extents = self.sizes.clone();
         let mut current = &[][..];
         let mut cursor = 0u64;
@@ -353,6 +314,7 @@ impl Layout {
             } else {
                 out.size.checked_sub(base) == Some(extents[name])
             };
+            let minimal = minimal && !(name == b".bss" && grouped_bss == Some(out.size));
             if name == b".bss" && minimal {
                 continue;
             }
@@ -416,6 +378,26 @@ impl Layout {
             return Err(Error::Unsupported("missing collected text group".into()));
         }
         Ok(self)
+    }
+
+    /// The extent of `name` with every file's contributions placed as one
+    /// block at its strongest alignment, after any COMMON prefix.
+    fn grouped_extent(&self, objects: &[Elf<'_>], name: &[u8]) -> Result<u64, Error> {
+        let overflow = || Error::Contradiction("section extent overflow".into());
+        let mut cursor =
+            if name == b".bss" && self.bss_prefix != 0 { self.block_start(objects, name, self.bss_prefix)? } else { 0 };
+        for ((_, _, file), members) in self.groups.iter().filter(|((group, ..), _)| *group == name) {
+            let input = &objects[*file].sections;
+            let strongest = members.iter().map(|&i| input[i].align.max(1)).max().unwrap_or(1);
+            for (position, &i) in members.iter().enumerate() {
+                let align = if position == 0 { strongest } else { input[i].align.max(1) };
+                cursor = cursor
+                    .checked_next_multiple_of(align)
+                    .and_then(|c| c.checked_add(input[i].size))
+                    .ok_or_else(overflow)?;
+            }
+        }
+        Ok(cursor)
     }
 
     pub fn live(&self) -> impl Iterator<Item = (Input, &'static [u8])> + '_ {

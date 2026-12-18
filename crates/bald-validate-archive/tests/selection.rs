@@ -192,7 +192,7 @@ fn lazy_lookup_uses_the_first_provider_already_seen() {
 }
 
 #[test]
-fn lld_reordered_weak_copies_require_a_prior_winner() {
+fn lld_reordered_weak_copies_follow_placement_order() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let root = object(dir, "entry.o", ".globl _start\n_start: .quad trigger\n");
@@ -200,14 +200,13 @@ fn lld_reordered_weak_copies_require_a_prior_winner() {
     let early = object(dir, "early.o", ".globl dep\ndep: ret\n.weak common_label\ncommon_label: .byte 2\n");
     let late = object(dir, "late.o", ".globl trigger\ntrigger: .quad dep\n.weak common_label\ncommon_label: .byte 3\n");
     let lib = archive(dir, "lib.a", &["early.o", "late.o"]);
-    // The late member pulls the early one. Neither weak copy can displace
-    // winner.o, but without it the first definition changes on reorder.
-    let valid = [file(&root), file(&winner), file(&lib)];
-    assert_eq!(select_with(Mode::BaldLld, &valid, None).unwrap(), [&root[..], &winner, &early, &late]);
-    let ambiguous = [file(&root), file(&lib), file(&winner)];
-    assert!(
-        matches!(select_with(Mode::BaldLld, &ambiguous, None), Err(Error::Unsupported(s)) if s.contains("overlapping providers"))
-    );
+    // The late member pulls the early one. Bald places, and so resolves,
+    // the batch in input order: early.o's weak copy precedes late.o's,
+    // after winner.o's when that comes first.
+    let prior = [file(&root), file(&winner), file(&lib)];
+    assert_eq!(select_with(Mode::BaldLld, &prior, None).unwrap(), [&root[..], &winner, &early, &late]);
+    let after = [file(&root), file(&lib), file(&winner)];
+    assert_eq!(select_with(Mode::BaldLld, &after, None).unwrap(), [&root[..], &early, &late, &winner]);
 }
 
 #[test]

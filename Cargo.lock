@@ -22874,6 +22874,7 @@ dependencies = [
  "bald-validate-elf",
  "bald-validate-mapping",
  "bald-validate-placement",
+ "bald-validate-section-family",
  "object",
  "tempfile",
 ]
@@ -22917,6 +22918,7 @@ dependencies = [
  "bald-validate-groups",
  "bald-validate-pie",
  "bald-validate-placement",
+ "bald-validate-section-family",
  "bald-validate-startup",
  "bald-validate-tls",
 ]
@@ -23067,6 +23069,7 @@ dependencies = [
  "bald-validate-elf",
  "bald-validate-mapping",
  "bald-validate-placement",
+ "bald-validate-section-family",
  "object",
  "tempfile",
 ]
@@ -23136,6 +23139,7 @@ dependencies = [
  "bald-validate-got",
  "bald-validate-invocation",
  "bald-validate-placement",
+ "bald-validate-section-family",
  "bald-validate-startup",
  "iced-x86",
 ]
@@ -23245,6 +23249,7 @@ version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
  "bald-validate-history",
+ "bald-validate-section-family",
  "object",
 ]
 
@@ -23276,6 +23281,7 @@ dependencies = [
  "bald-validate-groups",
  "bald-validate-invocation",
  "bald-validate-placement",
+ "bald-validate-section-family",
 ]
 
 [[package]]
@@ -23331,6 +23337,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-validate-section-family"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
+
+[[package]]
 name = "bald-validate-slots"
 version = "0.1.0"
 dependencies = [
@@ -23341,6 +23354,7 @@ dependencies = [
  "bald-validate-merge",
  "bald-validate-placement",
  "bald-validate-reserve",
+ "bald-validate-section-family",
 ]
 
 [[package]]
