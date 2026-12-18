@@ -9,7 +9,7 @@ if [[ -n ${RUSTC_HASH_ARCHIVE:-} ]]; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?usage: check-simd-aeneas.sh PATH_TO_BUILT_AENEAS_FORK}" && pwd)
-pin=2095d7c21f9b9499b7cea0b23ea5b6f873fcea31
+pin=95196822809b3e5ba6b06d03a3633d0e1c81be27
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -57,15 +57,14 @@ for name in kernels hash masks callers lanes rank; do
         --crate-name "$name" --crate-type lib --edition 2024 --cfg 'feature="simd"' -A dead_code \
         --extern fearless_simd=libfearless_simd.rlib "$name.rs"
     "$fork/bin/aeneas" -backend lean -checks -no-progress-bar -all-computable \
-        -sequential -dest . "$name.llbc"
+        -sequential -abort-on-error -strict-joins -filter-trait-methods -dest . "$name.llbc"
 done
 
-python3 "$root/scripts/model-simd-aeneas.py"
 cp "$root"/verification/aeneas/Simd*.lean .
 if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' *.lean; then
     exit 1
 fi
-for mod in Kernels Hash Masks Lanes Rank SimdStd Callers SimdScan SimdGdb SimdMasks \
+for mod in Kernels Hash Masks Lanes Rank Callers SimdScan SimdGdb SimdMasks \
     SimdCommon SimdCoff SimdArchive SimdMerge SimdMergeHash SimdWide SimdXxh SimdRank; do
     "$lean" -DwarningAsError=true -o "$mod.olean" "$mod.lean" | tee -a proofs.log
 done

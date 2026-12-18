@@ -4,9 +4,8 @@ Run `scripts/check-simd-aeneas.sh /path/to/aeneas` on x86-64 Linux.
 The script pins the Aeneas commit, checks its Charon revision and verifies
 the fearless_simd and rustc-hash archives against Cargo.lock. It uses
 Python 3.11 or newer, the Rust nightly from Charon and Lean 4.36. The build
-commands for the fork are in `.github/workflows/simd-aeneas.yml`. Use a separate
-checkout if you also check RELR, which pins an earlier Aeneas commit. For local
-archives, set `FEARLESS_SIMD_ARCHIVE` and/or `RUSTC_HASH_ARCHIVE` to the crate files.
+commands for the fork are in `.github/workflows/simd-aeneas.yml`. For local archives,
+set `FEARLESS_SIMD_ARCHIVE` and/or `RUSTC_HASH_ARCHIVE` to the crate files.
 
 The workflow runs for pull requests and main pushes touching the SIMD
 crates, extracted helpers, dependency pins or proof inputs. Rust extraction,
@@ -91,9 +90,8 @@ so Aeneas can translate the loops and closure. It specializes
 `Le::get_at::<u64>` to a checked eight-byte slice and little-endian decode.
 The reference extraction selects the methods reached by the single-write
 test from rustc-hash 2.1.3 and places the Hasher methods in an inherent
-impl. It retains the original `hash_bytes` and `multiply_mix`. The Lean
-model expresses the large `usize` multiplier as the same `u64` literal
-cast to `usize` because Aeneas also checks literals against 32-bit bounds.
+impl. It retains the original `hash_bytes` and `multiply_mix`. The fork
+uses the target pointer width when translating the large `usize` multiplier.
 Review these transformations when changing the Rust structure.
 
 The XXH3 extraction takes the array type and the safe `accumulate` and
@@ -107,9 +105,10 @@ undefined behavior on an invalid index.
 
 We trust the extractor, the Rust compiler, Charon, Aeneas, the standard
 library models and the fork's lane semantics for fearless_simd 1.3.0.
-`scripts/model-simd-aeneas.py` and `SimdStd.lean` supply ASCII lowercasing,
-little-endian native reads on x86-64, chunk selection and splitting, and
-iterator position using a checked counter. CPU feature detection must
+Aeneas handles ASCII lowercasing, chunk selection and splitting, and
+iterator position with a checked counter. It chooses native byte order
+from the target in Charon’s output. The script checks Aeneas’s Lean output
+directly, with no postprocessing. CPU feature detection must
 supply a valid token. The proofs do not establish machine-code correctness,
 runtime performance or support for other SIMD instruction families.
 

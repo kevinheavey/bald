@@ -76,9 +76,9 @@ Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 It extracts the Rust reader from `Bitmap` through `relatives` together
 with the ELF readers, RELR editor and the RELA paths described below.
 It checks both overflow modes and audits the resulting theorems and
-translated entry points for extra axioms. The pinned fork warns about
-missing iterator methods. This script supplies local Lean definitions
-for [position](../verification/aeneas/RelrPlanStd.lean),
+translated entry points for extra axioms. The fork implements `Iterator::position`
+and proves how it searches a fresh slice for a pure predicate.
+The script supplies local Lean definitions for
 [flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
@@ -439,8 +439,8 @@ request. A failed Rust call can still have writes in its temporary queue.
   Extraction keeps each candidate’s hash and two source positions.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
   to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
-  cover vector extension and retention, slice head lookup and position
-  search from the start of a slice. The proofs check callback purity.
+  cover vector extension and retention. Slice head lookup and position
+  search use the fork’s library. The proofs check callback purity.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
   assume stable Boolean sorting and partition search on a partitioned

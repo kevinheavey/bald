@@ -35,14 +35,14 @@ theorem rest (s : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ s.val.findIdx sp
       let t ← core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)
         s { start := i }
       let it ← core.slice.Slice.iter t
-      let (o, _) ← core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position test it ()
+      let (o, _) ← core.slice.iter.IteratorSliceIter.position test it ()
       let d ← s.len - i
       let k ← lift (core.option.Option.unwrap_or o d)
       let j ← i + k
       ok (done j : ControlFlow Std.Usize Std.Usize)) = ok (done n) ∧ n.val = s.val.findIdx special := by
   have hb : s.val.findIdx special ≤ s.val.length := List.findIdx_le_length
   have hl : i.val ≤ s.val.length := by omega
-  obtain ⟨o,it,hp,he⟩ := position test special check (s.drop i) 0#usize (by simp)
+  obtain ⟨o,it,hp',he⟩ := position test special check (s.drop i)
   obtain ⟨d,hd,hdv⟩ := minus s.len i (by simpa using hl)
   simp at hdv
   specialize he d (by simp [hdv])
@@ -53,10 +53,6 @@ theorem rest (s : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ s.val.findIdx sp
   obtain ⟨n,hn,hnv⟩ := Scan.plus i (core.option.Option.unwrap_or o d)
     (by rw [hk]; exact Nat.le_trans hb s.property)
   refine ⟨n, ?_, hnv.trans hk⟩
-  have hp' : core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position test
-      ⟨s.drop i,0⟩ () = ok (o,it) := by
-    simp at hp
-    exact hp
   simp only [Slice.index_SliceIndexRangeFromUsizeSliceInst,
     core.slice.index.SliceIndexRangeFromUsizeSlice.index, Slice.length, ite_eq_left hl, bind_ok,
     core.slice.Slice.iter, hp', hd, lift]

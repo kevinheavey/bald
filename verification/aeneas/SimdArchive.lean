@@ -156,12 +156,12 @@ def broadcast (w : Std.Usize) (p : Slice Std.U8) : Result Bytes16 :=
   if w = 4#usize then do
     let r ← core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 p
     let a ← core.result.Result.expect core.fmt.DebugTryFromSliceError r (toStr "GNU offset width")
-    let x ← core.num.U32.from_ne_bytes a
+    let x ← lift (core.num.U32.from_le_bytes a)
     ok (wordBytes (splat32 () x))
   else do
     let r ← core.array.TryFromArrayCopySlice.try_from 8#usize core.marker.CopyU8 p
     let a ← core.result.Result.expect core.fmt.DebugTryFromSliceError r (toStr "GNU offset width")
-    let x ← core.num.U64.from_ne_bytes a
+    let x ← lift (core.num.U64.from_le_bytes a)
     ok (doubleWordBytes (splat64 () x))
 
 theorem repeatPattern (w : Std.Usize) (p : Slice Std.U8)
@@ -169,7 +169,7 @@ theorem repeatPattern (w : Std.Usize) (p : Slice Std.U8)
     ∃ v, broadcast w p = ok v ∧ Repeats v p w.val := by
   rcases hw with rfl | rfl <;> simp at hp <;>
     simp [broadcast, core.array.TryFromArrayCopySlice.try_from, Slice.length, hp,
-      core.result.Result.expect, core.num.U32.from_ne_bytes, core.num.U64.from_ne_bytes] <;>
+      core.result.Result.expect, lift] <;>
     intro j
   · unfold wordBytes splat32 core.num.U32.from_le_bytes
     rw [leByte _ _ _ (by simp; omega)]
@@ -214,7 +214,7 @@ theorem offsets (s : Slice Std.U8) (first w : Std.Usize)
   · have check : massert ((w = 4#usize) || (w = 8#usize)) = ok () := by
       rcases hw with rfl | rfl <;> simp [massert]
     unfold Scan.part at hp
-    unfold broadcast at hv
+    simp only [broadcast, lift, bind_ok] at hv
     simp only [callers.«end», check, bind_ok, ha, hj, hb, hp, lift, hv, he, hi, hz]
   · unfold Boundary at bound
     rw [pe] at bound

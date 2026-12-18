@@ -72,7 +72,7 @@ theorem tail (s : Slice Std.U8) (r : Std.U32) :
   · intro t i a h
     simp [hash_loop1.body, IteratorSliceIter.next, Nat.not_lt.mpr h]
   · intro t i a h
-    simp [hash_loop1.body, IteratorSliceIter.next, h, hash.core.num.U8.to_ascii_lowercase, lift, serial, digit, lower]
+    simp [hash_loop1.body, IteratorSliceIter.next, h, core.num.U8.to_ascii_lowercase, lift, serial, digit, lower]
     rfl
 
 theorem avx (s : Slice (Array Std.U8 16#usize)) (r : Std.U32) :
@@ -107,7 +107,7 @@ theorem power (i : Std.Usize) (hi : i.val < 8) :
 theorem term (c : Std.U8) :
     scalar_hash.closure.Insts.CoreOpsFunctionFnTupleU8U32.call () c = ok ⟨digit c⟩ := by
   simp [scalar_hash.closure.Insts.CoreOpsFunctionFnTupleU8U32.call,
-    hash.core.num.U8.to_ascii_lowercase, lift, digit, lower]
+    core.num.U8.to_ascii_lowercase, lift, digit, lower]
   rfl
 
 theorem shift (r a p z d e : BitVec 32)
@@ -220,7 +220,7 @@ theorem scalarTail (s : Slice Std.U8) (r : Std.U32) :
   · intro t i a h
     simp [scalar_hash_loop1.body, IteratorSliceIter.next, Nat.not_lt.mpr h]
   · intro t i a h
-    simp [scalar_hash_loop1.body, IteratorSliceIter.next, h, scalar_hash.closure.Insts.CoreOpsFunctionFnTupleU8U32.call, hash.core.num.U8.to_ascii_lowercase, lift, serial, digit, lower]
+    simp [scalar_hash_loop1.body, IteratorSliceIter.next, h, scalar_hash.closure.Insts.CoreOpsFunctionFnTupleU8U32.call, core.num.U8.to_ascii_lowercase, lift, serial, digit, lower]
     rfl
 
 theorem scalar (s : Slice Std.U8) :

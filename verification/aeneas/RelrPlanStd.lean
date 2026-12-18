@@ -1,6 +1,6 @@
 /-! Library contracts used by the TLS and symbol-index builders. Restrict
-extend to owned vectors, position to a fresh slice iterator, and both
-predicates to total callbacks that leave their captures unchanged. -/
+extend to owned vectors and retain to a total callback that leaves
+its captures unchanged. The fork models position for arbitrary iterators. -/
 open alloc.vec
 
 def alloc.vec.Vec.Insts.CoreIterTraitsCollectExtend.extend {T : Type _} (_ : Type _)
@@ -14,16 +14,6 @@ noncomputable def alloc.vec.Vec.retain {T F : Type _} (_ : Type _)
     (fn : core.ops.function.FnMut F T Bool) (v : Vec T) (c : F) : Result (Vec T) :=
   if relrPure fn c then
     ok (Vec.from (v.val.filter (relrKey fn c)) ((List.length_filter_le _ _).trans v.property))
-  else fail .panic
-
-noncomputable def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position
-    {T F : Type _} (fn : core.ops.function.FnMut F T Bool)
-    (i : core.slice.iter.Iter T) (c : F) : Result (Option Std.Usize × core.slice.iter.Iter T) :=
-  if i.i = 0 ∧ relrPure fn c then
-    let n := i.slice.val.findIdx (relrKey fn c)
-    if h : n < i.slice.val.length then
-      ok (some (Usize.ofNatCore n (by have := i.slice.property; scalar_tac)), ⟨i.slice, n + 1⟩)
-    else ok (none, ⟨i.slice, i.slice.val.length⟩)
   else fail .panic
 
 -- Lean's usize has 32 or 64 bits, so every u32 offset fits.
