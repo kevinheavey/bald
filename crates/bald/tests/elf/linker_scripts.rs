@@ -2739,6 +2739,23 @@ fn implicit_script_assignments_define_absolute_symbols_like_ld() {
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
+/// An implicit script with no output descriptions sits ahead of GNU ld's
+/// default script, so its INSERT moves just its own assignments, as `-T`'s
+/// would. Bald defined them at 0 (or refused a `. = .` one as anchorless).
+#[test]
+fn implicit_assignment_only_insert_moves_its_assignments() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 16\n");
+    let before = t.write("before.lds", "SECTIONS { . = .; s_before_data = .; } INSERT BEFORE .data;\n");
+    let after = t.write("after.lds", "SECTIONS { s_after_bss = .; }\nINSERT AFTER .bss;\n");
+    let exe = t.link_ok(&["-flavor", "ld.bfd", before.to_str().unwrap(), after.to_str().unwrap()]);
+    let table = section_table(&exe);
+    let section = |name: &str| table.iter().find(|s| s.0 == name).unwrap_or_else(|| panic!("{table:?}"));
+    assert_eq!(symbol_value(&exe, "s_before_data"), Some(section(".data").1), "{table:?}");
+    let bss = section(".bss");
+    assert_eq!(symbol_value(&exe, "s_after_bss"), Some(bss.1 + bss.2), "{table:?}");
+}
+
 /// Relinking over an existing output reuses its file: every byte no writer
 /// stores must still read as in a fresh link. A script that nests `.got.plt`
 /// in `.data` and `.plt` in `.text` left the old file's bytes in the

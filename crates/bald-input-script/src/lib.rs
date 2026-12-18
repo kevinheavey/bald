@@ -169,8 +169,11 @@ pub fn parse_with_memory_and_dirs(
 }
 
 pub fn directives(path: &str, script: &mut Script) -> ImplicitScript {
-    let assignments = (script.sections.as_ref())
-        .map(|sections| sections.only_assignments().map(|a| a.into_iter().cloned().collect()));
+    // A GNU INSERT moves an assignment-only script's statements as `-T`'s.
+    let moved = |sections: &Sections| !sections.lld && sections.inserts.iter().any(|insert| insert.anchor().is_some());
+    let assignments = (script.sections.as_ref()).map(|sections| {
+        sections.only_assignments().filter(|_| !moved(sections)).map(|a| a.into_iter().cloned().collect())
+    });
     let (assignments, sections) = match assignments {
         None => (Vec::new(), None),
         Some(Some(assignments)) => (assignments, None),

@@ -777,7 +777,11 @@ fn replace_layout(elf: &mut bald_args_elf::ElfArgs, common: &bald_args_common::C
         }
     }
     elf.script.defsyms_only = false;
-    if !elf.linking.ld_lld && !explicit {
+    // GNU splices a script without output descriptions in at its input,
+    // ahead of the default script's, so its INSERTs move it as `-T`'s do.
+    let spliced = layout.inserts.iter().any(|insert| insert.anchor().is_some())
+        && layout.commands().iter().all(|command| matches!(command, Command::Assign(_) | Command::Assert(..)));
+    if !elf.linking.ld_lld && !explicit && !spliced {
         layout.default_precedes = true;
         layout.common_before_default = elf.output_kind.is_relocatable();
     }
