@@ -8026,3 +8026,22 @@ fn lld_orphans_follow_the_image_start_after_a_leading_discard() {
     let foo = section_table(&exe).into_iter().find(|(name, ..)| name == ".foo").unwrap();
     assert!(foo.1 >= 0x400000, "{foo:?}");
 }
+
+/// GNU inserts BEFORE `.init` after the statement before it, ahead of the
+/// default script's page alignment: a writable section stays out of the
+/// code's LOAD instead of making it writable.
+#[test]
+fn gnu_insert_before_init_keeps_code_out_of_a_writable_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .init,\"ax\"\nret\n.section .myrw,\"aw\"\n.long 6\n");
+    let exe = link_ok(
+        &t,
+        "init",
+        "SECTIONS { .myrw : { *(.myrw) } } INSERT BEFORE .init;\n",
+        &["-flavor", "ld.bfd", "-z", "separate-code"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD")) {
+        assert!(!(load.contains('W') && load.contains('E')), "{headers}");
+    }
+}

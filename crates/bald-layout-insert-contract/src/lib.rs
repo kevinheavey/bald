@@ -477,6 +477,11 @@ pub fn inserted_position(
                         .max();
                 return Some((preceding.unwrap_or(DATA_START_ORDER - 1), true));
             }
+            // GNU inserts BEFORE a statement after the previous one, ahead of
+            // the page alignment the default script puts before .init/.rodata.
+            if !sc.lld && matches!(name, b".init" | b".rodata") && !insert.after() {
+                return Some((default_order(name, 0, 0) - 1, true));
+            }
             let order = if duplicate_unwind(name) && !insert.after() {
                 default_order(name, 0, 0)
             } else {
