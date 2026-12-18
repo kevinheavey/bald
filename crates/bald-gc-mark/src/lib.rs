@@ -216,13 +216,7 @@ where
         .enumerate()
         .map(|(fi, obj)| {
             let nref = *pre.rank[fi].last().unwrap_or(&0) as usize;
-            // SAFETY: nref counts set bits in this object's symbol bitmap, so
-            // it cannot exceed the validated Sym table; GcTarget is smaller.
-            let t: &'link mut [GcTarget] = storage.with_arena(|arena| {
-                // SAFETY: `nref` is derived from the already validated edge
-                // table for this object.
-                unsafe { arena.slice_zeroed_trusted_len(nref) }
-            });
+            let t: &'link mut [GcTarget] = storage.with_arena(|arena| arena.slice_zeroed(nref));
             let referenced = || {
                 pre.referenced[fi].iter().enumerate().flat_map(|(w, &bits)| {
                     std::iter::successors(Some(bits).filter(|&b| b != 0), |&b| Some(b & (b - 1)).filter(|&b| b != 0))

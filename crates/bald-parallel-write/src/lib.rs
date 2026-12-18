@@ -317,9 +317,8 @@ pub unsafe fn assume_init_prefix_mut<T>(slots: &mut [MaybeUninit<T>], len: usize
 /// returned slice.
 #[inline(always)]
 pub unsafe fn assume_init_mut<T>(slots: &mut [MaybeUninit<T>]) -> &mut [T] {
-    // SAFETY: `MaybeUninit<T>` has `T`'s layout and initialization is the
-    // caller's contract.
-    unsafe { std::slice::from_raw_parts_mut(slots.as_mut_ptr().cast::<T>(), slots.len()) }
+    // SAFETY: the caller guarantees initialization of the whole slice.
+    unsafe { slots.assume_init_mut() }
 }
 
 /// Concatenate `parts` in order, moving each part on its own worker. A

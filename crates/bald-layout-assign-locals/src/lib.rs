@@ -839,15 +839,10 @@ fn build_object_symbols_inner<
     }
     // SAFETY: each slot below local_count was initialized exactly
     // once; the MaybeUninit suffix is never exposed.
-    let mut local_symbols = unsafe {
-        std::slice::from_raw_parts(
-            local_symbols.as_ptr().cast::<(Sym, &'link [u8])>(),
-            local_count.min(local_symbols.len()),
-        )
-    };
+    let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
     // SAFETY: the symbol loops initialize every flag slot exactly
     // once before any per-file table is exposed.
-    let symbol_flags = unsafe { std::slice::from_raw_parts(symbol_flags.as_ptr().cast::<u8>(), symbol_flags.len()) };
+    let symbol_flags = unsafe { symbol_flags.assume_init_ref() };
     let mut indices: &'link [u32] = if context.prep.record_origins { &local_indices[..local_count] } else { &[] };
     if !context.prep.lld
         && !local_symbols.is_empty()
@@ -865,7 +860,7 @@ fn build_object_symbols_inner<
                 slot.write(record);
             }
             // SAFETY: the FILE record and every copied local initialize the full slice.
-            local_symbols = unsafe { std::slice::from_raw_parts(records.as_ptr().cast(), records.len()) };
+            local_symbols = unsafe { records.assume_init_ref() };
             if context.prep.record_origins {
                 let grown = arena.slice_zeroed::<u32>(local_count + 1);
                 grown[1..].copy_from_slice(indices);

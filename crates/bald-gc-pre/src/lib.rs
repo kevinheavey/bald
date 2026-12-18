@@ -20,8 +20,7 @@ use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId, S
 /// the same bitmap in their existing section walk, so only cache hits pay this
 /// pass (and avoid serially repeating it after resolution).
 fn collectable_sections<'link>(arena: &mut LinkArena<'_, 'link>, obj: &ObjectFile<'link>) -> &'link [u64] {
-    // SAFETY: one u64 covers 64 entries of the already-valid section slice.
-    let out = unsafe { arena.slice_zeroed_trusted_len::<u64>(obj.sections.len().div_ceil(64)) };
+    let out = arena.slice_zeroed::<u64>(obj.sections.len().div_ceil(64));
     for (si, shdr) in obj.sections.iter().enumerate() {
         if shdr.sh_flags & SHF_ALLOC == 0 {
             continue;
@@ -388,13 +387,6 @@ impl Sink for Writers<'_, '_, '_> {
         self.personalities.push(symbol);
     }
 }
-fn arena_copy<'link>(arena: &mut LinkArena<'_, 'link>, values: &[u32]) -> &'link [u32] {
-    // SAFETY: the element count and type come directly from a valid slice.
-    let copy = unsafe { arena.slice_zeroed_trusted_len::<u32>(values.len()) };
-    copy.copy_from_slice(values);
-    copy
-}
-
 pub fn precompute<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -487,11 +479,8 @@ fn file_pre<'link>(
             "{}: too many sections or symbols for --gc-sections",
             obj.name
         );
-        // SAFETY: these counts are bounded by the already-valid section
-        // and symbol slices; the extra offset sentinel is much smaller
-        // than one section header.
-        let offsets = unsafe { arena.slice_zeroed_trusted_len::<u32>(nsec + 1) };
-        let referenced = unsafe { arena.slice_zeroed_trusted_len::<u64>(obj.symbols.len().div_ceil(64)) };
+        let offsets = arena.slice_zeroed::<u32>(nsec + 1);
+        let referenced = arena.slice_zeroed::<u64>(obj.symbols.len().div_ceil(64));
         let total = obj.alloc_rela_count;
         // SAFETY: the parser derives this aggregate from disjoint Rela
         // slices in one already-valid input buffer; GcEdge is smaller.
@@ -499,8 +488,7 @@ fn file_pre<'link>(
         let mut fdes: Vec<u32> = Vec::new();
         let mut personalities: Vec<u32> = Vec::new();
         let mut pinned: Vec<u32> = Vec::new();
-        // SAFETY: one u64 covers 64 entries of the section slice above.
-        let collectable = unsafe { arena.slice_zeroed_trusted_len::<u64>(nsec.div_ceil(64)) };
+        let collectable = arena.slice_zeroed::<u64>(nsec.div_ceil(64));
         let directory = {
             let mut offset_writer = OffsetWriter::new(offsets, nsec);
             let mut referenced_bits = PackedBitmapMut::new(referenced, obj.symbols.len());
@@ -566,18 +554,16 @@ fn file_pre<'link>(
         // Renumber global edges to DENSE per-file indices (the rank of
         // the symbol's bit in `referenced`): the target table then packs
         // one slot per referenced global instead of one per symbol.
-        // SAFETY: the output is at most half the byte length of the
-        // already-valid referenced slice, plus one u32 sentinel.
-        let rank = unsafe { arena.slice_zeroed_trusted_len::<u32>(referenced.len() + 1) };
+        let rank = arena.slice_zeroed::<u32>(referenced.len() + 1);
         let file_edges = directory.renumber(referenced, rank);
-        let fdes_flat = arena_copy(arena, &fdes);
-        let pinned_flat = arena_copy(arena, &pinned);
+        let fdes_flat = arena.copy_slice(&fdes);
+        let pinned_flat = arena.copy_slice(&pinned);
         let fp = FilePre {
             edges: file_edges,
             referenced: &*referenced,
             rank: &*rank,
             fdes: fdes_flat,
-            personalities: arena_copy(arena, &personalities),
+            personalities: arena.copy_slice(&personalities),
             pinned: pinned_flat,
             collectable,
         };
