@@ -1,5 +1,6 @@
 """Compare common, pick-any, and strong definitions across MSVC IR and COFF."""
 import os
+import re
 
 
 def definition_links(directory, tools, driver, env, run, verify_pe, compile_units):
@@ -39,3 +40,40 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
             verify_pe(out)
             run(directory, [out], env, result)
     print(len(cases), "COFF and IR common, pick-any and duplicate definitions matched LINK")
+    reachability_links(directory, tools, driver, env, run, verify_pe, compile_units)
+
+
+def reachability_links(directory, tools, driver, env, run, verify_pe, compile_units):
+    # A static initializer takes applied's address. The disconnected pair
+    # spans two objects. Adding /INCLUDE must make both functions live.
+    sources = {
+        "roots": """
+__declspec(noinline) int applied(int x){return x+2;}
+int (*volatile call)(int) = applied;
+int jump(int);
+__declspec(noinline) int retained(int x){return x+3;}
+int entry(void){return call(19)+jump(18);}
+""",
+        "leaf": """
+int retained(int);
+__declspec(noinline) int removed(int x){return retained(x)+4;}
+__declspec(noinline) int jump(int x){return x+3;}
+""",
+    }
+    env = dict(env, VSLANG="1033")
+    compile_units(directory, tools, env, sources, set(sources))
+    run(directory, [tools / "lib.exe", "/nologo", "/out:roots.lib", "roots.obj", "leaf.obj"], env)
+    flags = ["/nologo", "/ltcg:incremental", "/nodefaultlib", "/entry:entry",
+             "/subsystem:console", "/incremental:no", "/opt:ref"]
+    for name, cmd in [("roots-link", [tools / "link.exe"]), ("roots-bald", driver)]:
+        for extra, expected in [([], 3), (["/include:removed"], 5), ([], 3)]:
+            log = bytearray()
+            exe = directory / (name + ".exe")
+            run(directory, [*cmd, *flags, *extra, "/wholearchive:roots.lib", f"/out:{exe.name}"],
+                env, capture=log)
+            verify_pe(exe)
+            run(directory, [exe], env, 42)
+            match = re.search(rb"(?:All|of) (\d+) functions", log)
+            if not match or int(match[1]) != expected:
+                raise RuntimeError(f"{name} did not compile {expected} reachable functions: {log!r}")
+    print("Callback and cross-module /INCLUDE changes under /WHOLEARCHIVE matched LINK")

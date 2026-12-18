@@ -41,8 +41,11 @@ impl Manifest {
 
     /// The automatic companion can request additional library manifests
     /// before code generation. Explicit BC25 helpers keep their protocol.
-    pub fn automatic(&mut self, discover: bool) {
+    pub fn automatic(&mut self, discover: bool, omit_types: bool) {
         self.data[3] = b'6';
+        if omit_types {
+            self.data[7] |= 32;
+        }
         if !discover {
             self.data[7] |= 16;
         }
@@ -128,7 +131,10 @@ impl Manifest {
             for (i, sym) in obj.symbols.iter().enumerate() {
                 if sym.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                     let defined = sym.section_number != 0 || sym.value != 0;
-                    if !defined || offset == 0 {
+                    // A library's index names only one copy of a COMDAT.
+                    // A different selected member can also call its own
+                    // copy. Report those definitions once we select it.
+                    if !defined || eager {
                         self.symbol(if defined { b'D' } else { b'R' }, obj.symbol_name(sym))?;
                     }
                 } else if sym.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {

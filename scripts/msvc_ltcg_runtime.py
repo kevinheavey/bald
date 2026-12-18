@@ -212,9 +212,16 @@ int other(Base &b) {
     cl = [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/O2", "/EHsc"]
     run(directory, [*cl, "/GL", "left.cpp", "right.cpp"], env)
     run(directory, [*cl, "/GL-", "/Fonative-right.obj", "right.cpp"], env)
-    run(directory, [tools / "lib.exe", "/nologo", "/out:templates.lib", "native-right.obj"], env)
+    # Only one of the two members appears in the archive index for invoke.
+    # Selecting the other member for "other" must also preserve invoke's ABI.
+    source = (directory / "right.cpp").read_text(encoding="ascii")
+    (directory / "unused.cpp").write_text(source.replace("other(", "unused("), encoding="ascii")
+    run(directory, [*cl, "/GL-", "unused.cpp"], env)
+    lib = [tools / "lib.exe", "/nologo"]
+    run(directory, [*lib, "/out:templates.lib", "native-right.obj", "unused.obj"], env)
+    run(directory, [*lib, "/out:reverse.lib", "unused.obj", "native-right.obj"], env)
     for inputs in ("left.obj right.obj", "left.obj native-right.obj", "native-right.obj left.obj",
-                   "left.obj templates.lib", "left.obj /defaultlib:templates"):
+                   "left.obj templates.lib", "left.obj reverse.lib", "left.obj /defaultlib:templates"):
         for cmd in ([tools / "link.exe", "/ltcg"], driver):
             flags = ["/nologo", "/incremental:no", "/opt:ref,icf", "/out:templates.exe"]
             run(directory, [*cmd, *flags, *inputs.split()], env)

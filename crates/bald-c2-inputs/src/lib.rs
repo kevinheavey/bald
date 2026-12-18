@@ -45,6 +45,7 @@ pub struct Inputs {
     pub dll: bool,
     pub gc: bool,
     pub incremental: bool,
+    pub omit_types: bool,
     pub units: Vec<Unit>,
     command: Unit,
     roots: Vec<Name>,
@@ -57,7 +58,7 @@ impl Inputs {
         let header = data.split_off(..8).context("truncated C2 header")?;
         let current = &header[..4] == b"BC26";
         ensure!(
-            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 31 } else { 3 },
+            (current || &header[..4] == b"BC25") && header[6] <= 1 && header[7] <= if current { 63 } else { 3 },
             "invalid input manifest"
         );
         let discover = current && header[7] & 16 == 0;
@@ -74,6 +75,7 @@ impl Inputs {
             dll: header[6] != 0,
             gc: header[7] & 1 != 0,
             incremental: header[7] & 2 != 0,
+            omit_types: header[7] & 32 != 0,
             units: Vec::new(),
             command: Unit::default(),
             roots: Vec::new(),

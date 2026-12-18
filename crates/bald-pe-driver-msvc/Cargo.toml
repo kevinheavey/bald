@@ -27,6 +27,7 @@ bald-pe-export-request.workspace = true
 bald-pe-msvc-inputs.workspace = true
 bald-pe-msvc-ltcg.workspace = true
 anyhow.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 tempfile.workspace = true
 twox-hash.workspace = true

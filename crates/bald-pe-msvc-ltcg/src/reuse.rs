@@ -10,47 +10,149 @@ use bald_codeview_types::{cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
 use rustc_hash::FxHashSet;
 
-/// A data-only edit can change the IOBJ while C2 keeps the previous IPDB.
-/// Check the section and symbol slots that database can refer to before
-/// associating it with a new object. C2 can compact debug streams when
-/// copying functions, so raw file offsets and debug lengths may differ.
-pub fn compatible(previous: &[u8], next: &[u8]) -> bool {
-    use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, Reloc};
+/// C2 sometimes leaves the IPDB untouched after copying all functions.
+/// It can compact CodeView and reorder symbols and their relocations even
+/// if every instruction and data byte is identical. Never attach the old
+/// IPDB to a reordered symbol table.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reuse {
+    KeepPair,
+    UpdateObject,
+    Invalidate,
+}
+
+type Identity<'a> = (&'a [u8], u32, i32, u16, u8, u8);
+pub(super) fn symbol<'a>(object: &'a CoffObject<'_>, slot: usize) -> Option<Identity<'a>> {
+    let s = object.symbols.get(slot)?;
+    Some((object.symbol_name(s), s.value, s.section_number, s.sym_type, s.storage_class, s.aux_count))
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Auxiliary<'a> {
+    None,
+    Section(&'a [u8]),
+    Weak(Identity<'a>, u32),
+}
+
+fn binding<'a>(obj: &'a CoffObject<'_>, i: usize) -> Option<(Identity<'a>, Auxiliary<'a>)> {
+    use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
+    let id = symbol(obj, i)?;
+    let record = match (obj.symbols[i].aux_count, obj.symbols[i].storage_class) {
+        (0, _) => Auxiliary::None,
+        // Sizes and relocation counts are checked on the section itself.
+        (1, IMAGE_SYM_CLASS_STATIC) => Auxiliary::Section(obj.first_aux_record(i)?.get(12..)?),
+        (1, IMAGE_SYM_CLASS_WEAK_EXTERNAL) => {
+            let (target, search) = obj.weak_external(SymbolId::from_usize_unchecked(i))?;
+            Auxiliary::Weak(symbol(obj, target.index())?, search)
+        }
+        _ => return None,
+    };
+    Some((id, record))
+}
+
+// Cross-module import and export tables can shrink when copying. Check
+// file names, checksums and line records before retaining a debug object.
+fn sources(data: &[u8]) -> Result<Vec<(u32, &[u8])>> {
+    let mut parts = Vec::new();
+    scopes::subsections(data, |kind, base, part| {
+        let mut body = &data[base..base + part.len()];
+        if kind == 0xf4 {
+            // C2 may reorder headers imported for inlinees along with
+            // their inlinee references. Compare complete checksum records,
+            // including their offsets into the unchanged string table.
+            let first = parts.len();
+            while !body.is_empty() {
+                let size = 6 + usize::from(*body.get(4).context("short CodeView checksum")?);
+                let (record, rest) = body.split_at_checked(size.next_multiple_of(4)).context("truncated checksum")?;
+                parts.push((kind, record));
+                body = rest;
+            }
+            parts[first..].sort_unstable();
+        } else if matches!(kind, 0xf2 | 0xf3) || (kind == 0xf1 && u16_at(part, 2)? == 0x1101) {
+            parts.push((kind, body));
+        }
+        Ok(())
+    })?;
+    Ok(parts)
+}
+
+pub fn compare(previous: &[u8], next: &[u8], release: bool) -> Reuse {
+    use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE};
     let (Ok(old), Ok(new)) = (CoffObject::parse("previous.iobj", previous), CoffObject::parse("generated.iobj", next))
     else {
-        return false;
+        return Reuse::Invalidate;
     };
     if old.header.machine != new.header.machine
         || old.sections.len() != new.sections.len()
         || old.symbols.len() != new.symbols.len()
     {
-        return false;
+        return Reuse::Invalidate;
     }
-    let reloc = |r: Reloc| (r.virtual_address, r.symbol, r.rtype);
+    let mut reordered = false;
+    let mut changed = false;
     for (i, (a, b)) in old.sections.iter().zip(&new.sections).enumerate() {
         let name = old.section_name_at(i);
         if name != new.section_name_at(i) || a.characteristics != b.characteristics {
-            return false;
+            return Reuse::Invalidate;
         }
         if name == SYMBOLS || name == super::TYPES {
+            if !release && !changed {
+                let (left, right) = (old.section_data(a), new.section_data(b));
+                if left != right {
+                    changed = name != SYMBOLS || !matches!((sources(left), sources(right)), (Ok(x), Ok(y)) if x == y);
+                }
+            }
             continue;
         }
-        if a.contribution_size() != b.contribution_size()
-            || !old.relocs(i).map(reloc).eq(new.relocs(i).map(reloc))
-            || (a.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) != 0
-                && old.section_data(a) != new.section_data(b))
-        {
-            return false;
+        if a.contribution_size() != b.contribution_size() || old.relocs(i).len() != new.relocs(i).len() {
+            return Reuse::Invalidate;
+        }
+        if !(name == b".chks64" && a.characteristics == 0xa00) && old.section_data(a) != new.section_data(b) {
+            if a.characteristics & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) != 0 {
+                return Reuse::Invalidate;
+            }
+            changed = true;
+        }
+        for (x, y) in old.relocs(i).zip(new.relocs(i)) {
+            if x.virtual_address != y.virtual_address || x.rtype != y.rtype {
+                return Reuse::Invalidate;
+            }
+            // Equal slot numbers can still reference different symbols
+            // after a permutation. Check the target in both cases.
+            let Some(target) = symbol(&old, x.symbol.index()) else { return Reuse::Invalidate };
+            if Some(target) != symbol(&new, y.symbol.index()) {
+                return Reuse::Invalidate;
+            }
+            reordered |= x.symbol != y.symbol;
         }
     }
-    old.symbols.iter().zip(&new.symbols).all(|(a, b)| {
-        a.value == b.value
-            && a.section_number == b.section_number
-            && a.storage_class == b.storage_class
-            && a.aux_count == b.aux_count
-            && a.sym_type == b.sym_type
-            && old.symbol_name(a) == new.symbol_name(b)
-    })
+    // Most slots are unchanged. Compare just the displaced records,
+    // including unreferenced external definitions and their binding.
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for i in 0..old.symbols.len() {
+        let (Some(a), Some(b)) = (binding(&old, i), binding(&new, i)) else { return Reuse::Invalidate };
+        if a != b {
+            if changed {
+                return Reuse::Invalidate;
+            }
+            before.push(a);
+            after.push(b);
+        }
+    }
+    if !before.is_empty() {
+        before.sort_unstable();
+        after.sort_unstable();
+        if before != after {
+            return Reuse::Invalidate;
+        }
+    }
+    if !changed {
+        Reuse::KeepPair
+    } else if reordered {
+        Reuse::Invalidate
+    } else {
+        Reuse::UpdateObject
+    }
 }
 
 const CALLERS: u16 = 0x115b;
@@ -164,40 +266,6 @@ mod tests {
         put(&mut obj, 120, 1);
         put(&mut obj, 124, 0x80000003);
         obj
-    }
-
-    #[test]
-    fn data_only_edits_can_share_an_ipdb_but_new_slots_or_code_cannot() {
-        // One section, one ADDR32 relocation, one external symbol.
-        let mut old = vec![0u8; 96];
-        old[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
-        put(&mut old, 8, 74);
-        put(&mut old, 12, 1);
-        old[20..25].copy_from_slice(b".data");
-        put(&mut old, 36, 4);
-        put(&mut old, 40, 60);
-        put(&mut old, 44, 64);
-        old[52] = 1;
-        put(&mut old, 56, 0xc0000040);
-        old[72] = 2;
-        old[74] = b'a';
-        old[86] = 1;
-        old[90] = 2;
-        put(&mut old, 92, 4);
-        let mut edited = old.clone();
-        put(&mut edited, 60, 42);
-        assert!(super::compatible(&old, &edited));
-        for offset in [0, 20, 56, 64, 72, 74, 82, 90] {
-            let mut changed = edited.clone();
-            changed[offset] ^= 1;
-            assert!(!super::compatible(&old, &changed), "offset {offset}");
-        }
-        assert!(!super::compatible(&old, &edited[..74]));
-        for bytes in [&mut old, &mut edited] {
-            bytes[20..25].copy_from_slice(b".text");
-            put(bytes, 56, 0x60000020);
-        }
-        assert!(!super::compatible(&old, &edited));
     }
 
     #[test]

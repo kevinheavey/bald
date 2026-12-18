@@ -124,11 +124,17 @@ updating to another unlisted patch.
    applies the PE driver's ordinary search paths and suppression rules.
    For a lazy default library, it sends only index entries matching unresolved
    names and reads native symbol records when a member is selected.
-   Additional directives can trigger another search before weak fallbacks.
-   The automatic companion uses the BC26 protocol for these requests.
-3. The backend asks C2 to optimize the selected units together. Native
-   references, explicit roots, CRT entry candidates and forced archive
-   members constrain which symbols must stay externally callable.
+   It indexes independent default libraries in parallel and installs them
+   in search order. Additional directives can trigger another search before
+   weak fallbacks. The automatic companion uses BC26 for these requests.
+3. The [symbol pass](../crates/bald-c2-symbols/src/lib.rs) gives C2 separate
+   lists of externally callable definitions, imported functions and
+   unreachable COMDATs. Under `/OPT:REF` it follows compiler handles within
+   each module and resolves cross-module references by name. It retains
+   compiler-generated initializers, possible weak targets and symbols
+   shared with native code. `/WHOLEARCHIVE` loads every member, then
+   ordinary reachability applies to its functions. If C2 cannot supply
+   dependencies, Bald leaves the discard list empty.
 4. C2 supplies the generated sections, relocations, symbol table and
    auxiliary records through in-memory interfaces. The [COFF writer](../crates/bald-c2/src/windows/coff.rs)
    preserves their indices and restores the IR directives in `.drectve`.
@@ -158,20 +164,33 @@ replacement files. C2 can decline incremental generation for inputs such
 as `/Gy-`. A data-only edit can also leave the compiler database untouched.
 Bald still publishes a changed native object and compares the code,
 relocations, section layout and symbol slots before reusing that database.
-A layout change without a matching database forces fresh code generation
-on the following link. Explicit BC25 helpers do not receive previous state.
+A copy can renumber symbols, weak fallbacks and relocations without changing
+their meaning. In this case Bald keeps the original pair together after
+checking the code, data, symbol bindings, relocation targets and, for debug
+objects, source checksums, line records and types. An incompatible layout
+without a matching database forces fresh code generation on the following
+link. An existing IOBJ stays current during repeated `/Gy-` builds even if
+the IPDB is absent. Explicit BC25 helpers do not receive previous state.
+
+Release links omit unused CodeView type payloads from the implicit IOBJ
+while retaining section numbers and auxiliary lengths. `/DEBUG` and an
+explicit `/LTCGOUT` preserve the type payloads.
 
 For debug links, C2 can change cross-module type indices when copying
 functions from a previous object. The [debug reader](../crates/bald-pe-msvc-ltcg/src/reuse.rs)
 uses the counted `S_CALLERS` layout on the private copy so C2 also
 updates `S_INLINEES` references. It restores the original record kind
 before writing the output. An existing `S_CALLERS` record in the previous
-object disables this reuse.
+object disables this reuse. When the IPDB still uses the previous symbol
+slots, Bald checks the new stream owners against the original object before
+using its module assignments for the new PDB.
 
 `scripts/probe-msvc-ltcg.py --direct-c2` compares a 101-function program
 with LINK before and after an edit. It checks C2's compilation counts,
 the executed result, failed links, damaged and missing files, output
 naming and, with `--pdbutil`, the debug information on a warm link.
+`--runtime --pdbutil` adds a two-module C++ test that checks two successive
+warm links for reuse and compares PDB record counts with LINK.
 
 ### Weak externals and large objects
 

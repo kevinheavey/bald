@@ -90,6 +90,15 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
             (directory / "replay.obj").write_bytes((directory / output).read_bytes())
             run(directory, [tools / "link.exe", *common, "/ltcg:off", "/out:replay.exe", "replay.obj"], env)
             run(directory, [directory / "replay.exe"], env, value)
+    # Changing code can invalidate the whole pair. Several further /Gy-
+    # links have no IPDB at all but must not leave a stale public object.
+    inputs[:] = ["fallback-code.obj"]
+    for value in range(51, 54):
+        compile_part("fallback-code", f"int entry(void){{return {value};}}", "/Od", "/Gy-")
+        link("data", value)
+        (directory / "replay.obj").write_bytes((directory / "data.iobj").read_bytes())
+        run(directory, [tools / "link.exe", *common, "/ltcg:off", "/out:replay.exe", "replay.obj"], env)
+        run(directory, [directory / "replay.exe"], env, value)
     if pdbutil:
         # C2's incremental copier needs to rebase the inlinee type in a
         # copied function, even when a changed module supplied the table.
@@ -153,3 +162,52 @@ def zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference
         elif names != original:
             raise RuntimeError("zlib inlinee names differ from full code generation")
     print("zlib warm codegen and partial edit matched the original debug records")
+
+
+def cpp_debug_links(directory, tools, driver, env, pdbutil, run, pdb_check):
+    # Copied C++ code can reorder both __CxxFrameHandler references and
+    # weak destructor aliases. Two warm links also exercise the saved pair.
+    (directory / "main.cpp").write_text("""
+#include <string>
+#include <vector>
+int check(const std::vector<std::string>&);
+int main() {
+    std::vector<std::string> items = {"bald", "link"};
+    try {return check(items);} catch (...) {return 7;}
+}
+""", encoding="ascii")
+    (directory / "case.cpp").write_text("""
+#include <string>
+#include <stdexcept>
+#include <vector>
+__declspec(noinline) int check(const std::vector<std::string>& items) {
+    if (items.at(0) != "bald") throw std::runtime_error("first item");
+    return static_cast<int>(items.at(1).size()) + 38;
+}
+""", encoding="ascii")
+    env = dict(env, VSLANG="1033")
+    files = ["main.cpp", "case.cpp"]
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/GL",
+                    "/Z7", "/O2", "/EHsc", *files], env)
+    flags = ["/nologo", "/ltcg:incremental", "/incremental:no", "/opt:ref,icf",
+             "/debug:full", "main.obj", "case.obj"]
+    for step in range(4):
+        name, cmd = ("reference", [tools / "link.exe"]) if step == 0 else ("copied", driver)
+        exe = directory / (name + ".exe")
+        log = bytearray()
+        run(directory, [*cmd, *flags, f"/out:{exe.name}"], env, capture=log)
+        run(directory, [exe], env, 42)
+        if step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
+            raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
+        observed = pdb_check(directory, name, pdbutil, files)
+        info = (directory / (name + ".txt")).read_bytes()
+        names = sorted(re.findall(rb"inlinee[: =]+0x\w+ \((.*?)\)", info))
+        if step == 0:
+            reference = observed
+        elif step == 1:
+            original = names
+        elif names != original or not names:
+            raise RuntimeError("inlinee names changed when copying C++ code")
+        if observed != reference:
+            raise RuntimeError(f"C++ debug records differ from LINK: {reference} vs {observed}")
+    print("Two warm C++ links preserved reuse and PDB records", reference)

@@ -6,7 +6,9 @@ use bald_c2_inputs::resolver::{Originals, Resolver};
 use bald_coff::CoffObject;
 use bald_coff_archive::{Archive, Member, Members, SymbolIndex};
 use bald_input_load::{InputContext, mmap_input};
+use bald_par::ParIteratorExt as _;
 use bald_pe_driver_paths::{LibraryMode, next_pe_default_library};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,17 +30,17 @@ struct Library<'a> {
     slot: usize,
     members: Members<'a>,
     symbols: SymbolIndex<'a>,
+    owners: FxHashMap<&'a [u8], usize>,
     sent: FxHashSet<u64>,
 }
 
 #[derive(Default)]
 pub(super) struct Index<'a> {
-    owners: FxHashMap<&'a [u8], (usize, usize)>,
     libraries: Vec<Library<'a>>,
 }
 
-impl<'a> Index<'a> {
-    fn add(&mut self, par: &bald_par::Par, slot: usize, data: &'a [u8]) -> Result<()> {
+impl<'a> Library<'a> {
+    fn read(par: &bald_par::Par, slot: usize, data: &'a [u8]) -> Result<Self> {
         let (mut symbols, _, members) = Archive::parse_index(par, data)?;
         // Keep each member's names together without allocating a vector per
         // member. The first linker member is normally already in this order.
@@ -46,15 +48,15 @@ impl<'a> Index<'a> {
             symbols.sort_by_key(|s| s.1);
         }
         let mut first = 0;
-        self.owners.reserve(symbols.len());
+        let mut owners = FxHashMap::default();
+        owners.reserve(symbols.len());
         for (i, &(name, offset)) in symbols.iter().enumerate() {
             if symbols[first].1 != offset {
                 first = i;
             }
-            self.owners.entry(name).or_insert((self.libraries.len(), first));
+            owners.entry(name).or_insert(first);
         }
-        self.libraries.push(Library { slot, members, symbols, sent: FxHashSet::default() });
-        Ok(())
+        Ok(Self { slot, members, symbols, owners, sent: FxHashSet::default() })
     }
 }
 
@@ -84,7 +86,7 @@ impl Resolver for Search<'_, '_> {
     fn libraries(&mut self, directives: &[u8]) -> Result<Vec<u8>> {
         let (paths, datas, modes, cache) = &mut self.inputs;
         let mut manifest = Manifest::new(self.machine, false, false, false);
-        manifest.automatic(true);
+        manifest.automatic(true, false);
         let (&tag, records) = directives.split_first().context("missing C2 library query")?;
         if tag == b'P' {
             // Only selected native members need parsing. Batch all requests
@@ -117,6 +119,7 @@ impl Resolver for Search<'_, '_> {
                 Arc::new(CoffObject::parse(bald_coff_types::SyntheticObject::CommandLine.name(), &command)?),
                 Arc::new(CoffObject::parse("selected LTCG inputs", &requests)?),
             ];
+            let mut pending = Vec::new();
             while let Some((path, _, mode)) = next_pe_default_library(
                 self.par,
                 &objects,
@@ -126,10 +129,30 @@ impl Resolver for Search<'_, '_> {
                 true,
                 self.context.cache_recorder(),
             )? {
-                let data = mmap_input(self.par, self.context, &path)?;
-                let whole = mode != LibraryMode::Lazy;
-                let kind = if !whole && is_archive(data) {
-                    self.index.add(self.par, paths.len(), data)?;
+                cache.mark_inferred(&path);
+                pending.push((path, mode != LibraryMode::Lazy));
+            }
+            // Resolve paths serially so suppressions, overrides and search
+            // order are unchanged. Index the independent archives together,
+            // then install them in order. Avoid rehashing older CRT indexes
+            // every time a transitive default library appears.
+            let context = self.context;
+            let first = paths.len();
+            let batch: Vec<Result<_>> = self
+                .par
+                .iter(&pending)
+                .enumerate()
+                .map_par(|par, (i, (path, whole))| {
+                    let data = mmap_input(par, context, path)?;
+                    let index =
+                        (!*whole && is_archive(data)).then(|| Library::read(par, first + i, data)).transpose()?;
+                    Ok((data, index))
+                })
+                .collect();
+            for ((path, whole), result) in pending.into_iter().zip(batch) {
+                let (data, index) = result.with_context(|| format!("reading {} for MSVC LTCG", path.display()))?;
+                let kind = if let Some(library) = index {
+                    self.index.libraries.push(library);
                     Kind::Native
                 } else {
                     let kind = classify(data, &mut Some(self.machine))
@@ -138,7 +161,6 @@ impl Resolver for Search<'_, '_> {
                     stage(self.external.as_deref(), paths.len(), data, &kind)?;
                     kind
                 };
-                cache.mark_inferred(&path);
                 paths.push(path);
                 datas.push(data);
                 modes.push(super::InputMode { whole, ..Default::default() });
@@ -146,15 +168,16 @@ impl Resolver for Search<'_, '_> {
             }
         }
         for name in names.split(|&b| b == 0).filter(|s| !s.is_empty()) {
-            let Some(&(i, first)) = self.index.owners.get(name) else { continue };
-            let lib = &mut self.index.libraries[i];
+            let Some((lib, first)) = self.index.libraries.iter_mut().find_map(|lib| {
+                let &first = lib.owners.get(name)?;
+                Some((lib, first))
+            }) else {
+                continue;
+            };
             let slot = lib.slot;
             // Send the index entry for the startup archive's own DllMain
             // along with its startup. Both remain lazy until referenced.
-            let callback = bald_c2_inputs::dll_callback(name).and_then(|callback| {
-                let offset = lib.symbols.iter().find(|s| s.0 == callback)?.1;
-                Some(lib.symbols.partition_point(|s| s.1 < offset))
-            });
+            let callback = bald_c2_inputs::dll_callback(name).and_then(|callback| lib.owners.get(callback).copied());
             for first in std::iter::once(first).chain(callback) {
                 let offset = lib.symbols[first].1;
                 if !lib.sent.insert(offset) {

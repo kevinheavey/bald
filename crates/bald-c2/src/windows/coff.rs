@@ -16,6 +16,7 @@ fn short(bytes: &mut [u8], at: usize, n: u16) {
 struct Section {
     handle: Ptr,
     raw: usize,
+    aux_size: u32,
     directives: bool,
     relocations: usize,
 }
@@ -37,7 +38,7 @@ fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Re
     })?
 }
 
-pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32) -> Result<Vec<u8>> {
+pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32, omit_types: bool) -> Result<Vec<u8>> {
     let count = image.value(4)?;
     let symbols = image.value(7)?;
     let big = count > 0xfeff;
@@ -54,7 +55,7 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32)
     let mut added = false;
     for i in 0..count {
         let s = image.indexed(10, i + 1)?;
-        let mut section = Section { handle: s, raw: 0, directives: false, relocations: 0 };
+        let mut section = Section { handle: s, raw: 0, aux_size: 0, directives: false, relocations: 0 };
         let at = header + i as usize * HEADER;
         let is_directive = s.get(14)?.bytes(|data| {
             let name = super::trim(data);
@@ -71,6 +72,14 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32)
         let flags = s.value(4)?;
         put(&mut headers, at + 36, flags);
         let mut size = s.value(3)?;
+        let n = s.value(6)?;
+        // LINK leaves the .debug$T slot and original auxiliary size
+        // intact but writes no payload in a release incremental object.
+        // C2's copier still uses the section numbering and .debug$S.
+        if omit_types && n == 0 && &headers[at..at + 8] == b".debug$T" {
+            section.aux_size = size;
+            size = 0;
+        }
         if flags & 0x80 == 0 {
             section.raw = size as usize;
             if !added && is_directive {
@@ -84,7 +93,7 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32)
             }
         }
         put(&mut headers, at + 16, size);
-        let n = s.value(6)?;
+        section.aux_size = section.aux_size.max(size);
         if n != 0 {
             put(&mut headers, at + 24, u32::try_from(offset)?);
             short(&mut headers, at + 32, n.min(65535) as u16);
@@ -146,7 +155,7 @@ pub(super) fn write(image: Ptr, machine: u16, directives: &[u8], timestamp: u32)
             let mut record = [0; 20];
             if storage == 3 && section != 0 && section <= count {
                 let at = header + (section - 1) as usize * HEADER;
-                record[..4].copy_from_slice(&headers[at + 16..at + 20]);
+                put(&mut record, 0, sections[section as usize - 1].aux_size);
                 record[4..6].copy_from_slice(&headers[at + 32..at + 34]);
                 put(&mut record, 8, extra.value(8)?);
                 let associated = extra.value(9)?;
