@@ -18,6 +18,10 @@ OBSERVED = {"bald-link-outcome", "bald-native-runtime", "bald-elf-relink", "bald
 
 def graph(events, changed):
     """Follow normal dependencies in the pinned Linux no-default-features build."""
+    # The merge scanner uses an architecture-specific SIMD dependency.
+    cfg = subprocess.check_output(["rustc", "--print", "cfg"], text=True).splitlines()
+    arch = next(line for line in cfg if line.startswith("target_arch="))
+    arch_target = "cfg(" + arch.replace("=", " = ") + ")"
     manifests = {}
     deps = {}
     for event in events:
@@ -29,7 +33,7 @@ def graph(events, changed):
         manifests[crate] = (manifest["package"]["version"], event["features"])
         direct = set(manifest.get("dependencies", {}))
         for target, table in manifest.get("target", {}).items():
-            if target in ('cfg(target_os = "linux")', 'cfg(unix)', 'cfg(not(target_os = "macos"))'):
+            if target in (arch_target, 'cfg(target_os = "linux")', 'cfg(unix)', 'cfg(not(target_os = "macos"))'):
                 direct.update(table.get("dependencies", {}))
         if crate == "bald-elf-driver":
             direct.add("bald-script-expr")

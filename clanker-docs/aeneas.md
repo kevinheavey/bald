@@ -57,6 +57,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Placement](dyn-place.md) proves the segment and page calculations,
   all 18 script operators and both alignment policies. The caller checks
   cover section placement, segment accounting and script convergence.
+* [Operator parsing](dyn-script.md) proves the result of the Rust prefix
+  scan for arbitrary input bytes and a given discard callback result.
+  A separate theorem connects complete tokens to the standalone parser.
 * [Program headers](dyn-headers.md) compare 13 compiler layouts with
   both ABI tables. Separate proofs read the reservation sum and the GNU
   and LLD iterator chains from the compiled writer.
@@ -67,6 +70,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * [Section merging](dyn-merge.md) proves the prefix test, incremental
   slot arithmetic and trap exclusions. Lean also checks section name and
   rank switches, canonical byte strings, ordering, padding and placement.
+* [Shard merging](dyn-shard.md) proves the shard index and ownership word.
+  The two occupied-slot predicates use typed control flow. Path checks
+  cover the order of slot reads, writes and bitmap updates during growth.
 * [Backend selection](dyn-backend.md) proves the target predicates,
   type codes, TLS rules, authenticated packing and fallback updates.
   The [scan checks](dyn-scan.md) cover all 21 scanner choices, GOT

@@ -13,36 +13,13 @@ theorem same {a b : List Std.U8} :
   (List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff
 
 private theorem eqSlice (x y : Slice Std.U8) :
-    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 x y = ok (bytes x == bytes y) := by
-  have h := core.slice.cmp.PartialEqSlice.eq_homo_spec core.cmp.PartialEqU8 x y
-    (fun a b => by
-      change ok (decide (a ≠ b)) ⦃ r => r ↔ a ≠ b ⦄
-      simp)
-  cases he : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 x y <;>
-    rw [he] at h <;> simp at h
-  rename_i b
-  have eq : b = (bytes x == bytes y) := by
-    apply Bool.eq_iff_iff.mpr
-    simpa only [bytes,beq_iff_eq,same,Slice.eq_iff] using h
-  rw [eq]
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 x y = ok (bytes x == bytes y) :=
+  core.slice.cmp.PartialEqSlice.eq_u8 x y
 
 theorem starts (x y : Slice Std.U8) :
     core.slice.Slice.starts_with core.cmp.PartialEqU8 x y =
-      ok ((bytes y).isPrefixOf (bytes x)) := by
-  unfold core.slice.Slice.starts_with
-  split
-  · rw [eqSlice]
-    congr 1
-    apply Bool.eq_iff_iff.mpr
-    simp only [List.isPrefixOf_iff_prefix,List.prefix_iff_eq_take,beq_iff_eq,
-      bytes,List.length_map,← List.map_take,Slice.from_val,Slice.length]
-  · rename_i shorter
-    have ne : (bytes y).isPrefixOf (bytes x) = false := by
-      apply Bool.eq_false_iff.mpr
-      intro h
-      apply shorter
-      simpa [bytes] using (List.isPrefixOf_iff_prefix.mp h).length_le
-    rw [ne]
+      ok ((bytes y).isPrefixOf (bytes x)) :=
+  core.slice.Slice.starts_with_u8 x y
 
 private theorem dot (a b : Name) :
     (a ++ [46]).isPrefixOf b = (a.isPrefixOf b && b[a.length]? == some 46) := by

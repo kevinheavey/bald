@@ -332,7 +332,7 @@ private theorem select (tag : Tag) (x : Fragment) (strict : Bool) (rs : List Ent
   | cons a rs ih =>
     rw [List.find?_cons,List.filter_cons]
     cases eq : keep tag (tag x.bytes) a
-    · simp [Mir.hit,eq]
+    · simpa [Mir.hit,eq] using ih
     · simp only [if_true,List.find?_cons,ih]
 
 def owners (s : Store) := s.entries.filter Entry.owned

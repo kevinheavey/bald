@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=4312e6e3b6bbf3eadc571ff08d4e3497e25f5825
+pin=ca9c1dc5291efb526fe0747bf463ca288c5e443f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -55,8 +55,18 @@ control() {
     local -a packages=()
     mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
     args=()
-    for crate in "${packages[@]}"; do args+=(-p "$crate"); done
+    for crate in "${packages[@]}"; do
+        if [[ $crate != bald-shard-exact ]]; then args+=(-p "$crate"); fi
+    done
     frontend --ullbc --dest "$out" -- --locked --no-default-features --lib "${args[@]}"
+    # The byte-exact reference is a standalone Rust module. Use the
+    # same source file that replaces long_table.rs in the native replay.
+    rustc --crate-name bald_arithmetic --crate-type lib --edition 2024 -Zalways-encode-mir \
+        --emit=metadata=libbald_arithmetic.rmeta "$root/crates/bald-arithmetic/src/lib.rs"
+    "$charon" rustc --preset=aeneas --sysroot default --ullbc --no-doc-comments \
+        --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
+        --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
+        "$v/dyn_shard_exact.rs"
     for crate in "${packages[@]}"; do
         args=()
         while read -r pk alias pattern; do
@@ -91,6 +101,10 @@ control() {
     compile Decision.lean
     compile BooleanChanges.lean
     compile Operands.lean
+    cp "$v/DynShardMir.lean" .
+    modules=(DynShardMir ShardGuards)
+    audit_modules ShardGuards fast_eq exact_eq
+    "$lean" -DwarningAsError=true --run ShardPaths.lean
     compile Scalar.lean
     compile ByteCases.lean
     cp "$v/DynImportsMir.lean" .
@@ -303,6 +317,14 @@ placement() {
     audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
 }
 
+script_parser() {
+    translate script_parse_policy script-parse-policy --start-from crate::binary_operator \
+        --include bald_script_operators
+    cp "$v/DynScriptTable.lean" "$src"/{IteratorStream,DynScriptOps}.lean .
+    local modules=(ScriptParsePolicy DynScriptTable IteratorStream DynScriptOps)
+    audit_modules Relr.Dynamic.Script.Extracted binaryOperator token wrongRank
+}
+
 wire() {
     translate elf_types elf-types --no-code-duplication \
         --start-from crate::Arch::big_endian --start-from crate::Arch::is_32bit \
@@ -328,11 +350,16 @@ merge_sections() {
     translate layout_bin_order layout-bin-order --no-code-duplication \
         --start-from crate::slot_advance --include bald_layout_bin_names \
         --include bald_incremental_slots --include bald_elf_types
+    translate layout_bin_merge_core layout-bin-merge-core \
+        --start-from crate::shard_of --start-from crate::dedup_result
+    cp "$v/DynShardMir.lean" "$src/DynShardRefines.lean" .
+    local modules=(DynShardMir LayoutBinMergeCore DynShardRefines)
+    audit_modules Relr.Dynamic.Shard.Extracted shard word
     translate layout_default_names layout-default-names --no-code-duplication \
         --start-from crate::section_prefix
     translate elf_code_fill elf-code-fill --no-code-duplication --start-from crate::traps
     cp "$v/DynMergeRust.lean" "$src"/{DynSectionNames,DynSlotRefines,DynMergeRefines}.lean .
-    local modules=(DynMergeRust LayoutDefaultNames LayoutBinOrder ElfCodeFill
+    modules=(DynMergeRust LayoutDefaultNames LayoutBinOrder ElfCodeFill
         DynSectionNames DynSlotRefines DynMergeRefines)
     audit_modules Relr.Dynamic.Merge.Extracted sectionPrefix reserve advance traps
 }
@@ -453,6 +480,7 @@ requirements
 hash_index
 tls_layout
 placement
+script_parser
 wire
 merge_sections
 backend

@@ -84,7 +84,7 @@ compile_modules() {
         DynRoots DynRootsGc \
         DynScanMir DynScan DynScanInput DynScanSynthetic DynScanFlow DynScanImage \
         DynVariantTls DynVariantImage DynVariantPlt \
-        DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
+        DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll
 }
 
@@ -108,7 +108,6 @@ check_dynamic_mir() {
     python3 verification/dyn_flow_native.py
     python3 verification/dyn_wire_native.py
     cargo test --locked -p bald-resolve-extract-drain --test equivalence
-    python3 verification/dyn_script.py --check
     python3 verification/dyn_region.py --check
     python3 verification/dyn_endian.py
     if [[ -n "${BALD_GLIBC_WAIT_SOURCE:-}" ]]; then
@@ -187,7 +186,7 @@ check_dynamic_images() {
     # crates and fixtures in private directories.
     local shard links
     (
-        python3 verification/dyn_shard.py --linker "$linker" --build-exact
+        python3 verification/dyn_shard_native.py --linker "$linker" --build-exact
         python3 verification/dyn_tls_use.py --linker "$linker"
         python3 verification/dyn_headers_native.py --linker "$linker"
         python3 verification/dyn_publish.py --linker "$linker"
@@ -199,7 +198,7 @@ check_dynamic_images() {
         python3 verification/dyn_demand.py --linker "$linker"
         python3 verification/dyn_proof.py --linker "$linker"
         python3 verification/dyn_mir.py --linker "$linker"
-        python3 verification/dyn_script.py --linker "$linker"
+        python3 verification/dyn_script_native.py --linker "$linker"
         python3 verification/dyn_region.py --linker "$linker"
         python3 verification/dyn_scan_native.py --linker "$linker"
         python3 verification/dyn_variant.py --linker "$linker"
