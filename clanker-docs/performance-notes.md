@@ -3134,6 +3134,27 @@ steps, incremental ÷ full 1.073):
   unchanged. A design that pays would also need `load` cancellable,
   since a null link or a patch otherwise waits for it, and warnings held
   for replay. Not worth it for 5-10 ms a refusal.
+- Hashing less: a final Mach-O link reads nothing of an object's
+  `__DWARF` sections but the source path its debug map names, and 88% of
+  the rewritten rlibs' bytes are those sections. Incremental and resting
+  final links now hash a 64-bit object without their contents
+  (`bald-macho-sans-debug`: every other byte, each left-out section's
+  place and length, and the source path; its own domain tag), switched on
+  by the driver before anything is hashed. Such hashes are kept out of
+  the shared digest store, copy hashes and the streamed `unchanged`
+  proof, which hash whole bytes; `-r` links, which copy DWARF, hash
+  whole. An object whose debug sections alone changed is unchanged to
+  the link: its debug map entry keeps the object's old mtime, as an
+  object rewritten with identical bytes already did. A first build of
+  this missed every rlib: `archive::hash` hashes each member with its
+  BSD inline name (`#1/N`, rustc's on macOS), so the bytes did not start
+  with the Mach-O magic. Counting the name as bytes between members
+  instead broke copy hashes (`bald-input-archive-copy-proof`), which
+  take the raw hash of the whole physical member from the copy; so the
+  member hash reads the name's length from the header and hashes the
+  name as it is before the object (`hash_named`). On the replayed closure
+  refusal, `relink-check` went from 41 to 21 ms and its faults from 52k
+  to 12k.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

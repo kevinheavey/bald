@@ -97,7 +97,10 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
     let before = observed.or_else(|| bald_input_cache_io::stat_path(path).map(|(_, id)| id))?;
     // A wide input is hashed in pieces where it is mapped whole.
     let wide = before.size >= bald_input_fingerprint::WIDE as u64;
-    if !cfg!(target_os = "linux") || check.chash == UNKNOWN_CONTENT_HASH || before.size != check.size || wide {
+    // Streamed bytes are hashed whole, which an object's hash without its
+    // debug sections is not.
+    let sans_debug = bald_input_fingerprint::macho_sans_debug();
+    if !cfg!(target_os = "linux") || check.chash == UNKNOWN_CONTENT_HASH || before.size != check.size || wide || sans_debug {
         return None;
     }
     // The in-place proof and then the re-placing patch's prove one relink.

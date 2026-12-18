@@ -19,8 +19,8 @@ anyhow.workspace = true
 bald-macho-commands.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
-bald-binary-read.workspace = true
 bald-macho-input.workspace = true
+bald-macho-sans-debug.workspace = true
 
 [lints]
 workspace = true

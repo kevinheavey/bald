@@ -463,7 +463,9 @@ fn try_persist(
         )
     });
     // What other links hashed already: the objects a build's links share.
-    let shared = (!foreground).then(bald_input_shared_digests::Store::open_default).flatten();
+    // Not hashes without debug sections, which only this link's cache keeps.
+    let whole = !bald_input_fingerprint::macho_sans_debug();
+    let shared = (!foreground && whole).then(bald_input_shared_digests::Store::open_default).flatten();
     let note_hashes = parallel_map(
         threads,
         &notes,

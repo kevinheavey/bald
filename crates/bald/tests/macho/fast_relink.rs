@@ -3029,3 +3029,25 @@ fn order_file_object_names_veto_renames() {
     assert!(cached_agrees(&p, &args, &[&first]).contains("null-link"));
     assert!(!cached_agrees(&p, &args, &[&second]).contains("null-link"));
 }
+
+/// A final image reads nothing of an object's debug sections but its
+/// source path: an object rebuilt with other debug bytes alone (here the
+/// producer named in `__debug_str`) leaves an incremental link a null link.
+#[test]
+fn debug_only_edits_leave_an_incremental_link_null() {
+    let Some(p) = Project::new() else { return };
+    let [main, scale_o, offset_o] = p.original_objects();
+    let inputs = [main.as_path(), &scale_o, &offset_o];
+    let (out, _) = link_incremental(&p, &inputs, false);
+    let before = std::fs::read(&out).unwrap();
+    p.settle();
+    let mut bytes = std::fs::read(&scale_o).unwrap();
+    let found: Vec<usize> = (0..bytes.len()).filter(|&at| bytes[at..].starts_with(b"clang version")).collect();
+    let [at] = found[..] else { panic!("one producer string in {found:?}") };
+    bytes[at] = b'C';
+    std::fs::write(&scale_o, &bytes).unwrap();
+    let (out, stats) = link_incremental(&p, &inputs, false);
+    assert!(stats.contains("null-link"), "{stats}");
+    assert!(std::fs::read(&out).unwrap() == before, "{stats}");
+    check_stdout(&out, "122\n");
+}

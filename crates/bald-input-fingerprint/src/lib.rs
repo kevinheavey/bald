@@ -17,6 +17,7 @@ use bald_eh_frame_read::{Entry, Format};
 use bald_elf_abi::Rela;
 use bald_elf64_view::{Elf64View, SectionHeader};
 use bald_input_types::SectionId;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const FNV_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
 
@@ -37,6 +38,11 @@ const PIECE: usize = 8 << 20;
 /// The threads are not the link's pool's, whose workers take other work
 /// while they wait and may then ask for what the caller is making.
 pub fn probe_hash(bytes: &[u8]) -> u64 {
+    if MACHO_SANS_DEBUG.load(Ordering::Relaxed)
+        && let Some(hash) = bald_macho_sans_debug::hash(bytes)
+    {
+        return fold_hash(hash);
+    }
     // An archive's is its members' (`archive`).
     let members = bytes.len() >= archive::LEAST && bytes.starts_with(b"!<arch>\n");
     if let Some(hash) = members.then(|| archive::hash(bytes)).flatten() {
@@ -62,6 +68,24 @@ pub fn probe_hash(bytes: &[u8]) -> u64 {
     whole.write(&(bytes.len() as u64).to_le_bytes());
     hashes.iter().for_each(|hash| whole.write(&hash.to_le_bytes()));
     fold_hash(whole.finish_128())
+}
+
+static MACHO_SANS_DEBUG: AtomicBool = AtomicBool::new(false);
+
+/// While `on`, [`probe_hash`] leaves out of a 64-bit Mach-O object's hash
+/// the bytes of its `__DWARF` sections, all but the source path a debug map
+/// names (`bald_macho_sans_debug::hash`). A final Mach-O image reads no
+/// other: an edit's rebuilds rewrite hundreds of megabytes of debug sections
+/// that reach none of its bytes. Such hashes prove nothing to a link that
+/// copies those sections, so they are kept from every store that outlives
+/// this link but its own cache.
+pub fn hash_macho_objects_sans_debug(on: bool) {
+    MACHO_SANS_DEBUG.store(on, Ordering::Relaxed);
+}
+
+/// Whether [`hash_macho_objects_sans_debug`] is on.
+pub fn macho_sans_debug() -> bool {
+    MACHO_SANS_DEBUG.load(Ordering::Relaxed)
 }
 
 /// [`probe_hash`] of bytes that arrive in pieces, fewer than [`WIDE`] in all.

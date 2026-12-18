@@ -449,7 +449,7 @@ bald-input-expansion-group = { path = "crates/bald-input-expansion-group", versi
 bald-input-expansion-units = { path = "crates/bald-input-expansion-units", version = "5.0.0" }
 bald-input-facts = { path = "crates/bald-input-facts", version = "5.0.0" }
 bald-input-file-name = { path = "crates/bald-input-file-name", version = "2.0.0" }
-bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "14.0.0" }
+bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "14.1.0" }
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "3.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "3.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "13.0.0" }
@@ -805,6 +805,7 @@ bald-macho-rel-symbols = { path = "crates/bald-macho-rel-symbols", version = "3.
 bald-macho-relink-probe = { path = "crates/bald-macho-relink-probe", version = "2.0.0" }
 bald-macho-reloc = { path = "crates/bald-macho-reloc", version = "4.0.0" }
 bald-macho-reloc-target = { path = "crates/bald-macho-reloc-target", version = "5.0.0" }
+bald-macho-sans-debug = { path = "crates/bald-macho-sans-debug", version = "1.0.0" }
 bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "1.0.0" }
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "5.0.0" }
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "2.0.0" }

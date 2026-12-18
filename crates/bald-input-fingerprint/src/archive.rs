@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// The least archive hashed so: a smaller one's hash is its bytes'.
 pub const LEAST: usize = 4 << 20;
 
-/// A member's offset in its archive, its size and its [`probe_hash`].
+/// A member's offset in its archive, its size and its [`probe_hash`] (while
+/// `macho_sans_debug`, a Mach-O member's past its BSD inline name).
 pub type Member = (usize, usize, u64);
 
 type Noted = ((usize, usize), u64, Arc<[Member]>);
@@ -40,12 +41,26 @@ fn extents(bytes: &[u8]) -> Option<Vec<(usize, usize)>> {
     Some(found)
 }
 
+/// The length of the BSD inline name (`#1/<length>`) a member's `header`
+/// gives, if it gives one.
+fn bsd_name(header: &[u8]) -> Option<usize> {
+    let name = std::str::from_utf8(&header[..16]).ok()?.strip_prefix("#1/")?;
+    name.trim_end().parse().ok()
+}
+
 /// The hash of an archive's `bytes`, of which the caller takes both lanes;
 /// none for bytes that are not members one after another.
 pub(crate) fn hash(bytes: &[u8]) -> Option<u128> {
     let extents = extents(bytes)?;
     let mut hashes = vec![0u64; extents.len()];
-    let member = |&(start, size): &(usize, usize)| probe_hash(&bytes[start..start + size]);
+    let member = |&(start, size): &(usize, usize)| {
+        let member = &bytes[start..start + size];
+        // A Mach-O member is hashed without its debug sections past its
+        // BSD inline name, which `probe_hash` cannot tell from the object.
+        let named = crate::macho_sans_debug().then(|| bsd_name(&bytes[start - 60..start])).flatten();
+        let sans_debug = named.and_then(|name| bald_macho_sans_debug::hash_named(member, name));
+        sans_debug.map_or_else(|| probe_hash(member), crate::fold_hash)
+    };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     // A thread for each 40 MiB of a very large archive, past the 16 of any
     // other.

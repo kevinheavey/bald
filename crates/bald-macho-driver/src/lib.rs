@@ -135,9 +135,14 @@ fn link_inner(
     // LLD's LTO options are checked whether or not an input is bitcode.
     let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
+    // A final image reads of an object's debug sections only its source
+    // path; `-r` copies them. Before any input is hashed.
+    let sans_debug = !relocatable && (incremental || bald_elf_replace_spaced::resting());
+    bald_input_fingerprint::hash_macho_objects_sans_debug(sans_debug);
+    // Copy hashes are of whole inputs.
     bald_macho_driver_load::enable_copy_hashes(
         input_context,
-        !relocatable && !incremental && common.icf == IcfArg::None && !index_only && !emit_llvm,
+        !relocatable && !incremental && !sans_debug && common.icf == IcfArg::None && !index_only && !emit_llvm,
     );
     // Attempts that lose on balance pause: such a link looks for no patch,
     // nor for what changed (`bald_patch_ledger::Ledger`).
