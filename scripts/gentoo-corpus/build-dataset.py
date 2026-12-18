@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyarrow>=17"]
+# dependencies = ["pyarrow>=17", "zstandard"]
 # ///
 """Assemble the publishable Gentoo linker corpus from build results.
 
