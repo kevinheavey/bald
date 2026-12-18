@@ -8459,3 +8459,30 @@ fn gnu_inhibited_common_without_a_provider_is_undefined() {
         assert!(!output.status.success() && stderr.contains("cm_y"), "{kind}: {stderr}");
     }
 }
+
+/// With --emit-relocs, the rebuilt `.eh_frame`'s records belong to the
+/// output section a script puts it in: Bald wrote them as empty records in
+/// a `.rela.eh_frame` whose sh_info named no section.
+#[test]
+fn gnu_emitted_eh_frame_relocations_follow_their_host() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: .cfi_startproc\nret\n.cfi_endproc\n.data\n.quad _start\n");
+    let exe = link_ok(
+        &t,
+        "eh",
+        "SECTIONS { . = 0x400000; .text : { *(.text) } .data : { *(.data) } .eh : { KEEP(*(.eh_frame)) } }\n",
+        &["-flavor", "ld.bfd", "--emit-relocs"],
+    );
+    let headers = readelf_ok(&["-SW"], &exe);
+    let index = |name: &str| {
+        headers
+            .lines()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .map(|line| line.split(']').next().unwrap().trim_start_matches([' ', '[']).parse::<u32>().unwrap())
+    };
+    let rela = headers.lines().find(|line| line.contains(" .rela.eh ")).unwrap_or_else(|| panic!("{headers}"));
+    let info: u32 = rela.split_whitespace().rev().nth(1).unwrap().parse().unwrap();
+    assert_eq!(Some(info), index(".eh"), "{headers}");
+    let records = readelf_ok(&["-rW"], &exe);
+    assert!(!records.contains("R_X86_64_NONE"), "{records}");
+}

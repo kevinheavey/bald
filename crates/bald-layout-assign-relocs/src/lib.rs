@@ -170,6 +170,15 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
     let slot_of: FxHashMap<_, usize> =
         emit_reloc_secs.iter().enumerate().map(|(slot, plan)| (plan.target, slot)).collect();
     let slots_per_file = emit_reloc_secs.len();
+    // A script that hosts the rebuilt `.eh_frame` in another output section
+    // relocates that host: find it by the address it gave the frames.
+    let eh_slot = eh.0.and_then(|eh| {
+        let at = outsecs[eh].addr;
+        emit_reloc_secs.iter().position(|plan| {
+            let host = &outsecs[plan.target];
+            plan.target != eh && host.addr <= at && at < host.addr + host.size.max(1)
+        })
+    });
     let mut per_file: Vec<Vec<Rela>> = (0..files.len() * slots_per_file).map(|_| Vec::new()).collect();
     {
         par.chunks_mut(&mut per_file, slots_per_file).zip(par.iter(files).enumerate()).try_for_each(
@@ -187,7 +196,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     let Some((output_section, rebuilt)) = p.out_sec.relocation_target(eh.0) else {
                         continue;
                     };
-                    let Some(&slot) = slot_of.get(&output_section) else {
+                    let Some(slot) = slot_of.get(&output_section).copied().or(eh_slot.filter(|_| rebuilt)) else {
                         continue;
                     };
                     let input = InputSectionId::from_usize_unchecked(fi, shndx);
