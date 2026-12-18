@@ -8290,3 +8290,24 @@ fn lld_inserted_data_after_dynamic_is_writable() {
         .unwrap_or_else(|| panic!("no LOAD holds .extra:\n{headers}"));
     assert!(load.contains("RW"), "{load}\n{headers}");
 }
+
+/// GNU's INSERT of assignments alone before the first writable default
+/// description runs them after DATA_SEGMENT_ALIGN (and its RELRO base): Bald
+/// gave them the end of the read-only data, so a walk from there to the end
+/// of `.init_array` called read-only words.
+#[test]
+fn gnu_inserted_assignment_follows_data_segment_align() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n\
+         .section .init_array,\"aw\",@init_array\n.quad _start\n.data\n.quad 2\n",
+    );
+    for anchor in ["BEFORE .init_array", "AFTER .tdata", "AFTER .preinit_array"] {
+        let script = format!("SECTIONS {{ my_ctors = .; }} INSERT {anchor};\n");
+        let exe = link_ok(&t, "ctors", &script, &["-flavor", "ld.bfd"]);
+        let table = section_table(&exe);
+        let init = table.iter().find(|(n, ..)| n == ".init_array").map(|&(_, a, _)| a).unwrap();
+        assert_eq!(sym(&exe, "my_ctors"), init, "{anchor}: {table:?}");
+    }
+}

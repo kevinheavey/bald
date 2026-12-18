@@ -513,7 +513,24 @@ pub fn insert_entry(
         return Ok(dot);
     }
     let order = inputs.layout.order;
-    let Some(position) = order.iter().position(|id| outputs[*id].script_index().is_some_and(|ci| range.contains(&ci)))
+    // Assignments alone land where the anchor's default description does.
+    let anchor = || {
+        let rank = bald_layout_insert_contract::default_order(insert.anchor_bytes(), 0, 0);
+        order.iter().position(|id| {
+            let output = &outputs[*id];
+            let own = bald_layout_insert_contract::default_order(&output.name, output.flags, output.sh_type);
+            output.script_index().is_none() && if insert.after() { own > rank } else { own >= rank }
+        })
+    };
+    // GNU puts what goes BEFORE `.tdata` ahead of DATA_SEGMENT_ALIGN, after
+    // the read-only description preceding it (`insert_os_after`).
+    let alone = data_anchor
+        && (insert.after() || insert.anchor_bytes() != b".tdata")
+        && script.commands()[range.clone()].iter().all(|c| c.output().is_none());
+    let Some(position) = order
+        .iter()
+        .position(|id| outputs[*id].script_index().is_some_and(|ci| range.contains(&ci)))
+        .or_else(|| alone.then(anchor).flatten())
     else {
         return Ok(dot);
     };
@@ -536,6 +553,20 @@ pub fn insert_entry(
     };
     if !transition {
         return Ok(dot);
+    }
+    // RELRO moves DATA_SEGMENT_ALIGN's base to the first writable section.
+    let first = || {
+        order[position..].iter().map(|id| &outputs[*id]).find(|s| {
+            s.size != 0
+                && s.flags & bald_elf_types::SHF_ALLOC != 0
+                && !(s.is_nobits() && s.flags & bald_elf_types::SHF_TLS != 0)
+        })
+    };
+    if alone
+        && !script.z.norelro
+        && let Some(first) = first()
+    {
+        return Ok(first.addr);
     }
     let page = inputs.layout.page;
     let offset = if data_anchor && previous.is_some_and(|s| s.flags & bald_elf_types::SHF_EXECINSTR == 0) {
