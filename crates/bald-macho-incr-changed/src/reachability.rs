@@ -104,9 +104,21 @@ pub fn retained(
     // An ambiguous reference might select a previously unused member before
     // a retained member supplies the same name. Membership of old members
     // alone cannot certify the absence of that extra extraction (or error).
-    if graph.refs.iter().flatten().any(|name| graph.providers.get(name) == Some(&Provider::Unselected)) {
-        return None;
-    }
+    // Each reference is looked up once, in parallel: the walk below then
+    // follows indices (rust-analyzer's members make a million references).
+    let edges: Vec<Vec<usize>> = (par.iter(&graph.refs))
+        .map(|refs| {
+            let mut edges = Vec::new();
+            for name in refs {
+                match graph.providers.get(name) {
+                    Some(&Provider::One(provider)) => edges.push(provider),
+                    Some(Provider::Unselected) => return None,
+                    Some(Provider::Several) | None => {}
+                }
+            }
+            Some(edges)
+        })
+        .collect::<Option<_>>()?;
     for name in required {
         match graph.providers.get(name.as_bytes()) {
             Some(&Provider::One(index)) => graph.roots.push(index),
@@ -119,11 +131,7 @@ pub fn retained(
         if std::mem::replace(&mut reached[index], true) {
             continue;
         }
-        for name in &graph.refs[index] {
-            if let Some(&Provider::One(provider)) = graph.providers.get(name) {
-                graph.roots.push(provider);
-            }
-        }
+        graph.roots.extend_from_slice(&edges[index]);
     }
     // Unknown loading modes (force_load, ObjC) need no special assumptions:
     // this proof succeeds only if all old members load even as lazy members.

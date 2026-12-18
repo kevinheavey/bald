@@ -11576,6 +11576,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-relink-reason",
+ "bald-timing",
  "memmap2",
  "rustc-hash",
 ]

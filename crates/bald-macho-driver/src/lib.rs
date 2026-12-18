@@ -352,6 +352,7 @@ fn link_inner(
                                         required: &required,
                                         entry,
                                         init,
+                                        stats: timer.prints_stats(),
                                         // As the full link's header options; renames route by name instead.
                                         data_const: &|arch| {
                                             macho_args.section_renames.is_empty()

@@ -30,6 +30,8 @@ pub struct PatchRequest<'a, 'link, 'cache> {
     pub entry: Option<&'a str>,
     pub static_executable: bool,
     pub init: Option<&'a str>,
+    /// Whether `--stats` asked for the objects and symbols a patch places.
+    pub stats: bool,
     /// Whether the full link moves constant `__DATA` sections to
     /// `__DATA_CONST` for an image of this architecture, renaming nothing else.
     pub data_const: &'a dyn Fn(bald_macho_core::Arch) -> bool,
@@ -313,7 +315,13 @@ pub fn patch(
             &|name| roots.requires(name),
             (request.symbols.exported, request.symbols.unexported),
         ) {
-            Ok(mini) => break (mini, changed),
+            Ok(mini) => {
+                if request.stats {
+                    let (objects, total) = (changed.len(), image.symtab.nsyms);
+                    bald_timing::report(format_args!("bald: patch closure: {objects} objects, {symbols} of {total} symbols"));
+                }
+                break (mini, changed);
+            }
             Err(bald_macho_incr_place::place::Refusal::Fail(reason)) => return Err(reason),
             Err(bald_macho_incr_place::place::Refusal::More { pull, mut imports, lost }) => {
                 // A member an archive gained is selected by what it defines: a new name, or one rustc moved out of a lost or rewritten codegen unit.
