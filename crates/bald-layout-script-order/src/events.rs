@@ -51,29 +51,29 @@ pub fn events(
         groups.push(trailing);
         group
     });
-    let insert_ends: Vec<Option<usize>> = sections
-        .insert_groups()
-        .map(|(insert, range)| {
-            order
-                .iter()
-                .rposition(|section| {
-                    let output = &outsecs[*section];
-                    output.flags & SHF_ALLOC != 0
-                        && output_command(output).is_some_and(|command| range.contains(&command))
-                })
-                .map(|position| position + 1)
-                .or_else(|| {
-                    bald_layout_insert_contract::empty_group_position(
-                        sections,
-                        arch,
-                        outsecs,
-                        order,
-                        insert.anchor_bytes(),
-                        insert.after(),
-                    )
-                })
-        })
-        .collect();
+    // (group, position, end): run the group's commands before `end` ahead of
+    // the output at `position`. GNU puts orphans after an assignment-only
+    // group's plain assignments but before its first dot assignment.
+    let mut insert_ends: Vec<(usize, usize, usize)> = Vec::new();
+    for (group, (insert, range)) in sections.insert_groups().enumerate() {
+        let last = order.iter().rposition(|section| {
+            let output = &outsecs[*section];
+            output.flags & SHF_ALLOC != 0 && output_command(output).is_some_and(|command| range.contains(&command))
+        });
+        if let Some(last) = last {
+            insert_ends.push((group, last + 1, usize::MAX));
+            continue;
+        }
+        let ends = bald_layout_insert_contract::empty_group_ends(
+            sections,
+            arch,
+            outsecs,
+            order,
+            (insert.anchor_bytes(), insert.after()),
+            range,
+        );
+        insert_ends.extend(ends.into_iter().flatten().map(|(position, end)| (group, position, end)));
+    }
     let mut events = Vec::new();
     let mut nonallocated: FxHashMap<_, _> = order
         .iter()
@@ -110,8 +110,8 @@ pub fn events(
         run_to(&mut events, &mut cursors, group, usize::MAX);
     }
     for (position, &output) in order.iter().enumerate() {
-        for group in (0..insert_ends.len()).filter(|&g| insert_ends[g] == Some(position)) {
-            run_to(&mut events, &mut cursors, group, usize::MAX);
+        for &(group, _, end) in insert_ends.iter().filter(|entry| entry.1 == position) {
+            run_to(&mut events, &mut cursors, group, end);
         }
         let section = &outsecs[output];
         let command = section.script_index();

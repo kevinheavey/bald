@@ -42,7 +42,10 @@ fn missing_plt_anchor_and_header_use_the_same_target_position() {
             let mut outputs = OutSecs::default();
             let dynamic = outputs.get_sec(b".dynamic", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
             let got = outputs.get_sec(b".got", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
-            assert_eq!(empty_group_position(&script, arch, &outputs.secs, &[dynamic, got], b".plt", after), Some(1));
+            assert_eq!(
+                empty_group_position(&script, arch, &outputs.secs, &[dynamic, got], b".plt", after, false),
+                Some(1)
+            );
             let plt = outputs.get_sec(b".plt", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
             assert_eq!(output_position(&script, &outputs.secs[plt], &outputs.secs, arch), (rank, true));
         }

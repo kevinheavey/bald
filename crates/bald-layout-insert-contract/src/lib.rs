@@ -278,6 +278,7 @@ pub fn empty_group_position(
     order: &[bald_layout_merge_types::OutputSectionId],
     anchor: &[u8],
     after: bool,
+    plain: bool,
 ) -> Option<usize> {
     let anchor_at = order.iter().rposition(|section| {
         let output = &outputs[*section];
@@ -320,9 +321,14 @@ pub fn empty_group_position(
     if !script.lld && after && default_anchor(arch, anchor) {
         let rank =
             anchor_order::<0>((arch, (!script.lld).then_some(script.z.now && !script.z.norelro)), anchor, after, 0);
+        // GNU's insert_os_after puts orphans after the plain assignments
+        // that follow the anchor, up to the first dot assignment.
+        let statements = bald_gnu_default_order::statements();
         while order.get(at).is_some_and(|section| {
             let output = &outputs[*section];
             output.script_index().is_none()
+                && !(plain
+                    && (bounds::orphan_host(output, arch).is_some() || !statements.contains(&output.name.as_ref())))
                 && bounds::belongs_to_statement(
                     output,
                     arch,
@@ -335,6 +341,25 @@ pub fn empty_group_position(
         }
     }
     Some(at)
+}
+
+/// Where an INSERT group without outputs runs, as (position, end command)
+/// pairs. GNU puts orphans after the group's plain assignments but before
+/// its first dot assignment.
+pub fn empty_group_ends(
+    script: &Sections,
+    arch: Arch,
+    outputs: &[bald_layout_merge_types::OutputSection],
+    order: &[bald_layout_merge_types::OutputSectionId],
+    (anchor, after): (&[u8], bool),
+    range: Range<usize>,
+) -> [Option<(usize, usize)>; 2] {
+    let dot = range.clone().find(|&c| matches!(&script.commands()[c], Command::Assign(a) if a.is_dot()));
+    let place = |plain| empty_group_position(script, arch, outputs, order, anchor, after, plain);
+    [
+        place(true).map(|position| (position, dot.unwrap_or(usize::MAX))),
+        dot.and_then(|_| place(false)).map(|position| (position, usize::MAX)),
+    ]
 }
 
 /// Synthetic sections LLD creates before resolving INSERT, even if later empty.

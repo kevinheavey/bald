@@ -124,7 +124,8 @@ fn removed_group_after_an_absent_default_anchor_runs_before_the_next_statement()
             &outputs.secs,
             &[array, dynamic, bss],
             b".data.rel.ro",
-            true
+            true,
+            false
         ),
         Some(1)
     );

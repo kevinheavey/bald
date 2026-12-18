@@ -8312,6 +8312,31 @@ fn gnu_inserted_assignment_follows_data_segment_align() {
     }
 }
 
+/// GNU's insert_os_after places an orphan after the plain assignments an
+/// INSERT puts after its anchor, up to the first dot assignment: `my_edata`
+/// is the end of `.data`, not of the orphan placed after it.
+#[test]
+fn gnu_orphans_follow_inserted_plain_assignments() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 16\n\
+         .section orph_nb,\"aw\",@nobits\n.zero 64\n.section orph_w,\"aw\"\n.quad 2\n",
+    );
+    let exe = link_ok(
+        &t,
+        "orphans",
+        "SECTIONS { my_end = .; . = . + 0x10; my_pad = .; } INSERT AFTER .bss;\n\
+         SECTIONS { my_edata = .; } INSERT AFTER .data;\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+    assert_eq!(sym(&exe, "my_edata"), addr("orph_w"), "{table:?}");
+    assert_eq!(sym(&exe, "my_end"), addr("orph_nb"), "{table:?}");
+    assert_eq!(sym(&exe, "my_pad"), addr("orph_nb") + 64 + 0x10, "{table:?}");
+}
+
 /// LLD grows a section's MEMORY region by its size even when an explicit
 /// address puts it below the region (ITCM at a low address loaded from
 /// FLASH): the next FLASH section follows that load image, where Bald put
