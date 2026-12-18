@@ -893,6 +893,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
+            msvc_ltcg: msvc::generated_index(ltcg.generated, &objects),
             msvc_weak,
             symbol_names: Some(symbol_names),
             implicit_assignments,

@@ -276,7 +276,7 @@ impl Compilation {
             if matches!(kind, 1 | 2 | 4 | 8) {
                 call!(symbol,4,&mut key=>&mut *const c_void);
             }
-            if self.gc && matches!(kind, 2 | 4 | 8) {
+            if (self.gc || self.symbols.has_largest()) && matches!(kind, 2 | 4 | 8) {
                 self.dependencies(symbol, key)?;
             }
             match kind {
@@ -400,6 +400,9 @@ pub(super) fn generate(
         let originals = resolver.originals();
         let mut select = |i: usize, g: &mut Graph| -> Result<()> {
             let unit = &inputs.units[i];
+            if !unit.largest.is_empty() {
+                job.symbols.native_largest(unit, g);
+            }
             g.select(i, unit)?;
             job.select(handler, g, unit, originals, dir, &mut object)
         };

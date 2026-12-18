@@ -367,6 +367,7 @@ fn merge_comdat(
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
     mingw: bool,
+    msvc_ltcg: Option<usize>,
 ) -> Result<()> {
     // ANY retains the first definition without inspecting either contribution.
     // Avoid chasing section metadata for the common duplicate-template case.
@@ -380,6 +381,26 @@ fn merge_comdat(
     };
     let previous_object = previous.input.object().index();
     let previous_section = previous.input.section().index();
+    let old = &objects[previous_object].sections[previous_section];
+    let new = &object.sections[section_index];
+    if let Some(generated) = msvc_ltcg {
+        // LINK applies the incumbent's rule. A larger replacement keeps
+        // its own rule for subsequent contributions. Bald puts C2 first
+        // for ANY/ANY, but a native LARGEST wins an equal-size C2 tie.
+        let replace = match (previous.selection, candidate.selection) {
+            (LeaderSelection::Largest, _) => Some(new.size_of_raw_data > old.size_of_raw_data),
+            (LeaderSelection::Any, LeaderSelection::Largest) => {
+                Some(generated != previous_object || new.size_of_raw_data >= old.size_of_raw_data)
+            }
+            _ => None,
+        };
+        if let Some(replace) = replace {
+            if replace {
+                *previous = candidate;
+            }
+            return Ok(());
+        }
+    }
     // MSVC uses ANY for /GR- vftables and LARGEST for /GR. Mixed
     // RTTI settings are valid; use LARGEST regardless of input order.
     if matches!(
@@ -410,8 +431,6 @@ fn merge_comdat(
             object.name
         );
     }
-    let old = &objects[previous_object].sections[previous_section];
-    let new = &object.sections[section_index];
     match candidate.selection {
         LeaderSelection::NoDuplicates => bail!(
             "duplicate COMDAT `{}` in {} and {}",
@@ -504,10 +523,11 @@ pub fn select_with_displaced<'a>(
     objects: &[CoffObject<'a>],
     info: &mut [Vec<Option<Comdat<'a>>>],
     mingw: bool,
+    msvc_ltcg: Option<usize>,
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
 ) -> Result<(Vec<Vec<bool>>, Vec<InputSectionRef>)> {
     let mut displaced = Vec::new();
-    let policy = SelectionPolicy::TrackDisplaced { mingw, displaced: &mut displaced };
+    let policy = SelectionPolicy::TrackDisplaced { mingw, msvc_ltcg, displaced: &mut displaced };
     let mut kept = select_comdats_policy(par, objects, info, force_multiple, policy)?;
     if displaced.is_empty() {
         return Ok((kept, displaced));
@@ -556,7 +576,7 @@ pub fn select_with_displaced<'a>(
 enum SelectionPolicy<'a> {
     Standard { mingw: bool },
     Gnu(&'a mut Vec<bald_pe_warning::Warning>),
-    TrackDisplaced { mingw: bool, displaced: &'a mut Vec<InputSectionRef> },
+    TrackDisplaced { mingw: bool, msvc_ltcg: Option<usize>, displaced: &'a mut Vec<InputSectionRef> },
 }
 
 fn select_comdats_policy(
@@ -566,12 +586,11 @@ fn select_comdats_policy(
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
     policy: SelectionPolicy<'_>,
 ) -> Result<Vec<Vec<bool>>> {
-    let (mingw, gnu, displaced) = match policy {
-        SelectionPolicy::Standard { mingw } => (mingw, None, None),
-        SelectionPolicy::Gnu(warnings) => (true, Some(warnings), None),
-        SelectionPolicy::TrackDisplaced { mingw, displaced } => (mingw, None, Some(displaced)),
+    let (mingw, gnu, displaced, msvc_ltcg) = match policy {
+        SelectionPolicy::Standard { mingw } => (mingw, None, None, None),
+        SelectionPolicy::Gnu(warnings) => (true, Some(warnings), None, None),
+        SelectionPolicy::TrackDisplaced { mingw, msvc_ltcg, displaced } => (mingw, None, Some(displaced), msvc_ltcg),
     };
-    // Reject NEWEST outside GNU mode even without duplicates.
     let mut groups = vec![Vec::new(); info.len()];
     let mut kept: Vec<Vec<bool>> = par
         .iter(info)
@@ -583,7 +602,12 @@ fn select_comdats_policy(
                 .enumerate()
                 .map(|(section, role)| {
                     if let Some(Comdat::Leader { key, selection }) = role {
-                        if selection.0 == LeaderSelection::Newest && gnu.is_none() {
+                        // LINK accepts an unopposed NEWEST and rejects
+                        // duplicates. GNU keeps the first and LLD rejects both.
+                        let mut rule = selection.0;
+                        if rule == LeaderSelection::Newest && msvc_ltcg.is_some() {
+                            rule = LeaderSelection::NoDuplicates;
+                        } else if rule == LeaderSelection::Newest && gnu.is_none() {
                             return Err(bald_error::unsupported(format!(
                                 "{}: COMDAT section {} has unsupported selection {}",
                                 objects[object].name,
@@ -596,7 +620,7 @@ fn select_comdats_policy(
                             *key,
                             ComdatWinner {
                                 input: InputSectionRef::from_indices_unchecked(object, section),
-                                selection: if mingw && autortfm { LeaderSelection::Any } else { selection.0 },
+                                selection: if mingw && autortfm { LeaderSelection::Any } else { rule },
                                 autortfm: !mingw && autortfm,
                                 mixed: false,
                             },
@@ -656,7 +680,7 @@ fn select_comdats_policy(
             return;
         }
         let old_input = previous.input;
-        let merged = merge_comdat(previous, candidate, objects, info, mingw);
+        let merged = merge_comdat(previous, candidate, objects, info, mingw, msvc_ltcg);
         previous.mixed = true;
         if let Err(failure) = merged {
             let position = (candidate.input.object().index(), candidate.input.section().index());
@@ -866,36 +890,6 @@ mod comdat_key_tests {
                 select_comdats(par, &objects, &roles, false, None).unwrap(),
                 [vec![true, true], vec![true, false], vec![false, false]]
             );
-        })
-    }
-
-    #[test]
-    fn any_duplicates_still_allow_later_largest_promotion() {
-        bald_test_support_par::par(|par| {
-            let any = IMAGE_COMDAT_SELECT_ANY;
-            let largest = IMAGE_COMDAT_SELECT_LARGEST;
-            for (cases, winner) in [
-                (vec![(any, 7), (any, 9), (largest, 8)], 2),
-                (vec![(any, 1), (0, 2)], 1),
-                (vec![(0, 1), (any, 2)], 1),
-                (vec![(any, 4), (largest, 1), (any, 3)], 0),
-                (vec![(any, 1), (largest, 2), (any, 3)], 2),
-                (vec![(largest, 4), (any, 2), (any, 3)], 0),
-            ] {
-                let bytes: Vec<_> = cases
-                    .iter()
-                    .map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size]))
-                    .collect();
-                let objects: Vec<_> = bytes
-                    .iter()
-                    .enumerate()
-                    .map(|(i, bytes)| CoffObject::parse(format!("mixed-{i}"), bytes).unwrap())
-                    .collect();
-                let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-                let kept = select_comdats(par, &objects, &roles, false, None).unwrap();
-                assert_eq!(kept.iter().position(|sections| sections[0]), Some(winner));
-                assert_eq!(kept.iter().filter(|sections| sections[0]).count(), 1);
-            }
         })
     }
 

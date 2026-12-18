@@ -19,6 +19,7 @@ struct Definition {
     key: Key,
     common: bool,
     pick_any: bool,
+    native_first: bool,
 }
 
 #[derive(Default)]
@@ -27,6 +28,7 @@ pub struct Symbols {
     locals: Map<Name, u32>,
     definitions: Map<Name, Definition>,
     imports: Set<Name>,
+    largest: Set<Name>,
     references: Vec<(Name, Key)>,
     protected: Vec<Name>,
     pending: Vec<Key>,
@@ -93,12 +95,24 @@ impl Symbols {
         self.pending.push(key);
     }
 
+    /// An earlier native LARGEST already satisfies native callers. A
+    /// later IR pick-any can compete only when IR actually needs it.
+    pub fn native_largest(&mut self, unit: &bald_c2_inputs::Unit, graph: &bald_c2_inputs::Graph) {
+        self.largest.extend(unit.largest.iter().filter(|n| !graph.defined.contains(*n)).cloned());
+    }
+
+    pub fn has_largest(&self) -> bool {
+        !self.largest.is_empty()
+    }
+
     pub fn define(&mut self, name: Name, key: Key, common: bool, selection: u8) -> Result<()> {
         use std::collections::hash_map::Entry;
         if common || !matches!(selection, 1 | 2 | 6) {
             self.pending.push(key);
         }
-        let candidate = Definition { module: self.modules.len() as u32, key, common, pick_any: selection == 2 };
+        let native_first = selection == 2 && !self.largest.is_empty() && self.largest.contains(&name);
+        let candidate =
+            Definition { module: self.modules.len() as u32, key, common, pick_any: selection == 2, native_first };
         match self.definitions.entry(name.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(candidate);
@@ -116,7 +130,9 @@ impl Symbols {
                         String::from_utf8_lossy(&name)
                     );
                 }
-                self.protected.push(name);
+                if !entry.get().native_first {
+                    self.protected.push(name);
+                }
             }
         }
         Ok(())
@@ -140,14 +156,19 @@ impl Symbols {
 
     pub fn resolve(mut self, external: &Set<Name>, gc: bool) -> Lists {
         let mut lists = Lists::default();
+        let mut delayed = Vec::new();
         for (name, definition) in &self.definitions {
-            if external.contains(name) {
+            if definition.native_first && !self.incomplete {
+                delayed.push(definition.key);
+            } else if external.contains(name) {
                 lists.external.push(definition.key);
             }
         }
         for (name, key) in self.references {
             if let Some(definition) = self.definitions.get(&name) {
-                if definition.key != key && gc {
+                if !gc && definition.native_first {
+                    self.pending.push(definition.key);
+                } else if definition.key != key && gc {
                     let start = self.targets.len();
                     self.targets.push(definition.key);
                     self.links.insert(key, start..start + 1);
@@ -156,10 +177,16 @@ impl Symbols {
                 lists.imported.push(key);
             }
         }
-        if !gc || self.incomplete {
+        if (!gc && delayed.is_empty()) || self.incomplete {
             return lists.finish(self.modules, self.locals, self.definitions);
         }
-        self.pending.extend(&lists.external);
+        if gc {
+            self.pending.extend(&lists.external);
+        } else {
+            // /OPT:NOREF still resolves competing definitions. Keep every
+            // other definition live, including local references to this one.
+            self.pending.extend(self.definitions.values().filter(|d| !d.native_first).map(|d| d.key));
+        }
         for name in self.protected {
             if let Some(d) = self.definitions.get(&name) {
                 self.pending.push(d.key);
@@ -174,6 +201,7 @@ impl Symbols {
                 self.pending.extend_from_slice(&self.targets[range.clone()]);
             }
         }
+        lists.external.extend(delayed.into_iter().filter(|key| live.contains(key)));
         lists.discarded.extend(self.definitions.values().filter(|d| !live.contains(&d.key)).map(|d| d.key));
         lists.finish(self.modules, self.locals, self.definitions)
     }
@@ -218,6 +246,37 @@ mod tests {
         s.weak_target(name("weak"));
         s.dependencies(key(7), 1).unwrap()[0] = key(8);
         s
+    }
+
+    #[test]
+    fn an_earlier_native_largest_satisfies_only_native_callers() {
+        use bald_c2_inputs::{Graph, Inputs, Unit};
+        let inputs = Inputs::parse(b"BC26\x64\x86\0\x03!").unwrap();
+        let mut graph = Graph::new(&inputs, false).unwrap();
+        let mut native = Unit::default();
+        native.largest.push(name("selected"));
+        let roots = Set::from_iter([name("selected"), name("entry")]);
+        for gc in [true, false] {
+            let run = |graph: &Graph, referenced| {
+                let mut s = Symbols::default();
+                s.native_largest(&native, graph);
+                s.define(name("selected"), key(1), false, 2).unwrap();
+                s.define(name("entry"), key(2), false, 1).unwrap();
+                if referenced {
+                    s.dependencies(key(2), 1).unwrap()[0] = key(1);
+                }
+                s.resolve(&roots, gc)
+            };
+            let native_only = run(&graph, false);
+            assert_eq!(native_only.external, [key(2)]);
+            assert_eq!(native_only.discarded, [key(1)]);
+            let used = run(&graph, true);
+            assert!(used.external.contains(&key(1)) && used.discarded.is_empty());
+            graph.defined.insert(name("selected"));
+            let later = run(&graph, false);
+            assert!(later.external.contains(&key(1)) && later.discarded.is_empty());
+            graph.defined.clear();
+        }
     }
 
     #[test]

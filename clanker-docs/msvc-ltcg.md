@@ -219,7 +219,8 @@ records. A local name shared by multiple compilands cannot identify an
 owner. The Wine companion sends only the numbered table through the
 private link directory. The public IOBJ stays a normal COFF object.
 The automatic BC26 companion must understand full debug generation and
-the release fingerprint request. Rebuild the companion alongside Bald,
+the release fingerprint request and native `LARGEST` records. Rebuild
+the companion alongside Bald,
 including any locally validated patch companion. Legacy helpers without
 the table can only resolve procedures with a unique function ID and name
 in an embedded type stream.
@@ -322,6 +323,18 @@ template or inline function, Bald marks the IR definition externally
 callable. Otherwise C2 can specialize the function for a constant seen
 only in IR, breaking native calls with different arguments. Conflicting
 strong definitions cause an error.
+
+When an earlier native `LARGEST` definition already satisfies native
+callers, a later pick-any needs an IR reference to enter code generation.
+The BC26 manifest reports those native leaders before C2 builds its live
+set. An IR caller can still keep the competing definition alive. During
+the final link, a native `LARGEST` wins an equal-size tie against a
+generated pick-any. A larger generated definition can replace it. The
+winner keeps its own selection rule for later comparisons. An unopposed
+native `NEWEST` is accepted and a second `NEWEST` is rejected. These
+rules apply to links with an actual MSVC compiler contribution, identified
+by the original input buffer. Plain LLD, MinGW and GNU links retain their
+own selection rules.
 
 For a function import, `hook` is executable code and `__imp_hook` is the
 address slot read by an indirect call. A code import can satisfy both

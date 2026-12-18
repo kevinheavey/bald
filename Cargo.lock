@@ -18412,6 +18412,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-pe-comdat",
  "bald-pe-implib-archive",
  "rustc-hash",
  "tempfile",

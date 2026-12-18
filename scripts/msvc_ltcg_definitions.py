@@ -1,12 +1,27 @@
 """Compare common, pick-any, and strong definitions across MSVC IR and COFF."""
 import os
 import re
+import struct
+
+
+def native_comdat(path, policy, value, length=4):
+    """One x64 COFF data COMDAT with a section auxiliary and external leader."""
+    payload = struct.pack("<I", value).ljust(length, b"\0")
+    section = b".data$x"
+    header = struct.pack("<HHIIIHH", 0x8664, 1, 0, 60 + length, 3, 0, 0)
+    contents = struct.pack("<8sIIIIIIHHI", section, 0, 0, length, 60, 0, 0, 0, 0, 0xc0301040)
+    symbol = struct.pack("<8sIhHBB", section, 0, 1, 0, 3, 1)
+    aux = struct.pack("<IHHIhBBh", length, 0, 0, 0, 1, policy, 0, 0)
+    leader = struct.pack("<8sIhHBB", b"chosen", 0, 1, 0, 2, 0)
+    path.write_bytes(header + contents + payload + symbol + aux + leader + struct.pack("<I", 4))
 
 
 def definition_links(directory, tools, driver, env, run, verify_pe, compile_units):
     sources = {
         "any1": "__declspec(selectany) volatile int chosen = 41;",
         "any2": "__declspec(selectany) volatile int chosen = 42;",
+        "larger": "__declspec(selectany) volatile int chosen[2] = {48,49};",
+        "nread": "extern volatile int chosen; int entry(void){return chosen;}",
         "native": "__declspec(selectany) volatile int chosen = 44;",
         "strong": "volatile int chosen = 43;",
         "other": "volatile int chosen = 45;",
@@ -15,31 +30,44 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
         "caller": "extern volatile int chosen; int more(void); int entry(void){return chosen+more();}",
         "more": "extern volatile int chosen; int more(void){return chosen;}",
     }
-    compile_units(directory, tools, env, sources, set(sources) - {"native", "more"})
+    compile_units(directory, tools, env, sources, set(sources) - {"native", "more", "nread"})
+    native_comdat(directory / "largest.obj", 6, 51)
+    native_comdat(directory / "largest8.obj", 6, 52, 8)
+    native_comdat(directory / "newest.obj", 7, 61)
+    native_comdat(directory / "second.obj", 7, 62)
     cases = [
         ("any1 any2 read", 41), ("any2 any1 read", 42),
+        # An earlier native LARGEST can remove the only external
+        # reason to generate a pick-any. IR references still count.
+        ("largest any2 read", 51), ("any2 largest read", 51),
+        ("largest larger nread", 51), ("larger largest nread", 48),
+        ("largest larger read", 48), ("larger largest read", 48),
+        ("largest8 larger read", 52), ("larger largest8 read", 52),
+        ("newest read", 61), ("common newest read", 61),
+        ("newest second read", 1163), ("newest any1 read", 1169),
         ("native any2 read", 42), ("any2 native read", 42),
         ("native any2 caller more", 84), ("any1 native caller more", 82),
         ("common strong read", 43), ("strong common read", 43),
         ("common any2 read", 42), ("any1 common read", 41),
-        ("strong other read", None), ("any1 strong read", None),
-        ("strong any2 read", None), ("native strong read", None),
+        ("strong other read", 1169), ("any1 strong read", 1169),
+        ("strong any2 read", 1169), ("native strong read", 1169),
     ]
     flags = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:entry", "/incremental:no", "/opt:ref"]
     for i, (names, result) in enumerate(cases):
         for name, cmd in [("link", [tools / "link.exe", "/ltcg"]), ("bald", driver)]:
             out = directory / f"{name}-{i}.exe"
             args = [*cmd, *flags, f"/out:{out.name}", *(s + ".obj" for s in names.split())]
-            if result is None:
-                expect = (1169 if os.name == "nt" else 1169 % 256) if name == "link" else 1
-                run(directory, args, env, expect=expect, diagnostic=b"chosen")
+            if result > 255:  # LINK diagnostic number
+                expect = (result if os.name == "nt" else result % 256) if name == "link" else 1
+                diagnostic = f"LNK{result}".encode() if name == "link" else b"chosen"
+                run(directory, args, env, expect=expect, diagnostic=diagnostic)
                 if out.exists():
                     raise RuntimeError(f"duplicate definition produced {out}")
                 continue
             run(directory, args, env)
             verify_pe(out)
             run(directory, [out], env, result)
-    print(len(cases), "COFF and IR common, pick-any and duplicate definitions matched LINK")
+    print(len(cases), "COFF and IR common, pick-any, LARGEST, NEWEST and duplicate definitions matched LINK")
     reachability_links(directory, tools, driver, env, run, verify_pe, compile_units)
 
 

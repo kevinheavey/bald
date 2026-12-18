@@ -253,6 +253,7 @@ pub fn prepare_timed<'a>(
         print_symbol_order: opts.print_symbol_order.as_deref(),
     };
     let discovery = bald_pe_section_discovery::DiscoveryOptions {
+        msvc_ltcg: opts.msvc_ltcg,
         gnu_ld: opts.gnu_ld,
         guard_cf: opts.guard_cf,
         lld_link: opts.stdcall.msvc,
