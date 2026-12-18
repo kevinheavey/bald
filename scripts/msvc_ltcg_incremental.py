@@ -1,4 +1,5 @@
 """Exercise a single incremental LTCG output across edits and failed links."""
+from collections import Counter
 import re
 
 
@@ -187,27 +188,48 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
 """, encoding="ascii")
     env = dict(env, VSLANG="1033")
     files = ["main.cpp", "case.cpp"]
-    run(directory, [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/GL",
-                    "/Z7", "/O2", "/EHsc", *files], env)
+    compiler = [tools / "cl.exe", "/nologo", "/c", "/MD", "/std:c++17", "/GL", "/O2", "/EHsc"]
+    run(directory, [*compiler, "/Z7", *files], env)
     flags = ["/nologo", "/ltcg:incremental", "/incremental:no", "/opt:ref,icf",
              "/debug:full", "main.obj", "case.obj"]
-    for step in range(4):
-        name, cmd = ("reference", [tools / "link.exe"]) if step == 0 else ("copied", driver)
-        exe = directory / (name + ".exe")
-        log = bytearray()
-        run(directory, [*cmd, *flags, f"/out:{exe.name}"], env, capture=log)
-        run(directory, [exe], env, 42)
-        if step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
-            raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
-        observed = pdb_check(directory, name, pdbutil, files)
-        info = (directory / (name + ".txt")).read_bytes()
-        names = sorted(re.findall(rb"inlinee[: =]+0x\w+ \((.*?)\)", info))
-        if step == 0:
-            reference = observed
-        elif step == 1:
-            original = names
-        elif names != original or not names:
-            raise RuntimeError("inlinee names changed when copying C++ code")
-        if observed != reference:
-            raise RuntimeError(f"C++ debug records differ from LINK: {reference} vs {observed}")
-    print("Two warm C++ links preserved reuse and PDB records", reference)
+
+    def verify(label):
+        for step in range(4):
+            name, cmd = ("reference", [tools / "link.exe"]) if step == 0 else ("copied", driver)
+            name += "-" + label
+            exe = directory / (name + ".exe")
+            log = bytearray()
+            run(directory, [*cmd, *flags, f"/out:{exe.name}"], env, capture=log)
+            run(directory, [exe], env, 42)
+            if step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
+                raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
+            observed = pdb_check(directory, name, pdbutil, files)
+            info = (directory / (name + ".txt")).read_bytes()
+            names = Counter(re.findall(rb"inlinee[: =]+0x\w+ \((.*?)\)", info))
+            if step == 0:
+                reference, known = observed, names
+            elif step == 1:
+                # LINK can leave some cross-scope IDs unresolved. Every
+                # inlinee it names must still be present in Bald's PDB.
+                if not names or known - names:
+                    raise RuntimeError(f"missing C++ inlinee names: {known - names}")
+                original = names
+            elif names != original:
+                raise RuntimeError("inlinee names changed when copying C++ code")
+            if step and re.search(rb"(?:inlinee|callee|caller)[: =]+0x8[0-9A-Fa-f]{7}", info):
+                raise RuntimeError("unresolved cross-scope IDs in the linked PDB")
+            if observed != reference:
+                raise RuntimeError(f"C++ debug records differ from LINK: {reference} vs {observed}")
+        print("Two warm C++ links preserved reuse and PDB records", label, reference)
+
+    verify("embedded")
+    # Cross-scope references can point to a different compiler PDB, even
+    # when the local type and item numbers are the same in both files.
+    run(directory, [*compiler, "/Zi", "/Fdcase-types.pdb", files[1]], env)
+    verify("mixed")
+    run(directory, [*compiler, "/Zi", "/Fdmain-types.pdb", files[0]], env)
+    verify("separate")
+    (directory / "case-types.pdb").unlink()
+    run(directory, [*driver, *flags, "/out:missing.exe"], env, diagnostic=b"LNK4099")
+    run(directory, [directory / "missing.exe"], env, 42)
+    pdb_check(directory, "missing", pdbutil, [files[0]])

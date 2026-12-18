@@ -5,6 +5,51 @@ use bald_codeview_types as types;
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::{Module, ModuleStream, begin_symbol_record, finish_symbol_record, push32};
 use rustc_hash::FxHashMap;
+/// Most symbols use their own module's map. In LTCG output, a high bit
+/// selects another module and a slot in its cross-scope import list. Keep
+/// the shared type-server maps intact, even for mutually importing modules.
+#[derive(Clone, Copy)]
+pub struct ModuleTypes<'a> {
+    local: &'a types::Map,
+    merged: Option<&'a types::Merged>,
+    scopes: &'a [bald_pdb_model::TypeImport],
+}
+
+impl<'a> From<&'a types::Map> for ModuleTypes<'a> {
+    fn from(local: &'a types::Map) -> Self {
+        Self { local, merged: None, scopes: &[] }
+    }
+}
+
+impl<'a> ModuleTypes<'a> {
+    pub fn new(merged: &'a types::Merged, index: usize, imports: &'a [Vec<bald_pdb_model::TypeImport>]) -> Self {
+        let scopes = imports.get(index).map_or(&[][..], Vec::as_slice);
+        Self { local: &merged.maps[index], merged: Some(merged), scopes }
+    }
+
+    #[inline]
+    fn remap(&self, value: u32, space: types::Space) -> Result<u32> {
+        if value & 0x8000_0000 == 0 {
+            return self.local.remap(value, space);
+        }
+        let scope = self.scopes.get(((value >> 20) & 0x7ff) as usize).context("invalid CodeView import scope")?;
+        let &export = scope.indices.get((value & 0xfffff) as usize).context("invalid CodeView import slot")?;
+        anyhow::ensure!(
+            (export & 0x8000_0000 != 0) == (space == types::Space::Id),
+            "cross-scope CodeView type/item namespace mismatch"
+        );
+        let merged = self.merged.context("missing cross-scope maps")?;
+        let map = merged.maps.get(scope.module).context("invalid CodeView import owner")?;
+        // The writer already emits LNK4099 for an unavailable type server.
+        // Preserve the importer's own debug information. A missing type
+        // becomes T_NOTTRANS and a missing item has no IPI record.
+        if map.records.is_empty() && merged.unusable.iter().any(|(i, _)| *i == scope.module) {
+            return Ok(if space == types::Space::Type { 7 } else { 0 });
+        }
+        map.remap(export & 0x7fff_ffff, space)
+    }
+}
+
 pub fn build_module_stream(
     par: &bald_par::Par,
     module: &Module<'_>,
@@ -16,13 +61,14 @@ pub fn build_module_stream(
 }
 
 /// [`build_module_stream`] with names keyed by any string type.
-pub fn build_module_stream_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+pub fn build_module_stream_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     par: &bald_par::Par,
     module: &Module<'_>,
     name_ids: &FxHashMap<K, impl Copy + Into<u32>>,
-    type_map: &types::Map,
+    type_map: impl Into<ModuleTypes<'a>>,
     ids: &types::Records,
 ) -> Result<ModuleStream> {
+    let type_map = type_map.into();
     let mut bytes = build_module_symbols(module)?;
     let capacity = module
         .codeview_symbols
@@ -78,4 +124,44 @@ fn build_module_symbols(module: &Module<'_>) -> Result<Vec<u8>> {
     }
 
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModuleTypes, types};
+    use bald_codeview_types::{FIRST, Index, Map, Space};
+    use bald_pdb_model::TypeImport;
+
+    #[test]
+    fn resolve_overlapping_type_and_item_indices_through_the_exporter() {
+        let exporter = Map {
+            records: vec![Index { space: Space::Type, value: FIRST + 4 }, Index { space: Space::Id, value: FIRST + 6 }]
+                .into(),
+            id_start: Some(1),
+        };
+        let local = Map::embedded(vec![Index { space: Space::Id, value: FIRST + 1 }]);
+        let mut merged = types::Merged {
+            maps: vec![local, exporter, Map::default()],
+            types: Default::default(),
+            ids: Default::default(),
+            unusable: Vec::new(),
+            servers: Vec::new(),
+        };
+        let imports = [vec![
+            TypeImport { module: 1, indices: vec![FIRST, 0x8000_0000 | FIRST] },
+            TypeImport { module: 2, indices: vec![FIRST, 0x8000_0000 | FIRST] },
+        ]];
+        let map = ModuleTypes::new(&merged, 0, &imports);
+        assert_eq!(map.remap(FIRST, Space::Id).unwrap(), FIRST + 1);
+        assert_eq!(map.remap(0x8000_0000, Space::Type).unwrap(), FIRST + 4);
+        assert_eq!(map.remap(0x8000_0001, Space::Id).unwrap(), FIRST + 6);
+        for bad in [0x8000_0000, 0x8000_0002, 0x8010_0001, 0x8020_0000] {
+            assert!(map.remap(bad, Space::Id).is_err());
+        }
+        merged.unusable.push((2, "missing compiler PDB".to_owned()));
+        let map = ModuleTypes::new(&merged, 0, &imports);
+        assert_eq!(map.remap(0x8010_0000, Space::Type).unwrap(), 7);
+        assert_eq!(map.remap(0x8010_0001, Space::Id).unwrap(), 0);
+        assert!(map.remap(0x8010_0002, Space::Id).is_err());
+    }
 }

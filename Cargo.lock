@@ -18412,6 +18412,8 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-par",
+ "bald-pdb-model",
  "rustc-hash",
 ]
 

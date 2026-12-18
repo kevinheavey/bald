@@ -73,7 +73,7 @@ fn put(bytes: &mut [u8], at: usize, value: u32) {
 const MAP: &[u8; 8] = b".bald$cv";
 const ORIGINAL: &[u8; 8] = b".ltcg$cv";
 
-fn debug_object(obj: &CoffObject<'_>, sections: &[usize], streams: Vec<Vec<u8>>) -> Result<Vec<u8>> {
+fn debug_object(obj: &CoffObject<'_>, sections: &[usize]) -> Result<Vec<u8>> {
     let count = sections.len() + 1;
     let big = count > 0xfeff;
     let header = if big { 56 } else { 20 };
@@ -100,8 +100,9 @@ fn debug_object(obj: &CoffObject<'_>, sections: &[usize], streams: Vec<Vec<u8>>)
         Ok(())
     };
     let mut map = Vec::new();
-    for (i, (&section, data)) in sections.iter().zip(streams).enumerate() {
-        append(i, obj.section_name_at(section), &data, 0x4210_0040)?;
+    for (i, &section) in sections.iter().enumerate() {
+        let data = obj.section_data(&obj.sections[section]);
+        append(i, obj.section_name_at(section), data, 0x4210_0040)?;
         map.extend_from_slice(&u32::try_from(section)?.to_le_bytes());
     }
     append(sections.len(), MAP, &map, IMAGE_SCN_LNK_REMOVE)?;
@@ -125,30 +126,58 @@ fn debug_object(obj: &CoffObject<'_>, sections: &[usize], streams: Vec<Vec<u8>>)
     Ok(out)
 }
 
-/// Retrieve the source of relocations for a split debug-only object.
-/// Require a unique original and validate every borrowed section number.
-pub fn source(objects: &[CoffObject<'_>], module: &CoffObject<'_>) -> Result<Option<(usize, Vec<usize>)>> {
-    let Some(last) = module.sections.last().filter(|s| &s.name == MAP) else { return Ok(None) };
-    let mut originals = objects.iter().enumerate().filter(|(_, o)| o.sections.iter().any(|s| &s.name == ORIGINAL));
-    let (index, original) = originals.next().context("missing LTCG debug owner")?;
-    ensure!(originals.next().is_none(), "ambiguous LTCG debug owner");
-    let map = module.section_data(last);
-    ensure!(map.len() == 4 * (module.sections.len() - 1), "invalid LTCG debug map");
-    let mut result = Vec::new();
-    for (i, entry) in map.as_chunks::<4>().0.iter().enumerate() {
-        let section = u32::from_le_bytes(*entry) as usize;
-        let header = original.sections.get(section).context("invalid LTCG debug section")?;
-        ensure!(
-            &header.name == ORIGINAL && matches!(module.section_name_at(i), SYMBOLS | TYPES),
-            "invalid LTCG debug owner"
-        );
-        ensure!(
-            module.section_name_at(i) == TYPES || header.size_of_raw_data == module.sections[i].size_of_raw_data,
-            "LTCG debug relocation size mismatch"
-        );
-        result.push(section);
+/// A C2 link emits one native object. Its split debug modules share
+/// that object's relocation tables, even when collected in parallel.
+pub struct Sources<'a> {
+    objects: &'a [CoffObject<'a>],
+    owner: bald_par::Once<Result<usize, &'static str>>,
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(objects: &'a [CoffObject<'a>]) -> Self {
+        Self { objects, owner: bald_par::Once::new() }
     }
-    Ok(Some((index, result)))
+
+    pub fn imports(&self, pdb_objects: &[usize]) -> Result<Vec<Vec<bald_pdb_model::TypeImport>>> {
+        if self.owner.get().is_none() {
+            return Ok(Vec::new());
+        }
+        scopes::imports(self.objects, pdb_objects)
+    }
+
+    /// Scan for a unique original once, only when a sidecar was seen.
+    /// Every borrowed section is still validated against that owner.
+    pub fn source(&self, module: &CoffObject<'_>) -> Result<Option<(usize, Vec<usize>)>> {
+        let Some(last) = module.sections.last().filter(|s| &s.name == MAP) else { return Ok(None) };
+        let index = (*self.owner.get_or_init(|| {
+            let mut owners =
+                self.objects.iter().enumerate().filter(|(_, o)| o.sections.iter().any(|s| &s.name == ORIGINAL));
+            let (index, _) = owners.next().ok_or("missing LTCG debug owner")?;
+            if owners.next().is_some() {
+                return Err("ambiguous LTCG debug owner");
+            }
+            Ok(index)
+        }))
+        .map_err(anyhow::Error::msg)?;
+        let original = &self.objects[index];
+        let map = module.section_data(last);
+        ensure!(map.len() == 4 * (module.sections.len() - 1), "invalid LTCG debug map");
+        let mut result = Vec::new();
+        for (i, entry) in map.as_chunks::<4>().0.iter().enumerate() {
+            let section = u32::from_le_bytes(*entry) as usize;
+            let header = original.sections.get(section).context("invalid LTCG debug section")?;
+            ensure!(
+                &header.name == ORIGINAL && matches!(module.section_name_at(i), SYMBOLS | TYPES),
+                "invalid LTCG debug owner"
+            );
+            ensure!(
+                header.size_of_raw_data == module.sections[i].size_of_raw_data,
+                "LTCG debug relocation size mismatch"
+            );
+            result.push(section);
+        }
+        Ok(Some((index, result)))
+    }
 }
 
 // An untouched IPDB refers to slots in the original IOBJ. C2 can issue
@@ -188,13 +217,9 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>) -> 
         Some(db) => groups(&obj, db)?,
         None => scopes::full_groups(&obj)?,
     };
-    let modules = scopes::modules(&obj, &units)?;
-    let mut parts = Vec::new();
-    for (i, sections) in units.iter().enumerate() {
-        let mut streams = sections.iter().map(|&s| obj.section_data(&obj.sections[s]).to_vec()).collect::<Vec<_>>();
-        scopes::resolve(&modules, i, &mut streams)?;
-        parts.push(debug_object(&obj, sections, streams)?);
-    }
+    // Keep cross-scope references intact until the PDB writer has both
+    // the embedded records and the external compiler PDBs' type maps.
+    let parts = units.iter().map(|sections| debug_object(&obj, sections)).collect::<Result<Vec<_>>>()?;
     // Preserve section numbers, including all original COMDAT associations.
     // The original streams must no longer reach the single-module collector.
     for section in units.into_iter().flatten() {
@@ -208,7 +233,7 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{CoffObject, SYMBOLS, groups, put, source};
+    use super::{CoffObject, SYMBOLS, Sources, groups, put};
 
     #[test]
     fn invalid_ipdb_ranges_and_layouts_fail_closed() {
@@ -231,7 +256,7 @@ mod tests {
         let obj = CoffObject::parse("owner", &data).unwrap();
         // Reuse an empty stream to exercise both encodings at the boundary.
         for count in [0xfefe, 0xfeff, 65536] {
-            let bytes = super::debug_object(&obj, &vec![0; count], vec![Vec::new(); count]).unwrap();
+            let bytes = super::debug_object(&obj, &vec![0; count]).unwrap();
             assert_eq!(bald_coff_archive::is_bigobj(&bytes), count >= 0xfeff);
             let part = CoffObject::parse("module", &bytes).unwrap();
             assert_eq!(part.sections.len(), count + 1);
@@ -253,15 +278,20 @@ mod tests {
         let mut debug = data.clone();
         debug[20..28].copy_from_slice(SYMBOLS);
         let input = CoffObject::parse("before", &debug).unwrap();
-        assert!(source(&[], &input).unwrap().is_none());
-        let mut bytes = super::debug_object(&input, &[0], vec![vec![0; 4]]).unwrap();
+        let empty = Sources::new(&[]);
+        assert!(empty.source(&input).unwrap().is_none());
+        assert!(empty.owner.get().is_none());
+        let mut bytes = super::debug_object(&input, &[0]).unwrap();
         let split = CoffObject::parse("split", &bytes).unwrap();
-        assert!(source(&[], &split).is_err());
+        assert!(empty.source(&split).is_err());
+        let duplicate = [CoffObject::parse("first", &data).unwrap(), CoffObject::parse("second", &data).unwrap()];
+        assert!(Sources::new(&duplicate).source(&split).is_err());
         let objects = [obj];
-        assert_eq!(source(&objects, &split).unwrap(), Some((0, vec![0])));
+        let sources = Sources::new(&objects);
+        assert_eq!(sources.source(&split).unwrap(), Some((0, vec![0])));
         drop(split);
         *bytes.last_mut().unwrap() = 1;
         let invalid = CoffObject::parse("invalid", &bytes).unwrap();
-        assert!(source(&objects, &invalid).is_err());
+        assert!(sources.source(&invalid).is_err());
     }
 }

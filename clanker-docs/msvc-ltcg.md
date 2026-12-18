@@ -185,12 +185,25 @@ object disables this reuse. When the IPDB still uses the previous symbol
 slots, Bald checks the new stream owners against the original object before
 using its module assignments for the new PDB.
 
+MSVC can inline a function from an object that uses a different compiler
+PDB. The [scope reader](../crates/bald-pe-msvc-ltcg/src/scopes.rs) matches
+each import to the exporting module and its local index. The
+[symbol writer](../crates/bald-pdb-symbols/src/lib.rs) translates that index
+through the exporting module's type or item map after type merging. This
+supports `/Z7`, `/Zi` with shared or separate compiler PDBs, and mixtures
+of both formats. The writer shares compiler PDB maps across modules.
+If a compiler PDB is unavailable, Bald issues `LNK4099` and preserves the
+other modules' debug information. References into the missing PDB use
+`T_NOTTRANS` for types and zero for unavailable item IDs.
+
 `scripts/probe-msvc-ltcg.py --direct-c2` compares a 101-function program
 with LINK before and after an edit. It checks C2's compilation counts,
 the executed result, failed links, damaged and missing files, output
 naming and, with `--pdbutil`, the debug information on a warm link.
-`--runtime --pdbutil` adds a two-module C++ test that checks two successive
-warm links for reuse and compares PDB record counts with LINK.
+`--runtime --pdbutil` adds two-module C++ tests with embedded types, mixed
+inputs and separate compiler PDBs. They check two successive warm links,
+compare PDB records and inlinee names with LINK, then remove a compiler PDB
+to test the warning and the surviving module's line information.
 
 ### Weak externals and large objects
 
@@ -321,10 +334,11 @@ at link time. Request the final PDB with `/debug:full`.
 An incremental object can contain many independent `.debug$T` streams.
 The [MSVC debug reader](../crates/bald-pe-msvc-ltcg/src/lib.rs) checks
 the format of C2's temporary `.ipdb`, associates the function and data
-records with modules, and builds a debug-only COFF input per module. It
-resolves cross-module references to inlined functions and imports their
-type dependencies. PDB relocation and dead-code filtering use the original
-object's local symbols, COMDAT associations and final placements.
+records with modules, and builds a debug-only COFF input per module.
+The PDB writer resolves cross-module references as on the direct backend.
+PDB relocation and dead-code filtering use the original object's local
+symbols, COMDAT associations and final placements. The collector locates
+the shared owner once and validates each module's section numbers.
 
 ### LINK backend limits
 
@@ -332,8 +346,8 @@ object's local symbols, COMDAT associations and final placements.
   x64 layouts 0x41b (19.16.27054), 0x41f (19.29–19.44, 19.50 and 19.51)
   and 0x420 (19.52–19.53). Format 0x41f has three x64 record layouts.
   The reader checks table spans against the selected record sizes.
-  x86 and ARM64 use target-specific strides. The `/Zi` test uses one shared
-  compiler PDB on x64.
+  x86 and ARM64 use target-specific strides. The LINK backend's automatic
+  `/Zi` probe uses one shared compiler PDB on x64.
 - Discovery depends on LINK's English search diagnostics and ordinary
   library filenames. Differing path aliases, case rules and name collisions
   can make the linkers select different files. Keep their search paths in
