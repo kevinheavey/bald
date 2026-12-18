@@ -15114,6 +15114,7 @@ dependencies = [
  "bald-test-support-par",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
 ]
 

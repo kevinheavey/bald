@@ -56,7 +56,16 @@ fn restore(staged: Option<&std::ffi::CStr>) {
     }
 }
 
-// Use a direct syscall in the signal handler, including on glibc.
+#[cfg(not(any(target_env = "gnu", target_arch = "x86")))]
+pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    // With nonempty flags both non-GNU Linux backends issue a direct syscall.
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).is_ok()
+}
+
+// First use in a signal handler must avoid both the glibc backend's dlsym
+// and the 32-bit x86 backend's potentially allocating vDSO lookup.
+#[cfg(any(target_env = "gnu", target_arch = "x86"))]
 pub(super) fn rename_new(from: &std::ffi::CStr, to: &std::ffi::CStr) -> bool {
     // SAFETY: both paths are NUL-terminated and live throughout the syscall.
     unsafe {

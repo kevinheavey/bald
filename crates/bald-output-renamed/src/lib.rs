@@ -64,14 +64,9 @@ fn rename_new(from: &Path, to: &Path) -> bool {
     }
     #[cfg(all(target_os = "linux", not(target_env = "gnu")))]
     {
-        // nix only exposes renameat2 on glibc. Keep the no-clobber check atomic.
-        use std::os::unix::ffi::OsStrExt as _;
-        let (Ok(from), Ok(to)) =
-            (std::ffi::CString::new(from.as_os_str().as_bytes()), std::ffi::CString::new(to.as_os_str().as_bytes()))
-        else {
-            return false;
-        };
-        interrupt::rename_new(&from, &to)
+        use nix::NixPath as _;
+        // Keep short paths on the stack, just as on glibc.
+        matches!(from.with_nix_path(|a| to.with_nix_path(|b| interrupt::rename_new(a, b))), Ok(Ok(true)))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -296,6 +291,20 @@ mod tests {
         assert_eq!(bald_input_cache_io::stat_path(&tmp).unwrap().1, expected);
         assert!(!rollback.put_back(par));
         assert!(tmp.exists() && !app.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rename_preserves_non_utf8_paths_and_rejects_embedded_nuls() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join(std::ffi::OsStr::from_bytes(b"app\xff"));
+        let to = dir.path().join("out");
+        std::fs::write(&from, b"previous").unwrap();
+        assert!(!super::rename_new(&from, &dir.path().join("out\0suffix")));
+        assert!(!to.exists());
+        assert!(super::rename_new(&from, &to));
+        assert_eq!(std::fs::read(to).unwrap(), b"previous");
     }
 
     #[test]
