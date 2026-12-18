@@ -279,6 +279,15 @@ Decisions and fixes from the pilot:
   (the reference replay passes only because LLD ignores the plugin); 1
   snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
   links on rerun.
+- **Replay after passes 4-7 (2026-12-18).** 334,000 Bald replays. 97,000 are
+  AMDGPU device-code links from ROCm (rocBLAS 91,500, rocSOLVER 4,000): Bald
+  links no AMDGPU (`unsupported machine 224`, or `--lto-CGO<n>`, which it
+  refuses on purpose). The dataset's `machine` column marks them; leave them
+  out of Bald comparisons. Of the host links, 43 succeed where LLD fails:
+  slim GCC LTO probes in LLD mode, which Bald links through GCC's plugin on
+  purpose (`clanker-docs/compatibility.md`) while ld.lld reports `undefined
+  symbol: main`. 3 aflplusplus links need LLVM 21's LLVMgold, which the replay
+  root lacks; the reference replay fails too.
 - **Linker.** LLD is the system linker through a shim; a package that fails is
   rebuilt with GNU ld, and both attempts' links are kept. LLD stops when
   `-L/usr/lib` (32-bit multilib) comes before the 64-bit directory, where GNU

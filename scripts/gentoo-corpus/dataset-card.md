@@ -70,6 +70,12 @@ searches the directories it names for shared inputs' own dependencies.
 | `relocatable` | `ld -r` |
 | `test`, `build-internal` | everything else |
 
+`machine` is the target: the ELF machine of the first ELF input (an
+archive's first ELF member), `amdgpu` for GPU device-code LTO links whose
+inputs are all bitcode, and `unknown` when no input is ELF. ROCm packages
+link tens of thousands of AMDGPU device-code objects (rocBLAS alone about
+90,000); filter on `machine` to study host links only.
+
 Every published case was restored into an empty sandbox (no build tree, no
 host libraries, no network) and relinked with its reference linker. Successful
 links reproduced the recorded output byte for byte (`replay_status =

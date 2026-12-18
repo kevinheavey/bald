@@ -112,6 +112,55 @@ def case_id(rec: dict) -> str:
         key["env"] = linker_env(rec)
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:24]
 
+# ELF e_machine names for the `machine` column.
+MACHINES = {3: "i386", 8: "mips", 20: "ppc", 21: "ppc64", 22: "s390", 40: "arm", 62: "x86-64",
+            183: "aarch64", 224: "amdgpu", 243: "riscv", 247: "bpf", 258: "loongarch"}
+_MACHINE_CACHE: dict[str, str | None] = {}
+
+
+def _head(store: Path, digest: str, size: int) -> bytes:
+    """The first SIZE bytes of a store object."""
+    import zstandard
+    with open(store / digest[:2] / f"{digest}.zst", "rb") as f:
+        return zstandard.ZstdDecompressor().stream_reader(f).read(size)
+
+
+def _elf_machine(head: bytes) -> str | None:
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        return None
+    m = int.from_bytes(head[18:20], "little" if head[5] == 1 else "big")
+    return MACHINES.get(m, f"em-{m}")
+
+
+def object_machine(store: Path, digest: str) -> str | None:
+    """The ELF machine of an object, or of an archive's first ELF member."""
+    if digest in _MACHINE_CACHE:
+        return _MACHINE_CACHE[digest]
+    head = _head(store, digest, 64)
+    machine = _elf_machine(head)
+    if machine is None and head.startswith(b"!<arch>\n"):
+        data = _head(store, digest, 1 << 20)
+        pos = 8
+        while machine is None and pos + 60 <= len(data):
+            field = data[pos + 48:pos + 58].split()
+            size = int(field[0]) if field else 0
+            machine = _elf_machine(data[pos + 60:pos + 80])
+            pos += 60 + size + (size & 1)
+    _MACHINE_CACHE[digest] = machine
+    return machine
+
+
+def link_machine(rec: dict, inputs: list[dict], store: Path) -> str:
+    """The target machine of a link: its first ELF input's, or AMDGPU for
+    device-code LTO links whose inputs are all bitcode."""
+    for i in inputs:
+        if not i.get("response_file") and (m := object_machine(store, i["sha256"])):
+            return m
+    text = " ".join(rec["args"])
+    if "mcpu=gfx" in text or "amdgcn" in text:
+        return "amdgpu"
+    return "unknown"
+
 
 def link_role(rec: dict, shipped_ids: set[str]) -> str:
     out = rec.get("output", "a.out")
@@ -513,7 +562,8 @@ def main() -> int:
                     pkg_objects[done["cp"]].add(i["sha256"])
                 case_rows.append({
                     "case_id": cid, "cp": done["cp"], "cpv": done["cpv"], "attempt": mode,
-                    "flavor": rec["flavor"], "argv0": rec["argv0"], "args": rec["args"],
+                    "flavor": rec["flavor"],
+                    "machine": link_machine(rec, input_rows, args.store), "argv0": rec["argv0"], "args": rec["args"],
                     "cwd": rec["cwd"], "output": rec.get("output", ""),
                     "role": link_role(rec, shipped), "exit": rec["exit"],
                     "output_kind": rec.get("output_kind"), "output_sha256": rec.get("output_sha256"),
