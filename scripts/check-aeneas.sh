@@ -83,7 +83,12 @@ control() {
     compile DynImportsMir.lean
     cp "$v/DynLayoutMir.lean" .
     compile DynLayoutMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash; do
+    cp "$v"/Dyn{Emit,PltX86}Mir.lean .
+    compile DynEmitMir.lean
+    compile DynPltX86Mir.lean
+    compile ElfExpr.lean
+    compile RelaFields.lean
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }

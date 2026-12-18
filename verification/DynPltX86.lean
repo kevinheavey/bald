@@ -1,3 +1,4 @@
+import DynEmit
 import DynPltX86Mir
 namespace Relr.Dynamic.PltX86
 

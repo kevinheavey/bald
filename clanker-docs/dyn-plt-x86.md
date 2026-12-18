@@ -13,7 +13,7 @@ through the loader's resolver word.
 
 ## Projection of the Rust writers
 
-[The extractor](../verification/dyn_plt_x86.py) builds dev MIR for
+[Aeneas](../verification/aeneas/control/emit.txt) exports typed writes from
 `bald-output-dyn-tables` and checks the complete normal block graphs
 for the [classic writer and reach test](../crates/bald-output-dyn-tables/src/plt.rs)
 and [split IBT writer](../crates/bald-output-dyn-tables/src/plt/split_ibt.rs).
@@ -22,18 +22,20 @@ split IBT for x86 with landing pads. Its two sections have different
 base addresses. The separate single-section IBT helper projected by
 [DynEmit](../verification/DynEmit.lean) is not the writer used here.
 
-The projection extracts the literal opcode stores, array templates,
+[Lean](../verification/aeneas/control/Plt.lean) reads the literal opcode stores, array templates,
 patch offsets, little-endian operand expressions and output locations.
 It checks adjacency before coalescing the classic partial stores. It
 recovers split IBT's Rela fields directly and uses the existing
 `Emit.Mir.fields` projection of `jump_slot` for classic entries.
-[DynPltX86Mir](../verification/DynPltX86Mir.lean) records the generated
-functions. The layout, dynamic symbol indices and symbol enumeration
+[DynPltX86Mir](../verification/DynPltX86Mir.lean) records the shared
+contract. The layout, dynamic symbol indices and symbol enumeration
 order are inputs. The projection assumes successful indexing and
 checked arithmetic, untruncated offsets on a 64-bit host, and the
 contracts of the little-endian, POD copy and iterator operations.
 Graph hashes detect changes outside the translated expressions.
-Correctness of the Python translator and rustc is a trust boundary.
+Trust extends to rustc, Charon, Aeneas and the named operand cuts.
+The PLT ordinal fits u32 and the header assumes the reserved GOT
+words have representable addresses.
 
 ## Theorems
 
@@ -77,11 +79,11 @@ target execution and CET enforcement are outside this result.
 With the verification modules on LEAN_PATH, run from the checkout.
 
 ```sh
-python3 verification/dyn_plt_x86.py --check
-python3 verification/dyn_plt_x86.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_plt_x86_native.py --linker target/debug/bald-elf
 ```
 
-The first command checks generated Lean and tests eight MIR mutations
+The first command checks the proofs and tests eight operand mutations
 through the projector independently of the graph pins. The second uses
 the GNU flavor of Bald to build 16 DSOs with 1, 2, 29 and 257 imported
 functions in all four mark and IBT combinations. The driver obtains
@@ -102,7 +104,7 @@ byte contract for the eager and lazy x86-64 retpolines in
 [bald-x86-retpoline](../crates/bald-x86-retpoline/src/lib.rs) and
 [the GNU TLS resolver](../crates/bald-output-dyn-tables/src/plt/tlsdesc.rs).
 These encodings are specified manually and compared with actual files.
-The ordinary writer's MIR projection above has a separate scope.
+The ordinary writer's Aeneas projection above has a separate scope.
 
 The proof reads the signed displacements out of the byte lists. Given
 representable displacements and an index below 2³¹, it recovers the GOT

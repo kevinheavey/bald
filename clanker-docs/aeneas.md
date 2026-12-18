@@ -44,6 +44,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
   dimensions and the total table size have functional proofs. The writer
   checks use the actual Aeneas operands for every per-export calculation.
+* The [x86-64 relocation](dyn-emit.md) checks prove field equations
+  for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
+  read the classic stores and split IBT patches, including displacements,
+  GOT initializers, file offsets and marked jump records.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

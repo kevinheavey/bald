@@ -1,17 +1,19 @@
 # From Bald's dynamic writers to loader memory
 
-[The translator](../verification/dyn_emit.py) reads dev MIR from the
-production crates `bald-output-dyn-records`, `bald-output-dyn-relocs`,
-`bald-output-plt` and `bald-output-dyn-tables`. It follows the reaching
-definitions at 20 successful x86-64 RELA construction paths and the
-eight lifecycle tag pushes. It extracts both PLT writers' initial GOT
-stores, the generic RELA store width and cursor increment. It checks
-the PLT and homogeneous TLS strides against the generic writer.
+The Aeneas [manifest](../verification/aeneas/control/emit.txt) selects
+the production writers, x86-64 architecture table, getters and constants.
+[RelaFields](../verification/aeneas/control/RelaFields.lean) follows
+typed writes from the iterator and layout inputs to all three fields
+of each RELA record. It also follows the arguments of both calls to
+`jump_slot` and the initial GOT stores. [Emit](../verification/aeneas/control/Emit.lean)
+checks the eight lifecycle pushes, the dynamic record constructor and
+the generic and homogeneous TLS strides. [Plt](../verification/aeneas/control/Plt.lean)
+checks the PLT writers' strides.
 
 ## Verified statements
 
 [DynEmit](../verification/DynEmit.lean) compares the
-[generated expressions](../verification/DynEmitMir.lean) with independent
+[shared expressions](../verification/DynEmitMir.lean) with independent
 ABI equations. The cases include the COPY constructor shared by primary
 and alias records, IRELATIVE for IPLT, GOT and input addresses,
 JUMP_SLOT for classic and IBT entries with and without marking, and
@@ -53,16 +55,17 @@ in reverse before the direct finalizer.
 
 ## Evidence and scope
 
-The numbered MIR inputs denote values already selected by the writer's
+The numbered Aeneas inputs denote values already selected by the writer's
 control flow, including layout addresses, indices and resolver values.
-The translator follows integer expressions from those inputs, reads
-ABI field order from the Rust declarations, and looks up constants via
-the x86-64 architecture table. Reviewed normal-block fingerprints guard
+Lean evaluates the selected integer expressions and reads constructor
+fields in declaration order. The lookup checks the getter, the position
+in the x86-64 initializer and the referenced ELF constant. Reviewed normal-block fingerprints guard
 the selected paths and unprojected branches. A fingerprint detects
 source drift. It provides no proof of branch reachability or of the
 layout and symbol selection that produced the inputs.
 
-Trust extends to rustc, the MIR projection, successful checked arithmetic,
+Trust extends to rustc, Charon, the Aeneas projection, the x86-64
+architecture choice and eight-byte word, successful checked arithmetic,
 valid Rust argument widths, enumeration and index getters, and the
 little-endian POD copy contract. Signed addends use their 64-bit bit
 patterns. The image theorems require agreement between the supplied
@@ -72,13 +75,13 @@ accepts a marked PLT addend when it locates a supported jump in the
 object’s declared PLT. Execution of resolver or callback machine code
 is outside these writer proofs.
 
-Run `python3 verification/dyn_emit.py --check` to rebuild all four MIR
-inputs, compare generated Lean, and challenge the projection with 21
+Run `scripts/check-aeneas.sh /path/to/aeneas` to regenerate the
+programs, check the theorems and challenge the projection with 21
 mutations. They include changed shift counts, type selectors, addends,
 slot locations, the initial trampoline, ranges and tag values.
 
 With the compiled Lean modules on `LEAN_PATH`, run
-`python3 verification/dyn_emit.py --linker target/debug/bald-elf`.
+`python3 verification/dyn_emit_native.py --linker target/debug/bald-elf`.
 The fixture links a consumer with local and imported IFUNCs, imported
 TLS, copied data and all eight hook tags. The
 [Lean replay](../verification/DynEmitReplay.lean) receives section

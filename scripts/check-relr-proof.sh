@@ -106,10 +106,8 @@ check_dynamic_mir() {
     python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
     python3 verification/dyn_requirements.py
-    python3 verification/dyn_emit.py --check
     python3 verification/dyn_flow.py --check
     python3 verification/dyn_select.py
-    python3 verification/dyn_plt_x86.py --check
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_tls_layout.py --check
     python3 verification/dyn_wire.py --replay
@@ -223,11 +221,11 @@ check_dynamic_images() {
         python3 verification/dyn_variant.py --linker "$linker"
     ) &
     links=$!
-    python3 verification/dyn_emit.py --linker "$linker"
+    python3 verification/dyn_emit_native.py --linker "$linker"
     python3 verification/dyn_flow_file.py --linker "$linker"
     python3 verification/dyn_flow_input.py --linker "$linker"
     python3 verification/dyn_index_native.py --linker "$linker"
-    python3 verification/dyn_plt_x86.py --linker "$linker"
+    python3 verification/dyn_plt_x86_native.py --linker "$linker"
     python3 verification/dyn_plt_extra.py --linker "$linker"
     python3 verification/dyn_plt_arch.py --linker "$linker"
     python3 verification/dyn_tls_layout.py --linker "$linker"

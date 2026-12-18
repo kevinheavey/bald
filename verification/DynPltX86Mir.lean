@@ -1,5 +1,5 @@
--- Generated from the normal Rust dev MIR by dyn_plt_x86.py.
-import DynEmit
+-- x86-64 PLT contract checked against Aeneas in control/Plt.lean.
+import DynEmitMir
 
 namespace Relr.Dynamic.PltX86
 

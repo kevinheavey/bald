@@ -1,4 +1,4 @@
--- Generated from production dev MIR by verification/dyn_emit.py.
+-- ELF64 emission contract checked against Aeneas in control/Emit.lean.
 import DynWriterMir
 
 namespace Relr.Dynamic.Emit
@@ -68,12 +68,12 @@ def gotWord (got plt i : Nat) : Bool → Nat × Nat
 def hooks (h : Hooks) : List (Nat × Nat) :=
   (h.init.toList.map fun x => (12, x)) ++
   (h.fini.toList.map fun x => (13, x)) ++
-  (h.pre.toList.bind fun x => [(32, x.1), (33, x.2)]) ++
-  (h.ctors.toList.bind fun x => [(25, x.1), (27, x.2)]) ++
-  (h.dtors.toList.bind fun x => [(26, x.1), (28, x.2)])
+  (h.pre.toList.foldr (fun x tail => (32, x.1) :: (33, x.2) :: tail) []) ++
+  (h.ctors.toList.foldr (fun x tail => (25, x.1) :: (27, x.2) :: tail) []) ++
+  (h.dtors.toList.foldr (fun x tail => (26, x.1) :: (28, x.2) :: tail) [])
 
 def dynamic (ds : List (Nat × Nat)) :=
-  serialize 8 false (ds.bind fun d => [d.1, d.2])
+  serialize 8 false (ds.foldr (fun d tail => d.1 :: d.2 :: tail) [])
 
 end Mir
 end Relr.Dynamic.Emit
