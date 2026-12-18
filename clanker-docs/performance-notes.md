@@ -3797,3 +3797,81 @@ Warm relinks, 2026-12-17:
   326 -> 313 ms (31 rounds, identical output); typst's commit series
   full arm 0.979, incremental 0.990; rust-analyzer's (whose 634 MB
   incremental image had four) level.
+
+## LTO plugin loading in ELF links (Ryzen 9 7950X3D, 2026-12-18)
+
+Issue #48 asked how much of an ELF LTO link loading accounts for. Inputs:
+a tiny C++ program (one translation unit) and the scorecard's 300-unit
+C++ program, as GCC 13 LTO (`liblto_plugin`, `-flto=auto`) and as Clang 18
+full LTO and ThinLTO (`LLVMgold.so`, which pulls in the 123 MB
+`libLLVM.so.18.1`), plus native controls; bald-elf at 9a26364605,
+`BALD_CACHE=0`, fresh processes. End-to-end times are medians of 8
+uninstrumented runs; "plugin cold" first evicts only the plugin and its
+libraries from the page cache (`POSIX_FADV_DONTNEED`). `dlopen` and
+`onload` were timed with perf uprobes in separate runs, the plugin host's
+CPU samples inside `dlopen` classified by DSO and loader function, and
+subprocess lifetimes taken from exec and `exit_group` events.
+
+| Link | Warm ms | Plugin cold ms | `dlopen` warm / cold ms | `onload` ms |
+| --- | ---: | ---: | ---: | ---: |
+| Native, tiny / 300 units | 3.8 / 4.7 | | | |
+| GCC LTO, tiny | 56-59 | 80-83 | 0.12 / 0.5 | 0.01 |
+| GCC LTO, 300 units | 996 | 1,015 | 0.13 / 0.5 | 0.01 |
+| Clang full LTO, tiny, GNU mode / ld.lld mode | 30.3 / 43.1 | 104 / 114 | 9.5 / 7.6 | 0.7 / 0.5 |
+| Clang ThinLTO, tiny, GNU / ld.lld | 36.7 / 48.1 | 108 / 117 | 10.1 / 7.4 | 0.7 / 0.5 |
+| Clang full LTO, 300 units, GNU / ld.lld | 2,733 / 2,708 | 2,827 / 2,798 | 11.0 / 7.8 | 0.8 / 0.5 |
+| Clang ThinLTO, 300 units, GNU / ld.lld | 1,082 / 1,098 | 1,157 / 1,168 | 10.8 / 7.6 | 0.8 / 0.5 |
+
+- GCC's plugin costs nothing worth pursuing: 0.12 ms to load, 0.5 ms
+  cold. The link is lto-wrapper, the driver and `lto1` processes (WPA,
+  LTRANS, `as`).
+- Loading LLVMgold takes 7.5-11 ms warm: about a quarter of a tiny Clang
+  LTO link and under 1% of the 300-unit ones. In `dlopen`, about 60% of
+  the samples are the kernel (mapping and faulting `libLLVM`), 20% symbol
+  lookup, 10% relocation, 5-7% `libLLVM`'s initializers. Nothing short of
+  a modified loader or a prelinked LLVM removes that on a stock system.
+- Plugin-cold links take 60-90 ms longer, mostly paid as later faults on
+  `libLLVM`'s code during code generation, not in `dlopen`. In ld.lld
+  mode the cold `dlopen` is short because the probe below has just paged
+  `libLLVM` in through `clang`.
+- ld.lld mode (bald-elf's default, and what `-fuse-ld=lld` gets) finds the
+  plugin by running `clang -print-file-name=LLVMgold.so`
+  (`bald_gcc_lto_discovery::installed_llvm_plugin`), since LLD-mode drivers
+  pass no `-plugin`. That process takes 11-13.5 ms, starts 3 ms into the
+  link and holds it up, and the plugin host is then a fresh exec rather
+  than the prestarted fork: tiny Clang LTO links take 43-48 ms against
+  30-37 ms in GNU mode. Starting the probe earlier could hide at most the
+  3 ms before it; removing it needs the answer without running `clang`,
+  for example remembered across links per `clang` binary.
+- The prestarted (forked) plugin host inherited the link's
+  `M_ARENA_MAX=1`. ThinLTO's backend threads then shared one malloc
+  arena: the 300-unit GNU-mode link took 1,750 ms with 523,000 context
+  switches. Fixed in 9a26364605 (1,082 ms).
+- The forked host's `dlopen` takes 2-3 ms longer than an exec'd host's,
+  with more samples in symbol lookup; not investigated further.
+
+## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
+
+Issue #47 asked whether a static bald-elf starts faster. bald-elf built
+with `-C target-feature=+crt-static -C relocation-model=static` (glibc's
+`libc.a`, GCC's `crtbeginT.o`, the hot-function order applied) against the
+stock dynamic non-PIE build of the same source:
+
+- `--version`: 1.11 ms against 0.74 ms (medians of 300 interleaved runs).
+  A third of the static binary's cycles there are
+  `classify_object_over_fdes` and `read_encoded_value_with_base`, called
+  from `__register_frame_info` in `crtbeginT.o`'s `frame_dummy`: GCC 13's
+  libgcc sorts every FDE of the 55 MB of code into its lookup tree at
+  registration, about 0.35 ms each start. The loader work the static build
+  saves is smaller than that.
+- Links (scorecard, 16 paired rounds): musl and archive-01 5-8% slower,
+  cxx-release 2-6% slower, shared-dso and rust-release within 1-5%
+  either way.
+- Correctness: native links and GCC's plugin worked, but the LLVMgold
+  plugin host crashed (SIGSEGV) loading the plugin: static glibc cannot
+  `dlopen` a library that needs `libc.so.6`, as LLVMgold, through
+  `libLLVM` and `libstdc++`, does.
+
+So there is no supported static configuration to adopt. Substituting
+`crtbegin.o` for `crtbeginT.o` skips the registration but has no
+correctness guarantee for unwinding, and does not fix plugin loading.
