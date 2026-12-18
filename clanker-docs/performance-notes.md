@@ -3091,6 +3091,15 @@ went through with closures that size took 200-260 ms against ~190 for a
 full link, so the 15% threshold is about right. The cost is reaching the
 refusal.
 
+The ledger's own numbers on typst (a probe printing each settle) match
+the bench's paired times: patches +25 to +130 ms against its full-link
+estimate (measured against the full arm: +43 to +68 where compared),
+refusals -80 to -125, resting links' in-place attempts -33 to -52 each.
+So it is right to pause typst most of the time; the loss is what each
+attempt costs, not the policy. Change detection itself is cheap when
+too much changed (it gives up in ~5 ms with 130+ candidates) and 13-35
+ms when it hashes what an attempt then uses (xxh3 already).
+
 Series bench artifact (fixed in 0f65856108): Clang runs the script as
 the linker, and the arms run one after another in rotating order. After
 a 20-second typst compile on a 16 GB Mac, ~0.9 GB of the link's unchanged
@@ -3103,7 +3112,14 @@ build pays that read in its link whichever linker it runs.
 
 The typst series' target directory grew by ~150 GB a day (a build-script
 directory with its output per rebuilt commit) and filled the disk twice.
-60ef59e8b5 keeps each package's newest four.
+60ef59e8b5 kept each package's newest four build directories; that
+matched nothing in Cargo's newer `build/<package>/<hash>/` layout, and
+when ac75f3e80c made it match, it deleted directories still in use (a
+package has several) and Cargo rebuilt ~130 crates a step, changing what
+the series measures. Runs between ac75f3e80c and 5cb6f44e81 are void.
+The growth was rustc's per-codegen-unit objects beside each rlib on
+macOS (13,315, 4.4 GB, beside typst-library's), new names every compile:
+5cb6f44e81 deletes only those older than their rlib.
 
 Two other changes from that evening:
 - The state and tables are now read ahead only for the general patch,
