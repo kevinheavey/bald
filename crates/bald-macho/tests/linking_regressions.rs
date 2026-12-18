@@ -444,3 +444,27 @@ _descriptor: .quad __tlv_bootstrap,0,_value
     assert_eq!(pointer(&image, "_ptr", 0), sym_addr(&image, "_ptr") + 8);
     assert_eq!(pointer(&image, "_descriptor", 16), 0);
 }
+
+#[test]
+fn a_large_bss_only_requires_islands_for_distant_destinations() {
+    let Some(t) = Md::with_tools_quiet() else { return };
+    let caller = t.cc("near.s", ".text\n.globl _main\n_main: bl _near\nret\n.zerofill __DATA,__bss,_gap,0xa000000\n");
+    let near = t.cc("target.s", ".text\n.globl _near\n_near: ret\n");
+    let far = t.cc("far.s", ".section __FAR,__far,regular,pure_instructions\n.globl _far\n_far: b _main\n");
+    let flags = ["-static", "-e", "_main", "--no-incremental"];
+    for (i, objects) in [vec![caller.as_path(), near.as_path()], vec![caller.as_path(), near.as_path(), far.as_path()]]
+        .iter()
+        .enumerate()
+    {
+        let image = linked(&t, &format!("islands-{i}"), "arm64", objects, &flags);
+        let bytes = std::fs::read(&image).unwrap();
+        assert_eq!(section(&bytes, "__text").unwrap().size, 12);
+        if i == 1 {
+            let far = section(&bytes, "__far").unwrap();
+            assert_eq!(far.size, 16);
+            let code = read_at_vmaddr(&bytes, far.address, 16).unwrap();
+            assert_eq!(Le::get_at::<u32>(&code, 0), 0x14000001);
+            assert_eq!(Le::get_at::<u32>(&code, 12), 0xd61f0200);
+        }
+    }
+}

@@ -414,27 +414,27 @@ pub fn link<'link>(
              through functions without __eh_frame entries",
         ));
     }
-    let thunks = if arch == bald_macho_core::Arch::Arm64 {
-        bald_macho_thunks::plan(par, &objects, &object_names, &mut out_secs, &mut placements)?
-    } else {
-        bald_macho_thunks::BranchThunks::default()
-    };
+    let mut islands = bald_macho_thunks::Planner::default();
     // Discovery reserved __unwind_info for every live record and every FDE
     // and an end for each. With atoms placed, the entries are known by
-    // place, as relocation encodes them; patch links keep the reserve.
-    if let Some(section) = synthetic.unwind
-        && !opts.header.incremental
-        && let Some(arch) = arch.as_64()
-    {
-        let (entries, lsdas) = bald_macho_unwind_write::bound::entry_bound(par, arch, &objects, &placements, &folds);
+    // place, as relocation encodes them; patch links keep the reserve. An
+    // island between two functions keeps the first one's end: count again
+    // once islands are placed.
+    let unwind_reserve = (synthetic.unwind.filter(|_| !opts.header.incremental))
+        .zip(arch.as_64())
+        .map(|(section, arch)| (section, out_secs[section.index()].extent, arch));
+    let size_unwind = |out_secs: &mut [bald_macho_core::OutSec],
+                       placements: &bald_macho_core::MachoPlacements|
+     -> Result<()> {
+        let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
+        let (entries, lsdas) = bald_macho_unwind_write::bound::entry_bound(par, arch, &objects, placements, &folds);
         let size = u64::try_from(bald_macho_unwind::section_size(entries, lsdas, pers_names.len())?)?;
-        let extent = &mut out_secs[section.index()].extent;
-        if size > 0 && size < extent.allocated() {
-            *extent = size.into();
-        }
-    }
+        out_secs[section.index()].extent = if size > 0 && size < reserve.allocated() { size.into() } else { reserve };
+        Ok(())
+    };
+    size_unwind(&mut out_secs, &placements)?;
     // x86_64 and arm64 GOT loads may need a slot the placed image proves.
-    let far_got =matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
+    let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);
     let mut original_extents =
         (far_got && opts.header.incremental).then(|| out_secs.iter().map(|s| s.extent).collect::<Vec<_>>());
     let layout = loop {
@@ -473,6 +473,35 @@ pub fn link<'link>(
                 bald_macho_discover::far_got::Slots { imports: &got_names, local: &mut local_got },
             ) == 0
         {
+            if arch == Arch::Arm64
+                && islands.extend(
+                    bald_macho_thunks::Inputs {
+                        objects: &objects,
+                        object_names: &object_names,
+                        globals: &globals,
+                        stubs: [
+                            bald_macho_thunks::Stubs {
+                                section: synthetic.stubs,
+                                names: &stub_names,
+                                base: 0,
+                                stride: stub_size,
+                            },
+                            bald_macho_thunks::Stubs {
+                                section: synthetic.objc_stubs,
+                                names: &objc_stub_names,
+                                base: synthetic.objc_stubs_base,
+                                stride: synthetic.objc_encoding.stride(),
+                            },
+                        ],
+                    },
+                    &mut out_secs,
+                    &mut placements,
+                    original_extents.as_deref_mut(),
+                )?
+            {
+                size_unwind(&mut out_secs, &placements)?;
+                continue;
+            }
             break image;
         }
         // Replan until GOT growth creates no further out-of-range loads.
@@ -492,6 +521,7 @@ pub fn link<'link>(
             *sizes = out_secs.iter().map(|s| s.extent).collect();
         }
     };
+    let thunks = islands.finish();
     // __PAGEZERO and __TEXT, then the data segments, for segment$ bounds.
     let mut segments: Vec<(&str, u64, u64)> = vec![("__TEXT", base, layout.text_vmsize)];
     if !dylib && base > 0 {

@@ -9,7 +9,7 @@
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 
-use bald_macho_core::{MachoPlacements, OutSec};
+use bald_macho_core::{Def, MachoPlacements, OutSec, Placement, SectionExtent};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, OutputSectionId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, ObjectNames};
@@ -158,149 +158,247 @@ fn island_shift(islands: &[(u64, u64)], offset: u64) -> u64 {
     before.checked_sub(1).map_or(0, |index| islands[index].1)
 }
 
-/// Plan the thunks of an arm64 image whose sections are sized but not yet
-/// placed, inserting each island into its output section and moving the
-/// atoms after it. An image too small for any branch to fall short gets
-/// none.
-pub fn plan(
-    par: &bald_par::Par,
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    out_secs: &mut [OutSec],
-    placements: &mut MachoPlacements,
-) -> Result<BranchThunks> {
-    // Bound the space needed before collecting sites. Each relocation can
-    // create at most one thunk in the exact span check below.
-    let span = out_secs.iter().fold(0u64, |span, section| {
-        let alignment = 1u64.checked_shl(section.align_pow2).unwrap_or(u64::MAX);
-        span.saturating_add(section.extent.allocated()).saturating_add(alignment.max(1 << 14))
-    });
-    if span < REACH {
-        let mut remaining = (REACH - 1 - span) / (THUNK_SIZE * 2);
-        // Only branch sites take thunks, and every input's branches bound
-        // the placed atoms'. Counting them object by object, in parallel,
-        // avoids visiting every placed atom serially.
-        let branches: usize = {
-            use rayon::prelude::*;
-            (par.iter(objects))
-                .map(|object| {
-                    (object.sections.iter().flat_map(|section| &section.relocs))
-                        .filter(|relocation| relocation.r_type() == ARM64_RELOC_BRANCH26)
-                        .count()
-                })
-                .sum()
-        };
-        if branches as u64 <= remaining {
-            return Ok(BranchThunks::default());
+/// Stub offsets are relative to their section in each provisional layout.
+pub struct Stubs<'a> {
+    pub section: Option<OutputSectionId>,
+    pub names: &'a [NameId],
+    pub base: u64,
+    pub stride: usize,
+}
+
+pub struct Inputs<'a> {
+    pub objects: &'a [MachoObject<'a>],
+    pub object_names: &'a ObjectNames,
+    pub globals: &'a FxHashMap<NameId, Def>,
+    pub stubs: [Stubs<'a>; 2],
+}
+
+struct SavedSection {
+    index: usize,
+    extent: SectionExtent,
+    parts: Vec<(AtomId, u64)>,
+}
+
+/// A round only adds sites. Keep pre-island offsets for the sections that
+/// actually grew so a later round never inserts an island on top of another.
+#[derive(Default)]
+pub struct Planner {
+    thunks: BranchThunks,
+    sections: Vec<SavedSection>,
+    moved: Vec<(AtomId, Placement)>,
+    rounds: usize,
+}
+
+fn destination(
+    target: Target,
+    inputs: &Inputs<'_>,
+    stubs: &FxHashMap<NameId, u64>,
+    sections: &[OutSec],
+    placements: &MachoPlacements,
+) -> Option<u64> {
+    let (obj, sect, value) = match target {
+        Target::Name(name) => {
+            if let Some(&address) = stubs.get(&name) {
+                return Some(address);
+            }
+            // Absolute and synthetic definitions can still change during
+            // address assignment. Keep a conservative slot in that case.
+            let Def::Section { obj, sect, value } = *inputs.globals.get(&name)? else { return None };
+            (obj, sect, value)
         }
-        let fits = out_secs.iter().filter(|section| !section.zerofill).all(|section| {
-            section.parts.iter().all(|&(atom, _)| {
-                let input = &objects[atom.object().index()].sections[atom.section().index()];
-                let count = input.relocs.len() as u64;
-                if count > remaining {
-                    return false;
-                }
-                remaining -= count;
-                true
-            })
-        });
-        if fits {
-            return Ok(BranchThunks::default());
+        Target::Local(obj, symbol, 0) => {
+            let object = &inputs.objects[obj.index()];
+            let nlist = object.symbols.get(symbol.index())?;
+            if !nlist.is_defined_sect() {
+                return None;
+            }
+            (obj, object.sym_sect[symbol.index()], nlist.n_value)
         }
+        // A nonzero addend may cross atom boundaries.
+        Target::Local(..) | Target::Unique(..) => return None,
+    };
+    let atom = AtomId::new(obj, sect);
+    let placement = placements.get(atom)?;
+    let offset = value.checked_sub(inputs.objects[obj.index()].sections[sect.index()].addr)?;
+    sections[placement.out_sec.index()].addr.checked_add(placement.offset)?.checked_add(offset)
+}
+
+fn reaches(place: u64, target: u64) -> bool {
+    let distance = i128::from(target) - i128::from(place);
+    (-i128::from(REACH)..i128::from(REACH)).contains(&distance)
+}
+
+impl Planner {
+    pub fn finish(self) -> BranchThunks {
+        self.thunks
     }
-    let mut by_section: Vec<Vec<(u64, AtomId, Vec<Site>)>> = Vec::new();
-    let mut site_count = 0u64;
-    for section in out_secs.iter() {
-        let mut parts = Vec::new();
-        if !section.zerofill {
-            for &(atom, offset) in &section.parts {
-                let sites = sites(&objects[atom.object().index()], object_names, atom);
-                site_count += sites.len() as u64;
-                if !sites.is_empty() {
-                    parts.push((offset, atom, sites));
+
+    /// Called after layout and GOT growth. Return true when placement
+    /// changed, so every branch is checked against the new addresses.
+    pub fn extend(
+        &mut self,
+        inputs: Inputs<'_>,
+        out_secs: &mut [OutSec],
+        placements: &mut MachoPlacements,
+        original: Option<&mut [SectionExtent]>,
+    ) -> Result<bool> {
+        let mut low = u64::MAX;
+        let mut high = 0;
+        for section in out_secs.iter() {
+            low = low.min(section.addr);
+            high = high.max(section.addr.saturating_add(section.extent.allocated()));
+        }
+        if high.saturating_sub(low) < REACH {
+            return Ok(false);
+        }
+        let mut stubs = FxHashMap::default();
+        for group in &inputs.stubs {
+            if let Some(section) = group.section {
+                let base = out_secs[section.index()].addr + group.base;
+                for (i, &name) in group.names.iter().enumerate() {
+                    stubs.insert(name, base + (i * group.stride) as u64);
                 }
             }
         }
-        parts.sort_unstable_by_key(|&(offset, ..)| offset);
-        by_section.push(parts);
-    }
-    // Every two addresses a branch joins lie within this span, segment
-    // padding and the thunks themselves included.
-    let span = span.saturating_add(site_count.saturating_mul(THUNK_SIZE * 2));
-    let mut thunks = BranchThunks::default();
-    if span < REACH {
-        return Ok(thunks);
-    }
-    for (index, parts) in by_section.into_iter().enumerate() {
-        if parts.is_empty() {
-            continue;
-        }
-        let out_sec = OutputSectionId::from_usize_unchecked(index);
-        let alignment = 1u64
-            .checked_shl(out_secs[index].align_pow2)
-            .context("Mach-O section alignment exponent is too large")?
-            .max(4);
-        // The latest thunk for each target, by final offset.
-        let mut latest: FxHashMap<Target, u64> = FxHashMap::default();
-        // (original end of a code atom, cumulative bytes inserted there and before it).
-        // The code atoms are disjoint and visited in offset order, so their ends are sorted.
-        let mut islands: Vec<(u64, u64)> = Vec::new();
-        let mut shift = 0u64;
-        for (offset, atom, sites) in parts {
-            let size = objects[atom.object().index()].sections[atom.section().index()].size;
-            let end = offset + size;
-            let island = align_up(end + shift, 4)?;
-            let mut slots: FxHashMap<Target, u64> = FxHashMap::default();
-            for site in sites {
-                let at = offset + shift + site.offset;
-                // Keep a margin for the islands this one's reuse cannot see.
-                let reach = REACH - (REACH >> 3);
-                let key = (atom, site.relocation);
-                if let Some(&slot) = latest.get(&site.target)
-                    && at - slot < reach
-                    && !slots.contains_key(&site.target)
-                {
-                    let writes = false;
-                    let offset = slot;
-                    thunks.sites.insert(key, Slot { out_sec, offset, writes });
-                    continue;
+        let objects = inputs.objects;
+        let mut by_section = Vec::with_capacity(out_secs.len());
+        let mut changed = false;
+        for section in out_secs.iter() {
+            let mut parts = Vec::new();
+            if !section.zerofill {
+                for &(atom, offset) in &section.parts {
+                    let mut branches = sites(&objects[atom.object().index()], inputs.object_names, atom);
+                    branches.retain(|site| {
+                        if self.thunks.sites.contains_key(&(atom, site.relocation)) {
+                            return true;
+                        }
+                        // A long cascade near the 128 MiB boundary falls back
+                        // to the all-sites bound, then needs no more growth.
+                        let keep = self.rounds >= 8
+                            || destination(site.target, &inputs, &stubs, out_secs, placements)
+                                .is_none_or(|target| !reaches(section.addr + offset + site.offset, target));
+                        changed |= keep;
+                        keep
+                    });
+                    if !branches.is_empty() {
+                        parts.push((offset, atom, branches));
+                    }
                 }
-                let next = island + slots.len() as u64 * THUNK_SIZE;
-                let offset = *slots.entry(site.target).or_insert(next);
-                let writes = offset == next;
-                thunks.sites.insert(key, Slot { out_sec, offset, writes });
             }
-            if slots.is_empty() {
+            by_section.push(parts);
+        }
+        if !changed {
+            return Ok(false);
+        }
+        self.rounds += 1;
+        if let Some(sizes) = original.as_deref() {
+            for (section, &size) in out_secs.iter_mut().zip(sizes) {
+                section.extent = size;
+            }
+        }
+        for SavedSection { index, extent, parts } in self.sections.drain(..) {
+            out_secs[index].extent = extent;
+            out_secs[index].parts = parts;
+        }
+        for (atom, placement) in self.moved.drain(..) {
+            placements.set(atom, Some(placement));
+        }
+        let mut thunks = BranchThunks::default();
+        for (index, mut parts) in by_section.into_iter().enumerate() {
+            if parts.is_empty() {
                 continue;
             }
-            let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
-            let inserted = align_up(used, alignment)?;
-            latest.extend(slots);
-            shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
-            islands.push((end, shift));
-        }
-        let moved = |offset| island_shift(&islands, offset);
-        // Folded atoms share their representative's placement, so every
-        // placement in the section moves, not just its parts.
-        for (object_index, object) in objects.iter().enumerate() {
-            for section in 0..object.sections.len() {
-                let atom = AtomId::from_indices_unchecked(object_index, section);
-                if let Some(mut placement) = placements.get(atom)
-                    && placement.out_sec == out_sec
-                {
-                    placement.offset += moved(placement.offset);
-                    placements.set(atom, Some(placement));
+            for (offset, atom, _) in &mut parts {
+                *offset = placements.get(*atom).context("missing ARM64 branch placement")?.offset;
+            }
+            parts.sort_unstable_by_key(|&(offset, ..)| offset);
+            self.sections.push(SavedSection {
+                index,
+                extent: out_secs[index].extent,
+                parts: out_secs[index].parts.clone(),
+            });
+            let out_sec = OutputSectionId::from_usize_unchecked(index);
+            let alignment = 1u64
+                .checked_shl(out_secs[index].align_pow2)
+                .context("Mach-O section alignment exponent is too large")?
+                .max(4);
+            // The latest thunk for each target, by final offset.
+            let mut latest: FxHashMap<Target, u64> = FxHashMap::default();
+            // (original end of a code atom, cumulative bytes inserted there and before it).
+            // The code atoms are disjoint and visited in offset order, so their ends are sorted.
+            let mut islands: Vec<(u64, u64)> = Vec::new();
+            let mut shift = 0u64;
+            for (offset, atom, sites) in parts {
+                let size = objects[atom.object().index()].sections[atom.section().index()].size;
+                let end = offset + size;
+                let island = align_up(end + shift, 4)?;
+                let mut slots: FxHashMap<Target, u64> = FxHashMap::default();
+                for site in sites {
+                    let at = offset + shift + site.offset;
+                    // Keep a margin for the islands this one's reuse cannot see.
+                    let reach = REACH - (REACH >> 3);
+                    let key = (atom, site.relocation);
+                    if let Some(&slot) = latest.get(&site.target)
+                        && at - slot < reach
+                        && !slots.contains_key(&site.target)
+                    {
+                        let writes = false;
+                        let offset = slot;
+                        thunks.sites.insert(key, Slot { out_sec, offset, writes });
+                        continue;
+                    }
+                    let next = island + slots.len() as u64 * THUNK_SIZE;
+                    let offset = *slots.entry(site.target).or_insert(next);
+                    let writes = offset == next;
+                    thunks.sites.insert(key, Slot { out_sec, offset, writes });
+                }
+                if slots.is_empty() {
+                    continue;
+                }
+                let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
+                let inserted = align_up(used, alignment)?;
+                latest.extend(slots);
+                shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
+                islands.push((end, shift));
+            }
+            let moved = |offset| island_shift(&islands, offset);
+            // Folded atoms share their representative's placement, so every
+            // placement in the section moves, not just its parts.
+            for (object_index, object) in objects.iter().enumerate() {
+                for section in 0..object.sections.len() {
+                    let atom = AtomId::from_indices_unchecked(object_index, section);
+                    if let Some(mut placement) = placements.get(atom)
+                        && placement.out_sec == out_sec
+                    {
+                        self.moved.push((atom, placement));
+                        placement.offset += moved(placement.offset);
+                        placements.set(atom, Some(placement));
+                    }
                 }
             }
+            let section = &mut out_secs[index];
+            for (_, offset) in &mut section.parts {
+                *offset += moved(*offset);
+            }
+            section.extent =
+                (section.extent.allocated().checked_add(shift)).context("ARM64 branch thunks overflow")?.into();
         }
-        let section = &mut out_secs[index];
-        for (_, offset) in &mut section.parts {
-            *offset += moved(*offset);
+        if let Some(sizes) = original {
+            for (size, section) in sizes.iter_mut().zip(out_secs) {
+                *size = section.extent;
+            }
         }
-        section.extent =
-            (section.extent.allocated().checked_add(shift)).context("ARM64 branch thunks overflow")?.into();
+        self.thunks = thunks;
+        Ok(true)
     }
-    Ok(thunks)
+}
+
+#[test]
+fn signed_reach_has_asymmetric_endpoints() {
+    assert!(reaches(REACH, 0));
+    assert!(!reaches(REACH + 4, 0));
+    assert!(reaches(0, REACH - 4));
+    assert!(!reaches(0, REACH));
 }
 
 include!("route.rs");
