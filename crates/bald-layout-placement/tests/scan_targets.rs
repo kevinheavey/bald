@@ -27,3 +27,13 @@ fn targets_preserve_sections_and_sentinels_during_offset_assignment() {
         assert_eq!(view.get(i), Some(target));
     }
 }
+
+#[test]
+fn zeroed_placement_is_a_dropped_section_at_offset_zero() {
+    use bytemuck::Zeroable;
+    assert_eq!(size_of::<Placement>(), 12);
+    assert_eq!(align_of::<Placement>(), 4);
+    let Placement { out_sec, offset } = Placement::zeroed();
+    assert_eq!(out_sec, DROPPED);
+    assert_eq!(offset, 0);
+}

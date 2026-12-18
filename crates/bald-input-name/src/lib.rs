@@ -512,8 +512,7 @@ pub fn path_note_time(path: &std::path::Path) -> Option<(u64, NoteTime)> {
         WIN32_FILE_ATTRIBUTE_DATA,
     };
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: an all-zero WIN32_FILE_ATTRIBUTE_DATA is valid plain data.
-    let mut data: WIN32_FILE_ATTRIBUTE_DATA = unsafe { std::mem::zeroed() };
+    let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
     // SAFETY: `wide` is NUL-terminated and `data` is the standard level's
     // output structure.
     let read = unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) };

@@ -177,7 +177,7 @@ mod tests {
     static END: AtomicUsize = AtomicUsize::new(0);
 
     fn committed(address: usize) -> bool {
-        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        let mut info = MEMORY_BASIC_INFORMATION::default();
         // SAFETY: queries this process's own address space into a local record.
         unsafe { VirtualQuery(address as *const _, &mut info, std::mem::size_of_val(&info)) };
         info.State == MEM_COMMIT

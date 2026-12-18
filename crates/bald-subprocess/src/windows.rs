@@ -250,13 +250,13 @@ fn spawn_worker(program: &Path, pipe: NotifyPipe, callers: &[InheritedCallerHand
         std::slice::from_raw_parts(line, (0..).take_while(|&i| *line.add(i) != 0).count() + 1).to_vec()
     };
     let (name, value) = (wide(WORKER.as_ref()), wide(pipe.payload(callers).as_ref()));
-    let mut information: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    let mut information = PROCESS_INFORMATION::default();
     // SAFETY: the list lives in `list` until deleted below; `inherit` and the
     // startup record outlive the call. The CLI runs this before any thread
     // starts, so no other thread reads the environment the worker variable
     // is set in for the spawn.
     let created = unsafe {
-        let mut startup: STARTUPINFOEXW = std::mem::zeroed();
+        let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         [startup.StartupInfo.hStdInput, startup.StartupInfo.hStdOutput, startup.StartupInfo.hStdError] = standard;

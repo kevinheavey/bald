@@ -217,14 +217,13 @@ fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject]
                 return;
             }
             let bytes = object.section_bytes(section);
-            let destination = output_section.offset as usize + offset as usize;
-            assert!(destination + bytes.len() <= len, "Mach-O section copy exceeds image");
-            // SAFETY: in range (checked above). Each part has its own aligned
-            // range in its output section, folded atoms have no part, and
-            // output sections do not overlap in the file.
-            let output_offset = destination;
-            let destination =
-                unsafe { std::slice::from_raw_parts_mut(shared.as_mut_ptr().add(destination), bytes.len()) };
+            let output_offset = output_section.offset as usize + offset as usize;
+            let end = output_offset + bytes.len();
+            assert!(end <= len, "Mach-O section copy exceeds image");
+            // SAFETY: layout bounds file-backed parts by the checked
+            // __LINKEDIT offset. Each part owns a disjoint range in the
+            // image, and folded atoms have no part.
+            let destination = unsafe { shared.range(output_offset..end) };
             if !plans.is_some_and(|plans| plans.copy_deferred(bytes, destination, output_offset)) {
                 destination.copy_from_slice(bytes);
             }

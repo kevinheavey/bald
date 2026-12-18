@@ -302,7 +302,7 @@ fn names_with_prefix(directory: &Path, prefix: &str) -> Vec<String> {
         // SAFETY: a NUL-terminated pattern and a zeroed find-data record the
         // calls fill; the handle is closed below.
         unsafe {
-            let mut data: WIN32_FIND_DATAW = std::mem::zeroed();
+            let mut data = WIN32_FIND_DATAW::default();
             let handle = FindFirstFileW(pattern.as_ptr(), &mut data);
             if handle == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
                 return names;

@@ -68,7 +68,7 @@ pub fn take(size: usize) -> Option<*mut u8> {
 /// or return false when it must go back to the OS.
 pub fn keep(address: *mut u8) -> bool {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQuery};
-    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    let mut info = MEMORY_BASIC_INFORMATION::default();
     // SAFETY: queries a live allocation of this process into a local record.
     let filled = unsafe { VirtualQuery(address.cast(), &mut info, std::mem::size_of_val(&info)) };
     // The whole reservation must be one committed region starting here, as

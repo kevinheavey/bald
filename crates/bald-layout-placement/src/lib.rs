@@ -54,7 +54,7 @@ pub fn symbol_section(index: u32) -> (u16, u32) {
 /// per-file placement tables then start as untouched zero pages, and only
 /// the sections a file actually places fault memory in.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, bytemuck::Zeroable)]
 pub struct PlacementTarget(u32);
 
 impl PlacementTarget {
@@ -106,16 +106,13 @@ pub const MERGE_SEC: PlacementTarget = PlacementTarget::MERGE;
 /// Packed to 12 bytes: per-section placement tables span every input
 /// section, so the 4 bytes of padding after `out_sec` were a quarter of
 /// their pages. x86-64 and aarch64 load the unaligned `offset` at full speed.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Zeroable)]
 #[repr(C, packed(4))]
 pub struct Placement {
     /// A real `Layout::sections.outsecs` index or a typed non-output state.
     pub out_sec: PlacementTarget,
     pub offset: u64,
 }
-
-// SAFETY: all-zero bytes are `DROPPED` at offset 0, a valid placement.
-unsafe impl bytemuck::Zeroable for Placement {}
 
 /// A scan reads only the target of each section. Layout may still be
 /// computing offsets, so even transient shared references to rows are invalid.

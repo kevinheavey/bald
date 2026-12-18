@@ -210,8 +210,8 @@ fn page_size() -> usize {
 #[cfg(windows)]
 pub fn page_size() -> usize {
     use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
-    // SAFETY: GetSystemInfo fills the zeroed record it is given.
-    let mut information = unsafe { std::mem::zeroed::<SYSTEM_INFO>() };
+    let mut information = SYSTEM_INFO::default();
+    // SAFETY: GetSystemInfo fills the supplied record.
     unsafe { GetSystemInfo(&mut information) };
     (information.dwPageSize as usize).max(1)
 }

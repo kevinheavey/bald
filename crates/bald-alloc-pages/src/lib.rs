@@ -246,8 +246,7 @@ pub fn large_page_minimum() -> Option<LargePageMinimum> {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
             return off(OFF_NO_RIGHT);
         }
-        let mut privileges: TOKEN_PRIVILEGES = std::mem::zeroed();
-        privileges.PrivilegeCount = 1;
+        let mut privileges = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
         privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
         let found =
             LookupPrivilegeValueW(std::ptr::null(), SE_LOCK_MEMORY_NAME, &mut privileges.Privileges[0].Luid) != 0;
