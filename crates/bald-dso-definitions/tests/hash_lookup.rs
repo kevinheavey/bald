@@ -36,6 +36,16 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
             assert_eq!(defs.contains_key_hashed(name, name_hash(name)), name == b"live");
             assert_eq!(defs.contains_key(name), name == b"live");
         }
+        std::thread::scope(|scope| {
+            let lookup = scope.spawn(|| *defs.get(b"live").unwrap());
+            bald_test_support_par::par(|par| {
+                let mut rows = defs.iter(par);
+                let (key, record) = rows.next().unwrap();
+                assert_eq!(*key, b"live");
+                assert!(std::ptr::eq(*record, lookup.join().unwrap()));
+                assert!(rows.next().is_none());
+            });
+        });
         defs.map_mut().remove(b"live".as_slice());
         assert!(!defs.contains_key(b"live"));
         assert!(!defs.contains_key_hashed(b"live", name_hash(b"live")));

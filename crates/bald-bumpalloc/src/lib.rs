@@ -16,7 +16,7 @@
 use bald_alloc_pages::{CHUNK, PAGE, SYS_BIG, outside_alloc, outside_dealloc, outside_realloc};
 use bald_bumpalloc_classes::{MAGAZINE_LIMIT, NCLASS, bucket_size, class_of};
 use std::alloc::{GlobalAlloc, Layout};
-use std::cell::{Cell, UnsafeCell};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Preferred virtual-only address-space reservation, halved on failure.
@@ -73,7 +73,7 @@ thread_local! {
     static LIM: Cell<usize> = const { Cell::new(0) };
     /// Free-list heads, one per class; the freed block's first word holds
     /// the next pointer.
-    static FREE: UnsafeCell<[usize; NCLASS]> = const { UnsafeCell::new([0; NCLASS]) };
+    static FREE: [Cell<usize>; NCLASS] = const { [const { Cell::new(0) }; NCLASS] };
 }
 
 pub struct Bump;
@@ -257,10 +257,10 @@ fn pop_recycled(class: usize) -> usize {
         return if value != 0 { value } else { split_larger(class) };
     }
     FREE.with(|f| {
-        let heads = unsafe { &mut *f.get() };
-        let head = heads[class];
+        let slot = &f[class];
+        let head = slot.get();
         if head != 0 {
-            heads[class] = unsafe { *(head as *const usize) };
+            slot.set(unsafe { *(head as *const usize) });
         }
         head
     })
@@ -288,11 +288,11 @@ unsafe fn push_recycled(class: usize, ptr: *mut u8) {
         return unsafe { push_shared(class, ptr) };
     }
     FREE.with(|f| {
-        let heads = unsafe { &mut *f.get() };
+        let slot = &f[class];
         unsafe {
-            *(ptr as *mut usize) = heads[class];
+            *(ptr as *mut usize) = slot.get();
         }
-        heads[class] = ptr as usize;
+        slot.set(ptr as usize);
     });
 }
 

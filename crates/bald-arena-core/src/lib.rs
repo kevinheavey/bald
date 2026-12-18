@@ -209,8 +209,8 @@ impl StorageOwner {
             header: OwnedHeader { next: std::ptr::null_mut(), drop: drop_owned::<T> },
             value,
         }));
-        // SAFETY: `node` is exclusively owned until its header is published.
-        let header = unsafe { &raw mut (*node).header };
+        const { assert!(std::mem::offset_of!(Owned<T>, header) == 0) }
+        let header = node.cast::<OwnedHeader>();
         let mut head = self.inner.owned.load(Ordering::Relaxed);
         loop {
             // SAFETY: no other thread can reach `header` before the successful
@@ -489,15 +489,13 @@ impl AlignArena {
         assert!(dirtied <= buf.len() && used <= dirtied);
         let need_old = rounded_valid_arena_size(buf.len());
         let need_new = rounded_valid_arena_size(used);
-        unsafe {
-            let end = buf.as_mut_ptr().add(need_old);
-            assert!(std::ptr::eq(end, self.cur.get()), "shrink_last: not the latest allocation");
-            // Scrub from `used`: `grow_last` hands the kept padding out again.
-            if dirtied > used {
-                std::ptr::write_bytes(buf.as_mut_ptr().add(used), 0, dirtied - used);
-            }
-            self.cur.set(buf.as_mut_ptr().add(need_new));
+        let end = buf.as_mut_ptr().wrapping_add(need_old);
+        assert!(std::ptr::eq(end, self.cur.get()), "shrink_last: not the latest allocation");
+        // Scrub from `used`: `grow_last` hands the kept padding out again.
+        if dirtied > used {
+            buf[used..dirtied].fill(0);
         }
+        self.cur.set(buf.as_mut_ptr().wrapping_add(need_new));
         &mut buf[..used]
     }
 
@@ -512,8 +510,7 @@ impl AlignArena {
     ) -> Result<&'link mut [u8], &'link mut [u8]> {
         let len = validate_arena_size(len);
         let start = buf.as_mut_ptr();
-        // SAFETY: one past the rounded end of `buf`, within its block.
-        let end = unsafe { start.add(rounded_valid_arena_size(buf.len())) };
+        let end = start.wrapping_add(rounded_valid_arena_size(buf.len()));
         if len < buf.len()
             || !std::ptr::eq(end, self.cur.get())
             || rounded_valid_arena_size(len) > self.end.get() as usize - start as usize

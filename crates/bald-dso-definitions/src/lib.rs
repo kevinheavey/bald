@@ -215,19 +215,12 @@ struct Source<'link> {
     exact: Once<bool>,
     /// Set once every record a walk can yield has been filled.
     filled: bald_par::RaceOnce<()>,
-    /// The key list, its lifetime erased as for `Definitions::map`.
-    list: Once<KeyList<'static>>,
+    list: KeyList<'link>,
 }
 
 impl<'link> Source<'link> {
     fn exact(&self) -> bool {
         *self.exact.get_or_init(|| self.lookup.distinct())
-    }
-
-    fn list(&self) -> &KeyList<'link> {
-        let list = self.list.get().expect("set when the library is parsed");
-        // SAFETY: as for `Definitions::cell`.
-        unsafe { &*std::ptr::from_ref(list).cast::<KeyList<'link>>() }
     }
 
     /// Fill every record the key list names before a full walk, in parallel:
@@ -240,7 +233,7 @@ impl<'link> Source<'link> {
             return;
         }
         self.filled.get_or_init(par, |par| {
-            let symbols = &self.list().symbols;
+            let symbols = &self.list.symbols;
             if symbols.len() >= 4096 {
                 par.chunks(symbols, 1024).for_each(|chunk| {
                     for &index in chunk {
@@ -434,13 +427,8 @@ impl<'link> Definitions<'link> {
     ) -> Self {
         let count = records.len();
         let list = keys.finish(par, storage);
-        // SAFETY: only the lifetime changes; see `cell`.
-        let list = unsafe { std::mem::transmute::<KeyList<'link>, KeyList<'static>>(list) };
         let states = (0..count).map(|_| AtomicU8::new(0)).collect();
-        // SAFETY: an uninitialised `MaybeUninit` is a valid value.
-        let addresses = Addresses(unsafe {
-            Box::<[std::cell::UnsafeCell<MaybeUninit<usize>>]>::new_uninit_slice(count).assume_init()
-        });
+        let addresses = Addresses((0..count).map(|_| std::cell::UnsafeCell::new(MaybeUninit::uninit())).collect());
         let records = Records(NonNull::from(records).cast());
         let source = Source {
             lookup,
@@ -453,7 +441,7 @@ impl<'link> Definitions<'link> {
             any,
             exact: Once::new(),
             filled: bald_par::RaceOnce::new(),
-            list: Once::from(list),
+            list,
         };
         Definitions {
             map: Once::new(),
@@ -598,7 +586,7 @@ impl<'link> Definitions<'link> {
     #[track_caller]
     pub fn len(&self) -> usize {
         match self.exact() {
-            Some(source) if !self.edited => source.list().keys.len(),
+            Some(source) if !self.edited => source.list.keys.len(),
             _ => self.map().len(),
         }
     }
@@ -632,7 +620,7 @@ impl<'link> Definitions<'link> {
                 if let Some(par) = par {
                     source.fill(par);
                 }
-                let list = source.list();
+                let list = &source.list;
                 let edited = self.edited.then(|| self.map());
                 Iter(Walk::List { source, keys: list.keys.iter().zip(list.symbols.iter()), edited })
             }
@@ -642,13 +630,13 @@ impl<'link> Definitions<'link> {
 
     /// An exact, unedited library's keys, in [`Definitions::iter`]'s order.
     pub fn key_slice(&self) -> Option<&[&'link [u8]]> {
-        self.exact().filter(|_| !self.edited).map(|source| &source.list().keys[..])
+        self.exact().filter(|_| !self.edited).map(|source| &source.list.keys[..])
     }
 
     /// Every key, in [`Definitions::iter`]'s order, without its record.
     #[track_caller]
     pub fn keys(&self) -> impl Iterator<Item = &&'link [u8]> + '_ {
-        let listed = self.exact().filter(|_| !self.edited).map(|source| source.list().keys.iter());
+        let listed = self.exact().filter(|_| !self.edited).map(|source| source.list.keys.iter());
         // Without the fill: an edited library's walk reads the map, not
         // the records, and the map's walk fills nothing.
         let walked = listed.is_none().then(|| self.walk(None).map(|(key, _)| key));
@@ -665,7 +653,7 @@ impl<'link> Definitions<'link> {
     /// owns it, without records. False (nothing visited) otherwise.
     pub fn for_each_key(&self, range: std::ops::Range<usize>, mut visit: impl FnMut(&'link [u8], usize)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
-        let list = source.list();
+        let list = &source.list;
         for (key, &symbol) in list.keys[range.clone()].iter().zip(&list.symbols[range]) {
             visit(key, symbol as usize);
         }
@@ -675,21 +663,21 @@ impl<'link> Definitions<'link> {
     /// Key `at` of an exact, unedited library's key list, with the index of
     /// the symbol that owns it.
     pub fn key_at(&self, at: usize) -> Option<(&'link [u8], usize)> {
-        let list = self.exact().filter(|_| !self.edited)?.list();
+        let list = &self.exact().filter(|_| !self.edited)?.list;
         Some((list.keys.get(at)?, *list.symbols.get(at)? as usize))
     }
 
     /// The number of keys of an exact, unedited library, for
     /// [`Definitions::for_each_key`]; zero otherwise.
     pub fn key_count(&self) -> usize {
-        self.exact().filter(|_| !self.edited).map_or(0, |source| source.list().keys.len())
+        self.exact().filter(|_| !self.edited).map_or(0, |source| source.list.keys.len())
     }
 
     /// Keys of an exact, unedited library with their raw `.dynsym` entries.
     /// No records are materialized. Returns false if the walk is unavailable.
     pub fn for_each_raw_key(&self, mut visit: impl FnMut(&'link [u8], usize, &'link Sym)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
-        let list = source.list();
+        let list = &source.list;
         let symbols = source.lookup.symbols();
         for (key, &index) in list.keys.iter().zip(&list.symbols) {
             let index = index as usize;
@@ -713,7 +701,7 @@ impl<'link> Definitions<'link> {
         match self.exact().filter(|_| !self.edited) {
             Some(source) => {
                 source.fill(par);
-                let list = source.list();
+                let list = &source.list;
                 rayon::iter::Either::Left(
                     par.iter(&list.keys)
                         .zip(par.iter(&list.symbols))

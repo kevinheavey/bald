@@ -4,13 +4,15 @@ use bald_arena_core::{AlignArena, StorageOwner};
 fn shrinking_scrubs_the_padding_a_later_growth_hands_out() {
     let storage = StorageOwner::new();
     let arena = AlignArena::new();
-    let buf = arena.alloc(&storage, 16);
-    buf.fill(0xff);
-    // Bytes 9..16 were written but stay inside the kept 16-byte block.
-    // SAFETY: buf is the complete latest allocation; its full 16 bytes were written.
-    let buf = unsafe { arena.shrink_last(buf, 9, 16) };
-    // SAFETY: shrinking retained the complete latest allocation with no tail borrows.
-    let buf = unsafe { arena.grow_last(buf, 64) }.expect("room in the block");
-    assert!(buf[..9].iter().all(|&b| b == 0xff));
-    assert!(buf[9..].iter().all(|&b| b == 0), "{buf:?}");
+    for (used, dirtied) in [(9, 16), (9, 9), (0, 11), (8, 13), (16, 16)] {
+        let buf = arena.alloc(&storage, 16);
+        buf[..dirtied].fill(0xff);
+        // SAFETY: this is the complete latest allocation. The untouched tail is zero.
+        let buf = unsafe { arena.shrink_last(buf, used, dirtied) };
+        assert_eq!(buf.len(), used);
+        // SAFETY: shrinking retained the complete latest allocation with no tail borrows.
+        let buf = unsafe { arena.grow_last(buf, 64) }.expect("room in the block");
+        assert!(buf[..used].iter().all(|&b| b == 0xff));
+        assert!(buf[used..].iter().all(|&b| b == 0), "{buf:?}");
+    }
 }

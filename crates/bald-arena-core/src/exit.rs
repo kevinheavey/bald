@@ -42,9 +42,8 @@ impl HeapPhase {
 
 /// Lives on the exiting thread's stack, and its chunk table in the C heap,
 /// so no worker reads memory that the discard can reach.
-struct Discard {
-    chunks: *const (usize, usize),
-    chunk_count: usize,
+struct Discard<'a> {
+    chunks: &'a [(usize, usize)],
     next: AtomicUsize,
     heap: (usize, usize),
     heap_next: AtomicUsize,
@@ -65,7 +64,7 @@ fn advise(address: usize, len: usize) {
 
 extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
     // SAFETY: the exiting thread keeps `Discard` alive until it joins us.
-    let discard = unsafe { &*(arg as *const Discard) };
+    let discard = unsafe { &*(arg as *const Discard<'_>) };
     let slot = discard.started.fetch_add(1, Ordering::AcqRel);
     discard.tids[slot].store(gettid().as_raw() as usize, Ordering::Release);
     // Start together: a thread created after advice has begun maps its
@@ -75,11 +74,7 @@ extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
     }
     loop {
         let index = discard.next.fetch_add(1, Ordering::Relaxed);
-        if index >= discard.chunk_count {
-            break;
-        }
-        // SAFETY: the table holds `chunk_count` initialized entries.
-        let (address, len) = unsafe { *discard.chunks.add(index) };
+        let Some(&(address, len)) = discard.chunks.get(index) else { break };
         advise(address, len);
     }
     loop {
@@ -110,7 +105,7 @@ extern "C" fn worker(arg: *mut libc::c_void) -> *mut libc::c_void {
 
 /// Whether every thread other than the caller and the discard workers is
 /// asleep, so none can touch the allocator region.
-fn others_asleep(discard: &Discard) -> bool {
+fn others_asleep(discard: &Discard<'_>) -> bool {
     let me = gettid().as_raw() as usize;
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return false;
@@ -142,20 +137,18 @@ pub(crate) unsafe fn discard_and_exit(
     use std::io::Write as _;
     let table_bytes = std::mem::size_of_val(chunks).max(1);
     // SAFETY: a plain C allocation, outside the allocator region.
-    let table = unsafe { libc::malloc(table_bytes) }.cast::<(usize, usize)>();
+    let table = unsafe { libc::malloc(table_bytes) }.cast::<std::mem::MaybeUninit<(usize, usize)>>();
     if table.is_null() {
         before_exit();
         std::process::exit(0);
     }
-    // SAFETY: `table` has room for every chunk.
-    unsafe { std::ptr::copy_nonoverlapping(chunks.as_ptr(), table, chunks.len()) };
-    // SAFETY: `table` now holds `chunks.len()` initialized entries.
-    let ordered = unsafe { std::slice::from_raw_parts_mut(table, chunks.len()) };
+    // SAFETY: the C allocation is aligned, exclusive and large enough for all entries.
+    let slots = unsafe { std::slice::from_raw_parts_mut(table, chunks.len()) };
+    let ordered = slots.write_copy_of_slice(chunks);
     // As for the heap: spread concurrent chunks across page-table locks.
     ordered.sort_unstable_by_key(|&(address, _)| (address % TABLE_SPAN, address));
     let discard = Discard {
-        chunks: table,
-        chunk_count: chunks.len(),
+        chunks: ordered,
         next: AtomicUsize::new(0),
         heap: heap.unwrap_or((0, 0)),
         heap_next: AtomicUsize::new(0),
