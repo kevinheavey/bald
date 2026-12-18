@@ -8618,3 +8618,26 @@ fn lld_insert_description_claims_linker_made_sections() {
     assert!(sym(&exe, "__eh_e") > sym(&exe, "__eh_s"), "{table:?}");
     assert!(!table.iter().any(|(name, ..)| name == ".eh_frame"), "{table:?}");
 }
+
+/// ld.lld puts an orphan such as `.rodata.str1.1` into an OVERWRITE_SECTIONS
+/// description of its output name, merging its strings there. Bald merged
+/// them into the built-in section and then stopped with "merge fragment
+/// extends past its output section".
+#[test]
+fn lld_overwrite_description_hosts_orphan_merge_strings() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea str(%rip), %rsi\nret\n.section .rodata,\"a\"\n.quad 1\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\nstr: .asciz \"hello\"\n",
+    );
+    let exe = link_ok(
+        &t,
+        "overwrite_merge",
+        "OVERWRITE_SECTIONS { .rodata : { *(.rodata) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let rodata = table.iter().find(|(n, ..)| n == ".rodata").map(|&(_, a, _)| a).unwrap();
+    assert_eq!(sym(&exe, "str"), rodata + 8, "{table:?}");
+}

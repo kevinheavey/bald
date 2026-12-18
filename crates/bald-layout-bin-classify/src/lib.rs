@@ -378,12 +378,15 @@ struct Walk<'script, 'link> {
     fragment: Option<&'script bald_script_sections::Sections>,
 }
 
-/// ld.lld places an orphan in an INSERTed description of its output name,
-/// so its strings merge in that description's body, not the built-in one.
+/// ld.lld places an orphan in an INSERTed or OVERWRITE_SECTIONS description
+/// of its output name, so its strings merge in that description's body, not
+/// the built-in one.
 #[inline]
 pub fn inserted_host(lld: bool, script: Option<&bald_script_sections::Sections>, in_name: &[u8]) -> bool {
     lld && script.is_some_and(|script| {
-        script.insert().is_some() && script.output(bald_layout_bin_names::output_name(in_name)).is_some()
+        script
+            .output(bald_layout_bin_names::output_name(in_name))
+            .is_some_and(|output| script.insert().is_some() || output.overwrite_orphan)
     })
 }
 
