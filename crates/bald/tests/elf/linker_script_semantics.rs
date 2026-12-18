@@ -8486,3 +8486,35 @@ fn gnu_emitted_eh_frame_relocations_follow_their_host() {
     let records = readelf_ok(&["-rW"], &exe);
     assert!(!records.contains("R_X86_64_NONE"), "{records}");
 }
+
+/// GNU evaluates a MEMORY expression's symbols in statement order: a
+/// --defsym after -T is not yet DEFINED for the script's default, and a
+/// --defsym before -T keeps a PROVIDE from applying. Bald read the later
+/// defsym as defined with value 0, and took the PROVIDE over the defsym.
+#[test]
+fn gnu_memory_expressions_follow_definition_order() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n");
+    let overridable = t.write(
+        "overridable.x",
+        "_ram_size = DEFINED(__ram_size) ? __ram_size : 0x4000;\n\
+         MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = _ram_size }\n\
+         SECTIONS { .text : { *(.text) } > RAM _estack = ORIGIN(RAM) + LENGTH(RAM); }\n",
+    );
+    let provided = t.write(
+        "provided.x",
+        "PROVIDE(_flash = 0x20000000);\nMEMORY { ROM (rx) : ORIGIN = _flash, LENGTH = 0x10000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM _estack = ORIGIN(ROM) + LENGTH(ROM); }\n",
+    );
+    let cases = [
+        (vec!["-T", overridable.to_str().unwrap(), "--defsym", "__ram_size=0x8000"], 0x2000_4000),
+        (vec!["--defsym", "_flash=0x30000000", "-T", provided.to_str().unwrap()], 0x3001_0000),
+    ];
+    for (args, estack) in cases {
+        let mut all = vec!["-flavor", "ld.bfd"];
+        all.extend(&args);
+        let (exe, output) = t.link(&all);
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(sym(&exe, "_estack"), estack, "{args:?}");
+    }
+}
