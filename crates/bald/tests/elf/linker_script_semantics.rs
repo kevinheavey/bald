@@ -8045,3 +8045,27 @@ fn gnu_insert_before_init_keeps_code_out_of_a_writable_load() {
         assert!(!(load.contains('W') && load.contains('E')), "{headers}");
     }
 }
+
+/// LLD puts the copy storage for a shared library's data where the script
+/// puts `.bss` inputs, even in an output not named `.bss`, so it lies in
+/// that output and below `_end`.
+#[test]
+fn lld_copy_storage_lands_in_the_script_bss_output() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let lib = t.obj("lib.s", ".data\n.globl darr\n.type darr,@object\n.size darr,256\ndarr: .zero 256\n", &[]);
+    let so = t.path("libx.so");
+    Command::new("cc").args(["-shared", "-nostdlib", "-o"]).arg(&so).arg(&lib).checked_output();
+    t.add_source("m.s", ".text\n.globl _start\n_start: movl darr, %eax\n ret\n.bss\n.zero 8\n");
+    let exe = link_ok(
+        &t,
+        "copy",
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) } . = ALIGN(0x1000);\n\
+         .dynamic : { *(.dynamic) } .got : { *(.got) *(.got.plt) } .data : { *(.data*) }\n\
+         .mybss : { bss_start = .; *(.bss .bss.*) *(COMMON) bss_stop = .; } _end = .; }\n",
+        &["-flavor", "ld.lld", "--no-fork", so.to_str().unwrap()],
+    );
+    let darr = sym(&exe, "darr");
+    let (_, addr, size) = section_table(&exe).into_iter().find(|(name, ..)| name == ".mybss").unwrap();
+    assert!(sym(&exe, "bss_start") <= darr && darr + 256 <= addr + size, "{}", readelf_ok(&["-SsW"], &exe));
+    assert!(darr + 256 <= sym(&exe, "_end"));
+}

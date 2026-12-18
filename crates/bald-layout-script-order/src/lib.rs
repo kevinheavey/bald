@@ -8,7 +8,7 @@ use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_state::Replayed;
 use bald_layout_script_types::MemoryRegionUsage;
 use bald_script_expr::eval::SymbolSection;
-use bald_script_sections::{Command, Sections};
+use bald_script_sections::{Command, Place, Sections};
 use rustc_hash::FxHashMap;
 pub struct Plan {
     pub segments: Vec<Segment>,
@@ -123,8 +123,10 @@ fn absorbed_into(
             .position(|x| x.name.as_ref() == name && x.script_index().is_some())
             .map(OutputSectionId::from_usize_unchecked)
     };
+    // LLD's copy storage is a `.bss` input, placed where the script puts one.
     if sc.lld && o.name.as_ref() == b".dynbss" && sc.place(sc.linker_file(), &o.name, o.flags).is_none() {
-        return named_host(b".bss");
+        let placed = sc.place(sc.linker_file(), b".bss", o.flags);
+        return named_host(if let Some(Place::Into { name, .. }) = placed { name } else { b".bss" });
     }
     let claim = sc.claim_linker_made(&o.name).or_else(|| {
         sc.place(sc.linker_file(), &o.name, o.flags).filter(|p| {
@@ -333,15 +335,13 @@ pub fn insert_order(
     let group_order = insert::group_order(sc, arch)?;
     let groups: Vec<_> = if group_order.len() > 1 { sc.insert_groups().collect() } else { Vec::new() };
     let names: Vec<&[u8]> = sc.names().collect();
-    let trailing = sc.insert_trailing();
-    let mut leading = Vec::new();
+    let (trailing, mut leading) = (sc.insert_trailing(), Vec::new());
     order.retain(|&section| {
-        if outsecs[section].script_index().is_some_and(|ci| trailing.contains(&ci)) {
+        let lead = outsecs[section].script_index().is_some_and(|ci| trailing.contains(&ci));
+        if lead {
             leading.push(section);
-            false
-        } else {
-            true
         }
+        !lead
     });
     order.splice(0..0, leading);
     for &group in group_order.iter() {
