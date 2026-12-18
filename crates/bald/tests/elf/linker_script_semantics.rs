@@ -8095,3 +8095,20 @@ fn phdrs_at_padding_keeps_loads_page_congruent() {
     let run = Command::new(&exe).output().unwrap();
     assert_eq!(run.status.code(), Some(0));
 }
+
+/// LLD writes out the space a filled description only reserves (`.heap :
+/// { FILL(0xAA); . = . + 0x10; }`), in its fill pattern: painted stacks
+/// and binary images read the pattern, where a NOBITS section read zeros.
+#[test]
+fn lld_filled_reservation_keeps_its_fill_bytes() {
+    let Some(t) = object_fixture() else { return };
+    let exe = link_ok(
+        &t,
+        "filled",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) }\n\
+         .heap : { FILL(0xAA); . = . + 0x10; } .stack : { . = . + 0x10; } =0x55 }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(contents(&exe, ".heap"), [0xaa; 16]);
+    assert_eq!(contents(&exe, ".stack"), [0x55; 16]);
+}
