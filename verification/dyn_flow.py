@@ -14,8 +14,7 @@ import re
 import subprocess
 import tempfile
 
-import dyn_emit
-from proof_mir import graphs
+from proof_mir import declarations, graphs
 from proof_mir import emit_mir
 from proof_mir import ROOT, check
 
@@ -47,8 +46,122 @@ PINS = {
 }
 
 
+WRITER_PINS = {
+    "plt::write_x86_64": "78e26c28013b8defa8222934",
+    "write_x86_64_ibt": "91fc9cdf43bf53feb462b8df",
+    "push": "88a5bdf5ebf46b9d9c1cbe4d",
+    "table::write": "b0ff8d1f72c46bf790830678",
+    "put": "70aadb583383dc407bf68ea8",
+    "write_impl": "ba8e06480c70a860417a02eb",
+    "symbolic_tpoff": "3c4bd58d2022d62864710ced",
+    "write_iplt": "ce885fb776c5ef0ae3aeee37",
+    "write_dynamic_impl": "820799c2c8aea193adc24e78",
+    "write_imports_and_ifuncs": "6076616913d402ce2a4d7906",
+    "write_imports_and_ifuncs::{closure#2}": "d420b4e483458e22319152b3",
+    "write_ifunc_records": "34921b4f905b689e16757be8",
+    "jump_slot": "0cc15742f55e259d5a9544ff",
+}
+
+
+def load_writer(tmp):
+    result = {}
+    for crate in ("dyn-tables", "dyn-records", "dyn-relocs", "plt"):
+        path = tmp / (crate + ".mir")
+        emit_mir("bald-output-" + crate, path)
+        for name, graph in graphs(path.read_text()).items():
+            if name.startswith("context::<impl ") and name.endswith("::put"):
+                name = "put"
+            if name.endswith("::jump_slot"):
+                name = "jump_slot"
+            if name in WRITER_PINS:
+                check(name not in result, name)
+                result[name] = graph
+    return result
+
+
+def guard_writer(gs):
+    for name, pin in WRITER_PINS.items():
+        actual = hashlib.sha256(repr(gs[name]).encode()).hexdigest()[:24]
+        check(pin == actual, f"MIR changed in {name}: {actual}")
+
+
+TYPES = (ROOT / "crates/bald-elf-types/src/lib.rs").read_text()
+ARCH = (ROOT / "crates/bald-elf-arch-dynamic/src/lib.rs").read_text()
+ABI = (ROOT / "crates/bald-elf-abi/src/lib.rs").read_text()
+
+
+def constant(name):
+    return re.search(rf"pub const {name}: (?:i64|u32) = (\d+);", TYPES)[1]
+
+
+def code(function):
+    check("Arch::X86_64 => &X86_64," in ARCH, "x86-64 dispatch")
+    field = re.search(rf"pub fn {function}\(arch: Arch\) -> u32 \{{\s*dynamic\(arch\)\.(\w+)\s*\}}", ARCH)[1]
+    table = re.search(r"const X86_64: Dynamic = Dynamic \{([^}]+)", ARCH)[1]
+    return constant(re.search(rf"\b{field}: (\w+),", table)[1])
+
+
+def definition(graph, local, block=None):
+    start = f"_{local} = "
+    values = [s[len(start):].split(" -> ")[0] for i, bb in graph.items()
+              if block in (None, i) for s in bb if s.startswith(start)]
+    check(len(values) == 1, (local, values))
+    return values[0]
+
+
+def pod(graph, local, name, values):
+    fields = re.fullmatch(rf"{name} \{{ (.*) \}}", definition(graph, local))[1]
+    check(re.search(rf"#\[repr\(C(?:, packed)?\)\]\npub struct {name} \{{", ABI), name)
+    order = declarations("elf-abi", name)
+    check(len(order) == len(fields.split(", ")) and all(t in ("i64", "u64") for _, t in order), name)
+    fields = dict(s.split(": ") for s in fields.split(", "))
+    return [values(fields[key]) for key, _ in order]
+
+
+class Slice:
+    """Read a single reaching definition per local on a selected path."""
+    def __init__(self, graph, inputs, branches=None):
+        self.graph = graph
+        self.inputs = inputs
+        self.branches = branches or {}
+
+    def local(self, i):
+        if i in self.inputs:
+            return self.inputs[i]
+        return self.expr(definition(self.graph, i, self.branches.get(i)))
+
+    def expr(self, text):
+        if m := re.fullmatch(r"const (\d+)_[iu]\d+", text):
+            return m[1]
+        if m := re.fullmatch(r"(?:copy|move) _(\d+)(?: as [iu]64 \(IntToInt\))?", text):
+            return self.local(int(m[1]))
+        if m := re.fullmatch(r"(?:copy|move) \(_(\d+)\.([01]): [iu]64\)", text):
+            i, j = map(int, m.groups())
+            rhs = definition(self.graph, i, self.branches.get(i))
+            if rhs.startswith("("):
+                return self.expr(rhs[1:-1].split(", ")[j])
+            check(j == 0 and "WithOverflow" in rhs, text)
+            return self.expr(rhs)
+        if m := re.fullmatch(r"(?:DynamicSymbolId::get|<u64 as From<u32>>::from)\((.*)\)", text):
+            return self.expr(m[1])
+        if m := re.fullmatch(r"(r_\w+)\(.*\)", text):
+            return code(m[1])
+        if text.startswith("Arch::word_size("):
+            return re.search(r"if self.is_32bit\(\) \{ 4 \} else \{ (\d+) \}", TYPES)[1]
+        if m := re.fullmatch(r"(BitOr|Shl|MulWithOverflow|AddWithOverflow)\((.*), (.*)\)", text):
+            op = {"Shl": "<<<", "BitOr": "|||", "MulWithOverflow": "*", "AddWithOverflow": "+"}[m[1]]
+            return f"({self.expr(m[2])} {op} {self.expr(m[3])})"
+        if m := re.fullmatch(r".*::wrapping_(add|mul|sub)\((.*), (.*)\)", text):
+            op = {"add": "+", "mul": "*", "sub": "+ 2^64 -"}[m[1]]
+            return f"(({self.expr(m[2])} {op} {self.expr(m[3])}) % 2^64)"
+        raise ValueError(text)
+
+    def row(self, i):
+        return "[" + ", ".join(pod(self.graph, i, "Rela", self.expr)) + "]"
+
+
 def load(tmp):
-    gs = dyn_emit.load(tmp)
+    gs = load_writer(tmp)
     for crate in ("got-types", "reloc", "dyn-relocs", "dyn-records"):
         path = tmp / (crate + ".mir")
         if crate in ("got-types", "reloc"):
@@ -65,7 +178,7 @@ def load(tmp):
 
 
 def guard(gs):
-    dyn_emit.guard(gs)
+    guard_writer(gs)
     for name, pin in PINS.items():
         actual = hashlib.sha256(repr(gs[name]).encode()).hexdigest()[:24]
         check(pin == actual, f"MIR changed in {name}: {actual}")
@@ -305,7 +418,7 @@ def translate(gs):
 
     # The range and cursor use separate arithmetic operations in put.
     put = gs["put"]
-    lengths = [re.search(r"const (\d+)_usize", dyn_emit.definition(put, i))[1] for i in (13, 16)]
+    lengths = [re.search(r"const (\d+)_usize", definition(put, i))[1] for i in (13, 16)]
     check(walk(put, 0, {8: "ok"}, {1: 0}, {4: "range", 6: "copy"}) ==
           "range (copy (ok))", "x86-64 destination")
     emit("nextOffset (p cap : Nat) : Option Nat",
@@ -330,12 +443,12 @@ def translate(gs):
               {34: "atSlot", 40: "found", 41: "!globalTarget", 43: "member"}))
     closure = gs["write_imports_and_ifuncs::{closure#1}"]
     emit("glob (got slot sym add : Nat) : List Nat",
-         dyn_emit.Slice(closure, {7: "got", 3: "slot", 13: "sym", 4: "add"}).row(5))
+         Slice(closure, {7: "got", 3: "slot", 13: "sym", 4: "add"}).row(5))
     emit("dynamicIndex (id : Nat) (bias symbol : Option Nat) : Option Nat",
          walk(dy, 69, {75: "bias", 76: "none", 78: "(some 0)", 84: "symbol", 85: "none"},
               {71: "id == 2^32-2", 74: "bias.isNone", 77: "id == 2^32-1", 83: "symbol.isNone"}))
     emit("symbolic (site sym kind add : Nat) : List Nat",
-         dyn_emit.Slice(dy, {105: "site", 109: "sym", 129: "kind", 108: "add"}).row(132))
+         Slice(dy, {105: "site", 109: "sym", 129: "kind", 108: "add"}).row(132))
     # The successful COPY trace starts after rejecting discarded storage.
     check(imports[55][1] == "_89 = copy ((*_87).4: u64)" and imports[55][2] == "_88 = Eq(move _89, const 0_u64)"
           and "::Err(" in imports[64][0], "COPY address guard")
@@ -462,7 +575,7 @@ def main():
         check(len(real.splitlines()) == 115, "writer probe coverage")
         for expected, actual in zip(replay.splitlines(), real.splitlines(), strict=True):
             check(expected == actual, ("writer replay mismatch", actual.split()[:2]))
-        print(f"dynamic writer control: {len(PINS)+len(dyn_emit.PINS)} MIR bodies, "
+        print(f"dynamic writer control: {len(PINS)+len(WRITER_PINS)} MIR bodies, "
               f"{count} distinguished mutations, 115 matching native executions")
 
 
