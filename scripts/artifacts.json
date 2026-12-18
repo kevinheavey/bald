@@ -207,9 +207,61 @@
    "manifest": "clang-release-badece7289575e94.json",
    "sha256": "d9f1dd49100cece54e5955046a979f93b383a64808fc9d8f67b5c16628e0ccca"
   },
+  "clickhouse-debug": {
+   "manifest": "clickhouse-debug-c0897719ec090b88.json",
+   "sha256": "c7f4859a752dbd9344665feffac7886c3bc07fafd2bc96861ba561d35613fd46"
+  },
+  "clickhouse-release": {
+   "manifest": "clickhouse-release-e572fef26844dd04.json",
+   "sha256": "4bca90d44ec167eac4093d45e52429798e567b106402b5634673f79e2b2b548c"
+  },
+  "clickhouse-sources": {
+   "manifest": "clickhouse-sources-9b13e03d8e0e5345.json",
+   "sha256": "50b6443d7f4c680fbe8ca52970720801134a9f02b4a68c507a175d4127755d9c"
+  },
+  "godot-debug": {
+   "manifest": "godot-debug-1250367df2808be3.json",
+   "sha256": "61950545cc3d17fb4cea9f14f4f0397e8fc8dc1e1562fd8c6db204ac3d4a6695"
+  },
+  "godot-release": {
+   "manifest": "godot-release-6c785a881671194b.json",
+   "sha256": "441b2f1404667f13c6efc06dfd49e913d916242c7f406d0783349ec00e8fb743"
+  },
+  "godot-sources": {
+   "manifest": "godot-sources-c0a36240bda02bff.json",
+   "sha256": "8684880e8a3dfaa1920fb288f6a25eac9130718daa8cfbb2ceaf209d0a3bdb4b"
+  },
+  "pytorch-debug": {
+   "manifest": "pytorch-debug-f048bef69c442b50.json",
+   "sha256": "7fe6671be138308d970cd4a3e30efd27f983d1ff1ca5a12e0c1d77f5f2a6e215"
+  },
+  "pytorch-release": {
+   "manifest": "pytorch-release-238e5e4b778abb91.json",
+   "sha256": "014125d4e1b879cabe1047f996c11ae1e5a5f9e0c86f4fe350d4ae47166c60e6"
+  },
+  "system-sources-bionic": {
+   "manifest": "system-sources-bionic-dd8d1a6328f29fd4.json",
+   "sha256": "d95aaec368decd0005b84803463ffdb84dba73d43277bc7368348c5e90a408cd"
+  },
+  "system-sources-focal": {
+   "manifest": "system-sources-focal-414477f4c1b03a98.json",
+   "sha256": "f76688e5d0e13499bb8ae4e7a1c7297553d692cc8d2b4a2048f461a4514f6d51"
+  },
   "system-sources-noble": {
    "manifest": "system-sources-noble-0f421211b2e6dce8.json",
    "sha256": "8eb9ad80a69b6d8ae587f3dbb3993fd37c5c461f2e354e1f7afb122faa862c06"
+  },
+  "tensorflow-debug": {
+   "manifest": "tensorflow-debug-c2e0523ba25b9534.json",
+   "sha256": "3c3d64c05b03dc2f5deb61ab8901f353ae1ff3bb9a39b0ceed729ad82825c37f"
+  },
+  "tensorflow-release": {
+   "manifest": "tensorflow-release-efa89158b8d17cc1.json",
+   "sha256": "6b206aad974624cc65c0962ce22daa91fb59cd12d0e0e3f7981a3f58faeb0f15"
+  },
+  "tensorflow-sources": {
+   "manifest": "tensorflow-sources-5160a5a3cb2ba3d1.json",
+   "sha256": "1dbefee14b5e80e5a0cee0cdec85bcf66f16fbe4c79831a170a7d21932555216"
   }
  },
  "sources-any": {

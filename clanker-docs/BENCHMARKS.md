@@ -902,11 +902,21 @@ published in the `mold-readme-linux-x64` release of
 [bald-artifacts](https://github.com/kevinheavey/bald-artifacts) (pinned in
 `scripts/artifacts.json`) downloads on its own, with no credentials and
 without Zenodo; only workloads not yet published fall back to the whole
-archive. `--workload NAME` (repeatable) prepares a subset. Published so
-far: `clang-debug` and `clang-release`. The Ubuntu 24.04 system files those
-links name (glibc, libgcc, libstdc++, zlib, zstd) are published as captured,
-with their exact Ubuntu source packages, copyright files and license texts
-in the same release's `system-sources-noble` artifact.
+archive. `--workload NAME` (repeatable) prepares a subset.
+
+Published: Clang, ClickHouse, Godot, PyTorch and TensorFlow, debug and
+release (10 workloads). Their files are unchanged, system files included:
+glibc, libgcc and libstdc++ from the Ubuntu 24.04 system the links were
+captured on, and from the Ubuntu 18.04 and 20.04 sysroots TensorFlow and
+ClickHouse build against. The same release holds the exact Ubuntu source
+packages, copyright files and license texts for those
+(`system-sources-{noble,bionic,focal}`), and the sources of the copyleft
+components compiled into the applications (`godot-sources`,
+`tensorflow-sources`, `clickhouse-sources`); each workload's
+`licenses/mold-readme-<application>/README.md` says which. Blender,
+Chromium, Firefox and LibreOffice are not mirrored: their own code is
+GPL, MPL or bundles LGPL code, whose source at the built revision would
+have to be published too, so they still come from Zenodo.
 
 ```sh
 uv run --script scripts/prepare-large-cpp-corpus.py \

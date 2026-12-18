@@ -103,8 +103,9 @@ For one workload without the dedicated runner, dispatch the
 gh workflow run validator-stream.yml --ref main -f workload=clang-release
 ```
 
-A workload published in bald-artifacts (`clang-debug` and `clang-release`
-so far) is fetched alone from there and checked against its pins. Any other
+A workload published in bald-artifacts (the Clang, ClickHouse, Godot,
+PyTorch and TensorFlow ones) is fetched alone from there and checked
+against its pins. Any other
 dispatch reads the entire 27 GB archive from Zenodo on a GitHub-hosted
 runner, and only the selected workload is extracted. The job checks the pins
 and stale-input control described above and uploads the JSON report.

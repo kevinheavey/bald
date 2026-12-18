@@ -53,6 +53,7 @@ HOST_PLATFORM = host_platform()
 LINUX_ROOT = Path(os.environ.get('BALD_BENCH_ROOT', '/home/user/reference/bench'))
 INDEX = Path(__file__).with_name('artifacts.json')
 PART_LIMIT = 1_800 * 2**20  # uncompressed bytes per part, below the 2 GiB asset limit
+ASSET_LIMIT = 2**31 - 2**20  # compressed bytes per release asset, below GitHub's 2 GiB
 # Inputs from these locations are host toolchain files, restored rather than published.
 VENDOR_MARKERS = ('\\buildtools\\', '\\microsoft visual studio\\', '\\windows kits\\')
 
@@ -210,9 +211,9 @@ def write_parts(files: list[tuple[Path, str]], out: Path, stem: str) -> list[dic
     size = 0
     for source, name in sorted(files, key=lambda item: item[1]):
         length = source.stat().st_size
-        if length > PART_LIMIT:
-            raise SystemExit(f'{source} exceeds the part limit; it cannot be published as a release asset')
-        if groups[-1] and size + length > PART_LIMIT:
+        # A larger file gets a part of its own, never split; its compressed
+        # part must still fit one release asset (checked below).
+        if groups[-1] and (size + length > PART_LIMIT or length > PART_LIMIT):
             groups.append([])
             size = 0
         groups[-1].append((source, name))
@@ -231,6 +232,8 @@ def write_parts(files: list[tuple[Path, str]], out: Path, stem: str) -> list[dic
                     info.mtime = 0
                     with source.open('rb') as data:
                         tar.addfile(info, data)
+        if part.stat().st_size > ASSET_LIMIT:
+            raise SystemExit(f'{part.name} compresses to {part.stat().st_size} bytes, over the release asset limit')
         parts.append({'asset': part.name, 'sha256': sha256(part), 'bytes': part.stat().st_size, 'files': len(group)})
         print(f'packed {part.name}: {len(group)} files, {part.stat().st_size / 2**20:.0f} MiB', flush=True)
     return parts
