@@ -31,6 +31,7 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
         "more": "extern volatile int chosen; int more(void){return chosen;}",
     }
     compile_units(directory, tools, env, sources, set(sources) - {"native", "more", "nread"})
+    native_comdat(directory / "native8.obj", 2, 53, 8)
     native_comdat(directory / "largest.obj", 6, 51)
     native_comdat(directory / "largest8.obj", 6, 52, 8)
     native_comdat(directory / "newest.obj", 7, 61)
@@ -43,6 +44,10 @@ def definition_links(directory, tools, driver, env, run, verify_pe, compile_unit
         ("largest larger nread", 51), ("larger largest nread", 48),
         ("largest larger read", 48), ("larger largest read", 48),
         ("largest8 larger read", 52), ("larger largest8 read", 52),
+        # The larger native pick-any displaces the smaller LARGEST,
+        # then the generated pick-any takes precedence over it.
+        ("any2 largest native8 read", 42), ("largest any2 native8 read", 42),
+        ("largest native8 any2 read", 42), ("largest native8 any2 nread", 53),
         ("newest read", 61), ("common newest read", 61),
         ("newest second read", 1163), ("newest any1 read", 1169),
         ("native any2 read", 42), ("any2 native read", 42),

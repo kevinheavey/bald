@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_names::names;
 use bald_pe_write_types::{InputSectionId, InputSectionRef};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use bald_coff::CoffObject;
 #[cfg(test)]
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
@@ -367,7 +367,7 @@ fn merge_comdat(
     objects: &[CoffObject],
     info: &[Vec<Option<Comdat>>],
     mingw: bool,
-    msvc_ltcg: Option<usize>,
+    msvc_ltcg: bool,
 ) -> Result<()> {
     // ANY retains the first definition without inspecting either contribution.
     // Avoid chasing section metadata for the common duplicate-template case.
@@ -383,15 +383,12 @@ fn merge_comdat(
     let previous_section = previous.input.section().index();
     let old = &objects[previous_object].sections[previous_section];
     let new = &object.sections[section_index];
-    if let Some(generated) = msvc_ltcg {
-        // LINK applies the incumbent's rule. A larger replacement keeps
-        // its own rule for subsequent contributions. Bald puts C2 first
-        // for ANY/ANY, but a native LARGEST wins an equal-size C2 tie.
+    if msvc_ltcg {
+        // LINK applies the incumbent's rule. A replacement keeps
+        // its own rule for subsequent contributions.
         let replace = match (previous.selection, candidate.selection) {
             (LeaderSelection::Largest, _) => Some(new.size_of_raw_data > old.size_of_raw_data),
-            (LeaderSelection::Any, LeaderSelection::Largest) => {
-                Some(generated != previous_object || new.size_of_raw_data >= old.size_of_raw_data)
-            }
+            (LeaderSelection::Any, LeaderSelection::Largest) => Some(true),
             _ => None,
         };
         if let Some(replace) = replace {
@@ -631,6 +628,13 @@ fn select_comdats_policy(
                 .collect::<Result<Vec<_>>>()
         })
         .collect::<Result<Vec<_>>>()?;
+    // C2 is first in the extraction list. LINK resolves native leaders
+    // before comparing the generated contribution with their winner.
+    // Rotate the group descriptors only, preserving object identities.
+    if let Some(generated) = msvc_ltcg {
+        ensure!(generated < groups.len(), "MSVC LTCG contribution is outside the COFF object list");
+        groups[generated..].rotate_left(1);
+    }
     // Each name's candidates retain input order even when independent names
     // are merged concurrently. Preserve the earliest input-order diagnostic.
     let error = bald_par::Mutex::new(None::<((usize, usize), anyhow::Error)>);
@@ -662,6 +666,12 @@ fn select_comdats_policy(
             return;
         }
         if previous.selection == LeaderSelection::Any && candidate.selection == LeaderSelection::Any {
+            // C2 pick-any takes priority over the native pick-any winner.
+            if msvc_ltcg == Some(candidate.input.object().index())
+                && previous.input.object() != candidate.input.object()
+            {
+                *previous = candidate;
+            }
             return;
         }
         if previous.selection == LeaderSelection::AutoRtfmAny {
@@ -680,7 +690,7 @@ fn select_comdats_policy(
             return;
         }
         let old_input = previous.input;
-        let merged = merge_comdat(previous, candidate, objects, info, mingw, msvc_ltcg);
+        let merged = merge_comdat(previous, candidate, objects, info, mingw, msvc_ltcg.is_some());
         previous.mixed = true;
         if let Err(failure) = merged {
             let position = (candidate.input.object().index(), candidate.input.section().index());

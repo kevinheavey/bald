@@ -76,6 +76,14 @@ Bald launches the companion automatically for `/LTCG` with IR inputs.
 There is no wrapper script. Set `LIB` to semicolon-separated Linux library
 directories for Bald's native library lookup.
 
+For Linux builds, run the Linux driver. When running the entire Windows
+`bald-pe.exe` under Wine 10.0 and 11.0 on Debian, repeated tiny links
+occasionally ended with SIGSEGV during shutdown, even after writing a
+correct image or reporting the expected error. The Linux driver with
+its Wine companion returned the expected error in 300 repetitions of the
+same missing-symbol test and matched LINK in 300 definition comparisons.
+Treat abnormal process termination as a failed link.
+
 ### Validating an installed x64 patch
 
 For a trusted x64 toolset outside the table, use its Native Tools
@@ -328,9 +336,11 @@ When an earlier native `LARGEST` definition already satisfies native
 callers, a later pick-any needs an IR reference to enter code generation.
 The BC26 manifest reports those native leaders before C2 builds its live
 set. An IR caller can still keep the competing definition alive. During
-the final link, a native `LARGEST` wins an equal-size tie against a
-generated pick-any. A larger generated definition can replace it. The
-winner keeps its own selection rule for later comparisons. An unopposed
+the final link, native leaders compete in input order. Each winner keeps
+its own selection rule. The generated contribution competes last. Native
+`LARGEST` wins a tie against either a generated pick-any or a generated
+`LARGEST`, such as an RTTI-enabled virtual table. A native pick-any
+yields to either generated definition regardless of size. An unopposed
 native `NEWEST` is accepted and a second `NEWEST` is rejected. These
 rules apply to links with an actual MSVC compiler contribution, identified
 by the original input buffer. Plain LLD, MinGW and GNU links retain their
@@ -599,6 +609,24 @@ input archives with its normal tools. The comparison covers the final
 consumer links.
 
 ### Native Windows x64 results
+
+The [release reuse run](https://github.com/kevinheavey/bald/actions/runs/50228779159/job/154916151820)
+used the optimized ci-test profile on Windows Server 2025 with MSVC 14.44.
+Each cell gives median milliseconds for Bald / LINK over eight rotating
+rounds, including process startup. Every image was checked and executed.
+Fresh incremental links start with no compiler state. Unchanged links
+repeat the incremental command in the same output directory.
+
+| Project | Full | Fresh incremental | Unchanged incremental | Full with PDB |
+|---|---:|---:|---:|---:|
+| Ninja 1.12.1 | 4823 / 4862 | 4611 / 4654 | 192 / 448 | 5071 / 5092 |
+| zlib 1.3.1 | 964 / 976 | 824 / 839 | 39 / 71 | — |
+
+Bald reused the complete verified object in all 16 unchanged links.
+LINK reported recompiling one of 4,305 functions on two Ninja links and
+zero in the other rounds. The full Ninja debug comparison matched 614
+line ranges, 1,300 procedures, 13,206 inline sites and 1,216 procedure
+owners. Small timing differences on fresh links can vary between runs.
 
 The [focused Windows job](../.github/workflows/ci-msvc-ltcg.yml) builds
 `bald-pe` without the LLVM adapter on pushes to `ci-ltcg/**`. It shares

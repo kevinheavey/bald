@@ -34,7 +34,7 @@ fn ordinary_any_skips_section_and_symbol_reads() {
         mixed: false,
     };
     let next = ComdatWinner { input: InputSectionRef::from_indices_unchecked(1, 0), ..first };
-    merge_comdat(&mut first, next, &[], &[], false, None).unwrap();
+    merge_comdat(&mut first, next, &[], &[], false, false).unwrap();
     assert_eq!(first.input.object().index(), 0);
 }
 
@@ -87,10 +87,17 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
             (vec![(any, 4), (largest, 4)], 0, 1),
             (vec![(any, 8), (largest, 4)], 0, 0),
             (vec![(largest, 4), (any, 8)], 1, 1),
-            (vec![(largest, 4), (any, 8), (any, 12)], 0, 1),
+            // Native vftables compete first. C2 can supply either
+            // LARGEST (/GR) or ANY (/GR-) even at the same input slot.
+            (vec![(largest, 4), (any, 8), (any, 12)], 0, 0),
             (vec![(largest, 4), (any, 8), (largest, 8)], 0, 2),
+            (vec![(largest, 4), (largest, 4)], 0, 1),
+            (vec![(largest, 4), (largest, 4), (any, 8)], 0, 0),
+            (vec![(any, 4), (largest, 4), (any, 8)], 0, 0),
+            (vec![(largest, 4), (any, 4), (any, 8)], 1, 1),
             (vec![(any, 4), (any, 8)], 0, 0),
-            (vec![(largest, 4), (7, 4)], 0, 0),
+            (vec![(any, 4), (any, 8)], 1, 1),
+            (vec![(largest, 4), (7, 4)], 1, 0),
         ] {
             let bytes: Vec<_> = cases.iter().map(|&(rule, n)| object_bytes(b"data", rule, &vec![1; n])).collect();
             let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
@@ -104,6 +111,7 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
         let bytes = [object_bytes(b"data", 7, &[1]), object_bytes(b"data", 7, &[2])];
         let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("new.obj", b).unwrap()).collect();
         let mut info: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+        assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(1), None).is_err());
         assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(0), None).is_ok());
         assert!(select_with_displaced(par, &objects, &mut info, false, Some(0), None).is_err());
         assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, None, None).is_err());
