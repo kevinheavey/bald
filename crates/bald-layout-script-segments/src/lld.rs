@@ -109,7 +109,7 @@ pub fn header_loads_prepared(
     let mut flags = bald_elf_types::PF_R;
     let mut previous = None;
     let mut relro = bald_layout_script_relro::Run::default();
-    let got_host = lld.relro.and_then(|_| bald_layout_script_relro::got_host(outputs, script));
+    let hosts = lld.relro.map_or([None; 2], |now| bald_layout_script_relro::relro_hosts(outputs, script, now));
     let script_relro = script.relro_commands();
     for &id in order {
         let sec = &outputs[id];
@@ -134,7 +134,7 @@ pub fn header_loads_prepared(
             relro.step(
                 sec,
                 now,
-                got_host == Some(id.index()) || sec.script_index().is_some_and(|i| script_relro.contains(&i)),
+                hosts.contains(&Some(id.index())) || sec.script_index().is_some_and(|i| script_relro.contains(&i)),
                 None,
             )
         });

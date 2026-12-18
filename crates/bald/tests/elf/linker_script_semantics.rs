@@ -8704,3 +8704,27 @@ fn lld_insert_description_addresses_a_linker_made_section() {
     let table = section_table(&exe);
     assert!(table.iter().any(|&(ref name, addr, _)| name == ".got" && addr == 0x900000), "{table:?}");
 }
+
+/// Under `-z now` ld.lld protects whatever output hosts `.got.plt`, here a
+/// renamed `.mygot`. Bald ended RELRO before it, leaving the PLT's GOT
+/// writable at run time.
+#[test]
+fn lld_now_protects_a_renamed_got_plt_host() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl f\n.text\nf: call ext@PLT\nret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "now_mygot",
+        "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(0x1000); .dynamic : { *(.dynamic) }\n\
+         .got : { *(.got) } .mygot : { *(.got.plt) } . = ALIGN(0x1000); .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared", "-z", "now"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap();
+    let field = |index: usize| {
+        u64::from_str_radix(relro.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    let table = section_table(&exe);
+    let (_, addr, size) = table.iter().find(|(n, ..)| n == ".mygot").unwrap().clone();
+    assert!(field(2) + field(5) >= addr + size, "{headers}");
+}

@@ -279,7 +279,7 @@ fn layout_retained(
     let mut last: Option<(u64, u64, u64, bool)> = None; // (lma, vma, size, loaded)
     let lld_relro = policy.rules.lld.and_then(|lld| lld.relro);
     let mut relro = bald_layout_script_relro::Run::default();
-    let got_host = lld_relro.and_then(|_| bald_layout_script_relro::got_host(outsecs, policy.script));
+    let hosts = lld_relro.map_or([None; 2], |now| bald_layout_script_relro::relro_hosts(outsecs, policy.script, now));
     let script_relro = policy.script.relro_commands();
     let mut padding = policy.relro_padding.filter(|&(from, to)| from < to);
     let mut last_region = None;
@@ -324,7 +324,7 @@ fn layout_retained(
             Some(now) => relro.step(
                 o,
                 now,
-                got_host == Some(s) || o.script_index().is_some_and(|i| script_relro.contains(&i)),
+                hosts.contains(&Some(s)) || o.script_index().is_some_and(|i| script_relro.contains(&i)),
                 Some(page),
             ),
             None => false,

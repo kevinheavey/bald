@@ -127,15 +127,29 @@ pub fn page_end(outputs: &[OutputSection], end: u64, page: u64) -> u64 {
 
 /// The GOT retains its producer identity when a script renames its host.
 pub fn got_host(outputs: &[OutputSection], script: &bald_script_sections::Sections) -> Option<usize> {
+    host(outputs, script, b".got")
+}
+
+/// The GOT's host, and under `-z now` the PLT GOT's, which ld.lld protects
+/// whatever the script names them.
+pub fn relro_hosts(
+    outputs: &[OutputSection],
+    script: &bald_script_sections::Sections,
+    now: bool,
+) -> [Option<usize>; 2] {
+    [got_host(outputs, script), now.then(|| host(outputs, script, b".got.plt")).flatten()]
+}
+
+fn host(outputs: &[OutputSection], script: &bald_script_sections::Sections, made: &[u8]) -> Option<usize> {
     outputs
         .iter()
         .enumerate()
-        .find(|(_, o)| o.name.as_ref() == b".got" && o.backend_metadata.produced() && o.size != 0)
+        .find(|(_, o)| o.name.as_ref() == made && o.backend_metadata.produced() && o.size != 0)
         .map(|(index, o)| {
             o.combined_host()
                 .map(|id| id.index())
                 .or_else(|| {
-                    let bald_script_sections::Place::Into { name, .. } = script.claim_linker_made(b".got")? else {
+                    let bald_script_sections::Place::Into { name, .. } = script.claim_linker_made(made)? else {
                         return None;
                     };
                     outputs.iter().position(|host| host.name.as_ref() == name && host.script_index().is_some())
