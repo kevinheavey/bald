@@ -36,7 +36,9 @@ impl Outputs {
         let flags = u8::from(request.common.shared)
             | u8::from(request.gc_sections) << 1
             | u8::from(request.options.debug) << 2
-            | u8::from(request.options.msvc_ltcg_out.is_some()) << 3;
+            | u8::from(request.options.msvc_ltcg_out.is_some()) << 3
+            // Keep private IPDBs separate even for identical ARM64 target versions.
+            | u8::from(cfg!(all(windows, target_arch = "aarch64"))) << 4;
         let key = [b'B', b'L', b'T', b'C', 2, lo, hi, flags];
         Ok(Some(Self { object, database, key, previous: None, selected: None, verified: None }))
     }

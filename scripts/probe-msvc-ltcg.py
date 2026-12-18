@@ -477,6 +477,9 @@ def cross_runtime(directory, tools, bald, env, pdbutil, output):
 
     driver = [bald, "--flavor", "lld-link"]
     runtime_links(directory, tools, [*driver, "/ltcg"], env, pdbutil, publish)
+    run(directory, [*driver, "/ltcg", "/out:lazy.exe", "main.obj", "/start-lib", "twice.obj", "/end-lib"], env)
+    verify_pe(directory / "lazy.exe")
+    publish(directory / "lazy.exe", "lazy")
     cross_edits(directory, tools, driver, env, pdbutil, run, pdb_check, publish)
 
 
@@ -836,6 +839,9 @@ def main():
         # os.environ is case-insensitive on Windows. Its plain dict copy
         # contains uppercase keys, so mixed-case lookups there silently fail.
         installed = os.environ.get("VCToolsInstallDir")
+        if os.name == "nt" and installed and args.cross_runtime and tools.parent.parent == Path(installed) / "bin":
+            env.pop("BALD_C2_DLL", None)
+            print("Testing Native Tools C2 discovery for", tools.parent.name, tools.name)
         if os.name == "nt" and installed and Path(installed) / "bin/Hostx64/x64" == tools:
             native = env.copy()
             native.pop("BALD_C2_DLL", None)

@@ -1,6 +1,6 @@
-//! Reuse the same compiler host and replace the same paths between links.
-//! Running the command-line linker once per edit would hide open file mappings.
-#![cfg(all(windows, target_arch = "x86_64"))]
+//! Reuse the same embedded PE linker and replace the same paths between links.
+//! Only the compiler should run in the sibling process.
+#![cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 
 use bald_pe_lib::{LinkOptions, link};
 use std::fs;
@@ -8,7 +8,30 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 #[test]
-#[ignore = "needs a supported MSVC x64 Native Tools environment with Windows SDK"]
+#[ignore = "needs Native Tools, Windows SDK and BALD_TEST_PE_EXE pointing to bald-pe.exe"]
+fn embedded_ltcg() {
+    let host = std::env::current_exe().unwrap();
+    if let Some(linker) = std::env::var_os("BALD_TEST_PE_EXE") {
+        // Stage the two binaries together without writing alongside a
+        // running test in Cargo's shared output directory.
+        let temp = tempfile::tempdir().unwrap();
+        let application = temp.path().join("host.exe");
+        fs::copy(host, &application).unwrap();
+        fs::copy(linker, temp.path().join("bald-pe.exe")).unwrap();
+        let status = Command::new(application)
+            .env_remove("BALD_TEST_PE_EXE")
+            .args(["--ignored", "--nocapture"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let worker = host.with_file_name("bald-pe.exe");
+    assert!(worker.is_file(), "set BALD_TEST_PE_EXE to the matching bald-pe.exe");
+    cache_hits_and_failed_selections_release_all_gl_inputs();
+    repeated_edits(&worker);
+}
+
 fn cache_hits_and_failed_selections_release_all_gl_inputs() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -69,7 +92,7 @@ fn cache_hits_and_failed_selections_release_all_gl_inputs() {
 
 // A native-only link is the control. Report memory after warmup and at the
 // end, without imposing runner- or compiler-specific memory limits.
-fn report_process(mode: &str, links: usize) {
+fn report_process(mode: &str, links: usize) -> u32 {
     use windows_sys::Win32::System::{
         ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
         Threading::{GetCurrentProcess, GetProcessHandleCount},
@@ -89,15 +112,14 @@ fn report_process(mode: &str, links: usize) {
         memory.PrivateUsage / 1024,
         memory.WorkingSetSize / 1024
     );
+    handles
 }
 
-#[test]
-#[ignore = "needs x64 Native Tools, Windows SDK and BALD_TEST_PE_EXE pointing to bald-pe.exe"]
-fn repeated_edits_in_one_host_and_in_isolated_processes() {
+fn repeated_edits(worker: &std::path::Path) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let direct = LinkOptions::default().with_program("lld-link");
-    let isolated = direct.clone().with_isolated_linker(std::env::var_os("BALD_TEST_PE_EXE").unwrap());
+    let embedded = LinkOptions::default().with_program("lld-link");
+    let isolated = embedded.clone().with_isolated_linker(worker);
     let exe = dir.join("repeat.exe");
     let input = dir.join("current.obj");
     let output = format!("/out:{}", exe.display());
@@ -123,7 +145,7 @@ fn repeated_edits_in_one_host_and_in_isolated_processes() {
         .unwrap();
     }
     for (flag, modes) in
-        [("/GL-", &[("native", &direct)][..]), ("/GL", &[("direct", &direct), ("isolated", &isolated)][..])]
+        [("/GL-", &[("native", &embedded)][..]), ("/GL", &[("embedded", &embedded), ("isolated", &isolated)][..])]
     {
         let status = Command::new("cl.exe")
             .current_dir(dir)
@@ -133,6 +155,7 @@ fn repeated_edits_in_one_host_and_in_isolated_processes() {
         assert!(status.success());
         let objects = ["left.obj", "right.obj"].map(|name| fs::read(dir.join(name)).unwrap());
         for &(mode, options) in modes {
+            let mut baseline = 0;
             for i in 0..104 {
                 fs::write(&input, &objects[i % 2]).unwrap();
                 link(flags.iter().map(std::ffi::OsStr::new).chain([input.as_os_str()]), options).unwrap();
@@ -141,10 +164,14 @@ fn repeated_edits_in_one_host_and_in_isolated_processes() {
                     let expected = if i % 2 == 0 { 41 } else { 42 };
                     assert_eq!(Command::new(&exe).status().unwrap().code(), Some(expected));
                 }
-                if i == 7 || i == 103 {
-                    report_process(mode, i + 1);
+                if i == 7 {
+                    baseline = report_process(mode, i + 1);
                 }
             }
+            // Allow fixed startup costs, but even a single handle per
+            // call would accumulate indefinitely. MSVC 19.44 retained 28.
+            let end = report_process(mode, 104);
+            assert!(end.saturating_sub(baseline) < 96, "{mode} leaked handles: {baseline} -> {end}");
         }
     }
 }

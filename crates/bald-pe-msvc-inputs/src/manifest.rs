@@ -1,4 +1,4 @@
-//! Input manifest for the standalone Hostx64 C2 adapter.
+//! Input manifest for the MSVC C2 backend.
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_archive::{Archive, Member, is_archive};

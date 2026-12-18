@@ -7,8 +7,10 @@ use std::path::Path;
 use std::process::Command;
 
 pub const INDEX_WORKER: &str = bald_c2::INDEX_WORKER;
+pub const CODEGEN_WORKER: &str = "--bald-c2-codegen-worker";
+const REQUEST: &str = "@inputs.c2";
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn companion(error: anyhow::Error) -> Result<Command> {
     let Some(bald_c2::UnknownPatch([a, b, c, d])) = error.downcast_ref() else { return Err(error) };
     let name = format!("bald-c2-bc26-x64-{a}.{b}.{c}.{d}.exe");
@@ -19,12 +21,23 @@ fn companion(error: anyhow::Error) -> Result<Command> {
     Ok(Command::new(path))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn index_worker() -> Result<()> {
     match bald_c2::index_worker() {
         Ok(()) => Ok(()),
         Err(error) => run_index(companion(error)?),
     }
+}
+
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub fn codegen_worker() -> Result<()> {
+    if let Err(error) = bald_c2::codegen_worker() {
+        // A separately validated patch can take over before any requests.
+        // Inherit both pipes so it talks to the driver directly.
+        let status = companion(error)?.arg(REQUEST).status()?;
+        ensure!(status.success(), "MSVC C2 companion failed ({status})");
+    }
+    Ok(())
 }
 
 fn run_index(mut cmd: Command) -> Result<()> {
@@ -56,7 +69,7 @@ pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
     fs::read(dir.join("index.c2")).context("missing MSVC /GL index worker output")
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
     let host = std::env::current_exe()?;
     // Only Bald's command-line frontends implement INDEX_WORKER. Relaunching
@@ -64,32 +77,32 @@ fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
     if one_shot {
         return Ok(Command::new(host));
     }
-    embedded_index_command(&host)
+    embedded_command(&host)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn embedded_index_command(host: &Path) -> Result<Command> {
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn embedded_command(host: &Path) -> Result<Command> {
     fn identity(path: &Path) -> Result<(u64, u64)> {
         let file = fs::File::open(path)?;
-        let id = bald_input_name::windows_file_identity(&file).context("cannot identify MSVC index worker")?;
+        let id = bald_input_name::windows_file_identity(&file).context("cannot identify MSVC compiler worker")?;
         Ok((id.device, id.inode))
     }
     let worker = host.with_file_name("bald-pe.exe");
     let id = identity(&worker).context(
-        "lazy MSVC /GL inputs in embedded links need bald-pe.exe beside the host or LinkOptions::with_isolated_linker",
+        "embedded MSVC /GL links need a matching bald-pe.exe beside the host or LinkOptions::with_isolated_linker",
     )?;
-    ensure!(id != identity(host)?, "cannot run the embedding application as an MSVC /GL index worker");
+    ensure!(id != identity(host)?, "cannot run the embedding application as an MSVC /GL worker");
     Ok(Command::new(worker))
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn index_command(_: bool, requests: &[u8]) -> Result<Command> {
     wine(u16::from_le_bytes(requests.get(4..6).context("invalid C2 index request")?.try_into()?))
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn wine(machine: u16) -> Result<Command> {
-    ensure!(!cfg!(windows), "MSVC /LTCG requires an x64 Windows host");
+    ensure!(!cfg!(windows), "MSVC /LTCG requires an x64 or ARM64 Windows host");
     let helper = std::env::current_exe()?.with_file_name("bald-c2.exe");
     ensure!(helper.is_file(), "MSVC /LTCG requires the Windows bald-c2.exe beside Bald");
     let dll = bald_c2::compiler(machine)?;
@@ -108,28 +121,38 @@ pub fn generate(
     dir: &Path,
     manifest: &[u8],
     helper: Option<&Path>,
+    one_shot: bool,
     resolver: &mut dyn Resolver,
     phase: &mut (dyn FnMut(&'static str) + Send),
 ) -> Result<Generated> {
     phase("pe-ltcg-inputs");
-    let mut cmd = if let Some(path) = helper {
+    let (mut cmd, request) = if let Some(path) = helper {
         ensure!(path.is_absolute(), "MSVC LTCG requires an absolute backend path");
-        Command::new(path)
+        (Command::new(path), REQUEST)
     } else {
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        {
+        #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if one_shot {
             let error = match bald_c2::native(dir, manifest, resolver, phase) {
                 Ok(generated) => return Ok(generated),
                 Err(error) => error,
             };
-            companion(error)?
+            (companion(error)?, REQUEST)
+        } else {
+            // C2 retains process resources even after releasing the last
+            // interface. Keep the PE linker in the host and run only C2
+            // in a fresh worker for each embedded link.
+            (embedded_command(&std::env::current_exe()?)?, CODEGEN_WORKER)
         }
-        #[cfg(not(all(windows, target_arch = "x86_64")))]
-        wine(u16::from_le_bytes(manifest.get(4..6).context("invalid C2 manifest")?.try_into()?))?
+        #[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        {
+            let _ = one_shot;
+            let machine = u16::from_le_bytes(manifest.get(4..6).context("invalid C2 manifest")?.try_into()?);
+            (wine(machine)?, REQUEST)
+        }
     };
     resolver.stage_companion(dir)?;
     fs::write(dir.join("inputs.c2"), manifest)?;
-    cmd.current_dir(dir).env_remove("LINK").env_remove("_LINK_").arg("@inputs.c2");
+    cmd.current_dir(dir).env_remove("LINK").env_remove("_LINK_").arg(request);
     let result = if manifest.starts_with(b"BC26") {
         bald_c2_inputs::resolver::run(dir, &mut cmd, resolver)?
     } else {
@@ -152,19 +175,19 @@ pub fn generate(
     Generated::read(dir)
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
-fn embedded_indexing_never_starts_the_host_or_an_alias() {
+fn embedded_compilation_never_starts_the_host_or_an_alias() {
     let dir = tempfile::tempdir().unwrap();
     let host = dir.path().join("application.exe");
     let worker = dir.path().join("bald-pe.exe");
     fs::write(&host, b"host").unwrap();
-    let error = embedded_index_command(&host).unwrap_err();
+    let error = embedded_command(&host).unwrap_err();
     assert!(error.to_string().contains("with_isolated_linker"));
     fs::hard_link(&host, &worker).unwrap();
-    assert!(embedded_index_command(&host).is_err());
-    assert!(embedded_index_command(&worker).is_err());
+    assert!(embedded_command(&host).is_err());
+    assert!(embedded_command(&worker).is_err());
     fs::remove_file(&worker).unwrap();
     fs::write(&worker, b"linker").unwrap();
-    assert_eq!(embedded_index_command(&host).unwrap().get_program(), worker);
+    assert_eq!(embedded_command(&host).unwrap().get_program(), worker);
 }

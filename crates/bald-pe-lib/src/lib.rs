@@ -19,12 +19,11 @@
 //! With `default-features = false`, no LLVM is needed and LLVM bitcode
 //! inputs are unavailable. MSVC `/GL` support is independent of this feature.
 //!
-//! On x64 Windows, lazy `/GL` objects without a library index need a
-//! separate indexing process. Place a matching `bald-pe.exe` beside the
-//! application, or use [`LinkOptions::with_isolated_linker`] to run the
-//! link in a dedicated Bald executable. For a long-lived host that links
-//! many `/GL` inputs, process isolation also releases the compiler's private
-//! allocations at the end of each link. It costs one process launch per link.
+//! On x64 and ARM64 Windows, place a matching `bald-pe.exe` beside the host application
+//! for automatic MSVC `/GL` links. The library runs the compiler there so its
+//! handles and memory are released after every link. Applications that use
+//! [`LinkOptions::with_isolated_linker`] already provide the executable.
+//! Native COFF links require no worker.
 #![expect(clippy::pub_use, reason = "re-export the types `link` names so users need only this crate")]
 
 use bald_env::isolated::Target;

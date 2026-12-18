@@ -1,4 +1,4 @@
-//! MSVC Hostx64 private interfaces. All pointers stay on the calling
+//! MSVC private interfaces on x64 and ARM64. All pointers stay on the calling
 //! thread. Only the version-checked loader can construct the first one.
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::{
@@ -29,7 +29,7 @@ const DEPENDENCIES_ID: Guid =
 struct Ptr(*mut *const *const c_void);
 
 // SAFETY: slots below are for the specific interface returned by the
-// preceding query. Each call spells out the x64 ABI including out pointers.
+// preceding query. Each call spells out the Windows ABI including out pointers.
 // C2 returns HRESULTs, except for IUnknown::Release.
 macro_rules! call {
     ($this:expr,$slot:expr $(,$arg:expr => $ty:ty)* $(,)?) => {{

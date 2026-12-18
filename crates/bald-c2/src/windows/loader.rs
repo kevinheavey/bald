@@ -18,44 +18,6 @@ unsafe extern "system" {
     fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
 }
 
-fn supported(version: [u16; 4], machine: u16) -> bool {
-    let [major, minor, build, revision] = version;
-    if major != 19 {
-        return false;
-    }
-    // Only the validation build has an extra compile-time restriction.
-    // This value cannot be changed by a link-time environment variable.
-    if let Some(candidate) = option_env!("BALD_INTERNAL_C2_VERSION") {
-        return machine == 0x8664 && minor >= 29 && candidate == format!("{major}.{minor}.{build}.{revision}");
-    }
-    if !matches!(machine, 0x8664 | 0x14c | 0xaa64) {
-        return false;
-    }
-    matches!(
-        (minor, build, revision),
-        (29, 30159, 0)
-            | (30, 30715, 0)
-            | (31, 31107, 0)
-            | (32, 31342, 0)
-            | (33, 31631, 0)
-            | (34, 31948, 0)
-            | (35, 32217, 1)
-            | (36, 32548, 0)
-            | (37, 32826, 1)
-            | (38, 33145, 0)
-            | (39, 33523, 0)
-            | (40, 33821, 0)
-            | (41, 34123, 0)
-            | (42, 34444, 0)
-            | (43, 34810, 0)
-            | (44, 35217 | 35230, 0)
-            | (50, 35741, 0)
-            | (51, 36263, 0)
-            | (52, 37032, 0)
-            | (53, 37101, 0)
-    )
-}
-
 fn value<'a>(block: &'a [u8], key: &str, unit: usize) -> Result<&'a [u8]> {
     let mut out = ptr::null();
     let mut len = 0;
@@ -68,7 +30,7 @@ fn value<'a>(block: &'a [u8], key: &str, unit: usize) -> Result<&'a [u8]> {
 }
 
 pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
-    ensure!(dll.is_absolute(), "set BALD_C2_DLL to the absolute path of a trusted Hostx64 c2.dll");
+    ensure!(dll.is_absolute(), "set BALD_C2_DLL to the absolute path of a trusted c2.dll for this host");
     let path = wide(dll)?;
     // SAFETY: path is NUL terminated, block is allocated with the reported length.
     let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), &mut 0) };
@@ -91,8 +53,15 @@ pub(super) fn load(dll: &Path, machine: u16) -> Result<(Ptr, [u16; 4])> {
     let desc = value(&block, r"\StringFileInfo\040904B0\FileDescription", 2)?;
     let text: Vec<_> = desc.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
     ensure!(String::from_utf16_lossy(&text).contains(target), "c2.dll does not match the /GL target machine");
-    if !supported(version, machine) {
-        if machine == 0x8664 && a == 19 && b >= 29 {
+    // A disposable validation build accepts only the compiler specified
+    // at build time, never a version supplied by a linker invocation.
+    let supported = match option_env!("BALD_INTERNAL_C2_VERSION") {
+        _ if cfg!(target_arch = "aarch64") => bald_c2_symbols::version::host_arm64(version, machine),
+        Some(candidate) => machine == 0x8664 && a == 19 && b >= 29 && candidate == format!("{a}.{b}.{c}.{d}"),
+        None => bald_c2_symbols::version::host_x64(version, machine),
+    };
+    if !supported {
+        if cfg!(target_arch = "x86_64") && machine == 0x8664 && a == 19 && b >= 29 {
             return Err(crate::UnknownPatch(version).into());
         }
         anyhow::bail!("unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");
