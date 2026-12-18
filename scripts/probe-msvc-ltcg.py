@@ -431,7 +431,7 @@ def debug_links(directory, tools, driver, env, pdbutil):
                 raise RuntimeError("cross-target incremental link lost debug records")
 
 
-def runtime_links(directory, tools, driver, env, pdbutil):
+def runtime_links(directory, tools, driver, env, pdbutil, publish=None):
     (directory / "main.cpp").write_text("""
 #include <windows.h>
 #include <cstdio>
@@ -452,11 +452,32 @@ int main() {
         # No /entry, /subsystem or explicit libraries. Require default CRT discovery.
         flags = ["/debug:full", "/pdb:MD.pdb"] if runtime == "MD" and pdbutil else []
         run(directory, [*driver, *flags, f"/out:{runtime}.exe", "main.obj", "twice.obj"], env)
-        run(directory, [directory / (runtime + ".exe")], env, 42, diagnostic=b"sum 42")
-        verify_pe(directory / (runtime + ".exe"))
+        image = directory / (runtime + ".exe")
+        verify_pe(image)
+        if publish:
+            publish(image, runtime)
+        else:
+            run(directory, [image], env, 42, diagnostic=b"sum 42")
         if flags:
             pdb_check(directory, runtime, pdbutil, ["main.cpp", "twice.cpp"])
-        print(runtime, "C++ and Windows SDK passed")
+        if not publish:
+            print(runtime, "C++ and Windows SDK passed")
+
+
+def cross_runtime(directory, tools, bald, env, pdbutil, output):
+    from msvc_ltcg_runtime import cross_edits
+    target = tools.name.lower()
+    output.mkdir(parents=True, exist_ok=False)
+
+    def publish(path, name):
+        if Image(path.read_bytes()).machine != {"x86": I386, "arm64": ARM64}[target]:
+            raise RuntimeError(f"wrong machine in {path}")
+        shutil.copyfile(path, output / (name + ".exe"))
+        print("Prepared", target, name, "for Windows execution")
+
+    driver = [bald, "--flavor", "lld-link"]
+    runtime_links(directory, tools, [*driver, "/ltcg"], env, pdbutil, publish)
+    cross_edits(directory, tools, driver, env, pdbutil, run, pdb_check, publish)
 
 
 def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
@@ -759,6 +780,8 @@ def main():
                         help="download pinned zlib and Ninja sources and benchmark only those projects")
     parser.add_argument("--pdbutil", help="validate /Z7 and /Zi debug builds with this llvm-pdbutil")
     parser.add_argument("--runtime", action="store_true", help="also test C++ with an installed CRT and SDK")
+    parser.add_argument("--cross-runtime", type=Path, metavar="DIR",
+                        help="only build x86 or ARM64 C++ runtime tests for execution on a separate Windows host")
     parser.add_argument("--bigobj", action="store_true", help="exercise 34,000 functions and 32-bit COFF indices")
     parser.add_argument("--zlib", type=Path, help="also build and run the example from a zlib 1.3.1 source tree")
     args = parser.parse_args()
@@ -791,7 +814,9 @@ def main():
     if args.bigobj and (tools.name.lower() != "x64" or not args.pdbutil):
         parser.error("--bigobj requires x64, --backend and --pdbutil")
     if tools.name.lower() != "x64" and (not args.pdbutil or args.zlib or args.runtime or args.rounds):
-        parser.error("Cross targets run the debug probes only and require --backend and --pdbutil")
+        parser.error("Cross targets require --pdbutil and --direct-c2 or --backend, without --runtime, --zlib or --rounds")
+    if args.cross_runtime and (tools.name.lower() == "x64" or not args.direct_c2 or args.backend):
+        parser.error("--cross-runtime requires x86 or ARM64 tools, --direct-c2 and --pdbutil")
     for key in ("CL", "_CL_", "LINK", "_LINK_"):
         env.pop(key, None)
     backend = "/ltcg"
@@ -818,6 +843,9 @@ def main():
             run(root, [bald, "--flavor", "lld-link", "/ltcg", *FLAGS, "/out:auto.exe", "f.obj"], native)
             run(root, [root / "auto.exe"], native, 42)
             print("Native Tools C2 discovery passed")
+    if args.cross_runtime:
+        cross_runtime(root, tools, bald, env, args.pdbutil, args.cross_runtime.resolve())
+        return 0
     if args.benchmark_projects:
         from msvc_ltcg_bench import projects
         driver = [bald, "--flavor", "lld-link", backend]

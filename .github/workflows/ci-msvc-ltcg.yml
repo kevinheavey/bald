@@ -54,6 +54,60 @@ jobs:
           name: bald-pe
       - run: python -u scripts/windows-ltcg-projects.py bald-pe.exe ${{ matrix.project }}
 
+  cross:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86, arm64]
+    env:
+      BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+      # The pinned 14.44 installation on VS 2026 has no ARM64 CRT.
+      # Use the installed Hostx64 tools with the corresponding target SDK.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: amd64_${{ matrix.target }}
+          sdk: 10.0.26100.0
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-pe
+      - name: Build C++ images and check the machine, PDB and incremental state
+        run: |
+          if ($env:VSCMD_ARG_TGT_ARCH -ne '${{ matrix.target }}') { throw 'Wrong target toolchain' }
+          python -u scripts/probe-msvc-ltcg.py --bald ./bald-pe.exe --direct-c2 --pdbutil llvm-pdbutil.exe --cross-runtime images
+      - if: failure()
+        run: |
+          Get-ChildItem "$env:TEMP\bald-ltcg-*\probe.log" | ForEach-Object {
+            Get-Content $_.FullName -Tail 15
+          }
+      - if: matrix.target == 'x86'
+        run: ./scripts/ci/run-ltcg-cross.ps1 images
+      - if: matrix.target == 'arm64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-images
+          path: images/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  run-arm64:
+    needs: cross
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: arm64-images
+          path: images
+      - run: ./scripts/ci/run-ltcg-cross.ps1 images
+
   msvc-ltcg:
     needs: build
     runs-on: windows-2025

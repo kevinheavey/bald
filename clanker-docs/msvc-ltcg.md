@@ -552,6 +552,22 @@ and matching launcher, install Unicorn 2.1.4 in the Python environment,
 and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
 probe executes just the CRT-free entry in Unicorn.
 
+To exercise the target CRT, select Hostx64 tools and the x86 or ARM64
+libraries in a Visual Studio cross tools prompt. Build into a new directory
+and run the images on a Windows host that supports that architecture.
+
+```powershell
+python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --pdbutil llvm-pdbutil.exe --cross-runtime images
+./scripts/ci/run-ltcg-cross.ps1 images
+```
+
+The Windows workflow runs the x86 images on Windows Server 2025 and
+transfers only the ARM64 test executables to Windows 11 on Arm. Both
+sets cover a C++ caller with the dynamic and static CRT, then incremental
+links with a static library. Replacing a member changes the expected sum
+and process exit code from 42 to 46. The PDB must record the current
+checksum of that source, even when C2 inlines the entire function.
+
 ### Application benchmarks
 
 Use Python 3.12 or later in an x64 Native Tools environment.
@@ -668,6 +684,13 @@ LINK reported recompiling one of 4,305 functions on two Ninja links and
 zero in the other rounds. The full Ninja debug comparison matched 614
 line ranges, 1,300 procedures, 13,206 inline sites and 1,216 procedure
 owners. Small timing differences on fresh links can vary between runs.
+
+A [second run with code edits](https://github.com/kevinheavey/bald/actions/runs/50238509935/job/154948450836)
+measured Ninja at 405 / 430 ms after replacing the version handler.
+Both linkers regenerated one or two of the 4,305 functions in each
+round. On that same runner the full link took 2,969 / 2,938 ms and
+the unchanged link took 147 / 297 ms. Compare within a run since the
+speed of the hosted machines varies.
 
 The [focused Windows job](../.github/workflows/ci-msvc-ltcg.yml) builds
 `bald-pe` without the LLVM adapter on pushes to `ci-ltcg/**`. It shares
@@ -803,8 +826,8 @@ The follow-up probe exercised 21 exact versions of the Hostx64 toolset
 across x64, x86 and ARM64 under Wine. For the two cross targets the tests
 used Unicorn to execute the CRT-free entry point. A separate 17-module
 test checked the result before and after a data edit on all 42 cross-target
-combinations. This is compiler, linker and emulation coverage. Native
-x86 and ARM64 application compatibility still needs Windows testing.
+combinations. The Windows workflow separately exercises real C++ programs
+on x86 and ARM64 with the installed compiler, outside that version sweep.
 
 The x64 weak-symbol probe matched LINK for 44 successful links and 15
 rejected inputs. It checks the exit codes and import tables of both images,

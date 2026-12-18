@@ -1,7 +1,35 @@
 """Check CRT entry selection and delayed imports against MSVC LINK."""
+import re
 import struct
+import subprocess
+from hashlib import sha256
 
 from pe_verify import Checker, DELAY_IMPORT, Image
+
+
+def cross_edits(directory, tools, driver, env, pdbutil, run, pdb_check, publish):
+    # runtime_links leaves the static CRT objects from the /MT build.
+    # Replace the archive, keeping the executable and IPDB paths stable.
+    env = dict(env, VSLANG="1033")
+    for name in ("cold", "warm", "edit", "repeat"):
+        if name == "edit":
+            (directory / "twice.cpp").write_text("int twice(int x) { return x*2+4; }", encoding="ascii")
+            run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/Z7", "/EHsc", "/MT", "twice.cpp"], env)
+        if name in ("cold", "edit"):
+            run(directory, [tools / "lib.exe", "/nologo", "/out:twice.lib", "twice.obj"], env)
+        log = bytearray()
+        run(directory, [*driver, "/ltcg:incremental", "/incremental:no", "/opt:ref", "/debug:full",
+                        "/out:cross.exe", "/pdb:cross.pdb", "main.obj", "twice.lib"], env, capture=log)
+        if name in ("warm", "repeat") and not re.search(rb"\b0 of [1-9]\d* functions", log):
+            raise RuntimeError(f"{name} did not reuse unchanged cross-target code: {log!r}")
+        pdb_check(directory, "cross", pdbutil, ["main.cpp"])
+        # C2 can inline twice into main. Both LINK and Bald then record
+        # twice.cpp only in the file checksums, without its own line range.
+        files = subprocess.check_output([pdbutil, "dump", "-files", directory / "cross.pdb"], timeout=120)
+        digest = sha256((directory / "twice.cpp").read_bytes()).hexdigest().encode()
+        if not any(digest in line and line.endswith(b"twice.cpp") for line in files.lower().splitlines()):
+            raise RuntimeError(f"missing current twice.cpp checksum after {name}")
+        publish(directory / "cross.exe", name)
 
 
 def startup_links(directory, tools, driver, env, run, verify_pe):
