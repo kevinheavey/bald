@@ -119,3 +119,74 @@ fn reached_names_expand_once_without_consuming_unreached_names() {
     });
     assert!(live.sections.iter().flatten().all(|&value| !value));
 }
+
+#[test]
+fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
+    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
+    use rayon::ThreadPoolBuilder;
+
+    let mut data = [0u8; 32];
+    Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
+    Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
+    Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+    Le::put_at(&mut data, 24, MH_SUBSECTIONS_VIA_SYMBOLS);
+    let mut object = parse_bytes("fanout.o".into(), &data).unwrap();
+    let local = |index: usize| RelocationInfo { r_address: 0, r_info: index as u32 + 1 };
+    // One root fans out beyond the split threshold. Its children share
+    // a tail and cycle back. The last two support atoms activate in
+    // successive rounds, while the isolated cycle stays dead.
+    object.sections = (0..1030)
+        .map(|index| {
+            let (flags, relocs) = match index {
+                0 => (S_ATTR_NO_DEAD_STRIP, (1..=512).map(local).collect()),
+                1..=512 => (0, vec![local(index + 512), local(1025), local(0)]),
+                513..=1024 => (0, vec![local(index - 512), local(1025)]),
+                1025 => (0, vec![local(0)]),
+                1026 | 1027 => (S_ATTR_LIVE_SUPPORT, vec![local(index - 1)]),
+                1028 => (0, vec![local(1029)]),
+                _ => (0, vec![local(1028)]),
+            };
+            MachoSection {
+                alignment_offset: 0,
+                input_section: InputSectionId::from_usize_unchecked(index),
+                segname: bald_macho_section_name::SectionName::literal("__TEXT"),
+                sectname: bald_macho_section_name::SectionName::literal("__text"),
+                addr: 0,
+                size: 4,
+                offset: 0,
+                align_pow2: 2,
+                flags,
+                relocs,
+                extras: None,
+            }
+        })
+        .collect();
+    let objects = [object];
+    let (names, object_names) = index_names(&objects);
+    for workers in [1, 4] {
+        let pool = ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let run = |parents| {
+                compute_rooted(
+                    par,
+                    &objects,
+                    &[],
+                    Globals { all: false, exported: None },
+                    (&names, &object_names),
+                    unwind_edges(par, &objects),
+                    parents,
+                    &[],
+                )
+            };
+            let diagnostic = run(true);
+            let live = run(false);
+            assert_eq!(live.sections[0], diagnostic.sections[0]);
+            assert!(live.sections[0][..1028].iter().all(|&marked| marked));
+            assert_eq!(live.sections[0][1028..], [false; 2]);
+            assert!(live.parents.is_none());
+            let parent = diagnostic.parent(AtomId::from_indices_unchecked(0, 1025)).unwrap();
+            assert!((1..=512).contains(&parent.section().index()));
+        });
+    }
+}

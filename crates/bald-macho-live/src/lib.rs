@@ -254,9 +254,31 @@ fn parent_preserves_both_coordinates_and_absence() {
     }
 }
 
-/// Everything reachable from `roots`, a level at a time. The set does not
-/// depend on the order atoms are visited in, so each level's atoms find
-/// their dependencies in parallel, claiming atoms and names atomically.
+/// Each task owns a stack of already claimed atoms. Split wide stacks
+/// in half for other workers to steal. A narrow chain reuses both buffers
+/// without spawning tasks or waiting for other chains to reach its depth.
+fn drain<'scope>(
+    scope: &bald_par::Scope<'scope>,
+    mut stack: Vec<AtomId>,
+    expand: &'scope (impl Fn(AtomId, &mut Vec<AtomId>) + Sync),
+) {
+    const BATCH: usize = 64;
+    let parallel = rayon::current_num_threads() > 1;
+    let mut dependencies = Vec::new();
+    loop {
+        while parallel && stack.len() >= 2 * BATCH {
+            let half = stack.split_off(stack.len() / 2);
+            scope.spawn(move |_, scope| drain(scope, half, expand));
+        }
+        let Some(atom) = stack.pop() else { return };
+        dependencies.clear();
+        expand(atom, &mut dependencies);
+        stack.extend_from_slice(&dependencies);
+    }
+}
+
+/// Atoms and names are claimed once, in any order. Finish each walk
+/// before probing live_support sections against the resulting live set.
 fn reachable(
     par: &bald_par::Par,
     objects: &[MachoObject],
@@ -283,25 +305,20 @@ fn reachable(
         let mark = &marks[starts[atom.object().index()] + atom.section().index()];
         !mark.load(Ordering::Relaxed) && !mark.swap(true, Ordering::Relaxed)
     };
-    let expand = |atom: &AtomId| {
-        let mut dependencies = edges[atom.object().index()][atom.section().index()].clone();
-        graph::add_dependencies(objects, *atom, definitions, object_names, &mut dependencies);
-        named.visit(*atom, |reloc| {
+    let expand = |atom: AtomId, dependencies: &mut Vec<AtomId>| {
+        dependencies.extend_from_slice(&edges[atom.object().index()][atom.section().index()]);
+        graph::add_dependencies(objects, atom, definitions, object_names, dependencies);
+        named.visit(atom, |reloc| {
             graph::add_named_target(
                 &objects[atom.object().index()],
                 atom.object(),
                 definitions,
                 object_names,
                 reloc,
-                &mut dependencies,
+                dependencies,
             );
         });
-        dependencies.retain(|dependency| claim(dependency));
-        for dependency in dependencies.iter().filter(|_| record_parents) {
-            let at = starts[dependency.object().index()] + dependency.section().index();
-            parents[at].record(*atom);
-        }
-        dependencies
+        dependencies.retain(&claim);
     };
     let mut frontier: Vec<AtomId> = roots.into_iter().filter(|root| claim(root)).collect();
     // A live_support atom lives only once it refers to something live, as
@@ -315,12 +332,27 @@ fn reachable(
     let support_imports: rustc_hash::FxHashSet<_> =
         support.iter().flat_map(|atom| undefined_references(objects, object_names, *atom)).collect();
     loop {
-        while !frontier.is_empty() {
-            frontier = if frontier.len() < 64 {
-                frontier.iter().flat_map(expand).collect()
-            } else {
-                par.iter(&frontier).flat_map_iter(expand).collect()
+        if record_parents {
+            // Preserve breadth-first paths for -why_live. On ordinary links
+            // only the closure matters, so workers can proceed independently.
+            let visit = |&atom: &AtomId| {
+                let mut dependencies = Vec::new();
+                expand(atom, &mut dependencies);
+                for dependency in &dependencies {
+                    let at = starts[dependency.object().index()] + dependency.section().index();
+                    parents[at].record(atom);
+                }
+                dependencies
             };
+            while !frontier.is_empty() {
+                frontier = if frontier.len() < 64 {
+                    frontier.iter().flat_map(visit).collect()
+                } else {
+                    par.iter(&frontier).flat_map_iter(visit).collect()
+                };
+            }
+        } else if !frontier.is_empty() {
+            par.scope(|_, scope| drain(scope, frontier, &expand));
         }
         support.retain(|atom| !is_marked(atom));
         let live_imports: rustc_hash::FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {
