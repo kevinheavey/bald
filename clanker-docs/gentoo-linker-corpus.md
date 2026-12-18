@@ -279,6 +279,17 @@ Decisions and fixes from the pilot:
   (the reference replay passes only because LLD ignores the plugin); 1
   snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
   links on rerun.
+- **Testing-keyword binaries (2026-12-18).** Many ebuilds depend on a library
+  without a slot operator (KF6 on `dev-qt/qtbase:6`), so Portage reused KF6
+  binary packages that `~amd64` jobs built against qtbase 6.12 in stable jobs
+  with qtbase 6.11, whose links then failed on undefined `Qt_6.12` symbols
+  (kpackage, blocking 23 KDE packages). 153 such binaries and 46 empty ones
+  were moved to `binpkgs-quarantine/`. `run-builds.py` now gives each `~amd64`
+  job the pool through its own overlay (idmapped lower, private upper), so it
+  reads stable jobs' binaries but its own never reach the shared pool.
+  Overlayfs cannot be idmapped on the 6.8 host kernel; its layers can.
+  Known-failure notes keep the failed build log's tail (`<note>.log`): later
+  attempts only log the note, so the cause used to be lost.
 - **Build-host details (2026-12-18).** The builds ran on the host's kernel,
   so packages that record `uname -r`/`uname -v` (sendmail's `obj.Linux.<release>`
   directory, bpftune's version, configure banners in php, hdf5, opencv,

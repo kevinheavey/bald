@@ -226,7 +226,74 @@ def mount_overlay(lowers: list[Path], upper: Path, work: Path, merged: Path) -> 
     )
 
 
-def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -> list[str]:
+def mounts_under(path: Path) -> list[str]:
+    root = str(path.resolve())
+    with open("/proc/self/mountinfo") as f:
+        points = [line.split()[4].replace("\\040", " ") for line in f]
+    return [m for m in points if m == root or m.startswith(root + "/")]
+
+
+def is_mount(path: Path) -> bool:
+    """Unlike os.path.ismount, also true for a bind mount within one filesystem."""
+    return str(path.resolve()) in mounts_under(path)
+
+
+def safe_rmtree(path: Path) -> None:
+    """rmtree that refuses to cross a mount (a bind of the shared binpkg pool
+    under PATH would be emptied)."""
+    left = mounts_under(path)
+    if left:
+        raise RuntimeError(f"refusing to delete {path}: still mounted: {left[:3]}")
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def binpkg_pool(args: argparse.Namespace, slug: str, keyword: str) -> str:
+    """The nspawn bind for /var/cache/binpkgs.
+
+    Stable jobs share the pool. A ~amd64 job reads it through its own
+    overlay and writes only to the overlay's upper dir, so the binary
+    packages it builds never reach stable jobs: many ebuilds depend on a
+    library without a slot operator (KF6 on dev-qt/qtbase:6), and a
+    binary built against ~amd64's newer library fails to link against the
+    stable one (undefined Qt_6.12 symbols). The job's notes and locks stay
+    private too."""
+    pool = args.root / "binpkgs"
+    if keyword != "~amd64":
+        return f"--bind={pool}:/var/cache/binpkgs:idmap"
+    b = args.root / "jobs-binpkgs" / slug
+    if not is_mount(b / "merged"):
+        release_binpkg_pool(args, slug)
+        for d in ("lower", "upper", "work", "merged"):
+            (b / d).mkdir(parents=True, exist_ok=True)
+        for d in ("upper", "work"):
+            os.chown(b / d, USERNS_BASE, USERNS_BASE)
+        # Overlayfs cannot itself be idmapped here, but its lower layer can.
+        subprocess.run(["mount", "--bind", "-o", f"ro,X-mount.idmap=b:0:{USERNS_BASE}:65536",
+                        str(pool), str(b / "lower")], check=True)
+        subprocess.run(["mount", "-t", "overlay", "overlay", "-o",
+                        f"lowerdir={b / 'lower'},upperdir={b / 'upper'},workdir={b / 'work'}",
+                        str(b / "merged")], check=True)
+    return f"--bind={b / 'merged'}:/var/cache/binpkgs"
+
+
+def release_binpkg_pool(args: argparse.Namespace, slug: str) -> None:
+    b = args.root / "jobs-binpkgs" / slug
+    if not b.exists():
+        return
+    for d in ("merged", "lower"):
+        # The lower stays busy for a moment after the overlay goes.
+        for _ in range(20):
+            if not is_mount(b / d):
+                break
+            subprocess.run(["umount", str(b / d)], capture_output=True)
+            time.sleep(0.25)
+        else:
+            subprocess.run(["umount", "-l", str(b / d)], capture_output=True)
+    safe_rmtree(b)
+
+
+def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str],
+           pool_bind: str | None = None) -> list[str]:
     return [
         "timeout", "--kill-after=120", str(args.timeout),
         "systemd-nspawn", "-q", "--register=no", "--keep-unit",
@@ -235,14 +302,15 @@ def nspawn(args: argparse.Namespace, merged: Path, rec: Path, argv: list[str]) -
         f"--bind={args.root / 'store'}:/corpus/store:idmap",
         f"--bind={rec}:/corpus/records:idmap",
         f"--bind={args.root / 'distfiles'}:/var/cache/distfiles:idmap",
-        f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs:idmap",
+        pool_bind or f"--bind={args.root / 'binpkgs'}:/var/cache/binpkgs:idmap",
         f"--setenv=MAKEOPTS=-j{args.jobs} -l{args.load}",
         *argv,
     ]
 
 
 def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path, logf,
-                       extra_etc: dict[str, str] | None = None, keep_unplanned: bool = False):
+                       extra_etc: dict[str, str] | None = None, keep_unplanned: bool = False,
+                       pool_bind: str | None = None):
     """Install the job's dependencies on reused layers (dep_layers.py).
 
     Returns (lower dirs for the build, layer chain to release, info), or
@@ -271,7 +339,7 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
         t0 = time.time()
         subprocess.run(nspawn(args, plan / "merged", rec, [
             "python3", "/usr/lib/corpus/resolve-deps.py", cpv, "/corpus/records/plan.json",
-            "/corpus/records/plan.log"]), stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            "/corpus/records/plan.log"], pool_bind), stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         info["plan_seconds"] = round(time.time() - t0, 1)
     finally:
         subprocess.run(["umount", str(plan / "merged")], capture_output=True)
@@ -299,7 +367,8 @@ def stage_dependencies(args: argparse.Namespace, row: dict, rec: Path, job: Path
     lowers = [config, *(STORE.fs(lid) for lid in chain), base]
     mount_overlay(lowers, layer / "fs", layer / "work", job / "merged")
     try:
-        subprocess.run(nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, "deps"]),
+        subprocess.run(nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, "deps"],
+                              pool_bind),
                        stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         installed = dep_layers.vdb_keys(job / "merged", BASE_KEYS)
     finally:
@@ -355,22 +424,23 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
     job = args.root / "jobs" / slug
     if job.exists():
         subprocess.run(["umount", "-l", str(job / "merged")], capture_output=True)
-        shutil.rmtree(job)
+        safe_rmtree(job)
     for d in ("upper", "work", "merged"):
         (job / d).mkdir(parents=True)
+    pool_bind = binpkg_pool(args, slug, keyword)
     started = time.time()
     log(args.results, f"start {cpv} ({keyword})")
     lowers, chain, layer_info = None, [], None
     logf = open(out / "nspawn.log", "ab")
     if STORE is not None:
         try:
-            lowers, chain, layer_info = stage_dependencies(args, row, rec, job, logf)
+            lowers, chain, layer_info = stage_dependencies(args, row, rec, job, logf, pool_bind=pool_bind)
         except Exception as e:  # never lose the job to the cache
             layer_info = {"fallback": f"error: {e!r}"[:300]}
             lowers, chain = None, []
     stage = "build" if lowers else "all"
     mount_overlay(lowers or [args.root / BASE_DIR], job / "upper", job / "work", job / "merged")
-    cmd = nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, stage])
+    cmd = nspawn(args, job / "merged", rec, ["/usr/lib/corpus/build-one.sh", cpv, keyword, stage], pool_bind)
     peak = [0]
     done = threading.Event()
 
@@ -389,7 +459,10 @@ def run_job(args: argparse.Namespace, row: dict) -> dict:
     scratch = dir_bytes(job / "upper")
     scratch = max(scratch, peak[0])
     subprocess.run(["umount", str(job / "merged")], capture_output=True)
-    shutil.rmtree(job, ignore_errors=True)
+    if is_mount(job / "merged"):
+        subprocess.run(["umount", "-l", str(job / "merged")], capture_output=True)
+    safe_rmtree(job)
+    release_binpkg_pool(args, slug)
     if STORE is not None:
         STORE.release(chain)
 
