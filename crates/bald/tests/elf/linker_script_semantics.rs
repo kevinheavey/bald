@@ -8887,3 +8887,51 @@ fn lld_empty_linker_made_section_does_not_stretch_its_load() {
     let loads = load_segments(&exe);
     assert!(loads.iter().all(|&(_, _, filesz, memsz)| filesz <= 0x1000 && memsz <= 0x1000), "{loads:x?}");
 }
+
+/// LLD's orphan continues the region of the last section it kept. Bald took
+/// an empty, discarded description's region, putting RAM orphans in FLASH.
+#[test]
+fn lld_orphan_region_skips_discarded_empty_descriptions() {
+    let Some(t) = TestDir::x86_64() else { return };
+    if !available("clang") {
+        return;
+    }
+    let source = "\t.syntax unified\n\t.thumb\n\t.section .Reset,\"ax\",%progbits\n\t.globl Reset\n\
+                  \t.thumb_func\nReset: b .\n\t.data\n\t.long 1\n\t.bss\n\t.long 0\n\
+                  \t.section .ramfunc_data,\"aw\",%progbits\n\t.long 2\n\
+                  \t.section .noinit,\"aw\",%nobits\n\t.zero 16\n";
+    let object = clang_object(&t.path("fw.s"), source, &["--target=thumbv7em-none-eabihf"]);
+    let script = t.write(
+        "fw.ld",
+        "MEMORY { FLASH : ORIGIN = 0x08000000, LENGTH = 256K RAM : ORIGIN = 0x20000000, LENGTH = 64K }\n\
+         ENTRY(Reset)\n\
+         SECTIONS { .text : { *(.Reset) *(.text*) } > FLASH\n\
+         .ramdata : { *(.ramfunc_data) } > RAM AT > FLASH\n\
+         .extra : { *(.extra_flash) } > FLASH\n_end = .; }\n",
+    );
+    let exe = t.path("fw.elf");
+    bald_ok(&exe, &["-flavor", "ld.lld", "-T", script.to_str().unwrap()], &[&object]);
+    let table = section_table(&exe);
+    for name in [".data", ".bss", ".noinit"] {
+        let addr = table.iter().find(|s| s.0 == name).unwrap_or_else(|| panic!("{table:?}")).1;
+        assert!((0x2000_0000..0x2001_0000).contains(&addr), "{name}: {table:?}");
+    }
+}
+
+/// LLD discards a description whose only statement is an unused PROVIDE, so
+/// it needs no MEMORY region. Bald refused the link.
+#[test]
+fn lld_unused_provide_description_needs_no_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .bss.buf,\"aw\",@nobits\n.zero 64\n");
+    let exe = link_ok(
+        &t,
+        "lld_unused_provide_region",
+        "MEMORY { FLASH : ORIGIN = 0x08000000, LENGTH = 256K RAM : ORIGIN = 0x20000000, LENGTH = 64K }\n\
+         SECTIONS { .text : { *(.text*) } > FLASH\n\
+         .bss (NOLOAD) : { *(.bss*) } > RAM\n\
+         .heap (NOLOAD) : { PROVIDE(__heap_start = .); } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert!(!section_table(&exe).iter().any(|s| s.0 == ".heap"));
+}

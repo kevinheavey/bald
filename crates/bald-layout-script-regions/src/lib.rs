@@ -113,6 +113,7 @@ pub fn implicit_region(
 fn orphan_region(
     script: &bald_script_sections::Sections,
     regions: &[Region],
+    live: impl Fn(usize) -> bool,
     anchor: Option<i64>,
     (current, implicit): (Option<usize>, Option<usize>),
 ) -> Result<Option<usize>> {
@@ -138,6 +139,7 @@ fn orphan_region(
         |(index, command)| match command {
             bald_script_sections::Command::Output(output)
                 if !script.dropped(index)
+                    && live(index)
                     && (!script.lld
                         || output
                             .region
@@ -180,9 +182,14 @@ pub fn needs_region(
 ) -> bool {
     use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHT_NOBITS};
     use bald_script_sections::SecCommand;
+    let script = inputs.layout.sections;
+    // An unused PROVIDE keeps no LLD description; an activated one is retained.
     let kept = output.size != 0
-        || bald_layout_script_types::output_description(inputs.layout.sections, output)
-            .is_some_and(|d| d.body.iter().any(|c| !matches!(c, SecCommand::Input(_))));
+        || output.script_index().is_some_and(|ci| inputs.lld && inputs.empty_retention.keeps(script, ci))
+        || bald_layout_script_types::output_description(script, output).is_some_and(|d| {
+            (d.body.iter())
+                .any(|c| !matches!(c, SecCommand::Input(_)) && !(inputs.lld && c.assign().is_some_and(|a| a.provide)))
+        });
     !inputs.relocatable
         && (!regions.is_empty() || !inputs.lld && inputs.layout.sections.lazy_warnings.read_undeclared_region())
         && output.flags & SHF_ALLOC != 0
@@ -402,13 +409,28 @@ fn separate_page(
 /// Resolve an orphan using its pass anchor and current region cursor.
 pub fn orphan_in(
     inputs: &bald_layout_script_state::PassInputs<'_>,
-    regions: &[Region],
+    (regions, outputs): (&[Region], &[bald_layout_merge_types::OutputSection]),
     (section, current, implicit): (usize, Option<usize>, Option<usize>),
 ) -> Result<Option<usize>> {
     if inputs.relocatable && inputs.lld {
         return Ok(None);
     }
-    orphan_region(inputs.layout.sections, regions, inputs.anchors.get(section).copied(), (current, implicit))
+    let script = inputs.layout.sections;
+    // LLD's orphan continues the region of the last section it kept: an
+    // empty description of input patterns alone is discarded (`isDiscardable`).
+    let live = |command: usize| {
+        !script.lld
+            || outputs.is_empty()
+            || inputs.empty_retention.keeps(script, command)
+            || script.commands()[command].output().is_some_and(|output| {
+                (output.body.iter()).any(|item| {
+                    !matches!(item, bald_script_sections::SecCommand::Input(_))
+                        && !item.assign().is_some_and(|assignment| assignment.provide)
+                })
+            })
+            || outputs.iter().any(|o| o.script_index() == Some(command) && (o.inputs.any() || o.size != 0))
+    };
+    orphan_region(script, regions, live, inputs.anchors.get(section).copied(), (current, implicit))
 }
 
 /// The region of an orphan `--section-start` places: none for GNU; LLD's
@@ -418,7 +440,7 @@ pub fn started_orphan_in(
     regions: &[Region],
     placement: (usize, Option<usize>, Option<usize>),
 ) -> Result<Option<usize>> {
-    if inputs.lld { orphan_in(inputs, regions, placement) } else { Ok(None) }
+    if inputs.lld { orphan_in(inputs, (regions, &[]), placement) } else { Ok(None) }
 }
 
 /// Bind a script dot using the same empty-output policy as region placement.

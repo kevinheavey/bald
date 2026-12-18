@@ -574,7 +574,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         } else {
             let region = orphan_in(
                 inputs,
-                &self.regions,
+                (&self.regions, self.outsecs),
                 (section.index(), self.current_region, self.implicit_region(section)?),
             )?;
             if region.is_none() && needs_region(inputs, &self.regions, &self.outsecs[section]) {
@@ -802,7 +802,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .transpose()?;
         let declared = match output {
             Some(output) => declared_in(inputs, &self.regions, output)?,
-            None => orphan_in(inputs, &self.regions, (section.index(), self.current_region, None))?,
+            None => orphan_in(inputs, (&self.regions, self.outsecs), (section.index(), self.current_region, None))?,
         };
         let stated = inputs.lld || output.is_some() || inputs.anchors.get(section.index()).is_some();
         let (tracking_region, lma_region) = bald_layout_script_regions::load_region(
