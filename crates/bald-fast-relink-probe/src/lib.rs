@@ -107,6 +107,31 @@ pub fn veto_rename_for_script(cache: CacheRecorder<'_>, script: Option<&Sections
     }
 }
 
+/// Record whether this full link read an implicit linker script whose
+/// directives reach the layout or the symbols (SECTIONS, assignments,
+/// ASSERT, VERSION, EXTERN, ...). The re-placing patch reads only the
+/// command line's options and would keep that script's stale symbols,
+/// skip its assertions and ignore its version nodes; it refuses a cache
+/// with this mark ([`scripted`]). A format-only script such as glibc's
+/// `libc.so` (OUTPUT_FORMAT, GROUP) leaves no mark.
+pub fn mark_scripted(cache: Option<&std::path::Path>, scripted: bool) {
+    let Some(cache) = cache else { return };
+    let path = bald_input_cache_io::side_file(cache, SCRIPTED);
+    if scripted {
+        bald_input_cache_io::write_side_record(&path, Vec::new());
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Whether the cached full link read an implicit script [`mark_scripted`]
+/// marked.
+pub fn scripted(cache: Option<&std::path::Path>) -> bool {
+    cache.is_some_and(|cache| bald_input_cache_io::side_file(cache, SCRIPTED).exists())
+}
+
+const SCRIPTED: &str = ".elf-scripted";
+
 /// Whether every direct input a cache hit renamed is one whose name cannot
 /// reach the output: a relocatable ELF object or a regular archive. A shared
 /// library without `DT_SONAME` is recorded in `DT_NEEDED` by the name it was

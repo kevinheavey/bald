@@ -32,6 +32,7 @@ bald-elf-driver-state.workspace = true
 bald-elf-driver-inputs.workspace = true
 bald-fast-relink-cache.workspace = true
 bald-fast-relink-probe.workspace = true
+bald-input-script.workspace = true
 bald-ppc64-save-restore.workspace = true
 bald-input-cache-state.workspace = true
 bald-output-retain.workspace = true
