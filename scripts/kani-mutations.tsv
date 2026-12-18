@@ -56,8 +56,8 @@ INIT2	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	let st
 INIT2.pair	parallel-write/append.rs	three_runs_extend_only_the_reserved_suffix	pieces.push((piece, *run));	pieces.push((piece, runs[0]));	output[next] == tokens[run][i]
 INIT20	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	writer.write(at, parsed)	writer.write(at % workers, parsed)	at < 3 && self.1.get() & (1 << at) == 0
 INIT20.error	pdb-type-parallel/outcomes.rs	source_order_beats_worker_completion	Err(_) if matches!(source.input, Input::Server(_))	Err(_) if matches!(source.input, Input::Embedded(_))	first_error == Some(id as usize)
-INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = id;	ids[si] = if first == 0 { id } else { CandidateId::range((at - first) as u32, end_node).next().unwrap().1 };	found.ids[1][0].get() == Some(1)
-INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	writer.write(node.targets.start + index, target)	writer.write(index, target)	self.entries[at].replace(Some(observed)).is_none()
+INIT21	pe-icf-candidates/build.rs	retained_candidates_keep_fresh_indices	ids[si] = id;	ids[si] = if start.node == 0 { id } else { CandidateId::range(0, end_node).next().unwrap().1 };	found.ids[1][0].get() == Some(1)
+INIT22	pe-icf-targets/emit.rs	target_ranges_match_relocation_ordinals	let base = node.targets.start - first;	let base = 0;	actual == Some(expected)
 INIT23	reloc-scan/import_filter.rs	enabling_clears_every_import_slot	[u64::MAX; 128]	[0; 128]	!keys.insert_at(slot, key)
 INIT23.caller	reloc-scan/import_filter.rs	colliding_imports_reach_the_demand_list	let key = (u64::from(global.get()) << 4) | kind as u64;	let key = (u64::from(global.get()) << 3) | kind as u64;	demands.imports.len() == count
 INIT24	resolve-shards/initialize.rs	separated_shards_initialize_before_exclusions	slots.write(idx, base + local)	slots.write(idx, local)	file_globals[i + 3] == expected[i + 3]

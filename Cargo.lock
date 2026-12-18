@@ -16795,7 +16795,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
- "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-icf-types",
  "bald-pe-names",

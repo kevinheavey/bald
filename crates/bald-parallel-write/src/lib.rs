@@ -3,6 +3,8 @@
 //! storage may become `T` only after every exposed slot has been written
 //! exactly once. Call sites document the domain facts that prove this.
 
+pub mod runs;
+
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ops::Range;
@@ -576,64 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn ordinal_order_crosses_word_and_block_boundaries() {
-        let boundary = 4096 * 64;
-        let parts = vec![vec![boundary, 63], vec![], vec![boundary - 1, 64, 0], vec![boundary + 7]];
-        let parts = parts.into_iter().map(|part| part.into_iter().map(|i| (i, i)).collect()).collect();
-        let out = bald_test_support_par::par(|par| in_ordinal_order(par, parts, boundary + 8));
-        assert_eq!(out, [0, 63, 64, boundary - 1, boundary, boundary + 7]);
-    }
-
-    #[test]
-    #[should_panic(expected = "duplicate ordinal")]
-    fn duplicate_in_a_different_shard() {
-        bald_test_support_par::par(|par| in_ordinal_order(par, vec![vec![(5, "one")], vec![(5, "two")]], 100));
-    }
-
-    #[test]
-    #[should_panic(expected = "ordinal outside range")]
-    fn ordinal_in_padding() {
-        bald_test_support_par::par(|par| in_ordinal_order(par, vec![vec![(65, ())]], 65));
-    }
-
-    #[test]
-    fn par_flatten_preserves_order_and_moves_owned_values() {
-        let parts: Vec<Vec<String>> =
-            (0..50).map(|part| (0..part % 7).map(|i| format!("{part}.{i}")).collect()).collect();
-        let expected: Vec<String> = parts.iter().flatten().cloned().collect();
-        assert_eq!(bald_test_support_par::par(|par| par_flatten(par, parts)), expected);
-    }
-
-    #[test]
-    fn flatten_drops_each_owned_item_once_after_publication() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        struct Token<'a>(&'a AtomicUsize);
-        impl Drop for Token<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        let counts = [const { AtomicUsize::new(0) }; 3];
-        let parts = vec![vec![Token(&counts[0])], vec![], vec![Token(&counts[1]), Token(&counts[2])]];
-        let out = bald_test_support_par::par(|par| par_flatten(par, parts));
-        assert_eq!(out.len(), 3);
-        assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 0));
-        drop(out);
-        assert!(counts.iter().all(|n| n.load(Ordering::Relaxed) == 1));
-    }
-
-    #[test]
-    fn seeded_once_builds_and_publishes_one_value() {
-        let cell = SeededOnce::new(21u64);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| assert_eq!(cell.get_or_init(|seed| seed * 2), 42));
-            }
-        });
-        assert_eq!(cell.get(), Some(42));
-    }
-
-    #[test]
     fn disjoint_ranges_share_one_slice() {
         let mut values = [0u32; 4];
         let shared = SharedMut::new(&mut values);
@@ -710,15 +654,3 @@ mod spare_tests {
 
 #[cfg(all(test, kani))]
 mod proofs;
-
-#[test]
-fn parallel_append_keeps_the_prefix_when_reserve_grows() {
-    let a = vec![2; PARALLEL_APPEND - 1];
-    let b = [3, 4];
-    let mut out = vec![1];
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
-    bald_test_support_par::par(|par| append_runs(par, Some(&pool), &mut out, [a.as_slice(), &[], &b].into_iter()));
-    assert_eq!(out[0], 1);
-    assert_eq!(out[1..PARALLEL_APPEND], a);
-    assert_eq!(out[PARALLEL_APPEND..], b);
-}

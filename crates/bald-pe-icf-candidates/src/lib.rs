@@ -1,7 +1,9 @@
+#![forbid(unsafe_code)]
+
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_ALIGN_MASK, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_WRITE, IMAGE_SCN_TYPE_NO_PAD};
 use bald_icf_partition::partition;
-use bald_parallel_write::UninitVec;
+use bald_parallel_write::runs;
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{Candidates, Node};
 use bald_pe_write_types::InputSectionRef;

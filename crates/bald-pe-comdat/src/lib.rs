@@ -47,7 +47,11 @@ impl Comdat<'_> {
     /// Only the COMDAT leader is replaced; other external aliases still name
     /// the earlier contribution and retain ordinary duplicate diagnostics.
     pub fn replaces_name(self, name: &[u8]) -> bool {
-        matches!(self, Self::LocalOnly { key } if key == name) || matches!(self, Self::LocalOnlyAssociative { .. })
+        self.replaces_name_with(|| name)
+    }
+    /// Only a displaced leader needs the symbol's name.
+    pub fn replaces_name_with<'a>(self, name: impl FnOnce() -> &'a [u8]) -> bool {
+        matches!(self, Self::LocalOnly { key } if key == name()) || matches!(self, Self::LocalOnlyAssociative { .. })
     }
 }
 

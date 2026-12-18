@@ -22,13 +22,12 @@ pub fn build_reusing<'a>(
     }
     let found: Vec<Found> = (par.iter(objects).enumerate())
         .map(|(oi, object)| {
-            let sections: Vec<usize> = (0..object.sections.len())
-                .filter(|&si| {
-                    kept[oi][si] && unique.is_none_or(|unique| !unique[oi][si]) && eligible(object, si, &roles[oi][si])
-                })
-                .collect();
-            let mut found = Found { sections, targets: 0, alignment_and: u32::MAX, alignment_or: 0 };
-            for &si in &found.sections {
+            let mut found = Found { sections: Vec::new(), targets: 0, alignment_and: u32::MAX, alignment_or: 0 };
+            for si in 0..object.sections.len() {
+                if !kept[oi][si] || unique.is_some_and(|unique| unique[oi][si]) || !eligible(object, si, &roles[oi][si]) {
+                    continue;
+                }
+                found.sections.push(si);
                 let alignment = object.sections[si].characteristics & (IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD);
                 found.alignment_and &= alignment;
                 found.alignment_or |= alignment;
@@ -56,37 +55,23 @@ pub fn build_reusing<'a>(
         alignment_or |= found.alignment_or;
     }
     let end_node = u32::try_from(node_count).expect("too many PE ICF candidates");
-    let mut nodes = UninitVec::new(node_count);
-    let writer = nodes.writer();
-    let ids: Vec<Vec<CandidateId>> = (par.iter(objects).zip(&found).zip(&starts).enumerate())
-        .map(|(oi, ((object, found), &Starts { node: first, mut target }))| {
-            let mut ids = vec![CandidateId::ABSENT; object.sections.len()];
-            for ((at, id), &si) in CandidateId::range(first as u32, end_node).zip(&found.sections) {
-                ids[si] = id;
-                let end = target + object.relocs(si).len();
-                // SAFETY: each object writes only its own range of node slots,
-                // and the ranges cover every slot exactly once.
-                unsafe {
-                    writer.write(
-                        at,
-                        Node {
-                            input: InputSectionRef::from_indices_unchecked(oi, si),
-                            targets: target..end,
-                            children: Vec::new(),
-                        },
-                    )
-                };
-                target = end;
-            }
-            ids
-        })
-        .collect();
-    // SAFETY: the objects' ranges together initialized every slot.
-    let nodes = unsafe { nodes.assume_init() };
-    drop(found);
-    if nodes.len() < 2 {
+    if node_count < 2 {
         return None;
     }
+    let runs = par.iter(objects).zip(&found).zip(&starts).enumerate().map(|(oi, ((object, found), start))| {
+        let mut target = start.target;
+        found.sections.iter().map(move |&si| {
+            let end = target + object.relocs(si).len();
+            let node = Node {
+                input: InputSectionRef::from_indices_unchecked(oi, si),
+                targets: target..end,
+                children: Vec::new(),
+            };
+            target = end;
+            node
+        })
+    });
+    let nodes = runs::collect(runs, |i| if i == starts.len() { node_count } else { starts[i].node });
     let base = |i: usize| {
         let input = nodes[i].input;
         let object = &objects[input.object().index()];
@@ -123,9 +108,24 @@ pub fn build_reusing<'a>(
         .collect();
     let (classes, class_count) =
         partition(par, nodes.len(), |i| seeds[i], |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)));
-    phase("pe-icf-base");
     if class_count == nodes.len() {
+        phase("pe-icf-base");
         return None;
     }
+    // An all-unique link never needs the per-section index. Allocate
+    // it only once we know there are classes to refine.
+    let ids: Vec<Vec<CandidateId>> = par
+        .iter(objects)
+        .zip(&found)
+        .zip(&starts)
+        .map(|((object, found), start)| {
+            let mut ids = vec![CandidateId::ABSENT; object.sections.len()];
+            for ((_, id), &si) in CandidateId::range(start.node as u32, end_node).zip(&found.sections) {
+                ids[si] = id;
+            }
+            ids
+        })
+        .collect();
+    phase("pe-icf-base");
     Some(Candidates { ids, nodes, classes, uniform_alignment: alignment_and == alignment_or })
 }

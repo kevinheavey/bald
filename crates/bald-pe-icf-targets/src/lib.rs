@@ -1,6 +1,7 @@
+#![forbid(unsafe_code)]
+
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
-use bald_parallel_write::UninitVec;
+use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, SymbolId};
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{Candidates, Target};
 use bald_pe_section_gc::gc;
@@ -45,7 +46,8 @@ pub fn resolve<'a>(
                             // A section past the table is malformed input,
                             // which relocation resolution reports.
                             if !kept[oi].get(si).copied().unwrap_or(false)
-                                || roles[oi][si].is_some_and(|role| role.replaces_name(object.symbol_name(symbol)))
+                                || roles[oi][si]
+                                    .is_some_and(|role| role.replaces_name_with(|| object.symbol_name(symbol)))
                                 || object.is_droppable_section(si)
                             {
                                 return None;
@@ -84,11 +86,10 @@ pub fn resolve<'a>(
             }
         }
     }
-    let mut targets = UninitVec::new(target_count);
-    let writer = targets.writer();
+    // Parallel first touch avoids a serial pass over the relocation table.
+    let nodes_per_job = 64;
+    let mut targets: Vec<_> = par.into_iter(0..target_count).with_min_len(8192).map(|_| Target::Absolute(0)).collect();
     include!("emit.rs");
-    // SAFETY: each relocation range has been initialized above.
-    let targets = unsafe { targets.assume_init() };
     drop(definitions);
     phase("pe-icf-relocations");
 
