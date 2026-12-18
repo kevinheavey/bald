@@ -8,7 +8,8 @@ set -euo pipefail
 ROOT=""
 for cand in "$(dirname "$0")/.." \
             "$(git rev-parse --show-toplevel 2>/dev/null)" \
-            /home/user/bald; do
+            /home/user/bald \
+            "$HOME"/*/bald; do
     [ -n "$cand" ] && [ -f "$cand/scripts/bench-setup.sh" ] \
         && { ROOT="$(cd "$cand" && pwd)"; break; }
 done
@@ -40,12 +41,19 @@ if [ "$(printf '%s\n%s\n' "$UV_VERSION" "$INSTALLED_UV" | sort -V | head -n1)" !
 fi
 uv --directory "$ROOT" python install
 
-REF=${BALD_REFERENCE:-/home/user/reference}
+if [ -n "${BALD_REFERENCE:-}" ]; then
+    REF=$BALD_REFERENCE
+elif [ -d /home/user ] || [ "$(id -u)" -eq 0 ]; then
+    REF=/home/user/reference
+else
+    REF="$HOME/reference"
+fi
 mkdir -p "$REF"
 
 # Run apt/install steps as root only if needed.
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
+apt_get() { $SUDO env DEBIAN_FRONTEND=noninteractive apt-get "$@"; }
 
 log() { echo "==> $*"; }
 
@@ -201,26 +209,27 @@ for pkg in "${LIB32[@]}"; do
     dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_LIB32+=("$pkg")
 done
 [ "${#MISSING_APT[@]}" -eq 0 ] && [ "${#MISSING_LIB32[@]}" -eq 0 ] && [ -z "$WINE32" ] \
-    || $SUDO apt-get update -qq
+    || apt_get update -qq
 
 # The script-layout suites need GNU ld 2.44; Ubuntu 24.04's 2.42 lays
-# sections out differently.
-dpkg -s flex >/dev/null 2>&1 || $SUDO apt-get install -y -qq flex
-background gnu-ld $SUDO "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
+# sections out differently. Keep PATH under sudo so uv stays visible and
+# build-gnu-ld.sh can fetch the prebuilt binutils-2.44 artifact.
+dpkg -s flex >/dev/null 2>&1 || apt_get install -y -qq flex
+background gnu-ld $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
 
 if [ "${#MISSING_APT[@]}" -gt 0 ] || [ -n "$WINE32" ]; then
     log "installing apt packages: ${MISSING_APT[*]} $WINE32"
     # wine64 may be unavailable on some releases; fall back to plain wine.
-    $SUDO apt-get install -y "${MISSING_APT[@]}" \
+    apt_get install -y "${MISSING_APT[@]}" \
         || { MISSING_APT=("${MISSING_APT[@]/wine64/wine}"); \
-             $SUDO apt-get install -y "${MISSING_APT[@]}"; }
+             apt_get install -y "${MISSING_APT[@]}"; }
     # wine32 goes separately so a release without it leaves the rest.
-    [ -z "$WINE32" ] || $SUDO apt-get install -y "$WINE32" \
+    [ -z "$WINE32" ] || apt_get install -y "$WINE32" \
         || log "could not install wine32:i386 (i386 PE tests will fail)"
 else
     log "apt packages already present: ${APT_PKGS[*]}"
 fi
-[ "${#MISSING_LIB32[@]}" -eq 0 ] || $SUDO apt-get install -y "${MISSING_LIB32[@]}"
+[ "${#MISSING_LIB32[@]}" -eq 0 ] || apt_get install -y "${MISSING_LIB32[@]}"
 # The tests run the LoongArch GCC and the user-mode emulators under their
 # unversioned and unsuffixed names.
 for tool in gcc g++ gcc-ar gcc-nm gcc-ranlib; do
@@ -248,9 +257,9 @@ if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.s
         printf 'deb https://apt.llvm.org/%s/ llvm-toolchain-%s-22 main\n' \
             "$LLVM_APT_CODENAME" "$LLVM_APT_CODENAME" \
             | $SUDO tee /etc/apt/sources.list.d/bald-llvm22.list >/dev/null
-        $SUDO apt-get update -qq
+        apt_get update -qq
     fi
-    $SUDO apt-get install -y --no-install-recommends clang-22 llvm-22-dev llvm-22-linker-tools
+    apt_get install -y --no-install-recommends clang-22 llvm-22-dev llvm-22-linker-tools
 fi
 clang-22 --version | head -1
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 \
