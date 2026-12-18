@@ -1387,6 +1387,8 @@ dependencies = [
  "anyhow",
  "bald-c2",
  "bald-c2-inputs",
+ "bald-input-name",
+ "tempfile",
 ]
 
 [[package]]
@@ -18282,6 +18284,7 @@ dependencies = [
  "bald-lto-built",
  "bald-native-types",
  "bald-pe-frontend",
+ "tempfile",
 ]
 
 [[package]]

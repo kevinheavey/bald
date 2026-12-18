@@ -16,8 +16,13 @@
 //! through `LLVM_CONFIG` or `llvm-config` on `PATH`; links that use LTO then
 //! load that SDK's `libLTO` at run time. See the
 //! [LTO requirements](https://github.com/kevinheavey/bald/blob/main/clanker-docs/LTO.md).
-//! With `default-features = false`, no LLVM is needed, and a link that needs
-//! LTO fails.
+//! With `default-features = false`, no LLVM is needed and LLVM bitcode
+//! inputs are unavailable. MSVC `/GL` support is independent of this feature.
+//!
+//! On x64 Windows, lazy `/GL` objects without a library index need a
+//! separate indexing process. Place a matching `bald-pe.exe` beside the
+//! application, or use [`LinkOptions::with_isolated_linker`] to run the
+//! link in a dedicated Bald executable.
 #![expect(clippy::pub_use, reason = "re-export the types `link` names so users need only this crate")]
 
 use bald_env::isolated::Target;

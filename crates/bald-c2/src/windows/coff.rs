@@ -1,7 +1,7 @@
 //! Preserve section, symbol and auxiliary indices verbatim. Both CodeView
 //! and relocations refer to them. Use explicit little-endian field offsets
 //! rather than casting potentially unaligned COFF records to Rust types.
-use super::Ptr;
+use super::{Interface, Ptr};
 use anyhow::{Result, bail, ensure};
 const HEADER: usize = 40;
 
@@ -14,18 +14,12 @@ fn short(bytes: &mut [u8], at: usize, n: u16) {
 // Keep the indexed section interface alive, never a borrowed C2 span.
 // This lets us size the entire object before copying any section payload.
 struct Section {
-    handle: Ptr,
+    handle: Interface,
     raw: usize,
     aux_size: u32,
     directives: bool,
     comdat: bool,
     relocations: usize,
-}
-
-impl Drop for Section {
-    fn drop(&mut self) {
-        self.handle.release();
-    }
 }
 
 fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Result<()> {
@@ -62,8 +56,9 @@ pub(super) fn write(
     let mut strings = vec![0; 4];
     let mut added = false;
     for i in 0..count {
-        let s = image.indexed(10, i + 1)?;
-        let mut section = Section { handle: s, raw: 0, aux_size: 0, directives: false, comdat: false, relocations: 0 };
+        let handle = image.indexed(10, i + 1)?;
+        let s = *handle;
+        let mut section = Section { handle, raw: 0, aux_size: 0, directives: false, comdat: false, relocations: 0 };
         let at = header + i as usize * HEADER;
         let is_directive = s.get(14)?.bytes(|data| {
             let name = super::trim(data);
@@ -187,13 +182,9 @@ pub(super) fn write(
                 bail!("unsupported auxiliary symbol class");
             }
             symtab.extend_from_slice(&record[..width]);
-            extra.release();
-            items.release();
         }
         i += 1 + aux;
-        symbol.release();
     }
-    records.release();
     let size = u32::try_from(strings.len())?;
     put(&mut strings, 0, size);
     // Large Vec growth on Windows allocates and copies the entire prefix.
@@ -203,11 +194,11 @@ pub(super) fn write(
     let mut bytes = Vec::with_capacity(total);
     bytes.extend_from_slice(&headers);
     for section in sections {
-        append(section.handle, 9, &mut bytes, section.raw)?;
+        append(*section.handle, 9, &mut bytes, section.raw)?;
         if section.directives {
             bytes.extend_from_slice(directives);
         }
-        append(section.handle, 12, &mut bytes, section.relocations)?;
+        append(*section.handle, 12, &mut bytes, section.relocations)?;
     }
     debug_assert_eq!(bytes.len(), offset);
     bytes.extend_from_slice(&symtab);

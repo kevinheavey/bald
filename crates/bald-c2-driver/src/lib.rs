@@ -48,15 +48,43 @@ fn run_index(mut cmd: Command) -> Result<()> {
 /// C2 associates modules with a process-wide code generator when it
 /// enumerates their symbols. Index all unindexed IR in one private process
 /// so unused definitions and directives never enter the actual link.
-pub fn index(dir: &Path, requests: &[u8]) -> Result<Vec<u8>> {
+pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
+    let mut cmd = index_command(one_shot, requests)?;
     fs::write(dir.join("requests.c2"), requests)?;
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    let mut cmd = Command::new(std::env::current_exe()?);
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    let mut cmd = wine(u16::from_le_bytes(requests.get(4..6).context("invalid C2 index request")?.try_into()?))?;
     cmd.current_dir(dir);
     run_index(cmd)?;
     fs::read(dir.join("index.c2")).context("missing MSVC /GL index worker output")
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
+    let host = std::env::current_exe()?;
+    // Only Bald's command-line frontends implement INDEX_WORKER. Relaunching
+    // an arbitrary embedding application can recursively invoke the linker.
+    if one_shot {
+        return Ok(Command::new(host));
+    }
+    embedded_index_command(&host)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn embedded_index_command(host: &Path) -> Result<Command> {
+    fn identity(path: &Path) -> Result<(u64, u64)> {
+        let file = fs::File::open(path)?;
+        let id = bald_input_name::windows_file_identity(&file).context("cannot identify MSVC index worker")?;
+        Ok((id.device, id.inode))
+    }
+    let worker = host.with_file_name("bald-pe.exe");
+    let id = identity(&worker).context(
+        "lazy MSVC /GL inputs in embedded links need bald-pe.exe beside the host or LinkOptions::with_isolated_linker",
+    )?;
+    ensure!(id != identity(host)?, "cannot run the embedding application as an MSVC /GL index worker");
+    Ok(Command::new(worker))
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn index_command(_: bool, requests: &[u8]) -> Result<Command> {
+    wine(u16::from_le_bytes(requests.get(4..6).context("invalid C2 index request")?.try_into()?))
 }
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -122,4 +150,21 @@ pub fn generate(
         std::io::stdout().lock().write_all(&result.stdout)?;
     }
     Generated::read(dir)
+}
+
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[test]
+fn embedded_indexing_never_starts_the_host_or_an_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = dir.path().join("application.exe");
+    let worker = dir.path().join("bald-pe.exe");
+    fs::write(&host, b"host").unwrap();
+    let error = embedded_index_command(&host).unwrap_err();
+    assert!(error.to_string().contains("with_isolated_linker"));
+    fs::hard_link(&host, &worker).unwrap();
+    assert!(embedded_index_command(&host).is_err());
+    assert!(embedded_index_command(&worker).is_err());
+    fs::remove_file(&worker).unwrap();
+    fs::write(&worker, b"linker").unwrap();
+    assert_eq!(embedded_index_command(&host).unwrap().get_program(), worker);
 }

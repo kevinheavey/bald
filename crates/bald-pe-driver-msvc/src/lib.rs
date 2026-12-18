@@ -88,7 +88,12 @@ pub fn prepare<'a>(
 }
 
 /// An indexed library needs no worker, even when it contains /GL.
-fn lazy_index<'a>(work: &Path, machine: u16, mut objects: impl Iterator<Item = &'a [u8]>) -> Result<Vec<u8>> {
+fn lazy_index<'a>(
+    context: &InputContext<'_>,
+    work: &Path,
+    machine: u16,
+    mut objects: impl Iterator<Item = &'a [u8]>,
+) -> Result<Vec<u8>> {
     let Some(first) = objects.next() else { return Ok(Vec::new()) };
     let dir = tempfile::Builder::new().prefix("index-").tempdir_in(work)?;
     let mut requests = Manifest::new(machine, false, true, false);
@@ -97,7 +102,7 @@ fn lazy_index<'a>(work: &Path, machine: u16, mut objects: impl Iterator<Item = &
         requests.unit(i, 0, data, true)?;
         fs::write(dir.path().join(format!("{i}.obj")), data)?;
     }
-    bald_c2_driver::index(dir.path(), &requests.finish())
+    bald_c2_driver::index(dir.path(), &requests.finish(), context.storage().is_one_shot())
 }
 
 #[cold]
@@ -296,7 +301,7 @@ fn generate<'a>(
             .iter()
             .zip(modes.iter())
             .filter_map(|(&data, mode)| (mode.lazy && bald_coff_archive::is_msvc_gl(data)).then_some(data));
-        lazy_index(work.path(), machine, inputs)?
+        lazy_index(context, work.path(), machine, inputs)?
     } else {
         Vec::new()
     };

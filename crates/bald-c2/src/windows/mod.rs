@@ -46,6 +46,26 @@ mod coff;
 mod loader;
 mod source;
 
+// One owning reference, distinct from the borrowed ABI pointer used
+// while calling C2. Early returns must release enumerators before their
+// parent session, including a cache hit that never enters code generation.
+struct Interface(Ptr);
+
+impl std::ops::Deref for Interface {
+    type Target = Ptr;
+    fn deref(&self) -> &Ptr {
+        &self.0
+    }
+}
+
+impl Drop for Interface {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            self.0.release();
+        }
+    }
+}
+
 impl Ptr {
     const NULL: Self = Self(ptr::null_mut());
     fn is_null(self) -> bool {
@@ -62,26 +82,26 @@ impl Ptr {
             std::mem::transmute::<*const c_void, Release>((*self.0).add(2).read())(self);
         }
     }
-    fn query(self, id: &Guid) -> Result<Self> {
+    fn query(self, id: &Guid) -> Result<Interface> {
         let mut p = Self::NULL;
         call!(self,0,id=>&Guid,&mut p=>&mut Ptr);
-        p.checked()
+        p.checked().map(Interface)
     }
-    fn get(self, slot: usize) -> Result<Self> {
+    fn get(self, slot: usize) -> Result<Interface> {
         let mut p = Self::NULL;
         call!(self,slot,&mut p=>&mut Ptr);
-        p.checked()
+        p.checked().map(Interface)
     }
-    fn indexed(self, slot: usize, i: u32) -> Result<Self> {
+    fn indexed(self, slot: usize, i: u32) -> Result<Interface> {
         let mut p = Self::NULL;
         call!(self,slot,i=>u32,&mut p=>&mut Ptr);
-        p.checked()
+        p.checked().map(Interface)
     }
-    fn next(self) -> Result<Option<Self>> {
+    fn next(self) -> Result<Option<Interface>> {
         let mut p = Self::NULL;
         let mut count = 0;
         call!(self,3,1=>u32,&mut p=>&mut Ptr,&mut count=>&mut u32);
-        if count == 0 { Ok(None) } else { Ok(Some(p.checked()?)) }
+        if count == 0 { Ok(None) } else { Ok(Some(Interface(p.checked()?))) }
     }
     fn value(self, slot: usize) -> Result<u32> {
         let mut n = 0;
@@ -96,14 +116,12 @@ impl Ptr {
         // SAFETY: the buffer owns this span until Release. Never let the
         // slice escape the callback or advance an enumerator while reading.
         let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, length as usize) } };
-        let out = read(bytes);
-        self.release();
-        Ok(out)
+        Ok(read(bytes))
     }
-    fn symbols(self, token: *const c_void) -> Result<Self> {
+    fn symbols(self, token: *const c_void) -> Result<Interface> {
         let mut symbols = Self::NULL;
         call!(self,5,&mut symbols=>&mut Ptr,token=>*const c_void);
-        symbols.checked()
+        symbols.checked().map(Interface)
     }
     fn name(self, slot: usize) -> Result<Rc<[u8]>> {
         self.get(slot)?.bytes(|data| Rc::from(trim(data)))
@@ -204,9 +222,8 @@ impl Compilation {
             // The count and fill calls operate on the same current symbol.
             // Slot 10 takes the address of the array pointer, not the array.
             let span = self.symbols.dependencies(key, count)?;
-            call!(info,10,&mut span.as_mut_ptr()=>&mut *mut *const c_void);
+            call!(*info,10,&mut span.as_mut_ptr()=>&mut *mut *const c_void);
         }
-        info.release();
         Ok(())
     }
 
@@ -262,7 +279,7 @@ impl Compilation {
         let mut options = Ptr::NULL;
         call!(*object,8,&mut options=>&mut Ptr,token=>*const c_void);
         if !options.is_null() {
-            options.bytes(|bytes| {
+            Interface(options).bytes(|bytes| {
                 let text = trim(bytes);
                 self.directives.push(b' ');
                 self.directives.extend_from_slice(text);
@@ -274,10 +291,10 @@ impl Compilation {
             let kind = symbol.value(7)?;
             let mut key = ptr::null();
             if matches!(kind, 1 | 2 | 4 | 8) {
-                call!(symbol,4,&mut key=>&mut *const c_void);
+                call!(*symbol,4,&mut key=>&mut *const c_void);
             }
             if (self.gc || self.symbols.has_largest()) && matches!(kind, 2 | 4 | 8) {
-                self.dependencies(symbol, key)?;
+                self.dependencies(*symbol, key)?;
             }
             match kind {
                 1 => {
@@ -288,7 +305,6 @@ impl Compilation {
                 6 | 7 => {
                     let extended = symbol.query(&EXTENDED_SYMBOL_ID)?;
                     let target = extended.name(8)?;
-                    extended.release();
                     self.symbols.weak_target(target.clone());
                     graph.weak_reference(symbol.name(6)?, if kind == 6 { 1 } else { 2 }, Some(target));
                 }
@@ -296,7 +312,7 @@ impl Compilation {
                     let name = symbol.name(6)?;
                     graph.defined.insert(name.clone());
                     let (mut comdat, mut selection) = (0, 0);
-                    call!(symbol,3,&mut comdat=>&mut i32,&mut selection=>&mut u8);
+                    call!(*symbol,3,&mut comdat=>&mut i32,&mut selection=>&mut u8);
                     // /WHOLEARCHIVE selects the module. Its COMDATs still
                     // participate in /OPT:REF like direct object inputs.
                     self.symbols.define(name, key, kind == 4, if comdat != 0 { selection } else { 0 })?;
@@ -309,9 +325,7 @@ impl Compilation {
                 }
                 _ => self.symbols.disable_gc(),
             }
-            symbol.release();
         }
-        symbols.release();
         Ok(())
     }
 }
@@ -340,11 +354,12 @@ pub(super) fn generate(
     let machine = inputs.machine;
     let dll = super::compiler(machine)?;
     let (handler, version) = loader::load(&dll, machine)?;
+    let handler = Interface(handler);
     let minor = version[1];
     let generator = handler.query(&GENERATOR_ID)?;
     let pdb = wide(dll.with_file_name("mspdbcore.dll"))?;
     let init_pdb = || -> Result<()> {
-        call!(generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
+        call!(*generator,14,pdb.as_ptr()=>*const u16,&mut ptr::null()=>&mut *const u16);
         Ok(())
     };
     if minor >= 50 {
@@ -368,15 +383,19 @@ pub(super) fn generate(
         options.push(wide(format!("-tsiobj{timestamp}"))?);
     }
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
-    call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
+    call!(*handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let debug = inputs.debug;
     let mut job = Compilation { machine, version, gc: inputs.gc, debug, ..Compilation::default() };
+    // The first open returns the session's object reference. Later
+    // opens share it, even for distinct files and archive members.
+    let mut object = Interface(Ptr::NULL);
     if let Some(records) = index {
         // No references, directives or code generation. Each unit's names
         // are terminated by an empty record, including units with no exports.
         for (i, unit) in inputs.units.iter().enumerate() {
             ensure!(unit.ir && unit.offset == 0 && unit.input as usize == i, "invalid /GL index input");
-            let (obj, token) = job.open(handler, unit, None, dir)?;
+            let (obj, token) = job.open(*handler, unit, None, dir)?;
+            object.0 = obj;
             let symbols = obj.symbols(token)?;
             while let Some(symbol) = symbols.next()? {
                 if matches!(symbol.value(7)?, 2 | 4) {
@@ -385,16 +404,13 @@ pub(super) fn generate(
                     records.extend_from_slice(&name);
                     records.push(0);
                 }
-                symbol.release();
             }
-            symbols.release();
             records.push(0);
         }
         return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
     }
     job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let mut object = Ptr::NULL;
     let mut start = 0;
     loop {
         let originals = resolver.originals();
@@ -404,7 +420,7 @@ pub(super) fn generate(
                 job.symbols.native_largest(unit, g);
             }
             g.select(i, unit)?;
-            job.select(handler, g, unit, originals, dir, &mut object)
+            job.select(*handler, g, unit, originals, dir, &mut object.0)
         };
         for (i, unit) in inputs.units.iter().enumerate().skip(start) {
             if unit.eager {
@@ -450,9 +466,10 @@ pub(super) fn generate(
     let args = [arg.as_ptr(), throwing.as_ptr()];
     let (mut code, mut data, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
-    call!(generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
+    call!(*generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
         &imports=>&Handles,&discarded=>&Handles,&mut code=>&mut Ptr,&mut data=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
+    let (code, data) = (Interface(code), Interface(data));
     phase("pe-c2-codegen");
     let image = object.query(&IMAGE_ID)?;
     let mut owners = lists.owners;
@@ -464,7 +481,7 @@ pub(super) fn generate(
                 .bytes(|functions| data.checked()?.bytes(|globals| owners.collect(count, functions, globals))?)??;
         }
     }
-    let object = coff::write(image, machine, &job.directives, timestamp, inputs.omit_types, &mut owners)
+    let object = coff::write(*image, machine, &job.directives, timestamp, inputs.omit_types, &mut owners)
         .context("serializing generated COFF")?;
     phase("pe-c2-coff");
     Ok(super::Generated { selection, object: Some(object), owners: owners.finish() })

@@ -215,7 +215,8 @@ impl Resolver for Search<'_, '_> {
                 self.kinds.push(kind);
             }
             if !extra.is_empty() {
-                let groups = super::lazy_index(self.work, self.machine, extra.iter().map(|&(_, data)| data))?;
+                let groups =
+                    super::lazy_index(self.context, self.work, self.machine, extra.iter().map(|&(_, data)| data))?;
                 let mut index = groups.as_slice();
                 for (path, data) in extra {
                     bald_pe_msvc_inputs::manifest::gl(data, &mut Some(self.machine))?;
