@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_args_elf::Magic::{NMagic, OMagic};
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS, SHF_WRITE};
+use bald_elf_types::{Arch, PT_TLS, SHF_ALLOC, SHF_TLS, SHF_WRITE};
 use bald_input_types::FileRef;
 use bald_layout_assign_addresses::{AddressInputs, AssignedAddresses, assign_addresses};
 use bald_layout_assign_section_order::{OrderOptions, order_sections};
@@ -771,7 +771,13 @@ pub fn prepare<'link>(
             (s.addr, s.addr + s.size)
         })
         .unwrap_or((0, 0));
-    let (tls, tp_addr) = bald_layout_segments::tls_layout_in(&outsecs, arch, page, opts.lld);
+    let mut tls_members = Vec::new();
+    if let Some(sc) = opts.script.filter(|sc| opts.lld && sc.phdrs().iter().any(|p| p.p_type == PT_TLS)) {
+        let members =
+            bald_layout_script_phdr_members::phdr_members_with_anchors(sc, &outsecs, &order, &script_anchors)?;
+        tls_members.extend(sc.phdrs().iter().zip(members).filter(|(p, _)| p.p_type == PT_TLS).flat_map(|(_, m)| m));
+    }
+    let (tls, tp_addr) = bald_layout_segments::tls_layout_in(&outsecs, arch, page, (opts.lld, &tls_members));
     let mut tls = tls.filter(|_| has_tls);
     if opts.lld
         && opts.script.is_some()

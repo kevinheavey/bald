@@ -667,14 +667,22 @@ fn tls_gap_intruder<'a>(
 
 #[cfg(test)]
 fn tls_layout(outsecs: &[OutputSection], arch: Arch, page: u64) -> (Option<TlsInfo>, u64) {
-    tls_layout_in(outsecs, arch, page, false)
+    tls_layout_in(outsecs, arch, page, (false, &[]))
 }
 
-/// Driver-specific TP placement, including an unaligned PT_TLS start.
-pub fn tls_layout_in(outsecs: &[OutputSection], arch: Arch, _page: u64, lld: bool) -> (Option<TlsInfo>, u64) {
-    let mut sections = outsecs
-        .iter()
-        .filter(|section| section.flags & SHF_TLS != 0 && (section.size != 0 || lld && section.inputs.any()));
+/// Driver-specific TP placement, including an unaligned PT_TLS start. A
+/// script's PT_TLS `members` count too: LLD's thread block starts at an
+/// empty description assigned to it, at that description's alignment.
+pub fn tls_layout_in(
+    outsecs: &[OutputSection],
+    arch: Arch,
+    _page: u64,
+    (lld, members): (bool, &[usize]),
+) -> (Option<TlsInfo>, u64) {
+    let mut sections = outsecs.iter().enumerate().filter_map(|(index, section)| {
+        (section.flags & SHF_TLS != 0 && (section.size != 0 || lld && section.inputs.any()) || members.contains(&index))
+            .then_some(section)
+    });
     let Some(first) = sections.next() else {
         return (None, 0);
     };

@@ -8220,3 +8220,45 @@ fn gnu_empty_section_inside_the_previous_one_keeps_its_load() {
         assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{name}\n{phdrs}");
     }
 }
+
+/// LLD adds a kept empty `.tdata` (only a symbol, or only an alignment) to
+/// the PT_TLS and LOAD it is assigned to: the thread block starts there, at
+/// its alignment. Bald left it out, so `.tbss . + 0x1000` led PT_TLS and its
+/// file offset pushed the LOAD's file size past its memory size (the
+/// program crashed), and an `ALIGN(128)` `.tdata` did not align the block:
+/// the code read its variable 8 bytes below the TP, not 0x80 as ld.lld.
+#[test]
+fn lld_empty_tdata_leads_its_thread_block() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n mov $60, %eax\n syscall\n.data\nv: .long 42\n\
+         .section .tbss,\"awT\",@nobits\n.zero 0x100\n.bss\n.zero 0x10\n",
+    );
+    let exe = link_ok(
+        &t,
+        "gap",
+        "PHDRS { t PT_LOAD; d PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS { . = 0x200000; .text : { *(.text) } :t . = ALIGN(0x1000); .data : { *(.data) } :d\n\
+         .tdata : { *(.tdata) e = .; } :d :tls .tbss . + 0x1000 : { *(.tbss) } :d :tls .bss : { *(.bss) } :d }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let phdrs = readelf_ok(&["-lW"], &exe);
+    assert!(!phdrs.contains("larger"), "{phdrs}");
+    assert!(phdrs.contains("TLS            0x002004 0x0000000000201004"), "{phdrs}");
+    assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{phdrs}");
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "t.s",
+        ".globl _start\n.text\n_start: mov $t@tpoff, %rdi\n.section .tbss,\"awT\",@nobits\nt: .zero 8\n",
+    );
+    let exe = link_ok(
+        &t,
+        "aligned",
+        "PHDRS { t PT_LOAD; d PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS { . = 0x200000; .text : { *(.text) } :t . = ALIGN(0x1000);\n\
+         .tdata : ALIGN(128) { e = .; } :d :tls .tbss : { *(.tbss) } :d :tls /DISCARD/ : { *(*) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(contents(&exe, ".text")[..7], [0x48, 0xc7, 0xc7, 0x80, 0xff, 0xff, 0xff]);
+}
