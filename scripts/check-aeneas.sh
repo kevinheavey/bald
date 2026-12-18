@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=3d47c05f77a61344e8fa9fb7891842d520dacf03
+pin=f30896491e9d127d8c38cccb7909a0afbbac1317
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -100,7 +100,7 @@ control() {
     compile HeaderOrder.lean
     cp "$v/DynScratchMir.lean" .
     compile DynScratchMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -355,6 +355,25 @@ backend() {
     grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
 }
 
+provider_order() {
+    translate import_type dso-definitions --no-code-duplication \
+        --start-from crate::DsoSym::import_type --include bald_elf_types
+    cp "$v/DynSelectMir.lean" "$src/DynImportType.lean" .
+    local modules=(DynSelectMir ImportType DynImportType)
+    audit_modules Relr.Dynamic.Select.Extracted importType
+    translate record_copy output-record-copy --no-code-duplication --start-from crate::coverage::expected_end
+    # The nested word reader borrows the captured record. Allow Aeneas to
+    # duplicate a continuation when it cannot join the two borrowing contexts.
+    frontend --start-from crate::records --no-code-duplication --include bald_elf_abi \
+        --include bald_elf_types --dest-file "$out/reloc_key.llbc" \
+        -- --locked -p bald-output-reloc-order --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -focus-function 'records::{impl * for *::{closure}<*>}::call' -dest . reloc_key.llbc
+    cp "$v/DynOrderMir.lean" "$src"/Dyn{Prefix,OrderWords,RelocKey}.lean .
+    modules=(DynOrderMir RecordCopy RelocKey DynPrefix DynOrderWords DynRelocKey)
+    audit_modules Relr.Dynamic.Order.Extracted cursor load32 load64 isDefined classify narrow small wide staged
+}
+
 archive_selection() {
     translate growing resolve-group-growing --no-code-duplication \
         --start-from crate::note_definition --start-from crate::note_reference
@@ -391,6 +410,7 @@ wire
 merge_sections
 backend
 archive_selection
+provider_order
 control
 retention
 allocation

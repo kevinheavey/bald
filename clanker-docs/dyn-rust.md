@@ -60,7 +60,7 @@ Run the following with the modules built on `LEAN_PATH` and the debug
 linker built from this checkout.
 
 ```sh
-python3 verification/dyn_select.py
+scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_select_native.py --linker target/debug/bald-elf
 ```
 

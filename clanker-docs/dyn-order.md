@@ -38,18 +38,27 @@ Some symbolic writes execute before their preceding relative prefix.
 
 ## Sorting and publication
 
-[The extractor](../verification/dyn_order.py) checks 77 normal MIR graphs
-across five crates. It projects the split of the ELF information word,
-IFUNC predicate, AArch64 authenticated type, category and secondary keys,
-and increments in the counting and scattering passes. The resulting
-[Lean definitions](../verification/DynOrderMir.lean) depend on conditional
-edges and operands. The enum declaration gives the category numbers. The
-caller selects the full key only when both LLD mode and combining are
-enabled. The checker requires equal increments for even, odd and trailing
-records and addition of both counters. Eighteen edits must change the
-projection or violate those checks.
-The digests guard reviewed code outside these expressions, including
-the caller's region selection and the range-sort control flow.
+The [Aeneas key proof](../verification/aeneas/DynRelocKey.lean) starts
+from the closure inside Rust's `records`. The fork's `-focus-function`
+option selects it together with the nested word reader and symbol
+predicate. Aeneas translates the function and duplicates the continuation
+at a borrow join. Lean proves that, for any complete record of a supported
+layout and any symbol slice, both loads succeed and the returned category
+number, symbol and offset agree with [the shared key](../verification/DynOrderMir.lean).
+`stage_fields` connects the same two byte ranges to `fromStage`.
+[The cursor proof](../verification/aeneas/DynPrefix.lean) verifies
+`expected_end` including both overflow diagnostics.
+
+[OrderKey](../verification/aeneas/control/OrderKey.lean) checks the four
+layout selections, staging endianness, authenticated type, shifts, masks
+and category tags in Charon's unstructured graph.
+[OrderSort](../verification/aeneas/control/OrderSort.lean) checks the
+secondary key, both counters, the trailing increment, scatter cursor
+and which sort runs. It also checks all four calls in the writer,
+including the span across split hosts. The checker swaps conditional
+successors and changes typed operands as negative controls.
+The [manifest](../verification/aeneas/control/order.txt) also pins the
+surrounding bodies and closures. A digest detects drift in reviewed code.
 
 `staged_key` proves that reading the two little-endian staging words
 recovers the same key as inspecting a typed, representable source
@@ -66,7 +75,8 @@ The category priority is as follows.
 Ascending order puts resolvers last. LLD combined relocation sorting
 uses symbol index and then offset as secondary keys. All other sorts
 preserve the order within each category. The model handles a joined
-GNU region, the main pool and individual groups. An unselected region
+GNU region, the main pool and the group policy shared by the split-host
+span and individual groups. An unselected region
 keeps its original order.
 
 [DynOrderScatter](../verification/DynOrderScatter.lean) proves the
@@ -132,6 +142,6 @@ DynOrderScatter, DynOrderSort and DynOrder in that order. With those
 modules on LEAN_PATH, run these commands from the repository root.
 
 ```sh
-python3 verification/dyn_order.py
+scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_order_native.py --linker target/debug/bald-elf
 ```

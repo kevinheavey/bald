@@ -28,6 +28,18 @@ theorem equalBytes {n : Std.Usize} (s : Slice Std.U8) (a : Std.Array Std.U8 n) :
   · rename_i h
     simp [show s.val ≠ a.val from fun e => h (congrArg List.length e)]
 
+theorem Reader.little (bs : List (BitVec 8)) :
+    (BitVec.fromLEBytes bs).toNat = value (bs.map BitVec.toNat) := by
+  induction bs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [BitVec.fromLEBytes, BitVec.toNat_or, List.map_cons, value,
+      BitVec.toNat_setWidth_of_le (by simp), BitVec.toNat_shiftLeft,
+      BitVec.toNat_setWidth_of_le (by simp), Nat.shiftLeft_eq, Nat.mod_eq_of_lt]
+    · rw [ih, Nat.or_comm, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt x.isLt, Nat.add_comm]
+    · rw [List.length_cons, Nat.mul_succ 8 xs.length, Nat.pow_add]
+      exact Nat.mul_lt_mul_of_pos_right (BitVec.fromLEBytes xs).isLt (by decide)
+
 theorem little {w : Nat} (b : BitVec w) (n : Nat) (le : n * 8 ≤ w) :
     (b.toLEBytes.take n).map BitVec.toNat = octets n b.toNat := by
   induction n generalizing w with

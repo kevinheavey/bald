@@ -1,3 +1,4 @@
+import RelrOctets
 import RelrBits
 
 /-! Connect the mutable cursor and both uses of Rust's question-mark
@@ -8,18 +9,6 @@ namespace Relr.Extracted.Reader
 abbrev Chunk := Std.Array Std.U8 8#usize
 abbrev word (a : Chunk) := core.num.U64.from_le_bytes a
 abbrev cursorVal (c : decode.Cursor) := c.map UScalar.val
-
-theorem little (bs : List (BitVec 8)) :
-    (BitVec.fromLEBytes bs).toNat = value (bs.map BitVec.toNat) := by
-  induction bs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [BitVec.fromLEBytes, BitVec.toNat_or, List.map_cons, value,
-      BitVec.toNat_setWidth_of_le (by simp), BitVec.toNat_shiftLeft,
-      BitVec.toNat_setWidth_of_le (by simp), Nat.shiftLeft_eq, Nat.mod_eq_of_lt]
-    · rw [ih, Nat.or_comm, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt x.isLt, Nat.add_comm]
-    · rw [List.length_cons, Nat.mul_succ 8 xs.length, Nat.pow_add]
-      exact Nat.mul_lt_mul_of_pos_right (BitVec.fromLEBytes xs).isLt (by decide)
 
 theorem wordValue (a : Chunk) : (word a).val = value (a.val.map UScalar.val) := by
   change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _

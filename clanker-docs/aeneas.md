@@ -77,6 +77,12 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   order, visits, sweeps and definition encoding. The control checks
   follow seed filtering, serial commits, worker claims and atomic
   publication to both the name and its optional plain alias.
+* [Provider selection](dyn-select.md) proves the Rust import-type mapping
+  and checks retained providers, weak references and version filters.
+  [Relocation order](dyn-order.md) uses `-focus-function` to translate the
+  actual sort key inside `records`. Lean proves the word reads, symbol
+  lookup, category, secondary fields and checked reservation arithmetic.
+  Separate graph checks cover the sort strategy and the writer's calls.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

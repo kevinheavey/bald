@@ -106,10 +106,8 @@ check_dynamic_mir() {
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
     python3 verification/dyn_requirements.py
     python3 verification/dyn_flow_native.py
-    python3 verification/dyn_select.py
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_wire_native.py
-    python3 verification/dyn_order.py
     cargo test --locked -p bald-resolve-extract-drain --test equivalence
     python3 verification/dyn_restart.py --check
     python3 verification/dyn_lto.py --check
