@@ -273,7 +273,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             b"_TLS_MODULE_BASE_" => self.prep.module_base(self.shared, self.layout.synthetic.tls.as_ref()),
             b"__global_pointer$" => self.prep.gp_anchor,
             b".TOC." => {
-                let got = self.layout.synthetic.got_addr;
+                // GNU's TOC starts at the output section named `.got`, whatever it holds.
+                let named = (!self.lld).then(|| self.bounds::<false>(b".got").0).filter(|&got| got != 0);
+                let got = named.unwrap_or(self.layout.synthetic.got_addr);
                 let toc = (!self.lld).then(|| self.bounds::<false>(b".toc").0).filter(|&toc| toc != 0);
                 bald_elf_ppc64::toc_pointer(got, toc, self.lld)
             }

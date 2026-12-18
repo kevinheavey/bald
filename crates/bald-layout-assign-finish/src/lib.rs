@@ -300,8 +300,10 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             .lookup_idx(b".TOC.")
             .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)))
             .unwrap_or_else(|| {
-                let toc = sections.outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
-                bald_elf_ppc64::toc_pointer(synthetic.got_addr, toc, opts.lld)
+                let output = |name: &[u8]| sections.outsecs.iter().find(|s| s.name.as_ref() == name && s.size != 0);
+                // GNU's TOC starts at the output section named `.got`, whatever it holds.
+                let got = output(b".got").filter(|_| !opts.lld).map_or(synthetic.got_addr, |got| got.addr);
+                bald_elf_ppc64::toc_pointer(got, output(b".toc").map(|s| s.addr), opts.lld)
             })
     } else {
         0
