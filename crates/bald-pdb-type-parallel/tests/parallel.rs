@@ -30,13 +30,21 @@ fn parallel_chunks_keep_type_and_id_offsets_across_duplicates() {
     // The first chunk contributes only one type, the last only one ID.
     bytes.extend_from_slice(&pointer.repeat(16 * 1024));
     bytes.extend_from_slice(&id);
-    let sources =
-        [TypeSource { name: "chunks.obj", types: &bytes }, TypeSource { name: "duplicate.obj", types: &bytes }];
+    // A chunk with no canonical records still occupies its input ranks.
+    // The next source adds a distinct, unaligned record after those ranks.
+    let tail = [4, 0, 0, 0, 8, 0, 1, 16, 0x74, 0, 0, 0, 1, 0];
+    let sources = [
+        TypeSource { name: "chunks.obj", types: &bytes },
+        TypeSource { name: "duplicate.obj", types: &bytes },
+        TypeSource { name: "tail.obj", types: &tail },
+    ];
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
     let merged = bald_test_support_par::install(&pool, |par| merge_with_servers(par, &sources, None, &[], &mut |_| {}))
         .unwrap()
         .unwrap();
-    assert_eq!(merged.types.offsets, [56]);
+    assert_eq!(merged.types.offsets, [56, 68]);
+    assert_eq!(merged.types.get(1).unwrap(), [10, 0, 1, 16, 0x74, 0, 0, 0, 1, 0, 0xf2, 0xf1]);
+    assert_eq!(merged.maps[2].records[0].value, bald_codeview_types::FIRST + 1);
     assert_eq!(merged.ids.offsets, [56]);
     assert_eq!(merged.types.get(0).unwrap(), pointer);
     assert_eq!(merged.ids.get(0).unwrap(), id);

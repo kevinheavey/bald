@@ -15,19 +15,22 @@ fn public_batches_and_empty_modules_share_the_record_stream() {
     let globals = [vec![], udt.clone(), udt.clone(), vec![], other.clone(), vec![]];
     let streams = vec![4u32.to_le_bytes().to_vec(); globals.len()];
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let result = bald_test_support_par::install(&pool, |par| {
-        build(par, &[], &publics, &streams, &[4; 6], &globals, &mut |_| {})
-    })
-    .unwrap();
-    let rows = records(result.records.bytes()).unwrap();
-    assert_eq!(rows.len(), publics.len() + 2);
-    for (i, name) in names.iter().enumerate() {
-        assert_eq!(u32_at(rows[i], 8).unwrap(), i as u32);
-        assert_eq!(&rows[i][14..14 + name.len()], name.as_bytes());
+    for len in [0, 127, 128, 129, publics.len()] {
+        let publics = &publics[..len];
+        let result = bald_test_support_par::install(&pool, |par| {
+            build(par, &[], publics, &streams, &[4; 6], &globals, &mut |_| {})
+        })
+        .unwrap();
+        let rows = records(result.records.bytes()).unwrap();
+        assert_eq!(rows.len(), publics.len() + 2);
+        for (i, name) in names[..len].iter().enumerate() {
+            assert_eq!(u32_at(rows[i], 8).unwrap(), i as u32);
+            assert_eq!(&rows[i][14..14 + name.len()], name.as_bytes());
+        }
+        let end = rows[..publics.len()].iter().map(|row| row.len() as u32).sum::<u32>();
+        assert_eq!(result.module_refs, [vec![], vec![end], vec![end], vec![], vec![end + udt.len() as u32], vec![]]);
+        assert_eq!(rows[publics.len()..], [udt.as_slice(), other.as_slice()]);
     }
-    let end = rows[..publics.len()].iter().map(|row| row.len() as u32).sum::<u32>();
-    assert_eq!(result.module_refs, [vec![], vec![end], vec![end], vec![], vec![end + udt.len() as u32], vec![]]);
-    assert_eq!(rows[publics.len()..], [udt, other]);
 }
 
 #[test]

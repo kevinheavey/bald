@@ -225,14 +225,15 @@ pub fn hash_stream_ascii(par: &bald_par::Par, entries: &[Entry<'_>]) -> Result<(
         Ok(())
     })?;
     let mut previous = None;
-    for (i, (bucket, _, _)) in order.iter().enumerate() {
+    let mut ascii = true;
+    for (i, (bucket, _, is_ascii)) in order.iter().enumerate() {
+        ascii &= *is_ascii;
         if previous != Some(*bucket) {
             bitmap[*bucket as usize / 32] |= 1 << (*bucket % 32);
             push32(&mut buckets, u32::try_from(i.checked_mul(12).context("PDB hash bucket overflow")?)?);
             previous = Some(*bucket);
         }
     }
-    let ascii = par.iter(&order).all(|&(_, _, ascii)| ascii);
     Ok((finish_hash_stream(out, bitmap, buckets)?, ascii))
 }
 
@@ -511,8 +512,8 @@ pub fn build(
     // growing (and faulting in) the large globals stream on one thread.
     let mut records = vec![0; total_size];
     let (public_bytes, global_bytes) = records.split_at_mut(public_size);
-    // Batch public records so the partition needs no per-symbol allocation.
-    const PUBLIC_BATCH: usize = 1024;
+    // Keep small public tables parallel while splitting the output only once per batch.
+    const PUBLIC_BATCH: usize = 128;
     let starts = public_plan.chunks(PUBLIC_BATCH).map(|batch| batch[0].1);
     let parts = split_at_starts(public_bytes, starts);
     par.chunks(&public_plan, PUBLIC_BATCH).zip(parts).for_each(|(batch, mut bytes)| {

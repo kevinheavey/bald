@@ -1,4 +1,4 @@
-use bald_pdb_index::index::{Entry, compare, hash_stream};
+use bald_pdb_index::index::{Entry, compare, hash_stream, hash_stream_ascii};
 use bald_pdb_model::hash_string_v1;
 
 fn reference(entries: &[Entry<'_>]) -> Vec<u8> {
@@ -63,8 +63,8 @@ fn bucket_partition_preserves_exact_gsi_bytes() {
                     let expected = reference(&entries);
                     for _ in 0..2 {
                         assert_eq!(
-                            hash_stream(par, &entries).unwrap(),
-                            expected,
+                            hash_stream_ascii(par, &entries).unwrap(),
+                            (expected.clone(), names.iter().all(|n| n.is_ascii())),
                             "threads={threads} count={count} shape={shape}"
                         );
                         entries.reverse();

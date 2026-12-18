@@ -105,9 +105,13 @@ fn shard(hash: u64) -> usize {
 fn normalized(record: &Record<'_>, bytes: &mut Vec<u8>) -> Result<()> {
     bytes.clear();
     bytes.extend_from_slice(record.bytes);
-    let padding = (4 - bytes.len() % 4) % 4;
-    for n in (1..=padding).rev() {
-        bytes.push(0xf0 + n as u8);
+    bytes.resize(record.bytes.len().next_multiple_of(4), 0);
+    finish_record(bytes, record.bytes.len())
+}
+
+fn finish_record(bytes: &mut [u8], raw_len: usize) -> Result<()> {
+    for (i, byte) in bytes[raw_len..].iter_mut().rev().enumerate() {
+        *byte = 0xf1 + i as u8;
     }
     let length = u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB type record is too large"))?;
     Le::put_at::<u16>(bytes, 0, length);
@@ -460,8 +464,9 @@ impl<'a> Buffers<'a> {
     }
 }
 
-fn remap_record(record: &Record<'_>, references: &[Reference], map: &Map, bytes: &mut Vec<u8>) -> Result<()> {
-    normalized(record, bytes)?;
+fn remap_record(record: &Record<'_>, references: &[Reference], map: &Map, bytes: &mut [u8]) -> Result<()> {
+    bytes[..record.bytes.len()].copy_from_slice(record.bytes);
+    finish_record(bytes, record.bytes.len())?;
     for reference in record.references(references) {
         let value = map.remap(u32_at(bytes, reference.at as usize)?, reference.space)?;
         Le::put_at::<u32>(bytes, reference.at as usize, value);
@@ -508,8 +513,7 @@ fn grouped<const FORCE_COLLISION: bool>(
         starts.push(total);
         total = total.checked_add(source.records.len()).context("input type count overflow")?;
     }
-    // The scalar path supports a larger total input count without a flattened
-    // rank array. Output type-index limits apply independently in both paths.
+    // Larger inputs need the scalar path, which has no flattened rank array.
     if total > u32::MAX as usize {
         return Ok(None);
     }
@@ -554,8 +558,7 @@ fn grouped<const FORCE_COLLISION: bool>(
         .collect();
     drop(ranges);
     let table_hash = |hash: u64| hash.rotate_left(32);
-    // Shards scatter to non-contiguous ranks. No worker reads the
-    // representatives until all shard jobs have joined.
+    // Shards write interleaved ranks. Only read representatives after the join.
     let representatives: Vec<_> = (0..total).map(|_| AtomicU32::new(0)).collect();
     par.into_iter(0..SHARDS).for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
@@ -629,14 +632,21 @@ fn grouped<const FORCE_COLLISION: bool>(
         }),
         "PDB type index overflow"
     );
-    // The namespace is already encoded in every fingerprint and retained in
-    // each parsed record. This temporary rank table only needs the value.
+    // Fingerprints and records already carry the namespace, so ranks need only the index.
     let mut indices = vec![0u32; total];
     {
-        // Chunks partition the flattened rank array in source order.
         let mut rest = indices.as_mut_slice();
-        let parts: Vec<_> = chunks.iter().map(|(_, ranks)| rest.split_off_mut(..ranks.len()).unwrap()).collect();
-        par.into_iter(parts).zip(&chunks).zip(&positions).for_each(|((part, (source, ranks)), &position)| {
+        // Split before filtering so duplicate-only chunks still consume their ranks.
+        let parts: Vec<_> = chunks
+            .iter()
+            .zip(&sizes)
+            .zip(&positions)
+            .filter_map(|(((source, ranks), sizes), position)| {
+                let part = rest.split_off_mut(..ranks.len()).unwrap();
+                sizes.iter().any(|&(count, _)| count != 0).then_some((part, source, ranks, position))
+            })
+            .collect();
+        par.into_iter(parts).for_each(|(part, source, ranks, &position)| {
             let mut next = position.map(|(count, _)| count);
             for (slot, rank) in part.iter_mut().zip(ranks.clone()) {
                 if let Some(record) = canonical(*source, rank) {
@@ -688,13 +698,16 @@ fn grouped<const FORCE_COLLISION: bool>(
             .into_iter(parts)
             .zip(&chunks)
             .map(|(mut parts, (source, ranks))| {
-                let mut scratch = Vec::new();
+                if parts.iter().all(|(_, out, _)| out.is_empty()) {
+                    return Ok(());
+                }
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
-                    remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
+                    // Remap directly into the padded space reserved by the sizing pass.
                     let (at, out, offsets) = &mut parts[usize::from(record.space == Space::Id)];
-                    out.split_off_mut(..scratch.len()).unwrap().copy_from_slice(&scratch);
+                    let dest = out.split_off_mut(..record.bytes.len().next_multiple_of(4)).unwrap();
+                    remap_record(record, parsed[*source].references, &maps[*source], dest)?;
                     *offsets.next().unwrap() = *at as u32;
-                    *at += scratch.len();
+                    *at += dest.len();
                 }
                 Ok(())
             })
@@ -898,7 +911,7 @@ mod tests {
             raw.extend_from_slice(&payload);
             let mut references = Vec::new();
             let record = parse_record(&raw, &mut references).unwrap();
-            let mut expected = Vec::new();
+            let mut expected = vec![0; raw.len().next_multiple_of(4)];
             remap_record(&record, &references, &map, &mut expected).unwrap();
             assert!(matches_remapped(&record, &references, &map, &expected).unwrap());
             for i in 0..expected.len() {
