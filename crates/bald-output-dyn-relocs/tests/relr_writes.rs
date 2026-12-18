@@ -1,5 +1,5 @@
 //! Replay production Writes::store_in from the requests alone in RelrWrites.lean.
-//! Small cases expose every byte, including the partial image on a failed
+//! Small cases expose every byte, including the unchanged image on a failed
 //! checked copy. Large uniform writes use an exact run-length certificate.
 #![cfg(not(kani))]
 

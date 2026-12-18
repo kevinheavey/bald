@@ -1,7 +1,7 @@
 # MEMORY allocation, OVERLAY and declared program headers
 
 [DynRegion](../verification/DynRegion.lean) applies the Lean MIR decoder
-to all 24 normal blocks of the production `RegionChecks::place` method.
+to all 26 normal blocks of the production `RegionChecks::place` method.
 `compiled` proves the cursor and diagnostic decision for every recognized
 body, input range, cursor, mode and section. The arithmetic uses saturating
 64-bit endpoints and the untruncated sum for exhaustion. The hand-written
@@ -13,7 +13,9 @@ inductive trace. Every new cursor must be in range. An earlier exhaustion
 remains visible even if the script moves the counter backwards later.
 `fits` connects this bound to the actual end of each advancing section
 when that end is representable. GNU rejects a start below the bank origin.
-LLD can accept a lower start and preserve the previous cursor.
+For an advancing section outside the bank, LLD adds the size to the
+larger of the old cursor and the section start, saturating at the 64-bit
+limit. Inside the bank an overlay keeps the largest end seen so far.
 
 [DynRegionOverlay](../verification/DynRegionOverlay.lean) models MEMORY
 attribute selection and GNU versus LLD write and negation rules. `first`
@@ -40,9 +42,11 @@ the table and every planned section's type, offset, size and address.
 
 ## Correspondence and scope
 
-The normal MIR replay rejects 52 instruction and edge changes. A Rust
+The normal MIR replay rejects 54 instruction and edge changes. A Rust
 probe executes 1,920 cursor decisions and 1,024 overlay updates, including
 exact fits, saturation, backwards moves and repeated maximum changes.
+The overlay probe uses the LLD cursor after each member. GNU updates the
+cursor to the largest end when the overlay closes.
 The native matrix covers 48 links, 336 program headers and 408 output
 sections. It rejects 4,464 field changes and checks 16 production errors
 for unknown tags or exhausted banks. It includes separate VMA and load

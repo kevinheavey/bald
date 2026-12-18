@@ -29,7 +29,7 @@ fn main() {
             let lma = if i == 0 { 1024 } else { state.continuation_lma(vma, false) };
             let anchor = LoadAnchor { vma, lma: Lma::new(lma) };
             let size = (seed * 41 + i * 7) % 31;
-            advance_cursor(&mut state, &mut dot, Some(2), (anchor, size), true).unwrap();
+            advance_cursor(&mut state, &mut dot, Some(2), (anchor, size), (true, false)).unwrap();
             println!("o {seed} {i} {lma} {dot} {}", state.lma);
         }
     }

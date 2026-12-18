@@ -34,7 +34,8 @@ private def checkSmall (size : Nat) (as : List Fill) (status bytes : String) : I
     throw (IO.userError "expected a small serial case")
   let ws := as.map varying
   let initial := fun _ : Nat => 165
-  let (f, ok) := replay size (2 ^ 21) initial ws
+  -- All nonempty ranges must fit before the first copy (staged_replay).
+  let (f, ok) := staged initial (replay size (2 ^ 21) initial ws)
   unless status == (if ok then "1" else "0") do
     throw (IO.userError "different outcome of checked copy")
   let got ← numbers bytes

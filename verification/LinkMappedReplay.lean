@@ -111,9 +111,8 @@ def check : IO Unit := do
   unless mode == "permissions 0" || mode == "permissions 1" do
     throw (IO.userError "missing directory permission probe")
   let mut count := 0
-  let mut partials := 0
+  let mut rejected := 0
   let mut late := 0
-  let mut exposed := 0
   for direct in [false,true] do
     if direct && mode == "permissions 0" then continue
     for parallel in [false,true] do
@@ -122,7 +121,9 @@ def check : IO Unit := do
           for len in [:9] do
             let old := fun _ : Nat => 165
             let ws : List Write := [⟨1,[34,34,34]⟩,⟨2,[51,51,51]⟩,⟨6,[68,68]⟩,⟨12,List.replicate len 85⟩]
-            let result := replay 16 (2^21) old ws
+            -- Writes.store checks every range before issuing any copy.
+            -- staged_replay gives the same bytes and status as that preflight.
+            let result := staged old (replay 16 (2^21) old ws)
             let s : Services := ⟨required,block != 1,block != 3,block != 2⟩
             let state := recorded s result.2
             let events := mir s parallel result.2
@@ -132,14 +133,13 @@ def check : IO Unit := do
             let line ← input.getLine
             unless line.trim == String.intercalate " " (expected.map toString) do
               throw (IO.userError s!"mapped publication disagrees at trial {count}")
-            if !result.2 && read result.1 0 16 != read old 0 16 then
-              partials := partials + 1
-              if direct then exposed := exposed + 1
+            if !result.2 then rejected := rejected + 1
             if install s result.2 && !success s result.2 then late := late + 1
             count := count + 1
-  unless (← input.getLine).isEmpty && partials > 0 && late > 0 do
+  let modes := if mode == "permissions 1" then 2 else 1
+  unless (← input.getLine).isEmpty && rejected == 64 * modes && late == 10 * modes do
     throw (IO.userError "incomplete mapped publication cases")
-  IO.println s!"Matched {count} mapped transactions, {partials} partial writes ({exposed} visible) and {late} late ledger failures."
+  IO.println s!"Matched {count} mapped transactions, {rejected} preflight rejections and {late} late ledger failures."
 
 end LinkMapped
 

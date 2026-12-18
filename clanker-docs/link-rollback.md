@@ -123,17 +123,17 @@ of write result, ledger requirement, staging, publication, state save and
 scheduler choice. This relies on the interpretations of calls
 and on the projection of a successfully staged output.
 
-* With a private working name and successful cleanup, a failed store can
-  leave completed writes only in the working inode. A late failure to
+* The mapped writer checks all nonempty ranges before the first copy.
+  The replay uses `staged_replay` to model this preflight. An invalid
+  range leaves the mapped bytes unchanged. A late failure to
   publish a required archive ledger causes the guard to discard the
   candidate, even when the image has been installed. Failure to save
   optional state allows success with the unpublished revision marker.
 * When an existing executable is writable but its parent directory denies
   both rename and unlink, Bald can write directly through the public name.
-  A failed removal leaves that inode visible. `failed_direct` and
-  `partial_example` show why this can expose changed bytes even though
-  the operation failed. This fallback is separate from staging under
-  a working name.
+  A failed removal leaves that inode visible. The counterexamples
+  `failed_direct` and `partial_example` describe the underlying store
+  without preflight. They illustrate why the order of checks matters.
 
 [The probe](../verification/link_mapped_probe.rs) uses the actual
 `ProvisionalImage`, `Writes::store_in`, state writer and transaction on
@@ -141,9 +141,9 @@ a shared file mapping. On a Linux filesystem enforcing directory modes,
 288 transactions covered both name policies and both state staging
 modes, with no injected service failure, a blocked staging path, a blocked
 ledger install or a blocked sibling output. The last request varied
-from zero to eight bytes with four bytes of room. Of 128 partial writes
-induced by out-of-range requests, 64 remained visible, all in the
-denied-directory case. Twenty successful image installations were followed
+from zero to eight bytes with four bytes of room. All 128 out-of-range
+queues left the original bytes intact across both name policies.
+Twenty successful image installations were followed
 by required ledger failures. The invalid queues are API tests. They do
 not demonstrate that an ordinary ELF invocation can generate one.
 

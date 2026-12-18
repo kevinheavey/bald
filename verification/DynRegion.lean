@@ -6,7 +6,7 @@ The replay decodes each block of a newly compiled body in Lean. -/
 namespace Relr.Dynamic.Region
 open Rust
 inductive Op where
-  | args | start | nop | disc | reject | endRange | range | contains | cursor | zero | endAddr | higher | store | tbmax | storeTb | check | ok
+  | args | start | nop | disc | reject | endRange | range | contains | outsideEnd | cursor | zero | endAddr | higher | store | tbmax | storeTb | check | ok
   deriving Repr, DecidableEq
 
 def signature := "fn <impl at crates/bald-layout-script-regions/src/checks.rs:6:1: 6:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
@@ -32,28 +32,30 @@ def dictionary : Dictionary Op := [
   (["_18 = &_19",
     "_24 = &_7",
     "_17 = std::ops::RangeInclusive::<u64>::contains::<u64>(move _18, copy _24) -> return"],.contains),
-  (["_25 = copy ((*_2).3: u64)"],.cursor),
-  (["_25 = const 0_u64"],.zero),
-  (["_27 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
-  (["_28 = copy _25",
-    "_26 = <u64 as Ord>::max(move _27, move _28) -> return"],.higher),
-  (["((*_2).3: u64) = move _26"],.store),
-  (["_30 = copy ((*_2).3: u64)",
-    "_29 = <u64 as Ord>::max(move _30, copy _7) -> return"],.tbmax),
-  (["((*_2).3: u64) = move _29"],.storeTb),
-  (["_32 = &(*_2)",
-    "_31 = RegionChecks::check(copy _1, move _32, copy _3, copy _4) -> return"],.check),
+  (["_27 = copy ((*_2).3: u64)",
+    "_26 = <u64 as Ord>::max(move _27, copy _7) -> return"],.tbmax),
+  (["_25 = core::num::<impl u64>::saturating_add(move _26, copy _8) -> return"],.outsideEnd),
+  (["_28 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
+  (["_29 = copy ((*_2).3: u64)"],.cursor),
+  (["_29 = const 0_u64"],.zero),
+  (["_25 = <u64 as Ord>::max(move _28, move _29) -> return"],.higher),
+  (["((*_2).3: u64) = move _25"],.store),
+  (["_31 = copy ((*_2).3: u64)",
+    "_30 = <u64 as Ord>::max(move _31, copy _7) -> return"],.tbmax),
+  (["((*_2).3: u64) = move _30"],.storeTb),
+  (["_33 = &(*_2)",
+    "_32 = RegionChecks::check(copy _1, move _33, copy _3, copy _4) -> return"],.check),
   (["_0 = Result::<(), anyhow::Error>::Ok(const ())"],.ok)]
 
 def program : Code Op := [
   ⟨.args,.branch 11 [(0,1)] 6⟩, ⟨.start,.next 2⟩, ⟨.nop,.next 3⟩,
-  ⟨.disc,.branch 15 [(0,6),(1,5)] 4⟩, ⟨.nop,.trap⟩, ⟨.reject,.next 23⟩,
-  ⟨.nop,.branch 9 [(0,18)] 7⟩, ⟨.endRange,.next 8⟩, ⟨.range,.next 9⟩,
-  ⟨.contains,.next 10⟩, ⟨.nop,.branch 10 [(0,11)] 13⟩, ⟨.nop,.branch 11 [(0,14)] 12⟩,
-  ⟨.nop,.branch 17 [(0,13)] 14⟩, ⟨.cursor,.next 15⟩, ⟨.zero,.next 15⟩,
-  ⟨.endAddr,.next 16⟩, ⟨.higher,.next 17⟩, ⟨.store,.next 21⟩,
-  ⟨.nop,.branch 11 [(0,19)] 21⟩, ⟨.tbmax,.next 20⟩, ⟨.storeTb,.next 21⟩,
-  ⟨.check,.next 22⟩, ⟨.ok,.next 23⟩, ⟨.nop,.done⟩]
+  ⟨.disc,.branch 15 [(0,6),(1,5)] 4⟩, ⟨.nop,.trap⟩, ⟨.reject,.next 25⟩,
+  ⟨.nop,.branch 9 [(0,20)] 7⟩, ⟨.endRange,.next 8⟩, ⟨.range,.next 9⟩,
+  ⟨.contains,.next 10⟩, ⟨.nop,.branch 11 [(0,14)] 11⟩, ⟨.nop,.branch 17 [(0,12)] 14⟩,
+  ⟨.tbmax,.next 13⟩, ⟨.outsideEnd,.next 19⟩, ⟨.endAddr,.next 15⟩,
+  ⟨.nop,.branch 10 [(0,17)] 16⟩, ⟨.cursor,.next 18⟩, ⟨.zero,.next 18⟩,
+  ⟨.higher,.next 19⟩, ⟨.store,.next 23⟩, ⟨.nop,.branch 11 [(0,21)] 23⟩,
+  ⟨.tbmax,.next 22⟩, ⟨.storeTb,.next 23⟩, ⟨.check,.next 24⟩, ⟨.ok,.next 25⟩, ⟨.nop,.done⟩]
 
 def high := 2^64-1
 def sat (v : Nat) := min high v
@@ -90,6 +92,7 @@ def machine (x : Visit) (b : Bank) (below inside : Bool) : Machine Op Locals whe
   apply op s := some (match op with
     | .cursor => {s with floor := s.cursor}
     | .zero => {s with floor := 0}
+    | .outsideEnd => {s with temp := sat (s.temp + x.size)}
     | .endAddr => {s with temp := sat (x.start + x.size)}
     | .higher => {s with temp := max s.temp s.floor}
     | .tbmax => {s with temp := max s.cursor x.start}
@@ -112,7 +115,8 @@ def observe : Result Locals → Option (Option (Nat × Bool))
 def update (x : Visit) (cur : Nat) (below inside : Bool) : Option Nat :=
   if !x.lld && below then none
   else if x.advances then
-    some (max (sat (x.start + x.size)) (if x.overlay || x.lld && !inside then cur else 0))
+    some (if x.lld && !inside then sat (max cur x.start + x.size)
+          else max (sat (x.start + x.size)) (if x.overlay then cur else 0))
   else if x.lld then some cur else some (max cur x.start)
 
 def move (b : Bank) (cur : Nat) (x : Visit) := update x cur (x.below b) (x.inside b)
@@ -140,7 +144,7 @@ theorem fits {b : Bank} {cur : Nat} {x : Visit} {n : Nat}
   · rename_i allowed
     simp only [advance,if_true,Option.some.injEq,sat,Nat.min_eq_right endOk] at h
     constructor
-    · omega
+    · split at h <;> omega
     · intro gnu
       simp [Visit.below,gnu] at allowed
       omega

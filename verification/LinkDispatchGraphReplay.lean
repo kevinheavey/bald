@@ -54,7 +54,7 @@ private def parseRegion {E : Type} (mir name : String) (receiver : Option String
     let some term := (lines.takeWhile (· != "    }")).getLast? | throw header
     let mut events := []
     if let some (snippet, event) := sites.lookup pc then
-      unless (chunk.splitOn snippet).length > 1 do throw s!"missing {snippet}"
+      unless (chunk.splitOn snippet).length > 1 do throw s!"missing {name} block {pc}: {snippet}"
       events := [event]
     let mut edges := []
     for (arm, dest) in ← successors term.trim do
@@ -119,9 +119,9 @@ def main (args : List String) : IO Unit := do
   audit driver "link_expanded" expandedLabels Mir.expanded
   -- Both pool tests inspect the same FastRelinkCheck.
   let staged := fun t v => audit driver "link_full_two_stage" stagedLabels t v
-  staged Mir.precreated [[(15,"0"), (18,"otherwise"), (41,"otherwise"), (44,"0")]]
-  staged Mir.bootstrap [[(15,"otherwise"), (18,"0"), (41,"1"), (44,"otherwise")]]
-  staged Mir.completed [[(15,"otherwise"), (18,"0"), (41,"otherwise"), (44,"0")]]
+  staged Mir.precreated [[(16,"0"), (19,"otherwise"), (42,"otherwise"), (45,"0")]]
+  staged Mir.bootstrap [[(16,"otherwise"), (19,"0"), (42,"1"), (45,"otherwise")]]
+  staged Mir.completed [[(16,"otherwise"), (19,"0"), (42,"otherwise"), (45,"0")]]
   -- Keep the labels and table fixed. The independent reader must notice
   -- a new return path as well as fail closed on an unknown terminator.
   let changed := driver.replace "[1: bb33, 0: bb34," "[1: bb34, 0: bb33,"

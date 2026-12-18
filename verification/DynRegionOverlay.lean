@@ -124,7 +124,9 @@ theorem spent {b : Bank} {v : Nat} (lld : Bool) (ns : List Nat) (cur : Nat)
   | cons x xs ih =>
     rw [peak] at upper ⊢
     have hh : move b cur ⟨v,x,true,true,lld⟩ = some (max (v+x) cur) := by
-      simp [move,update,Visit.below,lo,sat,Nat.min_eq_right (show v+x ≤ high by omega)]
+      have within : v ≤ sat b.stop := by unfold sat; omega
+      simp [move,update,Visit.below,Visit.inside,lo,within,Nat.not_lt_of_ge lo]
+      rw [show sat (v+x) = v+x by unfold sat; omega]
     change walk b cur false (⟨v,x,true,true,lld⟩::visits v lld xs) = _
     rw [walk,hh]
     have step := ih (max (v+x) cur) (by omega) (by omega) (by omega)

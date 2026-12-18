@@ -173,7 +173,7 @@ local runs covered the following.
 
 | Check | Evidence |
 | --- | --- |
-| [Write scheduler](../verification/RelrWrites.lean) | 2,025 queues and 27,290,833 bytes, including 769 failed stores. Large outputs use a proof of constant spans at every input boundary. |
+| [Write scheduler](../verification/RelrWrites.lean) | 2,025 queues and 27,290,833 bytes, including 769 queues rejected before the first copy. Large outputs use a proof of constant spans at every input boundary. |
 | [Physical rewrite](../verification/RelrFileReplay.lean) | 48 successive 20,480-byte snapshots, 216 ordered writes, 516 reopened records. The 36 publications and 12 refusals start from one padded image. |
 | [Linked files](../verification/relr_images.py) | 38 normal and six stress states, 440 images, 169,960 fields and 52,340 relative relocations. The stress cases have 1,053 fields each. |
 | System execution | 264 x86-64 images ran under the system interpreter. The 176 i386 images were checked from bytes without execution. |
