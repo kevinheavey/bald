@@ -597,7 +597,7 @@ impl Sections {
         match self.claim(self.linker_file(), name, flags)? {
             // GNU generated inputs have per-source names, never the pooled output's name.
             Place::Discard if !self.lld && matches!(name, b".rela.dyn" | b".rel.dyn") => None,
-            Place::Into { name: out, .. } if out == name || self.lld && !self.inserts.is_empty() => None,
+            Place::Into { name: out, .. } if out == name => None,
             place => Some(place),
         }
     }

@@ -8600,3 +8600,21 @@ fn gnu_insert_relro_run_respects_tbss_alignment() {
     };
     assert!(field(5) < 0x1000 && (field(2) + field(5)) % 0x1000 == 0, "{headers}");
 }
+
+/// Under INSERT, LLD moves a linker-made section such as `.eh_frame` into
+/// the description whose pattern claims it. Bald left it in place and the
+/// symbols bracketing it enclosed nothing.
+#[test]
+fn lld_insert_description_claims_linker_made_sections() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: .cfi_startproc\nret\n.cfi_endproc\n.section .rodata,\"a\"\n.long 1\n");
+    let exe = link_ok(
+        &t,
+        "insert_eh",
+        "SECTIONS { .myeh : { __eh_s = .; KEEP(*(.eh_frame)) __eh_e = .; } } INSERT AFTER .rodata;\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    assert!(sym(&exe, "__eh_e") > sym(&exe, "__eh_s"), "{table:?}");
+    assert!(!table.iter().any(|(name, ..)| name == ".eh_frame"), "{table:?}");
+}

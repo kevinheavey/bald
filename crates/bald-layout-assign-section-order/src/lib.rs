@@ -142,7 +142,7 @@ pub fn order_sections(
             }
             if let Some(sc) = script {
                 insert_order(sc, (opts.arch, control.script_separate_code(opts.arch)), outsecs, &mut order)?;
-                if !opts.lld {
+                {
                     let mut fed = fed_sections(outsecs, placements);
                     // Merged strings fill a default section as surely as
                     // inputs do: a script section of its name does not

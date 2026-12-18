@@ -433,7 +433,7 @@ pub(super) fn reflow_needed(
                 || plan.items.iter().any(|item| matches!(item, bald_layout_script_types::ScriptItem::SetDot { .. }))
         })
         // Generated tables acquire their payload after binning recorded INSERT dots.
-        || !script.lld && plans.iter().any(|plan| plan.items.iter().any(|item|
+        || plans.iter().any(|plan| plan.items.iter().any(|item|
             matches!(item, bald_layout_script_types::ScriptItem::Synthetic { .. } | bald_layout_script_types::ScriptItem::DynamicRelocations { .. })))
         || bald_script_inserts::has_body_alignment(script) && plans.iter().any(|plan| {
             let output = &outputs[plan.out_sec];
