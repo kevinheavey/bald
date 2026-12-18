@@ -32,21 +32,23 @@ mod mask {
 
 #[cfg(all(unix, not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 mod mask {
-    pub type Mask = libc::sigset_t;
+    use nix::sys::signal::{SigSet, Signal};
+
+    pub type Mask = SigSet;
+
     pub fn block() -> std::io::Result<Mask> {
-        use nix::sys::signal::{SigSet, Signal};
         let signals: SigSet = [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS].into_iter().collect();
-        let mut previous = *SigSet::empty().as_ref();
+        // Reuse the initialized set for the output buffer, saving a second sigemptyset.
+        let mut previous = signals;
         // pthread_sigmask returns positive errors. The nix 0.32 wrapper only detects -1.
-        // SAFETY: both sets are initialized and only this thread's mask changes.
-        let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, signals.as_ref(), &mut previous) };
+        // SAFETY: SigSet is transparent over sigset_t. The two sets are distinct,
+        // and on success pthread_sigmask writes this thread's old mask into previous.
+        let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, signals.as_ref(), (&raw mut previous).cast()) };
         if error == 0 { Ok(previous) } else { Err(std::io::Error::from_raw_os_error(error)) }
     }
+
     pub fn restore(previous: &Mask) {
-        // SAFETY: restore this thread's initialized saved mask.
-        unsafe {
-            libc::pthread_sigmask(libc::SIG_SETMASK, previous, std::ptr::null_mut());
-        }
+        let _ = previous.thread_set_mask();
     }
 }
 
