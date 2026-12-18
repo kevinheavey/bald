@@ -75,8 +75,9 @@ Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 [building the pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 It extracts the Rust reader from `Bitmap` through `relatives` together
 with the ELF readers, RELR editor and the RELA paths described below.
-It checks both overflow modes and audits the resulting theorems and
-translated entry points for extra axioms. The fork implements `Iterator::position`
+It checks both overflow modes in parallel. Each mode has its own
+translations, compiled modules and audit of theorems and translated entry
+points for extra axioms. The fork implements `Iterator::position`
 and proves how it searches a fresh slice for a pure predicate.
 The script supplies local Lean definitions for
 [flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
@@ -254,7 +255,9 @@ request. A failed Rust call can still have writes in its temporary queue.
   cover `Rela::read` for every byte slice and `usize` offset. A short
   or overflowing range returns `None`. Otherwise the low and high halves
   of `r_info` give the type and symbol, and all signed addend bits
-  survive a round trip. The [extraction](../scripts/extract-relr-rela.sh)
+  survive a round trip. The proof uses the fork's checked `u64` to `u32`
+  conversion and proves that each half fits.
+  The [extraction](../scripts/extract-relr-rela.sh)
   keeps Rust's checked slice, conversions and field projections. It
   checks the packed ABI and models the unaligned bytemuck copy by three
   little-endian word loads on a little-endian host.

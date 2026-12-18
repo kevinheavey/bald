@@ -131,9 +131,14 @@ control() {
     compile HeaderOrder.lean
     cp "$v/DynScratchMir.lean" .
     compile DynScratchMir.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths; do
-        "$lean" -DwarningAsError=true --run "$table.lean"
-    done
+    # These checks only read the compiled modules. Keep each Lean process
+    # independent so a failed proof or mutation test fails the whole batch.
+    printf '%s\n' Dispatch Transaction Publication Movement Selection Allocation Retention Planner \
+        Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
+        Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort \
+        PltRisc PltWords PltI386 RestartPaths |
+        xargs -P 3 -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
 
 translate() {

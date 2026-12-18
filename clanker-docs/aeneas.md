@@ -17,8 +17,12 @@ nightly build to reuse Cargo dependencies. Target dependencies need
 MIR but no linked code. With an optimized Charon dev build and
 `-Zno-codegen`, two local four-core control extractions took 94 and 79
 seconds, down from 237 and 219. All 109 ULLBC files matched byte for
-byte. The generated modules stay
-out of Git. The standalone proofs and image probes use Lean 4.12 and
+byte. Translating those files with three workers took 15 seconds instead
+of 41. Once their imports were compiled, the 43 independent Lean checks
+took 26 seconds with three workers and 63 seconds with one.
+
+The generated modules stay out of Git.
+The standalone proofs and image probes use Lean 4.12 and
 the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 
 ## What connects the proofs to Rust

@@ -88,10 +88,12 @@ private theorem info (s : Bytes) (p : Nat) (fits : p + 8 ≤ s.val.length) :
   rfl
 
 private theorem narrow (x : Std.U64) (h : x.val < 2^32) :
-    U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from x =
+    core.convert.num.TryFromU32U64.try_from x =
       ok (.Ok (scalar x.val)) := by
-  simp only [U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from, h, ↓reduceIte]
-  rfl
+  unfold core.convert.num.TryFromU32U64.try_from core.num.tryFromUScalar
+  split
+  · rfl
+  · scalar_tac
 
 -- Only the unchecked build uses wrapping_shr.
 set_option linter.unusedSimpArgs false in

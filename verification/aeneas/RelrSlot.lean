@@ -80,7 +80,8 @@ private def isPair : SlotKind → Bool
 
 private theorem pairEq (o : Own) : o.pair = ok (isPair o.kind) := by
   obtain ⟨_,kind,_⟩ := o
-  cases kind <;> simp [Own.pair, SlotKind.Insts.CoreCmpPartialEqSlotKind.eq, SlotKind.read_discriminant, isPair]
+  cases kind <;> simp [Own.pair, SlotKind.Insts.CoreCmpPartialEqSlotKind.eq,
+    Discriminant.read_discriminant, SlotKind.read_discriminant, isPair]
 
 private theorem kindEq (m : Machine) (kind : SlotKind) :
     (if isPair kind then ok (layout m).1 else ok (layout m).2.1) = ok (slotKind m kind) := by
@@ -105,16 +106,17 @@ theorem localEditEq (m : Machine) (o : Own) (rs xs : List Rela)
   | Removed =>
     unfold kept at pureK keyK
     have eqv (x y : Std.Usize) : x = y ↔ x.val = y.val := ⟨congrArg UScalar.val, UScalar.eq_of_val_eq⟩
-    simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Change.read_discriminant,
-        Vec.retain, pureK, keyK, eqv]
+    simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Discriminant.read_discriminant,
+        Change.read_discriminant, Vec.retain, pureK, keyK, eqv]
     split <;> simp_all
   | Existing a =>
     unfold found at pureF keyF
     cases rs with
-    | nil => simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Change.read_discriminant, core.slice.Slice.first, Vec.deref]
+    | nil => simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Discriminant.read_discriminant,
+        Change.read_discriminant, core.slice.Slice.first, Vec.deref]
     | cons r rest =>
-      simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Change.read_discriminant,
-        core.slice.Slice.first, Vec.deref, core.slice.Slice.iter,
+      simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Discriminant.read_discriminant,
+        Change.read_discriminant, core.slice.Slice.first, Vec.deref, core.slice.Slice.iter,
         core.slice.iter.IteratorSliceIter.position_eq _ _ _ pureF, keyF]
 
       split

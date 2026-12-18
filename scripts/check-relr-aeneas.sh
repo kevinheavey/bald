@@ -478,7 +478,8 @@ check_axioms() {
     }
 }
 
-for mode in no yes; do
+check_mode() {
+    local mode=$1
     echo "Checking RELR with overflow-checks=$mode"
     mkdir -p "$out/$mode/BaldElfRelr"
     cd "$out/$mode"
@@ -563,4 +564,15 @@ for mode in no yes; do
     for name in decode table relatives Table.rewrite rewrite; do
         check_axioms "bald_elf_relr.decode.$name"
     done
-done
+}
+
+# The modes share only read-only inputs. Wait for both before removing the
+# temporary directory, and propagate a failure from either proof.
+check_mode no &
+unchecked=$!
+check_mode yes &
+checked=$!
+status=0
+wait "$unchecked" || status=$?
+wait "$checked" || status=$?
+exit "$status"

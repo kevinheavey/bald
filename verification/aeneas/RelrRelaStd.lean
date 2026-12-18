@@ -1,14 +1,3 @@
-/-! Checked narrowing for the two halves of ELF64 r_info. The reader
-proof shows that both calls succeed. Formatting an error is unreachable. -/
-def U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from (x : Std.U64) :
-    Result (core.result.Result Std.U32 core.num.error.TryFromIntError) :=
-  ok (if x.val < 2^32 then .Ok (UScalar.cast .U32 x) else .Err ())
-
-def core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt
-    (_ : core.num.error.TryFromIntError) (_ : core.fmt.Formatter) :
-    Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter) :=
-  fail .panic
-
 -- Extend<&T> copies values. Shared references are erased in the translation.
 def alloc.vec.Vec.Insts.CoreIterTraitsCollectExtendSharedAT.extend
     {T I J : Type _} (_ : Type _) (_ : core.marker.Copy T)

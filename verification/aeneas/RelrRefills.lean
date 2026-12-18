@@ -36,7 +36,8 @@ theorem chooseEq (kind : SlotKind) (target cached : Option Std.U64) (other : Boo
   | none =>
     cases target <;> cases other <;> cases kind <;>
       simp [choose_slot, choose, core.option.Option.is_some, BuiltinFnOnce, core.option.Option.unwrap_or,
-        lift, core.slice.Slice.get, SlotKind.Insts.CoreCmpPartialEqSlotKind.eq, SlotKind.read_discriminant, width]
+        lift, core.slice.Slice.get, SlotKind.Insts.CoreCmpPartialEqSlotKind.eq,
+        Discriminant.read_discriminant, SlotKind.read_discriminant, width]
     all_goals split <;> simp_all
 
 def remove (k : SlotKind) (addr : Std.U64) : Own := ⟨addr,k,.Removed⟩
