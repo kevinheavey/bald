@@ -8993,3 +8993,25 @@ fn gnu_section_may_end_at_the_top_of_the_address_space() {
     let top = load_segments(&exe).into_iter().find(|load| load.0 == 0xffff_ffff_ffff_f000);
     assert_eq!(top.map(|load| (load.2, load.3)), Some((0x1000, 0x1000)), "{:?}", load_segments(&exe));
 }
+
+/// LLD drops the LOAD of an empty first section (kept for its symbol) but
+/// still loads the headers below it on their own read-only LOAD; the data
+/// after it, loaded from FLASH, does not have to make room for them. LLD 23
+/// links with an R LOAD at 0x20000000 and the RW data's LOAD from 0x08000000.
+#[test]
+fn lld_headers_keep_their_load_when_the_empty_first_section_is_dropped() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "headers",
+        "MEMORY { FLASH : ORIGIN = 0x08000000, LENGTH = 256K\n FAST : ORIGIN = 0x30000000, LENGTH = 16K }\n\
+         SECTIONS { .o0 0x20000200 : { s1 = .; } > FAST .o2 : { *(.data) } > FAST AT > FLASH\n\
+         .text : { *(.text) } > FAST }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let loads = load_segments(&exe);
+    assert_eq!(loads.first().map(|load| (load.0, load.1)), Some((0x2000_0000, 0x2000_0000)), "{loads:?}");
+    assert!(loads.iter().any(|load| (load.0, load.1, load.2) == (0x3000_0000, 0x0800_0000, 8)), "{loads:?}");
+    assert_eq!(sym(&exe, "s1"), 0x2000_0200);
+}

@@ -196,9 +196,8 @@ fn load_boundary(
                 let paged = rules.paging == Paging::Demand;
                 let shared = pages.align_down(end.wrapping_sub(1)) == pages.align_down(o.lma.get());
                 if paged && shared {
-                    // LLD retains permission boundaries even on one page;
-                    // firmware loaders consume these regions directly.
-                    // GNU coalesces the shared page into one LOAD.
+                    // LLD keeps permission boundaries even on one page (firmware
+                    // loaders read them); GNU coalesces the page into one LOAD.
                     on_shared_page = true;
                     relro_end || rules.lld.is_some_and(|l| l.breaks(lead_perm, o.perm_for(true)))
                 } else {
@@ -252,9 +251,8 @@ fn layout_retained(
             missing.index()
         )));
     }
-    // (position in `order`, section index), for the allocated sections with
-    // bytes, sorted as ld sorts them: by load address, then address, NOBITS
-    // after loaded sections at one address, smaller first.
+    // (position in `order`, section index) of allocated sections with bytes, in
+    // ld's order: LMA, address, NOBITS after loaded at one address, smaller first.
     let mut sections: Vec<(usize, usize)> = order
         .iter()
         .enumerate()
@@ -405,12 +403,9 @@ fn layout_retained(
     // From the lowest section, not the default base: a script's image may
     // lie wholly below it (`. = 0x10000;`).
     let mut image_end = (sections.iter()).map(|&(_, s)| outsecs[s].addr).min().unwrap_or(base);
-    // The headers go in the first segment when the script left room for
-    // them below its first section on that page — or, when they must be
-    // loaded, on the pages below it, so long as that does not wrap below
-    // address 0; under -z separate-code, with code first, they get a
-    // segment of their own instead, a page lower when they would otherwise
-    // share the code's page — ld's layout.
+    // Headers go in the first segment if the script left room below its first
+    // section on that page (or, loaded, on pages below without wrapping past 0);
+    // separate-code puts them in their own LOAD, a page lower if sharing code's.
     let first =
         if declared { groups.first().map(|g| &outsecs[g[0].1]) } else { sections.first().map(|&(_, s)| &outsecs[s]) };
     // LLD tests the lowest allocated VMA, including outputs appearing later
@@ -486,7 +481,12 @@ fn layout_retained(
     // LLD's PF_R header LOAD ends where a first section breaks from it (RW, --rosegment code).
     let (lld, code) = (policy.rules.lld, |o: &OutputSection| headers_off_code && o.flags & SHF_EXECINSTR != 0);
     let breaks = |o: &&OutputSection| lld.map_or(code(o), |lld| lld.breaks(PF_R, o.perm_for(true)));
-    if headers_in_first && let Some(o) = first.filter(breaks) {
+    // LLD's dropped empty first LOAD leaves the headers to the next lead.
+    let lead = groups
+        .first()
+        .map(|g| &outsecs[g[0].1])
+        .filter(|o| lld.is_some() && first.is_some_and(|f| !std::ptr::eq(f, *o)));
+    if headers_in_first && let Some(o) = first.filter(breaks).or(lead.filter(breaks)) {
         let mut header_lma = pages.align_down(header_address.wrapping_sub(headers_size));
         let shares_page = pages.align_down(header_lma + headers_size - 1) == pages.align_down(o.lma.get());
         if policy.rules.lld.is_some() || !shares_page || header_lma >= page {
