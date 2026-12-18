@@ -8419,3 +8419,28 @@ fn lld_overwrite_with_insert_keeps_its_place() {
         assert!(start <= addr(".dynamic"), "{name}: {headers}");
     }
 }
+
+/// An INFO section of non-allocated inputs keeps no SEC_LOAD in BFD, so it
+/// does not move GNU's default region: a section after GNU's own script
+/// tail (`.comment 0 (INFO)`, then `.debug_* 0`) resumed at `.comment`'s end
+/// near 0, over the headers.
+#[test]
+fn gnu_info_section_of_non_allocated_inputs_keeps_the_default_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .mysec,\"a\"\n.ascii \"MYTAG\"\n\
+         .section .comment,\"MS\",@progbits,1\n.asciz \"x\"\n",
+    );
+    for kind in ["INFO", "COPY"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; .text : {{ *(.text) }}\n\
+             .comment 0 ({kind}) : {{ *(.comment) }} .zz 0 : {{ *(.zz) }} .mysec : {{ *(.mysec) }} }}\n"
+        );
+        let exe = link_ok(&t, "info", &script, &["-flavor", "ld.bfd"]);
+        let table = section_table(&exe);
+        let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, s)| (a, s)).unwrap();
+        let (text, size) = addr(".text");
+        assert_eq!(addr(".mysec").0, text + size, "{kind}: {table:?}");
+    }
+}

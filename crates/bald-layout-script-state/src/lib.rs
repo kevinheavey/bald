@@ -702,7 +702,9 @@ impl PassInputs<'_> {
         description: Option<&bald_script_sections::Command>,
     ) -> bool {
         output.flags & bald_elf_types::SHF_ALLOC != 0 && output.size != 0
-            || description.and_then(bald_script_sections::Command::output).is_some_and(|d| d.nonalloc)
+            // BFD keeps SEC_LOAD on an INFO-like section only from allocated inputs.
+            || output.allocated_script_inputs()
+                && description.and_then(bald_script_sections::Command::output).is_some_and(|d| d.nonalloc)
     }
     pub fn default_owned_section(&self, command: Option<usize>, output: &OutputSection) -> bool {
         !self.lld
