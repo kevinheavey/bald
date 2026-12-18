@@ -54,8 +54,15 @@ def excluded() -> list[str]:
         return []
 
 
+# The target itself: with a binary package of it on hand (the binhost's, or
+# one a corpus job built as a dependency), --onlydeps plans the binary and
+# leaves out its build-time dependencies, which the captured source build
+# then lacks (ROCm's rocm-cmake). Set in main().
+TARGET_KEY = ""
+
+
 def exclude_args() -> list[str]:
-    ex = excluded()
+    ex = excluded() + ([TARGET_KEY] if TARGET_KEY else [])
     return [f"--usepkg-exclude={' '.join(ex)}"] if ex else []
 EMERGE = ["emerge", "--pretend", "--oneshot", "--onlydeps", "--usepkg", "--getbinpkg",
           "--autounmask=y", "--autounmask-use=y", "--autounmask-license=n",
@@ -243,7 +250,10 @@ def merge_list(cpv: str) -> list[dict]:
 
 
 def main() -> int:
+    global TARGET_KEY
     cpv, out_path, log_path = sys.argv[1:4]
+    from portage.versions import cpv_getkey
+    TARGET_KEY = cpv_getkey(cpv) or ""
     # Most packages resolve as configured: one resolver pass. Only when that
     # fails do the emerge rounds work out keyword and USE changes.
     packages = merge_list(cpv)

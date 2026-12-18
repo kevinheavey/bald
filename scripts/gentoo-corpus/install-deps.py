@@ -60,6 +60,7 @@ USEPKG_EXCLUDE = "/etc/portage/env/corpus-usepkg-exclude"
 # of that package (meant for the binhost's binary) is lifted, instead of
 # every job compiling webkit-gtk or qttools again in turn behind the lock.
 BUILT_DIR = "/var/cache/binpkgs/corpus-built"
+TARGET = ""  # the job's package, set in main()
 FAILED = re.compile(r"ERROR: (\S+?)::\S+ failed \((configure|compile|install|prepare) phase\)")
 TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated", "No space left")
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
@@ -172,7 +173,10 @@ def usepkg_exclude(planned: dict[str, list[str]], relax: bool, log) -> tuple[lis
     try:
         names = open(USEPKG_EXCLUDE).read().split()
     except OSError:
-        return [], False
+        names = []
+    # The target itself, as resolve-deps.py plans it: from source, so its
+    # build-time dependencies are installed.
+    names.append(package_key(TARGET))
     lifted: list[str] = []
     if relax:
         by_key: dict[str, list[str]] = {}
@@ -187,7 +191,9 @@ def usepkg_exclude(planned: dict[str, list[str]], relax: bool, log) -> tuple[lis
 
 
 def main() -> int:
+    global TARGET
     cpv, log_path = sys.argv[1], sys.argv[2]
+    TARGET = cpv
     applied: dict[str, str] = {}
     status = 1
     planned = source_plan()
