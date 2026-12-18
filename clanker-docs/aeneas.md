@@ -64,6 +64,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   including the first failing field, record stride and architecture
   accessors for all 21 targets. The caller checks cover cursor updates,
   implicit addends and byte swapping.
+* [Section merging](dyn-merge.md) proves the prefix test, incremental
+  slot arithmetic and trap exclusions. Lean also checks section name and
+  rank switches, canonical byte strings, ordering, padding and placement.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

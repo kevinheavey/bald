@@ -150,7 +150,7 @@ theorem byte_count (bs : List ByteArray) (code trap : Bool) {inc : Bool} {p : Na
     omega
 
 def payload (bs : List ByteArray) (lld inc : Bool) (n : Name) (group : List Claim) :=
-  emit bs inc (flags group &&& 4 != 0) (lld && ![str ".init",str ".fini"].contains n) 0 group
+  emit bs inc (flags group &&& 4 != 0) (Rust.traps lld n) 0 group
 
 def samePayload (bs : List ByteArray) (b : ByteArray) (lld inc : Bool) (n : Name)
     (group : List Claim) (s : Section) :=

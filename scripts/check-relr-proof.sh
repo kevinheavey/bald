@@ -110,7 +110,6 @@ check_dynamic_mir() {
     python3 verification/dyn_plt_arch.py --check
     python3 verification/dyn_wire_native.py
     python3 verification/dyn_archive.py --check
-    python3 verification/dyn_merge.py --check
     python3 verification/dyn_order.py
     python3 verification/dyn_backend.py --check
     python3 verification/dyn_archive_queue.py --check

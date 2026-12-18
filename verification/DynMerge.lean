@@ -1,3 +1,4 @@
+import DynTlsLayout
 import DynMergeRust
 
 /-! From ordered input claims to packed output sections. Coordinates are relative
@@ -240,9 +241,7 @@ structure Slot where
 def Claim.len (x : Claim) := Rust.bytes x.input.size x.input.deleted
 
 def Claim.room (x : Claim) (inc : Bool) :=
-  if inc && x.input.kind == 1 && x.input.flags &&& 4 != 0 && (str ".text").isPrefixOf x.out then
-    Rust.reserve x.len
-  else x.len
+  if inc then Rust.room x.input.kind x.input.flags x.out x.len else x.len
 
 theorem reserve (n : Nat) : n ≤ Rust.reserve n := by
   unfold Rust.reserve
@@ -254,9 +253,11 @@ theorem reserve (n : Nat) : n ≤ Rust.reserve n := by
     split <;> omega
 
 theorem space (x : Claim) (inc : Bool) : x.len ≤ x.room inc := by
-  unfold Claim.room
+  unfold Claim.room Rust.room
   split
-  · exact reserve _
+  · split
+    · exact reserve _
+    · exact Nat.le_refl _
   · exact Nat.le_refl _
 
 open TlsLayout.Mir in

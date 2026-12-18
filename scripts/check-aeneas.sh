@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=855d2c9619bc2cdd294710e2a1a94a1b7a13cb05
+pin=0caf038236d23d69d0bc1faabe33a6e7510b6ae7
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -83,6 +83,7 @@ control() {
     compile Decision.lean
     compile Operands.lean
     compile Scalar.lean
+    compile ByteCases.lean
     cp "$v/DynImportsMir.lean" .
     compile DynImportsMir.lean
     cp "$v/DynLayoutMir.lean" .
@@ -97,7 +98,7 @@ control() {
     cp "$v/DynHeadersRust.lean" .
     compile DynHeadersRust.lean
     compile HeaderOrder.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap; do
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -302,6 +303,19 @@ wire() {
     audit_modules Relr.Dynamic.Wire.Extracted formats codes narrowRel narrowRela recordSize
 }
 
+merge_sections() {
+    translate layout_bin_order layout-bin-order --no-code-duplication \
+        --start-from crate::slot_advance --include bald_layout_bin_names \
+        --include bald_incremental_slots --include bald_elf_types
+    translate layout_default_names layout-default-names --no-code-duplication \
+        --start-from crate::section_prefix
+    translate elf_code_fill elf-code-fill --no-code-duplication --start-from crate::traps
+    cp "$v/DynMergeRust.lean" "$src"/{DynSectionNames,DynSlotRefines,DynMergeRefines}.lean .
+    local modules=(DynMergeRust LayoutDefaultNames LayoutBinOrder ElfCodeFill
+        DynSectionNames DynSlotRefines DynMergeRefines)
+    audit_modules Relr.Dynamic.Merge.Extracted sectionPrefix reserve advance traps
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -324,6 +338,7 @@ hash_index
 tls_layout
 placement
 wire
+merge_sections
 control
 retention
 allocation
