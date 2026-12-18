@@ -212,6 +212,8 @@ pub enum LinkMode {
     GnuSharedScriptMerge,
     Lld,
     LldRelocatable,
+    /// gold's `-r` keeps COMDAT group members apart, as GNU ld does.
+    GoldRelocatable,
     LldRelocatableAllocated,
     LldShared,
     LldNoMerge,
@@ -246,14 +248,21 @@ impl LinkMode {
     pub fn with_group_allocation(self, force: bool) -> Self {
         if force && matches!(self, Self::GnuRelocatable) {
             Self::GnuRelocatableAllocated
-        } else if force && matches!(self, Self::LldRelocatable) {
+        } else if force && matches!(self, Self::LldRelocatable | Self::GoldRelocatable) {
             Self::LldRelocatableAllocated
         } else {
             self
         }
     }
     pub fn preserves_groups(self) -> bool {
-        matches!(self, Self::GnuRelocatable | Self::LldRelocatable)
+        matches!(self, Self::GnuRelocatable | Self::LldRelocatable | Self::GoldRelocatable)
+    }
+    pub fn with_gold(self, gold: bool) -> Self {
+        if gold && matches!(self, Self::LldRelocatable) { Self::GoldRelocatable } else { self }
+    }
+    /// gold's `-r` script outputs take no COMDAT member into a same-named section.
+    pub fn gold_groups(self) -> bool {
+        matches!(self, Self::GoldRelocatable)
     }
 
     pub fn new(relocatable: bool, lld: bool) -> Self {
@@ -277,6 +286,7 @@ impl LinkMode {
             Self::GnuRelocatable
             | Self::GnuRelocatableAllocated
             | Self::LldRelocatable
+            | Self::GoldRelocatable
             | Self::LldRelocatableAllocated => self,
         }
     }
@@ -286,7 +296,11 @@ impl LinkMode {
     pub fn relocatable(self) -> bool {
         matches!(
             self,
-            Self::GnuRelocatable | Self::GnuRelocatableAllocated | Self::LldRelocatable | Self::LldRelocatableAllocated
+            Self::GnuRelocatable
+                | Self::GnuRelocatableAllocated
+                | Self::LldRelocatable
+                | Self::GoldRelocatable
+                | Self::LldRelocatableAllocated
         )
     }
     pub fn lld(self) -> bool {
@@ -294,6 +308,7 @@ impl LinkMode {
             self,
             Self::Lld
                 | Self::LldRelocatable
+                | Self::GoldRelocatable
                 | Self::LldRelocatableAllocated
                 | Self::LldShared
                 | Self::LldNoMerge

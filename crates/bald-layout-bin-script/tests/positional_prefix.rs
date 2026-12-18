@@ -19,7 +19,7 @@ fn addressed_empty_positional_descriptions_do_not_rebind_default_prefix() {
         let prefix = outputs.get_sec(b".text", 6, 1);
         outputs.secs[prefix].size = 43;
         outputs.secs[prefix].inputs = bald_output_section_bits::HostedInputs::ORDINARY;
-        apply_script_order(&script, &mut outputs, &[], 4096, &[], &[], (true, false, SyntheticNotes::default()))
+        apply_script_order(&script, &mut outputs, &[], 4096, &[], &[], ((true, false), false, SyntheticNotes::default()))
             .unwrap();
         assert_eq!(outputs.secs[prefix].script_index().is_some(), binds, "{body}");
         assert_eq!(outputs.secs[prefix].addr, 0, "binning must not address prefix: {body}");

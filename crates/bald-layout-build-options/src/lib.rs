@@ -20,6 +20,7 @@ where
         mode: bald_layout_default_names::LinkMode::new(opts.image.relocatable, opts.dynamic.lld_exports)
             .with_shared(opts.image.shared)
             .with_merge_sections(opts.sections.merge_sections)
+            .with_gold(opts.image.gold)
             .with_group_allocation(opts.script.force_group_allocation)
             .with_script_merge(gnu_merge::observed(opts.script.sections)),
         notes: bald_layout_bin_names::NotePolicy::new(

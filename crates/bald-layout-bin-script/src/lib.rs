@@ -194,7 +194,7 @@ pub fn apply_script_order(
     page_size: u64,
     files: &[FileRef],
     link_order_inputs: &[InputSectionId],
-    (relocatable, lld, notes): (bool, bool, bald_layout_bin_names::SyntheticNotes),
+    ((relocatable, gold), lld, notes): ((bool, bool), bool, bald_layout_bin_names::SyntheticNotes),
 ) -> Result<Vec<ScriptSecPlan>> {
     let cenv = bald_script_expr::ConstEnv { lld, max_page_size: page_size, common_page_size: sc.common_page_size() };
     validate_script_specs(sc)?;
@@ -465,7 +465,7 @@ pub fn apply_script_order(
                 .get(os.name.as_bytes())
                 .copied()
                 .filter(|index| !sc.default_precedes && (sc.insert().is_none() || !lld) && outsecs.secs[*index].script_index().is_none()
-                    && (!relocatable || lld || outsecs.secs[*index].flags & bald_elf_types::SHF_GROUP == 0))
+                    && (!relocatable || lld && !gold || outsecs.secs[*index].flags & bald_elf_types::SHF_GROUP == 0))
         }) {
             Some(i) => i,
             None if synthetic_bss => outsecs.get_script_sec(os.name.as_bytes(), SHF_ALLOC | SHF_WRITE, SHT_NOBITS, ci),

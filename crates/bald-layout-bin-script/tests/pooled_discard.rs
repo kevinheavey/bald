@@ -24,7 +24,7 @@ fn gnu_discard_of_the_output_pool_name_keeps_its_unmatched_input_payload() {
         4096,
         &[],
         &[],
-        (false, false, SyntheticNotes::default()),
+        ((false, false), false, SyntheticNotes::default()),
     )
     .unwrap();
     assert!(plans.iter().any(|plan| {

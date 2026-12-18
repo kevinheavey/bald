@@ -315,7 +315,7 @@ pub(super) fn bin<'link>(
                 files,
                 &link_order_inputs,
                 (
-                    opts.mode.relocatable(),
+                    (opts.mode.relocatable(), opts.mode.gold_groups()),
                     opts.mode.lld(),
                     opts.notes
                         .generated()

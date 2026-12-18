@@ -213,3 +213,21 @@ fn pr_13163_dot_only_section_takes_no_file_space() {
     let fields: Vec<&str> = load.split_whitespace().collect();
     assert_eq!(fields[4], "0x00000", "the reserve PT_LOAD must have no file contents: {load}");
 }
+
+/// gold's `-r` keeps each COMDAT group's members in their own sections even
+/// when a script pattern covers several groups. Bald merged them into one
+/// `.data` listed in both groups: an invalid object whose final link loses
+/// one group's symbols when the other group is a duplicate.
+#[test]
+fn relocatable_script_keeps_comdat_groups_apart() {
+    let Some(f) = Fixture::native(&["as"]) else { return };
+    f.asm(
+        "groups",
+        ".section .data.k1,\"awG\",@progbits,k1,comdat\n.globl k1\nk1: .long 1\n\
+         .section .data.k2,\"awG\",@progbits,k2,comdat\n.globl k2\nk2: .long 2\n",
+    );
+    f.write("r.t", "SECTIONS { .data : { *(.data .data.*) } }\n");
+    f.gold_ok(&["-r", "-T", "r.t", "-o", "r.o", "groups.o"]);
+    let groups = f.readelf(&["-gW"], "r.o");
+    assert!(groups.contains(".data.k1") && groups.contains(".data.k2"), "{groups}");
+}

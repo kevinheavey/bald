@@ -214,7 +214,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             }
             let mut rank = ContribRank::ORPHAN;
             if let Some(bald_script_sections::Place::Into { name: into, rank: r, .. }) =
-                script_place.filter(|_| !group_member[shndx] || opts.mode.lld())
+                script_place.filter(|_| !group_member[shndx] || opts.mode.lld() && !opts.mode.gold_groups())
             {
                 name = into;
                 rank = ContribRank::named(r)?;
@@ -344,7 +344,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             files,
             &link_order_inputs,
             (
-                opts.mode.relocatable(),
+                (opts.mode.relocatable(), opts.mode.gold_groups()),
                 opts.mode.lld(),
                 opts.notes
                     .generated()
