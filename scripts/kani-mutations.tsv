@@ -42,9 +42,9 @@ INIT11	layout-bin-merge-dedup/shard.rs	representative_results_expand_in_fragment
 INIT12	layout-bin-merge-grouped/dedup.rs	empty_group_preserves_each_fragment_and_shard	grouped.frag_start[current as usize] + rec.fragment as usize	rec.fragment as usize	self.0[i].replace(Some(x)).is_none()
 INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into()); slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	self.0.replace(value).is_none()
 INIT13.copy	layout-dyn-info/dynsym.rs	name_copy_preserves_neighbors	nul.write(0);	nul.write(1);	bytes[i] == 0
-INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
-INIT14.wide	layout-merge-types/bounds.rs	wide_bounds_match_every_fragment_search	if u64::from(f.in_off) > lim {	if u64::from(f.in_off) >= lim {	bound == expected
-INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.prepared.install(fm.prepare_offset_map());	if self.last_sym.0 == usize::MAX { self.prepared.install(fm.prepare_offset_map()); }	value == offset + if sym == 0 { 329 } else { 113 }
+INIT14.compact	layout-merge-types/bounds.rs	compact_bounds_match_every_fragment_search	while next <= lim {	while next < lim {	bound == expected
+INIT14.wide	layout-merge-types/bounds.rs	wide_bounds_match_every_fragment_search	while next <= lim {	while next < lim {	bound == expected
+INIT15	output-apply-merge/cache.rs	section_switch_replaces_the_prepared_cache	self.install(fm.prepare_lookup());	if self.last_sym.0 == usize::MAX { self.install(fm.prepare_lookup()); }	value == offset + if sym == 0 { 329 } else { 113 }
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()
 INIT16.chunk	output-build	dense_schedule_matches_serial_section_and_file_order	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	base[0] == local[0] && base[1] == local[1]
 INIT16.section	output-build	spans_order_nonempty_sections_by_file_offset	base[section.index()] = cursor;	base[section.index()] = 0;	base[0] == expected[0]

@@ -1,4 +1,4 @@
-use super::{PreparedOffsetMap, SectionId};
+use super::SectionId;
 
 // Both maps cover every offset in this fixture. A lookup failure is
 // still an error, but constructing a diagnostic is outside the claim.
@@ -51,17 +51,14 @@ struct FragMap<'a> {
     slots: &'a [u32],
     calls: std::cell::Cell<usize>,
 }
-impl<'a> FragMap<'a> {
-    fn prepare_offset_map(&self) -> PreparedOffsetMap<'a> {
-        PreparedOffsetMap::wide(self.slots)
+type PreparedFragments<'a> = &'a FragMap<'a>;
+impl FragMap<'_> {
+    fn prepare_lookup(&self) -> PreparedFragments<'_> {
+        self
     }
     fn map_offset(&self, offset: u64) -> Result<u64> {
         self.calls.set(self.calls.get() + 1);
         Ok(offset + u64::from(self.slots[0]))
-    }
-    unsafe fn map_offset_prepared(&self, map: PreparedOffsetMap<'a>, offset: u64) -> Result<u64> {
-        assert!(map.slots().as_ptr() == self.prepare_offset_map().slots().as_ptr());
-        self.map_offset(offset)
     }
 }
 struct Out {
@@ -104,22 +101,19 @@ fn check<const PREPARED: bool>(first: usize, off: u8) {
         assert!(state.cached_symbol(sym) == (PREPARED && hit));
         let before = maps[1 - sym].calls.get();
         let addend = offset as i64 - symbols[sym].st_value as i64;
-        // SAFETY: both local symbols identify valid maps in this one context.
-        let value = unsafe { state.resolve(sym, addend) }.unwrap();
+        let value = state.resolve(sym, addend).unwrap();
         assert!(value == offset + if sym == 0 { 329 } else { 113 });
         // Only the second query has both the same section and the same
         // full key. A collision in the same slot is still a cache miss.
         let cached = PREPARED && hit && offset == x;
         assert!(maps[1 - sym].calls.get() == before + usize::from(!cached));
         if PREPARED {
-            let cache = state.cache.prepared.installed_mut();
+            let cache = state.cache.prepared.as_ref().unwrap();
             assert!(cache.keys[offset as usize & 31] == offset + 1);
-            let installed = cache.bucket;
-            assert!(installed.slots().as_ptr() == maps[1 - sym].prepare_offset_map().slots().as_ptr());
+            assert!(std::ptr::eq(cache.lookup, &maps[1 - sym]));
         } else {
             // The immutable RISC-V callback uses the same ordinary map.
-            // SAFETY: both symbols are local and the layout stays fixed.
-            let via_callback = unsafe { lazy.resolve(sym, addend) }.unwrap();
+            let via_callback = lazy.resolve(sym, addend).unwrap();
             assert!(via_callback == value);
             assert!(maps[1 - sym].calls.get() == before + 2);
             let inner = lazy.cache.get().unwrap().try_borrow().unwrap();

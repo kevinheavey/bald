@@ -6,7 +6,6 @@ use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
 use bald_parallel_write::SeededOnce;
-use std::mem::MaybeUninit;
 use std::num::NonZeroU32;
 
 bald_id::define_u32_id! {
@@ -551,16 +550,10 @@ type FinishFrags<'link> = Box<dyn FnOnce() -> FinishedFrags<'link> + Send + 'lin
 impl<'link> LazyFrags<'link> {
     /// Defer a fragment table and its optional prebuilt lookup radix.
     ///
-    /// # Safety
-    /// `finish` must return a nonempty fragment table of `len` entries. Any
-    /// prebuilt radix must be nonempty and map each bucket to an in-bounds
-    /// fragment index in that same table; compact bases must cover all fine
-    /// slots. Lookups trust these invariants without checking them again.
-    /// ```compile_fail,E0133
-    /// use bald_layout_merge_types::LazyFrags;
-    /// let invalid = LazyFrags::new(0, None, || (&[], None));
-    /// ```
-    pub unsafe fn new(
+    /// Supply the same fragment count and first fragment as the finished
+    /// table. Any prebuilt radix should describe that table. Lookups check
+    /// the indices even if the initializer supplies an inconsistent radix.
+    pub fn new(
         len: usize,
         first: Option<MergeFrag>,
         finish: impl FnOnce() -> FinishedFrags<'link> + Send + 'link,
@@ -577,8 +570,7 @@ impl<'link> LazyFrags<'link> {
         *self.frags.get_or_init(|| {
             let finish = self.finish.with(Option::take);
             // `Once` admits one initializer, which takes the only closure.
-            // If it panics, a retry must not publish an empty table: lookups
-            // rely on a nonempty table when making unchecked accesses.
+            // If it panics, a retry must not silently publish an empty table.
             finish.expect("merge fragment initializer previously failed")()
         })
     }
@@ -586,11 +578,7 @@ impl<'link> LazyFrags<'link> {
 
 pub struct FragMap<'link> {
     pub outsec: OutputSectionId,
-    /// Fragments in input order, arena-backed (one table per mergeable
-    /// input section, alive for the rest of the link). A lazy map stores
-    /// its table here while building the radix, before any lookup reads it.
-    frags: std::cell::UnsafeCell<&'link [MergeFrag]>,
-    lazy: Option<&'link LazyFrags<'link>>,
+    source: FragmentSource<'link>,
     /// False when this input is an exact whole-section duplicate sharing the
     /// first occurrence's fragment table. Offset mapping is identical, but
     /// only the representative may emit bytes.
@@ -610,10 +598,58 @@ pub struct FragMap<'link> {
     bucket: LinkBucket<'link>,
 }
 
-// SAFETY: a lazy map's `frags` is written once, inside the radix `Once`
-// initializer, and read by lookups only after that `Once` completed; eager
-// maps never write it. `fragments` reads lazy tables through `LazyFrags`.
-unsafe impl Sync for FragMap<'_> {}
+// A lazy source already publishes its immutable table through LazyFrags.
+// Keeping the two cases exclusive also leaves room for the compact radix's
+// second slice without growing FragMap.
+#[derive(Clone, Copy)]
+enum FragmentSource<'link> {
+    Eager(&'link [MergeFrag]),
+    Lazy(&'link LazyFrags<'link>),
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: [(); 64] = [(); size_of::<FragMap<'static>>()];
+
+/// An immutable lookup bound to the fragments that supplied its radix.
+#[derive(Clone, Copy)]
+pub struct PreparedFragments<'link> {
+    frags: &'link [MergeFrag],
+    bucket: PreparedOffsetMap<'link>,
+}
+
+impl PreparedFragments<'_> {
+    #[inline(always)]
+    pub fn map_offset(&self, in_off: u64) -> Result<u64> {
+        let b = (in_off >> FRAG_BUCKET_SHIFT) as usize;
+        let Some(start) = self.bucket.start(b) else {
+            return Err(no_frag(in_off));
+        };
+        let Some((last, prior)) = self.frags.split_last() else {
+            return Err(no_frag(in_off));
+        };
+        // A bucket can start at the last fragment. Bound the walk once,
+        // then compare each fragment with its immediate successor.
+        let Some(rest) = prior.get(start..) else {
+            return Err(no_frag(in_off));
+        };
+        for (fragment, next) in rest.iter().zip(&self.frags[start + 1..]) {
+            if u64::from(next.in_off) > in_off {
+                let delta = in_off.wrapping_sub(u64::from(fragment.in_off));
+                if delta < u64::from(fragment.len) {
+                    return Ok(u64::from(fragment.out_off) + delta);
+                }
+                return Err(no_frag(in_off));
+            }
+        }
+        // Only the final input fragment admits an end label, even if it
+        // was deduplicated to an earlier offset in the output.
+        let delta = in_off.wrapping_sub(u64::from(last.in_off));
+        if delta <= u64::from(last.len) {
+            return Ok(u64::from(last.out_off) + delta);
+        }
+        Err(no_frag(in_off))
+    }
+}
 
 impl<'link> FragMap<'link> {
     pub fn new(
@@ -643,8 +679,7 @@ impl<'link> FragMap<'link> {
         assert!(!frags.is_empty(), "fragment maps require a fragment");
         FragMap {
             outsec,
-            frags: std::cell::UnsafeCell::new(frags),
-            lazy: None,
+            source: FragmentSource::Eager(frags),
             whole_owner: WHOLE_OWNER,
             compact_bucket,
             bucket: LinkBucket::new(storage),
@@ -662,8 +697,7 @@ impl<'link> FragMap<'link> {
     ) -> Self {
         FragMap {
             outsec,
-            frags: std::cell::UnsafeCell::new(&[]),
-            lazy: Some(frags),
+            source: FragmentSource::Lazy(frags),
             whole_owner,
             compact_bucket,
             bucket: LinkBucket::new(storage),
@@ -674,11 +708,7 @@ impl<'link> FragMap<'link> {
     pub fn duplicate(&self, storage: &'link LinkStorage) -> Self {
         FragMap {
             outsec: self.outsec,
-            frags: std::cell::UnsafeCell::new(match self.lazy {
-                Some(_) => &[],
-                None => self.fragments(),
-            }),
-            lazy: self.lazy,
+            source: self.source,
             whole_owner: self.whole_owner,
             compact_bucket: self.compact_bucket,
             bucket: LinkBucket::new(storage),
@@ -693,24 +723,26 @@ impl<'link> FragMap<'link> {
     /// The number of fragments, without finishing a lazy table.
     #[inline]
     pub fn fragment_count(&self) -> usize {
-        self.lazy.map_or_else(|| self.fragments().len(), |lazy| lazy.len)
+        match self.source {
+            FragmentSource::Eager(frags) => frags.len(),
+            FragmentSource::Lazy(lazy) => lazy.len,
+        }
     }
 
     /// The first fragment, without finishing a lazy table.
     #[inline]
     pub fn first_fragment(&self) -> Option<MergeFrag> {
-        match self.lazy {
-            Some(lazy) => lazy.first,
-            None => self.fragments().first().copied(),
+        match self.source {
+            FragmentSource::Lazy(lazy) => lazy.first,
+            FragmentSource::Eager(frags) => frags.first().copied(),
         }
     }
 
     #[inline]
     pub fn fragments(&self) -> &'link [MergeFrag] {
-        match self.lazy {
-            Some(lazy) => lazy.get(),
-            // SAFETY: an eager map's table is never written after `new`.
-            None => unsafe { *self.frags.get() },
+        match self.source {
+            FragmentSource::Lazy(lazy) => lazy.get(),
+            FragmentSource::Eager(frags) => frags,
         }
     }
 
@@ -722,12 +754,15 @@ impl<'link> FragMap<'link> {
     /// `map_addr` without the section base, for callers that hoist the base.
     #[inline]
     pub fn map_offset(&self, in_off: u64) -> Result<u64> {
-        let bucket = self.prepare_offset_map();
-        // SAFETY: the bucket was prepared by this map.
-        unsafe { self.map_offset_prepared(bucket, in_off) }
+        self.prepare_lookup().map_offset(in_off)
     }
 
-    /// Prepare the immutable radix used by repeated offset lookups. A caller
+    /// Bind the radix and the fragment slice once for repeated relocations.
+    #[inline]
+    pub fn prepare_lookup(&self) -> PreparedFragments<'link> {
+        PreparedFragments { bucket: self.prepare_offset_map(), frags: self.fragments() }
+    }
+
     #[inline]
     pub fn prepare_offset_map(&self) -> PreparedOffsetMap<'link> {
         match self.bucket.get() {
@@ -736,80 +771,21 @@ impl<'link> FragMap<'link> {
         }
     }
 
-    /// Map with the radix returned by this map's `prepare_offset_map`.
-    ///
-    /// # Safety
-    ///
-    /// `bucket` must be the non-empty radix returned by
-    /// `self.prepare_offset_map()`.
+    /// Use the radix from this map's `prepare_offset_map`. Prefer
+    /// `prepare_lookup` to keep the radix paired with its fragment table.
     #[inline]
-    pub unsafe fn map_offset_prepared(&self, bucket: PreparedOffsetMap<'link>, in_off: u64) -> Result<u64> {
-        // Clamp offsets past the last bucket onto it: the forward walk
-        // still lands on the last fragment at or below the target.
-        let compact = bucket.coarse() != 0;
-        let bucket_len =
-            if compact { bucket.slots().len() / size_of::<u16>() } else { bucket.slots().len() / size_of::<u32>() };
-        let b = ((in_off >> FRAG_BUCKET_SHIFT) as usize).min(bucket_len.wrapping_sub(1));
-        // Every FragMap comes from a validated non-empty SHF_MERGE section;
-        // its prepared radix therefore has at least one bucket, and every
-        // bucket entry is a fragment index written by `build_bucket`.
-        // SAFETY: the prepared radix proves the radix `Once` completed,
-        // publishing a lazy map's table.
-        let frags = unsafe { *self.frags.get() };
-        debug_assert!(bucket_len != 0 && !frags.is_empty());
-        // SAFETY: `b` is clamped to the non-empty slot table. A compact map
-        // retains both allocations when it is built, and its coarse table has
-        // one entry for every (possibly partial) group of 256 fine slots.
-        let start = unsafe {
-            if compact {
-                let fine = bucket.slots().as_ptr().cast::<u16>();
-                let coarse = bucket.coarse() as *const u32;
-                *coarse.add(b >> 8) + *fine.add(b) as u32
-            } else {
-                *bucket.slots().as_ptr().cast::<u32>().add(b)
-            }
-        };
-        // A slice iterator avoids reloading the length and bounds check each step.
-        let start = start as usize;
-        let mut i = start;
-        // Safe suffix forms leave a panic landing pad in this very hot loop.
-        // Use the same range once the radix invariant proves its start.
-        // SAFETY: `start` came from the radix and therefore indexes `frags`,
-        // so the suffix beginning one past it is in bounds (possibly empty).
-        let rest = unsafe { frags.get_unchecked(start + 1..) };
-        for f in rest {
-            if (f.in_off as u64) > in_off {
-                break;
-            }
-            i += 1;
-        }
-        // SAFETY: the radix supplied an in-range starting index and the loop
-        // advances `i` only while visiting another element of `frags`.
-        let f = unsafe { *frags.get_unchecked(i) };
-        // A target before the first fragment wraps the subtraction and
-        // fails the length test.
-        let delta = in_off.wrapping_sub(f.in_off as u64);
-        // An end label names the end of the final fragment, even when
-        // deduplication put that fragment before other output bytes.
-        if delta < f.len as u64 || (i + 1 == frags.len() && delta == f.len as u64) {
-            return Ok(f.out_off as u64 + delta);
-        }
-        Err(no_frag(in_off))
+    pub fn map_offset_prepared(&self, bucket: PreparedOffsetMap<'link>, in_off: u64) -> Result<u64> {
+        PreparedFragments { bucket, frags: self.fragments() }.map_offset(in_off)
     }
 
     #[cold]
     #[inline(never)]
     fn build_bucket(&self) -> PreparedOffsetMap<'link> {
         self.bucket.get_or_init(|storage| {
-            let (frags, built) = match self.lazy {
-                Some(lazy) => lazy.finished(),
-                None => (self.fragments(), None),
+            let (frags, built) = match self.source {
+                FragmentSource::Lazy(lazy) => lazy.finished(),
+                FragmentSource::Eager(frags) => (frags, None),
             };
-            if self.lazy.is_some() {
-                // SAFETY: the radix `Once` admits one initializer, and no
-                // lookup reads `frags` before that `Once` completes.
-                unsafe { *self.frags.get() = frags };
-            }
             if let Some(built) = built {
                 return built;
             }

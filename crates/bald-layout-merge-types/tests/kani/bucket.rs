@@ -1,6 +1,6 @@
-// Scale the byte stride and the block length to two. Keep all partition
-// and fill arithmetic, substituting a sequential scope and checked spare
-// capacities. No slot may be read before publication or written twice.
+// Scale the byte stride and block length to two. Keep the split and fill
+// arithmetic. Initialize the model to an impossible fragment index so even
+// a missing assignment of a zero bound is observable.
 use super::MergeFrag;
 const FRAG_BUCKET_SHIFT: u32 = 1;
 const BLOCK_BUCKETS: usize = 2;
@@ -28,36 +28,25 @@ impl RadixWorkers {
         Self(if kani::any() { 1 } else { 2 })
     }
 }
-#[derive(Clone, Copy)]
-struct MaybeUninit<T>(Option<T>);
-impl<T> MaybeUninit<T> {
-    fn write(&mut self, x: T) {
-        assert!(self.0.replace(x).is_none());
-    }
-}
 struct Vec<T> {
-    slots: [MaybeUninit<T>; 5],
+    slots: [T; 5],
     n: usize,
-    published: bool,
 }
-impl<T: Copy> Vec<T> {
-    fn with_capacity(n: usize) -> Self {
-        assert!(n <= 5);
-        Self { slots: [MaybeUninit(None); 5], n, published: false }
-    }
-    fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<T>] {
+impl<T> Vec<T> {
+    fn as_mut_slice(&mut self) -> &mut [T] {
         &mut self.slots[..self.n]
     }
-    unsafe fn set_len(&mut self, n: usize) {
-        assert!(n == self.n && !self.published);
-        self.published = true;
-        let i = kani::any_where(|i: &usize| *i < 5);
-        assert!(self.slots[i].0.is_some() == (i < n));
-    }
     fn as_slice(self) -> Self {
-        assert!(self.published);
         self
     }
+}
+macro_rules! vec {
+    (0u16; $n:expr) => {
+        Vec { slots: [u16::MAX; 5], n: $n }
+    };
+    (0u32; $n:expr) => {
+        Vec { slots: [u32::MAX; 5], n: $n }
+    };
 }
 struct Storage;
 impl Storage {
@@ -99,11 +88,11 @@ fn check<const COMPACT: bool>() {
     let bound = match map {
         PreparedOffsetMap::Compact(fine, coarse) => {
             assert!(compact_bucket && coarse.n == 3 && fine.n == 5);
-            u32::from(fine.slots[b].0.unwrap()) + coarse.slots[b / 2].0.unwrap()
+            u32::from(fine.slots[b]) + coarse.slots[b / 2]
         }
         PreparedOffsetMap::Wide(wide) => {
             assert!(!compact_bucket && wide.n == 5);
-            wide.slots[b].0.unwrap()
+            wide.slots[b]
         }
     };
     let mut expected = 0;

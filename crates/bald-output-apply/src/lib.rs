@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use anyhow::{Result, bail};
 use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_64, R_X86_64_NONE};
 use bald_input_types::ObjectFile;
@@ -88,8 +90,7 @@ fn apply_section<'link>(
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
             let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
             let state = merge::LazyMerge::new(job, obj, &merge_layout);
-            // SAFETY: architecture appliers request only validated merge symbols.
-            let merged = |sym, addend| unsafe { state.resolve(sym, addend) };
+            let merged = |sym, addend| state.resolve(sym, addend);
             if layout.arch.big_endian() {
                 return riscv64::apply_section::<true>(job, dst, obj, resolution, layout, src, merged);
             }
@@ -102,8 +103,7 @@ fn apply_section<'link>(
             let merge_layout = merge::MergeLayout::new(layout, job, obj, resolution);
             let mut slot = MergeSlot::<false>::empty();
             let mut state = slot.bind(job, obj, &merge_layout);
-            // SAFETY: the appliers request only validated merge symbols, in this fixed context.
-            let merged = |sym, addend| unsafe { state.resolve(sym, addend) };
+            let merged = |sym, addend| state.resolve(sym, addend);
             if layout.arch == Arch::Ppc32 {
                 bald_output_apply_ppc32::apply_section(job, dst, obj, resolution, layout, merged)
             } else if layout.arch == Arch::Sparc64 {
@@ -355,7 +355,9 @@ fn apply_relocations_loop<
     if relas.is_empty() {
         return Ok(false);
     }
-    let values = &layout.values[job.section.file().index()];
+    // Keep the common length in the loop, including across calls to the
+    // debug relocation handler. Both tables use the same symbol guard.
+    let values = layout.values[job.section.file().index()];
     let symbol_flags = &layout.symbol_flags[job.section.file().index()][..values.len()];
     let tp = layout.tp_addr as i64;
     let shared_dyn = layout.dynamic.as_ref().filter(|dynamic| dynamic.shared);
@@ -432,8 +434,10 @@ fn apply_relocations_loop<
             if off.checked_add(8).is_some_and(|end| end <= dst.len())
                 && let Some(&flags) = symbol_flags.get(sym_idx)
                 && flags & SPECIAL == 0
-                && !merge_state.cached_symbol(sym_idx)
             {
+                // Only a MERGE symbol can enter this job's immutable
+                // symbol cache. SPECIAL above already excludes that flag.
+                debug_assert!(!merge_state.cached_symbol(sym_idx));
                 let value = values[sym_idx].resolved_value();
                 if value != 0 {
                     debug_assert!(
@@ -498,88 +502,14 @@ fn apply_relocations_loop<
         let (mut value, is_merge) = if merge_state.cached_symbol(sym_idx) {
             (0, true)
         } else {
-            // SAFETY: the shared symbol-index guard above bounds all three tables.
-            unsafe { merge::symbol_value::<MERGE_FIRST>(obj, values, symbol_flags, symbol_id)? }
+            merge::symbol_value::<MERGE_FIRST>(obj, values, symbol_flags, symbol_id)?
         };
         let mut a = rela.r_addend;
-        if matches!(T::FAMILY, Arch::X86_64)
-            && !is_merge
-            && !layout.deletions.is_empty()
-            && obj.symbols[sym_idx].sym_type() == bald_elf_types::STT_SECTION
-            && let Some(section) = obj.sym_real_section(sym_idx)
-        {
-            let branch =
-                bald_output_apply_util::x86_branch_for_deletions(rtype, obj.sections[shndx].sh_flags, src, off);
-            // A non-branch PC-relative addend (a jump table's `.LBB - .LJTI`)
-            // is no offset into the target: trailing-jump deletion moves no
-            // byte inside a kept section, so it stays.
-            let pc_relative = matches!(rtype, bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PC64);
-            if branch || !pc_relative {
-                a = layout.deletions.remap_addend(
-                    bald_input_types::InputSectionId::new(job.section.file(), section),
-                    obj.symbols[sym_idx].st_value,
-                    a,
-                    if branch { 4 } else { 0 },
-                );
-            }
-        }
-        if value == 0 && !is_merge {
-            if symbol_flags[sym_idx] & bald_input_types::symbol_flags::DISCARDED != 0 {
-                discarded_location = true;
-                if unallocated {
-                    if let Some(tombstone) = tombstone {
-                        match twins.find(symbol_id, rela.r_offset)? {
-                            Some(twin) => value = twin,
-                            None if dtp_relocs.write_tombstone(rtype, dst, off, tombstone) => {
-                                continue;
-                            }
-                            None if bald_output_apply_util::discarded_field(
-                                layout.arch,
-                                layout.lld,
-                                rtype,
-                                dst,
-                                off,
-                                tombstone,
-                            )? =>
-                            {
-                                continue;
-                            }
-                            None if layout.lld && !tls::absolute(layout.arch, rtype) => {}
-                            None => a = narrow_tombstone(layout.arch, rtype, tombstone),
-                        }
-                    }
-                } else {
-                    match discarded::check(obj, job, layout, sym_idx, rela.r_offset)? {
-                        discarded::DiscardedRelocationAction::ZeroAddend => a = 0,
-                        discarded::DiscardedRelocationAction::KeepAddend => {}
-                    }
-                }
-            } else if bald_output_apply_routing::forced_import_field(obj, resolution, layout, job, symbol_id, rtype) {
-                continue;
-            }
-        }
-        if tls_offsets
-            && symbol_flags[sym_idx] & bald_input_types::symbol_flags::TLS != 0
-            && (tls::absolute(layout.arch, rtype) || x86_64_pc_relative::<T>(rtype))
-        {
-            value = value.wrapping_sub(tls::tls_base(layout, true, symbol_flags[sym_idx]));
-        }
-        let mut s = value as i64;
-        // Zero-valued weak/imported calls (globals only) use the PLT; address references retain zero.
-        if weak_calls
-            && s == 0
-            && !is_merge
-            && sym_idx >= obj.first_global
-            && let Some(address) =
-                bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, symbol_id, rtype)
-        {
-            s = address;
-        }
+        let mut s;
         let err = |what: &str| reloc_err(obj, rtype, sym_idx, what);
         // A section symbol's merge fragment depends on S+A, not S alone.
         if is_merge {
-            // SAFETY: this context is fixed; sym_idx is bounded and is_merge proves its placement.
-            let merged = unsafe { merge_state.resolve(sym_idx, a)? };
+            let merged = merge_state.resolve(sym_idx, a)?;
             if MERGE_FIRST && matches!(T::FAMILY, Arch::X86_64) && rtype == R_X86_64_32 {
                 if off + 4 > dst.len() {
                     return Err(err("has out-of-bounds offset"));
@@ -597,6 +527,79 @@ fn apply_relocations_loop<
             }
             s = merged as i64;
             a = 0;
+        } else {
+            if matches!(T::FAMILY, Arch::X86_64)
+                && !layout.deletions.is_empty()
+                && obj.symbols[sym_idx].sym_type() == bald_elf_types::STT_SECTION
+                && let Some(section) = obj.sym_real_section(sym_idx)
+            {
+                let branch =
+                    bald_output_apply_util::x86_branch_for_deletions(rtype, obj.sections[shndx].sh_flags, src, off);
+                // A non-branch PC-relative addend (a jump table's `.LBB - .LJTI`)
+                // is no offset into the target: trailing-jump deletion moves no
+                // byte inside a kept section, so it stays.
+                let pc_relative = matches!(rtype, bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PC64);
+                if branch || !pc_relative {
+                    a = layout.deletions.remap_addend(
+                        bald_input_types::InputSectionId::new(job.section.file(), section),
+                        obj.symbols[sym_idx].st_value,
+                        a,
+                        if branch { 4 } else { 0 },
+                    );
+                }
+            }
+            if value == 0 {
+                if symbol_flags[sym_idx] & bald_input_types::symbol_flags::DISCARDED != 0 {
+                    discarded_location = true;
+                    if unallocated {
+                        if let Some(tombstone) = tombstone {
+                            match twins.find(symbol_id, rela.r_offset)? {
+                                Some(twin) => value = twin,
+                                None if dtp_relocs.write_tombstone(rtype, dst, off, tombstone) => {
+                                    continue;
+                                }
+                                None if bald_output_apply_util::discarded_field(
+                                    layout.arch,
+                                    layout.lld,
+                                    rtype,
+                                    dst,
+                                    off,
+                                    tombstone,
+                                )? =>
+                                {
+                                    continue;
+                                }
+                                None if layout.lld && !tls::absolute(layout.arch, rtype) => {}
+                                None => a = narrow_tombstone(layout.arch, rtype, tombstone),
+                            }
+                        }
+                    } else {
+                        match discarded::check(obj, job, layout, sym_idx, rela.r_offset)? {
+                            discarded::DiscardedRelocationAction::ZeroAddend => a = 0,
+                            discarded::DiscardedRelocationAction::KeepAddend => {}
+                        }
+                    }
+                } else if bald_output_apply_routing::forced_import_field(obj, resolution, layout, job, symbol_id, rtype)
+                {
+                    continue;
+                }
+            }
+            if tls_offsets
+                && symbol_flags[sym_idx] & bald_input_types::symbol_flags::TLS != 0
+                && (tls::absolute(layout.arch, rtype) || x86_64_pc_relative::<T>(rtype))
+            {
+                value = value.wrapping_sub(tls::tls_base(layout, true, symbol_flags[sym_idx]));
+            }
+            s = value as i64;
+            // Zero-valued weak/imported calls (globals only) use the PLT; address references retain zero.
+            if weak_calls
+                && s == 0
+                && sym_idx >= obj.first_global
+                && let Some(address) =
+                    bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, symbol_id, rtype)
+            {
+                s = address;
+            }
         }
         // Finish absolute debug words before computing an unused place address.
         if MERGE_FIRST && matches!(T::FAMILY, Arch::X86_64) && rtype == R_X86_64_64 {

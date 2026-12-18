@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! The lookup accelerator of a merge fragment map: for each 64-byte window
 //! of the input section, the index of the last fragment starting at or
 //! before the window's first byte.
@@ -12,39 +14,63 @@ pub const FRAG_BUCKET_SHIFT: u32 = 6;
 /// Compact maps store one u32 base per this many u16 fine slots.
 pub const BLOCK_BUCKETS: usize = 256;
 
+/// The compact form borrows both tables. The slices keep their alignment,
+/// element type and length across the handoff from the builder.
 #[derive(Clone, Copy)]
-pub struct PreparedOffsetMap<'link> {
-    /// Wide `u32` slots or compact `u16` fine slots, retained as bytes so
-    /// both representations keep one equally-sized inline slice descriptor.
-    slots: &'link [u8],
-    /// Zero for wide slots; otherwise the address of the retained compact u32
-    /// block-base table. Keeping this as a sentinel pointer makes the hot
-    /// descriptor 24 bytes rather than adding another fat slice.
-    coarse: usize,
+pub struct PreparedOffsetMap<'link>(Slots<'link>);
+
+#[derive(Clone, Copy)]
+enum Slots<'link> {
+    Wide(&'link [u32]),
+    Compact { fine: &'link [u16], coarse: &'link [u32] },
 }
 
 impl<'link> PreparedOffsetMap<'link> {
-    pub const EMPTY: Self = Self { slots: &[], coarse: 0 };
+    pub const EMPTY: Self = Self::wide(&[]);
 
-    pub fn wide(slots: &'link [u32]) -> Self {
-        Self { slots: bytemuck::cast_slice(slots), coarse: 0 }
+    pub const fn wide(slots: &'link [u32]) -> Self {
+        Self(Slots::Wide(slots))
     }
 
-    /// `coarse` holds one entry per (possibly partial) block of `fine`.
     pub fn compact(fine: &'link [u16], coarse: &'link [u32]) -> Self {
-        debug_assert_eq!(coarse.len(), fine.len().div_ceil(BLOCK_BUCKETS));
-        Self { slots: bytemuck::cast_slice(fine), coarse: coarse.as_ptr() as usize }
+        assert_eq!(coarse.len(), fine.len().div_ceil(BLOCK_BUCKETS));
+        Self(Slots::Compact { fine, coarse })
+    }
+
+    /// Start the forward walk in the last bucket for offsets past the radix.
+    #[inline(always)]
+    pub fn start(&self, bucket: usize) -> Option<usize> {
+        match self.0 {
+            Slots::Wide(slots) => {
+                let last = slots.len().checked_sub(1)?;
+                Some(slots[bucket.min(last)] as usize)
+            }
+            Slots::Compact { fine, coarse } => {
+                let b = bucket.min(fine.len().checked_sub(1)?);
+                Some(coarse[b / BLOCK_BUCKETS] as usize + fine[b] as usize)
+            }
+        }
     }
 
     #[inline]
     pub fn slots(self) -> &'link [u8] {
-        self.slots
+        match self.0 {
+            Slots::Wide(slots) => bytemuck::cast_slice(slots),
+            Slots::Compact { fine, .. } => bytemuck::cast_slice(fine),
+        }
+    }
+
+    pub fn block_bases(self) -> Option<&'link [u32]> {
+        match self.0 {
+            Slots::Wide(_) => None,
+            Slots::Compact { coarse, .. } => Some(coarse),
+        }
     }
 
     /// The compact block-base table's address, or zero for wide slots.
     #[inline]
     pub fn coarse(self) -> usize {
-        self.coarse
+        self.block_bases().map_or(0, |bases| bases.as_ptr() as usize)
     }
 }
 
@@ -142,18 +168,12 @@ mod tests {
     }
 
     fn decode(map: PreparedOffsetMap<'_>) -> Vec<u32> {
-        if map.slots().is_empty() {
-            return Vec::new();
-        }
-        if map.coarse() == 0 {
-            return bytemuck::cast_slice::<u8, u32>(map.slots()).to_vec();
-        }
-        let fine: &[u16] = bytemuck::cast_slice(map.slots());
-        let coarse = map.coarse() as *const u32;
-        (0..fine.len())
-            // SAFETY: one coarse entry per block of fine slots.
-            .map(|b| unsafe { *coarse.add(b / BLOCK_BUCKETS) } + u32::from(fine[b]))
-            .collect()
+        let n = match map.0 {
+            Slots::Wide(slots) => slots.len(),
+            Slots::Compact { fine, .. } => fine.len(),
+        };
+        assert_eq!(map.start(usize::MAX), n.checked_sub(1).and_then(|i| map.start(i)));
+        (0..n).map(|b| map.start(b).unwrap() as u32).collect()
     }
 
     #[test]

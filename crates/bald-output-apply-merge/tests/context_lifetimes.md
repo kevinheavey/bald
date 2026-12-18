@@ -41,6 +41,6 @@ use bald_output_apply_merge::{MergeLayout, MergeState};
 use bald_output_apply_types::Job;
 fn substitute<'a, 'link>(state: &mut MergeState<'_, 'a, 'link, true>, job: &'a Job,
     obj: &'a ObjectFile<'link>, other: &'a MergeLayout<'a, 'link>) {
-    let _ = unsafe { state.resolve(job, obj, other, 0, 0) };
+    let _ = state.resolve(job, obj, other, 0, 0);
 }
 ```

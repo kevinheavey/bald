@@ -12,14 +12,11 @@ fn fingerprint(map: PreparedOffsetMap<'_>) -> (usize, u64) {
         return (0, 0);
     }
     let fold = |h: u64, value: u32| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(value));
-    if map.coarse() == 0 {
+    let Some(coarse) = map.block_bases() else {
         let wide: &[u32] = bytemuck::cast_slice(map.slots());
         return (wide.len(), wide.iter().copied().fold(0, fold));
-    }
+    };
     let fine: &[u16] = bytemuck::cast_slice(map.slots());
-    // SAFETY: OrderedRadix::finish retains one u32 base per compact block in
-    // the still-live LinkStorage, and exposes that table's address in coarse().
-    let coarse = unsafe { std::slice::from_raw_parts(map.coarse() as *const u32, fine.len().div_ceil(BLOCK_BUCKETS)) };
     let hash = fine.iter().enumerate().fold(0, |h, (i, &value)| fold(h, coarse[i / BLOCK_BUCKETS] + u32::from(value)));
     (fine.len(), hash)
 }
