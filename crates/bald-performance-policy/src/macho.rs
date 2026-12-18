@@ -30,11 +30,12 @@ pub const PRODUCTION: MachoPolicy = MachoPolicy {
     // The same bound on the share of the image's symbols the objects a
     // patch places define and use, closure and all: placing, the symbol
     // table and the export trie cost a patch per symbol, several times
-    // what they cost a full link. A typst edit whose closure held 108k of
-    // 563k symbols (but 4% of the objects and 9% of the object bytes)
-    // patched in ~500 ms against a 280 ms full link; one of 18k, in 120.
-    incremental_patch_max_symbol_permille: 80,
-    incremental_patch_always_symbols: 20_000,
+    // what they cost a full link. Series patches (December 18) broke even
+    // near 2.4% on rust-analyzer (1.03M symbols: 24k won, 25k and more
+    // lost) and between 1.2% and 5.1% on ruff (291k); typst's (563k) still
+    // won at 5.0% and lost at 8.7%.
+    incremental_patch_max_symbol_permille: 25,
+    incremental_patch_always_symbols: 5_000,
 };
 
 impl MachoPolicy {
@@ -104,10 +105,13 @@ mod tests {
         assert!(!PRODUCTION.incremental_patch_pays_placed(1_570_624, 4_643_364));
         // A small image patches whatever share of it changes.
         assert!(PRODUCTION.incremental_patch_pays_placed(600 << 10, 900 << 10));
-        // typst's closures: 18k of 559k symbols patched in 120 ms, 108k
-        // of 563k lost to a 280 ms full link; small images always patch.
-        assert!(PRODUCTION.incremental_patch_pays_symbols(18_206, 558_971));
-        assert!(!PRODUCTION.incremental_patch_pays_symbols(108_364, 562_901));
+        // rust-analyzer's closures: 24k of 1.03M symbols patched in 272 ms
+        // against a 276 ms full link, 27k lost; ruff's lost at 14.7k of 291k.
+        assert!(PRODUCTION.incremental_patch_pays_symbols(24_316, 1_029_479));
+        assert!(!PRODUCTION.incremental_patch_pays_symbols(27_391, 1_029_479));
+        assert!(!PRODUCTION.incremental_patch_pays_symbols(14_693, 290_542));
+        assert!(PRODUCTION.incremental_patch_pays_symbols(3_508, 290_542));
+        // Small images always patch.
         assert!(PRODUCTION.incremental_patch_pays_symbols(900, 1_000));
     }
 }
