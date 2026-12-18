@@ -3210,6 +3210,24 @@ steps, incremental ÷ full 1.073):
   runs only on the edit's own objects. The other 33 patches gained
   1.2 s net. Advancing past taken entries in `Gone::claim_same` changed
   nothing measurable (reverted).
+- Step 73's patch, timed inside (replay, warm): two `prepare` rounds
+  that return `More` 44 ms, the final `prepare` 115 ms (its serial
+  placement loop 52), `selection::retained` 36, relocate 23, tables 85
+  (`clear::fill` 37, export trie rewrite 33: lookups 10, decode 8,
+  encode 12), linkedit 57. The closure held 108k of the image's 563k
+  symbols against 18k for a patch that won; per symbol a patch costs
+  several times what a full link does. `Overlay::fill` made a 16 KiB
+  page per call, once per freed atom: two static pages took `clear::fill`
+  to 6 ms. A third bound (`incremental_patch_pays_symbols`: over 20k
+  symbols and 8% of the image's) is checked after each round's parse,
+  before placing; the step declines and links in full in 286-299 ms
+  against a 280-340 ms full link (was ~500). Paired typst series (75
+  steps, against the build before): incremental 13.12 s against 13.85 s
+  (0.947), full arms within 0.8%, incremental ÷ full 0.974, outputs
+  equal. 7 links declined on symbols (49k-110k, 8.7-19.7%): step 73
+  (296 ms against a 1,024 ms patch), step 4 (261 against a 364 ms patch;
+  full 184) and 5 the baseline linked in full too. A declined attempt
+  still costs 70-150 ms before the full link.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
