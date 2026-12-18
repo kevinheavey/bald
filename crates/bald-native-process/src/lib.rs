@@ -98,10 +98,15 @@ fn run<const PE_FRONTEND: bool>(
     let argv: Vec<&str> = arguments.iter().collect();
     #[cfg(all(windows, target_arch = "x86_64"))]
     if isolated.is_none()
-        && argv == [bald_c2_driver::INDEX_WORKER]
-        && std::env::args_os().skip(1).eq([bald_c2_driver::INDEX_WORKER])
+        && let [worker @ (bald_c2_driver::INDEX_WORKER | bald_c2_driver::CODEGEN_WORKER)] = argv.as_slice()
+        && std::env::args_os().skip(1).eq([*worker])
     {
-        bald_c2_driver::index_worker().map_err(|e| CliFailure::categorized(ErrorKind::InvalidInput, e))?;
+        let result = if *worker == bald_c2_driver::INDEX_WORKER {
+            bald_c2_driver::index_worker()
+        } else {
+            bald_c2_driver::codegen_worker()
+        };
+        result.map_err(|e| CliFailure::categorized(ErrorKind::InvalidInput, e))?;
         std::process::exit(0);
     }
     if isolated.is_none()

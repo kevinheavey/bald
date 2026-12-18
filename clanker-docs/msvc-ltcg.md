@@ -21,7 +21,7 @@ precedence for callers that already supply a backend.
 ## Direct C2 backend
 
 Use Hostx64 tools from a matching Visual Studio installation. Bald
-checks the [exact DLL file version](../crates/bald-c2/src/windows/loader.rs) and target
+checks the [exact DLL file version](../crates/bald-c2-symbols/src/version.rs) and target
 before loading C2. The toolset directory can stay the same across patches.
 For example, 14.44.35207 contains both tested 19.44 versions in different
 releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw`.
@@ -59,23 +59,26 @@ cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
 & $bald --flavor lld-link /LTCG /debug:full /out:app.exe main.obj helper.obj
 ```
 
-When using `bald-pe-lib` on Windows, the host application does not
-implement Bald's private index command. For unindexed lazy IR, the library
-runs a matching `bald-pe.exe` beside the application. It checks the file
-identity to avoid relaunching the host through an alias. Applications
-already using `LinkOptions::with_isolated_linker` need no sibling worker.
-Ordinary indexed libraries and direct objects skip this step.
+For automatic `/GL` links with `bald-pe-lib` on Windows, install a trusted
+`bald-pe.exe` from the same build beside the application. The library
+starts it as a compiler worker and keeps library lookup, PE layout and
+output in the host. Unindexed lazy IR also needs a separate indexing pass.
+The launcher checks the file identity to avoid relaunching the application
+through an alias. Applications using `LinkOptions::with_isolated_linker`
+already provide a linker and need no sibling. Native-only links need no
+worker. Command-line links run C2 directly in the linker process.
 
-An embedded caller can replace the selected `/GL` inputs as soon as
-`link` returns, including on an incremental cache hit or a selection error.
-The [Windows regression test](../crates/bald-pe-lib/tests/msvc_ltcg.rs)
-reuses one process and rewrites the inputs before starting another link.
-Running each link in a fresh process would hide leaked compiler mappings.
+In a [Windows Server 2025 test](https://github.com/kevinheavey/bald/actions/runs/50242459813/job/154958064069),
+running C2 19.44 in an embedded host retained 2,688 handles and 19,312 KiB
+of private memory over 96 links after warmup. Native and isolated links
+held their handle counts steady. Releasing compiler interfaces alone
+allowed replacing the inputs but left process resources behind. Exiting
+the worker reclaims them even on a compiler error.
 
-A long-lived host can use `LinkOptions::with_isolated_linker` with the
-path to a trusted, matching `bald-pe.exe`. This starts a process per link
-so that a compiler crash stays in the child and the OS reclaims C2's
-private allocations on exit. The CLI already has this lifetime.
+An embedded caller can replace selected `/GL` inputs as soon as `link`
+returns, including on a cache hit or a duplicate definition. The
+[regression test](../crates/bald-pe-lib/tests/msvc_ltcg.rs) reuses one
+host, rewrites the inputs and checks for sustained handle growth.
 
 To compare process memory and handle counts on Windows, run from a
 Visual Studio x64 Native Tools PowerShell. The test alternates two inputs
@@ -144,7 +147,7 @@ updating to another unlisted patch.
 
 1. Bald builds a [manifest](../crates/bald-pe-msvc-inputs/src/manifest.rs)
    with native references, archive symbols, offsets and explicit roots.
-   On x64 Windows, Bald opens an input on first selection and compares
+   For in-process generation, Bald opens an input on first selection and compares
    its bytes with the loaded snapshot while denying writes and deletion.
    C2 reopens the verified path under that guard. If the input was remapped,
    has changed, or cannot be locked, Bald stages the loaded bytes privately.
@@ -405,7 +408,7 @@ accepts bigobj input and can generate bigobj debug objects per module.
 ### Direct backend limits
 
 - The compiler ABI is undocumented. A crash inside C2 can terminate the
-  Windows linker. The Wine companion isolates C2 in its own process.
+  Windows CLI. Embedded and Wine links isolate C2 in a worker.
   There is no automatic fallback to LINK.
 - The selection pass handles ordinary indexed libraries, mixed archives,
   thin archives, `/wholearchive`, `/start-lib`, local exports and includes.

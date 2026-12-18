@@ -46,6 +46,8 @@ pub fn compiler(machine: u16) -> Result<PathBuf> {
     Ok(root.join("bin").join("Hostx64").join(target).join("c2.dll"))
 }
 
+/// For a single-link process only. C2 can retain handles and private
+/// allocations after releasing all of its interfaces.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub fn native(
     dir: &Path,
@@ -68,4 +70,16 @@ pub const INDEX_WORKER: &str = "--bald-c2-index-worker";
 pub fn index_worker() -> Result<()> {
     let dir = std::env::current_dir()?;
     windows::index(&dir, &std::fs::read(dir.join("requests.c2"))?)
+}
+
+/// Run one staged compiler request. The driver owns library lookup and the
+/// final PE link. Both the Wine companion and embedded Windows hosts
+/// exchange the same object and selection files.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn codegen_worker() -> Result<()> {
+    use std::fs;
+    let dir = std::env::current_dir()?;
+    let mut resolver = bald_c2_inputs::resolver::Companion(&dir);
+    let result = native(&dir, &fs::read(dir.join("inputs.c2"))?, &mut resolver, &mut |_| {})?;
+    result.write(&dir)
 }

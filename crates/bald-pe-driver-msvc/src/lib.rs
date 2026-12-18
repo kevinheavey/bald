@@ -350,7 +350,8 @@ fn generate<'a>(
             inputs: (paths, datas, modes, cache),
             kinds: &mut kinds,
         };
-        let result = bald_c2_driver::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
+        let one_shot = context.storage().is_one_shot();
+        let result = bald_c2_driver::generate(work.path(), &graph.finish(), link, one_shot, &mut resolver, phase)?;
         let mut selected = promote(&result.selection, datas, &mut kinds)?;
         for (slot, offsets) in std::mem::take(&mut selected.thin) {
             if let Some(members) = thin.forced(slot, datas[slot], offsets)? {
