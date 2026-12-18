@@ -14,6 +14,7 @@ pub(super) fn apply(
     anchors: &[i64],
     headers: &mut [Phdr],
     file_end: &mut u64,
+    page: u64,
 ) -> Result<()> {
     if sc.lld || !sc.phdrs().iter().any(|decl| decl.p_type == PT_LOAD && decl.at.is_some()) {
         return Ok(());
@@ -52,24 +53,40 @@ pub(super) fn apply(
         let Some(first) = first else {
             continue;
         };
+        // The segment starts congruent with its address, and its own
+        // contents, and headers inside them, move by the padding past that.
+        let page = page.max(1);
+        let end = headers[index].p_offset.saturating_add(headers[index].p_filesz);
+        let congruent = headers[index].p_vaddr.wrapping_sub(headers[index].p_offset) % page;
+        let padding = padding
+            .checked_add(congruent)
+            .ok_or_else(|| bald_error::implementation::missing("PHDRS AT file extent exceeds the address space"))?;
+        headers[index].p_offset += congruent;
+        let shift = |offset: u64, moved: u64| if offset < end { padding } else { moved };
         headers[index].p_filesz = headers[index]
             .p_filesz
-            .checked_add(padding)
+            .checked_add(padding - congruent)
+            .ok_or_else(|| bald_error::implementation::missing("PHDRS AT file extent exceeds the address space"))?;
+        // Later segments move by whole pages, keeping their offsets
+        // congruent with their addresses.
+        let later = (headers.iter().enumerate()).any(|(other, header)| other != index && header.p_offset >= end);
+        let moved = if later { padding.checked_next_multiple_of(page) } else { Some(padding) };
+        let moved = moved
             .ok_or_else(|| bald_error::implementation::missing("PHDRS AT file extent exceeds the address space"))?;
         for section in sections.iter_mut().filter(|section| section.offset >= first) {
-            section.offset = section.offset.checked_add(padding).ok_or_else(|| {
+            section.offset = section.offset.checked_add(shift(section.offset.get(), moved)).ok_or_else(|| {
                 bald_error::implementation::missing("PHDRS AT section offset exceeds the address space")
             })?;
         }
         for (other, header) in headers.iter_mut().enumerate() {
             if other != index && header.p_offset >= first.get() {
-                header.p_offset = header.p_offset.checked_add(padding).ok_or_else(|| {
+                header.p_offset = header.p_offset.checked_add(shift(header.p_offset, moved)).ok_or_else(|| {
                     bald_error::implementation::missing("PHDRS AT segment offset exceeds the address space")
                 })?;
             }
         }
         *file_end = file_end
-            .checked_add(padding)
+            .checked_add(moved)
             .ok_or_else(|| bald_error::implementation::missing("PHDRS AT output size exceeds the address space"))?;
     }
     Ok(())

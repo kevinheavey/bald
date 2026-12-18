@@ -662,8 +662,9 @@ pub fn apply_at_padding(
     anchors: &[i64],
     headers: &mut [Phdr],
     file_end: &mut u64,
+    page: u64,
 ) -> Result<()> {
-    padding::apply(sc, sections, order, anchors, headers, file_end)
+    padding::apply(sc, sections, order, anchors, headers, file_end, page)
 }
 
 /// A partial link emits no program headers, but still checks PHDR FLAGS in

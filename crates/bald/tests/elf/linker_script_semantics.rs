@@ -7848,10 +7848,7 @@ fn gnu_orphan_among_overlay_members_follows_its_member() {
 #[test]
 fn gnu_section_bound_outranks_provide() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source(
-        "a.s",
-        ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.quad 7\n.data\n.quad __start_foo\n",
-    );
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.quad 7\n.data\n.quad __start_foo\n");
     let exe = link_ok(
         &t,
         "bound",
@@ -7875,12 +7872,8 @@ fn gnu_section_bound_outranks_provide() {
 fn lld_overwrite_only_script_keeps_reserved_symbols() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _etext, _edata, _end, __bss_start\n");
-    let exe = link_ok(
-        &t,
-        "overwrite",
-        "OVERWRITE_SECTIONS { .text : { *(.text) } }\n",
-        &["-flavor", "ld.lld", "--no-fork"],
-    );
+    let exe =
+        link_ok(&t, "overwrite", "OVERWRITE_SECTIONS { .text : { *(.text) } }\n", &["-flavor", "ld.lld", "--no-fork"]);
     let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
     assert_eq!(sym(&exe, "_edata"), data.1 + data.2);
     assert_ne!(sym(&exe, "_etext"), 0);
@@ -7959,7 +7952,10 @@ fn lld_padding_after_code_keeps_the_code_read_only() {
 #[test]
 fn gnu_emptied_section_starts_at_the_default_region_cursor() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .stack,\"aw\",@nobits\n.zero 64\n");
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .stack,\"aw\",@nobits\n.zero 64\n",
+    );
     let exe = link_ok(
         &t,
         "heap",
@@ -8000,10 +7996,7 @@ fn gnu_emptied_section_with_only_an_lma_region_moves_dot_there() {
 #[test]
 fn gnu_gc_keeps_sections_a_script_alias_of_their_marker_selects() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source(
-        "a.s",
-        ".globl _start\n.text\n_start: lea st2(%rip), %rax\nret\n.section cust2,\"aw\"\n.long 2\n",
-    );
+    t.add_source("a.s", ".globl _start\n.text\n_start: lea st2(%rip), %rax\nret\n.section cust2,\"aw\"\n.long 2\n");
     let script = t.write("alias.ld", "st2 = __start_cust2;\n");
     let (exe, output) = t.link(&["-flavor", "ld.bfd", "--gc-sections", script.to_str().unwrap()]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -8016,7 +8009,10 @@ fn gnu_gc_keeps_sections_a_script_alias_of_their_marker_selects() {
 #[test]
 fn lld_orphans_follow_the_image_start_after_a_leading_discard() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.quad 1\n.section .gone,\"a\"\n.quad 2\n");
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.quad 1\n.section .gone,\"a\"\n.quad 2\n",
+    );
     let exe = link_ok(
         &t,
         "discard",
@@ -8033,7 +8029,10 @@ fn lld_orphans_follow_the_image_start_after_a_leading_discard() {
 #[test]
 fn gnu_insert_before_init_keeps_code_out_of_a_writable_load() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .init,\"ax\"\nret\n.section .myrw,\"aw\"\n.long 6\n");
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .init,\"ax\"\nret\n.section .myrw,\"aw\"\n.long 6\n",
+    );
     let exe = link_ok(
         &t,
         "init",
@@ -8068,4 +8067,31 @@ fn lld_copy_storage_lands_in_the_script_bss_output() {
     let (_, addr, size) = section_table(&exe).into_iter().find(|(name, ..)| name == ".mybss").unwrap();
     assert!(sym(&exe, "bss_start") <= darr && darr + 256 <= addr + size, "{}", readelf_ok(&["-SsW"], &exe));
     assert!(darr + 256 <= sym(&exe, "_end"));
+}
+
+/// A PHDRS LOAD whose AT() lies below its first section's load address is
+/// padded out to it, as in BFD; the padding is no page multiple, so the
+/// segments after it moved off their page congruence and the kernel
+/// refused to map the program. Every LOAD keeps `p_offset ≡ p_vaddr`, and
+/// the program runs, as GNU ld 2.44's does.
+#[test]
+fn phdrs_at_padding_keeps_loads_page_congruent() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("at.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n.data\n.long 42\n");
+    let exe = link_ok(
+        &t,
+        "at",
+        "PHDRS { a PT_LOAD; b PT_LOAD AT(0x5000); }\n\
+         SECTIONS { . = 0x10000; .text : { *(.text*) } :a . = 0x20018; .data : { *(.data) } :b }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let phdrs = readelf_ok(&["-lW"], &exe);
+    for load in phdrs.lines().filter(|l| l.trim_start().starts_with("LOAD")) {
+        let hex = |at: usize| {
+            u64::from_str_radix(load.split_whitespace().nth(at).unwrap().trim_start_matches("0x"), 16).unwrap()
+        };
+        assert_eq!(hex(1) % 0x1000, hex(2) % 0x1000, "{phdrs}");
+    }
+    let run = Command::new(&exe).output().unwrap();
+    assert_eq!(run.status.code(), Some(0));
 }

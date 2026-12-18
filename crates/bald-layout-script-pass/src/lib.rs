@@ -494,7 +494,7 @@ fn assign(
                 .transpose()?;
             let mut pass = pass;
             if let Some(headers) = &mut phdrs {
-                apply_at_padding(sc, outsecs, order, anchors, headers, &mut pass.file_offset)?;
+                apply_at_padding(sc, outsecs, order, anchors, headers, &mut pass.file_offset, page)?;
             }
             // (lld's region ends with its `.relro_padding`, past the LOAD.)
             if phdrs.is_none()
