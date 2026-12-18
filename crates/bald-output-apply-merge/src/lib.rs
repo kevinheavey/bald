@@ -1,9 +1,10 @@
+#![forbid(unsafe_code)]
+
 use anyhow::Result;
 
 use bald_input_types::{ObjectFile, SectionId, SymbolId, SymbolValue};
-use bald_layout_merge_types::{FragMap, OutputSection};
+use bald_layout_merge_types::{FragMap, OutputSection, PreparedFragments};
 use bald_layout_placement::Placement;
-use bald_merge_radix::PreparedOffsetMap;
 use bald_output_apply_types::{Job, RelocationLayout};
 
 #[derive(Clone, Copy)]
@@ -49,17 +50,8 @@ impl<'a, 'link> MergeLayout<'a, 'link> {
 /// Load a relocation's value and merge-section marker in the order selected
 /// for this job. Inline so `MERGE_FIRST` still produces the two benchmarked
 /// loop variants with no runtime branch.
-///
-/// # Safety
-/// `symbol` must index `obj.symbols`, `values`, and `symbol_flags`.
-/// ```compile_fail,E0133
-/// use bald_input_types::{ObjectFile, SymbolId, SymbolValue};
-/// fn unchecked(obj: &ObjectFile, values: &[SymbolValue], merge: &[u8]) {
-///     let _ = bald_output_apply_merge::symbol_value::<true>(obj, values, merge, SymbolId::from_u32(0));
-/// }
-/// ```
 #[inline(always)]
-pub unsafe fn symbol_value<const MERGE_FIRST: bool>(
+pub fn symbol_value<const MERGE_FIRST: bool>(
     obj: &ObjectFile,
     values: &[SymbolValue],
     symbol_flags: &[u8],
@@ -67,20 +59,13 @@ pub unsafe fn symbol_value<const MERGE_FIRST: bool>(
 ) -> Result<(u64, bool)> {
     let sym_idx = symbol.index();
     let (value, flags) = if MERGE_FIRST {
-        // SAFETY: the caller's shared symbol-index guard bounds both tables.
-        let flags = unsafe { *symbol_flags.get_unchecked(sym_idx) };
-        let value = if flags & bald_input_types::symbol_flags::MERGE != 0 {
-            SymbolValue::ZERO
-        } else {
-            // SAFETY: the caller's shared symbol-index guard bounds both tables.
-            unsafe { *values.get_unchecked(sym_idx) }
-        };
+        let flags = symbol_flags[sym_idx];
+        let value =
+            if flags & bald_input_types::symbol_flags::MERGE != 0 { SymbolValue::ZERO } else { values[sym_idx] };
         (value, flags)
     } else {
-        // SAFETY: the caller's shared symbol-index guard bounds both tables.
-        let value = unsafe { *values.get_unchecked(sym_idx) };
-        // SAFETY: the caller's shared symbol-index guard bounds both tables.
-        (value, unsafe { *symbol_flags.get_unchecked(sym_idx) })
+        let value = values[sym_idx];
+        (value, symbol_flags[sym_idx])
     };
     let Some(value) = value.get(flags) else {
         return Err(bald_error::resolution(format!(

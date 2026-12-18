@@ -161,12 +161,7 @@ fn place(hashes: &[u32], table_size: usize, mask: u32) -> Vec<u32> {
     for (i, &hash) in hashes.iter().enumerate() {
         #[cfg(target_arch = "x86_64")]
         if let Some(&ahead) = hashes.get(i + AHEAD) {
-            // SAFETY: the masked index is within `slots`; prefetch never
-            // dereferences the pointer architecturally.
-            unsafe {
-                use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-                _mm_prefetch::<_MM_HINT_T0>(slots.as_ptr().add((ahead & mask) as usize).cast::<i8>());
-            }
+            bald_parallel_write::prefetch_read_at(&slots, (ahead & mask) as usize);
         }
         let mut index = hash & mask;
         let step = (hash.wrapping_mul(17) & mask) | 1;

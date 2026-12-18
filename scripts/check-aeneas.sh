@@ -1,0 +1,495 @@
+#!/usr/bin/env bash
+# Generate Lean from the workspace with the fork, then verify the contracts
+# also used by the standalone Lean proofs and native replay probes.
+set -euo pipefail
+if (( $# != 1 )); then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK" >&2
+    exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+fork=$(cd "$1" && pwd)
+pin=ca9c1dc5291efb526fe0747bf463ca288c5e443f
+if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
+      $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
+    echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
+    exit 1
+fi
+cd "$fork/backends/lean"
+unset LEAN_PATH
+libs=$(lake env printenv LEAN_PATH)
+lean="$(lean --print-prefix)/bin/lean"
+"$lean" --version | grep -F 'version 4.36.0,'
+export RUSTUP_TOOLCHAIN=nightly-2026-11-25
+export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
+out=$(mktemp -d)
+trap 'rm -rf -- "$out"' EXIT
+cd "$out"
+export CARGO_TARGET_DIR="${AENEAS_CARGO_TARGET_DIR:-$out/cargo}"
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+# Include non-inline methods from dependencies in the metadata read by Charon.
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS=-Zalways-encode-mir
+v="$root/verification"
+src="$v/aeneas"
+aeneas="$fork/bin/aeneas"
+charon="$fork/charon/bin/charon"
+export LEAN_PATH="$out:$libs"
+export lean
+compile() {
+    "$lean" -DwarningAsError=true -o "${1%.lean}.olean" "$1"
+}
+export -f compile
+
+frontend() (
+    cd "$root"
+    "$charon" cargo --preset=aeneas --sysroot default --no-doc-comments "$@"
+)
+
+# Check the full emitted programs as well as their event languages. This
+# catches e.g. a changed file offset at an otherwise identical call site.
+control() {
+    local crate pk alias pattern args manifest="$out/selected.txt"
+    export LC_ALL=C
+    cat "$src/control/"*.txt >"$manifest"
+    local -a packages=()
+    mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
+    args=()
+    for crate in "${packages[@]}"; do
+        if [[ $crate != bald-shard-exact ]]; then args+=(-p "$crate"); fi
+    done
+    frontend --ullbc --dest "$out" -- --locked --no-default-features --lib "${args[@]}"
+    # The byte-exact reference is a standalone Rust module. Use the
+    # same source file that replaces long_table.rs in the native replay.
+    rustc --crate-name bald_arithmetic --crate-type lib --edition 2024 -Zalways-encode-mir \
+        --emit=metadata=libbald_arithmetic.rmeta "$root/crates/bald-arithmetic/src/lib.rs"
+    "$charon" rustc --preset=aeneas --sysroot default --ullbc --no-doc-comments \
+        --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
+        --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
+        "$v/dyn_shard_exact.rs"
+    for crate in "${packages[@]}"; do
+        args=()
+        while read -r pk alias pattern; do
+            if [[ bald-$pk == "$crate" ]]; then
+                if [[ $alias == @* ]]; then
+                    args+=(-control-layout "${alias:1}=$pattern")
+                    continue
+                fi
+                # Boolean graphs include the typed writes as well.
+                if [[ $alias == '?'* ]]; then
+                    alias=${alias:1}
+                    args+=(-control-boolean "$alias")
+                elif [[ $alias == +* ]]; then
+                    alias=${alias:1}
+                    args+=(-control-data "$alias")
+                fi
+                args+=(-control-function "$alias=$pattern")
+            fi
+        done <"$manifest"
+        "$aeneas" -backend lean -lean-control -dest . "${args[@]}" "${crate//-/_}.ullbc"
+    done
+    sha256sum Control_bald_*.lean > control.sha256
+    diff -u "$src/control/control.sha256" control.sha256
+    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .
+    printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
+        xargs -P 3 -n 1 bash -ec 'compile "$1"' _
+    cp "$v/DynRestartSource.lean" .
+    local modules=(DynRestartSource RestartGates)
+    audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
+        lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
+    lto_resolution
+    compile Decision.lean
+    compile BooleanChanges.lean
+    compile Operands.lean
+    cp "$v/DynShardMir.lean" .
+    modules=(DynShardMir ShardGuards)
+    audit_modules ShardGuards fast_eq exact_eq
+    "$lean" -DwarningAsError=true --run ShardPaths.lean
+    compile Scalar.lean
+    compile ByteCases.lean
+    cp "$v/DynImportsMir.lean" .
+    compile DynImportsMir.lean
+    cp "$v/DynLayoutMir.lean" .
+    compile DynLayoutMir.lean
+    cp "$v"/Dyn{Emit,PltX86}Mir.lean .
+    compile DynEmitMir.lean
+    cp "$v/DynFlowMir.lean" .
+    compile DynFlowMir.lean
+    compile DynPltX86Mir.lean
+    compile ElfExpr.lean
+    compile PltFields.lean
+    compile RelaFields.lean
+    cp "$v/DynHeadersRust.lean" .
+    compile DynHeadersRust.lean
+    compile HeaderOrder.lean
+    cp "$v/DynScratchMir.lean" .
+    compile DynScratchMir.lean
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths; do
+        "$lean" -DwarningAsError=true --run "$table.lean"
+    done
+}
+
+translate() {
+    local file=$1 package=$2
+    shift 2
+    frontend "$@" --dest-file "$out/$file.llbc" \
+        -- --locked -p "bald-$package" --lib --no-default-features
+    extract "$file"
+}
+
+extract() {
+    local file=$1
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -dest . "$file.llbc"
+}
+
+# Standalone Rust harness with a small boundary for external services.
+standalone() {
+    local file=$1
+    shift
+    "$charon" rustc --preset=aeneas --sysroot default --no-doc-comments \
+        --dest-file "$out/$file.llbc" "$@" -- --crate-name "$file" --crate-type lib \
+        --edition 2024 -A dead_code -A unused_imports "$file.rs"
+    extract "$file"
+}
+
+# Each link must elaborate against a freshly generated function, with no
+# skipped proofs or new assumptions. Check the transitive proof dependencies.
+refines() {
+    local gen=$1 name=$2 thm
+    local namespace=${proof_namespace:-$name}
+    shift 2
+    cp "$v/${name}Mir.lean" "$src/${name}Refines.lean" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
+        "$gen.lean" "${name}Mir.lean" "${name}Refines.lean"; then
+        echo "Unexpected declaration in $name proof" >&2
+        exit 1
+    fi
+    compile "$gen.lean"
+    compile "${name}Mir.lean"
+    compile "${name}Refines.lean" | tee "$name.log"
+    for thm in "$@"; do
+        grep -Fxq "'$namespace.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$name.log"
+    done
+}
+
+binding() {
+    translate select resolve-binding --no-code-duplication --start-from crate::select \
+        --include bald_resolve_types --include bald_input_types --include bald_elf_types
+    # NamePtr is an opaque identity. No read or conversion is modeled.
+    # The theorem quantifies over that identity and requires its preservation.
+    grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
+    sed -i 's/^axiom bald_global_name.NamePtr : Type$/structure bald_global_name.NamePtr where\n  addr : Std.Usize/' Select.lean
+    refines Select LinkBinding ordinary
+}
+
+movement() {
+    translate performance_policy performance-policy \
+        --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_objects \
+        --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_bytes
+    refines PerformancePolicy LinkAdoption bytes objects
+    translate elf_replace_index elf-replace-index --start-from crate::matching
+    refines ElfReplaceIndex LinkClosure exact_matching
+}
+
+selection() {
+    translate resolve_types resolve-types --start-from crate::same_name
+    refines ResolveTypes LinkComdat comparator
+    translate elf_replace_copies elf-replace-copies --start-from crate::entry::Pinned::publish
+    refines ElfReplaceCopies LinkPrefilter publish
+}
+
+allocation() {
+    translate elf_replace_spans elf-replace-spans --start-from crate::Room::place \
+        --start-from crate::Room::new --start-from crate::cursor::Cursor::take --include bald_arithmetic
+    # The cursor proof covers Err and the preserved state. It erases the
+    # diagnostic text after the checked subtraction in Cursor::full.
+    grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
+    sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
+    refines ElfReplaceSpans LinkAllocation create place append
+}
+
+octets() {
+    cp "$v/RelrCodec.lean" "$src/RelrOctets.lean" .
+    # RelrCodec is shared with Lean 4.12 where if_pos still has its old name.
+    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrCodec.olean RelrCodec.lean
+    compile RelrOctets.lean
+}
+
+repair() {
+    frontend --start-from crate::apply --no-code-duplication --opaque crate::relaxed \
+        --include bald_arithmetic --include bald_elf_types --dest-file "$out/elf_replace_reloc.llbc" \
+        -- --locked -p bald-elf-replace-reloc --lib --no-default-features
+    mkdir ElfReplaceReloc
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest ElfReplaceReloc elf_replace_reloc.llbc
+    cp "$src"/ElfReplaceReloc/{Types,Funs}External.lean ElfReplaceReloc/
+    cp "$v"/{RelrStoreCore,LinkLayoutCore,LinkRepairMir}.lean "$src"/LinkRepair*.lean .
+    local modules=(ElfReplaceReloc/{TypesExternal,Types,FunsExternal,Funs} RelrStoreCore \
+        LinkLayoutCore LinkRepairMir LinkRepairStore LinkRepairMath LinkRepairRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in static writer proof" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee repair.log
+    grep -Fxq "'LinkRepair.Extracted.writer' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
+}
+
+requirements() {
+    frontend --start-from crate::imports::Requirements::encode \
+        --dest-file "$out/elf_replace_dynsym.llbc" \
+        -- --locked -p bald-elf-replace-dynsym --lib --no-default-features
+    mkdir ElfReplaceDynsym
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
+    cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
+    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{IteratorIndex,DynBytes,DynEncodeRefines}.lean .
+    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir IteratorIndex DynBytes DynEncodeRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in version encoder proof" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee requirements.log
+    grep -Fxq "'Relr.Dynamic.Encode.Extracted.encodeExact' depends on axioms: [propext, Classical.choice, Quot.sound]" \
+        requirements.log
+}
+
+hash_index() {
+    translate elf_hash elf-hash --start-from crate::gnu_hash --start-from crate::gnu_hash_cstr \
+        --start-from crate::GnuHashShape::new --start-from crate::GnuHashShape::table_size
+    cp "$v/DynIndexMir.lean" "$src"/DynHash{Loops,Groups,Refines}.lean .
+    local modules=(ElfHash DynIndexMir DynHashLoops DynHashGroups DynHashRefines)
+    audit_modules Relr.Dynamic.Index.Extracted plain string dimensions tableSize
+}
+
+# Check complete translations and their proofs in dependency order.
+# Each caller supplies its local modules array and its public theorems.
+audit_modules() {
+    local ns=$1 m thm
+    shift
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in $ns" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee "$ns.log"
+    for thm in "$@"; do
+        grep -Fxq "'$ns.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$ns.log"
+    done
+}
+
+lto_resolution() {
+    cp "$v/DynLtoMir.lean" .
+    local modules=(DynLtoMir LtoDecision)
+    audit_modules LtoDecision defined_eq lost_eq exclude_eq reference_eq script_eq overrideRef_eq \
+        route_eq routeRef_eq routeDef_eq noRef_eq irRef_eq nativeDef_eq irDef_eq hidden_eq \
+        exportable_eq prevail_eq exports_eq otherIR_eq noDef_eq
+    "$lean" -DwarningAsError=true --run LtoChanges.lean
+}
+
+tls_layout() {
+    translate layout_segments layout-segments \
+        --start-from crate::tls_layout_in --start-from crate::has_tls_sections_in \
+        --include bald_arithmetic --include bald_address_domains --include bald_elf_types \
+        --include bald_elf_ppc64::TP_OFFSET --include bald_elf_m68k::TP_OFFSET \
+        --include bald_layout_placement::TCB_SIZE_AARCH64 --include bald_output_section_bits \
+        --include bald_layout_merge_types --include bald_layout_types::TlsInfo
+    cp "$v/DynTlsLayoutMir.lean" "$src"/{IteratorStream,DynTlsFilter,DynTlsLoop,DynTlsRefines}.lean .
+    local modules=(LayoutSegments IteratorStream DynTlsLayoutMir DynTlsFilter DynTlsLoop DynTlsRefines)
+    audit_modules Relr.Dynamic.TlsLayout.Extracted layout reservation
+}
+
+placement() {
+    translate layout_script_output layout-script-output --start-from crate::congruent
+    translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
+        --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
+    frontend --start-from crate::eval --start-from crate::align_n --start-from crate::alignment \
+        --no-code-duplication --dest-file "$out/script_operators.llbc" \
+        -- --locked --lib --no-default-features -p bald-script-operators
+    mkdir ScriptOperators
+    cp "$src"/ScriptOperators/{TypesExternal,FunsExternal}.lean ScriptOperators/
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -strict-joins -split-files -dest ScriptOperators script_operators.llbc
+    cp "$v"/{DynPlaceMir,DynPlace,DynPlaceScriptMir}.lean \
+        "$src"/{DynOperators,DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
+    modules=(ScriptOperators/{TypesExternal,Types,FunsExternal,Funs} DynPlaceScriptMir DynOperators)
+    audit_modules Relr.Dynamic.Place.Script.Extracted binary align legal
+}
+
+script_parser() {
+    translate script_parse_policy script-parse-policy --start-from crate::binary_operator \
+        --include bald_script_operators
+    cp "$v/DynScriptTable.lean" "$src"/{IteratorStream,DynScriptOps}.lean .
+    local modules=(ScriptParsePolicy DynScriptTable IteratorStream DynScriptOps)
+    audit_modules Relr.Dynamic.Script.Extracted binaryOperator token wrongRank
+}
+
+wire() {
+    translate elf_types elf-types --no-code-duplication \
+        --start-from crate::Arch::big_endian --start-from crate::Arch::is_32bit \
+        --start-from crate::Arch::uses_rela --start-from crate::Arch::word_size \
+        --start-from crate::Arch::reloc_entry_size --start-from crate::Arch::e_machine
+    translate elf_arch_dynamic elf-arch-dynamic --no-code-duplication \
+        --start-from crate::dynamic --start-from crate::r_abs64 --start-from crate::r_copy \
+        --start-from crate::r_dtpmod --start-from crate::r_dtpoff --start-from crate::r_glob_dat \
+        --start-from crate::r_irelative --start-from crate::r_jump_slot --start-from crate::r_relative \
+        --start-from crate::r_tlsdesc --start-from crate::r_tpoff64 --start-from crate::dtv_bias \
+        --include bald_elf_types --include bald_elf_loongarch --include bald_elf_m68k \
+        --include bald_elf_ppc32 --include bald_elf_ppc64 --include bald_elf_ppc64_abi \
+        --include bald_elf_sh4 --include bald_elf_sparc64 --include bald_elf_sparc64_plt
+    translate wire_abi elf-abi --no-code-duplication \
+        --start-from '{impl core::convert::TryFrom for crate::Rela32}::try_from'
+    translate elf_byteorder elf-byteorder --no-code-duplication --start-from crate::record_size
+    cp "$v"/{DynTargets,DynWireMir}.lean "$src"/{DynTargetsRefines,DynWireRefines,DynRecordSize}.lean .
+    local modules=(DynTargets DynWireMir ElfTypes ElfArchDynamic DynTargetsRefines WireAbi DynWireRefines ElfByteorder DynRecordSize)
+    audit_modules Relr.Dynamic.Wire.Extracted formats codes narrowRel narrowRela recordSize
+}
+
+merge_sections() {
+    translate layout_bin_order layout-bin-order --no-code-duplication \
+        --start-from crate::slot_advance --include bald_layout_bin_names \
+        --include bald_incremental_slots --include bald_elf_types
+    translate layout_bin_merge_core layout-bin-merge-core \
+        --start-from crate::shard_of --start-from crate::dedup_result
+    cp "$v/DynShardMir.lean" "$src/DynShardRefines.lean" .
+    local modules=(DynShardMir LayoutBinMergeCore DynShardRefines)
+    audit_modules Relr.Dynamic.Shard.Extracted shard word
+    translate layout_default_names layout-default-names --no-code-duplication \
+        --start-from crate::section_prefix
+    translate elf_code_fill elf-code-fill --no-code-duplication --start-from crate::traps
+    cp "$v/DynMergeRust.lean" "$src"/{DynSectionNames,DynSlotRefines,DynMergeRefines}.lean .
+    modules=(DynMergeRust LayoutDefaultNames LayoutBinOrder ElfCodeFill
+        DynSectionNames DynSlotRefines DynMergeRefines)
+    audit_modules Relr.Dynamic.Merge.Extracted sectionPrefix reserve advance traps
+}
+
+backend() {
+    # One extraction preserves type identity across dependencies and includes
+    # the private record writers in the root package.
+    translate backend output-dyn-relocs --no-code-duplication \
+        --start-from crate::symbolic_type --start-from crate::unaligned_type \
+        --start-from bald_elf_types::Arch::is_aarch64 --start-from bald_elf_types::Arch::got_reserved \
+        --start-from bald_reloc::size_site --start-from bald_reloc::loader_type_site \
+        --start-from bald_reloc::got_address_site --start-from bald_reloc::relr_word_site \
+        --start-from bald_reloc::unaligned_dynamic_word --start-from bald_reloc::relr_packable \
+        --start-from bald_elf_arch_dynamic::typed_relative_site --start-from bald_reloc_scan::tp_word \
+        --start-from bald_reloc_scan::module_tls_word --start-from bald_reloc_scan::loader_type_word \
+        --start-from bald_reloc_scan::nopie_weak_words --start-from bald_got_types::tls::own_module_dynamic \
+        --include bald_elf_m68k --include bald_elf_ppc32 --include bald_elf_ppc64_abi \
+        --include bald_elf_s390x --include bald_elf_sh4 --include bald_elf_sparc64_plt \
+        --include bald_elf_types --include bald_elf_loongarch --include bald_elf_ppc64 \
+        --include bald_elf_sparc64 --include bald_reloc_scan --include bald_got_types \
+        --include bald_reloc --include bald_elf_arch_dynamic
+    translate classify elf-m68k --no-code-duplication --start-from crate::classify
+    cp "$v"/{DynBackendMir,DynScanMir}.lean "$src/DynBackendRefines.lean" .
+    local modules=(DynBackendMir DynScanMir Backend Classify DynBackendRefines)
+    local ns=Relr.Dynamic.Backend.Extracted
+    audit_modules "$ns" m68k reserved lowByte scalarEq pack prefixed size absolute eqTarget tls got \
+        tp typed neTarget wide loaderWord loaderSite own weak word absCode unaligned adjust symbolic
+    grep -Fxq "'$ns.families' depends on axioms: [propext, Quot.sound]" "$ns.log"
+
+    translate auth aarch64-pauth-got --no-code-duplication --start-from crate::packed \
+        --start-from bald_pauth_data::Record::packable --start-from bald_aarch64_auth_relr::State::active \
+        --start-from bald_aarch64_auth_relr::State::reserve --start-from bald_aarch64_auth_relr::State::next_hints \
+        --include bald_aarch64_auth_relr --include bald_pauth_data --include bald_aarch64_pauth \
+        --include bald_elf_abi --include bald_layout_merge_types --include bald_input_types --include bald_indexed_ids
+    cp "$v/DynBackendAuthMir.lean" "$src/DynAuthRefines.lean" .
+    modules=(Auth DynBackendAuthMir DynAuthRefines)
+    ns=Relr.Dynamic.Backend.Auth.Extracted
+    audit_modules "$ns" packable data got reserve next
+    grep -Fxq "'$ns.active' depends on axioms: [propext, Quot.sound]" "$ns.log"
+}
+
+plt_arch() {
+    translate riscv_encoding riscv-encoding --no-code-duplication \
+        --start-from crate::patch_hi20 --start-from crate::patch_lo12_i
+    translate elf_loongarch elf-loongarch --no-code-duplication --start-from crate::plt_entry
+    translate elf_ppc32 elf-ppc32 --no-code-duplication --start-from crate::ha --start-from crate::lo
+    translate elf_ppc64 elf-ppc64 --no-code-duplication --start-from crate::ha --start-from crate::lo
+    translate output_plt_ppc64 output-plt-ppc64 --no-code-duplication --start-from crate::branch
+    translate elf_sparc64 elf-sparc64 --no-code-duplication --include bald_elf_sparc64_plt \
+        --start-from crate::small_plt_entry --start-from crate::large_plt_entry
+    translate x86_retpoline x86-retpoline --no-code-duplication --start-from crate::i386_lazy_slot
+    # Select the instruction closures and their transitive callees, including patch_adr.
+    frontend --no-code-duplication --start-from crate::write_plt_aarch64 --start-from crate::arm_plt_split \
+        --start-from crate::write_plt_s390x \
+        --include bald_aarch64_encoding --include bald_input_types::GlobalId --dest-file "$out/plt_insn.llbc" \
+        -- --locked -p bald-output-plt --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure}*}::call' \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure#1}*}::call' \
+        -focus-function 'write_plt_aarch64::{impl * for *::{closure#2}*}::call' \
+        -focus-function 'arm_plt_split::{impl * for *::{closure}*}::call' \
+        -focus-function 'write_plt_s390x::{impl * for *::{closure}*}::call' -dest . plt_insn.llbc
+    cp "$v/DynPltArchRust.lean" "$src"/DynPlt{Bits,Power,Riscv,Sparc,Loong,Arm,S390}.lean .
+    local modules=(DynPltArchRust RiscvEncoding ElfLoongarch ElfPpc32 ElfPpc64 OutputPltPpc64
+        ElfSparc64 X86Retpoline PltInsn DynPltBits DynPltPower DynPltRiscv DynPltSparc DynPltLoong DynPltArm DynPltS390)
+    audit_modules Relr.Dynamic.PltArch.Extracted power32 power64 branch lazySlot high low riscv sparcSmall \
+        sparcLarge hiPage loongJump loongLoad loong splitField armImmediate patchAdr adrp armAdd armLdr aarch64 s390
+}
+
+provider_order() {
+    translate import_type dso-definitions --no-code-duplication \
+        --start-from crate::DsoSym::import_type --include bald_elf_types
+    cp "$v/DynSelectMir.lean" "$src/DynImportType.lean" .
+    local modules=(DynSelectMir ImportType DynImportType)
+    audit_modules Relr.Dynamic.Select.Extracted importType
+    translate record_copy output-record-copy --no-code-duplication --start-from crate::coverage::expected_end
+    # The nested word reader borrows the captured record. Allow Aeneas to
+    # duplicate a continuation when it cannot join the two borrowing contexts.
+    frontend --start-from crate::records --no-code-duplication --include bald_elf_abi \
+        --include bald_elf_types --dest-file "$out/reloc_key.llbc" \
+        -- --locked -p bald-output-reloc-order --lib --no-default-features
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -focus-function 'records::{impl * for *::{closure}<*>}::call' -dest . reloc_key.llbc
+    cp "$v/DynOrderMir.lean" "$src"/Dyn{Prefix,OrderWords,RelocKey}.lean .
+    modules=(DynOrderMir RecordCopy RelocKey DynPrefix DynOrderWords DynRelocKey)
+    audit_modules Relr.Dynamic.Order.Extracted cursor load32 load64 isDefined classify narrow small wide staged
+}
+
+archive_selection() {
+    translate growing resolve-group-growing --no-code-duplication \
+        --start-from crate::note_definition --start-from crate::note_reference
+    translate visits resolve-scan-order --no-code-duplication --start-from crate::ScanOrder::key \
+        --start-from crate::ScanOrder::next_visit --start-from crate::ScanOrder::next_sweep
+    translate arch_state resolve-lazy-table --no-code-duplication --start-from crate::Definition::is_defined
+    cp "$v"/DynArchive{,Queue}Mir.lean "$src"/DynArchive{Flags,Order,State}.lean .
+    local modules=(DynArchiveMir DynArchiveQueueMir Growing Visits ArchState DynArchiveFlags DynArchiveOrder DynArchiveState)
+    audit_modules Relr.Dynamic.Archive.Extracted definition reference lld key visit sweep encoding defined greatest
+}
+
+planner() {
+    cp "$v/RelrHistory.lean" .
+    "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
+    translate planner_spans elf-replace-spans --start-from crate::Occupied::new \
+        --start-from crate::Occupied::join_if_connected --start-from crate::Spans::contains
+    proof_namespace=Relr.Planner refines PlannerSpans RelrPlanner make join lookup
+}
+
+retention() {
+    bash "$root/scripts/cache-stamp-aeneas.sh" "$root" > cache_stamp.rs
+    standalone cache_stamp --start-from crate::intact
+    refines CacheStamp LinkCacheWire bytes check
+}
+
+octets
+planner
+repair
+requirements
+hash_index
+tls_layout
+placement
+script_parser
+wire
+merge_sections
+backend
+archive_selection
+provider_order
+plt_arch
+control
+retention
+allocation
+selection
+movement
+binding

@@ -26,4 +26,5 @@ tempfile.workspace = true
 nix = { workspace = true, features = ["sched"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
-libc.workspace = true
+bald-test-support-drivers = { path = "../bald-test-support-drivers" }
+nix = { workspace = true, features = ["signal"] }

@@ -1,7 +1,7 @@
 # Ordinary ELF binding from Rust MIR
 
 [LinkBinding.run_exact](../verification/LinkBinding.lean) proves that
-folding the [translated selection code](../verification/LinkBindingMir.lean)
+folding the [ordinary binding contract](../verification/LinkBindingMir.lean)
 over any ordered list of surviving definitions gives the first strong
 definition, or the first weak one if there is no strong definition.
 The fold carries the Rust rank, UNIQUE state, selected definition and
@@ -45,47 +45,40 @@ has no displacement event.
 
 ## What crosses the language boundary
 
-[The generator](../verification/link_binding_mir.py) obtains fresh text
-MIR for the production [select](../crates/bald-resolve-binding/src/lib.rs)
-from the pinned Rust compiler. It walks normal control flow specialized
-to the previous rank (undefined, weak or strong), the incoming binding
-(GLOBAL or WEAK) and absent UNIQUE history. It keeps both policy bits,
-the extraction flag, the load-order answer and the presence of a
-file-backed demand symbolic. Equal branches
-collapse. The definition's identity is opaque. The only supported write
-to that field is the incoming section symbol. The generator follows
-the rank and UNIQUE stores, checks the callback arguments and rejects
-unrecognized instructions on the explored paths.
+[The Aeneas check](../scripts/check-aeneas.sh) runs Charon on the
+production [select](../crates/bald-resolve-binding/src/lib.rs) and the
+implementations it calls in the input and resolution crates.
+`-Zalways-encode-mir` retains the non-inline dependencies. Charon shares
+tails using forward breaks. The fork resolves these before symbolic execution.
 
-This projection assumes the previous definition is either WeakUndef
-or an ordinary section matching its rank. It relies on the translator,
-rustc's text MIR and compiler, enum tags, constant values, scalar and
-library semantics, and normally returning callbacks that leave the
-global unchanged. The native probe checks the constants, initial state
-and observable callback arguments. The proof uses the Lean rules for
-archive extraction, COMDAT elimination, reference demands, GC, cache
-validation and revision policy. It does not establish how the Rust driver
-orders candidates, records undefined references or chooses its write set.
-The separate [Kani harness](../crates/bald-resolve-binding/src/binding_proofs.rs)
-also exercises undefined references. Neither proof covers COMMON,
-GNU UNIQUE history or arbitrary DSO binding.
+[LinkBinding.Extracted.ordinary](../verification/aeneas/LinkBindingRefines.lean)
+proves equality between this function and the contract used by the
+fold proof. Both sides return the collision payload and the entire global.
+The theorem ranges over arbitrary old and incoming symbol identities, global
+fields, both policy flags, extraction status and callback computations.
+It preserves the opaque name pointer. The callbacks receive the old symbol
+and displacement event on the specified paths, including when a callback
+fails. The undefined case uses Rust's own strong-reference lookup.
+
+The theorem starts with no UNIQUE history, an undefined, weak or strong
+rank, an old section for a weak winner and an incoming GLOBAL or WEAK
+binding. The surrounding proofs assume the Lean rules for archive extraction,
+COMDAT elimination, reference demands, GC, cache validation and revision policy.
+They do not establish how the Rust driver orders candidates, records undefined
+references or chooses its write set. The separate
+[Kani harness](../crates/bald-resolve-binding/src/binding_proofs.rs)
+also exercises undefined references. COMMON, GNU UNIQUE history and
+arbitrary DSO binding remain outside the ordinary projection.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh --images` for the proofs, generation checks
-and real links. To check just the translation and differential controls
-with the pinned Rust compiler and Lean 4.12, run
+Run `scripts/check-aeneas.sh /path/to/aeneas` for the extraction and
+the refinement proof, then `scripts/check-relr-proof.sh --images` for
+the downstream proofs and real links.
 
-```sh
-python3 verification/link_binding_mir.py --check
-```
-
-The [Rust probe](../verification/link_binding_probe.rs) runs 192 combinations
+The [Rust probe](../verification/link_binding_probe.rs) and
+[Lean probe](../verification/LinkBindingProbe.lean) compare 192 combinations
 of previous rank, binding, both policy flags, extraction, file demand and
-load-order answer with distinct old and incoming symbol IDs. It checks the resulting
-winner, rank, UNIQUE byte, callbacks and collision payload against Lean.
-The same comparison runs on seven changed Rust implementations and
-their individual translations, for 1,536 transitions total. Each mutation
-must change an observation. Five unsupported MIR edits must stop
-translation. After a deliberate change, `--write` regenerates the module
-for review and proof.
+load-order answer. They check the winner, rank, UNIQUE byte, callbacks
+and collision payload. [Seven native mutations](../verification/link_binding.py)
+must each produce a difference from the contract.

@@ -13,13 +13,14 @@ that the executable is reusable.
 
 ## What the proof covers
 
-The [extractor](../verification/link_partial_mir.py) checks the dev MIR of
-[cache I/O](../crates/bald-input-cache-io/src/lib.rs). It follows one
-iteration of `write_all_at` to a return or backedge, including the zero,
-`Interrupted` and other error branches. It also projects
-`is_loaded_output` for a normal subsequent open without a spare file
-exception. Four edge changes must alter the projections. Those edits and
-three operand or constant changes must fail template review.
+[The Aeneas check](../verification/aeneas/control/Publication.lean)
+follows the production [cache I/O](../crates/bald-input-cache-io/src/lib.rs)
+control flow. It checks an iteration of `write_all_at` to a return or
+backedge, including the zero, `Interrupted` and other error branches.
+It also projects `is_loaded_output` for an ordinary subsequent open
+without a spare file exception. Reversed branches must change the
+projection. The [program digest](../verification/aeneas/control/control.sha256)
+also covers the operands and promoted constant.
 
 The [Lean proofs](../verification/LinkPartial.lean) establish the following
 properties over arbitrary initial file bytes.

@@ -117,7 +117,9 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
             let bytes: Vec<_> = cases.iter().map(|&(rule, n)| object_bytes(b"data", rule, &vec![1; n])).collect();
             let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
             let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-            let (kept, _) = select_with_displaced(par, &objects, &mut roles, false, Some(generated), None).unwrap();
+            let (kept, _) =
+                select_with_displaced(par, &objects, &mut roles, false, Some(MsvcCodegen::Combined(generated)), None)
+                    .unwrap();
             for (i, (flags, info)) in kept.iter().zip(&roles).enumerate() {
                 assert_eq!(flags[0] && matches!(info[0], Some(Comdat::Leader { .. })), i == winner, "{cases:?}");
             }
@@ -126,9 +128,98 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
         let bytes = [object_bytes(b"data", 7, &[1]), object_bytes(b"data", 7, &[2])];
         let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("new.obj", b).unwrap()).collect();
         let mut info: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-        assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(1), None).is_err());
-        assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(0), None).is_ok());
-        assert!(select_with_displaced(par, &objects, &mut info, false, Some(0), None).is_err());
+        assert!(
+            select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(MsvcCodegen::Combined(1)), None)
+                .is_err()
+        );
+        assert!(
+            select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(MsvcCodegen::Combined(0)), None)
+                .is_ok()
+        );
+        assert!(select_with_displaced(par, &objects, &mut info, false, Some(MsvcCodegen::Combined(0)), None).is_err());
         assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, None, None).is_err());
+    });
+}
+
+#[test]
+fn mingw_merges_any_with_same_size_and_lld_link_refuses_it() {
+    bald_test_support_par::par(|par| {
+        let any = IMAGE_COMDAT_SELECT_ANY;
+        let same = IMAGE_COMDAT_SELECT_SAME_SIZE;
+        for cases in [[same, any, same], [any, same, same]] {
+            let bytes: Vec<_> =
+                cases.iter().map(|&selection| object_bytes(b"typeinfo", selection, &[0x90; 4])).collect();
+            let objects: Vec<_> = bytes
+                .iter()
+                .enumerate()
+                .map(|(i, bytes)| CoffObject::parse(format!("ti-{i}"), bytes).unwrap())
+                .collect();
+            let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+            let kept = select_comdats(par, &objects, &roles, true, None).unwrap();
+            assert_eq!(kept.iter().position(|sections| sections[0]), Some(0));
+            let error = select_comdats(par, &objects, &roles, false, None).unwrap_err();
+            assert!(error.to_string().contains("conflicting COMDAT selection"));
+        }
+    })
+}
+
+#[test]
+fn per_file_keeps_object_order_and_uses_link_selection_rules() {
+    bald_test_support_par::par(|par| {
+        let any = IMAGE_COMDAT_SELECT_ANY;
+        let largest = IMAGE_COMDAT_SELECT_LARGEST;
+        for (cases, winner) in [
+            (vec![(any, 4), (any, 8)], 0),
+            (vec![(any, 8), (largest, 4)], 1),
+            (vec![(largest, 4), (any, 4)], 0),
+            (vec![(largest, 4), (any, 8), (any, 4)], 1),
+            (vec![(7, 4)], 0),
+        ] {
+            let bytes: Vec<_> = cases.iter().map(|&(rule, n)| object_bytes(b"key", rule, &vec![0; n])).collect();
+            let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
+            let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+            // A displaced leader may remain addressable by local names.
+            let (kept, _) =
+                select_with_displaced(par, &objects, &mut roles, false, Some(MsvcCodegen::PerFile), None).unwrap();
+            assert_eq!(
+                roles.iter().zip(&kept).position(|(r, k)| k[0] && matches!(r[0], Some(Comdat::Leader { .. }))),
+                Some(winner)
+            );
+        }
+    });
+}
+
+#[test]
+fn msvc_checks_section_definition_checksums_without_growing_the_section_role() {
+    assert_eq!(size_of::<Option<Comdat<'_>>>(), 2 * size_of::<usize>() + 8);
+    fn input(rule: u8, data: &[u8], checksum: u32) -> Vec<u8> {
+        let mut bytes = object_bytes(b"key", rule, data);
+        let table = Le::get_at::<u32>(&bytes, 8) as usize;
+        Le::put_at(&mut bytes, table + 2 * 18 + 8, checksum);
+        bytes
+    }
+    bald_test_support_par::par(|par| {
+        for rule in [IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_COMDAT_SELECT_EXACT_MATCH] {
+            for next in [rule, IMAGE_COMDAT_SELECT_LARGEST] {
+                for (data, checksum, valid) in [(&[2, 3][..], 7, true), (&[1][..], 8, false)] {
+                    let bytes = [input(rule, &[1], 7), input(next, data, checksum)];
+                    let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
+                    let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
+                    if next == rule {
+                        // LLD compares sizes or contents, independent of checksum.
+                        assert_ne!(select_comdats(par, &objects, &roles, false, None).is_ok(), valid);
+                    }
+                    for mode in [MsvcCodegen::Combined(1), MsvcCodegen::PerFile] {
+                        let result = select_with_displaced(par, &objects, &mut roles, false, Some(mode), None);
+                        if valid {
+                            let (kept, _) = result.unwrap();
+                            assert!(kept[0][0] && !kept[1][0]);
+                        } else {
+                            assert!(result.unwrap_err().to_string().contains("different checksums"));
+                        }
+                    }
+                }
+            }
+        }
     });
 }

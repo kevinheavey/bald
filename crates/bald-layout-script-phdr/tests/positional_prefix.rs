@@ -55,7 +55,7 @@ fn physical_prefix_rebase_retains_logical_queries_and_default_rodata_offsets() {
             p_align: 4096,
         }];
         let mut file_end = 0x701001;
-        apply_at_padding(&script, &mut sections, &order, &[], &mut headers, &mut file_end).unwrap();
+        apply_at_padding(&script, &mut sections, &order, &[], &mut headers, &mut file_end, 0x1000).unwrap();
         assert_eq!(sections[0].offset, FileOffset::new(4096));
         assert_eq!(sections[0].lma, Lma::new(0x400000));
         if rodata {

@@ -17,13 +17,15 @@ The file argument is the image entering the fallback. The caller can already hav
 
 ## Correspondence checks
 
-`verification/dyn_scratch.py --check` builds normal development MIR for `bald-output-dyn-tables`, checks 13 graph digests, regenerates `DynScratchMir.lean` in memory and checks the result byte for byte. Fourteen independent branch reversals must change the generated definitions. The projection covers entry routing, capacity constants, alias and copy guards, continuation after payload emission and the six split IBT guards. Mapping the MIR operands and loop bodies to the three-role Lean plan, section identity to pointer equality, and guarded IBT writes to the existing x86-64 byte encoder remains trusted. The graph checks detect other changes without proving the semantics of unprojected instructions.
+[Aeneas](aeneas.md) extracts the PLT routines and closures from `bald-output-dyn-tables`. `ScratchPaths.lean` evaluates the typed arithmetic and proves the three capacities and the per-section size in `DynScratchMir.lean` for arbitrary inputs on successful operations. It also checks routing, aliasing, copy guards, continuation after payload emission and all six split IBT guards, including independent successor reversals.
+
+Mapping the loop inputs to the three roles, section identity to pointer equality and IBT payloads to the x86-64 byte encoder remains trusted. The program hashes detect other changes without establishing the semantics of every instruction.
 
 After compiling the modules in the order `DynPltX86Image DynScratchMir DynScratch DynScratchCopy DynScratchX86 DynScratchSplit`, run from the repository root with their output directory on `LEAN_PATH`.
 
 ```sh
-python3 verification/dyn_scratch.py --check
-python3 verification/dyn_scratch.py --linker "$PWD/target/debug/bald-elf"
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_scratch_native.py --linker "$PWD/target/debug/bald-elf"
 ```
 
 The Rust probe calls the public PLT writer on 240 cases spanning all five identity partitions, all eight omission masks, three symbol counts and both marking choices. It gives omitted sections large virtual sizes and out-of-file offsets, fills live spans with nonuniform bytes and compares all 99,840 result bytes with the Lean copy and payload queues. Thirty-six deliberately truncated files also check the invalid-range diagnostic and unchanged original bytes.

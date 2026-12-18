@@ -6,6 +6,14 @@ import subprocess
 import sys
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
 def emit_mir(package, path):
     if directory := os.environ.get("BALD_MIR_DIR"):
         files = list(Path(directory).glob(f"{package}.*.mir"))

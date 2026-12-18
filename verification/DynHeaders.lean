@@ -1,4 +1,6 @@
 import DynHeadersRust
+import DynPlaceLoad
+import DynTlsLayout
 
 /-! Derive the ELF program-header table and PT_TLS ordinal before
 allocating the first LOAD. All file interval ends are exclusive. -/

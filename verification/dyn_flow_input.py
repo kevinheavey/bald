@@ -6,7 +6,7 @@ import tempfile
 
 from dyn_flow_file import build
 from lean_replay import lean_command
-from relr_encode_mir import ROOT
+from proof_mir import ROOT
 
 
 def main():

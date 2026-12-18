@@ -129,6 +129,12 @@ pub fn prepare<'cmd>(
         spaced().unserved();
         return Err(Some(why.into()));
     }
+    // The options above are the command line's: an implicit script's
+    // were applied only after expansion, in the full link.
+    if bald_fast_relink_probe::scripted(context.cache_read().cache_path()) {
+        spaced().unserved();
+        return Err(Some("a link with an implicit linker script is not re-placed".into()));
+    }
     if let Some(backoff) = spaced().skips() {
         bald_elf_replace_spaced::wait(backoff);
         // Only objects a re-placing patch laid out take a quiet edit. A

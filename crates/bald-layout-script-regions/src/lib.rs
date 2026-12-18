@@ -32,7 +32,8 @@ impl RegionChecks {
                 &mut regions[index],
                 index,
                 &output.name,
-                (output.addr, output.size),
+                // LLD gives non-SHF_ALLOC sections (at 0) no region to grow.
+                (output.addr, if output.flags & SHF_ALLOC != 0 || !lld { output.size } else { 0 }),
                 // `.tbss` takes no address space after it, as in GNU ld: LLD
                 // moved the region past it (LLD #80336).
                 (!(output.flags & SHF_TLS != 0 && output.sh_type == SHT_NOBITS), overlay, lld),
@@ -44,11 +45,13 @@ impl RegionChecks {
 
 /// No explicit or attribute-selected MEMORY region can hold a loadable output.
 #[cold]
-pub fn missing(section: &[u8]) -> Result<()> {
-    Err(bald_error::invalid_invocation(format!(
-        "linker script: no memory region specified for loadable section `{}`",
-        String::from_utf8_lossy(section)
-    )))
+pub fn missing(inputs: &bald_layout_script_state::PassInputs<'_>, section: &[u8]) -> Result<()> {
+    let message = format!("no memory region specified for loadable section `{}`", String::from_utf8_lossy(section));
+    if inputs.check_sections {
+        return Err(bald_error::invalid_invocation(format!("linker script: {message}")));
+    }
+    inputs.layout.sections.lazy_warnings.push_once(message);
+    Ok(())
 }
 
 /// Partial LLD keeps MEMORY expressions but ignores placement memberships.
@@ -63,8 +66,9 @@ pub fn declared_in(
     bald_layout_script_state::declared_region(inputs.layout.sections, regions, output)
 }
 
-/// GNU ld gives a description with no inputs its default region (address 0)
-/// until a pass's dot advance allocates it; its attributes then pick a region.
+/// GNU ld gives a description with no inputs or `AT>` region (which would
+/// be its VMA region too) its default region until a pass's dot advance
+/// allocates it; its attributes then pick a region.
 pub fn gnu_default(
     inputs: &bald_layout_script_state::PassInputs<'_>,
     regions: &[Region],
@@ -75,6 +79,7 @@ pub fn gnu_default(
         && !regions.is_empty()
         && output.region.is_none()
         && output.addr.is_none()
+        && output.lma_region.is_none()
         && !section.inputs.any()
         && inputs.previous_sections.get(&section.name[..]).is_none_or(|previous| previous.size == 0)
 }
@@ -356,7 +361,9 @@ fn clobbers(
                 .skip_while(|id| id.index() != section)
                 .any(|id| in_relro(&outputs[id.index()], now))
     });
-    lld.breaks(lead, next) && ((lead ^ next) & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
+    // The loader maps the shared page with the later LOAD's permissions:
+    // only a lost one (code made non-executable, data read-only) breaks it.
+    lld.breaks(lead, next) && (lead & !next & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
 }
 
 fn separate_page(
@@ -511,7 +518,24 @@ pub fn insert_entry(
         return Ok(dot);
     }
     let order = inputs.layout.order;
-    let Some(position) = order.iter().position(|id| outputs[*id].script_index().is_some_and(|ci| range.contains(&ci)))
+    // Assignments alone land where the anchor's default description does.
+    let anchor = || {
+        let rank = bald_layout_insert_contract::default_order(insert.anchor_bytes(), 0, 0);
+        order.iter().position(|id| {
+            let output = &outputs[*id];
+            let own = bald_layout_insert_contract::default_order(&output.name, output.flags, output.sh_type);
+            output.script_index().is_none() && if insert.after() { own > rank } else { own >= rank }
+        })
+    };
+    // GNU puts what goes BEFORE `.tdata` ahead of DATA_SEGMENT_ALIGN, after
+    // the read-only description preceding it (`insert_os_after`).
+    let alone = data_anchor
+        && (insert.after() || insert.anchor_bytes() != b".tdata")
+        && script.commands()[range.clone()].iter().all(|c| c.output().is_none());
+    let Some(position) = order
+        .iter()
+        .position(|id| outputs[*id].script_index().is_some_and(|ci| range.contains(&ci)))
+        .or_else(|| alone.then(anchor).flatten())
     else {
         return Ok(dot);
     };
@@ -534,6 +558,20 @@ pub fn insert_entry(
     };
     if !transition {
         return Ok(dot);
+    }
+    // RELRO moves DATA_SEGMENT_ALIGN's base to the first writable section.
+    let first = || {
+        order[position..].iter().map(|id| &outputs[*id]).find(|s| {
+            s.size != 0
+                && s.flags & bald_elf_types::SHF_ALLOC != 0
+                && !(s.is_nobits() && s.flags & bald_elf_types::SHF_TLS != 0)
+        })
+    };
+    if alone
+        && !script.z.norelro
+        && let Some(first) = first()
+    {
+        return Ok(first.addr);
     }
     let page = inputs.layout.page;
     let offset = if data_anchor && previous.is_some_and(|s| s.flags & bald_elf_types::SHF_EXECINSTR == 0) {

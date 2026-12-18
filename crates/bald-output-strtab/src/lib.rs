@@ -49,9 +49,7 @@ pub fn write(
                 let bytes: &mut [u8] = bytemuck::cast_slice_mut(staging.as_mut_slice());
                 gather(units, lo, bytes);
                 let partial = hash.then(|| digest_chunk_partial(chunk, bytes));
-                // SAFETY: both slices are exactly one digest chunk long and
-                // the worker has exclusive access to its output slice.
-                unsafe { stream(out.as_mut_ptr(), bytes) };
+                stream(out, bytes);
                 partial
             })
         })
@@ -101,33 +99,24 @@ fn gather(units: &[NameUnit<'_, '_>], lo: usize, out: &mut [u8]) {
     }
 }
 
-/// Copy `bytes` to `to` with non-temporal stores.
-///
-/// # Safety
-/// `to` must be valid for `bytes.len()` writes.
-unsafe fn stream(to: *mut u8, bytes: &[u8]) {
-    if !(to as usize).is_multiple_of(16) {
-        // SAFETY: the caller's contract.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len()) };
-        return;
-    }
+/// Write the staged chunk without allocating cache lines for the output.
+fn stream(out: &mut [u8], bytes: &[u8]) {
+    assert_eq!(out.len(), bytes.len());
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: SSE2 is baseline on x86-64; aligned, in-bounds stores.
-    unsafe {
-        use core::arch::x86_64::{__m128i, _mm_loadu_si128, _mm_sfence, _mm_stream_si128};
-        let words = bytes.len() / 16;
-        for i in 0..words {
-            let value = _mm_loadu_si128(bytes.as_ptr().add(i * 16).cast::<__m128i>());
-            _mm_stream_si128(to.add(i * 16).cast::<__m128i>(), value);
+    {
+        use core::arch::x86_64::{__m128i, _mm_sfence, _mm_stream_si128};
+        if let Ok(words) = bytemuck::try_cast_slice_mut::<u8, __m128i>(out) {
+            for (to, from) in words.iter_mut().zip(bytes.as_chunks::<16>().0) {
+                // SAFETY: SSE2 is baseline on x86-64. Each destination is
+                // exclusively borrowed and aligned for a full vector.
+                unsafe { _mm_stream_si128(to, bytemuck::cast(*from)) };
+            }
+            // SAFETY: SSE is baseline on x86-64. Finish writes before publication.
+            unsafe { _mm_sfence() };
+            return;
         }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr().add(words * 16), to.add(words * 16), bytes.len() % 16);
-        _mm_sfence();
     }
-    #[cfg(not(target_arch = "x86_64"))]
-    // SAFETY: the caller's contract.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
-    }
+    out.copy_from_slice(bytes);
 }
 
 /// A string table at least this large is hashed and discarded by one
@@ -139,23 +128,21 @@ pub const MIN: u64 = 64 << 20;
 /// digest chunks of a shared file mapping. The worker cannot outlive
 /// `bytes`, even when the writer returns an error or unwinds.
 pub fn with_background<T>(
-    bytes: &mut [u8],
+    bytes: &[u8],
     first: usize,
+    pages: Option<bald_output_unmap::pages::FilePages<'_>>,
     hash: bool,
     write: impl FnOnce() -> T,
 ) -> std::thread::Result<(T, Vec<DigestPartial>)> {
     assert!(bytes.len().is_multiple_of(DIGEST_CHUNK));
     alongside(write, || {
         let mut partials = Vec::with_capacity(if hash { bytes.len() / DIGEST_CHUNK } else { 0 });
-        for (i, chunk) in bytes.as_chunks_mut::<DIGEST_CHUNK>().0.iter_mut().enumerate() {
+        for (i, chunk) in bytes.as_chunks::<DIGEST_CHUNK>().0.iter().enumerate() {
             if hash {
                 partials.push(digest_chunk_partial(first + i, chunk));
             }
-            #[cfg(target_os = "linux")]
-            // SAFETY: the worker owns this complete chunk at a page-aligned
-            // file offset. MADV_DONTNEED keeps the shared mapping's bytes.
-            unsafe {
-                libc::madvise(chunk.as_mut_ptr().cast(), chunk.len(), libc::MADV_DONTNEED);
+            if let Some(pages) = pages {
+                pages.discard(chunk);
             }
         }
         partials
@@ -174,6 +161,22 @@ fn alongside<T, U: Send>(write: impl FnOnce() -> T, worker: impl FnOnce() -> U +
 mod tests {
     use super::*;
     use bytemuck::Zeroable;
+
+    #[test]
+    fn streaming_respects_slice_edges_at_every_alignment() {
+        let bytes: [u8; 112] = std::array::from_fn(|i| (i * 73 + 17) as u8);
+        let mut out = [91; 128];
+        for offset in 0..16 {
+            for len in 0..=80 {
+                let start = 16 + offset;
+                let src = &bytes[15 - offset..][..len];
+                out.fill(91);
+                stream(&mut out[start..start + len], src);
+                assert_eq!(&out[start..start + len], src);
+                assert!(out[..start].iter().chain(&out[start + len..]).all(|&b| b == 91));
+            }
+        }
+    }
 
     #[test]
     fn worker_finishes_on_an_early_error_or_unwind() {

@@ -7,7 +7,6 @@ fn frame(args: &mut Arguments, argument: Span, depth: usize) -> Result<Option<(V
     same_spans(&args.expanded, &[Span::buffer(0, 0, 1)]);
     let case = usize::from(args.buffers[0].as_bytes()[2] - b'0');
     same_bytes(args.buffers[0].as_bytes(), ["a@0z", "a@1z", "a@2z", "a@3z", "a@4z"][case].as_bytes());
-    const OUTER: [&str; 4] = ["@n r\0", "@e r\0", "\\@m r\0", "\\@n r\0"];
     let escaped = matches!(case, 2 | 3);
     let marker = if escaped { Span::decoded(0, 2) } else { Span::buffer(1, 0, 2) };
     if depth == 0 {
@@ -18,7 +17,7 @@ fn frame(args: &mut Arguments, argument: Span, depth: usize) -> Result<Option<(V
             return Ok(None);
         }
         args.quoting = Quoting::Posix;
-        args.buffers.push(OUTER[case].into());
+        args.buffers.push(OUTER_TEXT[case].into());
         if escaped {
             args.decoded.extend_from_slice(if case == 2 { b"@m" } else { b"@n" });
         }
@@ -26,7 +25,7 @@ fn frame(args: &mut Arguments, argument: Span, depth: usize) -> Result<Option<(V
         return Ok(Some((vec![marker, Span::buffer(1, tail, tail + 1)], 1)));
     }
     assert!(depth == 1 && args.quoting == Quoting::Posix && args.buffers.len() == 2);
-    same_bytes(args.buffers[1].as_bytes(), OUTER[case].as_bytes());
+    same_bytes(args.buffers[1].as_bytes(), OUTER_TEXT[case].as_bytes());
     let decoded: &[u8] = match case {
         2 => b"@m",
         3 => b"@n",
@@ -39,9 +38,9 @@ fn frame(args: &mut Arguments, argument: Span, depth: usize) -> Result<Option<(V
         return Ok(None);
     }
     if case == 1 {
-        args.buffers.push("\0".into());
+        args.buffers.push("".into());
         return Ok(Some((Vec::new(), 2)));
     }
-    args.buffers.push("x y\0".into());
+    args.buffers.push("x y".into());
     Ok(Some((vec![Span::buffer(2, 0, 1), Span::buffer(2, 2, 3)], 2)))
 }

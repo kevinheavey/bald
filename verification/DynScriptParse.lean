@@ -1,3 +1,4 @@
+import DynPlaceScript
 import DynScriptTable
 
 /-! Recognize script text directly. The lexer preserves a partition of the

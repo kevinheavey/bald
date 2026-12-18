@@ -201,7 +201,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-alloc-pages"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-env",
  "bald-memory-advice",
@@ -255,6 +255,7 @@ dependencies = [
  "bald-input-name",
  "bald-memory-advice",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bytemuck",
  "libc",
@@ -1254,7 +1255,7 @@ dependencies = [
  "anyhow",
  "bald-bench-support",
  "bald-sha256",
- "libc",
+ "bald-test-support-drivers",
  "nix",
  "serde",
  "serde_json",
@@ -1266,6 +1267,7 @@ name = "bald-bench-support"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",
@@ -2478,6 +2480,7 @@ dependencies = [
  "bald-input-arena-seed",
  "bald-input-cache-state",
  "bald-input-load",
+ "bald-input-script",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-options",
@@ -2708,6 +2711,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-reports",
  "bald-elf-types",
+ "bald-error",
  "bald-gc-start-stop",
  "bald-gc-why-live",
  "bald-icf",
@@ -5102,8 +5106,8 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
+ "bald-process-lifetime",
  "bald-test-support-par",
- "libc",
  "memmap2",
  "nix",
  "tempfile",
@@ -5150,6 +5154,7 @@ dependencies = [
  "bald-chroot",
  "bald-fast-relink-cache",
  "bald-fast-relink-plan",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-layout-bin-names",
  "bald-par",
@@ -6031,6 +6036,7 @@ dependencies = [
  "bald-macho-copy-shape",
  "bald-par",
  "bald-test-support-base",
+ "bytemuck",
  "memmap2",
  "tempfile",
  "twox-hash",
@@ -6222,6 +6228,7 @@ version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "libc",
+ "nix",
 ]
 
 [[package]]
@@ -6327,8 +6334,8 @@ dependencies = [
  "bald-special-output",
  "bald-test-support-par",
  "bald-wrap-rename",
- "libc",
  "memmap2",
+ "nix",
  "rustc-hash",
  "tempfile",
 ]
@@ -6374,6 +6381,7 @@ dependencies = [
  "bald-test-support-base",
  "bald-x86-features",
  "bytemuck",
+ "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -7282,6 +7290,7 @@ dependencies = [
  "bald-layout-script-order",
  "bald-layout-script-pass",
  "bald-layout-script-phdr",
+ "bald-layout-script-phdr-members",
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-layout-segments",
@@ -9109,6 +9118,7 @@ name = "bald-layout-script-empty"
 version = "9.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-layout-merge-types",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",
@@ -9304,6 +9314,7 @@ dependencies = [
  "bald-layout-script-phdr",
  "bald-layout-script-phdr-members",
  "bald-layout-script-regions",
+ "bald-layout-script-relro",
  "bald-layout-script-replay",
  "bald-layout-script-segments",
  "bald-layout-script-state",
@@ -10414,7 +10425,8 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
- "libc",
+ "bald-process-lifetime",
+ "rustix",
  "tempfile",
 ]
 
@@ -10576,8 +10588,10 @@ name = "bald-lto-process"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-alloc-pages",
  "bald-par",
  "bald-pool-topology",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",
@@ -13033,6 +13047,7 @@ version = "1.3.0"
 dependencies = [
  "bald-par",
  "libc",
+ "memmap2",
  "nix",
 ]
 
@@ -13141,8 +13156,8 @@ dependencies = [
  "bald-output-stage",
  "bald-output-unmap",
  "bald-par",
+ "bald-process-lifetime",
  "bald-response",
- "libc",
 ]
 
 [[package]]
@@ -13312,7 +13327,6 @@ dependencies = [
  "bald-output-notes",
  "bald-output-oversized",
  "bald-output-patch",
- "bald-output-plt",
  "bald-output-policy",
  "bald-output-prepare",
  "bald-output-prepopulate",
@@ -13330,7 +13344,6 @@ dependencies = [
  "bald-resolve-types",
  "bald-retained-build-id",
  "bald-test-support-par",
- "libc",
 ]
 
 [[package]]
@@ -13594,7 +13607,6 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
- "bald-merge-radix",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-section-bits",
@@ -13884,6 +13896,7 @@ name = "bald-output-bytes"
 version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
+ "bytemuck",
  "tempfile",
 ]
 
@@ -13983,7 +13996,6 @@ dependencies = [
  "bald-output-build",
  "bald-output-bytes",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-types",
@@ -14038,7 +14050,9 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-output-content-tables",
  "bald-output-digest",
+ "bald-output-unmap",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
 ]
 
@@ -14064,13 +14078,13 @@ dependencies = [
  "bald-output-bytes",
  "bald-output-digest",
  "bald-output-policy",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
- "libc",
 ]
 
 [[package]]
@@ -14144,6 +14158,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -14562,8 +14577,8 @@ dependencies = [
  "bald-rayon",
  "bald-special-output",
  "bald-test-support-par",
- "libc",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
@@ -15184,6 +15199,7 @@ dependencies = [
  "bald-output-reservation",
  "bald-par",
  "bald-path-exchange",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "tempfile",
@@ -15204,12 +15220,12 @@ version = "4.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-output-digest",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "bytemuck",
- "libc",
 ]
 
 [[package]]
@@ -15281,14 +15297,15 @@ dependencies = [
  "bald-output-digest",
  "bald-output-strtab",
  "bald-output-tail-compare",
+ "bald-output-unmap",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-output-section",
  "bald-test-support-par",
  "bytemuck",
- "libc",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -16488,6 +16505,7 @@ dependencies = [
  "bald-args-pe",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-input-load",
  "bald-output-io",
  "bald-par",
@@ -16798,6 +16816,7 @@ version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-pe-guid",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -16840,7 +16859,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
- "bald-parallel-write",
  "bald-pe-comdat",
  "bald-pe-icf-types",
  "bald-pe-names",
@@ -19577,6 +19595,9 @@ dependencies = [
 [[package]]
 name = "bald-process-lifetime"
 version = "1.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-ragged-table"
@@ -21366,8 +21387,8 @@ name = "bald-response-bytes"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-byte-search",
  "bald-native-argv",
- "libc",
 ]
 
 [[package]]
@@ -22094,6 +22115,7 @@ name = "bald-sha256"
 version = "1.0.0"
 dependencies = [
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -22117,6 +22139,7 @@ version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-output-stage",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",
@@ -22309,7 +22332,7 @@ version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
  "bald-test-support-dynamic",
- "libc",
+ "nix",
  "shlex",
  "tempfile",
 ]
@@ -22559,6 +22582,7 @@ dependencies = [
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "libc",
+ "nix",
  "serde_json",
  "tempfile",
  "windows-sys",
@@ -23709,7 +23733,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-output-kind",
  "bald-wasm-unresolved",
- "libc",
+ "nix",
 ]
 
 [[package]]

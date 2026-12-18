@@ -21,14 +21,15 @@ fn background_and_staged_hashes_match_the_complete_tail() {
         let start = (offset + sym_size) as u64;
         let sections = || names.headers(start + bytes as u64 + 1, entries.len() as u64 + 1, false);
         let len = sections().shoff() as usize + 4 * if arch.is_32bit() { 40 } else { 64 };
-        // Anonymous pages can be discarded, so compute the reference from
-        // a first write with discard disabled before enabling the worker.
+        // Take the reference in an anonymous mapping. The worker must
+        // preserve it as well as the translations it can discard on disk.
         let mut image = memmap2::MmapMut::map_anon(len).unwrap();
-        let write = |tail: &mut [u8], hash_id: bool| {
+        let write = |tail: &mut [u8], pages, hash_id: bool| {
             bald_test_support_par::par(|par| {
                 write_tail(
                     par,
                     TailRequest {
+                        pages,
                         layout: TailLayout {
                             arch,
                             lld: false,
@@ -59,7 +60,7 @@ fn background_and_staged_hashes_match_the_complete_tail() {
                             compare_reused: !hash_id,
                             hash_id,
                             tail_chunk: 1,
-                            streaming_write: false,
+                            streaming_write: true,
                             giant_write: false,
                             prepared_covers_output: false,
                         },
@@ -68,11 +69,20 @@ fn background_and_staged_hashes_match_the_complete_tail() {
                 )
             })
         };
-        write(&mut image[offset..], false).unwrap();
+        write(&mut image[offset..], None, false).unwrap();
         let expected: Vec<_> =
             image.chunks(DIGEST_CHUNK).enumerate().skip(1).map(|(i, chunk)| digest_chunk_partial(i, chunk)).collect();
         image.fill(0xa5);
-        let actual = write(&mut image[offset..], true).unwrap().unwrap();
+        let actual = write(&mut image[offset..], None, true).unwrap().unwrap();
+        assert_eq!(actual, expected);
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(len as u64).unwrap();
+        // SAFETY: only this test can read or modify this shared file.
+        let mut shared = unsafe { memmap2::MmapMut::map_mut(&file) }.unwrap();
+        // SAFETY: the file and its sole mapping stay live through the last write.
+        let (output, pages) = unsafe { bald_output_unmap::pages::FilePages::bind(&mut shared) };
+        let actual = write(&mut output[offset..], Some(pages), true).unwrap().unwrap();
+        assert!(output[offset..] == image[offset..]);
         assert_eq!(actual.len(), expected.len());
         for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
             assert_eq!(a, b, "{arch:?}, chunk {}", i + 1);
@@ -80,6 +90,11 @@ fn background_and_staged_hashes_match_the_complete_tail() {
         // The worker starts before header validation. An error must also
         // leave the caller free to reuse or drop the mapping immediately.
         let truncated = sections().shoff() as usize;
-        assert!(write(&mut image[offset..truncated], true).unwrap_err().to_string().contains("section-header table"));
+        assert!(
+            write(&mut output[offset..truncated], Some(pages), true)
+                .unwrap_err()
+                .to_string()
+                .contains("section-header table")
+        );
     }
 }

@@ -28,12 +28,23 @@ pub fn plan_sections(
         return Ok((Vec::new(), Vec::new()));
     }
     let mut named = vec![false; outsecs.len()];
+    // A script can host the rebuilt `.eh_frame` in another output section;
+    // its records relocate that host.
+    let eh_host = plans
+        .iter()
+        .find(|plan| {
+            plan.items.iter().any(|item| {
+                matches!(item, bald_layout_script_types::ScriptItem::Synthetic { name } if *name == b".eh_frame")
+            })
+        })
+        .map(|plan| plan.out_sec)
+        .or(eh.0);
 
     let mut counts: FxHashMap<OutputSectionId, usize> = FxHashMap::default();
     let noload: FxHashSet<_> = plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
     for (fi, obj) in files.iter().enumerate() {
         for (shndx, placement) in placements[fi].iter().enumerate() {
-            let Some((output_section, rebuilt)) = placement.out_sec.relocation_target(eh.0) else {
+            let Some((output_section, rebuilt)) = placement.out_sec.relocation_target(eh_host) else {
                 continue;
             };
             // An ICF-folded copy's records would describe the
@@ -64,7 +75,7 @@ pub fn plan_sections(
                         .and_then(|target| {
                             target.out_sec.output_section().or_else(|| {
                                 (!lld && target.out_sec == bald_layout_placement::EH_FRAME_SEC)
-                                    .then_some(eh.0)
+                                    .then_some(eh_host)
                                     .flatten()
                             })
                         })

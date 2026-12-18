@@ -27,29 +27,6 @@ pub mod response {
         }
     }
 
-    // Exact scalar strcspn for the two NUL-terminated strings supplied by
-    // the tokenizer. CBMC cannot execute the external libc implementation.
-    mod libc {
-        pub(super) unsafe fn strcspn(data: *const u8, reject: *const u8) -> usize {
-            let mut n = 0;
-            // SAFETY: strcspn takes two valid NUL-terminated strings.
-            // Check that the reject syntax hasn't changed before scanning.
-            unsafe {
-                assert!(*reject == b'"' && *reject.add(1) == b'\'');
-                assert!(*reject.add(2) == b'\\' && *reject.add(3) == 11 && *reject.add(4) == 0);
-                let stop = |byte| matches!(byte, 0 | b'"' | b'\'' | b'\\' | 11);
-                while !stop(*data.add(n)) {
-                    n += 1;
-                    if stop(*data.add(n)) {
-                        break;
-                    }
-                    n += 1;
-                }
-            }
-            n
-        }
-    }
-
     include!("../src/lib.rs");
 
     // Observe the caller's handoff, before the file reader runs. Return
@@ -186,46 +163,37 @@ pub mod response {
     // independently that it realizes every listed state transition.
     struct Tokens {
         file: &'static str,
-        stored: &'static str,
         incoming: &'static [u8],
         decoded: &'static [u8],
         words: Option<[Span; 2]>,
     }
     const COMMANDS: [&str; 4] = ["a@0z", "a@1z", "a@2z", "a@3z"];
-    const OUTER_TEXT: [&str; 4] = ["@n r\0", "@e r\0", "\\@m r\0", "\\@n r\0"];
+    const OUTER_TEXT: [&str; 4] = ["@n r", "@e r", "\\@m r", "\\@n r"];
     fn token_row(case: usize, buffer: usize) -> Tokens {
         let b = |lo, hi| Span::buffer(buffer, lo, hi);
         match (buffer, case) {
             (1, 0 | 1) => Tokens {
                 file: if case == 0 { "@n r" } else { "@e r" },
-                stored: OUTER_TEXT[case],
                 incoming: b"",
                 decoded: b"",
                 words: Some([b(0, 2), b(3, 4)]),
             },
             (1, 2 | 3) => Tokens {
                 file: if case == 2 { "\\@m r" } else { "\\@n r" },
-                stored: OUTER_TEXT[case],
                 incoming: b"",
                 decoded: if case == 2 { b"@m" } else { b"@n" },
                 words: Some([Span::decoded(0, 2), b(4, 5)]),
             },
             (2, 0 | 3) => {
                 let retained: &[u8] = if case == 3 { b"@n" } else { b"" };
-                Tokens {
-                    file: "x y",
-                    stored: "x y\0",
-                    incoming: retained,
-                    decoded: retained,
-                    words: Some([b(0, 1), b(2, 3)]),
-                }
+                Tokens { file: "x y", incoming: retained, decoded: retained, words: Some([b(0, 1), b(2, 3)]) }
             }
-            (2, 1) => Tokens { file: "", stored: "\0", incoming: b"", decoded: b"", words: None },
+            (2, 1) => Tokens { file: "", incoming: b"", decoded: b"", words: None },
             _ => panic!("unreachable tokenizer call"),
         }
     }
 
-    // Six bytes suffice including the appended NUL. Scalar checks avoid
+    // The longest checked string is ld.lld. Scalar checks avoid
     // giving all the nested loops a memcmp-sized unwind bound.
     fn token_bytes(actual: &[u8], expected: &[u8]) {
         assert!(actual.len() == expected.len() && expected.len() <= 6);
@@ -264,7 +232,7 @@ pub mod response {
 
     fn token_result(args: &Arguments, case: usize, buffer: usize, row: &Tokens, words: &[Span]) {
         token_base(args, case, buffer);
-        token_bytes(args.buffers[buffer].as_bytes(), row.stored.as_bytes());
+        token_bytes(args.buffers[buffer].as_bytes(), row.file.as_bytes());
         token_bytes(&args.decoded, row.decoded);
         same_spans(words, row.words.as_ref().map_or(&[][..], |pair| &pair[..]));
     }
@@ -276,7 +244,6 @@ pub mod response {
         let case = usize::from(args.buffers[0].as_bytes()[2] - b'0');
         let row = token_row(case, buffer);
         token_input(args, case, buffer, &row);
-        args.buffers[buffer].push('\0');
         if row.decoded.len() > row.incoming.len() {
             args.decoded.push(row.decoded[0]);
             args.decoded.push(row.decoded[1]);
@@ -369,7 +336,7 @@ pub fn read_fixture(path: impl AsRef<Path>) -> Result<Vec<u8>, ReadError> {
         b"n" => b"x y",
         _ => panic!("unexpected response filename"),
     };
-    // Leave room for the tokenizer's NUL terminator.
+    // Match the modeled input capacity checked in token_input.
     let mut bytes = Vec::with_capacity(8);
     bytes.extend_from_slice(content);
     Ok(bytes)
@@ -827,7 +794,9 @@ fn outer_plain_response_tokens() {
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::stub(bald_response_bytes::nul_len, token_nul)]
 #[kani::stub(bald_response_bytes::quoting::posix_word, checked_posix_word)]
-#[kani::unwind(3)]
+// The decoded word, its trailing separator and the final plain word
+// each take one iteration, followed by the loop exit.
+#[kani::unwind(4)]
 fn outer_escaped_response_tokens() {
     let case = 2 + usize::from(kani::any::<bool>());
     response::actual_tokens(case, 1);

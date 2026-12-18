@@ -19,13 +19,6 @@ def relrBoolSort {T F : Type} (fn : core.ops.function.FnMut F T Bool)
     ok (Slice.from xs h.2.2)
   else fail .panic
 
-def core.slice.Slice.partition_point {T F : Type} (fn : core.ops.function.FnMut F T Bool)
-    (s : Slice T) (c : F) : Result Std.Usize :=
-  let p := relrKey fn c
-  if relrPure fn c ∧ s.val.takeWhile p = s.val.filter p then
-    ok (Usize.ofNatCore (s.val.filter p).length (by have := List.length_filter_le p s.val; scalar_tac))
-  else fail .panic
-
 end
 
 -- Only the built-in usize order on strictly increasing hole indices is

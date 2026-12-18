@@ -1,22 +1,8 @@
 import RelrWrite
-import RelrCodec
+import RelrOctets
 open Aeneas Aeneas.Std Result relr_writer
 
 namespace Relr.Extracted
-
-theorem little {w : Nat} (b : BitVec w) (n : Nat) (le : n * 8 ≤ w) :
-    (b.toLEBytes.take n).map BitVec.toNat = octets n b.toNat := by
-  induction n generalizing w with
-  | zero => simp [octets]
-  | succ n ih =>
-    rw [BitVec.toLEBytes, ite_eq_left (by omega), List.take_succ_cons, List.map_cons, octets,
-      ih _ (by omega)]
-    have fit : (b >>> 8).toNat < 2 ^ (w - 8) := by
-      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_lt_iff_lt_mul (by decide),
-        ← Nat.pow_add, Nat.sub_add_cancel (by omega)]
-      exact b.isLt
-    rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt fit,
-      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private def padded (data : Slice Std.U64) (slots : Nat) :=
   data.val.map UScalar.val ++ List.replicate (slots - data.val.length) 1

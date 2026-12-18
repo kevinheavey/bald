@@ -1,0 +1,7 @@
+# Checked movement closure and the two paths that adopt dependents.
+elf-replace-moves initial Closure}::default
+elf-replace-moves request Closure}::include
+elf-replace-moves dependents dependents
+elf-replace-moves adopt adopt
+elf-replace-moves limit MOST_OBJECTS
+elf-replace-moves bytes sooner_bytes

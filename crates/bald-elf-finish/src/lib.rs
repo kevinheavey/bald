@@ -371,6 +371,7 @@ pub fn finish_link_expanded<'link>(
             post_resolution::PostResolutionRequest {
                 options: post_resolution::PostResolutionOptions {
                     no_define_common: args.elf.linking.no_define_common,
+                    executable: !args.elf.output_kind.is_shared() && !args.elf.output_kind.is_relocatable(),
                     why_live: post_resolution::WhyLiveOptions {
                         symbols: &args.elf.diagnostics.why_live,
                         gc_sections: args.elf.layout.gc_sections,

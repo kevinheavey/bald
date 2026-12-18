@@ -19,19 +19,30 @@ theorem length (k : Std.U32) (xs : List Rela) : (stableRows k xs).length = xs.le
   | cons x xs ih =>
     cases h : first k x <;> simp [h] at * <;> omega
 
-private theorem prefixOf (p : Rela → Bool) (xs : List Rela) :
-    let ys := xs.filter p ++ xs.filter (fun x => !p x)
-    ys.takeWhile p = xs.filter p ∧ ys.filter p = xs.filter p := by
-  have a (ys : List Rela) : (ys.filter (fun x => !p x)).takeWhile p = [] := by
-    induction ys with
-    | nil => rfl
-    | cons x ys ih => cases h : p x <;> simp [h, ih]
-  have b (ys : List Rela) :
-      (ys.filter p ++ xs.filter (fun x => !p x)).takeWhile p = ys.filter p := by
-    induction ys with
-    | nil => simp [a]
-    | cons x ys ih => cases h : p x <;> simp [h, ih]
-  exact ⟨b xs, by simp [List.filter_filter]⟩
+private theorem prefixOf {T F : Type} (p : T → Bool) (xs : List T)
+    (fn : core.ops.function.FnMut F T Bool) (c : F)
+    (run : ∀ x, fn.call_mut c x = ok (p x, c))
+    (len : (xs.filter p ++ xs.filter (fun x => !p x)).length ≤ Std.Usize.max) :
+    core.slice.Slice.partition_point fn
+        (Slice.from (xs.filter p ++ xs.filter (fun x => !p x)) len) c =
+      ok (Usize.ofNatCore (xs.filter p).length (by rw [List.length_append] at len; scalar_tac)) := by
+  let s := Slice.from (xs.filter p ++ xs.filter (fun x => !p x)) len
+  have le : (xs.filter p).length ≤ s.val.length := by simp [s]
+  have split (i : Nat) (hi : i < s.val.length) :
+      fn.call_mut c s.val[i] = ok (decide (i < (xs.filter p).length), c) := by
+    rw [run]
+    by_cases h : i < (xs.filter p).length
+    · simp only [s, Slice.from_val, List.getElem_append_left h, decide_eq_true h]
+      rw [(List.mem_filter.mp (List.getElem_mem h)).2]
+    · have right : i - (xs.filter p).length < (xs.filter fun x => !p x).length := by
+        simp [s] at hi
+        omega
+      have miss := (List.mem_filter.mp (List.getElem_mem right)).2
+      simp only [s, Slice.from_val, List.getElem_append_right (by omega : (xs.filter p).length ≤ i)]
+      simp [h]
+      simpa using miss
+  exact core.slice.Slice.partition_point.search_eq fn s c _ le split 0 s.val.length
+    (by simp) (Nat.zero_le _) (by simpa)
 
 abbrev key := Ordered.new.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool
 abbrev pred := Ordered.new.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool
@@ -48,27 +59,22 @@ theorem orderedRows (s : Slice Rela) (k : Std.U32) :
     simp [relrKey, Ordered.new.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool.call_mut,
       first, bne_iff_ne]
     exact ⟨UScalar.eq_of_val_eq, fun h => congrArg UScalar.val h⟩
-  have b : relrKey pred k = first k := by
-    funext x
-    simp [relrKey, Ordered.new.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool.call_mut, first]
   have pa : relrPure key k := by
     unfold relrPure; rw [a]; intro x
     simp [Ordered.new.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaBool.call_mut, first]
     apply Bool.eq_iff_iff.mpr
     simp [bne_iff_ne]
-  have pb : relrPure pred k := by unfold relrPure; rw [b]; intro x; rfl
+  have pb : ∀ x, pred.call_mut k x = ok (first k x, k) := by intro x; rfl
   have cmp : ∀ x y, core.cmp.impls.OrdBool.cmp x y = ok (compare x y) := by intros; rfl
   have len : (stableRows k s.val).length ≤ Std.Usize.max := by rw [Residual.length]; exact s.property
-  have ⟨t, f⟩ := Residual.prefixOf (first k) s.val
   unfold key at a pa
-  unfold pred at b pb
+  unfold pred at pb
   unfold Ordered.new
   simp only [alloc.slice.Slice.sort_by_key, RelrSort.sort, relrBoolSort]
   simp only [a, Bool.not_not, pa, cmp, true_and, forall_const]
   unfold stableRows at len
   rw [dite_eq_left len]
-  simp only [bind_ok, core.slice.Slice.partition_point, pb, b, Slice.from_val, t, f, and_self,
-    ite_true, WP.spec_ok, Ordered.prefix, core.slice.index.Slice.index,
+  simp only [bind_ok, Residual.prefixOf (first k) s.val _ _ pb len, WP.spec_ok, Ordered.prefix, core.slice.index.Slice.index,
     core.slice.index.SliceIndexRangeToUsizeSlice.index]
   simp [stableRows, List.slice, Slice.length]
 

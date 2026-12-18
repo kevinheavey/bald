@@ -38,11 +38,14 @@ impl RegionChecks {
             // as in GNU ld: LLD kept the highest end seen so far, so a
             // section placed below an earlier one reported a spurious
             // overflow (LLD #47197).
-            // LLD also counts sections outside the region (non-SHF_ALLOC ones
-            // at 0); those leave the cursor where it was.
+            // LLD's region also grows by a section placed outside it (below
+            // it: ITCM at 0 in FLASH), from wherever its cursor stands.
             let inside = (region.origin..=region.origin.saturating_add(region.length)).contains(&address);
-            let floor = if overlay || lld && !inside { region.cursor } else { 0 };
-            region.cursor = address.saturating_add(size).max(floor);
+            region.cursor = if lld && !inside {
+                region.cursor.max(address).saturating_add(size)
+            } else {
+                address.saturating_add(size).max(if overlay { region.cursor } else { 0 })
+            };
         } else if !lld {
             region.cursor = region.cursor.max(address);
         }

@@ -23,7 +23,6 @@ for var in "${sources[@]}"; do
     fi
 done
 # Source pins and the generated header model need neither Cargo nor Lean.
-python3 verification/dyn_headers.py --check
 
 out=$(mktemp -d)
 # Join outstanding checks even on an early exit, before removing their inputs.
@@ -37,8 +36,8 @@ if [[ -n "${1:-}" ]]; then
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
         --exe DynVariantTlsReplay --exe DynVariantPltReplay
-        --exe DynMirReplay --exe DynPlaceReplay --exe DynMergeReplay
-        --exe DynOrderReplay --exe DynBackendReplay
+        --exe DynMirReplay --exe DynPlaceReplay --exe DynPlaceScriptReplay --exe DynMergeReplay
+        --exe DynOrderReplay --exe DynWireReplay --exe DynHeadersReplay --exe DynBackendReplay
         --exe DynRuntimeReplay --exe DynMachineReplay --exe DynGlibcReplay --exe DynDtvReplay
         --exe DynCopyReplay --exe DynParityReplay --exe DynPortableReplay --exe DynDsoReplay
         --exe DynHashReplay --exe DynLifecycleReplay --exe DynFlowInputReplay --exe DynThinReplay
@@ -48,7 +47,7 @@ fi
 compile_modules() {
     python3 ../scripts/compile-lean.py "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
-        DynHash DynVersionTypes DynVersion DynResolve DynAbi DynApply DynObject DynGroup \
+        DynHash DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
         DynIfunc DynIfuncElf DynCopy DynMixed DynMixedElf \
         DynSearch DynSearchVerify DynIncremental DynIncrementalPhysical DynWriterMir DynWriter \
@@ -85,7 +84,7 @@ compile_modules() {
         DynRoots DynRootsGc \
         DynScanMir DynScan DynScanInput DynScanSynthetic DynScanFlow DynScanImage \
         DynVariantTls DynVariantImage DynVariantPlt \
-        DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
+        DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll
 }
 
@@ -103,36 +102,13 @@ prepare_mir() {
 }
 
 check_dynamic_mir() {
-    python3 verification/proof_mir.py bald-output-dyn-meta "$out/dyn-writer.mir"
-    python3 verification/dyn_writer.py --mir "$out/dyn-writer.mir" --check --native
-    python3 verification/proof_mir.py bald-layout-dyn-strings "$out/dyn-layout.mir"
-    python3 verification/dyn_layout.py --mir "$out/dyn-layout.mir" --check
+    python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
-    python3 verification/proof_mir.py bald-elf-replace-dynsym "$out/dyn-imports.mir"
-    python3 verification/dyn_imports.py --mir "$out/dyn-imports.mir" --check
-    python3 verification/dyn_emit.py --check
-    python3 verification/dyn_flow.py --check
-    python3 verification/dyn_select.py
-    python3 verification/dyn_index.py
-    python3 verification/dyn_plt_x86.py --check
-    python3 verification/dyn_plt_arch.py --check
-    python3 verification/dyn_tls_layout.py --check
-    python3 verification/dyn_wire.py --replay
-    python3 verification/dyn_archive.py --check
-    python3 verification/dyn_place.py --check
-    python3 verification/dyn_merge.py --check
-    python3 verification/dyn_order.py
-    python3 verification/dyn_backend.py --check
-    python3 verification/dyn_archive_queue.py --check
-    python3 verification/dyn_archive_queue.py --native
-    python3 verification/dyn_place_script.py --check
-    python3 verification/dyn_backend_auth.py --check
-    python3 verification/dyn_scratch.py --check
-    python3 verification/dyn_restart.py --check
-    python3 verification/dyn_lto.py --check
-    python3 verification/dyn_script.py --check
+    python3 verification/dyn_requirements.py
+    python3 verification/dyn_flow_native.py
+    python3 verification/dyn_wire_native.py
+    cargo test --locked -p bald-resolve-extract-drain --test equivalence
     python3 verification/dyn_region.py --check
-    python3 verification/dyn_scan.py --check
     python3 verification/dyn_endian.py
     if [[ -n "${BALD_GLIBC_WAIT_SOURCE:-}" ]]; then
         python3 verification/dyn_futex.py "$BALD_GLIBC_WAIT_SOURCE"
@@ -140,7 +116,6 @@ check_dynamic_mir() {
     if [[ -n "${BALD_LINUX_BINFMT:-}" ]]; then
         python3 verification/dyn_kernel.py "$BALD_LINUX_BINFMT"
     fi
-    python3 verification/dyn_encode.py --mir "$out/dyn-imports.mir" --check
 }
 
 check_dynamic_runtime() {
@@ -170,7 +145,7 @@ check_dynamic_threads() {
 
 check_dynamic_images() {
     cargo build --locked -p bald-elf --features lto
-    python3 verification/dyn_lto.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     # Share this build's exact library paths with the dynamic and static probes.
     cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
@@ -211,9 +186,9 @@ check_dynamic_images() {
     # crates and fixtures in private directories.
     local shard links
     (
-        python3 verification/dyn_shard.py --linker "$linker" --build-exact
+        python3 verification/dyn_shard_native.py --linker "$linker" --build-exact
         python3 verification/dyn_tls_use.py --linker "$linker"
-        python3 verification/dyn_headers.py --linker "$linker"
+        python3 verification/dyn_headers_native.py --linker "$linker"
         python3 verification/dyn_publish.py --linker "$linker"
         python3 verification/dyn_roots.py --linker "$linker"
     ) &
@@ -223,34 +198,34 @@ check_dynamic_images() {
         python3 verification/dyn_demand.py --linker "$linker"
         python3 verification/dyn_proof.py --linker "$linker"
         python3 verification/dyn_mir.py --linker "$linker"
-        python3 verification/dyn_script.py --linker "$linker"
+        python3 verification/dyn_script_native.py --linker "$linker"
         python3 verification/dyn_region.py --linker "$linker"
-        python3 verification/dyn_scan.py --linker "$linker"
+        python3 verification/dyn_scan_native.py --linker "$linker"
         python3 verification/dyn_variant.py --linker "$linker"
     ) &
     links=$!
-    python3 verification/dyn_emit.py --linker "$linker"
+    python3 verification/dyn_emit_native.py --linker "$linker"
     python3 verification/dyn_flow_file.py --linker "$linker"
     python3 verification/dyn_flow_input.py --linker "$linker"
     python3 verification/dyn_index_native.py --linker "$linker"
-    python3 verification/dyn_plt_x86.py --linker "$linker"
+    python3 verification/dyn_plt_x86_native.py --linker "$linker"
     python3 verification/dyn_plt_extra.py --linker "$linker"
-    python3 verification/dyn_plt_arch.py --linker "$linker"
-    python3 verification/dyn_tls_layout.py --linker "$linker"
+    python3 verification/dyn_plt_arch_native.py --linker "$linker"
+    python3 verification/dyn_tls_layout_native.py --linker "$linker"
     python3 verification/dyn_select_native.py --linker "$linker"
-    python3 verification/dyn_archive.py --linker "$linker"
+    python3 verification/dyn_archive_native.py --linker "$linker"
     python3 verification/dyn_gc.py --linker "$linker"
-    python3 verification/dyn_place.py --linker "$linker"
+    python3 verification/dyn_place_native.py --linker "$linker"
     python3 verification/dyn_merge_native.py --linker "$linker"
     python3 verification/dyn_order_native.py --linker "$linker"
-    python3 verification/dyn_backend.py --linker "$linker"
+    python3 verification/dyn_backend_native.py --linker "$linker"
     python3 verification/dyn_gc_comdat.py --linker "$linker"
-    python3 verification/dyn_place_script.py --linker "$linker"
-    python3 verification/dyn_backend_auth.py --linker "$linker"
+    python3 verification/dyn_place_script_native.py --linker "$linker"
+    python3 verification/dyn_backend_auth_native.py --linker "$linker"
     python3 verification/dyn_export.py --linker "$linker"
-    python3 verification/dyn_scratch.py --linker "$linker"
+    python3 verification/dyn_scratch_native.py --linker "$linker"
     python3 verification/dyn_thin.py --linker "$linker"
-    python3 verification/dyn_restart.py --linker "$linker"
+    python3 verification/dyn_restart_native.py --linker "$linker"
     wait "$shard"
     wait "$links"
     python3 verification/dyn_dso.py --linker "$linker"
@@ -317,7 +292,7 @@ fi
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
         LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
-        LinkResolveContract LinkResolveExamples LinkLayout LinkLayoutClosure LinkLayoutThunk \
+        LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkAr LinkConfig LinkInvocation LinkInputs LinkDependencies LinkSnapshot LinkDiscovery LinkPlacement LinkFold LinkUnwind \
         LinkBindingMir LinkBinding LinkRepairMir LinkRepair LinkBindingRepair \
@@ -325,7 +300,7 @@ fi
         LinkAdoptionMir LinkAdoption LinkPrefilterMir LinkPrefilter LinkAllocationMir LinkAllocation \
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
+        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
@@ -334,31 +309,25 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
-python3 verification/link_dispatch.py "$out"
-python3 verification/link_transaction_mir.py "$out"
-python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
-python3 verification/link_rollback_mir.py
-for crate in elf image relr tables spans plan; do
+for crate in elf relr; do
     python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
-python3 verification/proof_mir.py bald-elf-replace "$out/replace.mir"
 wait "$modules"
 # Read the completed MIR and Lean modules in independent groups.
 # The mutation probes and the codec examples use private outputs.
 check_dynamic_mir &
 dynamic_mir=$!
 (
-    python3 verification/link_adoption_mir.py --check
-    python3 verification/link_prefilter_mir.py
-    python3 verification/link_comdat_mir.py --check
-    python3 verification/link_closure_mir.py
+    rustc --edition=2024 --crate-name bald_performance_policy --crate-type=lib \
+        crates/bald-performance-policy/src/lib.rs -o "$out/libbald_performance_policy.rlib"
+    rustc --edition=2024 verification/link_adoption_probe.rs \
+        --extern "bald_performance_policy=$out/libbald_performance_policy.rlib" -o "$out/budget"
+    "$out/budget" | lean -DwarningAsError=true --run verification/LinkAdoptionReplay.lean
+    python3 verification/link_comdat.py
     lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
-    python3 verification/link_cache_wire_mir.py --check
-    python3 verification/link_binding_mir.py --check
-    python3 verification/link_repair_mir.py --check --mutations
-    python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
-        --replace "$out/replace.mir" --tables "$out/tables.mir"
-    python3 verification/link_allocation_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir"
+    python3 verification/link_binding.py
+    python3 verification/link_repair.py
+    scripts/check-link-allocation.sh
 ) &
 link_mir=$!
 (
@@ -367,16 +336,9 @@ link_mir=$!
     "$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
 ) &
 codec=$!
-python3 verification/relr_validate.py --elf "$out/elf.mir" --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_decode_image.py --elf "$out/elf.mir" --image "$out/image.mir" --check --mutations
-python3 verification/relr_decode_mir.py --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_decode_tables.py --mir "$out/relr.mir" --check --mutations
-python3 verification/relr_edit_mir.py --mir "$out/relr.mir" --check
-python3 verification/relr_order_mir.py --tables "$out/tables.mir" --elf "$out/elf.mir" --check
-python3 verification/relr_sparse_mir.py --mir "$out/tables.mir" --check
-python3 verification/relr_encode_mir.py --check
-python3 verification/relr_settle_mir.py --check
-python3 verification/relr_emit_mir.py --check
+text_check="$PWD/verification/RelrValidateText.lean"
+(cd "$out" && lean -DwarningAsError=true "$text_check")
+python3 verification/relr_native.py
 wait "$dynamic_mir"
 wait "$link_mir"
 wait "$codec"

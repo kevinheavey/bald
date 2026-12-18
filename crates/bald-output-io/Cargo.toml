@@ -23,7 +23,6 @@ bald-special-output.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-libc.workspace = true
 tempfile.workspace = true
 rayon.workspace = true
 
@@ -37,3 +36,6 @@ rayon.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["fs"] }

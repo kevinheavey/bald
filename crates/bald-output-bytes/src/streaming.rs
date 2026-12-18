@@ -1,32 +1,29 @@
-use std::arch::x86_64::{_mm_sfence, _mm512_loadu_si512, _mm512_stream_si512};
+use std::arch::x86_64::{__m512i, _mm_sfence, _mm512_stream_si512};
 
-/// Caller proves AVX512F support and equally sized, disjoint byte slices.
+/// The caller checks AVX-512F support and equal lengths.
 #[target_feature(enable = "avx512f")]
-pub(super) unsafe fn copy(dst: &mut [u8], src: &[u8]) {
-    let len = src.len();
-    let leading = ((64 - (dst.as_ptr() as usize & 63)) & 63).min(len);
-    dst[..leading].copy_from_slice(&src[..leading]);
-    let mut at = leading;
-    // SAFETY: the prefix aligns dst+at to 64 bytes. Both loops require a
-    // complete stripe in both equal-length slices. Full cache-line writes
-    // are disjoint from the ordinary prefix and tail copies.
-    unsafe {
-        while len - at >= 256 {
-            for lane in 0..4 {
-                let offset = at + lane * 64;
-                let value = _mm512_loadu_si512(src.as_ptr().add(offset).cast());
-                _mm512_stream_si512(dst.as_mut_ptr().add(offset).cast(), value);
-            }
-            at += 256;
-        }
-        while len - at >= 64 {
-            let value = _mm512_loadu_si512(src.as_ptr().add(at).cast());
-            _mm512_stream_si512(dst.as_mut_ptr().add(at).cast(), value);
-            at += 64;
+pub(super) fn copy(dst: &mut [u8], src: &[u8]) {
+    let (head, lines, tail) = bytemuck::pod_align_to_mut::<u8, __m512i>(dst);
+    let (src_head, rest) = src.split_at(head.len());
+    let (body, src_tail) = rest.split_at(size_of_val(lines));
+    head.copy_from_slice(src_head);
+    // Load four lines before the first store. Interleaving reads and
+    // writes can stall when the destination is just ahead of the source
+    // within their respective pages.
+    let (dst_groups, dst_rest) = lines.as_chunks_mut::<4>();
+    let (src_groups, src_rest) = body.as_chunks::<64>().0.as_chunks::<4>();
+    for (dst, src) in dst_groups.iter_mut().zip(src_groups) {
+        let values: [__m512i; 4] = bytemuck::cast(*src);
+        for (to, value) in dst.iter_mut().zip(values) {
+            // SAFETY: each exclusive __m512i is a complete, aligned cache line.
+            unsafe { _mm512_stream_si512(to, value) };
         }
     }
-    // Complete the weakly ordered streaming stores before subsequent output
-    // repairs, checksums, or publication observe this copy.
+    for (to, from) in dst_rest.iter_mut().zip(src_rest) {
+        // SAFETY: each exclusive __m512i is a complete, aligned cache line.
+        unsafe { _mm512_stream_si512(to, bytemuck::cast(*from)) };
+    }
+    // Finish streaming writes before ordinary stores or publication.
     _mm_sfence();
-    dst[at..].copy_from_slice(&src[at..]);
+    tail.copy_from_slice(src_tail);
 }

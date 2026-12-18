@@ -810,7 +810,9 @@ pub fn update_output_size(
         }
         return;
     }
-    output.flags = bald_elf_types::SHF_WRITE
+    // LLD keeps the write permission it inherited from the section before:
+    // padding after code is read-only rather than making code writable.
+    output.flags = if script.lld { output.flags & SHF_WRITE } else { SHF_WRITE }
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
     // The declared READONLY type still applies (GNU ld PR 30875).
@@ -825,11 +827,14 @@ pub fn update_output_size(
     }
     output.sh_type = if (relocatable || size == 0) && output.name.starts_with(b".note") {
         bald_elf_types::SHT_NOTE
-    } else if size == 0 || description.nonalloc {
-        bald_elf_types::SHT_PROGBITS
+    } else if size == 0 || description.nonalloc || script.lld && filled(description) {
+        bald_elf_types::SHT_PROGBITS // LLD writes a filled description's space out
     } else {
         bald_elf_types::SHT_NOBITS
     };
+}
+fn filled(o: &bald_script_sections::OutputSection) -> bool {
+    o.fill.is_some() || o.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Fill(_)))
 }
 /// PHDR state sees real zero-sized inputs even when their headers disappear.
 /// KEEP also retains their empty LOAD anchor. Record these already-known facts

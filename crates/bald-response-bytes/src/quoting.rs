@@ -15,24 +15,44 @@ struct Step {
     literal: Option<u8>,
 }
 
-// A single classification handles ordinary bytes (including all UTF-8
-// continuation bytes) without consulting quote state or loading lookahead.
-const POSIX_SYNTAX: [bool; 256] = {
-    let mut table = [false; 256];
+/// The same classification drives plain span scanning and quoted decoding.
+/// Non-ASCII bytes, including all UTF-8 continuation bytes, are plain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PosixByte {
+    Plain,
+    Space,
+    Syntax,
+}
+
+const fn classify(gnu: bool) -> [PosixByte; 256] {
+    let mut table = [PosixByte::Plain; 256];
     let mut i = 0;
-    let syntax = b" \t\r\n\x0b\x0c\"'\\";
-    while i < syntax.len() {
-        table[syntax[i] as usize] = true;
+    while i < table.len() {
+        let byte = i as u8;
+        if response_whitespace(byte, gnu) {
+            table[i] = PosixByte::Space;
+        } else if matches!(byte, b'"' | b'\'' | b'\\') {
+            table[i] = PosixByte::Syntax;
+        }
         i += 1;
     }
     table
-};
+}
+
+#[inline]
+pub fn posix_byte_kind<const GNU: bool>(byte: u8) -> PosixByte {
+    const GNU_BYTES: [PosixByte; 256] = classify(true);
+    const POSIX_BYTES: [PosixByte; 256] = classify(false);
+    let table = if GNU { &GNU_BYTES } else { &POSIX_BYTES };
+    table[usize::from(byte)]
+}
 
 fn posix_step<const GNU: bool>(quote: &mut Quote, byte: u8, next: impl FnOnce() -> Option<u8>) -> Step {
-    if !POSIX_SYNTAX[usize::from(byte)] {
+    let kind = posix_byte_kind::<GNU>(byte);
+    if kind == PosixByte::Plain {
         return Step { consumed: 1, literal: Some(byte) };
     }
-    if *quote == Quote::Unquoted && response_whitespace(byte, GNU) {
+    if *quote == Quote::Unquoted && kind == PosixByte::Space {
         return Step { consumed: 0, literal: None };
     }
     if byte == b'\\' {

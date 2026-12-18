@@ -10,6 +10,15 @@ bald_id::define_u32_id! {
     pub struct SymbolId;
 }
 
+/// Only actual MSVC compiler contributions use LINK's COMDAT rules.
+/// Per-file conversion preserves input order. One combined object is
+/// compared last and takes priority over a native pick-any definition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsvcCodegen<T> {
+    Combined(T),
+    PerFile,
+}
+
 pub const IMAGE_FILE_MACHINE_UNKNOWN: u16 = 0;
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 pub const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;

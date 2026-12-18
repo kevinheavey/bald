@@ -477,6 +477,9 @@ path = "tests/macho/import_relink.rs"
 name = "macho_import_policy"
 path = "tests/macho/import_policy.rs"
 
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["fs", "resource", "signal", "user"] }
+
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc.workspace = true
 nix = { workspace = true, features = ["process", "resource"] }

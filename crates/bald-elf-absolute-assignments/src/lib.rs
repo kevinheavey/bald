@@ -411,7 +411,8 @@ impl BaseEnv for At<'_, '_, '_> {
             return match self.probe.values.borrow()[index].section()?.clone() {
                 SymbolSection::Absolute => None,
                 // A location symbol is an address inside a section (GNU ld PR 32867), as in layout.
-                SymbolSection::Dot if self.in_section() && self.location(name) => None,
+                // GNU reads a top-level dot symbol as a number, as layout does.
+                SymbolSection::Dot if !self.in_section() || self.location(name) => None,
                 SymbolSection::Dot => Some(SectionRef::Output(u32::MAX)),
                 SymbolSection::DotIn(section)
                 | SymbolSection::Section(section)

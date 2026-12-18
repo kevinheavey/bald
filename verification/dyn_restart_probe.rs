@@ -60,8 +60,18 @@ fn main() {
                 let symbols = [if bit(11) { LazySym::StrongUndef(names[key]) } else { syms[key] }];
                 chosen.note_lld_definitions(1, (&symbols, &metadata[key..=key], &[Some(entry)]));
             }
-            let sorted = !bit(7) || !bit(10);
-            // CONTROLLER
+            struct Selection {
+                order: [usize; 2],
+            }
+            let ld_lld = bit(0);
+            let selected = Selection { order: [usize::from(bit(7) && bit(10)), 0] };
+            let retry = if include!("lld.rs") {
+                2
+            } else if include!("gnu.rs") {
+                3
+            } else {
+                0
+            };
             let mode = if chosen.lld_watch() {
                 1
             } else if chosen.lld_order() {

@@ -9,17 +9,15 @@ const CHILD: &str = "BALD_WASM_ARGS_STDOUT_CHILD";
 /// writes, and is restored so the test harness can report.
 #[test]
 fn child_writes_to_full_stdout() {
-    use std::os::fd::AsRawFd;
+    use nix::unistd::dup2_stdout;
+    use std::os::fd::AsFd as _;
     let Some(option) = std::env::var_os(CHILD) else { return };
     let option = option.into_string().unwrap();
     let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
-    // SAFETY: plain descriptor duplication; this child process has no other
-    // threads writing to stdout while fd 1 is redirected.
-    let saved = unsafe { libc::dup(1) };
-    assert!(saved >= 0 && unsafe { libc::dup2(full.as_raw_fd(), 1) } == 1);
+    let saved = std::io::stdout().as_fd().try_clone_to_owned().unwrap();
+    dup2_stdout(&full).unwrap();
     let result = std::panic::catch_unwind(|| parse(&[&option], false).map(|_| ()));
-    // SAFETY: as above, restoring the saved descriptor.
-    assert!(unsafe { libc::dup2(saved, 1) } == 1 && unsafe { libc::close(saved) } == 0);
+    dup2_stdout(&saved).unwrap();
     let error = result.expect("no panic").expect_err("writing to /dev/full must fail");
     assert!(format!("{error:#}").contains("cannot write command output"), "{error:#}");
     eprintln!("CHILD-REPORTED-ERROR");

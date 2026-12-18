@@ -67,18 +67,24 @@ impl VeneerLayout<'_, '_> {
     }
 
     /// Anchor an insertion independently of provisional script offsets.
+    /// LLD keeps a thunk with the inputs before it: past the last input
+    /// with payload, an empty orphan input there (after a script's
+    /// trailing `_etext = .`) does not take it.
     pub fn insertion_anchor(&self, output: OutputSectionId, position: u64) -> Option<(usize, usize, u64)> {
-        self.placements
-            .iter()
-            .enumerate()
-            .flat_map(|(file, placements)| {
-                placements.iter().enumerate().filter_map(move |(index, p)| {
-                    (p.out_sec.output_section() == Some(output) && p.offset <= position)
-                        .then_some((p.offset, file, index))
-                })
+        let inputs = || {
+            self.placements.iter().enumerate().flat_map(move |(file, placements)| {
+                (placements.iter().enumerate())
+                    .filter(move |(_, p)| p.out_sec.output_section() == Some(output))
+                    .map(move |(index, p)| (p.offset, file, index))
             })
-            .max_by_key(|&(offset, _, _)| offset)
-            .map(|(offset, file, index)| (file, index, position - offset))
+        };
+        let tail = self.lld && inputs().all(|(offset, ..)| offset <= position);
+        let below = |strict: bool| {
+            (inputs().filter(|&(offset, ..)| offset < position || !strict && offset == position))
+                .max_by_key(|&(offset, _, _)| offset)
+                .map(|(offset, file, index)| (file, index, position - offset))
+        };
+        tail.then(|| below(true)).flatten().or_else(|| below(false))
     }
 
     /// The architecture, as a diagnostic names it.
@@ -366,6 +372,9 @@ pub fn file_calls(
                             bald_arm_symbol_state::place_policy(files, layout.resolution, layout.lld, file_idx, sym)
                         })
                         .flatten()
+                        // GNU ld's stub reaches an absolute or script target
+                        // in the state its value's Thumb bit names.
+                        .filter(|&caller| layout.lld || caller)
                         .map(|caller| {
                             let bytes = obj.section_bytes(shndx).unwrap_or_default();
                             let at = rela.r_offset as usize;

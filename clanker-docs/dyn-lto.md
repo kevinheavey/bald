@@ -6,13 +6,19 @@ and which definitions the plugin must keep for native or dynamic users.
 
 ## Decisions checked in Lean
 
-[DynLto](../verification/DynLto.lean) uses the plugin ABI numbers and
-a [projection](../verification/DynLtoMir.lean) of the 130 blocks of
-`bald_lto_resolution::resolve_one`. The translator reads branch targets,
-switch arms and stored answer constants from normal development MIR.
-All 51 switches have an edge-swap control. The model supplies the meanings
-of the local predicates and lookups at each join. A separate body hash
-catches changes to instructions outside that interpretation.
+[DynLto](../verification/DynLto.lean) uses the same
+[contracts](../verification/DynLtoMir.lean) as the
+[Aeneas proof](../verification/aeneas/control/LtoDecision.lean).
+The fork extracts all 153 normal ULLBC blocks of
+`bald_lto_resolution::resolve_one`, its closures and the nine plugin ABI
+constants. Lean follows both successors of Boolean branches and all arms
+of the kind, visibility and winner matches. It proves nineteen equations
+between joins for arbitrary predicate results and discriminants. The
+model supplies the meanings of the field reads, comparisons and lookups.
+The compiler output is pinned, including instructions outside those
+equations. Removing any one block breaks a projection. Exchanging the
+first and last destinations of each of the 51 switches changes an
+observed answer for some inputs.
 
 * `strongest` proves membership and dominance over every candidate in
   an arbitrary nonempty IR list. Loaded files dominate probes. Rank
@@ -42,7 +48,7 @@ and the total number of answers.
 
 The [Rust probe](../verification/dyn_lto_probe.rs) invokes the public
 resolution API for 9,600 two-claim cases, including 94 duplicate errors.
-The [native harness](../verification/dyn_lto.py) makes 24 shared objects
+The [native harness](../verification/dyn_lto_native.py) makes 24 shared objects
 from real slim GCC LTO members in two archive orders, GNU and LLD modes,
 a version script, excluded libraries and ordinary exports. A forwarding
 wrapper saves GCC's resolution input before invoking the real tool.
@@ -57,9 +63,9 @@ With modules on `LEAN_PATH`, GCC 14, the GCC plugin, GNU binutils and
 the repository toolchain, run from the checkout.
 
 ```sh
-python3 verification/dyn_lto.py --check
+scripts/check-aeneas.sh /path/to/aeneas
 cargo build --locked -p bald-elf --features lto
-python3 verification/dyn_lto.py --linker target/debug/bald-elf
+python3 verification/dyn_lto_native.py --linker target/debug/bald-elf
 ```
 
 ## Boundaries

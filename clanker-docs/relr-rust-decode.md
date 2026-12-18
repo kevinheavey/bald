@@ -19,37 +19,26 @@ It recovers the RELR directory, decoded sites and signed addends. It
 also checks [one edit](#editing-the-reopened-table), [repeated RELR
 edits](#repeated-relr-edits) and [mixed edits with sparse or whole-table
 RELA publication](#mixed-edits) in Lean 4.36 without the Python translators.
-The Lean 4.12 checks also inspect the sparse iterator graph and schedules.
+The Lean 4.12 checks cover the independent history and schedules.
 
 ## What is compiled
 
-The [proof script](../scripts/check-relr-proof.sh) asks the workspace
-Rust compiler for MIR from three actual library crates. Three narrow
-translators consume that MIR. They regenerate Lean definitions in memory
-and require equality with the definitions used by the kernel.
+The [functional check](../scripts/check-relr-aeneas.sh) translates the
+production reader and editor slices, including the public encoder.
+[The graph check](../scripts/check-aeneas.sh) uses the same fork on
+complete workspace functions in the ELF, image, RELR and tables crates.
+[Tables.lean](../verification/aeneas/control/Tables.lean) follows the
+first matching segment, dynamic scan, decoder loops and both rollback
+paths. A changed graph or operand requires review.
 
-| Translator | Rust bodies | Scope |
-| --- | ---: | --- |
-| [Decoder](../verification/relr_decode_mir.py) | 5 | Cursor initialization and read, bitmap construction and iteration, the two loops of `decode` |
-| [Table](../verification/relr_decode_tables.py) | 8 | `Tags::read`, `table`, `relatives` and five closures |
-| [Image](../verification/relr_decode_image.py) | 14 | `span`, three integer reads, `Segment::read`, `Elf::offset_of`, `Image::deref`, `Dynamic::get`, directory selection and scanning, including their closures |
-
-The decoder translator follows basic blocks and symbolically evaluates
-integer operations, state updates, option branches and arithmetic
-assertions. For the loops and larger library expressions, the translators
-recognize structured regions from the graph. They check operand bindings,
-captures, normal successor edges, loop back edges, early returns, pushes,
-drops and projections. Constants and selected fields become operands in
-the generated program. Rust names some imported constants without their
-definitions in MIR. The translators check those definitions and named
-field indices against the corresponding source declarations.
-
-The 51 translation controls change the input **MIR**. Twenty-four check
-that supported changes alter specific expressions in the generated
-program. Twenty-seven require the translator to reject an unsupported
-change, such as routing a push to the wrong loop, reversing a checked
-slice or using the wrong byte order. They test the translation boundary
-separately from mutations of production Rust checked with Kani.
+[The native checks](../verification/relr_native.py) run the production
+decoder, reader and editor against the [standalone contracts](../verification/RelrTableProbe.lean).
+They check empty and malformed input, bitmap widths and cursor overflow,
+both tag destinations, signed addends and whole write queues on success
+and refusal. Twenty-one reader and routing mutations and eleven edits
+to staging, encoding or publication must produce different answers.
+Seven independent [kernel certificates](relr-validate.md) still check
+the exact workspace MIR for the edit path.
 
 ## Decoder contract
 
@@ -87,13 +76,13 @@ Run `scripts/check-relr-aeneas.sh ../aeneas` from Bald after
 It extracts the Rust reader from `Bitmap` through `relatives` together
 with the ELF readers, RELR editor and the RELA paths described below.
 It checks both overflow modes and audits the resulting theorems and
-translated entry points for extra axioms. The pinned fork warns about
-missing iterator methods. This script supplies local Lean definitions
-for [position](../verification/aeneas/RelrPlanStd.lean),
+translated entry points for extra axioms. The fork implements `Iterator::position`
+and proves how it searches a fresh slice for a pure predicate.
+The script supplies local Lean definitions for
 [flat_map and partition](../verification/aeneas/RelrRelaStd.lean).
 This path trusts the compiler, Charon, Aeneas and its standard library
 models. It imports the shared codec and [size bounds](../verification/RelrDecodeBounds.lean)
-without using the Python-generated decoder.
+directly from the standalone proofs.
 
 [RelrBits](../verification/aeneas/RelrBits.lean) relates the actual
 trailing-zero operation to the first set bit. Each iteration shortens
@@ -450,8 +439,8 @@ request. A failed Rust call can still have writes in its temporary queue.
   Extraction keeps each candidate’s hash and two source positions.
   [rebuildEq](../verification/aeneas/RelrRetell.lean) uses the result
   to filter and renumber rows after TLS edits. The [library contracts](../verification/aeneas/RelrPlanStd.lean)
-  cover vector extension and retention, slice head lookup and position
-  search from the start of a slice. The proofs check callback purity.
+  cover vector extension and retention. Slice head lookup and position
+  search use the fork’s library. The proofs check callback purity.
 * [orderedRows](../verification/aeneas/RelrOrder.lean) checks the Rust
   sort key and split predicate. The [library contracts](../verification/aeneas/RelrOrderingStd.lean)
   assume stable Boolean sorting and partition search on a partitioned
@@ -542,7 +531,7 @@ simulation and gives an independent comparison.
 ## Reading physical records
 
 [`RustImage.image_exact`](../verification/RelrRustDecodeImage.lean)
-checks the generated image helpers under the load-map conditions.
+checks the standalone image helpers under the load-map conditions.
 Each complete dynamic row contributes its own starting offset, tag and
 value until the first null. Duplicate keys select the earliest row.
 The logical directory uses **value** offsets, eight bytes beyond the
@@ -572,12 +561,13 @@ for Rust slices on the target. The checks are for the relative-only
 little-endian x86-64 fixture format described in the
 [file proof](relr-files.md).
 
-## Python translation trust boundary and reproduction
+## Trust boundary and reproduction
 
-The kernel checks the generated Lean programs. The Python translations,
-the pinned compiler's textual MIR format and its correspondence to
-executed Rust remain trusted. The compiler runs in the development
-profile with overflow assertions. Optimizer and machine-code
+The kernel checks the functional translation and the history proofs.
+The Rust compiler, Charon, Aeneas, the selected harness boundaries
+and the extraction of the production graphs remain trusted.
+
+Optimizer and machine-code
 correctness, allocation, unwinding and the standard library contracts
 for slices, byte conversion, iterators, options, results and vectors
 are outside the proof. The header loop and the connection between
@@ -587,17 +577,7 @@ using ELF64 offsets and strides. They do not translate all of
 architecture handling. The 64-bit host assumption and the size
 hypotheses matter for the arithmetic assertions.
 
-From the repository root run `scripts/check-relr-proof.sh` with the pinned
-compiler and Lean 4.12.0. To check just this translation boundary each
-of the following commands builds its own MIR.
-
-```sh
-python3 verification/relr_decode_mir.py --check --mutations
-python3 verification/relr_decode_tables.py --check --mutations
-python3 verification/relr_decode_image.py --check --mutations
-```
-
-The integrated script shares compiler output between checks. To inspect
-an intentional Rust change, use the affected translator's `--write` mode,
-review the generated Lean diff and rerun the kernel checks. An unknown
-control-flow shape requires a reviewed translation rule first.
+Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
+with the [pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
+Run `scripts/check-relr-proof.sh` with the workspace compiler and Lean 4.12.0
+for the independent history, kernel certificates and native witnesses.

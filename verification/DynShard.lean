@@ -1,18 +1,11 @@
 import DynMerge
 import DynPlace
+import DynShardMir
 
 /-! File-local parallel packing followed by ordered output chunk placement.
 Stronger alignment later in a local chunk affects its first byte too. -/
 namespace Relr.Dynamic.Shard
 open Merge
-
--- Projected from bald-layout-bin-merge-core MIR by dyn_shard.py.
-namespace Mir
-def shard (n h : Nat) := (h >>> 32) &&& (n-1)
-def word (off : Nat) (owned : Bool) := off ||| (if owned then 2^31 else 0)
-def hit (same strict : Bool) (off a : Nat) (left right : List Nat) : Bool :=
-  (if same then (if strict then (if off &&& (a-1) == 0 then (if left == right then true else false) else false) else (if left == right then true else false)) else false)
-end Mir
 
 abbrev Chunk := List Claim
 

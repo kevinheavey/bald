@@ -9,7 +9,7 @@ use bald_test_support_host_tools::elf_image::{Image, SHT_NOBITS};
 use bald_test_support_host_tools::elf_symbols::PT_LOAD;
 use bald_test_support_host_tools::gnu_ld;
 use bald_test_support_lld::{Flavor, reference_lld_path};
-use std::os::unix::process::CommandExt as _;
+use nix::sys::resource::Resource;
 use std::path::Path;
 use std::process::Command;
 
@@ -60,22 +60,15 @@ fn link(t: &AsmLinks, linker: &Path, bits: u32, success: bool, threads: Option<u
         command.args(["-m", "elf_i386"]);
     }
     command.current_dir(t.path("")).env("BALD_CACHE", cache).args(["-T", "script.ld", "a.o", "-o", "out"]);
-    // SAFETY: setrlimit is async-signal-safe.
-    unsafe {
-        command.pre_exec(|| {
-            for (resource, value) in [
-                (libc::RLIMIT_AS, 2 << 30),
-                (libc::RLIMIT_FSIZE, 16 << 20),
-                (libc::RLIMIT_CPU, 5),
-                (libc::RLIMIT_CORE, 0),
-            ] {
-                if libc::setrlimit(resource, &libc::rlimit { rlim_cur: value, rlim_max: value }) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        });
-    }
+    bald_test_support_drivers::child_limits(
+        &mut command,
+        &[
+            (Resource::RLIMIT_AS, 2 << 30),
+            (Resource::RLIMIT_FSIZE, 16 << 20),
+            (Resource::RLIMIT_CPU, 5),
+            (Resource::RLIMIT_CORE, 0),
+        ],
+    );
     let output = command.output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let why = format!("{bits}-bit {}: {stderr}", linker.display());

@@ -71,16 +71,7 @@ fn a_new_name_keeps_the_note_where_there_is_a_write_generation() {
 /// Whether `directory` is on APFS, which keeps write generations.
 #[cfg(target_os = "macos")]
 fn apfs(directory: &std::path::Path) -> bool {
-    use std::os::unix::ffi::OsStrExt as _;
-    let path = std::ffi::CString::new(directory.as_os_str().as_bytes()).unwrap();
-    // SAFETY: a NUL-terminated path and a zeroed statfs the call fills.
-    let mut info: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: as above.
-    if unsafe { libc::statfs(path.as_ptr(), &raw mut info) } != 0 {
-        return false;
-    }
-    // SAFETY: statfs NUL-terminates the type name.
-    unsafe { std::ffi::CStr::from_ptr(info.f_fstypename.as_ptr()) }.to_bytes() == b"apfs"
+    nix::sys::statfs::statfs(directory).is_ok_and(|info| info.filesystem_type_name() == "apfs")
 }
 
 #[cfg(not(target_os = "macos"))]

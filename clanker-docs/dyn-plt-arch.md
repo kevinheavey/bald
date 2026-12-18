@@ -35,20 +35,30 @@ does not claim that a short form exists for every distant slot.
 
 ## Production connection
 
-[The extractor](../verification/dyn_plt_arch.py) reads the Rust PLT
-writers, split IBT and retpoline paths, and architecture-specific
-encoding helpers. It pins the normalized function bodies and selected
-LoongArch templates. Changes to those inputs require review. It extracts
-opcode and field constants into
-[DynPltArchRust.lean](../verification/DynPltArchRust.lean). The
-translation uses integer arithmetic for the relevant fields. A k-bit
-mask becomes reduction modulo 2^k, a right shift becomes Euclidean
-division, and insertion into a cleared field becomes addition.
-The disjoint field layout, selection of expressions, casts and
-normalization of wrapping arithmetic are part of the trusted projection.
-Lean proves the equations for the resulting definitions. The extractor
-is a specialized source translation and does not verify the Rust
-compiler, borrow semantics or surrounding output buffer management.
+[The integer formulas](../verification/DynPltArchRust.lean) are shared by
+the decoding proofs, Aeneas checks and native replay. The functional
+proofs use Rust lowered by Charon and translated by Aeneas.
+
+* [RISC-V](../verification/aeneas/DynPltRiscv.lean) covers both patchers
+  when the signed high-field addition fits.
+  [LoongArch](../verification/aeneas/DynPltLoong.lean) covers all four
+  words and wrapping page arithmetic.
+* [ARM](../verification/aeneas/DynPltArm.lean) checks the AArch64 ADRP,
+  LDR and ADD closures for addresses below 2^63, and the ARM32 rotated
+  immediate encoder for a shifted byte. The surrounding far-branch
+  search remains a control and replay check.
+* [PowerPC and i386](../verification/aeneas/DynPltPower.lean) covers
+  adjusted halves, the branch to the tail and the lazy retpoline slot.
+  [SPARC](../verification/aeneas/DynPltSparc.lean) covers both entry
+  forms when the saved PC fits. [s390x](../verification/aeneas/DynPltS390.lean)
+  covers the signed halfword displacement.
+
+The [control manifest](../verification/aeneas/control/plt-arch.txt)
+selects the writers, templates and helpers. Lean checks their typed
+operands, branches and selected arithmetic paths against the shared
+formulas. These checks use supplied inputs, helper contracts and
+representative addresses, including negative displacements and carries.
+They do not prove the entire output loop or memory writes.
 
 Two comparisons check the projection against concrete production code.
 
@@ -67,21 +77,17 @@ Two comparisons check the projection against concrete production code.
   JUMP_SLOT, then checks actual instruction words and effective
   addresses. This covers 24 linked files including both ARM long
   variants and split IBT and retpoline i386 executables. One changed
-  instruction or displacement in each file must fail. Separate source
-  controls alter 15 writer inputs and require both the source pin and
-  generated projection to change.
+  instruction or displacement in each file must fail. Separate Aeneas
+  checks alter 17 instruction fields, templates or operands and also
+  reverse selected branches.
 
 ## Run
 
-With Lean modules compiled on LEAN_PATH, the normal Cargo build
-environment and GNU readelf on PATH, run the following from the repository
-root. The linker run includes the source check.
+Run the [fork check](aeneas.md) from the repository root. The separate
+native replay needs GNU readelf, the Cargo build environment and
+`DynPltArch` and `DynParityProof` compiled on LEAN_PATH.
 
 ```sh
-python3 verification/dyn_plt_arch.py --check
-python3 verification/dyn_plt_arch.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_plt_arch_native.py --linker target/debug/bald-elf
 ```
-
-To regenerate after reviewing a writer change and updating the source
-pin, run the script without arguments. Compile `DynPltArchRust` before
-`DynPltArch`. The file replay also imports `DynParityProof`.

@@ -58,7 +58,7 @@ Entries for unrelated tags can be interleaved in any order.
 
 * `insert` preserves this invariant when placing an owner in the first
   gap. For other tags the visible run may grow, but all their entries
-  were already visible. `first` reduces the MIR comparison along this
+  were already visible. `first` reduces the occupied-slot comparison along this
   walk to the first compatible owner in the current insertion order.
 * `gap_order` proves that cutting the walk at an empty slot preserves
   every tag's order. `growth` rebuilds into twice the capacity, inserting
@@ -119,15 +119,18 @@ This abstracts away the initialized contents of empty slots.
 
 ## Production checks
 
-[The harness](../verification/dyn_shard.py) checks development MIR for
-`shard_of`, `DEDUP_OWNED`, `dedup_result`, `Table::get_or_insert` and
-`Table::grow`. It projects the shift, mask, ownership encoding and
-occupied-slot decisions. Swapping any of five production switches or
-four reference switches changes the projection. Fingerprints cover
-the reviewed bodies, including the growth loops. Production uses
-`MaybeUninit<Slot>`. The checker also inspects the occupied branch,
-the slot write before the bitmap update and the read on the occupied
-path. The Rust initialization invariant remains a review obligation.
+Run `scripts/check-aeneas.sh /path/to/aeneas` with the [pinned fork](aeneas.md).
+[Functional proofs](../verification/aeneas/DynShardRefines.lean) check
+`shard_of` for positive shard counts and `dedup_result` including
+`DEDUP_OWNED` for offsets below 2³¹. The
+[lookup proofs](../verification/aeneas/control/ShardGuards.lean) recover
+the two occupied-slot decisions from typed operands and normal control
+flow. They use the same [predicates](../verification/DynShardMir.lean)
+as the standalone proofs. [Path checks](../verification/aeneas/control/ShardPaths.lean)
+follow each probe and growth loop through one iteration. They check that
+`assume_init_ref` is on the occupied path and that a slot write precedes
+the bitmap update. The checks reject 19 reversed switches and 42 changed
+operands. The Rust initialization invariant remains a review obligation.
 
 [The Rust probe](../verification/dyn_shard_probe.rs) records 1,788
 decisions per configuration, including 596 operations with identical
@@ -145,14 +148,14 @@ addresses, and rejects 32 changed payloads. With a reference linker it
 also requires byte-for-byte agreement on these complete images.
 
 Run `scripts/check-relr-proof.sh --dynamic` for the dynamic suite. For
-targeted replay, compile `DynShard` and `DynShardPool` after `DynMerge`
+targeted replay, compile `DynShardMir`, `DynShard` and `DynShardPool` after `DynMerge`
 and `DynPlace`, then `DynProbe`, `DynFastProbe`, `DynProbeBits` and
 `DynPhysicalProbe`. Replay also imports `DynFlowInput`. With the
 modules on `LEAN_PATH`, run from the checkout.
 
 ```sh
 cargo build --locked --no-default-features -p bald-elf
-python3 verification/dyn_shard.py --linker target/debug/bald-elf --build-exact
+python3 verification/dyn_shard_native.py --linker target/debug/bald-elf --build-exact
 ```
 
 The harness copies the crates into a temporary workspace and substitutes
@@ -162,8 +165,7 @@ to supply a prebuilt reference. Omitting both options still runs both
 Rust probes and checks the production images against Lean.
 
 The proof script supplies `BALD_ELF_ARTIFACTS` from the same run's Linux
-build without default features. Both MIR checks and both probes still
-use their respective Cargo workspaces. For the reference executable,
+build without default features. Both native probes use their respective Cargo workspaces. For the reference executable,
 the [private builder](../verification/link_observed_build.py) recompiles
 `bald-layout-bin-merge-core` from the substituted sources and rebuilds
 its transitive callers through `bald-elf`. It reads the remaining libraries
@@ -181,8 +183,8 @@ The executable model picks the first eligible owner. Rust's ordinary hash table 
 choose another eligible copy if multiple alignments forced duplicates.
 The proof checks arbitrary natural byte values and positions. Production
 still needs its size limits, valid source ranges and storage lifetimes.
-The MIR translator and semantics assigned to field loads and equality
-calls are trusted. The direct growth proof models the Rust loop and
+The compiler, Charon, Aeneas and the meanings assigned to field loads
+and equality calls are trusted. The direct growth proof models the Rust loop and
 uses optional entries. The bitmap argument is separate. Detailed Rust
 indexing, allocation and machine overflow checks,
 scan and cache construction, unsafe parallel writes, GC compaction,

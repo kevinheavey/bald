@@ -65,16 +65,33 @@ the default direct table’s hash pairs and lengths.
 
 ## Production correspondence and replay
 
-[The extractor](../verification/dyn_merge.py) checks 31 normal MIR
-bodies from ten crates, including the serial and parallel packing paths,
-compatibility checks, sorting and incremental placement. It translates
-the packing arithmetic and slot constants from MIR, and the name, rank
-and NOP tables from the corresponding Rust source into
-[DynMergeRust](../verification/DynMergeRust.lean). Eight independent
-changes alter generated expressions. The MIR pins detect drift in the
-reviewed control flow, including the legacy constructor and destructor
-array type adjustment and its section-name lookup. The translator, surrounding control skeleton,
-iterator operations and compiler remain trusted.
+Aeneas checks the [section contract](../verification/DynMergeRust.lean)
+against the production code in two ways.
+
+* [Functional proofs](../verification/aeneas/DynMergeRefines.lean) cover
+  the dot boundary in section names, trap padding, and the actual call
+  from slot selection through the incremental growth calculation.
+  [The slot proof](../verification/aeneas/DynSlotRefines.lean) includes
+  zero, the final half rung and the unpadded fallback for oversized
+  requests. The proofs quantify over byte slices and machine integers.
+* [The control manifest](../verification/aeneas/control/merge.txt)
+  selects bodies, closures and constants from 11 crates. Lean evaluates
+  [the name switches](../verification/aeneas/control/MergeNames.lean)
+  and [rank decisions](../verification/aeneas/control/MergeRank.lean)
+  using the extracted literals and successors. It checks 524 name
+  inputs and 308 rank inputs across 64 combinations of flags and type.
+  [The lookup checks](../verification/aeneas/control/MergeLookup.lean)
+  include the destructor and constructor array type overrides.
+  [Packing checks](../verification/aeneas/control/MergePacking.lean)
+  read the padding table, compare ordering paths and prove the two
+  cursor expressions on successful arithmetic.
+
+These checks trust rustc, Charon, Aeneas and the relevant standard library
+models. The full name and rank trees have finite coverage. The control
+checks treat external decisions and the success of slice accesses as
+inputs. Changes to any selected graph or operand table require review.
+The suite also changes byte constants, aliases, ranks, lookup branches,
+arithmetic operations and slot thresholds and requires the checks to fail.
 
 [The production probe](../verification/dyn_merge_probe.rs) directly
 calls the name mapper, rank computation, slot rule, section comparator
@@ -106,6 +123,6 @@ With the modules compiled on LEAN_PATH, run the following from the
 repository root.
 
 ```sh
-python3 verification/dyn_merge.py --check
+scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_merge_native.py --linker target/debug/bald-elf
 ```

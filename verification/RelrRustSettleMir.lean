@@ -1,4 +1,4 @@
--- Generated from rustc MIR by verification/relr_settle_mir.py.
+-- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
 namespace Relr.RustSettle.Mir
 
 inductive Pass (α : Type) where

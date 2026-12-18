@@ -24,7 +24,7 @@ private theorem search (s : Text) :
     rfl
   unfold test at eq total
   simp [find_byte, core.slice.Slice.iter,
-    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position, total, eq]
+    core.slice.iter.IteratorSliceIter.position_eq _ _ _ total, eq]
   split
   · rename_i found
     simp

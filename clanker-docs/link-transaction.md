@@ -81,15 +81,15 @@ cargo build --locked -p bald-elf --no-default-features
 TMPDIR=/dev/shm python3 verification/link_transaction.py --linker target/debug/bald-elf
 ```
 
-[The extractor](../verification/link_transaction_mir.py) checks normalized
-instruction fingerprints for 30 Rust dev MIR bodies and compares fresh
-tables with those compiled by Lean. Fourteen mutations must both change
-the projection and fail review. The extractor walks normal successors,
-merges equal projected histories at the same block, and uses separate
-one-iteration projections for the output loops. It correlates the completion
-error with a refused commit and the failed field checks with a false status.
+Run `scripts/check-aeneas.sh /path/to/aeneas` to regenerate the
+production control flow. [The Lean check](../verification/aeneas/control/Transaction.lean)
+compares all 21 tables with the paths through these programs. It uses
+separate one-iteration projections for the output loops, correlates the
+completion error with a refused commit and relates failed field checks to
+a false status. It also checks both cache key writes and the offsets and
+lengths of the identity and timestamp fields.
 
-This relies on rustc, the extractor, event labels, correlated branches and
+This relies on rustc, Charon, Aeneas, event labels, correlated branches and
 the contracts of calls such as eager array mapping. The Lean [graph reader](../verification/LinkDispatchGraphReplay.lean)
 parses the normal successors in rustc output independently. It checks
 all 21 transaction tables and all 12 [driver tables](link-dispatch.md)

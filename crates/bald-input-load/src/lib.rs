@@ -431,20 +431,20 @@ impl<'a> InputContext<'a> {
     }
     /// The mapped inputs as page-discard ranges, or nothing when they are too small for parallel discard to beat ordinary teardown.
     #[cfg(target_os = "linux")]
-    fn input_page_chunks(&self) -> (Vec<(usize, usize)>, usize) {
+    fn input_page_chunks(&self) -> bald_input_page_discard::InputPages<'a> {
         if !self.has_mapped_inputs.load(Ordering::Acquire) {
-            return (Vec::new(), 0);
+            return bald_input_page_discard::InputPages::default();
         }
-        let mappings: Vec<&Mmap> =
-            self.mapped_inputs.iter().flat_map(|shard| shard.with(|mapped| mapped.clone())).collect();
-        bald_input_page_discard::chunks(&mappings)
+        // SAFETY: only map_large adds entries, all from read-only file
+        // mappings held by the link storage and stable across refaults.
+        unsafe { bald_input_page_discard::InputPages::from_shards(&self.mapped_inputs) }
     }
     /// Read-only input ranges for a one-shot process to discard in its exit
     /// pass, together with its arenas, instead of in a pass of their own.
     /// Callers must not read inputs after that exit pass begins.
     #[cfg(target_os = "linux")]
     pub fn exit_input_chunks(&self) -> Vec<(usize, usize)> {
-        self.input_page_chunks().0
+        self.input_page_chunks().into_exit_ranges()
     }
     /// Drop read-only input PTEs after reports and cache persistence finish.
     /// File contents and mappings remain intact, so any later read can refault.
@@ -454,12 +454,10 @@ impl<'a> InputContext<'a> {
         let _ = (par, requested_workers);
         #[cfg(target_os = "linux")]
         {
-            let (chunks, mapped_bytes) = self.input_page_chunks();
-            if chunks.is_empty() {
-                return;
+            let chunks = self.input_page_chunks();
+            if !chunks.is_empty() {
+                chunks.discard(par, requested_workers, self.retention_executor());
             }
-            let pool = self.cleanup_pool.with(|cleanup| *cleanup);
-            bald_input_page_discard::discard(par, &chunks, mapped_bytes, requested_workers, pool);
         }
     }
     /// Debug-heavy PE links repeatedly scan archive contents. On Windows,
@@ -868,13 +866,14 @@ fn map_large<'link>(
     known_len: Option<usize>,
 ) -> Result<&'link [u8]> {
     // mmap_lock contention is overlapped by the pool; gating measured slower.
-    // SAFETY: standard mmap caveat — the mapping is UB if the file is
-    // concurrently truncated. Every linker accepts this.
-    let mmap = match known_len {
-        Some(len) => unsafe { memmap2::MmapOptions::new().len(len).map(file) },
-        None => unsafe { Mmap::map(file) },
+    let mut options = memmap2::MmapOptions::new();
+    if let Some(len) = known_len {
+        options.len(len);
     }
-    .map_err(|error| io_msg(error, format!("cannot mmap {}", path.display())))?;
+    // SAFETY: the input file remains unchanged for the link. This is a
+    // read-only file mapping, so dropping its translations is harmless.
+    let mmap =
+        unsafe { options.map(file) }.map_err(|error| io_msg(error, format!("cannot mmap {}", path.display())))?;
     // No per-file advice. WILLNEED/POPULATE was measured slower, and
     // MADV_RANDOM more so: each call takes mmap_lock for write, and with
     // uncached inputs it turns every fault into a synchronous 4 KiB read.

@@ -1,3 +1,4 @@
+import DynOrderInput
 import DynOrderMir
 
 /-! A stable parallel partition and per-bucket stable sort. The number

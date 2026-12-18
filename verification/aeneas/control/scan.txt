@@ -1,0 +1,29 @@
+reloc-scan-loop +sections bald_reloc_scan_loop::scan_sections
+reloc-scan-loop +relocs bald_reloc_scan_loop::scan_relocations
+reloc-scan-loop +direct bald_reloc_scan_loop::direct_ifunc_word
+reloc-scan-loop +note bald_reloc_scan_loop::note_consumed
+reloc-scan-dispatch +dispatch bald_reloc_scan_dispatch::scan_file
+layout-dyn-inputs +gather inputs::collect
+elf-types +got64 bald_elf_types::R_X86_64_GOT64
+elf-types +got32 bald_elf_types::R_386_GOT32
+elf-types +aarch64Got bald_elf_types::R_AARCH64_GOTPCREL32
+elf-types +riscvGot bald_elf_types::R_RISCV_GOT32_PCREL
+elf-arm +got bald_elf_arm::R_ARM_GOT_BREL
+elf-sh4 +got bald_elf_sh4::R_SH_GOT32
+elf-s390x +got bald_elf_s390x::R_390_GOT64
+elf-loongarch +got bald_elf_loongarch::R_LARCH_GOT_PC_HI20
+elf-ppc64 +got bald_elf_ppc64::R_PPC64_GOT16_LO
+elf-ppc32 +got bald_elf_ppc32::R_PPC_GOT16_LO
+elf-sparc64 +got bald_elf_sparc64::R_SPARC_GOT10
+reloc-scan-loop +zeros direct_ifunc_word::{promoted_const}
+reloc-scan-loop +preemptible direct_ifunc_word::{impl * for *::{closure}<*>}::call_once
+reloc-scan-loop +wordSlice direct_ifunc_word::{impl * for *::{closure#1}<*>}::call_once
+reloc-scan-loop +globalIfunc scan_relocations::{impl * for *::{closure}<*>[TraitClause0]}::call_once
+reloc-scan-loop +ifuncMode scan_relocations::{promoted_const#1}
+reloc-scan-loop +collect scan_relocations::{promoted_const}
+reloc-scan-loop +merged scan_sections::{promoted_const#1}
+reloc-scan-loop +dropped scan_sections::{promoted_const#2}
+reloc-scan-loop +ehFrame scan_sections::{promoted_const}
+output-dyn-relocs +imported write_ifunc_records::{impl * for *::{closure#2}<*>}::call_once
+output-dyn-relocs +ppc32 write_ifunc_records::{promoted_const#2}
+output-dyn-relocs +ppcV1 write_ifunc_records::{promoted_const#3}

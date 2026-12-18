@@ -127,15 +127,17 @@ impl Reloc {
         let width = encoding.width();
         ensure!(field.len() == width, "invalid relocation field width");
         ensure!(encoding.truncate(value) == value, "32-bit relocation overflow");
+        // Constant-length destinations: copying `field.len()` bytes compiles
+        // to a memmove call per relocation (2% of a ripgrep link's instructions).
         match encoding {
-            RelocEncoding::Fixed32 => field.copy_from_slice(&(value as u32).to_le_bytes()),
-            RelocEncoding::Fixed64 => field.copy_from_slice(&value.to_le_bytes()),
+            RelocEncoding::Fixed32 => field[..4].copy_from_slice(&(value as u32).to_le_bytes()),
+            RelocEncoding::Fixed64 => field[..8].copy_from_slice(&value.to_le_bytes()),
             RelocEncoding::Leb32 => {
                 let mut last = (value >> 28) as u8;
                 if self.signed() && value & (1 << 31) != 0 {
                     last |= 0x70;
                 }
-                field.copy_from_slice(&[
+                field[..5].copy_from_slice(&[
                     value as u8 | 0x80,
                     (value >> 7) as u8 | 0x80,
                     (value >> 14) as u8 | 0x80,

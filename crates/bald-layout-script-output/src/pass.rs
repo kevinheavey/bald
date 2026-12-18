@@ -302,9 +302,15 @@ pub fn finish_empty_load(
     backend
 }
 /// Ordinary and generated input descriptions retain GNU load history, even
-/// when empty: a named empty relocation table can reset a following LMA.
+/// when empty: a named empty relocation table can reset a following LMA. A
+/// generated section the link left empty (`*(.got)` in a static link) is no
+/// input: ld drops the description, and the next section keeps its own LMA.
 pub fn note_input_load(
-    (script, plan): (&bald_script_sections::Sections, Option<&ScriptSecPlan>),
+    (script, plan, made): (
+        &bald_script_sections::Sections,
+        Option<&ScriptSecPlan>,
+        &[bald_layout_script_types::LinkerMade],
+    ),
     loads: &mut bald_script_symbol_types::snapshots::LoadTracking,
     section: &OutputSection,
     regions: (Option<usize>, Option<usize>, Option<usize>),
@@ -314,11 +320,9 @@ pub fn note_input_load(
         && section.flags & SHF_ALLOC != 0
         && plan.is_some_and(|plan| {
             plan.items.iter().any(|item| {
-                matches!(
-                    item,
-                    bald_layout_script_types::ScriptItem::Input { .. }
-                        | bald_layout_script_types::ScriptItem::Synthetic { .. }
-                )
+                matches!(item, bald_layout_script_types::ScriptItem::Input { .. })
+                    || matches!(item, bald_layout_script_types::ScriptItem::Synthetic { name }
+                        if made.iter().any(|m| m.name == *name && m.size != 0))
             })
         })
     {

@@ -193,9 +193,7 @@ theorem scalarNul (s : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ Scan.first 
     simp [f,
       NulStrings.first_nul_from.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut, p]
     apply Bool.eq_iff_iff.mpr; simp
-  obtain ⟨o,it,hp,he⟩ := position f p hf (s.drop i) 0#usize (by simp)
-  have hp' : core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position f
-      ⟨s.drop i,0⟩ () = ok (o,it) := by simp at hp; exact hp
+  obtain ⟨o,it,hp',he⟩ := position f p hf (s.drop i)
   have hs := suffix p s.val i.val hi
   specialize he (s.drop i).len (by simp)
   have ho : i.val + (core.option.Option.unwrap_or o (s.drop i).len).val = Scan.first s := by

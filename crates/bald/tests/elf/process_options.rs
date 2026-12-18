@@ -663,7 +663,8 @@ fn fork_reports_a_link_process_killed_by_a_signal() {
     // left the half-written output where make takes it for an up-to-date one.
     let mut t = TestDir::new();
     let obj = t.compile("big.c", "int big[1 << 20] = {1};\n", &["-fPIC"]);
-    let link = |limit: Option<libc::rlim_t>| {
+    use nix::sys::resource::{Resource, rlim_t, setrlimit};
+    let link = |limit: Option<rlim_t>| {
         let mut command = Command::new(BALD);
         command.env("BALD_CACHE", "0").args(["--fork", "-shared", "-o"]).arg(t.path("big.so")).arg(&obj);
         if let Some(limit) = limit {
@@ -674,12 +675,9 @@ fn fork_reports_a_link_process_killed_by_a_signal() {
                 command.pre_exec(move || {
                     // Linux skips piped core dumps at a one-byte limit. A lower hard limit
                     // may prevent setting it, so keep this separate from the required limit.
-                    let core_limit = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
-                    libc::setrlimit(libc::RLIMIT_CORE, &core_limit);
-                    let limit = libc::rlimit { rlim_cur: limit, rlim_max: limit };
-                    if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0
-                        || libc::signal(libc::SIGXFSZ, libc::SIG_DFL) == libc::SIG_ERR
-                    {
+                    let _ = setrlimit(Resource::RLIMIT_CORE, 1, 1);
+                    setrlimit(Resource::RLIMIT_FSIZE, limit, limit)?;
+                    if libc::signal(libc::SIGXFSZ, libc::SIG_DFL) == libc::SIG_ERR {
                         return Err(std::io::Error::last_os_error());
                     }
                     Ok(())
@@ -732,17 +730,12 @@ fn a_link_killed_outright_never_leaves_a_torn_output() {
         assert!(link(&old).status().unwrap().success());
         let complete_old = std::fs::read(t.path("out")).unwrap();
         let mut racing = link(&new);
-        // SAFETY: setpgid is async-signal-safe.
-        unsafe {
-            use std::os::unix::process::CommandExt as _;
-            racing.pre_exec(|| {
-                libc::setpgid(0, 0);
-                Ok(())
-            });
-        }
+        use std::os::unix::process::CommandExt as _;
+        racing.process_group(0);
         let mut child = racing.spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-        unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+        use nix::sys::signal::{Signal, killpg};
+        let _ = killpg(bald_test_support_drivers::child_pid(&child), Signal::SIGKILL);
         let _ = child.wait();
         std::thread::sleep(std::time::Duration::from_millis(200));
         if let Ok(bytes) = std::fs::read(t.path("out")) {
@@ -780,7 +773,8 @@ fn an_interrupted_link_removes_its_working_file() {
             .spawn()
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-        unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+        use nix::sys::signal::{Signal, kill};
+        let _ = kill(bald_test_support_drivers::child_pid(&child), Signal::SIGTERM);
         let _ = child.wait();
         assert_eq!(working_files(&t.path("")), Vec::<String>::new(), "after a SIGTERM at {delay_ms} ms");
     }

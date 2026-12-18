@@ -1,0 +1,22 @@
+arithmetic +align bald_arithmetic::align_up_pow2
+output-apply-x86-64 +applyTls tls::apply_offset
+output-apply-x86-64 +localOffset tls::local_offset
+output-apply-x86-64 +bias tls::tls_bias
+layout-segments hasTls bald_layout_segments::has_tls_sections_in
+layout-segments present has_tls_sections_in::{impl * for *::{closure}<*>}::call
+layout-segments reserves has_tls_sections_in::{impl * for *::{closure#1}<*>}::call_mut
+layout-segments size bald_layout_segments::tls_file_size
+layout-segments +clip tls_file_size::{impl * for *::{closure#3}<*>}::call_mut
+layout-segments findLast tls_file_size::{impl * for *::{closure#1}<*>}::call_mut
+layout-segments findSection tls_file_size::{impl * for *::{closure}<*>}::call_mut
+layout-segments +includeFile tls_file_size::{impl * for *::{closure#2}<*>}::call_mut
+layout-segments +layout bald_layout_segments::tls_layout_in
+layout-segments variantOne tls_layout_in::{impl * for *::{closure#1}<*>}::call
+layout-segments chosen tls_layout_in::{impl * for *::{closure}<*>}::call_mut
+layout-segments variantMut tls_layout_in::{impl * for *::{closure#1}<*>}::call_mut
+output-patch +phdr write_elf_headers::{impl * for *::{closure#13}<*>}::call_once
+elf-types +ptTls bald_elf_types::PT_TLS
+elf-types +pfR bald_elf_types::PF_R
+elf-types +shfTls bald_elf_types::SHF_TLS
+elf-types +shfAlloc bald_elf_types::SHF_ALLOC
+elf-types +execFlag bald_elf_types::SHF_EXECINSTR

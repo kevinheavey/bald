@@ -179,12 +179,7 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
         rollback(None);
     }
     slots::unlink_all();
-    // SAFETY: restoring the default action and re-raising are
-    // async-signal-safe; the process then dies of the same signal.
-    unsafe {
-        libc::signal(signal, libc::SIG_DFL);
-        libc::raise(signal);
-    }
+    bald_process_lifetime::unix::reraise(signal);
 }
 
 /// Let an active signal handler terminate the process before normal exit.
@@ -211,12 +206,14 @@ fn wait_for_termination() -> ! {
 /// process inherits it, and the fork parent installs its own.
 pub fn remove_working_files_on_interrupt() {
     #[cfg(unix)]
-    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGBUS] {
-        // SAFETY: a handler that only performs async-signal-safe calls.
-        unsafe {
-            let mut action: libc::sigaction = std::mem::zeroed();
-            action.sa_sigaction = on_interrupt as *const () as libc::sighandler_t;
-            libc::sigaction(signal, &action, std::ptr::null_mut());
+    {
+        use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal};
+        let action: libc::sigaction =
+            SigAction::new(SigHandler::Handler(on_interrupt), SaFlags::empty(), SigSet::empty()).into();
+        for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS] {
+            // SAFETY: the handler only performs async-signal-safe calls.
+            // No previous action is needed on the one-shot startup path.
+            unsafe { libc::sigaction(signal as libc::c_int, &action, std::ptr::null_mut()) };
         }
     }
 }

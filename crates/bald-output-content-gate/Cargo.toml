@@ -9,7 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-unmap.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-content-tables.workspace = true

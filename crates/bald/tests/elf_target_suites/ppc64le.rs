@@ -1321,3 +1321,31 @@ fn non_pic_global_entries_set_up_the_toc_absolutely() {
         p.expect(&exe, "23 28");
     }
 }
+
+/// GNU's TOC starts at the output section named `.got`, whatever inputs it
+/// holds: a script that puts `.toc` there and the GOT inputs in `.data` made
+/// Bald take the base from the GOT input and refuse a TOC16 field as out of
+/// range, where GNU's program runs.
+#[test]
+fn toc_base_follows_the_output_section_named_got() {
+    let Some(p) = setup() else { return };
+    let src = p.write(
+        "toc.s",
+        " .abiversion 2\n .text\n .globl _start\n_start:\n0: addis 2,12,.TOC.-0b@ha\n addi 2,2,.TOC.-0b@l\n\
+         .localentry _start,.-_start\n ld 3,.LC0@toc(2)\n addis 4,2,y@toc@ha\n addi 4,4,y@toc@l\n\
+         lwz 3,0(3)\n lwz 4,0(4)\n add 3,3,4\n li 0,1\n sc\n .section .toc,\"aw\"\n.LC0: .quad x\n\
+         .data\n .globl x, y\nx: .long 40\ny: .long 2\n .fill 0x10000,1,0\n",
+    );
+    let obj = p.object(&src, &[]);
+    let script = p.write(
+        "toc.x",
+        "SECTIONS { . = 0x10000000 + SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(0x10000);\n\
+         .got : ALIGN(256) { *(.toc) } .data : { *(.data) *(.got) } }\n",
+    );
+    let exe = p.t.path("toc");
+    let output = p.bald(&["-T", script.to_str().unwrap()], &exe, &[&obj]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let (got, _) = section(&exe, ".got").unwrap();
+    assert_eq!(symbol(&exe, ".TOC."), Some((got & !255) + 0x8000));
+    assert_eq!(p.run(&exe).0, Some(42));
+}

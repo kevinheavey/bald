@@ -29,3 +29,47 @@ fn confirmation_matches_unchanged_producer_with_carries_nuls_and_unaligned_tails
         }
     }
 }
+
+#[test]
+fn hash_producers_agree_at_word_and_slice_boundaries() {
+    for seed in [0, 1, 0x9e37_79b9_7f4a_7c15, u64::MAX] {
+        let words: [u64; NH_KEY_WORDS] =
+            std::array::from_fn(|i| seed.wrapping_add((i as u64).wrapping_mul(0xd6e8_feb8_6659_fd93)));
+        let context = NameHashContext::default();
+        assert!(context.install(&words));
+        let keys = context.keys();
+        for len in 0..=40 {
+            let name: Vec<u8> = (0..len).map(|i| ((i * 73 + len * 11) % 255 + 1) as u8).collect();
+            let expected = (name.as_slice(), name_bytes_hash(&name), name_confirm(keys, &name));
+            for offset in 0..16 {
+                let mut table = vec![0x55; offset];
+                table.extend_from_slice(&name);
+                // Synthetic slices need not have a terminating NUL. No
+                // short load may depend on memory beyond the slice.
+                assert_eq!(c_str_hash2(keys, &table, offset as u32), expected);
+                table.push(0);
+                let nul_end = table.len();
+                table.extend(std::iter::repeat_n(0xa5, 16));
+                for end in nul_end..=table.len() {
+                    assert_eq!(c_str_hash2(keys, &table[..end], offset as u32), expected);
+                }
+            }
+        }
+        for len in [63, 64, 65, 8_191, 8_192, 8_193, 16_384, 16_385] {
+            let mut name = vec![b'x'; len];
+            name[len / 2] = 0xfe;
+            let mut table = name.clone();
+            table.push(0);
+            assert_eq!(
+                c_str_hash2(keys, &table, 0),
+                (name.as_slice(), name_bytes_hash(&name), name_confirm(keys, &name)),
+            );
+        }
+        let empty = (b"".as_slice(), name_bytes_hash(b""), name_confirm(keys, b""));
+        for offset in [0, 1, u32::MAX] {
+            assert_eq!(c_str_hash2(keys, &[], offset), empty);
+        }
+        assert_eq!(c_str_hash2(keys, b"abc", 3), empty);
+        assert_eq!(c_str_hash2(keys, b"abc", u32::MAX), empty);
+    }
+}

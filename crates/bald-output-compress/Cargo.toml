@@ -29,7 +29,6 @@ bald-output-apply.workspace = true
 bald-output-apply-types.workspace = true
 bald-output-build.workspace = true
 bald-output-bytes.workspace = true
-bald-parallel-write.workspace = true
 bald-relink-reuse.workspace = true
 bald-resolve-types.workspace = true
 bald-symbol-pattern.workspace = true

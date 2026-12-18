@@ -35,6 +35,8 @@ pub struct IcfOptions<'a> {
 #[derive(Clone, Copy)]
 pub struct PostResolutionOptions<'a> {
     pub no_define_common: bool,
+    /// An executable: commons that are not allocated stay undefined.
+    pub executable: bool,
     pub why_live: WhyLiveOptions<'a>,
     pub symbol_counts: Option<&'a Path>,
     pub icf: IcfOptions<'a>,
@@ -71,6 +73,16 @@ pub fn apply(
     } = request;
     if options.no_define_common {
         for global in &mut resolution.globals {
+            if matches!(global.def, resolve::Definition::Common { .. })
+                && options.executable
+                && !dsos.iter().any(|dso| dso.definition(global.name()).is_some())
+            {
+                // Nothing defines an executable's inhibited common at run time.
+                return Err(bald_error::resolution(format!(
+                    "undefined reference to `{}' (INHIBIT_COMMON_ALLOCATION leaves the common unallocated)",
+                    String::from_utf8_lossy(global.name())
+                )));
+            }
             if matches!(global.def, resolve::Definition::Common { .. }) {
                 global.def = resolve::Definition::Dynamic {
                     source: resolve::DynamicSource::UNRESOLVED,

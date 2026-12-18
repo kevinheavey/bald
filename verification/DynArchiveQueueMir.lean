@@ -1,18 +1,25 @@
--- Generated from the production archive queue and worker MIR.
-import DynArchive
+import Std
 
 namespace Relr.Dynamic.Archive.Queue.Mir
 
-def merge (hidden upgrade lld : Bool) (regular merged : Nat) := (if hidden then regular else (if upgrade then (if lld then regular else merged) else merged))
-def settled (blocked shadow late expr hasDef : Bool) := (if blocked then true else (if shadow then true else (if late then hasDef else (if expr then hasDef else false))))
-def keeps (hidden upgrade : Bool) (regular state : Nat) := (if hidden then regular == 0 else (if upgrade then state != 3 else state == 0))
+def merge (hidden upgrade lld : Bool) (regular merged : Nat) :=
+  if hidden || (upgrade && lld) then regular else merged
+
+def settled (blocked shadow late expr hasDef : Bool) :=
+  blocked || shadow || ((late || expr) && hasDef)
+
+def keeps (hidden upgrade : Bool) (regular state : Nat) :=
+  if hidden then regular == 0 else if upgrade then state != 3 else state == 0
+
 def seed (held expr kept hidden isCommon reopen shadow dso lld conditional : Bool) :=
-  (if held then (if expr then (if kept then (if shadow then false else (if dso then (if expr then true else (if lld then true else !conditional)) else true)) else (if hidden then (if isCommon then (if reopen then (if shadow then false else (if dso then (if expr then true else (if lld then true else !conditional)) else true)) else false) else false) else false)) else false) else (if kept then (if shadow then false else (if dso then (if expr then true else (if lld then true else !conditional)) else true)) else (if hidden then (if isCommon then (if reopen then (if shadow then false else (if dso then (if expr then true else (if lld then true else !conditional)) else true)) else false) else false) else false)))
-def prior (before lld shared : Bool) := (if before then true else (if lld then false else shared))
-def scan (upgrade multi first : Bool) := (if upgrade then false else (if multi then !first else false))
-def admits (upgrade multi same wasLld scan : Bool) := (if upgrade then true else (if multi then (if same then true else (if wasLld then !scan else false)) else true))
-def tentative (settled live : Bool) := (if settled then false else !live)
-def claim (taken allowed : Bool) := (if taken then false else (if allowed then true else false))
+  (!held || expr) && (kept || (hidden && isCommon && reopen)) &&
+    !shadow && (!dso || expr || lld || !conditional)
+
+def prior (before lld shared : Bool) := before || (!lld && shared)
+def scan (upgrade multi first : Bool) := !upgrade && multi && !first
+def admits (upgrade multi same wasLld scan : Bool) := upgrade || !multi || same || (wasLld && !scan)
+def tentative (settled live : Bool) := !settled && !live
+def claim (taken allowed : Bool) := !taken && allowed
 def retain (definer position : Nat) := decide (definer > position)
 def publish (a b : Nat) := max a b
 

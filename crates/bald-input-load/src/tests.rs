@@ -13,7 +13,7 @@ fn no_mappings_skip_the_shard_locks() {
             None => f(),
         }
     }
-    holding(&context.mapped_inputs, &|| assert_eq!(context.input_page_chunks(), (Vec::new(), 0)));
+    holding(&context.mapped_inputs, &|| assert!(context.input_page_chunks().is_empty()));
 }
 #[test]
 fn forced_small_and_parallel_mappings_publish_presence_before_return() {
@@ -36,6 +36,6 @@ fn forced_small_and_parallel_mappings_publish_presence_before_return() {
         } else {
             publish();
         }
-        assert_eq!(context.input_page_chunks(), (Vec::new(), 0));
+        assert!(context.input_page_chunks().is_empty());
     }
 }

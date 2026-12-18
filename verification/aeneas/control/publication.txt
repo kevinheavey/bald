@@ -1,0 +1,65 @@
+# Cargo package (without bald-), Lean name and unique Charon path suffix.
+# '*' permits type parameters in closure and impl paths.
+input-cache-io write write_all_at
+input-cache-io loaded is_loaded_output
+input-cache-io interrupted write_all_at::{promoted_const}
+input-cache-io at write_at
+
+output-stage swap publish
+output-stage rename publish::{impl * for *::publish::{closure}*}::call
+output-stage restore restore_absent
+elf-replace-again stage stage
+elf-replace-again write write_and_publish
+elf-replace-again discard drop
+elf-replace-again worker write_and_publish::{impl * for *::write_and_publish::{closure}*}::call_once
+elf-replace-again spawn write_and_publish::{closure}::{impl * for *::write_and_publish::{closure}::{closure}*}::call_once
+elf-replace-again filter write_and_publish::{impl * for *::write_and_publish::{closure#1}*}::call_once
+
+fast-relink mode complete_fast_relink_mode
+fast-relink publish complete_fast_relink_mode::{impl * for *::complete_fast_relink_mode::{closure#1}*}::call_once
+fast-relink missing complete_fast_relink_mode::{promoted_const}
+elf-relink complete complete
+elf-relink post complete::{impl * for *::complete::{closure}*}::call_once
+elf-driver outer link
+elf-driver fast fast_relink
+elf-driver inner link_inner
+elf-driver staged link_full_two_stage
+elf-driver full link_full
+elf-driver expanded link_expanded
+elf-driver cached fast_relink::{impl * for *::fast_relink::{closure}*}::call
+elf-driver innerFull link_inner::{impl * for *::link_inner::{closure#2}*}::call_mut
+elf-driver innerPool link_inner::{impl * for *::link_inner::{closure#3}*}::call_once
+elf-driver fullCall link_full::{impl * for *::link_full::{closure#5}*}::call_once
+elf-driver stagedExpand link_full_two_stage::{impl * for *::link_full_two_stage::{closure#2}*}::call_once
+elf-driver stagedCall link_full_two_stage::{impl * for *::link_full_two_stage::{closure#5}*}::call_once
+
+native-runtime runtime run::{impl * for *::run::{closure#17}*}::call_once
+link-outcome complete complete_link
+link-outcome rollback rollback_output_reporting
+link-outcome abandon disown_failed_commit
+output-io publish {bald_output_io::OutputTransaction}::publish
+output-io extend publish::{impl * for *::publish::{closure#3}*}::call_once
+output-io rename publish::{impl * for *::publish::{closure#2}*}::call_once
+output-io commit {bald_output_io::OutputTransaction}::commit
+output-io undo {bald_output_io::OutputTransaction}::rollback
+output-io phases {bald_output_io::OutputTransaction}::roll_back
+output-io remove remove_tracked_output
+output-io regular remove_tracked_output::{impl * for *::remove_tracked_output::{closure}*}::call_once
+fast-relink-commit nullCommit commit_null
+fast-relink-commit openNull commit_null::{impl * for *::commit_null::{closure}*}::call_once
+fast-relink-commit prepareNull prepare_null
+fast-relink-commit publishNull publish
+fast-relink-commit patch commit_patch
+fast-relink-commit open commit_patch::{impl * for *::commit_patch::{closure}*}::call_once
+fast-relink-commit prepare prepare_patch
+fast-relink-commit seal seal
+fast-relink-commit marker seal_identity
+input-cache-store bestEffort disown_output_best_effort
+input-cache-store disown disown_output
+input-cache-store writeKey disown_output::{impl * for *::disown_output::{closure#1}*}::call_mut
+input-cache-format strict withdraw_strict_patch
+input-cache-format rename withdraw_rename_patch
+input-cache-format args args_hash_patch
+input-cache-format renameArgs rename_args_hash_patch
+input-cache-format identity output_identity_patch
+input-cache-format times output_times_patch

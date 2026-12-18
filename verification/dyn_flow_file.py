@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 from dyn_ifunc import sections
-from relr_encode_mir import ROOT, check
+from proof_mir import ROOT, check
 
 
 LOADER = "/lib64/ld-linux-x86-64.so.2"

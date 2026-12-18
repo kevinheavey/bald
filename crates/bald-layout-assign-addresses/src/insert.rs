@@ -173,7 +173,8 @@ pub(super) fn assign(
         };
         let rules = SegmentRules {
             separate_code: input.control.script_separate_code(input.arch),
-            lld: LldSegments::when(script.lld, input.rosegment, input.relro_enabled.then_some(input.now)),
+            lld: LldSegments::when(script.lld, input.rosegment, input.relro_enabled.then_some(input.now))
+                .map(|lld| lld.with_xosegment(input.control.xosegment)),
             paging: Paging::of(
                 input.magic == bald_args_elf::Magic::NMagic,
                 input.magic == bald_args_elf::Magic::OMagic,

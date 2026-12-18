@@ -326,6 +326,8 @@ fn apply_expanded_scripts<'view, 'arg>(
     if expanded.scripts.iter().any(|script| !script.version.is_empty() || script.implicit_version.is_some()) {
         input_context.storage().invalidate_name_classes();
     }
+    let layout = expanded.scripts.iter().any(bald_input_script::ImplicitScript::has_other_directives);
+    bald_fast_relink_probe::mark_scripted(input_context.cache_read().cache_path(), layout);
     let scripted =
         bald_args_script::implicit_script_args_mut(configuration.common, configuration.elf, &mut expanded.scripts)?;
     if let Some((common, _)) = &scripted

@@ -16,7 +16,15 @@ named roots and marker settings.
   `faithful` reconstructs the entire retained token sequence, including
   grouping, calls, unary operators and conditionals. `rightmost` gives the
   local precedence tie rule. The [operator table](../verification/DynScriptTable.lean)
-  comes from the Rust parser's binary operator list and enum order.
+  specifies all 18 spellings and their enum indices. The
+  [Aeneas proof](../verification/aeneas/DynScriptOps.lean) checks
+  `binary_operator` on every byte slice given the discard callback's answer.
+  It proves the tag, precedence and number of bytes consumed, including
+  the cases that produce no operator. Two-byte matches come first, so
+  `<<=` and `>>=` consume a shift and leave the equals sign. The single-byte
+  fallback rejects `+=`, `-=`, `*=`, `/=`, `&=` and `|=`.
+  For complete operator tokens, the proof connects the same table used
+  by the standalone interpreter to the translated Rust function.
 * [DynScriptEval](../verification/DynScriptEval.lean) reuses the arithmetic
   in [DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean) and carries
   the symbol's section through evaluation. `restored` proves that publishing
@@ -63,12 +71,14 @@ With the proof modules compiled on `LEAN_PATH` and the debug linker built,
 run these from the repository root.
 
 ```sh
-python3 verification/dyn_script.py --check
-python3 verification/dyn_script.py --linker "$PWD/target/debug/bald-elf"
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_script_native.py --linker "$PWD/target/debug/bald-elf"
 ```
 
-The first command checks all 18 extracted operators and mutates each
-precedence separately. The second builds a
+The first command needs the [pinned fork](aeneas.md). It checks the
+parser proof, including `wrongRank`, which rules out any different
+precedence on a recognized token with discard disabled.
+The second builds a
 [Rust probe](../verification/dyn_script_probe.rs) against
 `parse_expression_for` and `eval_in`. It compares 706 expressions in two
 personalities and two scopes, including all 324 ordered operator pairs.
@@ -84,9 +94,9 @@ in-body ASSERT fails with the specified message.
 
 ## Scope
 
-These are proofs about the Lean interpreter and accepted images. The Rust
-source projection, native comparisons and the compiler remain separate
-trust boundaries. The expression round trip proves token preservation.
+The operator proof relies on the Rust compiler, Charon, Aeneas and the
+standard library models. The other parser and evaluator comparisons use
+native executions. The expression round trip proves token preservation.
 It does not establish equivalence to every Rust parser decision or
 diagnostic.
 

@@ -5,6 +5,7 @@ pub mod pair;
 pub mod thin;
 
 use anyhow::{Context, Result, bail, ensure};
+use bald_coff_types::MsvcCodegen;
 
 /// LINK discovers /DEFAULTLIB directives inside the compiler IR. The
 /// generated object drops them. Replay searched library names through
@@ -30,9 +31,16 @@ pub fn defaults(log: &[u8]) -> Result<Vec<String>> {
 
 /// Names and input positions can change during extraction. In particular
 /// an ordinary object named *.iobj is not a compiler contribution.
-pub fn generated_index(generated: Option<&[u8]>, objects: &[bald_coff::CoffObject<'_>]) -> Option<usize> {
-    let bytes = generated?;
-    objects.iter().position(|o| std::ptr::eq(o.data, bytes))
+pub fn generated_index(
+    generated: Option<MsvcCodegen<&[u8]>>,
+    objects: &[bald_coff::CoffObject<'_>],
+) -> Option<MsvcCodegen<usize>> {
+    match generated? {
+        MsvcCodegen::PerFile => Some(MsvcCodegen::PerFile),
+        MsvcCodegen::Combined(bytes) => {
+            objects.iter().position(|o| std::ptr::eq(o.data, bytes)).map(MsvcCodegen::Combined)
+        }
+    }
 }
 
 /// Only a mixed strong/weak reference or a transitive alternate needs

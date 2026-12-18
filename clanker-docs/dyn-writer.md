@@ -26,14 +26,15 @@ including hidden bits, and recovers the supplied version indices in order.
 
 ## Connection to Rust
 
-[The translator](../verification/dyn_writer.py) reads dev MIR from Rust
-1.100.0. It projects the record constructors, field sources, terminal
-branches, size arithmetic and write ranges. The ABI record order and
-widths come from the C-layout declarations in `bald-elf-abi`. The input
-field positions come from `bald-layout-types`. A fingerprint checks the
-reviewed control flow and the remaining data transfers, including loop
-backedges, range checks and conversions. The result must match
-[the generated Lean program](../verification/DynWriterMir.lean).
+[Writer.lean](../verification/aeneas/control/Writer.lean) reads the typed
+operands from Aeneas. For arbitrary input records it proves that the five
+Rust constructors, interpreted in field order as little-endian PODs,
+produce the bytes in [the store contract](../verification/DynWriterMir.lean).
+It separately checks field projections, count and size calculations,
+last-element branches, bounds checks and copy strides. The graph digest
+guards the rest of the selected bodies. This is a proof of the constructors
+with checks on the enclosing loops. It assumes that the Rust iterators
+and conversions supply the stated field values.
 
 The proof trusts the translation, the compiler, slice traversal, the
 integer-offset getters, the section lookup contract and little-endian
@@ -63,29 +64,31 @@ that arbitrary version scripts yield the intended records.
   [Lean replay](../verification/DynWriterReplay.lean) supplies all
   expected bytes. Sixteen one-byte-short section reservations must fail
   without modifying the failed section or its suffix.
-* Eleven MIR mutations must each change the projection and fail the
-  fingerprint. In a separate run, regenerating Lean from three mutants
-  without the fingerprint also broke the corresponding copy proofs.
-  These changed the Vernaux flags source to the index, shortened a
-  parent next link to four bytes and reversed the terminal Verdef branch.
+* [The native replay](../verification/dyn_writer_native.py) also compiles
+  fifteen variants of the writer. Each must return normally and produce
+  different bytes. Edits include swapping flags and indices, changing
+  the parent stride and reversing the terminal Verdef branch.
 
+Run [the Aeneas checks](aeneas.md) for the constructors and control flow.
 With `RelrCodec` and `RelrStore` built on `LEAN_PATH`, reproduce with
 
 ```sh
 cargo test --locked -p bald-layout-dyn-strings --lib version_probe
-cargo rustc --locked --lib -p bald-output-dyn-meta -- --emit="mir=$LEAN_PATH/dyn-writer.mir"
 (cd verification && lean -DwarningAsError=true -o "$LEAN_PATH/DynWriterMir.olean" DynWriterMir.lean &&
  lean -DwarningAsError=true -o "$LEAN_PATH/DynWriter.olean" DynWriter.lean)
-python3 verification/dyn_writer.py --mir "$LEAN_PATH/dyn-writer.mir" --check --native
+python3 verification/dyn_writer_native.py
 ```
 
 ## Replacement encoder
 
 [Requirements::encode](../crates/bald-elf-replace-dynsym/src/imports.rs)
 appends the version-need records to a vector. It narrows the library
-count to 32 bits and each auxiliary count to 16 bits. Its integer
-conversions, byte appends, field order and next-link branches are
-projected separately by [dyn_encode.py](../verification/dyn_encode.py).
+count to 32 bits and each auxiliary count to 16 bits.
+[DynEncodeRefines](../verification/aeneas/DynEncodeRefines.lean) proves
+the actual Aeneas translation returns the specified bytes and count when
+each non-final next offset and the output vector fit. The proof covers
+integer casts, array iteration, both enumerators and all byte appends.
+The unused permanent-index set is an arbitrary list of entries.
 
 [Encode.equivalent](../verification/DynEncode.lean) proves the same
 Verneed and Vernaux bytes as the full writer specification for arbitrary
@@ -99,15 +102,11 @@ layouts can use different offsets, orders and indices.
 when each library has at least one requirement and the flattened indices
 are distinct and below 32768. It derives the length bounds from the
 index space. The general modular equations concern normal returns and
-do not predict panics on malformed inputs. As above, iteration, vector
-extension, the translation and allocation success are trusted.
+do not predict panics on malformed inputs. The compiler, Charon,
+Aeneas, standard library models and allocation success are trusted.
 
-With the preceding modules built, reproduce the proof and eight
-incremental MIR mutation checks using
-
-```sh
-cargo rustc --locked --lib -p bald-elf-replace-dynsym -- --emit="mir=$LEAN_PATH/dyn-imports.mir"
-python3 verification/dyn_encode.py --mir "$LEAN_PATH/dyn-imports.mir" --check
-(cd verification && lean -DwarningAsError=true -o "$LEAN_PATH/DynEncodeMir.olean" DynEncodeMir.lean &&
- lean -DwarningAsError=true -o "$LEAN_PATH/DynEncode.olean" DynEncode.lean)
-```
+Run [the Aeneas checks](aeneas.md). The standalone proof driver also runs
+[dyn_requirements.py](../verification/dyn_requirements.py). It compares
+a compiled probe with Lean on a hidden index, index reuse, new versions,
+provider retention, weak flags, the allocation boundary and 65536 libraries.
+All 19 Rust mutations must compile, return normally and disagree with Lean.

@@ -32,12 +32,20 @@ pub fn append_copy_storage(
     present: bool,
     outputs: &[bald_layout_merge_types::OutputSection],
     plans: &mut [bald_layout_script_types::ScriptSecPlan],
+    script: Option<&bald_script_sections::Sections>,
 ) {
+    use bald_elf_types::{SHF_ALLOC, SHF_WRITE};
     if !present || plans.iter().any(|p| p.items.iter().any(|i| matches!(i, ScriptItem::Synthetic { name: b".dynbss" })))
     {
         return;
     }
-    if let Some(plan) = plans.iter_mut().find(|p| outputs[p.out_sec].name.as_ref() == b".bss") {
+    // LLD's copy storage is a `.bss` input: it goes where the script puts one.
+    let host = script.and_then(|sc| match sc.place(sc.linker_file(), b".bss", SHF_ALLOC | SHF_WRITE) {
+        Some(bald_script_sections::Place::Into { name, .. }) => Some(name),
+        _ => None,
+    });
+    let host = host.unwrap_or(b".bss");
+    if let Some(plan) = plans.iter_mut().find(|p| outputs[p.out_sec].name.as_ref() == host) {
         plan.items.push(ScriptItem::Synthetic { name: b".dynbss" });
         plan.address_sensitive = true;
     }

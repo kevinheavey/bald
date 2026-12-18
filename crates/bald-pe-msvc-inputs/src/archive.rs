@@ -80,6 +80,34 @@ impl Selection {
     }
 }
 
+/// Place each promoted group immediately after its original archive.
+/// Otherwise a later import library can override a converted /GL member.
+/// Compute each destination once, retaining the order within an input.
+pub fn restore_order(n: usize, members: &[(usize, Vec<u8>)], mut swap: impl FnMut(usize, usize)) {
+    let mut dest = vec![0; n + members.len()];
+    for &(slot, _) in members {
+        dest[slot] += 1;
+    }
+    let mut next = 0;
+    for count in &mut dest[..n] {
+        next += 1 + *count;
+        *count = next - 1;
+    }
+    // Assign appended groups from right to left. The remaining position
+    // at each slot then belongs to the original input.
+    for (index, &(slot, _)) in members.iter().enumerate().rev() {
+        dest[n + index] = dest[slot];
+        dest[slot] -= 1;
+    }
+    for i in 0..dest.len() {
+        while dest[i] != i {
+            let j = dest[i];
+            swap(i, j);
+            dest.swap(i, j);
+        }
+    }
+}
+
 /// The helper reports (input number, payload offset) pairs, never file paths.
 /// Split out just these native members as whole archives. Check offsets
 /// against the original archive before remapping either symbol index.

@@ -5,8 +5,7 @@ static BYTES: [u8; 8] = [0; 8];
 
 #[test]
 fn a_panicking_lazy_initializer_never_publishes_an_empty_table_on_retry() {
-    // SAFETY: this initializer never returns, so it cannot publish an invalid table.
-    let lazy = unsafe { LazyFrags::new(1, None, || panic!("initializer failed")) };
+    let lazy = LazyFrags::new(1, None, || panic!("initializer failed"));
     for _ in 0..2 {
         assert!(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lazy.get())).is_err(),
@@ -181,13 +180,10 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = calls.clone();
         let frags = storage.retain(frags).as_slice();
-        // SAFETY: the nonempty, sorted table contains exactly the declared entries.
-        let lazy = unsafe {
-            LazyFrags::new(frags.len(), frags.first().copied(), move || {
-                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                (frags, None)
-            })
-        };
+        let lazy = LazyFrags::new(frags.len(), frags.first().copied(), move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            (frags, None)
+        });
         // SAFETY: the closure only drops references without dereferencing them.
         let lazy = unsafe { storage.retain_borrowed(lazy) };
         let map = FragMap::lazy(&storage, OutputSectionId::from_u32(0), lazy, compact, true);
@@ -200,9 +196,8 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
                     barrier.wait();
                     let prepared = map.prepare_offset_map();
                     for offset in (0..8192).rev() {
-                        // SAFETY: prepared came from this exact map.
                         assert_eq!(
-                            unsafe { map.map_offset_prepared(prepared, offset) }.unwrap(),
+                            map.map_offset_prepared(prepared, offset).unwrap(),
                             eager.map_offset(offset).unwrap()
                         );
                     }
@@ -217,8 +212,7 @@ fn concurrent_lazy_publication_matches_eager_maps_in_both_representations() {
 fn failed_fragment_publication_is_fail_closed_through_prepared_and_ordinary_access() {
     for compact in [false, true] {
         let storage = LinkStorage::new();
-        // SAFETY: the initializer cannot return a malformed table.
-        let lazy = unsafe { LazyFrags::new(1, None, || panic!("injected failure")) };
+        let lazy = LazyFrags::new(1, None, || panic!("injected failure"));
         // SAFETY: the closure only drops references without dereferencing them.
         let lazy = unsafe { storage.retain_borrowed(lazy) };
         let map = FragMap::lazy(&storage, OutputSectionId::from_u32(0), lazy, compact, true);

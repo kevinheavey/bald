@@ -4,7 +4,6 @@ use regex_lite::Regex;
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -276,17 +275,7 @@ pub(crate) fn messages(output: &Output) -> String {
 }
 
 pub(crate) fn low_fd_limit(command: &mut Command) {
-    // SAFETY: setrlimit is async-signal-safe and only changes the child.
-    unsafe {
-        command.pre_exec(|| {
-            let limit = libc::rlimit { rlim_cur: 20, rlim_max: 20 };
-            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
-                Ok(())
-            } else {
-                Err(std::io::Error::last_os_error())
-            }
-        });
-    }
+    bald_test_support_drivers::child_limits(command, &[(nix::sys::resource::Resource::RLIMIT_NOFILE, 20)]);
 }
 
 /// The upstream cases expect binutils 2.44's tools: its `nm` reads a mixed

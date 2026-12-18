@@ -116,6 +116,15 @@ impl Run {
     }
 }
 
+/// The RELRO region ending at `end` padded to the page end, unless data the
+/// region must not protect starts on that page.
+pub fn page_end(outputs: &[OutputSection], end: u64, page: u64) -> u64 {
+    let to = end.checked_next_multiple_of(page).unwrap_or(end);
+    let data =
+        |o: &OutputSection| o.flags & bald_elf_types::SHF_ALLOC != 0 && o.size != 0 && (end..to).contains(&o.addr);
+    if outputs.iter().any(data) { end } else { to }
+}
+
 /// The GOT retains its producer identity when a script renames its host.
 pub fn got_host(outputs: &[OutputSection], script: &bald_script_sections::Sections) -> Option<usize> {
     outputs

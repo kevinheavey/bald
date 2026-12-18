@@ -3,16 +3,6 @@ import DynProbe
 /-! Cost-free production lookup and an independent, exact check of its
 chosen owner. Tags are arbitrary deterministic functions of the bytes.
 They need not be injective, either separately or as a pair. -/
-namespace Relr.Dynamic.Shard
-open Pool Probe
-
--- The branch order here is recovered from the fast build's MIR.
-namespace Mir
-def fastHit (primary secondary length strict : Bool) (off a : Nat) : Bool :=
-  (if primary then (if secondary then (if length then (if strict then (if off &&& (a-1) == 0 then true else false) else true) else false) else false) else false)
-end Mir
-
-end Relr.Dynamic.Shard
 namespace Relr.Dynamic.Shard.Fast
 open Pool Probe
 
@@ -27,7 +17,8 @@ theorem hit (h g : Tag) (x : Fragment) (strict : Bool) (r : Entry) :
     precise h x strict r = (fast h g x strict r && r.fragment.bytes == x.bytes) := by
   by_cases eq : r.fragment.bytes = x.bytes
   · cases strict <;> simp [precise,fast,Mir.hit,Mir.fastHit,eq]
-  · simp [precise,Mir.hit,eq]
+  · have different : (r.fragment.bytes == x.bytes) = false := by simpa using eq
+    simp [precise,Mir.hit,different]
 
 def sameBytes (x : Fragment) (result : Option Entry) :=
   match result with
@@ -183,13 +174,8 @@ theorem safe {input : List Fragment} {h g : Tag} (sep : separated h g input)
   | some r =>
     unfold inspect at e
     have good := List.find?_some e
-    simp only [fast,Mir.fastHit] at good
-    split at good <;> try contradiction
-    rename_i primary
-    split at good <;> try contradiction
-    rename_i secondary
-    split at good <;> try contradiction
-    rename_i length
+    simp only [fast,Mir.fastHit,Bool.and_eq_true] at good
+    obtain ⟨⟨⟨primary,secondary⟩,length⟩,_⟩ := good
     have member := List.mem_filter.mpr ⟨List.mem_of_find?_eq_some e,primary⟩
     rw [(inv.2.2 _).1] at member
     have old := past r (List.mem_filter.mp (List.mem_filter.mp member).1).1

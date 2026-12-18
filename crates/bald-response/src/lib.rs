@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_driver_options::scan::{ResponseContext, ResponseOptions};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_response_bytes::{nul_len, response_whitespace, windows_response_whitespace};
+use bald_response_bytes::{nul_len, windows_response_whitespace};
 
 /// Enough nesting for generated build-system response trees while keeping a
 /// self-reference or mutual cycle far from exhausting the process stack.
@@ -490,52 +490,33 @@ impl Arguments {
         }
     }
     fn tokenize_posix_response<const GNU: bool>(&mut self, buffer: usize) -> Result<Vec<Span>> {
-        // `strcspn` gives the common no-syntax path one optimized search for
-        // the special bytes. Its required terminator stays outside every span.
-        let data_len = self.buffers[buffer].len();
-        self.buffers[buffer].push('\0');
-        let data = &self.buffers[buffer];
-        let bytes = &data.as_bytes()[..data_len];
-        const RESPONSE_SYNTAX: &[u8] = b"\"'\\\x0b\0";
-        let needs_general = unsafe { libc::strcspn(data.as_ptr().cast(), RESPONSE_SYNTAX.as_ptr().cast()) < data_len };
+        use bald_response_bytes::quoting::{PosixByte, posix_byte_kind};
+
+        // Detect quoting as we find each word boundary. Ordinary words need
+        // neither a copy nor a NUL terminator appended to the file buffer.
+        let bytes = self.buffers[buffer].as_bytes();
         let mut spans = Vec::new();
         let mut index = 0;
-        if !needs_general {
-            while index < bytes.len() {
-                while index < bytes.len() && response_whitespace(bytes[index], GNU) {
-                    index += 1;
-                }
-                if index >= bytes.len() {
-                    break;
-                }
-                let start = index;
-                while index < bytes.len() && !response_whitespace(bytes[index], GNU) {
-                    index += 1;
-                }
-                spans.push(Span::buffer(buffer, start, index));
-            }
-            return Ok(spans);
-        }
-
         let nul = nul_len(bytes);
-        let has_nul = !self.gnu_response && nul != bytes.len();
-        let bytes = if self.gnu_response { &bytes[..nul] } else { bytes };
+        let has_nul = !GNU && nul != bytes.len();
+        let bytes = if GNU { &bytes[..nul] } else { bytes };
         while index < bytes.len() {
-            while index < bytes.len() && response_whitespace(bytes[index], GNU) {
-                index += 1;
-            }
-            if index >= bytes.len() {
-                break;
-            }
             let start = index;
-            while index < bytes.len() && !response_whitespace(bytes[index], GNU) {
-                if matches!(bytes[index], b'"' | b'\'' | b'\\') {
-                    break;
-                }
+            while index < bytes.len() && posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Plain {
                 index += 1;
             }
-            if index >= bytes.len() || !matches!(bytes[index], b'"' | b'\'' | b'\\') {
-                spans.push(Span::buffer(buffer, start, index));
+            if index == bytes.len() || posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Space {
+                // A single separator ends most words. Only scan a run of
+                // separators when no word precedes this one.
+                if start < index {
+                    spans.push(Span::buffer(buffer, start, index));
+                    index += 1;
+                } else {
+                    index += 1;
+                    while index < bytes.len() && posix_byte_kind::<GNU>(bytes[index]) == PosixByte::Space {
+                        index += 1;
+                    }
+                }
                 continue;
             }
 
@@ -640,6 +621,21 @@ fn nul_separated_spans(buffer: usize, bytes: &[u8]) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_and_decoded_words_share_the_original_response_buffer() {
+        let file = "  α\x0bβ\tplain  'a b'   c\\ d \0extra tail  ";
+        for (gnu_response, expected) in [
+            (false, &["α\x0bβ", "plain", "a b", "c d", "", "tail"][..]),
+            (true, &["α", "β", "plain", "a b", "c d"][..]),
+        ] {
+            let mut args = Arguments { gnu_response, buffers: vec![file.to_owned()], ..Arguments::default() };
+            args.expanded = args.tokenize_response(0).unwrap();
+            assert_eq!(args.iter().collect::<Vec<_>>(), expected);
+            assert_eq!(args.buffers[0], file);
+            assert_eq!(args.decoded, b"a bc d");
+        }
+    }
     #[test]
     fn gnu_response_escapes_depend_on_the_quote() {
         let input = concat!(

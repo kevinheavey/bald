@@ -374,6 +374,7 @@ fn assign(
                 lld,
                 injected_tails: &injected_tails,
                 linker_made: &linker_made,
+                check_sections,
             },
             arch,
         )?;
@@ -391,7 +392,7 @@ fn assign(
                 start,
                 content_end: end,
                 prefix_end: end,
-                region_end: bald_arithmetic::align_up_pow2(end, page),
+                region_end: bald_layout_script_relro::page_end(outsecs, end, page),
                 align: outsecs
                     .iter()
                     .filter(|section| (start..end).contains(&section.addr))
@@ -494,7 +495,7 @@ fn assign(
                 .transpose()?;
             let mut pass = pass;
             if let Some(headers) = &mut phdrs {
-                apply_at_padding(sc, outsecs, order, anchors, headers, &mut pass.file_offset)?;
+                apply_at_padding(sc, outsecs, order, anchors, headers, &mut pass.file_offset, page)?;
             }
             // (lld's region ends with its `.relro_padding`, past the LOAD.)
             if phdrs.is_none()
@@ -514,7 +515,8 @@ fn assign(
                 warnings,
                 plan: Plan {
                     segments: pass.segments,
-                    phnum: phdrs.as_ref().map_or(phnum, |headers| headers.len() as u64),
+                    // No more headers than the table the layout made room for.
+                    phnum: phdrs.as_ref().map_or(phnum.min(header_count), |headers| headers.len() as u64),
                     headers_size,
                     file_off: pass.file_offset,
                     image_end: pass.image_end,
@@ -610,9 +612,7 @@ pub fn prepare_replay(
         }
         let provisional = replay_script_section(plan, 0, &linker_made, placements, None)?.size;
         let section = plan.out_sec.index();
-        if let Some(nonempty) = initial_nonempty.get_mut(section) {
-            *nonempty = provisional != 0;
-        }
+        *initial_nonempty.get_mut(section).unwrap_or(&mut false) = provisional != 0;
         injected_tails[section] = outsecs[section].size.saturating_sub(provisional);
     }
     Ok(ReplayGeometry { linker_made, injected_tails, initial_nonempty })
@@ -696,6 +696,7 @@ pub fn symbols(
                 lld: inputs.sections.lld,
                 injected_tails: geometry.map_or(&[], |geometry| geometry.injected_tails.as_slice()),
                 linker_made: geometry.map_or(&[], |geometry| geometry.linker_made.as_slice()),
+                check_sections: true,
             },
             arch,
         )?;

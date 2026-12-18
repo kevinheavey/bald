@@ -9,7 +9,9 @@ with fresh eager inputs in GNU scan order or LLD depth-first order.
 ## Control and state
 
 [DynRestartSource](../verification/DynRestartSource.lean) contains
-the projected Rust predicates. [DynRestart](../verification/DynRestart.lean)
+eleven Boolean contracts. [RestartGates](../verification/aeneas/control/RestartGates.lean)
+proves each from the typed Aeneas decision tree for every valuation of
+its live inputs and external predicates. [DynRestart](../verification/DynRestart.lean)
 proves the initial policy decisions, including direct GNU scan and
 ordered LLD selection. For an arbitrary stream of watched events,
 `firstPick` preserves the first tracked provider and `detected`
@@ -58,18 +60,25 @@ remaining unresolved forced or strong demand.
 
 ## Production comparisons
 
-Compile DynRestartSource, DynRestart, DynRestartReset and
-DynRestartOrder after DynArchiveQueue, DynThinExtract and DynLinkInput.
-Run these from the checkout with the compiled modules on LEAN_PATH.
+The [Aeneas check](aeneas.md) extracts the controller and the helpers
+in six Rust crates. [RestartPaths](../verification/aeneas/control/RestartPaths.lean)
+checks all seven retry sites for resetting the attempt, selecting the order
+and passing fresh eager inputs to extraction. It checks the two slot
+stores, report truncation, group pass updates and conflict publications.
+Negative controls reverse the compiler's branches and change typed writes.
+
+For the native replay, compile DynRestartSource, DynRestart,
+DynRestartReset and DynRestartOrder after DynArchiveQueue,
+DynThinExtract and DynLinkInput. Run from the checkout with the
+compiled modules on LEAN_PATH.
 
 ```sh
-python3 verification/dyn_restart.py --check
-python3 verification/dyn_restart.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_restart_native.py --linker target/debug/bald-elf
 ```
 
-[The driver](../verification/dyn_restart.py) checks predicates and
-ordered effects in five Rust files and rejects 18 edits. It inserts
-the two owner retry expressions into a [Rust probe](../verification/dyn_restart_probe.rs)
+[The driver](../verification/dyn_restart_native.py) includes the
+two unmodified retry conditions in a [Rust probe](../verification/dyn_restart_probe.rs)
 using the real lazy table, chosen state, worklist policy, pick and
 definition hooks, and reset. [The replay](../verification/DynRestartReplay.lean)
 compares 4,096 cases, including 2,054 retry decisions. The probe checks
@@ -97,5 +106,6 @@ depth-first models use archive symbol records and their respective
 root and provider policies. The proof does not derive arbitrary Rust
 thread executions, memory ordering, the caller's event stream, all
 conditional DSO and LTO inputs or the full linker's behavior from
-source. Ordered effect checks are textual, and the native links test
-outputs without counting internal retries.
+source. The Aeneas effect checks observe selected calls and operands
+on normal paths. The native links test outputs without counting internal
+retries.

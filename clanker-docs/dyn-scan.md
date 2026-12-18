@@ -23,7 +23,9 @@ This holds for arbitrary accepted list lengths. The algorithm has no check for t
 
 ## Source and scope
 
-`dyn_scan.py --check` extracts seven development MIR graphs from three production crates. It checks graph digests, regenerates `DynScanMir.lean` in memory and requires each of 53 individual successor swaps to change the projection. The extractor follows normal switches and materialized Boolean joins. It also reads the architecture relocation constants and reserved GOT counts. The mapping of MIR conditions and sinks to Lean parameters, Python extraction, rustc, the target hooks and the handwritten composition remain trusted. The generic trace theorem checks a successful hook's consumption and output accounting. It does not establish the semantics of every instruction relaxation or Rust error path.
+[Aeneas](aeneas.md) translates the dispatch, scan loops, layout reservation and synthetic record writers. `ScanPaths.lean` checks the scanner chosen for each of the 21 architectures, including the RISC-V width and PowerPC ABI arguments. It checks both flavors of GOT reservation and the section, symbol, IFUNC and import branches against `DynScanMir.lean`. It follows materialized Boolean joins, swaps successors and checks an altered flag test. `DynBackendRefines.lean` proves the underlying GOT reservation counts and checks the production m68k classifier because the named relocation constant is test-only.
+
+The checks rely on the mapping of external results and site labels, the target hooks and the handwritten composition. The generic trace theorem checks a successful hook's consumption and output accounting. It does not establish the semantics of every instruction relaxation or Rust error path.
 
 The byte-level checker handles one ordinary writable `.data` contribution with a regular symbol table, target-word absolute references and one ordinary GOT demand encoding per target. It handles local and hidden definitions, imported globals and preemptible data exports in shared outputs. It expects the simple import-then-export dynamic index assignment and verifies it against the image. SH4 data addends come from the input words. The accepted GOT path assumes ordinary untagged address slots keyed by input symbol index. The checker verifies their dynamic records. Instruction patching, static GOT displacements, multi-file resolution, script placement, overflow of host computations and general section classification are outside this input model. The other synthetic producer rules take allocated slots, resolver values, COPY ownership, selected aliases and loader membership as inputs. The COPY and IFUNC replays start at that interface.
 
@@ -32,8 +34,8 @@ The byte-level checker handles one ordinary writable `.data` contribution with a
 After the Lean modules have been built and made available on `LEAN_PATH`, run from the repository root.
 
 ```sh
-python3 verification/dyn_scan.py --check
-python3 verification/dyn_scan.py --linker "$PWD/target/debug/bald-elf"
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_scan_native.py --linker "$PWD/target/debug/bald-elf"
 ```
 
 * The class probe compares all 8,192 bytes of the production x86-64 fast classification table with an independent Lean decoder. This covers every combination of PIE, shared output, symbol tracking, overflow mode and absolute symbols, including the CODE_4 through CODE_6 families and unknown opcodes.

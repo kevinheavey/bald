@@ -8,15 +8,14 @@ including a pool chosen after an earlier check declined.
 
 ## Production control flow
 
-[The extractor](../verification/link_dispatch.py) reads Rust 1.100 dev MIR
-for `bald-fast-relink`, `bald-elf-relink` and `bald-elf-driver`. It pins the
-reviewed basic blocks, including operands, closure call sites, unwind edges
-and cleanup blocks. It also checks the promoted `NotFound` constant and the
-closures used for publication, completion and pool handoffs. Changes to a
-template require review. Closure source positions and whitespace are
-normalized before comparison.
+[The Lean replay](../verification/aeneas/control/Dispatch.lean)
+reads Aeneas programs for `bald-fast-relink`, `bald-elf-relink` and
+`bald-elf-driver`. It checks the promoted `NotFound` constant and
+the closures used for publication, completion and pool handoffs.
+[Digests](../verification/aeneas/control/control.sha256) cover each
+complete emitted program, including operand labels on normal paths.
 
-The extractor walks ordinary control-flow edges from each entry, records
+[The fork's control-flow library](aeneas.md) walks ordinary control-flow edges from each entry, records
 calls, relevant switch arms and assignments to the return value, and
 keeps the event lists that reach `return`. It merges visits only at the
 same block with the same event list. For example, additional iterations
@@ -69,8 +68,8 @@ second must fail parsing.
 
 The proof relies on the compiler, text interpretation, template review,
 event labels, correlated choices and faithful execution of the Lean checks.
-Python still guards instruction templates and generates the proposed tables.
-The Lean check independently verifies their path enumeration.
+The Aeneas check reads Charon's typed, unstructured control flow.
+The standalone Lean reader independently reconstructs edges from rustc text.
 The driver model treats external service results as arbitrary, assumes the standard
 library and thread pool call contracts, and excludes panic, unwind,
 nontermination and process failures. A discard event establishes a call.
@@ -78,27 +77,7 @@ It supplies no guarantee that an OS operation succeeded or previous bytes
 survived. In particular, map replay can fail after a successful patch.
 The [image certificate](link-certificate.md) checks candidate images separately.
 
-The main proof script runs the extraction and Lean checks. To isolate
-this part from the repository root, use the pinned Rust compiler and
-Lean 4.12.
-
-```sh
-set -e
-out=$(mktemp -d)
-trap 'rm -r -- "$out"' EXIT
-for crate in fast-relink elf-relink elf-driver; do
-    cargo rustc --locked --lib -p "bald-$crate" -- --emit="mir=$out/$crate.mir"
-done
-python3 verification/link_dispatch.py "$out"
-export LEAN_PATH="$out"
-lean -DwarningAsError=true -o "$out/LinkDispatchMir.olean" verification/LinkDispatchMir.lean
-lean -DwarningAsError=true verification/LinkDispatch.lean
-for mod in LinkDispatchGraph LinkDispatchSites; do
-    lean -DwarningAsError=true -o "$out/$mod.olean" "verification/$mod.lean"
-done
-lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
-```
-
-Seven changed branch graphs must alter the projected paths even when the
-template guard is bypassed for the test. Three additional operand changes
-must fail template review. These controls alter MIR text only.
+Run `scripts/check-aeneas.sh /path/to/aeneas` for the translation and
+`scripts/check-relr-proof.sh` for the independent rustc graph replay.
+The Aeneas replay also exchanges the two successors of the fast-result
+test and requires the trace language to change.

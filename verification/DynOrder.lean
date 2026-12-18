@@ -6,7 +6,8 @@ namespace Relr.Dynamic.Order
 open Wire Portable Store
 set_option maxHeartbeats 600000
 
-/-- The three independent calls in bald-output-dyn. -/
+/-- The three policies in bald-output-dyn. The split-host span and the
+individual sections both use the group policy. -/
 inductive Region where
   | joined | pool | group
   deriving DecidableEq, Repr
@@ -52,6 +53,16 @@ def fromStage (a : Arch) (m : Mode) (syms : Symbols) (bytes : List Nat) : Option
   let site :: info :: _ := readWords t.width false (if t.rel then 2 else 3) bytes | none
   let (sym,kind) := Mir.parts t.width info
   return keyFields a m syms sym kind site
+
+theorem stage_fields (a : Arch) (m : Mode) (syms : Symbols) (bytes : List Nat) :
+    let w := (layout a).t.width
+    let lld := lldSort m
+    fromStage a m syms bytes = some (Mir.usable lld m.combine
+      (Mir.full (layout a).t.relative (layout a).codes.irel (authKind a) lld syms w
+        (value ((bytes.drop w).take w)) (value (bytes.take w)))) := by
+  unfold fromStage
+  dsimp only
+  cases (layout a).t.rel <;> rfl
 
 theorem staged_key (a : Arch) (m : Mode) (syms : Symbols) (r : Record)
     (ty : Typed r) (ok : Fits (layout a).t r) :
@@ -167,16 +178,6 @@ def Pool.symbolic (p : Pool) :=
   (if p.inputOnly then [] else p.ifuncs ++ p.authResolvers) ++ p.authDataResolvers
 
 def Pool.records (p : Pool) := p.relatives ++ p.symbolic
-
-inductive Issue where
-  | multiply | addition | wrongEnd
-  deriving DecidableEq, Repr
-
-def checkEnd (start count stride actual : Nat) : Option Issue :=
-  if count*stride ≥ 2^64 then some .multiply
-  else if start+count*stride ≥ 2^64 then some .addition
-  else if actual != start+count*stride then some .wrongEnd
-  else none
 
 theorem reservation (a : Arch) (start count : Nat) (p : Pool) :
     let step := (layout a).step

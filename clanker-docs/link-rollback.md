@@ -7,12 +7,11 @@ of an output from the later decision to commit the whole transaction.
 
 ## Installation and restoration
 
-[The MIR extractor](../verification/link_rollback_mir.py) projects the
-Linux paths of [publish and restore_absent](../crates/bald-output-stage/src/lib.rs).
-It checks three reviewed bodies, including the closure that detects a
-vanished entry. It regenerates [13 installation traces and two restoration
-traces](../verification/LinkRollbackMir.lean) and rejects four changed
-branches and two changed operands. Each successful operation acts on two
+[The Aeneas check](../verification/aeneas/control/Publication.lean) projects
+the Linux paths of [publish and restore_absent](../crates/bald-output-stage/src/lib.rs).
+It checks the closure that detects a vanished entry and compares the paths
+with [13 installation traces and two restoration traces](../verification/LinkRollbackMir.lean).
+Each successful operation acts on two
 roles, the final name and a saved predecessor. With an atomic exchange
 the working name takes on the latter role.
 
@@ -88,7 +87,7 @@ executable files, Linux exchange and inode reuse. To repeat these checks
 with the modules built on `LEAN_PATH`, run
 
 ```sh
-python3 verification/link_rollback_mir.py
+scripts/check-aeneas.sh /path/to/aeneas
 TMPDIR=/dev/shm python3 verification/link_rollback.py
 ```
 
@@ -117,12 +116,11 @@ that need not be reachable in the real driver.
 
 [The mapped writer replay](../verification/LinkMappedReplay.lean)
 combines the isolated-piece scheduler with the output guard.
-[The translation](../verification/link_mapped_mir.py) checks six reviewed
-MIR bodies, including the scoped worker, revision filter and destructor.
-It reconstructs normal branches for both serial and parallel state staging.
-Lean checks the event sequence for every combination of the write result,
-required ledger, staging, publication and state save. Six mutation controls
-change branches or operands. This relies on the interpretations of calls
+[The Lean replay](../verification/aeneas/control/Publication.lean)
+reads six Aeneas programs including the scoped worker, revision filter
+and destructor. It checks serial and parallel staging across 64 combinations
+of write result, ledger requirement, staging, publication, state save and
+scheduler choice. This relies on the interpretations of calls
 and on the projection of a successfully staged output.
 
 * With a private working name and successful cleanup, a failed store can

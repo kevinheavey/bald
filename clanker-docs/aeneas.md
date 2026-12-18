@@ -1,0 +1,129 @@
+# Checking Rust with Aeneas
+
+Run `scripts/check-aeneas.sh /path/to/aeneas` on x86-64 Linux.
+The [CI job](../.github/workflows/aeneas.yml) uses the fork commit
+pinned in the script, the fork's Charon revision, nightly-2026-11-25
+with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
+[The build steps](../.github/actions/aeneas/action.yml) produce both
+compiler binaries and the main Lean library. Also run
+`lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
+
+The runner creates fresh Lean modules in a temporary directory. Set
+`AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
+nightly build to reuse Cargo dependencies. The generated modules stay
+out of Git. The standalone proofs and image probes use Lean 4.12 and
+the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+
+## What connects the proofs to Rust
+
+* For [ordinary symbol binding](link-binding-mir.md) the functional
+  backend translates the production function and its dependencies
+  into Lean. A refinement theorem connects its return value, callbacks
+  and state update to the contract used in the standalone proofs.
+* [Sorted index lookup](link-closure-mir.md) and both
+  [movement thresholds](link-adoption.md) have functional proofs too.
+  The movement caller uses the control checks below.
+* [COMDAT](link-comdat.md) and [cache filtering](link-prefilter.md)
+  combine proofs of the signature comparator and pinned-entry update
+  with checks on the surrounding callers and callbacks.
+* [Free room placement and cursor reservation](link-allocation.md) have
+  arithmetic proofs and the free-list caller has control checks. The
+  [cache stamp](cache-wire.md) proof covers the 40-byte writer loop and
+  comparison given arbitrary metadata and read outcomes.
+* The [replacement version encoder](dyn-writer.md#replacement-encoder)
+  has a functional proof over arbitrary version lists. In the
+  [version manifest](../verification/aeneas/control/imports.txt), a
+  `+` prefix on an alias requests a table of typed writes as well as the
+  control graph. [Imports.lean](../verification/aeneas/control/Imports.lean)
+  checks the types, operators, constants and argument positions that the
+  standalone index and strength rules rely on.
+* The [version layout](dyn-layout.md) checks cover assignment, strength
+  and provider selection. [Writer.lean](../verification/aeneas/control/Writer.lean)
+  proves byte equality for all five record constructors given their
+  field values and checks the branches and strides in the Rust loops.
+* Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
+  dimensions and the total table size have functional proofs. The writer
+  checks use the actual Aeneas operands for every per-export calculation.
+* The [x86-64 relocation](dyn-emit.md) checks prove field equations
+  for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
+  read the classic stores and split IBT patches, including displacements,
+  GOT initializers, file offsets and marked jump records.
+* The [writer decisions](dyn-flow.md) cover GOT insertion and selection,
+  fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY,
+  PLT and lifecycle tags. A separate replay compares 115 native executions.
+* [TLS layout](dyn-tls-layout.md) has functional proofs for the
+  x86-64 section scan and the reservation predicate. Additional checks
+  connect the template, program header and TP/DTP fields to the writers.
+* [Placement](dyn-place.md) proves the segment and page calculations,
+  all 18 script operators and both alignment policies. The caller checks
+  cover section placement, segment accounting and script convergence.
+* [Operator parsing](dyn-script.md) proves the result of the Rust prefix
+  scan for arbitrary input bytes and a given discard callback result.
+  A separate theorem connects complete tokens to the standalone parser.
+* [Program headers](dyn-headers.md) compare 13 compiler layouts with
+  both ABI tables. Separate proofs read the reservation sum and the GNU
+  and LLD iterator chains from the compiled writer.
+* [Relocation records](dyn-wire.md) prove both ELF32 conversions,
+  including the first failing field, record stride and architecture
+  accessors for all 21 targets. The caller checks cover cursor updates,
+  implicit addends and byte swapping.
+* [Section merging](dyn-merge.md) proves the prefix test, incremental
+  slot arithmetic and trap exclusions. Lean also checks section name and
+  rank switches, canonical byte strings, ordering, padding and placement.
+* [Shard merging](dyn-shard.md) proves the shard index and ownership word.
+  The two occupied-slot predicates use typed control flow. Path checks
+  cover the order of slot reads, writes and bitmap updates during growth.
+* [Backend selection](dyn-backend.md) proves the target predicates,
+  type codes, TLS rules, authenticated packing and fallback updates.
+  The [scan checks](dyn-scan.md) cover all 21 scanner choices, GOT
+  reservations and IFUNC decisions. The [PLT checks](dyn-scratch.md)
+  derive the scratch sizes from typed arithmetic and follow the
+  guards that control which bytes are copied.
+* [PLT instruction fields](dyn-plt-arch.md) include functional proofs of
+  patchers, writer closures and address arithmetic. Separate operand and
+  branch checks cover the callers, templates and remaining architectures.
+* [Archive extraction](dyn-archive.md) proves group flag updates, scan
+  order, visits, sweeps and definition encoding. The control checks
+  follow seed filtering, serial commits, worker claims and atomic
+  publication to both the name and its optional plain alias.
+  [Restart checks](dyn-restart.md) recover eleven predicates from typed
+  Boolean branches and check the reset and retry sequence at seven sites.
+* [LTO resolution](dyn-lto.md) proves the nineteen decisions between
+  joins in `resolve_one` against the extracted Rust branches and ABI
+  constants. The predicates and lookup results are inputs at each cut.
+* [Provider selection](dyn-select.md) proves the Rust import-type mapping
+  and checks retained providers, weak references and version filters.
+  [Relocation order](dyn-order.md) uses `-focus-function` to translate the
+  actual sort key inside `records`. Lean proves the word reads, symbol
+  lookup, category, secondary fields and checked reservation arithmetic.
+  Separate graph checks cover the sort strategy and the writer's calls.
+* For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
+  [cache I/O](link-partial.md) and [publication](link-rollback.md),
+  the fork reads Charon's unstructured representation of whole Cargo
+  packages. The [publication](../verification/aeneas/control/publication.txt)
+  and [movement](../verification/aeneas/control/movement.txt) manifests
+  select bodies, including closures and promoted constants. Selection
+  must be unique. Branch directions, variant names, case labels and
+  targets come from the typed graph.
+* [Lean views](../verification/aeneas/control/Observe.lean) mark calls,
+  assignments and branches as events, correlate repeated tests, and
+  select loop or function boundaries. The search rejects an incomplete
+  reachable state set. The library proves that successful search gives
+  exactly the normal return traces under that view. The executable checks
+  compare the resulting sets in both directions against the tables used
+  by the proofs. The independent rustc text reader also replays all
+  12 dispatch and 21 transaction tables.
+
+In a [manifest](../verification/aeneas/control/headers.txt), prefix
+a function alias with `+` for typed writes or `?` for both writes and
+typed Boolean branches. Prefix a struct alias with `@` for its size,
+alignment and field offsets on the extraction target.
+
+The control checks concern call order and observable branches. They rely
+on the supplied event meanings, operand labels and call contracts. They
+do not prove branch feasibility, the arithmetic inside an operand label,
+or the effects of the operating system. Aborts, unwind paths and executions
+that never return are outside those trace tables. [Program digests](../verification/aeneas/control/control.sha256)
+make changes to the emitted code visible even when the event language is
+unchanged. Review changes in the Rust bodies and the corresponding views
+before updating a digest.

@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
-bald-parallel-write.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-names.workspace = true

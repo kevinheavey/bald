@@ -130,7 +130,9 @@ def main() -> None:
             (scratch / source).write_text(PROGRAMS[source])
             subprocess.run([driver, "-O2", "-c", source], cwd=scratch, check=True)
             obj = Path(source).with_suffix(".o").name
-            sample(f"{driver} {source}", [driver, "-B", str(tools), obj, "-o", str(output)], scratch, "ld")
+            # collect2 runs the linker as ld.bfd or ld.lld (or ld), and that is its command name.
+            sample(f"{driver} {source}", [driver, "-B", str(tools), obj, "-o", str(output)], scratch,
+                   "ld,ld.bfd,ld.lld")
     order = sorted(first, key=first.get)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("".join(symbols[index][2] + "\n" for index in order))

@@ -1,3 +1,4 @@
+import DynBackend
 import DynBackendAuthMir
 
 /-! AArch64 authenticated dynamic relocation decisions and relayout. -/
@@ -106,8 +107,6 @@ theorem got_policy (b : Binding) (s : Site) (file fnPtr : Bool) (pairs : List (N
   cases hb : b.bound <;> cases hu : b.undef <;> simp [fromGot,hb,hu,Mir.keep,Mir.gotKind]
   all_goals intro hi hc; simp [hi,hc]
 
-def fits (x : Int) := decide (-(2^31) ≤ signed x ∧ signed x < 2^31)
-
 def compress (active : Bool) (r : Candidate) :=
   let fit := fits r.add
   if r.got then Mir.packGot (active && r.alignment != 0) (Mir.code r.kind) r.addr fit
@@ -170,17 +169,6 @@ theorem schema (active : Bool) (r : Candidate) (range : r.schema < 2^64)
   have a := Int.toNat_of_nonneg (Int.emod_nonneg r.add (by decide : (2:Int)^32 ≠ 0))
   have b := Int.toNat_of_nonneg (Int.emod_nonneg r.add (by decide : (2:Int)^64 ≠ 0))
   omega
-
-structure Hints where
-  bytes : Nat
-  count : Nat
-  fallback : Bool
-  deriving Repr, DecidableEq
-
-def retry (h : Hints) (bytes count : Nat) : Hints × Bool :=
-  let f := Mir.shrink h.fallback h.count count
-  let next : Hints := ⟨if f then 0 else max h.bytes bytes,if f then 0 else count,f⟩
-  (next,Mir.fits (next.count == h.count) (f == h.fallback) h.bytes bytes)
 
 theorem stable (h : Hints) (bytes count : Nat) (ok : (retry h bytes count).2) :
     (retry h bytes count).1.count = h.count ∧ (retry h bytes count).1.fallback = h.fallback ∧

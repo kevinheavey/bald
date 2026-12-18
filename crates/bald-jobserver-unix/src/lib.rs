@@ -257,18 +257,17 @@ mod interrupt {
     pub(super) fn install() -> bool {
         static INSTALLED: Once<bool> = Once::new();
         *INSTALLED.get_or_init(|| {
-            // SAFETY: sigaction reads and writes live, zero-initialized
-            // structures; the handler does nothing.
+            use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal};
+            let action: libc::sigaction =
+                SigAction::new(SigHandler::Handler(interrupted), SaFlags::empty(), SigSet::empty()).into();
+            let signal = Signal::SIGUSR1 as libc::c_int;
+            // SAFETY: the query writes a live record before it is read.
+            // Install the no-op handler only over the default disposition.
             unsafe {
-                let mut old: libc::sigaction = std::mem::zeroed();
-                if libc::sigaction(libc::SIGUSR1, std::ptr::null(), &mut old) != 0 || old.sa_sigaction != libc::SIG_DFL
-                {
-                    return false;
-                }
-                let mut action: libc::sigaction = std::mem::zeroed();
-                action.sa_sigaction = interrupted as extern "C" fn(libc::c_int) as libc::sighandler_t;
-                libc::sigemptyset(&mut action.sa_mask);
-                libc::sigaction(libc::SIGUSR1, &action, std::ptr::null_mut()) == 0
+                let mut old = std::mem::MaybeUninit::<libc::sigaction>::uninit();
+                libc::sigaction(signal, std::ptr::null(), old.as_mut_ptr()) == 0
+                    && old.assume_init().sa_sigaction == libc::SIG_DFL
+                    && libc::sigaction(signal, &action, std::ptr::null_mut()) == 0
             }
         })
     }

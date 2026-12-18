@@ -18,31 +18,37 @@ and an ABI row from the mapped file's actual bytes.
 
 ## Production boundary
 
-[The translator](../verification/dyn_wire.py) compiles six workspace crates
-with the locked Cargo graph. It reads the normal rustc dev MIR for the two
-writer entry points, `RelocationLayout::put` and `put_reloc`, the packed
-record conversions in `bald-elf-abi`, the jump-slot constructor, delayed REL
-addend handling, architecture dispatch and the dynamic table swap path.
-Pinned graph digests bind the translation to the reviewed control flow,
-including errors. A graph change requires a new review. Rewriting
-the generated module alone cannot bypass the graph checks.
+[The target proofs](../verification/aeneas/DynTargetsRefines.lean)
+compare the Aeneas translations of the architecture methods and dynamic
+relocation accessors with [the wire contract](../verification/DynWireMir.lean)
+for every Rust enum constructor. They cover machine number, width, byte
+order, REL versus RELA, record size, relocation numbers and DTV bias.
+The parity fixtures supply the canonical flags. The jump-slot shape is an
+ABI input.
 
-The translator executes the MIR switches for class, REL versus RELA and
-byte order using the real Rust enum discriminants. It checks coverage
-against every variant, checks packed field order and swap widths and
-extracts symbol shifts, masks, bounds, byte counts and cursor increments.
-A linked Rust probe supplies machine and dynamic relocation numbers and
-checks the record size and format for each architecture.
-[DynWireMir](../verification/DynWireMir.lean) contains the resulting
-expressions. The canonical flags for each ABI come from the
-[parity probe](../verification/dyn_parity_probe.rs). The descriptor and
-instruction slot conventions are explicit ABI inputs.
+[The conversion proofs](../verification/aeneas/DynWireRefines.lean)
+start from the extracted implementations of `TryFrom<&Rela>` for
+`Rel32` and `Rela32`. For arbitrary staging records, `narrowRel` and
+`narrowRela` prove that Rust returns the specified words or names the
+first invalid field. This includes the signed cast of high unsigned
+addends and the closure that annotates offset errors.
+[The stride proof](../verification/aeneas/DynRecordSize.lean) establishes
+that the swapper sums field widths whenever their sum fits in `usize`.
+
+[Writer checks](../verification/aeneas/control/Wire.lean) follow the
+compiled branches, copies, cursor increments and delayed addend stores.
+[Byte-order checks](../verification/aeneas/control/WireSwap.lean) compare
+the compiler's record layouts with the field tables, follow ordinary
+dynamic and PLT section selection and check the word-reversal path.
+The [manifest](../verification/aeneas/control/wire.txt) selects those
+bodies and the [emission checks](../verification/aeneas/control/Emit.lean)
+also cover the jump-slot constructor and the wide fast path.
 
 ## Theorems
 
 All results below are in `Relr.Dynamic.Wire`.
 
-* `abi` checks the generated class, byte order, canonical flags, relocation
+* `abi` checks the class, byte order, canonical flags, relocation
   codes, DTV bias and stride against the independent loader tables.
   `jump` recovers the incoming symbol, machine-specific JUMP_SLOT, offset
   and addend from the PLT constructor.
@@ -74,10 +80,10 @@ placement, sort policy and the target flag merger lie outside this
 proof. REL patch locations come from the address mapping and require
 representable host offsets.
 
-The translator, rustc, POD layout, little-endian 64-bit host, successful
-slice copies and the library operations implementing per-word swaps are
-trusted. The translation projects the reviewed control skeleton and
-individual expressions. It does not formalize arbitrary Rust MIR.
+The functional proofs depend on rustc, Charon, Aeneas and the standard
+library models. The caller checks observe control flow and selected
+operands. They assume valid slice copies, POD bytes on the little-endian
+64-bit host and the library operations implementing per-word swaps.
 Capacity and cursor faults model assertion boundaries for a valid initial
 cursor. A failed link need not run its endian pass or publish a file.
 The reader bridge assumes publication of the checked section range.
@@ -85,15 +91,14 @@ Packed RELR and Android compressed relocation streams use different sinks.
 
 ## Reproduction
 
-Build `DynWireMir` and `DynWire` after `DynParityProof` and `DynWriter`.
-With the modules on LEAN_PATH, run the following command from the workspace.
+Run the Aeneas checks and the standalone image suite from the workspace.
 
 ```sh
-python3 verification/dyn_wire.py --replay
+scripts/check-aeneas.sh /path/to/aeneas
+scripts/check-relr-proof.sh --images
 ```
 
-The default command checks regeneration. `--write` updates the generated
-module after review. `--replay` additionally links
+[The native check](../verification/dyn_wire_native.py) links
 [a Rust probe](../verification/dyn_wire_probe.rs) against the production
 crates. [The comparator](../verification/DynWireReplay.lean) checks 1,323
 cases across 21 targets, seven offset and info pairs and nine signed

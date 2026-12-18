@@ -97,3 +97,50 @@ fn replace_exports_a_new_protected_definition() {
     assert_eq!(fresh, "f=70 api_new found\n");
     assert_eq!(patched, fresh, "the patched image does not export the new protected definition\n{stats}");
 }
+
+/// An implicit linker script (a script given as an input file, not with
+/// `-T`) bounds a table its SECTIONS collect. An edit that grows one entry
+/// is linked in full: the re-placing patch read only the command line's
+/// options, placed the grown entry elsewhere and kept the old bounds, so
+/// the program counted 2 entries for 8 (with padding). The script's
+/// assignments, ASSERTs and VERSION nodes were likewise stale or skipped.
+#[test]
+fn replace_declines_an_implicit_script() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let run_driver = |cache: &str, args: &[&str]| {
+        let output = Command::new("gcc")
+            .current_dir(dir)
+            .env("BALD_CACHE", cache)
+            .arg(format!("-B{}", dir.display()))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "gcc {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let main = "#include <stdio.h>\nextern const int tab_start[], tab_end[];\n\
+                __attribute__((section(\".mytab\"), used)) static const int m_entry = 100;\n\
+                int main(void) { int n = tab_end - tab_start, s = 0;\n\
+                for (int i = 0; i < n; i++) s += tab_start[i];\n\
+                printf(\"entries=%d sum=%d\\n\", n, s); return 0; }\n";
+    let entries = |list: &str| {
+        format!(
+            "__attribute__((section(\".mytab\"), used)) static const int a[] = {{{list}}};\n\
+                 int unused(void) {{ return 0; }}\n"
+        )
+    };
+    std::fs::write(dir.join("main.c"), main).unwrap();
+    std::fs::write(dir.join("a.c"), entries("1")).unwrap();
+    std::fs::write(dir.join("imp.ld"), "SECTIONS { .mytab : { tab_start = .; KEEP(*(.mytab)) tab_end = .; } }\n")
+        .unwrap();
+    run_driver("0", &["-O1", "-c", "main.c", "a.c"]);
+    let grown = entries("1, 2, 3, 4");
+    let edit = ("a.c", grown.as_str());
+    let stats =
+        crate::support::edit_and_relink(dir, run_driver, &["-O1"], edit, &["main.o", "a.o", "imp.ld"], &["-Wl,-w"]);
+    let (patched, fresh) = (stdout_of(&dir.join("out")), stdout_of(&dir.join("fresh")));
+    assert!(fresh.ends_with(" sum=110\n"), "{fresh}");
+    assert_eq!(patched, fresh, "the re-placed table kept the implicit script's old bounds\n{stats}");
+}

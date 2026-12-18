@@ -49,13 +49,15 @@ input shares that SONAME. The replay also tests repeated SONAMEs.
 
 ## Connection to Rust and linked files
 
-[The extractor](../verification/dyn_select.py) checks 24 normal MIR
-graphs across six crates. It projects selected conditional edges, type
-tests and filters into [DynSelectMir](../verification/DynSelectMir.lean).
-Swapping each of 12 branches changes the generated definitions.
-The iterator contracts, mapping from compiler locals to predicates,
-and lookup and identity models are reviewed inputs to this translation.
-A graph digest detects change but supplies no semantic proof of its own.
+Aeneas translates `DsoSym::import_type` with the ELF constants.
+[DynImportType](../verification/aeneas/DynImportType.lean) proves the
+result for every symbol. [Provider](../verification/aeneas/control/Provider.lean)
+checks the retained list, original metadata, demotion, search, reference
+filter and version paths against [DynSelectMir](../verification/DynSelectMir.lean).
+It reverses branch successors and edits typed operands to test sensitivity.
+The iterator contracts, mapping of compiler locals to predicates, lookup
+and identity models remain assumptions. The [selected graphs](../verification/aeneas/control/order.txt)
+are also pinned so changes outside these checks require review.
 
 [The Rust probe](../verification/dyn_select_probe.rs) uses Bald's parser,
 identity computation and metadata selection. The harness inserts the
@@ -82,14 +84,14 @@ The fixtures use canonical global symbol tables and one definition per
 lookup key within each DSO. The model assumes these keys agree with
 Bald's section-based lookup. The metadata theorem stops at
 `selected_metadata`. Later transformations of unresolved imports,
-arbitrary symbol orderings, general version scripts and a proof of
-the MIR translator remain open. The client replay uses two imported
+arbitrary symbol orderings, general version scripts and verification
+of the translation itself remain open. The client replay uses two imported
 data words and one export.
 
 With the dependencies compiled on LEAN_PATH, run these commands from
 the repository root.
 
 ```sh
-python3 verification/dyn_select.py
+scripts/check-aeneas.sh /path/to/aeneas
 python3 verification/dyn_select_native.py --linker target/debug/bald-elf
 ```

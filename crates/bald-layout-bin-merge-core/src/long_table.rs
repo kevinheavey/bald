@@ -42,14 +42,7 @@ impl<'link> Table<'link> {
     #[inline]
     pub fn prefetch(&self, hash: u64) {
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: the masked index is inside this live allocation. The hint
-        // does not dereference a fragment or mutate the table.
-        unsafe {
-            core::arch::x86_64::_mm_prefetch(
-                self.slots.as_ptr().add(hash as usize & (self.slots.len() - 1)).cast(),
-                core::arch::x86_64::_MM_HINT_T0,
-            );
-        }
+        bald_parallel_write::prefetch_read_at(&self.slots, hash as usize & (self.slots.len() - 1));
         #[cfg(not(target_arch = "x86_64"))]
         let _ = hash;
     }

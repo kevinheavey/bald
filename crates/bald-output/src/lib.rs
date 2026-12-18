@@ -140,6 +140,7 @@ impl ParallelWriteMode {
 
 struct ParallelWriteRequest<'a, 'link> {
     out: &'a mut [u8],
+    pages: bald_output_unmap::pages::FilePages<'a>,
     inputs: ParallelWriteInputs<'a, 'link>,
     content: ContentWritePlan<'a>,
     tail: TailWritePlan<'a, 'link>,
@@ -162,6 +163,7 @@ type EarlyPartial = bald_par::Mutex<Option<DigestPartial>>;
 fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWriteResult> {
     let ParallelWriteRequest {
         out,
+        pages,
         inputs:
             ParallelWriteInputs {
                 report_errors,
@@ -229,11 +231,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     let early_partials: Vec<EarlyPartial> =
         if early_digest { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
-    let content_view = bald_parallel_write::SharedMut::new(content);
-    let dyn_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
-        // SAFETY: this arm writes only synthetic dynamic sections; REL
-        // addends, which may land in .eh_frame, are stored after the join.
-        let out = unsafe { content_view.as_mut_slice() };
+    let dyn_side = |par: &bald_par::Par, out: &mut [u8]| {
         let mut thunk_targets = Vec::new();
         if layout.target.arch.is_aarch64()
             && layout
@@ -246,7 +244,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             thunk_targets.sort_unstable();
             thunk_targets.dedup();
         }
-        let addends = write_dynamic(
+        write_dynamic(
             par,
             cache,
             out,
@@ -261,26 +259,12 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 layout,
             },
             interp_path,
-        )?;
-        Ok(addends)
+        )
     };
-    // The unwind tables are disjoint from the dynamic sections, and on a
-    // large link they would otherwise be written after the copy is done
-    // (ClickHouse: 17 ms with nothing beside them).
-    let dyn_eh_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
-        let eh_side = |par: &bald_par::Par| {
-            // SAFETY: this arm writes only the .eh_frame and .eh_frame_hdr sections.
-            let out = unsafe { content_view.as_mut_slice() };
-            write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
-        };
-        let (addends, eh) = bald_join::join(par, serial, dyn_side, |par| eh_side(par));
-        let addends = addends?;
-        eh?;
-        Ok(addends)
+    let eh_side = |par: &bald_par::Par, out: &mut [u8]| {
+        write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
     };
-    let content_side = |par: &bald_par::Par| -> Result<()> {
-        // SAFETY: this arm owns input content and its padding ranges.
-        let out = unsafe { content_view.as_mut_slice() };
+    let content_side = |par: &bald_par::Par, out: &mut [u8]| {
         bald_output_content::write_content(
             par,
             bald_output_content::ContentRequest {
@@ -310,7 +294,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     early_digest: early_digest.then_some(bald_output_content_gate::EarlyDigest {
                         boundary_chunk,
                         early_partials: &early_partials,
-                        drop_pages: early_digest_discard,
+                        drop_pages: early_digest_discard.then_some(pages),
                     }),
                 },
                 debug_blobs: content_plan.debug_blobs,
@@ -318,10 +302,59 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             out,
         )
     };
+    // Only concurrent section writers need to share the prefix. Once they
+    // join, the caller can use its original slice for addends and patches.
+    let write_sections = |par: &bald_par::Par, content: &mut [u8]| {
+        // Static links can still emit interpreter bytes and IFUNC relocations.
+        let dynamic = layout.dynamic.info.is_some()
+            || layout.synthetic.ifunc_sections.is_some()
+            || layout.synthetic.interp_phdr.is_some();
+        let unwind = layout.synthetic.eh_sec.is_some();
+        if !dynamic && !unwind {
+            return (content_side(par, content), Ok(Default::default()));
+        }
+        let (copied, (addends, eh)) = if serial {
+            bald_join::serial_with(
+                content,
+                |out| content_side(par, out),
+                |out| bald_join::serial_with(out, |out| dyn_side(par, out), |out| eh_side(par, out)),
+            )
+        } else {
+            // Keep the unwind tables alongside the copy (ClickHouse: 17 ms
+            // with nothing beside them if written afterwards).
+            let view = bald_parallel_write::SharedMut::new(content);
+            let write_dynamic = |par: &bald_par::Par| {
+                // SAFETY: this arm writes only synthetic dynamic sections.
+                // REL addends that may land in .eh_frame wait for the join.
+                dyn_side(par, unsafe { view.as_mut_slice() })
+            };
+            let write_unwind = |par: &bald_par::Par| {
+                // SAFETY: this arm writes only .eh_frame and .eh_frame_hdr.
+                eh_side(par, unsafe { view.as_mut_slice() })
+            };
+            par.join(
+                |par| {
+                    // SAFETY: this arm owns input content and its padding ranges.
+                    content_side(par, unsafe { view.as_mut_slice() })
+                },
+                |par| {
+                    if !dynamic {
+                        (Ok(Default::default()), write_unwind(par))
+                    } else if !unwind {
+                        (write_dynamic(par), Ok(()))
+                    } else {
+                        par.join(write_dynamic, write_unwind)
+                    }
+                },
+            )
+        };
+        (copied, addends.and_then(|addends| eh.map(|()| addends)))
+    };
     let tail_side = |par: &bald_par::Par| {
         bald_output_tail::write_tail(
             par,
             bald_output_tail::TailRequest {
+                pages: Some(pages),
                 layout: bald_output_tail::TailLayout {
                     plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(|dynamic| {
                         let plt = dynamic.layout.plt.entries()?;
@@ -366,14 +399,12 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     bald_join::join(
                         par,
                         serial,
-                        |par| bald_join::join(par, serial, content_side, dyn_eh_side),
+                        |par| write_sections(par, content),
                         |par| Some(image_edits.prepare(par, files, resolution, layout, reuse.is_some())),
                     )
                 } else {
-                    (bald_join::join(par, serial, content_side, dyn_eh_side), None)
+                    (write_sections(par, content), None)
                 };
-                // SAFETY: the tail arm writes only at or past `symtab_off`.
-                let content = unsafe { content_view.as_mut_slice() };
                 // REL addends go in places the copy and GOT writers also fill:
                 // store them now, after both, so one write lands last.
                 let dyn_eh_res = dyn_eh_res.map(|addends| {
@@ -461,13 +492,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                                 // Only a streaming write drops its pages here.
                                 #[cfg(target_os = "linux")]
                                 if early_digest_discard {
-                                    unsafe {
-                                        libc::madvise(
-                                            bytes.as_ptr() as *mut libc::c_void,
-                                            bytes.len(),
-                                            libc::MADV_DONTNEED,
-                                        );
-                                    }
+                                    pages.discard(bytes);
                                 }
                                 partial
                             })
@@ -478,8 +503,13 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                             .collect::<Option<Vec<_>>>()
                             .expect("every chunk is digested")
                     } else {
-                        // SAFETY: joined content writers; prefix owns complete shared-file pages.
-                        unsafe { digest_mapped_prefix(par, content, boundary_chunk, compare_reused, &zero_chunks) }
+                        digest_mapped_prefix(
+                            par,
+                            content,
+                            boundary_chunk,
+                            compare_reused.then_some(pages),
+                            &zero_chunks,
+                        )
                     }
                 });
                 (content_res, dyn_eh_res, partials)
@@ -742,10 +772,15 @@ fn write_inner(
     )?;
     let (map, written) = par.in_place_scope(|_, scope| {
         scope.spawn(|par, _| record(par));
+        // SAFETY: the transaction owns a writable shared file mapping. Its
+        // dirty page-cache bytes survive discard and there is no external
+        // writer. The borrow ends before the map can be resized or dropped.
+        let (out, pages) = unsafe { bald_output_unmap::pages::FilePages::bind(map.bytes_mut()) };
         let written = write_parallel(
             par,
             ParallelWriteRequest {
-                out: map.bytes_mut(),
+                out,
+                pages,
                 inputs: ParallelWriteInputs {
                     report_errors,
                     reuse,
@@ -888,9 +923,9 @@ fn write_inner(
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
     if !reused {
-        bald_output_unmap::discard_fresh_pages(par, out, streaming_write);
+        bald_output_unmap::discard_fresh_pages(par, &mut map, total_size as usize, streaming_write);
     } else if !discarded_content {
-        bald_output_unmap::discard_pages(par, out);
+        bald_output_unmap::discard_pages(par, &mut map, 0..total_size as usize);
     }
     drop(map);
     if defer_close {

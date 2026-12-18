@@ -7,7 +7,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=752ce3652868195f447dd3fef71da563ea28c021
+pin=ca9c1dc5291efb526fe0747bf463ca288c5e443f
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -513,7 +513,7 @@ for mode in no yes; do
     extract layout Layout
     extract relr_writer RelrWriter
     : > audit.log
-    for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrFile RelrPublish RelrLoad \
+    for mod in RelrWindow RelrEncode RelrLayout RelrWrite RelrOctets RelrFile RelrPublish RelrLoad \
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen \
         RelrLookup RelrImage RelrCollect RelrRelatives \
         RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint \

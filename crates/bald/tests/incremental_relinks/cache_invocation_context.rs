@@ -177,3 +177,34 @@ fn in_place_linker_upgrade_cannot_reuse_its_old_output() {
     assert_eq!(cached_exit, Command::new(&output).status().unwrap().code());
     assert_eq!(cached, bald_test_support_incremental::read_output(&output).unwrap());
 }
+
+/// GNU ld looks for a `-T` script's `INPUT(a.o)` in the current directory and
+/// then along `-L`: an `a.o` that later appears in an earlier directory is
+/// the one a link reads. The relink did not look there and kept the stale
+/// output.
+#[test]
+fn a_script_input_found_earlier_on_the_search_path_relinks() {
+    let dir = &bald_test_support_drivers::scratch_dir();
+    for sub in ["d1", "d2"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    x86_64_object(dir, "m", ".text\n.globl _start\n_start: call foo\n mov %eax,%edi\n mov $60,%eax\n syscall\n");
+    x86_64_object(dir, "old", ".text\n.globl foo\nfoo: mov $3,%eax\n ret\n");
+    x86_64_object(dir, "new", ".text\n.globl foo\nfoo: mov $5,%eax\n ret\n");
+    std::fs::rename(dir.join("old.o"), dir.join("d2/a.o")).unwrap();
+    let script = "ENTRY(_start)\nINPUT(a.o)\nSECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) } }\n";
+    std::fs::write(dir.join("s.ld"), script).unwrap();
+    let (output, cache) = (dir.join("out"), dir.join("cache"));
+    let link = || {
+        let mut command = Command::new(bald_executable());
+        command.current_dir(dir).args(["-flavor", "ld.bfd", "--no-fork", "--stats", "-L", "d1", "-L", "d2"]);
+        success(command.args(["-T", "s.ld", "m.o", "-o"]).arg(&output).env("BALD_CACHE", &cache).output().unwrap())
+    };
+    let status = || Command::new(&output).status().unwrap().code();
+    link();
+    assert!(link().contains("null-link:"));
+    assert_eq!(status(), Some(3));
+    std::fs::rename(dir.join("new.o"), dir.join("d1/a.o")).unwrap();
+    link();
+    assert_eq!(status(), Some(5), "the relink kept d2/a.o");
+}

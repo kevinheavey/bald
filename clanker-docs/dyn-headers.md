@@ -7,14 +7,20 @@ mutually disjoint.
 
 ## From reservation to publication
 
-[The projection](../verification/dyn_headers.py) reads the count terms
-from `bald-layout-assign-sections` and the BFD and LLD lists from
-`bald-output-patch` separately. It also extracts the ELF32 and ELF64
-record widths, table alignment constants and section-count increments.
-It checks source fingerprints for nine source files. The generator,
-its mapping from Rust expressions to feature inputs, and the translation
-of the placement and allocation rules are trusted. The hashes detect
-source drift.
+[HeaderOrder](../verification/aeneas/control/HeaderOrder.lean) follows
+the typed additions in `bald-layout-assign-sections` and the iterator
+chains in `bald-output-patch` independently. Lean proves that these
+expressions give the reservation count and the BFD or LLD group order
+in the model. The feature values, group contents, prefix, LOADs and
+spare slots are inputs. The count assumes the checked arithmetic succeeds.
+
+[Records](../verification/aeneas/control/Records.lean) compares both
+classes with the sizes and field offsets rustc chose for 13 ELF structs.
+[Headers](../verification/aeneas/control/Headers.lean) checks visibility,
+the RISC-V insertion point, PGSTE, the count limit and mapping predicate.
+It checks the allocation operands, including the section-name and
+extended-index alignments, and proves the final size and section-count
+equations for the selected successful operations.
 
 [DynHeaders](../verification/DynHeaders.lean) proves the following
 properties of [these definitions](../verification/DynHeadersRust.lean).
@@ -69,16 +75,16 @@ host file operations.
 
 ## Checks
 
-Run with the verification modules on `LEAN_PATH` and the ELF executable
-already built.
+Run the [Aeneas checks](aeneas.md) and image replays from the checkout.
 
 ```sh
-python3 verification/dyn_headers.py --check
-python3 verification/dyn_headers.py --linker "$PWD/target/debug/bald-elf"
+scripts/check-aeneas.sh /path/to/aeneas
+scripts/check-relr-proof.sh --images
 ```
 
-Eight source edits test sensitivity to ordering, widths, alignment,
-extended numbering and the table origin. The native test links 41 data
+The checks change branch directions, field layouts, header groups and
+operands to test sensitivity to ordering, widths, alignment, extended
+numbering and the table origin. The native test links 41 data
 DSOs across 21 BFD and 20 LLD targets, and 18 x86-64 static, PIE and
 shared images with TLS, notes and varying table options. It also checks
 the oversized-header diagnostic in each mode.

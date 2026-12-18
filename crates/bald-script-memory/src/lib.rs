@@ -21,7 +21,8 @@ struct MemoryEnv<'a> {
     headers_size: u64,
     symbols: &'a dyn Fn(&[u8]) -> Option<u64>,
     definitions: &'a dyn Fn(&[u8]) -> bool,
-    assignments: FxHashMap<&'a [u8], Vec<(usize, &'a Expr)>>,
+    /// Each assignment's command index, expression and PROVIDE flag.
+    assignments: FxHashMap<&'a [u8], Vec<(usize, &'a Expr, bool)>>,
     evaluating: Cell<Option<(&'a [u8], usize)>>,
     values: RefCell<FxHashMap<Node<'a>, u64>>,
     active: RefCell<FxHashSet<Node<'a>>>,
@@ -48,7 +49,7 @@ impl<'a> MemoryEnv<'a> {
             bail!("cyclic or excessively deep MEMORY expression dependency");
         }
         let expression = match node {
-            Node::Symbol(name, ordinal) => self.assignments[name].get(ordinal).map(|&(_, expression)| expression),
+            Node::Symbol(name, ordinal) => self.assignments[name].get(ordinal).map(|&(_, expression, _)| expression),
             Node::Origin(index) => Some(&self.sections.regions()[index].origin),
             Node::Length(index) => Some(&self.sections.regions()[index].length),
         };
@@ -175,19 +176,28 @@ impl BaseEnv for MemoryEnv<'_> {
         BaseEnv::dot(&self.constants)
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
-        (self.symbols)(name).or_else(|| {
-            let (&name, list) = self.assignments.get_key_value(name)?;
+        // A script assignment overrides an input definition, which in turn
+        // keeps a PROVIDE from applying.
+        let entry = self.assignments.get_key_value(name);
+        let assigned = entry.and_then(|(_, list)| list.iter().rposition(|&(_, _, provide)| !provide));
+        if assigned.is_none()
+            && let Some(value) = (self.symbols)(name)
+        {
+            return Some(value);
+        }
+        {
+            let (&name, list) = entry?;
             // A self-read sees the symbol's previous assignment, or none.
             let ordinal = match self.evaluating.get() {
                 Some((current, ordinal)) if current == name => ordinal.checked_sub(1)?,
-                _ => list.len() - 1,
+                _ => assigned.unwrap_or(list.len() - 1),
             };
             let index = list[ordinal].0;
             if !self.sections.lld && self.symbol_position.get().is_some_and(|at| index > at) {
                 return Some(0);
             }
             self.query(Node::Symbol(name, ordinal))
-        })
+        }
     }
     fn defined(&self, name: &[u8]) -> bool {
         // Definition tests must not force a location-dependent symbol value.
@@ -197,7 +207,13 @@ impl BaseEnv for MemoryEnv<'_> {
         if let Some((_, ordinal)) = self.evaluating.get().filter(|&(current, _)| current == name) {
             return ordinal > 0;
         }
-        let at = if self.sections.lld { self.sections.regions()[self.current.get()].command_index } else { usize::MAX };
+        // GNU tests definitions in statement order: a symbol assigned later
+        // (an appended --defsym included) is not yet defined.
+        let at = if self.sections.lld {
+            self.sections.regions()[self.current.get()].command_index
+        } else {
+            self.symbol_position.get().unwrap_or(usize::MAX)
+        };
         self.sections.commands().iter().take(at).any(|command| {
             match command {
             Command::Assign(assign) => assign.name.as_bytes() == name && (!assign.provide || self.lld_provided(name)),
@@ -330,14 +346,22 @@ fn evaluate_observed(
     for (index, command) in sections.commands().iter().enumerate() {
         match command {
             Command::Assign(assign) if !assign.is_dot() => {
-                assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((index, &assign.expr));
+                assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((
+                    index,
+                    &assign.expr,
+                    assign.provide,
+                ));
             }
             Command::Output(output) => {
                 for command in &output.body {
                     if let SecCommand::Assign(assign) = command
                         && !assign.is_dot()
                     {
-                        assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((index, &assign.expr));
+                        assignments.entry(assign.name.as_bytes()).or_insert_with(Vec::new).push((
+                            index,
+                            &assign.expr,
+                            assign.provide,
+                        ));
                     }
                 }
             }

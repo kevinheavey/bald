@@ -1,0 +1,16 @@
+layout-builtin-step +place bald_layout_builtin_step::place_inner
+layout-builtin-step label bald_layout_builtin_step::place_label
+layout-builtin-step lazyGot Pages}::lazy_got
+layout-user-placement +physical bald_layout_user_placement::apply_physical_image_base
+layout-user-placement +segment bald_layout_user_placement::next_segment_start
+layout-user-placement pads bald_layout_user_placement::pads_between
+layout-script-segments +declared bald_layout_script_segments::declared_offset
+layout-script-segments +member lld::member_offset
+layout-script-segments +advance LoadExtent<*>}::advance
+layout-script-segments extent LoadExtent<*>}::of
+layout-script-output +skew bald_layout_script_output::congruent
+script-operators +alignN bald_script_operators::align_n
+script-operators +alignment bald_script_operators::alignment
+script-operators +eval bald_script_operators::eval
+layout-script-pass +assign bald_layout_script_pass::assign
+layout-script-pass +same assign::{impl * for *::{closure#10}<*>}::call_once

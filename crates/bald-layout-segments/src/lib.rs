@@ -457,7 +457,7 @@ pub fn validate_section_addresses(
     order: &[OutputSectionId],
     check_sections: bool,
     arch: Arch,
-    (lld, gold): (bool, bool),
+    (lld, gold, raw): (bool, bool, bool),
     script: Option<&bald_script_sections::Sections>,
 ) -> Result<()> {
     for section in outsecs.iter_mut() {
@@ -520,6 +520,8 @@ pub fn validate_section_addresses(
                 // A TLS NOBITS section is a thread-block image, not a range
                 // of the address space, so it overlaps by design.
                 && !(section.flags & SHF_TLS != 0 && section.is_nobits())
+                // GNU's binary image allocates no NOLOAD section.
+                && !(raw && script.and_then(|sc| sc.output(&section.name)).is_some_and(|o| o.noload))
         })
         .collect();
     // Loaded bytes may not share a load address, overlays or not: ld checks
@@ -550,8 +552,10 @@ pub fn validate_section_addresses(
     // Two sections starting at one address are overlays, hand-written or not,
     // and ld and gold then check no addresses at all (gold PR 25253). ld.lld
     // exempts only an OVERLAY's own members.
+    // Gold accepts them only as overlays loaded from different addresses.
     let addr = |section: &OutputSectionId| outsecs[*section].addr;
-    if (!lld || gold) && placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
+    let lma = |section: &OutputSectionId| outsecs[*section].lma;
+    if placed.windows(2).any(|p| addr(&p[0]) == addr(&p[1]) && (!lld || gold && lma(&p[0]) != lma(&p[1]))) {
         return Ok(());
     }
     let overlay_of = |section: OutputSectionId| -> Option<u32> {
@@ -663,14 +667,22 @@ fn tls_gap_intruder<'a>(
 
 #[cfg(test)]
 fn tls_layout(outsecs: &[OutputSection], arch: Arch, page: u64) -> (Option<TlsInfo>, u64) {
-    tls_layout_in(outsecs, arch, page, false)
+    tls_layout_in(outsecs, arch, page, (false, &[]))
 }
 
-/// Driver-specific TP placement, including an unaligned PT_TLS start.
-pub fn tls_layout_in(outsecs: &[OutputSection], arch: Arch, _page: u64, lld: bool) -> (Option<TlsInfo>, u64) {
-    let mut sections = outsecs
-        .iter()
-        .filter(|section| section.flags & SHF_TLS != 0 && (section.size != 0 || lld && section.inputs.any()));
+/// Driver-specific TP placement, including an unaligned PT_TLS start. A
+/// script's PT_TLS `members` count too: LLD's thread block starts at an
+/// empty description assigned to it, at that description's alignment.
+pub fn tls_layout_in(
+    outsecs: &[OutputSection],
+    arch: Arch,
+    _page: u64,
+    (lld, members): (bool, &[usize]),
+) -> (Option<TlsInfo>, u64) {
+    let mut sections = outsecs.iter().enumerate().filter_map(|(index, section)| {
+        (section.flags & SHF_TLS != 0 && (section.size != 0 || lld && section.inputs.any()) || members.contains(&index))
+            .then_some(section)
+    });
     let Some(first) = sections.next() else {
         return (None, 0);
     };
@@ -960,13 +972,14 @@ mod tests {
         };
         let order: Vec<_> = (0..2).map(OutputSectionId::from_u32).collect();
         let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x10), section(b".text", 1 << 32, 0)];
-        super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false), None).unwrap();
+        super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None).unwrap();
         assert_eq!((outsecs[1].addr, outsecs[1].lma.get()), (0, 0));
         // A section with contents past the end still does not fit.
         let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x11)];
         let order = [OutputSectionId::from_u32(0)];
         assert!(
-            super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false), None).is_err()
+            super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None)
+                .is_err()
         );
     }
 }

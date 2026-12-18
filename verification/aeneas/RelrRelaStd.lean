@@ -34,14 +34,6 @@ noncomputable def core.iter.traits.iterator.Iterator.partition.default {T F : Ty
       Vec.from (xs.filter fun x => !key x) ((List.length_filter_le _ _).trans i.slice.property))
   else fail .panic
 
-def Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter {T : Type} {N : Std.Usize}
-    (a : Std.Array T N) : Result (core.array.iter.IntoIter T N) :=
-  ok ⟨a.val⟩
-
-def core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next {T : Type} {N : Std.Usize}
-    (i : core.array.iter.IntoIter T N) : Result (Option T × core.array.iter.IntoIter T N) :=
-  ok (i.rest.head?, ⟨i.rest.tail⟩)
-
 open core.iter.adapters.flatten core.iter.traits.iterator core.iter.traits.collect
 
 def core.iter.traits.iterator.Iterator.flat_map.default {I U F B J : Type} {A : Type _}

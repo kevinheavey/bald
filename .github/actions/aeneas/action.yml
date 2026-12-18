@@ -1,0 +1,48 @@
+name: Build the pinned Aeneas fork
+description: Read the proof runner's pin and build Charon, Aeneas and its Lean library
+inputs:
+  check-script:
+    description: Repository path of the shell script that checks the pins
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Fetch pinned Aeneas and Charon
+      env:
+        CHECK_SCRIPT: ${{ inputs.check-script }}
+      shell: bash
+      run: |
+        pin=$(sed -n 's/^pin=//p' "$CHECK_SCRIPT")
+        [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+        git init -q "$RUNNER_TEMP/aeneas"
+        cd "$RUNNER_TEMP/aeneas"
+        git fetch --depth 1 https://github.com/kevinheavey/aeneas.git "$pin"
+        git checkout --detach FETCH_HEAD
+        git init -q charon
+        git -C charon fetch --depth 1 https://github.com/AeneasVerif/charon.git "$(tail -1 charon-pin)"
+        git -C charon checkout --detach FETCH_HEAD
+    - name: Build Charon and the Aeneas compiler
+      env:
+        RUSTUP_TOOLCHAIN: nightly-2026-11-25
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP/aeneas"
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustc-dev,llvm-tools,rust-src
+        CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --manifest-path charon/charon/Cargo.toml \
+          --bin charon --bin charon-driver --no-default-features --features rustc
+        mkdir -p charon/bin bin
+        cp charon/charon/target/debug/{charon,charon-driver} charon/bin/
+        opam init -y --disable-sandboxing --bare
+        opam switch create aeneas 5.3.0 -y
+        eval "$(opam env --switch=aeneas --set-switch)"
+        opam install -y ./src/aeneas.opam --deps-only
+        make check-charon
+        (cd src && dune build -j 3 main.exe)
+        cp src/_build/default/main.exe bin/aeneas
+    - name: Build Lean models
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP/aeneas/backends/lean"
+        elan toolchain install "$(cat lean-toolchain)"
+        lake exe cache get
+        lake build Aeneas

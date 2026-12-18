@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 
+use nix::sys::resource::{Resource, rlim_t};
 use std::env;
 use std::fs;
-use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -18,8 +19,8 @@ use corpus::{Case, Expected, MAGIC};
 
 const MARKER: &[u8] = b"existing output must survive a failed link\n";
 const WALL_SECONDS: u64 = 10;
-const CPU_SECONDS: libc::rlim_t = 5;
-const ADDRESS_SPACE: libc::rlim_t = 2 * 1024 * 1024 * 1024;
+const CPU_SECONDS: rlim_t = 5;
+const ADDRESS_SPACE: rlim_t = 2 * 1024 * 1024 * 1024;
 
 fn digest(bytes: &[u8]) -> String {
     sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -49,21 +50,10 @@ fn tools() -> Vec<Tool> {
 }
 
 fn set_limits(command: &mut Command) {
-    // SAFETY: The child hook only calls setrlimit before exec. The limits
-    // apply to the fixture link and its descendants.
-    unsafe {
-        command.pre_exec(|| {
-            for (resource, value) in
-                [(libc::RLIMIT_CORE, 0), (libc::RLIMIT_AS, ADDRESS_SPACE), (libc::RLIMIT_CPU, CPU_SECONDS)]
-            {
-                let limit = libc::rlimit { rlim_cur: value, rlim_max: value };
-                if libc::setrlimit(resource, &limit) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        });
-    }
+    bald_test_support_drivers::child_limits(
+        command,
+        &[(Resource::RLIMIT_CORE, 0), (Resource::RLIMIT_AS, ADDRESS_SPACE), (Resource::RLIMIT_CPU, CPU_SECONDS)],
+    );
 }
 
 struct Campaign {

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-unmap.workspace = true
 bald-output-strtab.workspace = true
 bald-execution.workspace = true
 bald-error.workspace = true
@@ -19,7 +20,6 @@ bald-elf-byteorder.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
-libc.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
@@ -31,6 +31,7 @@ bald-parallel-write.workspace = true
 
 [dev-dependencies]
 memmap2.workspace = true
+tempfile.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-test-support-par.workspace = true
 

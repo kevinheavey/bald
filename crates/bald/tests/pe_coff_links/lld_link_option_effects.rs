@@ -489,3 +489,30 @@ cb: .long 1, 2, 3, 4
     let image = link(&t, "i.exe", &[&object], &[]);
     assert_eq!(section_extent(&image, b".rdata").1, 0x10, "ca and cb fold into one copy");
 }
+
+#[test]
+fn icf_repeated_target_indices_are_local_to_each_object() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let entry = x64(
+        &t,
+        "entry",
+        ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.data\n.globl x, y\nx: .long 1\ny: .long 2\n",
+    );
+    for count in [1, 128] {
+        let table = |name: &str, first: &str, other: &str| {
+            let source = format!(
+                ".addrsig\n.section .rdata,\"dr\",one_only,{name}\n.globl {name}\n{name}:\n\
+                 .rept {count}\n.rva {first}, {other}, {first}\n.endr\n"
+            );
+            x64(&t, name, &source)
+        };
+        // The same symbol indices name x then y in a and b, but y then x in c.
+        let a = table("a", "x", "y");
+        let b = table("b", "x", "y");
+        let c = table("c", "y", "x");
+        for (opt, copies) in [("/opt:noref,icf", 2), ("/opt:noref,noicf", 3)] {
+            let image = link(&t, "targets.exe", &[&entry, &a, &b, &c], &[opt]);
+            assert_eq!(section_extent(&image, b".rdata").1, copies * count * 12);
+        }
+    }
+}

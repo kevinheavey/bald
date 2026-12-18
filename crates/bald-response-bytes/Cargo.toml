@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-libc.workspace = true
+bald-byte-search.workspace = true
 anyhow.workspace = true
 bald-native-argv.workspace = true
 

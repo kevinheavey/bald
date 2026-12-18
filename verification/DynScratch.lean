@@ -1,3 +1,4 @@
+import DynPltX86Image
 import DynScratchMir
 
 /-! Synthetic streams share one scratch span per output section identity. -/

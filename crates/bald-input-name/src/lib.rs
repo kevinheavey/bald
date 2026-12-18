@@ -1,12 +1,23 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 #[cfg(target_arch = "x86_64")]
-use std::sync::atomic::{AtomicPtr, Ordering};
+use crossbeam_utils::atomic::AtomicCell;
 
 #[cfg(target_arch = "x86_64")]
 type NulLenFn = unsafe fn(&[u8]) -> usize;
 
 #[cfg(target_arch = "x86_64")]
-static NUL_LEN_IMPL: AtomicPtr<()> = AtomicPtr::new(nul_len_resolve as *mut ());
+static NUL_LEN_IMPL: AtomicCell<NulLenFn> = AtomicCell::new(nul_len_resolve);
+#[cfg(target_arch = "x86_64")]
+const _: () = assert!(AtomicCell::<NulLenFn>::is_lock_free());
+
+// Subtracting one from each byte flags the first zero in the high
+// bit of its byte. A borrow can flag later bytes equal to one as well,
+// so only the lowest set bit is meaningful. Decode little-endian first.
+#[cfg(any(target_arch = "aarch64", test))]
+#[inline(always)]
+fn nul_mask(word: u64) -> u64 {
+    word.wrapping_sub(0x0101_0101_0101_0101) & !word & 0x8080_8080_8080_8080
+}
 
 #[inline]
 fn nul_len(rest: &[u8]) -> usize {
@@ -20,10 +31,7 @@ fn nul_len(rest: &[u8]) -> usize {
             // SAFETY: the last-byte check proves a NUL exists within rest.
             return unsafe { libc::strlen(rest.as_ptr().cast()) };
         }
-        let implementation = NUL_LEN_IMPL.load(Ordering::Relaxed);
-        // SAFETY: NUL_LEN_IMPL is initialized and updated only from NulLenFn
-        // values, whose code remains live for the duration of the process.
-        let implementation: NulLenFn = unsafe { std::mem::transmute(implementation) };
+        let implementation = NUL_LEN_IMPL.load();
         // SAFETY: the resolver selects an implementation supported by this
         // CPU, and both implementations bound their loads by rest.len().
         unsafe { implementation(rest) }
@@ -44,7 +52,7 @@ unsafe fn nul_len_resolve(rest: &[u8]) -> usize {
     } else {
         nul_len_sse2
     };
-    NUL_LEN_IMPL.store(implementation as *mut (), Ordering::Relaxed);
+    NUL_LEN_IMPL.store(implementation);
     // SAFETY: the check above covers the AVX2 entry. SSE2 is baseline on x86-64.
     unsafe { implementation(rest) }
 }
@@ -130,15 +138,15 @@ fn name_hash_finish(h: u64, len: usize) -> u64 {
 fn name_route_hash(name: &[u8]) -> u64 {
     let len = name.len();
     let (head, middle, tail) = if len >= 8 {
-        // SAFETY: all three unaligned words lie within `name`.
-        unsafe {
-            let p = name.as_ptr();
-            (
-                u64::from_le(p.cast::<u64>().read_unaligned()),
-                u64::from_le(p.add((len - 8) / 2).cast::<u64>().read_unaligned()),
-                u64::from_le(p.add(len - 8).cast::<u64>().read_unaligned()),
-            )
-        }
+        let head = u64::from_le_bytes(*name.first_chunk().unwrap());
+        // Center the sample on two equal halves, ignoring an odd final
+        // byte. The two adjacent reads fold into one unaligned word load.
+        let half = name.as_chunks::<2>().0.len();
+        let lo = *name[..half].last_chunk::<4>().unwrap();
+        let hi = *name[half..2 * half].first_chunk::<4>().unwrap();
+        let middle = u64::from_le_bytes(bytemuck::cast([lo, hi]));
+        let tail = u64::from_le_bytes(*name.last_chunk().unwrap());
+        (head, middle, tail)
     } else {
         let word = if len == 0 { 0 } else { load_partial_word(name, 0) };
         (word, word, word)
@@ -207,6 +215,29 @@ fn short_confirm(keys: &NameHashKeys, name: &[u8]) -> u64 {
     (acc as u64) ^ ((acc >> 64) as u64)
 }
 
+// For the fused AArch64 name hash, scan the first 12 bytes individually
+// and use whole words for long names. This split keeps the common short
+// lengths cheap on Neoverse N2 without overreading the string table.
+#[cfg(any(target_arch = "aarch64", test))]
+#[inline(always)]
+fn symbol_len(rest: &[u8]) -> usize {
+    let Some((prefix, mut tail)) = rest.split_first_chunk::<12>() else {
+        return nul_len(rest);
+    };
+    if let Some(len) = prefix.iter().position(|&b| b == 0) {
+        return len;
+    }
+    while let Some((group, next)) = tail.split_first_chunk::<8>() {
+        let word = u64::from_le_bytes(*group);
+        let mask = nul_mask(word);
+        if mask != 0 {
+            return rest.len() - tail.len() + mask.trailing_zeros() as usize / 8;
+        }
+        tail = next;
+    }
+    rest.len() - tail.len() + tail.iter().position(|&b| b == 0).unwrap_or(tail.len())
+}
+
 /// `c_str_hash` plus the keyed identity hash (`name_confirm`). Names longer
 /// than one NH chunk (8KB) fall back to `name_confirm`'s recursive path — the
 /// confirm value must be bit-identical because probe-time equality compares
@@ -221,6 +252,13 @@ pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&
         return (b"", name_hash_finish(0, 0), name_confirm(keys, b""));
     }
     let rest = &strtab[offset..];
+    #[cfg(target_arch = "aarch64")]
+    if rest[0] == 0 {
+        return (&rest[..0], name_hash_finish(0, 0), short_confirm(keys, b""));
+    }
+    #[cfg(target_arch = "aarch64")]
+    let len = symbol_len(rest);
+    #[cfg(not(target_arch = "aarch64"))]
     let len = nul_len(rest);
     let name = &rest[..len];
     let (_, route, confirm) = name_key(keys, name);
@@ -235,54 +273,35 @@ pub fn name_key(keys: &NameHashKeys, name: &[u8]) -> (u32, u64, u64) {
     let confirm = if len < 16 {
         short_confirm(keys, name)
     } else if len <= NH_CHUNK_WORDS * 8 {
-        // The length check proves every complete pair indexes `keys`; keep
-        // that invariant outside the hot loop instead of rechecking it for
-        // each 16 bytes. Over-limit names discard this state and use the
-        // recursive producer below, so do not walk them twice.
-        let mut acc: u128 = 0;
-        let mut wi = 0usize;
-        let mut pending: Option<u64> = None;
-        let mut i = 0;
-        unsafe {
-            let p = name.as_ptr();
-            // SAFETY: each 32/16-byte guard bounds all word loads; the
-            // chunk-size bound keeps the corresponding key indices in range.
-            if len >= 16 {
-                let mut alternate = 0u128;
-                while i + 32 <= len {
-                    let w0 = u64::from_le(p.add(i).cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(i + 8).cast::<u64>().read_unaligned());
-                    let a = w0.wrapping_add(*keys.0.get_unchecked(wi));
-                    let b = w1.wrapping_add(*keys.0.get_unchecked(wi + 1));
-                    acc = acc.wrapping_add((a as u128).wrapping_mul(b as u128));
-                    let w0 = u64::from_le(p.add(i + 16).cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(i + 24).cast::<u64>().read_unaligned());
-                    let a = w0.wrapping_add(*keys.0.get_unchecked(wi + 2));
-                    let b = w1.wrapping_add(*keys.0.get_unchecked(wi + 3));
-                    alternate = alternate.wrapping_add((a as u128).wrapping_mul(b as u128));
-                    wi += 4;
-                    i += 32;
-                }
-                acc = acc.wrapping_add(alternate);
-                if i + 16 <= len {
-                    let w0 = u64::from_le(p.add(i).cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(i + 8).cast::<u64>().read_unaligned());
-                    let a = w0.wrapping_add(*keys.0.get_unchecked(wi));
-                    let b = w1.wrapping_add(*keys.0.get_unchecked(wi + 1));
-                    acc = acc.wrapping_add((a as u128).wrapping_mul(b as u128));
-                    wi += 2;
-                    i += 16;
-                }
-            }
-            // SAFETY: `i + 8 <= len` bounds the read.
-            if i + 8 <= len {
-                let x = u64::from_le(p.add(i).cast::<u64>().read_unaligned());
-                nh_push(x, &mut wi, &mut pending, &mut acc, keys);
-                i += 8;
-            }
-            if i < len {
-                nh_push(load_partial_word(name, i), &mut wi, &mut pending, &mut acc, keys);
-            }
+        let words = name.as_chunks::<8>().0;
+        let mut wi = 0;
+        // Each complete word pairs with the key at the same index. Decode
+        // the input first so that even a bad index fails before the key read.
+        let keyed = |i: usize| {
+            let word = u64::from_le_bytes(words[i]);
+            // SAFETY: the read above checks i < words.len(). This branch
+            // has at most NH_CHUNK_WORDS words and the key has two more.
+            word.wrapping_add(unsafe { *keys.0.get_unchecked(i) })
+        };
+        let mut acc = 0u128;
+        let mut alternate = 0u128;
+        while wi + 4 <= words.len() {
+            acc = acc.wrapping_add(u128::from(keyed(wi)) * u128::from(keyed(wi + 1)));
+            alternate = alternate.wrapping_add(u128::from(keyed(wi + 2)) * u128::from(keyed(wi + 3)));
+            wi += 4;
+        }
+        acc = acc.wrapping_add(alternate);
+        if wi + 2 <= words.len() {
+            acc = acc.wrapping_add(u128::from(keyed(wi)) * u128::from(keyed(wi + 1)));
+            wi += 2;
+        }
+        let mut pending = None;
+        if wi < words.len() {
+            let x = u64::from_le_bytes(words[wi]);
+            nh_push(x, &mut wi, &mut pending, &mut acc, keys);
+        }
+        if wi * 8 < len {
+            nh_push(load_partial_word(name, wi * 8), &mut wi, &mut pending, &mut acc, keys);
         }
         nh_push(len as u64, &mut wi, &mut pending, &mut acc, keys);
         if pending.is_some() {
@@ -804,6 +823,35 @@ pub fn stable_input_name(path: &str) -> std::borrow::Cow<'_, str> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn first_zero_in_a_word_including_borrow_chains() {
+        for at in 0..7 {
+            for pair in 0..=u16::MAX {
+                let mut bytes = [1; 8];
+                bytes[at..at + 2].copy_from_slice(&pair.to_le_bytes());
+                let expected = bytes.iter().position(|&b| b == 0).unwrap_or(8);
+                let mask = nul_mask(u64::from_le_bytes(bytes));
+                assert_eq!(mask.trailing_zeros() as usize / 8, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn first_zero_at_every_prefix_word_and_tail_position() {
+        let mut data = [1u8; 128];
+        for start in 0..16 {
+            for len in 0..=96 {
+                let bytes = &mut data[start..start + len];
+                assert_eq!(symbol_len(bytes), len);
+                for at in 0..len {
+                    bytes[at] = 0;
+                    assert_eq!(symbol_len(bytes), at);
+                    bytes[at] = 1;
+                }
+            }
+        }
+    }
+
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn first_zero_in_each_vector_lane_or_just_outside_the_slice() {
@@ -817,48 +865,6 @@ mod tests {
                     assert_eq!(nul_len_simd(avx2, &bytes[..len]), first);
                 }
             }
-        }
-    }
-
-    #[test]
-    fn hash_producers_agree_at_word_and_slice_boundaries() {
-        for seed in [0, 1, 0x9e37_79b9_7f4a_7c15, u64::MAX] {
-            let keys = NameHashKeys(std::array::from_fn(|i| {
-                seed.wrapping_add((i as u64).wrapping_mul(0xd6e8_feb8_6659_fd93))
-            }));
-            for len in 0..=40 {
-                let name: Vec<u8> = (0..len).map(|i| ((i * 73 + len * 11) % 255 + 1) as u8).collect();
-                let expected = (name.as_slice(), name_bytes_hash(&name), name_confirm(&keys, &name));
-                for offset in 0..16 {
-                    let mut table = vec![0x55; offset];
-                    table.extend_from_slice(&name);
-                    // Synthetic slices need not have a terminating NUL. No
-                    // short load may depend on memory beyond the slice.
-                    assert_eq!(c_str_hash2(&keys, &table, offset as u32), expected);
-                    table.push(0);
-                    let nul_end = table.len();
-                    table.extend(std::iter::repeat_n(0xa5, 16));
-                    for end in nul_end..=table.len() {
-                        assert_eq!(c_str_hash2(&keys, &table[..end], offset as u32), expected);
-                    }
-                }
-            }
-            for len in [63, 64, 65, 8_191, 8_192, 8_193, 16_384, 16_385] {
-                let mut name = vec![b'x'; len];
-                name[len / 2] = 0xfe;
-                let mut table = name.clone();
-                table.push(0);
-                assert_eq!(
-                    c_str_hash2(&keys, &table, 0),
-                    (name.as_slice(), name_bytes_hash(&name), name_confirm(&keys, &name)),
-                );
-            }
-            let empty = (b"".as_slice(), name_bytes_hash(b""), name_confirm(&keys, b""));
-            for offset in [0, 1, u32::MAX] {
-                assert_eq!(c_str_hash2(&keys, &[], offset), empty);
-            }
-            assert_eq!(c_str_hash2(&keys, b"abc", 3), empty);
-            assert_eq!(c_str_hash2(&keys, b"abc", u32::MAX), empty);
         }
     }
 
@@ -881,12 +887,9 @@ mod tests {
         let context = NameHashContext::default();
         let keys = context.keys();
         let mut state = 0x1234_5678_9abc_def0u64;
-        // Every length through several NH pair/word/chunk boundaries, the 8KB
-        // chunk edge (8185..8200 crosses the recursive fallback), and a deep
-        // multi-chunk name.
-        let lengths: Vec<usize> =
-            (0..64).chain([100, 255, 1000, 4095, 4096, 4097]).chain(8185..8200).chain([16384, 40000]).collect();
-        for &len in &lengths {
+        // Exercise every possible index into the NH key array, both sides
+        // of the 8 KiB recursive cutoff, and deep multi-chunk names.
+        for len in (0..=super::NH_CHUNK_WORDS * 8 + 8).chain([16384, 40000]) {
             for pad in [1usize, 9] {
                 // strtab = [prefix byte][name][NUL][pad garbage] so reads are
                 // exercised both mid-buffer and near the end (pad=1: the NUL
@@ -903,6 +906,12 @@ mod tests {
                 assert_eq!(h, h1, "routing lane diverged at len {len} pad {pad}");
                 assert_eq!(c, name_confirm(keys, name), "confirm lane diverged at len {len} pad {pad}");
                 assert_eq!(h, name_bytes_hash(name));
+                if len >= 8 {
+                    let word = |i| u64::from_le_bytes(name[i..i + 8].try_into().unwrap());
+                    let sample = word(0) ^ word((len - 8) / 2).rotate_left(42) ^ word(len - 8).rotate_left(21);
+                    let keyed = sample ^ (len as u64).wrapping_mul(super::NAME_HASH_K);
+                    assert_eq!(h, super::name_hash_finish(keyed, len));
+                }
             }
         }
         // Degenerate offsets: empty name, offset at/past the end.

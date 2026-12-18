@@ -1,4 +1,4 @@
--- Generated from rustc MIR by verification/relr_encode_mir.py.
+-- Standalone contract for the Lean 4.12 history proofs. See scripts/check-relr-aeneas.sh.
 namespace Relr.RustEncode.Mir
 
 def ctz (x : Nat) := ((List.range 64).find? (fun i => x.testBit i)).getD 64

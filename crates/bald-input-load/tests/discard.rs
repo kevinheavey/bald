@@ -4,7 +4,7 @@ use bald_input_cache_state as cache;
 use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::LinkStorage;
 use std::fs::File;
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
@@ -12,9 +12,8 @@ use std::path::PathBuf;
 fn discarding_input_ptes_preserves_mappings_and_file_bytes() {
     // Sparse memfd exercises multiple work chunks and an incomplete tail
     // without allocating gigabytes of physical memory or filesystem space.
-    let fd = unsafe { libc::memfd_create(c"bald-discard-test".as_ptr(), libc::MFD_CLOEXEC) };
-    assert!(fd >= 0);
-    let file = unsafe { File::from_raw_fd(fd) };
+    use nix::sys::memfd::{MFdFlags, memfd_create};
+    let file = File::from(memfd_create(c"bald-discard-test", MFdFlags::MFD_CLOEXEC).unwrap());
     for len in [(256u64 << 20) + 1, (2u64 << 30) + 1] {
         file.set_len(len).unwrap();
         let positions = [0, (128 << 20) - 1, 128 << 20, len - 1];

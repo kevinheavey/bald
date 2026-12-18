@@ -1,20 +1,10 @@
+import DynTargets
 import RelrDynamic
 import DynResolve
 
 /-! Ordinary dynamic words for Bald ELF targets. Values are addresses,
 not function descriptors, instruction patches or TLS offsets. -/
 namespace Relr.Dynamic.Abi
-
-structure Target where
-  width : Nat
-  be : Bool
-  rel : Bool
-  relative : Nat
-  absolute : Nat
-  glob : Nat
-  jump : Nat
-  wordJump : Bool := true
-  deriving DecidableEq, Repr
 
 /-- The last flag rules out treating a descriptor or executable PLT
 entry as a single data word. The numbers also serve as an independent

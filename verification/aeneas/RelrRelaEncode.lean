@@ -9,7 +9,7 @@ open decode Edit alloc.vec core.iter.adapters.flatten core.iter.traits.iterator
 private abbrev State := FlatMap (core.slice.iter.Iter Rela) (Std.Array Std.U8 24#usize)
   Unit Std.U8 (core.array.iter.IntoIter Std.U8 24#usize)
 private abbrev it := FlatMap.Insts.CoreIterTraitsIteratorIterator
-  (IteratorSliceIter Rela) (Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter Std.U8 24#usize)
+  (IteratorSliceIter Rela) (core.iter.traits.collect.IntoIteratorArray Std.U8 24#usize)
   serialize_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaArrayU824
 
 private def start (s : Slice Rela) (i : Nat) : State := ⟨⟨s, i⟩, (), none⟩
@@ -24,14 +24,14 @@ private theorem drain (s : Slice Rela) (i : Nat) (bs acc : List Std.U8) :
     have empty : it.next (inner s i []) = it.next (start s i) := by
       simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
       rw [loop.eq_1]
-      simp [inner, core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next, start]
+      simp [inner, core.array.iter.IntoIter.next, start]
     simp only [List.reverse_nil, List.nil_append]
     rw [FromIteratorVec.iterToList.eq_1, empty, ← FromIteratorVec.iterToList.eq_1]
   | cons b bs ih =>
     have next : it.next (inner s i (b::bs)) = ok (some b, inner s i bs) := by
       simp only [FlatMap.Insts.CoreIterTraitsIteratorIterator.next]
       rw [loop.eq_1]
-      simp [inner, core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next]
+      simp [inner, core.array.iter.IntoIter.next]
     rw [FromIteratorVec.iterToList.eq_1, next, bind_ok]
     simpa using ih (b::acc)
 
@@ -62,7 +62,7 @@ private theorem serialize (s : Slice Rela) (i : Nat) (rs : List Rela)
       rw [loop.eq_1]
       simp [start, inner, core.slice.iter.IteratorSliceIter.next, lt, atRow,
         serialize_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared1RelaArrayU824.call_mut,
-        Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter, enc]
+        core.array.iter.IntoIter.into_iter, enc]
     rw [FromIteratorVec.iterToList.eq_1, next, ← FromIteratorVec.iterToList.eq_1, drain]
     have rest : s.val.drop (i+1) = rs := by rw [← List.drop_drop, tail]; rfl
     simpa [raw] using ih (i+1) rest (a.val.reverse ++ acc)

@@ -39,17 +39,21 @@ pub(super) fn idle_cpus() -> Option<usize> {
     // 4-CPU runner read 5 to 9 runnable tasks with this link's one thread,
     // and 2 a millisecond later. A reading from before they started is
     // free of them; a crowded machine raises both.
-    let others = STARTED.get().copied().flatten().map_or(others, |(started, _)| others.min(started));
+    let others = STARTED.get().copied().flatten().map_or(others, |started| others.min(started));
     let others = others.saturating_sub(bald_exiting::tearing_down().unwrap_or(0));
     Some(cpus.saturating_sub(others.max(1)))
 }
 
-/// `others()` as the link started, before it ran helper threads.
-static STARTED: bald_par::Once<Option<(usize, usize)>> = bald_par::Once::new();
+/// Runnable tasks besides this one as the link started, before it ran
+/// helper threads.
+static STARTED: bald_par::Once<Option<usize>> = bald_par::Once::new();
 
-/// Take the starting load reading (`idle_cpus`).
+/// Take the starting load reading (`idle_cpus`). Only this thread runs yet,
+/// so neither the task list nor the CPU count is read: links of an explicit
+/// width never use the reading, and listing `/proc/self/task` and walking
+/// the cgroup quota cost them about 20 syscalls.
 pub(super) fn note_start() {
-    STARTED.get_or_init(others);
+    STARTED.get_or_init(|| Some(runnable(&File::open("/proc/loadavg").ok()?)?.saturating_sub(1)));
 }
 
 /// A full pool's fair share of the machine now ([`fair_share`]), beside

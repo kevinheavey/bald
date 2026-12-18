@@ -15,7 +15,15 @@ fn absent_default_anchor_keeps_an_inputless_group_between_its_neighbors() {
     let dynamic = outputs.add_unique(b".dynamic", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
     let data = outputs.add_unique(b".data", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
     assert_eq!(
-        empty_group_position(&script, Arch::X86_64, &outputs.secs, &[fini, dynamic, data], b".data.rel.ro", true),
+        empty_group_position(
+            &script,
+            Arch::X86_64,
+            &outputs.secs,
+            &[fini, dynamic, data],
+            b".data.rel.ro",
+            true,
+            false
+        ),
         Some(1)
     );
 }

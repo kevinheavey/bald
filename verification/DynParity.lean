@@ -1,3 +1,4 @@
+import DynTargets
 import DynRuntimeElf
 import DynSpecialGroup
 import DynLifetime
@@ -6,17 +7,6 @@ import DynLifetime
 order. Site and block addresses in the memory model are absolute. -/
 namespace Relr.Dynamic.Parity
 open Portable Abi Elf Store
-
-/-- Independent psABI numbers. A zero entry denotes an unavailable code. -/
-structure Codes where
-  copy : Nat
-  irel : Nat
-  tpoff : Nat
-  descriptor : Nat
-  moduleId : Nat
-  dtpoff : Nat
-  dtvBias : Nat
-  deriving DecidableEq, Repr
 
 def codes (h : Header) : Option Codes :=
   let small := h.arch.width == 4

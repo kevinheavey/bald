@@ -4,11 +4,11 @@
 location and checks the file allocation bounds. [Placement](dyn-place.md)
 supplies the ordered group walk for the covered layout policies.
 
-[The extractor](../verification/dyn_tls_layout.py) compiles the production
-crates with rustc dev MIR. [The generated Lean
-definitions](../verification/DynTlsLayoutMir.lean) cover the section walk,
-header reservation predicate, ELF64 program header, x86-64 thread pointer
-and the arithmetic behind TP and DTP relocations.
+[The functional proof](../verification/aeneas/DynTlsRefines.lean)
+relates Aeneas's translation of the production x86-64 section walk to
+[the shared contract](../verification/DynTlsLayoutMir.lean).
+[Operand and branch checks](../verification/aeneas/control/Tls.lean)
+cover the ELF64 header, script clipping and static relocation arithmetic.
 [The proofs](../verification/DynTlsLayout.lean) start at the placed
 `OutputSection` list. They connect that list to the byte ranges used by
 the [TLS loader](dyn-tls.md).
@@ -22,15 +22,29 @@ the [TLS loader](dyn-tls.md).
 | [bald-output-patch](../crates/bald-output-patch/src/lib.rs) | The PT_TLS constructor inside `write_elf_headers`, field order and widths from the ELF ABI crate |
 | [bald-output-apply-x86-64](../crates/bald-output-apply-x86-64/src/tls.rs) | `apply_offset` TP and DTP arithmetic, executable-section base choice, field widths and the LLD `local_offset` bias |
 
-The extraction pins 14 normal MIR control-flow graphs. It follows the
-short-circuit predicates, decodes scalar definitions between iterator cuts
-and reads struct projections and ELF constants. Seven controls alter
-comparisons, extrema, fields, base choice or rounding. Each alteration
-must change the generated Lean and fail the reviewed graph check.
+[The manifest](../verification/aeneas/control/tls.txt) identifies the
+additional Charon programs. The checks read comparisons, extrema,
+header fields, base choices and rounding operands. They test mutations
+of those operands and reverse the successors of the branch decisions.
 
 ## What Lean establishes
 
 The names below belong to `Relr.Dynamic.TlsLayout`.
+
+* `Extracted.layout` proves that the actual `tls_layout_in` returns
+  the expected optional header and thread pointer for x86-64.
+  Each selected section must have a representable exclusive end and
+  zero or power-of-two alignment. The empty case returns no header and
+  a zero pointer. `Extracted.reservation` proves `has_tls_sections_in`
+  for every input slice. Both include the Rust input and NOBITS tests.
+  [IteratorStream](../verification/aeneas/IteratorStream.lean) follows
+  the input slice, once and chain states through the first exhaustion.
+  [IteratorIndex](../verification/aeneas/IteratorIndex.lean) and
+  [DynTlsFilter](../verification/aeneas/DynTlsFilter.lean) follow the
+  enumerated slice through `filter_map`. A section assigned to PT_TLS
+  by index is included even when empty. The proof allows any member list,
+  including duplicates, and checks membership before removing any sections.
+  `Mir.ordinary` recovers the original model for an empty member list.
 
 * `selection` and `absent` distinguish contributions to the size
   calculation from the decision to reserve a program header. GNU can
@@ -72,8 +86,8 @@ The names below belong to `Relr.Dynamic.TlsLayout`.
 From the repository root, with the Lean dependencies on LEAN_PATH, run
 
 ```sh
-python3 verification/dyn_tls_layout.py --check
-python3 verification/dyn_tls_layout.py --linker target/debug/bald-elf
+scripts/check-aeneas.sh /path/to/aeneas
+python3 verification/dyn_tls_layout_native.py --linker target/debug/bald-elf
 ```
 
 [The replay](../verification/DynTlsLayoutReplay.lean) reads the section
@@ -84,8 +98,9 @@ initialized-only and NOBITS-only layouts, both orders of alignment
 magnitude, page alignment and a custom linker script. It rejects 220
 mutations of actual output fields and template bytes.
 
-The trusted boundary includes rustc, the MIR projection, the iterator and
-getter contracts, and the already placed output sections. Arithmetic
+The trusted boundary includes rustc, Charon, Aeneas, the standard library
+models and the already placed output sections. The script and static
+relocation checks use selected successful paths. Arithmetic
 proofs concern the normal paths under the stated width conditions.
 The replay uses fixtures with LMA equal to VMA and genuine section
 inputs. The general section proof allows a separate LMA. Script order,

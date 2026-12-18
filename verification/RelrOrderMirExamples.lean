@@ -1,7 +1,7 @@
 import RelrOrderMirWire
 
-/-! Compare the native stable sort and prefix with the translated
-program. The driver reports input fields and an independent wire image. -/
+/-! Compare the native stable sort and prefix with the standalone
+contract. The driver reports the input and the bytes from Rela::encode. -/
 open Relr Relr.RustOrder Relr.RustTables
 
 private def numbers (s : String) : IO (List Nat) := do

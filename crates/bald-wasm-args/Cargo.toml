@@ -29,7 +29,9 @@ bald-lld-lto-options.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-libc.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { workspace = true, features = ["fs"] }

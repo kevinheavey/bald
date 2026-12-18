@@ -17,7 +17,8 @@ from pathlib import Path
 
 _FILE_DIGESTS: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
 _STRACE_RESULT = re.compile(r"= [0-9]+<(.+)>$")
-_PSEUDO_FILESYSTEMS = ("/proc/", "/sys/")
+# /dev/shm holds runtime state such as Bald's shared link-count tables, not inputs.
+_PSEUDO_FILESYSTEMS = ("/proc/", "/sys/", "/dev/shm/")
 # Timestamps come from a coarse kernel clock, so two same-size writes a few
 # milliseconds apart can leave a file's identity unchanged. Only cache files
 # whose last change is older than this.

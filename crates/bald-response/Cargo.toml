@@ -20,6 +20,8 @@ anyhow.workspace = true
 bald-args-spelling.workspace = true
 bald-driver-options.workspace = true
 bald-error.workspace = true
+
+[dev-dependencies]
 libc.workspace = true
 
 [lints]

@@ -1,6 +1,6 @@
 #!/bin/sh
 # The workspace's x86-64 Linux linker (.cargo/config.toml): `cc`, plus, for the
-# bald binary's LLD link, the hot-function order of
+# LLD links of the bald and bald-elf binaries, the hot-function order of
 # crates/bald/symbol-order/<target>.txt (see scripts/symbol-order.py).
 #
 # The list names functions as the build that sampled them spelled them, and
@@ -20,7 +20,7 @@ done
 list=$(dirname "$0")/../crates/bald/symbol-order/x86_64-unknown-linux-gnu.txt
 # Cargo 1.100 links the final binary in its build directory's out/.
 case $out in
-*/deps/bald-* | */build/bald/*/out/bald) ;;
+*/deps/bald-* | */build/bald/*/out/bald | */deps/bald_elf-* | */build/bald-elf/*/out/bald_elf) ;;
 *) exec cc "$@" ;;
 esac
 if [ -z "$lld" ] || [ ! -f "$list" ] || ! command -v nm >/dev/null 2>&1; then

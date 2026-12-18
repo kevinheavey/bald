@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bald_c2_inputs::Mode;
 use bald_coff_archive::is_archive;
 use bald_coff_types::{
-    IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86,
+    IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86, MsvcCodegen,
 };
 use bald_input_load::InputContext;
 use bald_pe_driver_inputs::InputMode;
@@ -30,15 +30,13 @@ type Inputs<'v, 'a> = (
 
 #[derive(Default)]
 pub struct Prepared<'a> {
-    /// Identify the compiler contribution by its bytes in the input arena.
-    pub generated: Option<&'a [u8]>,
+    /// Identify a combined object by its bytes in the input arena.
+    pub generated: Option<MsvcCodegen<&'a [u8]>>,
     pub defaults: Vec<String>,
     /// Set only when direct C2 actually processed /GL inputs.
     pub direct: bool,
     pub required: Vec<Vec<u8>>,
-    /// Optional archive roots already materialized by C2 and the
-    /// delayed-import helper if requested. An anti-dependency can still
-    /// remove the last delayed import before the writer needs the helper.
+    /// Optional archive roots and the helper for surviving delayed imports.
     pub optional: Vec<Vec<u8>>,
 }
 
@@ -333,7 +331,8 @@ fn generate<'a>(
         files.push('\n');
     }
     ensure!(index.is_empty(), "trailing /GL symbol index records");
-    let (generated, selected, log, owners) = if let Some(graph) = manifest {
+    let mut prepared = Prepared { direct, ..Prepared::default() };
+    let (generated, mut selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
             par,
             context,
@@ -364,6 +363,7 @@ fn generate<'a>(
             ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
             ensure!(!eager || !selected.conversions.is_empty(), "no /GL inputs selected for /LTCG:OFF");
             let requests = selected.conversion_inputs(datas)?;
+            prepared.generated = (!requests.is_empty()).then_some(MsvcCodegen::PerFile);
             let converted = bald_c2_driver::batches::run(par, &requests, |modules| {
                 let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
                 let batch = Manifest::conversions(machine, modules)?;
@@ -374,10 +374,8 @@ fn generate<'a>(
                     format!("converting {}", paths.join(", "))
                 })?;
                 for object in &objects {
-                    ensure!(
-                        bald_pe_library_machine::coff_data_machine(object) == Some(machine),
-                        "invalid converted COFF"
-                    );
+                    let actual = bald_pe_library_machine::coff_data_machine(object);
+                    ensure!(actual == Some(machine), "invalid converted COFF");
                 }
                 Ok(objects)
             })?;
@@ -437,23 +435,25 @@ fn generate<'a>(
         ensure!(modes[i].lazy, "C2 selected a non-lazy object");
         modes[i].lazy = false;
     }
-    // A default library may have supplied unindexed lazy IR after the
-    // first input scan. Even an empty code-generation result must remove
-    // those temporary objects before native extraction.
-    if !lazy
-        && !pe.msvc_ltcg_off
-        && generated.is_none()
-        && selected.members.is_empty()
-        && selected.required.is_empty()
-        && kinds.iter().all(|k| matches!(k, Kind::Native))
-    {
+    // Remove unindexed lazy IR supplied by default libraries even when C2 emitted no code.
+    let unchanged = selected.members.is_empty() && selected.required.is_empty() && generated.is_none();
+    if unchanged && !lazy && !pe.msvc_ltcg_off && kinds.iter().all(|k| matches!(k, Kind::Native)) {
         return Ok(Prepared::default());
     }
-    for (i, members) in selected.members {
-        paths.push(paths[i].clone());
-        datas.push(context.storage().retain(members).as_slice());
-        modes.push(InputMode { whole: true, ..modes[i] });
+    let n = paths.len();
+    for (i, members) in &mut selected.members {
+        paths.push(paths[*i].clone());
+        datas.push(context.storage().retain(std::mem::take(members)).as_slice());
+        modes.push(InputMode { whole: true, ..modes[*i] });
         kinds.push(Kind::Native);
+    }
+    if pe.msvc_ltcg_off && !selected.members.is_empty() {
+        bald_pe_msvc_inputs::archive::restore_order(n, &selected.members, |a, b| {
+            paths.swap(a, b);
+            datas.swap(a, b);
+            modes.swap(a, b);
+            kinds.swap(a, b);
+        });
     }
     let mut slot = 0;
     for (i, kind) in kinds.into_iter().enumerate() {
@@ -470,12 +470,13 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    let mut optional = selected.optional;
+    prepared.optional = selected.optional;
     if direct && !pe.delay_load.is_empty() {
-        optional.push(if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
+        let helper: &[u8] = if machine == X86 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" };
+        prepared.optional.push(helper.to_vec());
     }
-    let mut prepared =
-        Prepared { generated: None, direct, required: selected.required, defaults: selected.import_roots, optional };
+    prepared.required = selected.required;
+    prepared.defaults = selected.import_roots;
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = if incremental && !reused { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees
@@ -501,7 +502,7 @@ fn generate<'a>(
     let at = if direct { 0 } else { paths.len() };
     paths.insert(at, request.output().with_extension("iobj"));
     let bytes = context.storage().retain(generated).as_slice();
-    prepared.generated = Some(bytes);
+    prepared.generated = Some(MsvcCodegen::Combined(bytes));
     datas.insert(at, bytes);
     modes.insert(at, InputMode::default());
     if !pe.no_default_libraries && !direct {

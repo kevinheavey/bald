@@ -1,4 +1,4 @@
--- Generated from the production PLT writers by verification/dyn_plt_arch.py.
+-- Integer field specifications shared by the Aeneas proofs and the native replay.
 import Std
 
 namespace Relr.Dynamic.PltArch.Rust

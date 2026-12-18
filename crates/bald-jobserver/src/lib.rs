@@ -160,8 +160,9 @@ impl JobSlots {
         }
     }
 
-    /// Note the load as a link starts, before it runs helper threads: the
-    /// short-link width check discounts what those helpers leave behind.
+    /// Note the load as a link starts, while its process still runs one
+    /// thread: the short-link width check discounts what later helpers
+    /// leave behind.
     pub fn note_start() {
         #[cfg(target_os = "linux")]
         load::note_start();

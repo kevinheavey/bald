@@ -94,18 +94,29 @@ fn vector_copy_preserves_every_tail_and_all_destination_alignments() {
     }
     let bytes: Vec<_> = (0..9000usize).map(|i| (i.wrapping_mul(2654435761).rotate_left(13) >> 17) as u8).collect();
     let mut output = vec![91; 9000];
+    let mut check = |input: &[u8], body: usize, start: usize, len: usize| {
+        output.fill(91);
+        let dst = &mut output[start..start + len];
+        // SAFETY: AVX-512F was checked above.
+        let wide = unsafe { super::avx512::copy_hash(input, body, dst) };
+        assert_eq!(wide, twox_hash::XxHash3_128::oneshot(input));
+        assert_eq!(dst, &input[body..body + len]);
+        assert!(output[..start].iter().chain(&output[start + len..]).all(|&b| b == 91));
+    };
     for size in 241..8193 {
         for offset in [0, 1, 7, 31, 63] {
-            let input = &bytes[offset..offset + size];
             let body = 64 + size % 64;
-            let len = size - body - 64;
-            let start = size % 64 + 64;
-            output.fill(91);
-            // SAFETY: CPU checked, valid input/body bounds leave 64 suffix bytes.
-            let wide = unsafe { super::avx512::copy_hash(input, body, &mut output[start..start + len]) };
-            assert_eq!(wide, twox_hash::XxHash3_128::oneshot(input));
-            assert_eq!(&input[body..body + len], &output[start..start + len]);
-            assert!(output[..start].iter().chain(&output[start + len..]).all(|&b| b == 91));
+            check(&bytes[offset..offset + size], body, 64 + size % 64, size - body - 64);
+        }
+    }
+    // Vary the start of the copied range independently of the destination.
+    for size in [241, 1023, 1024, 1025, 1153] {
+        for body in 0..64 {
+            for start in 64..128 {
+                for len in [0, 63, 64, 65, size - body - 64] {
+                    check(&bytes[..size], body, start, len);
+                }
+            }
         }
     }
 }

@@ -74,7 +74,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-alloc-pages"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-env",
  "bald-memory-advice",
@@ -116,6 +116,7 @@ dependencies = [
  "bald-input-name",
  "bald-memory-advice",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bytemuck",
  "libc",
@@ -1769,7 +1770,7 @@ dependencies = [
  "bald-output-stat",
  "bald-par",
  "bald-performance-policy",
- "libc",
+ "bald-process-lifetime",
  "memmap2",
  "nix",
 ]
@@ -1813,6 +1814,7 @@ dependencies = [
  "bald-chroot",
  "bald-fast-relink-cache",
  "bald-fast-relink-plan",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-layout-bin-names",
  "bald-par",
@@ -2278,6 +2280,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-macho-copy-shape",
  "bald-par",
+ "bytemuck",
  "twox-hash",
 ]
 
@@ -2458,7 +2461,6 @@ dependencies = [
  "bald-script-types",
  "bald-special-output",
  "bald-wrap-rename",
- "libc",
  "memmap2",
  "rustc-hash",
 ]
@@ -2484,6 +2486,7 @@ dependencies = [
  "bald-rustc-unit-name",
  "bald-x86-features",
  "bytemuck",
+ "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -3024,6 +3027,7 @@ name = "bald-layout-script-empty"
 version = "9.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-layout-merge-types",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",
@@ -3353,7 +3357,8 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
- "libc",
+ "bald-process-lifetime",
+ "rustix",
  "tempfile",
 ]
 
@@ -3622,6 +3627,9 @@ dependencies = [
 [[package]]
 name = "bald-output-bytes"
 version = "1.0.0"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "bald-output-clone"
@@ -3646,6 +3654,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -3805,6 +3814,7 @@ dependencies = [
  "bald-output-reservation",
  "bald-par",
  "bald-path-exchange",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "windows-sys",
@@ -4225,6 +4235,9 @@ version = "1.0.0"
 [[package]]
 name = "bald-process-lifetime"
 version = "1.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "bald-ragged-table"
@@ -4405,7 +4418,6 @@ dependencies = [
  "bald-error-core",
  "bald-native-argv",
  "bald-response-bytes",
- "libc",
 ]
 
 [[package]]
@@ -4413,8 +4425,8 @@ name = "bald-response-bytes"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-byte-search",
  "bald-native-argv",
- "libc",
 ]
 
 [[package]]
@@ -4962,6 +4974,7 @@ name = "bald-sha256"
 version = "1.0.0"
 dependencies = [
  "bald-x86-features",
+ "bytemuck",
 ]
 
 [[package]]
@@ -4984,6 +4997,7 @@ version = "2.0.0"
 dependencies = [
  "bald-env",
  "bald-output-stage",
+ "bald-process-lifetime",
  "libc",
  "nix",
  "rustix",

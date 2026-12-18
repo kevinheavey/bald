@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use nix::{
     errno::Errno,
     poll::{PollFd, PollFlags, poll},
-    unistd::{pipe, read, write},
+    unistd::{ForkResult, fork, pipe, read, write},
 };
 use rustix::io::retry_on_intr;
 use rustix::process::{
@@ -175,9 +175,7 @@ pub fn run(
     nix::sys::prctl::set_child_subreaper(true).context("enable descendant reaping")?;
     // SAFETY: the child only uses async-signal-safe operations with
     // prebuilt arguments before execve or _exit. No allocation or unwind.
-    let pid = unsafe { libc::fork() };
-    ensure!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
-    let Some(pid) = Pid::from_raw(pid) else {
+    let ForkResult::Parent { child } = unsafe { fork() }.context("fork")? else {
         use nix::unistd::{Pid, chdir, close, dup2_stderr, dup2_stdout, setpgid};
         let _ = close(ready_r);
         let _ = close(go_w);
@@ -190,23 +188,19 @@ pub fn run(
             || dup2_stderr(&errors).is_err()
             || write(&ready_w, b"R") != Ok(1)
         {
-            // SAFETY: skip Rust cleanup and inherited exit handlers.
-            unsafe { libc::_exit(126) };
+            bald_process_lifetime::unix::exit_now(126);
         }
         let _ = close(ready_w);
         let mut go = [0];
         if read(&go_r, &mut go) != Ok(1) || go != *b"G" {
-            // SAFETY: no Rust cleanup in the forked child.
-            unsafe { libc::_exit(126) };
+            bald_process_lifetime::unix::exit_now(126);
         }
         let _ = close(go_r);
-        // SAFETY: both pointer arrays are null-terminated and borrow live
-        // C strings. An exec error must also skip inherited exit handlers.
-        unsafe {
-            libc::execve(argv[0].as_ptr(), args.as_ptr(), envp.as_ptr());
-            libc::_exit(127);
-        }
+        // SAFETY: both pointer arrays are null-terminated and borrow live C strings.
+        unsafe { libc::execve(argv[0].as_ptr(), args.as_ptr(), envp.as_ptr()) };
+        bald_process_lifetime::unix::exit_now(127);
     };
+    let pid = Pid::from_raw(child.as_raw()).context("missing child PID after fork")?;
     let mut child = Child { pid: Some(pid), reaped: false };
     drop(ready_w);
     drop(go_r);

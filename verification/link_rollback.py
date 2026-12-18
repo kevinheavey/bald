@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 
 from link_probe import build_probe
-from link_mapped_mir import check as check_mapped_mir
 
 HERE = Path(__file__).resolve().parent
 
@@ -22,7 +21,6 @@ def main():
         command = ["lean", "-DwarningAsError=true", "--run", HERE / "LinkRollbackReplay.lean"]
         subprocess.run(command, input=rows, text=True, check=True)
 
-        check_mapped_mir()
         mapped = Path(directory).resolve() / "mapped"
         build_probe(HERE / "link_mapped_probe.rs", mapped,
                     {"bald_elf_replace_again", "bald_elf_replace_elf", "bald_elf_replace_state",

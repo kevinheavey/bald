@@ -467,7 +467,19 @@ fn resolve_input<'arg: 'link, 'link>(
                 libraries.find(par, input_context, &name, input.link_static || (static_mode && input_context.lld()))?;
             searched_library(input_context.storage(), &name, resolved, input_context.lld())
         }
-        InputKind::ScriptFile(file) => (retain_file_path(input_context.storage(), file.path.clone()), None),
+        InputKind::ScriptFile(file) => {
+            // GNU looked for a script's INPUT name here, then along the
+            // library path: a file appearing earlier there changes the link.
+            if !input_context.lld() && !file.producer && !file.literal && file.registration.is_relative() {
+                let dirs = libraries.dirs().iter().map(|dir| dir.join(&file.registration));
+                for candidate in std::iter::once(file.registration.clone()).chain(dirs) {
+                    if candidate == file.path || probe(input_context, candidate).is_ok() {
+                        break;
+                    }
+                }
+            }
+            (retain_file_path(input_context.storage(), file.path.clone()), None)
+        }
         InputKind::Framework(name) => {
             bail!("-framework {name} is a Mach-O option, but this is an ELF link")
         }

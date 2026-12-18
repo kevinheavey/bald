@@ -37,18 +37,18 @@ requirement forces a mandatory record without adding a symbol slot.
 
 ## Connection to production
 
-[The translator](../verification/dyn_layout.py) reads Rust 1.100.0
-MIR. It extracts constants and branches from version assignment,
-including interning, the strong-reference test and index validation.
-It fingerprints the reviewed blocks and checks the resulting
-[Lean projection](../verification/DynLayoutMir.lean) against the
-checkout. The checker also guards the RELR provider sort and deduplication,
-GNU truncation to the first provider, and strong bare requirements.
-LLD keeps all eligible providers. Lean takes the selected demands as
-input. Twelve modified MIR inputs must be rejected. The Rust probes
-in `versions.rs` check actual GNU and LLD assignment and 4,096
-interning histories, including every prefix. Run the
-[focused suite](dyn-group.md) to reproduce both checks.
+[Layout.lean](../verification/aeneas/control/Layout.lean) reads the typed
+Aeneas operands for interning, promotion, version indices and the hidden
+bit. It relates those values to the
+[assignment contract](../verification/DynLayoutMir.lean) for arbitrary
+indices, verifies the branch decisions and checks the provider sort,
+deduplication and GNU truncation. LLD retains all eligible providers.
+The selected demands are inputs to the allocation proof.
+
+[The Aeneas checks](aeneas.md) reverse branch successors and reject twelve
+individual changes to the typed operands. The Rust probes in `versions.rs`
+check GNU and LLD assignment and 4,096 interning histories, including
+every prefix. Run the [focused suite](dyn-group.md) for the native probes.
 
 The proof starts after provider filtering and script matching. It
 assumes valid node ordinals, the provider choices, demand order, the

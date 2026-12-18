@@ -66,19 +66,19 @@ contents, failed reads, failed stats and nonregular files. For a stamp
 written from an earlier stat, `reuse_exact` proves that the gate succeeds
 exactly when every current metadata field matches.
 
-The [translator](../verification/link_cache_wire_mir.py) compiles
-`bald-output-retain` with the pinned compiler. It checks the normal
-blocks of `stamp`, `metadata_stamp`, `intact` and both closures against a
-fixed MIR pattern. It extracts the field projections, byte order and
-comparison into [Lean](../verification/LinkCacheWireMir.lean). The five
-enumerated stores at offsets 0, 8, 16, 24 and 32 cover the entire array.
-Mutation checks require a changed translation for a repeated field,
-reversed endianness or inverted equality, and refusal for a changed
-stride or loop branch.
+Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK`. [Aeneas](../scripts/cache-stamp-aeneas.sh)
+translates the production stamp, store loop and comparison. The Rust
+harness supplies arbitrary metadata and read outcomes, uses a byte slice
+for saved contents and specializes the generic store to little-endian
+`u64`. [Control checks](../verification/aeneas/control/Retention.lean)
+inspect the unmodified functions, closures and call arguments on Linux.
 
-Run `python3 verification/link_cache_wire_mir.py --check` to check the
-translation. `scripts/check-relr-proof.sh` also checks the Lean theorems.
-The translator and library contracts for filesystem results, iteration,
-byte stores and equality remain trusted. A matching stamp alone says
-nothing about changes that leave the observed metadata identical. The
-digest and output checks above cover separate steps in admission.
+[Lean](../verification/aeneas/LinkCacheWireRefines.lean) proves the
+iteration and each write, covering the 40-byte buffer at offsets 0, 8,
+16, 24 and 32. The returned decision agrees with
+[the contract](../verification/LinkCacheWireMir.lean) for arbitrary
+metadata, file type and saved bytes, including missing files and failed
+reads. The filesystem, the harness boundary and standard library models
+remain trusted. Matching metadata alone cannot exclude a change that
+preserves all the observed fields. The digest and output checks above
+cover separate steps in admission.

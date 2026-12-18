@@ -50,6 +50,31 @@ pub fn metadata_pages(on: bool) {
     let _ = on;
 }
 
+/// A Wasm or PE link takes transparent huge pages throughout, Bald's advice
+/// included: undo [`keep_thp_off`] before the link advises its heap. Mach-O
+/// links keep them off: small ones (most Apple-target links) were 5-20%
+/// faster without them, and no phase window or input size kept that while
+/// recovering the 5-10% they saved larger real links (2026-12-18).
+///
+/// A PE link lifts them on its pool: lifted before the workers start, tiny
+/// DLLs took 5-7% longer. Against huge pages off on the Ryzen 7950X3D
+/// (2026-12-18): MinGW ripgrep 0.72x the time, MSVC-target SQLite 0.82x and
+/// zstd 0.85x, synthetic 500-, 2000- and 8000-object DLLs 0.97x, 0.90x and
+/// 0.90x.
+///
+/// Wasm links fill Bald's bump heap from start to finish, and every phase
+/// faulted 4 KiB pages without the advice. Against huge pages off
+/// throughout, on the Ryzen 7950X3D (2026-12-18): large-code cases
+/// 1.26-1.54x, ripgrep 1.11-1.25x, the scaled core cases up to 1.49x, tiny
+/// links level. Lifting them only up to the end of input loading,
+/// resolution or layout kept 5-50% of those losses.
+pub fn allow_thp_for_link() {
+    #[cfg(target_os = "linux")]
+    if THP_OFF.swap(false, Ordering::Relaxed) {
+        let _ = nix::sys::prctl::set_thp_disable(false);
+    }
+}
+
 /// Undo a `PR_SET_THP_DISABLE` inherited from a parent process: the flag
 /// survives fork and exec and silently turns off transparent huge pages,
 /// and with them every huge-page decision below. Mold clears it too.

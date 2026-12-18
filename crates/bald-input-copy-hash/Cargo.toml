@@ -17,6 +17,9 @@ bald-elf-types.workspace = true
 bald-ar.workspace = true
 twox-hash.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+bytemuck = { workspace = true, features = ["avx512_simd"] }
+
 [lints]
 workspace = true
 

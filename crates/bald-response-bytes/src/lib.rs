@@ -56,9 +56,7 @@ pub fn read(mut bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Conten
 
 #[inline]
 pub fn nul_len(bytes: &[u8]) -> usize {
-    // SAFETY: memchr reads only the supplied slice, and its result is within it.
-    let nul = unsafe { libc::memchr(bytes.as_ptr().cast(), 0, bytes.len()) };
-    if nul.is_null() { bytes.len() } else { nul as usize - bytes.as_ptr() as usize }
+    bald_byte_search::find(0, bytes).unwrap_or(bytes.len())
 }
 
 #[inline]
@@ -67,7 +65,7 @@ pub fn windows_response_whitespace(byte: u8) -> bool {
 }
 
 #[inline]
-pub fn response_whitespace(byte: u8, gnu: bool) -> bool {
+pub const fn response_whitespace(byte: u8, gnu: bool) -> bool {
     // GNU/libiberty uses C `isspace`: horizontal/vertical tab, LF, FF, CR and
     // space. Rust's `is_ascii_whitespace` deliberately omits vertical tab.
     if gnu {

@@ -66,6 +66,7 @@ fn replay_dot(previous: (&[u8], u64), next: (&[u8], u64), rosegment: bool, relro
         lld: true,
         injected_tails: &[],
         linker_made: &[],
+        check_sections: true,
     };
     insert_dot(&inputs, &loads, (&outputs.secs, second.index()), None, 0x760).unwrap()
 }

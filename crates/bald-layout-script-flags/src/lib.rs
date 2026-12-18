@@ -203,11 +203,19 @@ pub fn insert_flags(script: &Sections, sections: &[OutputSection], command: usiz
         sections
             .iter()
             .find(|section| section.name.as_ref() == insert.anchor_bytes())
-            // An anchor ld.lld keeps empty (`.got`) carries its own flags.
-            .map_or(SHF_ALLOC | bald_gnu_section_policy::name_flags(insert.anchor_bytes(), true, false), |section| {
+            // An anchor ld.lld keeps empty (`.got`) carries its own flags, as
+            // do the writable ones it synthesizes after this (`.dynamic`).
+            .map_or(SHF_ALLOC | lld_anchor_flags(insert.anchor_bytes()), |section| {
                 section.flags & (SHF_ALLOC | SHF_WRITE)
             }),
     )
+}
+
+fn lld_anchor_flags(name: &[u8]) -> u64 {
+    match name {
+        b".dynamic" | b".bss" => SHF_WRITE,
+        _ => bald_gnu_section_policy::name_flags(name, true, false),
+    }
 }
 
 /// Referenced encapsulation markers retain a C-identifier description even

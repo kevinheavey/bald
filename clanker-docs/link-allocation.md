@@ -39,25 +39,27 @@ unused part of the patch segment.
 
 ## Rust correspondence and replay
 
-[The extractor](../verification/link_allocation_mir.py) reads the pinned
-dev MIR for the allocator bodies, arithmetic helpers and the relevant
-blocks of `lay_out`. It emits [Lean decisions](../verification/LinkAllocationMir.lean)
-using the extracted search bound, minimum tail, comparisons, padding
-operator and zero-size branch. Reviewed fingerprints guard the remaining
-instructions. The model implements ordered-set iteration, insertion,
-removal and the method handoffs explicitly. The correspondence relies on
-rustc, the extractor, those reviewed translations and the BTreeSet and
-iterator contracts.
+Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK`. Aeneas translates
+the production room constructor, placement, cursor reservation and
+arithmetic helpers. [Lean](../verification/aeneas/LinkAllocationRefines.lean)
+relates the results to [the allocator contract](../verification/LinkAllocationMir.lean)
+for arbitrary 64-bit arguments. Placement assumes a representable room
+end. The cursor must start at or below its end. The proof checks rejection
+and the resulting cursor and ignores diagnostic text.
 
-Run `scripts/check-relr-proof.sh`. [The Rust probe](../verification/link_allocation_probe.rs)
-compiles the production room and cursor sources in a temporary directory.
-The extractor checks their MIR against the Cargo build. [Lean replay](../verification/LinkAllocationReplay.lean)
-checked 9,838 successive requests across scenarios, including 3,816 room
-hits, 1,334 cursor reservations and 4,688 refusals. It checks every returned
-address and cursor boundary. Four mutations to the Rust search bound,
-tail threshold, miss invalidation and cursor fit must change both the
-translation and the native observations. Six additional MIR edits must fail
-template review.
+[Control checks](../verification/aeneas/control/Allocation.lean) cover
+the room comparison, the miss cache, the bounded candidate search and
+the handoff from `lay_out`. Swapping the checked branches must affect the
+observed behavior. These checks assume standard ordered-set behavior,
+predicate results and iterator semantics. The digest also covers the
+operands of the selected functions.
+
+Run `scripts/check-relr-proof.sh --images` for the [Rust probe](../verification/link_allocation_probe.rs)
+and [Lean replay](../verification/LinkAllocationReplay.lean). Across 9,838
+requests they agree on 3,816 room hits, 1,334 cursor reservations and
+4,688 refusals. They check every returned address and cursor boundary.
+The replay must reject Rust changes to the search bound, tail threshold,
+miss invalidation and cursor fit.
 
 The [growing table prediction](link-rooms.md) also reconstructs the
 first writable segment and the later cursors for a single edited owner.

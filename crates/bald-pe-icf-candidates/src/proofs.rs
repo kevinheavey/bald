@@ -67,6 +67,9 @@ impl<T> Vec<T> {
     fn len(&self) -> usize {
         self.len
     }
+    fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
+        self.into_iter()
+    }
     fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -124,7 +127,7 @@ mod bald_par {
     use super::Vec;
     pub struct Par;
     pub struct Jobs<I>(I);
-    pub struct Done<T>([T; 2]);
+    pub struct Done<T>(pub [T; 2]);
     impl Par {
         pub fn iter<'a, T>(&self, values: &'a [T]) -> Jobs<std::slice::Iter<'a, T>> {
             assert!(values.len() == 2);
@@ -187,26 +190,19 @@ fn partition(
     assert!(n == 2 && hash(0) == hash(1) && equal(0, 1));
     ([0, 0], 1)
 }
-// Unique writes and full coverage imply that the two objects can
-// publish their nodes in either completion order.
-struct UninitVec<T>([Cell<Option<T>>; 2]);
-impl<T> UninitVec<T> {
-    fn new(n: usize) -> Self {
-        assert!(n == 2);
-        Self([const { Cell::new(None) }; 2])
-    }
-    fn writer(&mut self) -> &Self {
-        self
-    }
-    unsafe fn write(&self, index: usize, value: T) {
-        assert!(index < 2 && self.0[index].replace(Some(value)).is_none());
-    }
-    unsafe fn assume_init(self) -> [T; 2] {
-        let [a, b] = self.0;
-        let a = a.into_inner();
-        let b = b.into_inner();
-        assert!(a.is_some() && b.is_some());
-        [a.unwrap(), b.unwrap()]
+// The bounded collector checks the same output boundaries as the
+// parallel one and requires exactly two nodes.
+mod runs {
+    pub fn collect<T, R: ExactSizeIterator<Item = T>>(
+        rows: super::bald_par::Done<R>,
+        offset: impl Fn(usize) -> usize,
+    ) -> [T; 2] {
+        let [a, b] = rows.0;
+        assert!(offset(0) == 0 && offset(1) == a.len() && offset(2) == a.len() + b.len());
+        let mut nodes = a.chain(b);
+        let result = [nodes.next().unwrap(), nodes.next().unwrap()];
+        assert!(nodes.next().is_none());
+        result
     }
 }
 

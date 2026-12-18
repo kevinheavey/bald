@@ -75,13 +75,11 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
         for (symbol, addend, expected) in
             [(0, 0, 10), (0, 9, 31), (1, 1, 31), (1, -1, 17), (2, 1, 81), (2, 9, 91), (0, 1, 11), (0, 16, 38)]
         {
-            // SAFETY: every test symbol has a valid merge-section placement.
-            assert_eq!(unsafe { state.resolve(symbol, addend) }.unwrap(), base + u64::from(shift) + expected);
+            assert_eq!(state.resolve(symbol, addend).unwrap(), base + u64::from(shift) + expected);
         }
         // Errors must not publish a memo value, including the zero-key sentinel.
         for addend in [-1, 17, i64::MAX] {
-            // SAFETY: symbol zero has a valid merge-section placement.
-            assert!(unsafe { state.resolve(0, addend) }.is_err());
+            assert!(state.resolve(0, addend).is_err());
         }
     }
     // Prime the last-symbol cache, then reuse the slot with the maps
@@ -92,9 +90,8 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
         assert!(!state.cached_symbol(0));
         for _ in 0..2 {
             let value = base + u64::from(shift) + expected;
-            // SAFETY: symbol zero has a valid placement in both layouts.
-            assert_eq!(unsafe { state.resolve(0, 0) }.unwrap(), value);
-            assert_eq!(unsafe { lazy.resolve(0, 0) }.unwrap(), value);
+            assert_eq!(state.resolve(0, 0).unwrap(), value);
+            assert_eq!(lazy.resolve(0, 0).unwrap(), value);
             assert_eq!(state.cached_symbol(0), PREPARED);
         }
     }

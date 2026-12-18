@@ -2,7 +2,7 @@
 
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
-use bald_test_support_base::elf_tools::available;
+use bald_test_support_base::elf_tools::{available, bald_ok, clang_object};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::{assert_success, bald_ld, driver, readelf_ok, x86_64_host};
 use bald_test_support_elf::elf_script::x86_64_script_fixture;
@@ -7848,10 +7848,7 @@ fn gnu_orphan_among_overlay_members_follows_its_member() {
 #[test]
 fn gnu_section_bound_outranks_provide() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source(
-        "a.s",
-        ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.quad 7\n.data\n.quad __start_foo\n",
-    );
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.quad 7\n.data\n.quad __start_foo\n");
     let exe = link_ok(
         &t,
         "bound",
@@ -7875,13 +7872,705 @@ fn gnu_section_bound_outranks_provide() {
 fn lld_overwrite_only_script_keeps_reserved_symbols() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad _etext, _edata, _end, __bss_start\n");
-    let exe = link_ok(
-        &t,
-        "overwrite",
-        "OVERWRITE_SECTIONS { .text : { *(.text) } }\n",
-        &["-flavor", "ld.lld", "--no-fork"],
-    );
+    let exe =
+        link_ok(&t, "overwrite", "OVERWRITE_SECTIONS { .text : { *(.text) } }\n", &["-flavor", "ld.lld", "--no-fork"]);
     let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
     assert_eq!(sym(&exe, "_edata"), data.1 + data.2);
     assert_ne!(sym(&exe, "_etext"), 0);
+}
+
+/// ld.lld's built-in layout under an OVERWRITE_SECTIONS-only script always
+/// maps the headers, even when `-Ttext` leaves no room below the code.
+#[test]
+fn lld_overwrite_only_script_with_ttext_maps_the_headers() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "ttext",
+        "OVERWRITE_SECTIONS { .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-Ttext=0x30000000", "-dynamic-linker", "/lib/ld.so"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let rows = |kind: &str| -> Vec<Vec<u64>> {
+        let rows = headers.lines().filter(|line| line.split_whitespace().next() == Some(kind));
+        rows.map(|line| {
+            (line.split_whitespace().skip(1).take(5))
+                .map(|field| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap())
+                .collect()
+        })
+        .collect()
+    };
+    let phdr = rows("PHDR")[0][1];
+    assert!(rows("LOAD").iter().any(|load| load[0] == 0 && load[1] <= phdr && phdr < load[1] + load[4]), "{headers}");
+}
+
+/// Under an OVERWRITE_SECTIONS-only script with a large max page size, the
+/// RELRO region stops where the writable data starts instead of running to
+/// the end of that page, which made the first write to `.data` fault.
+#[test]
+fn lld_overwrite_only_script_relro_stops_before_data() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".section .data.rel.ro,\"aw\"\n.quad 1\n.data\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "relro",
+        "OVERWRITE_SECTIONS { .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared", "-z", "max-page-size=0x200000"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap();
+    let field = |index: usize| {
+        u64::from_str_radix(relro.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
+    assert!(field(2) + field(5) <= data.1, "{headers}");
+}
+
+/// LLD gives a section that only moves `.` the write permission of the
+/// section before it: padding after code stays read-only instead of turning
+/// the code's LOAD into a writable one.
+#[test]
+fn lld_padding_after_code_keeps_the_code_read_only() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "pad",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .pad : { . = ALIGN(0x1000); } .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD")) {
+        assert!(!(load.contains('W') && load.contains('E')), "{headers}");
+    }
+}
+
+/// A top-level assignment moves GNU's default region cursor to `.`: an
+/// emptied description with no region starts there, not at address 0, and
+/// so does a following section whose address is `ALIGN(16)`.
+#[test]
+fn gnu_emptied_section_starts_at_the_default_region_cursor() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .stack,\"aw\",@nobits\n.zero 64\n",
+    );
+    let exe = link_ok(
+        &t,
+        "heap",
+        "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 0x100000\n RAM (rw!x) : ORIGIN = 0x600000, LENGTH = 0x10000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM .data : { *(.data) } > RAM _edata = .;\n\
+         .heap (NOLOAD) : { __heap_start = .; *(.heap*) }\n\
+         .stack ALIGN(16) (NOLOAD) : { *(.stack) } > RAM }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(sym(&exe, "__heap_start"), 0x600008);
+    let stack = section_table(&exe).into_iter().find(|(name, ..)| name == ".stack").unwrap();
+    assert_eq!(stack.1, 0x600010);
+}
+
+/// Without an address, a description's `AT>` region is its VMA region too:
+/// an emptied one that assigns a symbol leaves `.` there.
+#[test]
+fn gnu_emptied_section_with_only_an_lma_region_moves_dot_there() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .db,\"aw\"\n.quad 1\n");
+    let exe = link_ok(
+        &t,
+        "at",
+        "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 0x100000\n RAM2 (rw) : ORIGIN = 0x610000, LENGTH = 0x8000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM .ra : { ra_end = .; *(.nothing) } AT> RAM2\n\
+         sym = .; .db ALIGN(0x10) : { *(.db) } > RAM2\n\
+         .e : { . += 1; } AT> ROM .f ALIGN(16) : { BYTE(1) } > ROM }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    assert_eq!(sym(&exe, "sym"), 0x610000);
+    let db = section_table(&exe).into_iter().find(|(name, ..)| name == ".db").unwrap();
+    assert_eq!(db.1, 0x610000);
+}
+
+/// Under `--gc-sections`, GNU follows a script alias of a section marker
+/// (`st2 = __start_cust2;`) to the sections the marker selects when live
+/// code references the alias (an implicit script; GNU refuses it under -T).
+#[test]
+fn gnu_gc_keeps_sections_a_script_alias_of_their_marker_selects() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: lea st2(%rip), %rax\nret\n.section cust2,\"aw\"\n.long 2\n");
+    let script = t.write("alias.ld", "st2 = __start_cust2;\n");
+    let (exe, output) = t.link(&["-flavor", "ld.bfd", "--gc-sections", script.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let cust = section_table(&exe).into_iter().find(|(name, ..)| name == "cust2").unwrap();
+    assert_eq!(sym(&exe, "st2"), cust.1);
+}
+
+/// LLD removes a leading /DISCARD/ before placing orphans, so they still
+/// follow the script's image-start assignment instead of landing at 0.
+#[test]
+fn lld_orphans_follow_the_image_start_after_a_leading_discard() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.quad 1\n.section .gone,\"a\"\n.quad 2\n",
+    );
+    let exe = link_ok(
+        &t,
+        "discard",
+        "SECTIONS { /DISCARD/ : { *(.gone) } . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let foo = section_table(&exe).into_iter().find(|(name, ..)| name == ".foo").unwrap();
+    assert!(foo.1 >= 0x400000, "{foo:?}");
+}
+
+/// GNU inserts BEFORE `.init` after the statement before it, ahead of the
+/// default script's page alignment: a writable section stays out of the
+/// code's LOAD instead of making it writable.
+#[test]
+fn gnu_insert_before_init_keeps_code_out_of_a_writable_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .init,\"ax\"\nret\n.section .myrw,\"aw\"\n.long 6\n",
+    );
+    let exe = link_ok(
+        &t,
+        "init",
+        "SECTIONS { .myrw : { *(.myrw) } } INSERT BEFORE .init;\n",
+        &["-flavor", "ld.bfd", "-z", "separate-code"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD")) {
+        assert!(!(load.contains('W') && load.contains('E')), "{headers}");
+    }
+}
+
+/// LLD puts the copy storage for a shared library's data where the script
+/// puts `.bss` inputs, even in an output not named `.bss`, so it lies in
+/// that output and below `_end`.
+#[test]
+fn lld_copy_storage_lands_in_the_script_bss_output() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let lib = t.obj("lib.s", ".data\n.globl darr\n.type darr,@object\n.size darr,256\ndarr: .zero 256\n", &[]);
+    let so = t.path("libx.so");
+    Command::new("cc").args(["-shared", "-nostdlib", "-o"]).arg(&so).arg(&lib).checked_output();
+    t.add_source("m.s", ".text\n.globl _start\n_start: movl darr, %eax\n ret\n.bss\n.zero 8\n");
+    let exe = link_ok(
+        &t,
+        "copy",
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) } . = ALIGN(0x1000);\n\
+         .dynamic : { *(.dynamic) } .got : { *(.got) *(.got.plt) } .data : { *(.data*) }\n\
+         .mybss : { bss_start = .; *(.bss .bss.*) *(COMMON) bss_stop = .; } _end = .; }\n",
+        &["-flavor", "ld.lld", "--no-fork", so.to_str().unwrap()],
+    );
+    let darr = sym(&exe, "darr");
+    let (_, addr, size) = section_table(&exe).into_iter().find(|(name, ..)| name == ".mybss").unwrap();
+    assert!(sym(&exe, "bss_start") <= darr && darr + 256 <= addr + size, "{}", readelf_ok(&["-SsW"], &exe));
+    assert!(darr + 256 <= sym(&exe, "_end"));
+}
+
+/// A PHDRS LOAD whose AT() lies below its first section's load address is
+/// padded out to it, as in BFD; the padding is no page multiple, so the
+/// segments after it moved off their page congruence and the kernel
+/// refused to map the program. Every LOAD keeps `p_offset ≡ p_vaddr`, and
+/// the program runs, as GNU ld 2.44's does.
+#[test]
+fn phdrs_at_padding_keeps_loads_page_congruent() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("at.s", ".globl _start\n.text\n_start: mov $60, %eax\n xor %edi, %edi\n syscall\n.data\n.long 42\n");
+    let exe = link_ok(
+        &t,
+        "at",
+        "PHDRS { a PT_LOAD; b PT_LOAD AT(0x5000); }\n\
+         SECTIONS { . = 0x10000; .text : { *(.text*) } :a . = 0x20018; .data : { *(.data) } :b }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let phdrs = readelf_ok(&["-lW"], &exe);
+    for load in phdrs.lines().filter(|l| l.trim_start().starts_with("LOAD")) {
+        let hex = |at: usize| {
+            u64::from_str_radix(load.split_whitespace().nth(at).unwrap().trim_start_matches("0x"), 16).unwrap()
+        };
+        assert_eq!(hex(1) % 0x1000, hex(2) % 0x1000, "{phdrs}");
+    }
+    let run = Command::new(&exe).output().unwrap();
+    assert_eq!(run.status.code(), Some(0));
+}
+
+/// LLD writes out the space a filled description only reserves (`.heap :
+/// { FILL(0xAA); . = . + 0x10; }`), in its fill pattern: painted stacks
+/// and binary images read the pattern, where a NOBITS section read zeros.
+#[test]
+fn lld_filled_reservation_keeps_its_fill_bytes() {
+    let Some(t) = object_fixture() else { return };
+    let exe = link_ok(
+        &t,
+        "filled",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .data : { *(.data) } .bss : { *(.bss) }\n\
+         .heap : { FILL(0xAA); . = . + 0x10; } .stack : { . = . + 0x10; } =0x55 }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(contents(&exe, ".heap"), [0xaa; 16]);
+    assert_eq!(contents(&exe, ".stack"), [0x55; 16]);
+}
+
+/// A GNU section with no address starts where its default memory region
+/// left off, past the last allocated section, not where a non-allocated
+/// `.comment 0` left `.`: a second SECTIONS block after a full script put
+/// its section at a small address over the headers, as GNU ld 2.44 does not.
+#[test]
+fn gnu_section_after_non_allocated_ones_resumes_the_default_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .comment,\"MS\",@progbits,1\n\
+         .asciz \"compiler\"\n.section mylist,\"a\"\n.long 7\n",
+    );
+    let exe = link_ok(
+        &t,
+        "resume",
+        "SECTIONS { . = 0x400000; .text : { *(.text) } .data : { *(.data) }\n\
+         .comment 0 : { *(.comment) } .gnu.attributes 0 : { KEEP(*(.gnu.attributes)) } }\n\
+         SECTIONS { mylist : { *(mylist) } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, s)| (a, s)).unwrap();
+    let (data, size) = addr(".data");
+    assert_eq!(addr("mylist").0, data + size, "{table:?}");
+}
+
+/// GNU's binary image allocates no NOLOAD section: a heap reserved after a
+/// NOLOAD `.bss` in RAM starts where `.data` ended, over `.bss`, and GNU ld
+/// 2.44 writes the image, where the link was refused as an overlap.
+#[test]
+fn gnu_binary_image_ignores_noload_overlaps() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("b.s", ".text\n.globl reset\nreset: ret\n.data\n.balign 32\n.long 1\n.bss\n.balign 32\n.space 64\n");
+    let image = link_ok(
+        &t,
+        "image",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 64K\n\
+         RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 16K }\n\
+         SECTIONS { .text : { *(.text*) } >FLASH .data : { *(.data*) } >RAM AT>FLASH\n\
+         .bss (NOLOAD) : { *(.bss*) } >RAM .heap : { . = . + 0x100; } >RAM }\n",
+        &["-flavor", "ld.bfd", "-e", "reset", "--oformat", "binary"],
+    );
+    assert_eq!(std::fs::read(&image).unwrap(), [0xc3, 1, 0, 0, 0]);
+}
+
+/// A description with `AT()` whose only pattern names a section the linker
+/// may make (`*(.got)`, `*(.data.rel.ro)`) but left empty is dropped, as GNU
+/// ld 2.44 drops it: `.data` keeps its own load address. Its LMA took the
+/// dropped section's offset, which split a second LOAD onto the text page
+/// that the kernel then mapped without execute permission.
+#[test]
+fn gnu_empty_generated_at_section_leaves_no_load_offset() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "g.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n mov $60, %eax\n syscall\n.data\nv: .long 42\n",
+    );
+    for pattern in [".got", ".data.rel.ro"] {
+        let exe = link_ok(
+            &t,
+            &format!("g{}", pattern.replace('.', "_")),
+            &format!(
+                "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }}\n\
+                 .w : AT(ADDR(.w) + 0x100000) {{ *({pattern}) }} .data : {{ *(.data) }} }}\n"
+            ),
+            &["-flavor", "ld.bfd"],
+        );
+        let data = section_table(&exe).into_iter().find(|(name, ..)| name == ".data").unwrap();
+        let phdrs = readelf_ok(&["-lW"], &exe);
+        assert!(!phdrs.contains("0x0000000000110"), "{pattern}: .data loads at its VMA\n{phdrs}");
+        assert_eq!(data.1, 0x1000d, "{phdrs}");
+        assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{pattern}\n{phdrs}");
+    }
+}
+
+/// An empty section placed inside the previous one (`.text.f2 0x10100 : {
+/// . = ALIGN(16); }` over `.rodata`, or `.data.b 0x11080` over `.data`)
+/// joins that section's LOAD, as BFD moves its load address to the LOAD's
+/// end. It started a LOAD of its own over the text page, which the kernel
+/// mapped again from another file page, or truncated the data LOAD's file
+/// size at its address, so the rest of `.data` read as zeros.
+#[test]
+fn gnu_empty_section_inside_the_previous_one_keeps_its_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "e.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n add w(%rip), %edi\n mov $60, %eax\n syscall\n\
+         .section .text.f2,\"ax\"\nret\n.section .rodata,\"a\"\n.fill 0x100,1,1\n\
+         .data\nv: .long 40\n.fill 0x100,1,0\n.section .data.b,\"aw\"\nw: .long 2\n.bss\n.zero 0x100\n",
+    );
+    for (name, script) in [
+        (
+            "code",
+            "SECTIONS { . = 0x10000; .text : { *(.text*) } .text.f2 0x10100 : { . = ALIGN(16); }\n\
+             .rodata : { *(.rodata) } .data : { *(.data*) } .bss : { *(.bss) } }\n",
+        ),
+        (
+            "data",
+            "SECTIONS { . = 0x10000; .text : { *(.text*) } .rodata : { *(.rodata) } . = ALIGN(0x1000);\n\
+             .data : { *(.data*) } .data.b 0x11080 : { . = ALIGN(32); } .bss : { *(.bss) } }\n",
+        ),
+    ] {
+        let exe = link_ok(&t, name, script, &["-flavor", "ld.bfd"]);
+        let phdrs = readelf_ok(&["-lW"], &exe);
+        assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{name}\n{phdrs}");
+    }
+}
+
+/// LLD adds a kept empty `.tdata` (only a symbol, or only an alignment) to
+/// the PT_TLS and LOAD it is assigned to: the thread block starts there, at
+/// its alignment. Bald left it out, so `.tbss . + 0x1000` led PT_TLS and its
+/// file offset pushed the LOAD's file size past its memory size (the
+/// program crashed), and an `ALIGN(128)` `.tdata` did not align the block:
+/// the code read its variable 8 bytes below the TP, not 0x80 as ld.lld.
+#[test]
+fn lld_empty_tdata_leads_its_thread_block() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: mov v(%rip), %edi\n mov $60, %eax\n syscall\n.data\nv: .long 42\n\
+         .section .tbss,\"awT\",@nobits\n.zero 0x100\n.bss\n.zero 0x10\n",
+    );
+    let exe = link_ok(
+        &t,
+        "gap",
+        "PHDRS { t PT_LOAD; d PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS { . = 0x200000; .text : { *(.text) } :t . = ALIGN(0x1000); .data : { *(.data) } :d\n\
+         .tdata : { *(.tdata) e = .; } :d :tls .tbss . + 0x1000 : { *(.tbss) } :d :tls .bss : { *(.bss) } :d }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let phdrs = readelf_ok(&["-lW"], &exe);
+    assert!(!phdrs.contains("larger"), "{phdrs}");
+    assert!(phdrs.contains("TLS            0x002004 0x0000000000201004"), "{phdrs}");
+    assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(42), "{phdrs}");
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "t.s",
+        ".globl _start\n.text\n_start: mov $t@tpoff, %rdi\n.section .tbss,\"awT\",@nobits\nt: .zero 8\n",
+    );
+    let exe = link_ok(
+        &t,
+        "aligned",
+        "PHDRS { t PT_LOAD; d PT_LOAD; tls PT_TLS; }\n\
+         SECTIONS { . = 0x200000; .text : { *(.text) } :t . = ALIGN(0x1000);\n\
+         .tdata : ALIGN(128) { e = .; } :d :tls .tbss : { *(.tbss) } :d :tls /DISCARD/ : { *(*) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(contents(&exe, ".text")[..7], [0x48, 0xc7, 0xc7, 0x80, 0xff, 0xff, 0xff]);
+}
+
+/// An LLD description of data alone inserted after `.dynamic` takes its
+/// neighbour's WA flags before the default LOADs are cut: Bald mapped it in a
+/// read-only LOAD of its own, so a store to it faulted, as LLD's does not.
+#[test]
+fn lld_inserted_data_after_dynamic_is_writable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl f\n.text\nf: ret\n.data\n.long 2\n");
+    let lib = link_ok(
+        &t,
+        "inserted.so",
+        "SECTIONS { .extra : { extra_sym = .; LONG(5) } } INSERT AFTER .dynamic;\n",
+        &["-flavor", "ld.lld", "--no-fork", "-shared"],
+    );
+    let table = section_table(&lib);
+    let extra = table.iter().find(|(n, ..)| n == ".extra").map(|&(_, a, _)| a).unwrap();
+    let headers = readelf_ok(&["-lW"], &lib);
+    let load = (headers.lines())
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .find(|line| {
+            let field = |i: usize| {
+                u64::from_str_radix(line.split_whitespace().nth(i).unwrap().trim_start_matches("0x"), 16).unwrap()
+            };
+            (field(2)..field(2) + field(5)).contains(&extra)
+        })
+        .unwrap_or_else(|| panic!("no LOAD holds .extra:\n{headers}"));
+    assert!(load.contains("RW"), "{load}\n{headers}");
+}
+
+/// GNU's INSERT of assignments alone before the first writable default
+/// description runs them after DATA_SEGMENT_ALIGN (and its RELRO base): Bald
+/// gave them the end of the read-only data, so a walk from there to the end
+/// of `.init_array` called read-only words.
+#[test]
+fn gnu_inserted_assignment_follows_data_segment_align() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n\
+         .section .init_array,\"aw\",@init_array\n.quad _start\n.data\n.quad 2\n",
+    );
+    for anchor in ["BEFORE .init_array", "AFTER .tdata", "AFTER .preinit_array"] {
+        let script = format!("SECTIONS {{ my_ctors = .; }} INSERT {anchor};\n");
+        let exe = link_ok(&t, "ctors", &script, &["-flavor", "ld.bfd"]);
+        let table = section_table(&exe);
+        let init = table.iter().find(|(n, ..)| n == ".init_array").map(|&(_, a, _)| a).unwrap();
+        assert_eq!(sym(&exe, "my_ctors"), init, "{anchor}: {table:?}");
+    }
+}
+
+/// GNU's insert_os_after places an orphan after the plain assignments an
+/// INSERT puts after its anchor, up to the first dot assignment: `my_edata`
+/// is the end of `.data`, not of the orphan placed after it.
+#[test]
+fn gnu_orphans_follow_inserted_plain_assignments() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 16\n\
+         .section orph_nb,\"aw\",@nobits\n.zero 64\n.section orph_w,\"aw\"\n.quad 2\n",
+    );
+    let exe = link_ok(
+        &t,
+        "orphans",
+        "SECTIONS { my_end = .; . = . + 0x10; my_pad = .; } INSERT AFTER .bss;\n\
+         SECTIONS { my_edata = .; } INSERT AFTER .data;\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+    assert_eq!(sym(&exe, "my_edata"), addr("orph_w"), "{table:?}");
+    assert_eq!(sym(&exe, "my_end"), addr("orph_nb"), "{table:?}");
+    assert_eq!(sym(&exe, "my_pad"), addr("orph_nb") + 64 + 0x10, "{table:?}");
+}
+
+/// LLD grows a section's MEMORY region by its size even when an explicit
+/// address puts it below the region (ITCM at a low address loaded from
+/// FLASH): the next FLASH section follows that load image, where Bald put
+/// it over the image and then refused the overlap.
+#[test]
+fn lld_region_grows_by_a_section_placed_below_it() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .vec,\"a\"\n.quad 1\n.text\n.globl _start\n_start: ret\n.section .itcm,\"ax\"\nret\n",
+    );
+    let exe = link_ok(
+        &t,
+        "itcm",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x800000, LENGTH = 1M  RAM (rwx) : ORIGIN = 0x2000000, LENGTH = 1M }\n\
+         SECTIONS { .vec : { *(.vec) } > FLASH .itcm 0x1000 : { *(.itcm) } AT> FLASH .text2 : { *(.text) } > FLASH }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+    assert_eq!(addr(".text2"), 0x800009, "{table:?}");
+}
+
+/// GNU reads a symbol set from `.` outside output sections as a number
+/// while it evaluates: `y = x` is absolute, as Bald's symbol table said,
+/// yet its relocation planning gave `y` a RELATIVE in a PIE, so a pointer
+/// to it moved with the image.
+#[test]
+fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad y\n");
+    let exe = link_ok(&t, "copy", "SECTIONS { x = .; y = x; } INSERT AFTER .text;\n", &["-flavor", "ld.bfd", "-pie"]);
+    let relocations = readelf_ok(&["-rW"], &exe);
+    assert!(!relocations.contains("R_X86_64_RELATIVE"), "{relocations}");
+    assert_eq!(contents(&exe, ".data"), sym(&exe, "y").to_le_bytes());
+}
+
+/// An LLD header table sized for the LOADs the layout settled on holds
+/// every header: an earlier pass's larger LOAD estimate made Bald plan one
+/// more, past the header LOAD, and it stopped on an internal error
+/// (OVERWRITE_SECTIONS of `.data.rel.ro` with no `.bss`, as clang assembles).
+#[test]
+fn lld_header_table_holds_the_settled_headers() {
+    let Some(t) = TestDir::x86_64() else { return };
+    if !available("clang") {
+        return;
+    }
+    let source = ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n";
+    let object = clang_object(&t.path("relro.s"), source, &["--target=x86_64-linux-gnu"]);
+    let script = t.write("relro.ld", "OVERWRITE_SECTIONS { .data.rel.ro : { *(.data.rel.ro) } }\n");
+    let exe = t.path("relro");
+    bald_ok(&exe, &["-flavor", "ld.lld", "-T", script.to_str().unwrap()], &[&object]);
+    let headers = readelf_ok(&["-lW"], &exe);
+    assert!(headers.contains("PHDR") && headers.contains("GNU_RELRO"), "{headers}");
+}
+
+/// LLD keeps an OVERWRITE_SECTIONS description at its name's built-in place
+/// when the script also INSERTs: Bald moved it ahead of the image, out of
+/// RELRO, and left `.dynamic` writable (with `.tbss` it refused the link).
+#[test]
+fn lld_overwrite_with_insert_keeps_its_place() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n\
+         .section .tdata,\"awT\",@progbits\n.quad 1\n.section .tbss,\"awT\",@nobits\n.zero 8\n",
+    );
+    for name in [".data.rel.ro", ".tbss"] {
+        let script = format!(
+            "SECTIONS {{ .mydata : {{ *(.mydatax) }} }} INSERT AFTER .data;\n\
+             OVERWRITE_SECTIONS {{ {name} : {{ *({name}) }} }}\n"
+        );
+        let exe = link_ok(&t, "overwrite", &script, &["-flavor", "ld.lld", "--no-fork", "-pie"]);
+        let table = section_table(&exe);
+        let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+        assert!(addr(name) > addr(".text"), "{name}: {table:?}");
+        let headers = readelf_ok(&["-lW"], &exe);
+        let relro = headers.lines().find(|line| line.contains("GNU_RELRO")).expect("GNU_RELRO");
+        let start = u64::from_str_radix(relro.split_whitespace().nth(2).unwrap().trim_start_matches("0x"), 16).unwrap();
+        assert!(start <= addr(".dynamic"), "{name}: {headers}");
+    }
+}
+
+/// An INFO section of non-allocated inputs keeps no SEC_LOAD in BFD, so it
+/// does not move GNU's default region: a section after GNU's own script
+/// tail (`.comment 0 (INFO)`, then `.debug_* 0`) resumed at `.comment`'s end
+/// near 0, over the headers.
+#[test]
+fn gnu_info_section_of_non_allocated_inputs_keeps_the_default_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .mysec,\"a\"\n.ascii \"MYTAG\"\n\
+         .section .comment,\"MS\",@progbits,1\n.asciz \"x\"\n",
+    );
+    for kind in ["INFO", "COPY"] {
+        let script = format!(
+            "SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; .text : {{ *(.text) }}\n\
+             .comment 0 ({kind}) : {{ *(.comment) }} .zz 0 : {{ *(.zz) }} .mysec : {{ *(.mysec) }} }}\n"
+        );
+        let exe = link_ok(&t, "info", &script, &["-flavor", "ld.bfd"]);
+        let table = section_table(&exe);
+        let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, s)| (a, s)).unwrap();
+        let (text, size) = addr(".text");
+        assert_eq!(addr(".mysec").0, text + size, "{kind}: {table:?}");
+    }
+}
+
+/// An input script's INHIBIT_COMMON_ALLOCATION leaves an executable's
+/// common undefined; with no shared library to define it, GNU refuses the
+/// link, where Bald wrote an image whose reference pointed at address 0.
+#[test]
+fn gnu_inhibited_common_without_a_provider_is_undefined() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: movq cm_y@GOTPCREL(%rip), %rax\nret\n.comm cm_y,4,4\n");
+    let script = t.write("inhibit.x", "INHIBIT_COMMON_ALLOCATION\n");
+    for kind in ["-static", "-pie"] {
+        let (_, output) = t.link(&["-flavor", "ld.bfd", kind, script.to_str().unwrap()]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("cm_y"), "{kind}: {stderr}");
+    }
+}
+
+/// With --emit-relocs, the rebuilt `.eh_frame`'s records belong to the
+/// output section a script puts it in: Bald wrote them as empty records in
+/// a `.rela.eh_frame` whose sh_info named no section.
+#[test]
+fn gnu_emitted_eh_frame_relocations_follow_their_host() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: .cfi_startproc\nret\n.cfi_endproc\n.data\n.quad _start\n");
+    let exe = link_ok(
+        &t,
+        "eh",
+        "SECTIONS { . = 0x400000; .text : { *(.text) } .data : { *(.data) } .eh : { KEEP(*(.eh_frame)) } }\n",
+        &["-flavor", "ld.bfd", "--emit-relocs"],
+    );
+    let headers = readelf_ok(&["-SW"], &exe);
+    let index = |name: &str| {
+        headers
+            .lines()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .map(|line| line.split(']').next().unwrap().trim_start_matches([' ', '[']).parse::<u32>().unwrap())
+    };
+    let rela = headers.lines().find(|line| line.contains(" .rela.eh ")).unwrap_or_else(|| panic!("{headers}"));
+    let info: u32 = rela.split_whitespace().rev().nth(1).unwrap().parse().unwrap();
+    assert_eq!(Some(info), index(".eh"), "{headers}");
+    let records = readelf_ok(&["-rW"], &exe);
+    assert!(!records.contains("R_X86_64_NONE"), "{records}");
+}
+
+/// GNU evaluates a MEMORY expression's symbols in statement order: a
+/// --defsym after -T is not yet DEFINED for the script's default, and a
+/// --defsym before -T keeps a PROVIDE from applying. Bald read the later
+/// defsym as defined with value 0, and took the PROVIDE over the defsym.
+#[test]
+fn gnu_memory_expressions_follow_definition_order() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n");
+    let overridable = t.write(
+        "overridable.x",
+        "_ram_size = DEFINED(__ram_size) ? __ram_size : 0x4000;\n\
+         MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = _ram_size }\n\
+         SECTIONS { .text : { *(.text) } > RAM _estack = ORIGIN(RAM) + LENGTH(RAM); }\n",
+    );
+    let provided = t.write(
+        "provided.x",
+        "PROVIDE(_flash = 0x20000000);\nMEMORY { ROM (rx) : ORIGIN = _flash, LENGTH = 0x10000 }\n\
+         SECTIONS { .text : { *(.text) } > ROM _estack = ORIGIN(ROM) + LENGTH(ROM); }\n",
+    );
+    let cases = [
+        (vec!["-T", overridable.to_str().unwrap(), "--defsym", "__ram_size=0x8000"], 0x2000_4000),
+        (vec!["--defsym", "_flash=0x30000000", "-T", provided.to_str().unwrap()], 0x3001_0000),
+    ];
+    for (args, estack) in cases {
+        let mut all = vec!["-flavor", "ld.bfd"];
+        all.extend(&args);
+        let (exe, output) = t.link(&all);
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(sym(&exe, "_estack"), estack, "{args:?}");
+    }
+}
+
+/// --no-check-sections turns GNU's "no memory region specified for
+/// loadable section" error into a warning; Bald refused the link anyway.
+#[test]
+fn gnu_no_check_sections_allows_a_section_without_a_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
+    let script = "MEMORY { ROM (rx) : ORIGIN = 0x10000, LENGTH = 64K }\n\
+                  SECTIONS { .text : { *(.text) } > ROM .data : { *(.data) } }\n";
+    let error = link_err(&t, "checked", script, &["-flavor", "ld.bfd"]);
+    assert!(error.contains("no memory region specified"), "{error}");
+    let (_, output) = link(&t, "unchecked", script, &["-flavor", "ld.bfd", "--no-check-sections"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.contains("warning: no memory region specified"), "{stderr}");
+}
+
+/// The loader maps a page two LOADs share with the later one's
+/// permissions, so read-only data followed by code on the same page is
+/// safe, as LLD leaves it. Bald moved the code to the next page, past a
+/// `start = .;` assigned just before it.
+#[test]
+fn lld_code_after_read_only_data_shares_its_page() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "shared_page",
+        "SECTIONS { . = SIZEOF_HEADERS; .rodata : { *(.rodata) } start = .; .text : { *(.text) }\n\
+         . = ALIGN(0x1000); .data : { *(.data) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "-pie"],
+    );
+    let table = section_table(&exe);
+    let text = table.iter().find(|(n, ..)| n == ".text").map(|&(_, a, _)| a).unwrap();
+    assert_eq!(sym(&exe, "start"), text, "{table:?}");
+}
+
+/// With nothing loaded after it, LLD puts an orphan past the script's
+/// trailing commands. An empty `.bss` (ld.lld drops its unused
+/// copy-relocation section) does not count, so writable data must not sit
+/// before `. = ALIGN(0x1000)` on the code page. The assembler's own empty
+/// `.data` and `.bss` are discarded to leave only the linker's.
+#[test]
+fn lld_orphan_after_only_empty_descriptions_goes_past_the_alignment() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .mydata,\"aw\"\n.long 1\n");
+    let exe = link_ok(
+        &t,
+        "orphan_end",
+        "SECTIONS { /DISCARD/ : { *a.o(.data .bss) } . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) }\n\
+         . = ALIGN(0x1000); .data : { *(.data*) } .bss : { *(.bss*) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let data = table.iter().find(|(n, ..)| n == ".mydata").map(|&(_, a, _)| a).unwrap();
+    assert_eq!(data, 0x401000, "{table:?}");
 }

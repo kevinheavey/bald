@@ -1,5 +1,8 @@
 use std::mem::ManuallyDrop;
 
+#[cfg(unix)]
+pub mod unix;
+
 /// Owns a value whose destructor must not run before process exit: tearing
 /// down pools or link graphs after the visible work is wasted time.
 #[repr(transparent)]

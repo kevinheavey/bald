@@ -197,7 +197,8 @@ fn backwards_gnu_at_retains_physical_extent_and_moves_file_payload() {
     let mut outputs = [output(4096)];
     let mut headers = x86_64_headers(&sections, &outputs, &ORDER, &[load(4096)], 120, false).0;
     let mut end = 4108;
-    bald_layout_script_phdr::apply_at_padding(&sections, &mut outputs, &ORDER, &[], &mut headers, &mut end).unwrap();
+    bald_layout_script_phdr::apply_at_padding(&sections, &mut outputs, &ORDER, &[], &mut headers, &mut end, 0x1000)
+        .unwrap();
     assert_eq!(
         (headers[0].p_offset, headers[0].p_vaddr, headers[0].p_paddr, headers[0].p_filesz, headers[0].p_memsz),
         (4096, 0x400000, 0, 0x40000c, 0x40000c)

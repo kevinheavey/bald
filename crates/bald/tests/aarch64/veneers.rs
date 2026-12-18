@@ -457,6 +457,32 @@ fn veneer_after_the_last_input_ends_before_etext() {
     assert!(veneer + 12 <= etext, "veneer {veneer:#x} past _etext {etext:#x}");
 }
 
+/// LLD keeps a thunk with the inputs before it, ahead of a trailing
+/// `_etext = .`, even with an empty orphan `.text` input (every
+/// `-ffunction-sections` object has one) after that assignment: the thunk
+/// went past `_etext`, where a following `.rodata _etext` overlapped it.
+#[test]
+fn lld_thunk_ends_before_etext_ahead_of_an_empty_orphan() {
+    let Some(t) = A::with_tools() else { return };
+    let o = clang_object(
+        &t.path("orphan.c"),
+        "__attribute__((section(\".ramfunc\"),noinline)) int fast(int x){ return x*3; }\n\
+         int _start(void){ return fast(2); }\n",
+        &["--target=aarch64-none-elf", "-O2", "-ffreestanding", "-ffunction-sections", "-mgeneral-regs-only"],
+    );
+    let script = write_fixture(
+        t.path("orphan.ld"),
+        "SECTIONS { .text 0x10000 : { _stext = .; *(.text.*) _etext = .; }\n\
+         .rodata _etext : { LONG(0x11223344) } .ramfunc 0x40000000 : { *(.ramfunc) } }\n",
+    );
+    let exe = t.path("orphan.elf");
+    bald_ok(&exe, &["-flavor", "ld.lld", "-e", "_start", "-T", script.to_str().unwrap()], &[&o]);
+    // `ldr x16, 1f; br x16; 1: .quad fast`
+    let thunk = sym_addr(&exe, "__AArch64AbsLongThunk_fast");
+    let etext = sym_addr(&exe, "_etext");
+    assert!(thunk + 16 <= etext, "thunk {thunk:#x} past _etext {etext:#x}");
+}
+
 /// A trailing `. = ALIGN(0x1000)` absorbs the veneers before it, and the
 /// section then ends where the script does, as in GNU ld: `.text` was still
 /// grown by the veneers' size past `_etext`, so `.rodata` began 0x30 bytes

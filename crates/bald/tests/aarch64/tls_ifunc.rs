@@ -412,3 +412,30 @@ fn tls_local_exec_movw_and_load_store_forms_resolve() {
         assert!(!out.status.success() && stderr.contains(error), "{name}: {stderr}");
     }
 }
+
+/// LLD marks its PLT execute-only yet, without `--xosegment`, puts it in
+/// the readable code LOAD after `.text`. Under a script Bald gave `.iplt`
+/// an execute-only LOAD of its own on the code page, so an execute-only
+/// mapping of that page would hide the headers and literals sharing it.
+#[test]
+fn lld_scripted_iplt_joins_readable_code() {
+    let Some(t) = A::with_tools() else { return };
+    let object = t.cc(
+        "iplt.s",
+        ".text\n.globl _start\n.type resolver,%function\nresolver: ret\n.type ifn,%gnu_indirect_function\n\
+         .set ifn, resolver\n_start: ldr x0, lit\nmov x8, #93\nsvc #0\nbl ifn\nlit: .quad 42\n",
+    );
+    let script = t.path("iplt.lds");
+    std::fs::write(
+        &script,
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(0x10000);\n\
+         .rela.dyn : { *(.rela*) } . = ALIGN(0x10000); .data : { *(.data) } .got : { *(.got*) } }\n",
+    )
+    .unwrap();
+    let exe = t.path("iplt");
+    bald_ok(&exe, &["-flavor", "ld.lld", "-static", "-T", script.to_str().unwrap()], &[&object]);
+    let headers = readelf_stdout(&["-lW"], &exe);
+    let loads: Vec<_> = headers.lines().filter(|line| line.trim_start().starts_with("LOAD")).collect();
+    assert!(loads.iter().all(|line| !line.contains("   E ")), "{headers}");
+    assert_eq!(loads.iter().filter(|line| line.contains(" R E ")).count(), 1, "{headers}");
+}

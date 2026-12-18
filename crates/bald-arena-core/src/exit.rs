@@ -197,8 +197,7 @@ pub(crate) unsafe fn discard_and_exit(
     }
     if heap_go {
         // Destructors and exit handlers could read the discarded region.
-        // SAFETY: nothing remains to flush or release.
-        unsafe { libc::_exit(0) }
+        bald_process_lifetime::unix::exit_now(0)
     }
     std::process::exit(0)
 }

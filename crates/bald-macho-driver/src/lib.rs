@@ -220,6 +220,9 @@ fn link_inner(
             }
             verdict => verdict,
         };
+        if !matches!(verdict, ForeignVerdict::Full(_)) {
+            timer.phase("relink-check");
+        }
         if matches!(&verdict, ForeignVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance) {
             bald_input_cache_state::veto_replan(input_context.cache_read());
         }
@@ -291,8 +294,11 @@ fn link_inner(
                     match bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path()) {
                         // A link not tried is still patched in place where the plain proof
                         // takes its edit, as a resting one is: rust-analyzer's waited.
-                        Err(why) => plain(par, input_context, cache_commit, output, output_transaction, &changes)
-                            .map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)),
+                        Err(why) => {
+                            let plain = plain(par, input_context, cache_commit, output, output_transaction, &changes);
+                            timer.phase("patch-resting");
+                            plain.map_err(|_| bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why))
+                        }
                         Ok(attempt) => {
                             let patched = {
                                 bald_macho_incr::patch::patch(

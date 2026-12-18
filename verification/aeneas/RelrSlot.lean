@@ -115,7 +115,7 @@ theorem localEditEq (m : Machine) (o : Own) (rs xs : List Rela)
     | cons r rest =>
       simp [Own.removed, Change.Insts.CoreCmpPartialEqChange.eq, Change.read_discriminant,
         core.slice.Slice.first, Vec.deref, core.slice.Slice.iter,
-        core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position, pureF, keyF]
+        core.slice.iter.IteratorSliceIter.position_eq _ _ _ pureF, keyF]
 
       split
       · rename_i h

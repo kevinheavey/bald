@@ -52,20 +52,25 @@ They say nothing about wall time or total bytes written by Rust.
 
 ## Production boundary
 
-[The MIR checker](../verification/relr_planner_mir.py) recognizes selected
-rustc 1.100 dev MIR graphs for `Old::replaced`, `replaced::<false>`, the
-span index and its search, the relative arm of `apply::dynamic` and the
-handoff at the beginning of `rela_dyn`. It fingerprints reviewed block
-templates and translates selected operands and comparisons into
-[Lean](../verification/RelrPlannerMir.lean). Unknown graphs require review.
-The checker also rejects six mutations covering range adjacency, the
-midpoint, comparison strictness, code filtering, relative symbol and the
-caller's const parameter.
+[Aeneas and Lean](../verification/aeneas/RelrPlannerRefines.lean)
+prove how Rust constructs each nonempty span, merges a connected span
+and searches the resulting array. The search agrees with the
+[planner contract](../verification/RelrPlannerMir.lean) on every slice.
+The [retirement theorem](../verification/RelrPlannerSpans.lean) allows
+any permutation sorted by start address. In particular, equal starts
+can appear in either order.
 
-This is a trusted translation. Templates abstract in-place compaction
-as a list fold and rely on ordinary Rust sorting, vector, iterator and
-allocation contracts. The checker does not establish correctness of
-compiler lowering or validate every machine instruction. Rust's section
+[Control-flow checks](../verification/aeneas/control/Planner.lean)
+follow the production object selection, code filtering, sort key,
+in-place compaction, relative record construction and handoff into
+`rewrite`. They check branch outcomes and call arguments. The history
+proof represents the in-place loop by a fold and relies on the Rust
+sorting, vector, iterator and allocation contracts. A native replay
+compares the compacted endpoints and membership at 28 addresses for
+each of 4,096 range lists. It detects four changes including one that
+separates adjacent spans without changing membership.
+
+The translation trusts Charon, Aeneas and the compiler. Rust's section
 selection, complete `apply` loop, input classification and cache lookup
 are outside the translation. The range proof starts at `Old` and the
 relative emission proof starts with resolved field values. The executable
@@ -75,5 +80,6 @@ of [the source revision proof](relr-revisions.md#scope-and-cost) still apply.
 A full relocation request here regenerates both relocation tables at the
 existing layout. It does not invoke a fresh linker process.
 
-Run `scripts/check-relr-proof.sh --images` to check the graph templates,
-kernel proofs and file-backed examples together.
+Run `scripts/check-aeneas.sh /path/to/aeneas` for extraction and the
+refinement proofs. Run `scripts/check-relr-proof.sh --images` for the
+standalone proofs, native comparisons and file-backed examples.

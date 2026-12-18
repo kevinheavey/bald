@@ -20,3 +20,7 @@ nix = { workspace = true, features = ["fs", "process", "time"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+memmap2.workspace = true
+nix = { workspace = true, features = ["mman"] }

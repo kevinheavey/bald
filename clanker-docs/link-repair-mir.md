@@ -1,7 +1,7 @@
-# Static x86-64 field repair from Rust MIR
+# Static x86-64 field repair with Aeneas
 
-[LinkRepair.writer](../verification/LinkRepair.lean) proves the checked
-translation of the replacement writer agrees with the independent
+[LinkRepair.writer](../verification/LinkRepair.lean) proves the shared
+contract of the replacement writer agrees with the independent
 [layout model](../verification/LinkLayout.lean) on both success and refusal.
 The inputs are a section's file offset, length and virtual base, an offset
 within it, a symbol address and an addend. The section may move in both
@@ -32,43 +32,35 @@ the cached branch of `LinkPlan`, including arbitrary supplemental rows.
 
 ## What is checked
 
-[The generator](../verification/link_repair_mir.py) asks the pinned Rust
-compiler for new dev MIR for the [replacement writer](../crates/bald-elf-replace-reloc/src/lib.rs),
-the [signed conversion](../crates/bald-arithmetic/src/lib.rs) and ELF
-constants. It specializes `apply` and `absolute64` to a defined, non-imported
-symbol in a non-PIE image. It checks the reachable normal blocks, including
-the error exits in `pc32`, `signed_word32`, `write32` and `write64`. The
-patterns retain argument positions, field projections, conversions, slice
-bounds, propagation of failures, the store and successful return without
-a dynamic relocation. The generator reads the kind switch, arithmetic,
-narrowing predicates and byte order into the
-[executable Lean translation](../verification/LinkRepairMir.lean).
-It checks field order against the Rust declarations. Unsupported changes
-to these paths or a stale translation fail the check.
+[The Aeneas theorem](../verification/aeneas/LinkRepairRefines.lean)
+starts at [apply](../crates/bald-elf-replace-reloc/src/lib.rs) with
+a resolved, defined target, no import and PIE disabled. It requires the
+offset to fit usize, automatic on the 64-bit host. It follows the
+generated dispatch, calls and early returns and proves agreement with
+[the contract](../verification/LinkRepairMir.lean). For every successful
+write, the result requests no dynamic relocation and preserves the prefix
+and suffix of the buffer. Every refusal preserves the entire buffer.
+The proof includes the [mutable slice updates](../verification/aeneas/LinkRepairStore.lean)
+and the [machine arithmetic and conversions](../verification/aeneas/LinkRepairMath.lean).
 
-The generator, interpretation of rustc text MIR, 64-bit host, Rust type
-and library semantics and compiler are trusted. The result concerns
-normal execution, excluding panic and allocation failure. The writer
-receives an already selected address. The proof keeps the Lean policy
-for planning, coverage, reuse and publication. It does not verify the
-Rust driver, choice of closure, actual section buffers, OS writes,
-relaxation, TLS, imports or dynamic relocations.
+The generated dispatch also mentions GOT relaxation, SIZE, TLS and
+diagnostic formatting. [Unmodeled calls](../verification/aeneas/ElfReplaceReloc/FunsExternal.lean)
+return an Aeneas failure. The theorem requires a normal Aeneas return,
+so those calls must be unreachable under its hypotheses. The proof
+trusts Charon, Aeneas, the standard library models and the compiler.
+It starts after symbol selection and does not cover OS writes or the
+other relocation kinds.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh --images` with the prerequisites in the
-[certificate](link-certificate.md). For the generator alone, with
-`LinkLayout.olean` and its imports on `LEAN_PATH`, run
+Run `scripts/check-aeneas.sh /path/to/aeneas` with the pinned fork.
+The script extracts the Rust functions, compiles the proofs and
+checks the axioms of `LinkRepair.Extracted.writer`.
+Run `scripts/check-relr-proof.sh --images` for the standalone proof,
+native comparison and the [certificate](link-certificate.md).
 
-```sh
-python3 verification/link_repair_mir.py --check --mutations
-```
-
-The controls check all twelve bytes of each test buffer and the verdict,
-including unchanged bytes beyond short slices. They compare 330 cases for
-the original implementation and each of nine changed Rust executables
-with their own translations. They cover signed and unsigned boundaries,
-extreme offsets, wrapping and invalid ranges. Every changed executable
-must differ from the baseline. Nine additional unsupported edits to MIR
-must stop extraction. After an intentional supported Rust change,
-`--write` regenerates the Lean module for review and proof.
+[The comparison](../verification/link_repair.py) checks all twelve
+bytes of each buffer and the verdict in 330 cases. They cover signed
+and unsigned boundaries, extreme offsets, wrapping and short slices.
+Each of nine changed Rust implementations must disagree with the same
+Lean contract.

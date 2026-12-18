@@ -747,7 +747,12 @@ def weak_links(directory, tools, driver, env):
     if legacy:
         cases.append((17, late))
     for i, (result, inputs) in enumerate(cases):
-        for name, linker in [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]:
+        linkers = [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]
+        # Use the combined LINK result for the per-file import checks too.
+        # CVTCIL under Wine can leave a jump to the image header here.
+        if driver[-1] == "/ltcg" and any(arg.endswith("provider.lib") for arg in inputs):
+            linkers.append(("per-file", [*driver, "/ltcg:off"]))
+        for name, linker in linkers:
             exe = f"{name}-{i}.exe"
             flags = [f for f in FLAGS if f != "/nodefaultlib" or "/defaultlib:provider.lib" not in inputs]
             launcher = any(arg.endswith("provider.lib") for arg in inputs)
@@ -784,10 +789,14 @@ def weak_links(directory, tools, driver, env):
     for i, (code, inputs) in enumerate(failures):
         run(directory, [tools / "link.exe", "/ltcg:incremental", *FLAGS, f"/out:ref-fail-{i}.exe", *inputs],
             env, expect=code if os.name == "nt" else code & 255, diagnostic=f"LNK{code}".encode())
-        image = f"fail-{i}.exe"
-        run(directory, [*driver, *FLAGS, f"/out:{image}", *inputs], env, expect=1, diagnostic=b"hook")
-        if (directory / image).exists():
-            raise RuntimeError(f"unexpected output for failed link with {inputs}")
+        modes = [("fail", [])]
+        if code == 1169 and driver[-1] == "/ltcg":
+            modes.append(("per-file-fail", ["/ltcg:off"]))
+        for mode, extra in modes:
+            image = f"{mode}-{i}.exe"
+            run(directory, [*driver, *extra, *FLAGS, f"/out:{image}", *inputs], env, expect=1, diagnostic=b"hook")
+            if (directory / image).exists():
+                raise RuntimeError(f"unexpected output for failed link with {inputs}")
     print(f"Matched LINK for {len(cases)} successful and {len(failures)} rejected weak links")
     print("Weak externals, overrides, aliases and archive searches passed")
 

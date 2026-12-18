@@ -212,7 +212,10 @@ fn collect_for<const LLD: bool>(
         }
         // Empty inputs contribute LLD flags and file offsets, but cannot keep
         // a LOAD alive. GNU strips them and unused linker-generated tables.
-        if (output.size == 0 && !(include_empty && LLD && output.inputs.any()) || unassigned_noload)
+        // LLD adds each kept description to its headers too: an empty
+        // `.tdata` still starts the thread block and gives it its alignment.
+        let kept = output.inputs.any() || own.is_some();
+        if (output.size == 0 && !(include_empty && LLD && kept) || unassigned_noload)
             && (LLD || unassigned_noload || !gnu_empty_member(output, own))
         {
             continue;
