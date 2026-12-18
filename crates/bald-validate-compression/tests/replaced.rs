@@ -95,10 +95,29 @@ fn an_edited_unit_is_appended_and_its_old_one_emptied() {
     // The old unit left as it was still describes the old code.
     assert!(refused(check(&info(&relocate(&old_a, 0), new_at), &abbrev, true), stale));
     // The appended unit must name its own appended table.
-    assert!(refused(check(&info(&emptied(&old_a, stub_at), b_at), &abbrev, true), "wrong DWARF contribution offset"));
+    assert!(refused(check(&info(&emptied(&old_a, stub_at), b_at), &abbrev, true), "missing DWARF contribution"));
     // The emptied unit's table must be the one-entry stub.
     let no_stub = [&old_abbrev[..], &b_abbrev, &[9; 6], &new_abbrev].concat();
     assert!(refused(check(&info(&emptied(&old_a, stub_at), new_at), &no_stub, true), stale));
     // Only a re-placing link may append and empty.
     assert!(refused(check(&info(&emptied(&old_a, stub_at), new_at), &abbrev, false), "changed DWARF bytes"));
+}
+
+/// Units that name their strings by index can be byte-identical across
+/// objects: each must stand where its own fields land on its own tables.
+#[test]
+fn identical_units_are_told_apart_by_their_targets() {
+    let (old_abbrev, b_abbrev, new_abbrev) = (vec![5; 8], vec![6; 6], vec![7; 9]);
+    let same = unit(0, &[1, 2, 3, 0]);
+    let (b_at, stub_at) = (old_abbrev.len() as u32, (old_abbrev.len() + b_abbrev.len()) as u32);
+    let new_at = stub_at + STUB.len() as u32;
+    let current = [object(&same, &new_abbrev), object(&same, &b_abbrev)];
+    let inputs: [&[u8]; 2] = [&[], &[]];
+    let relocate = |abbrev: u32| [&same[..6], &abbrev.to_le_bytes(), &same[10..]].concat();
+    let abbrev = [&old_abbrev[..], &b_abbrev, &STUB, &new_abbrev].concat();
+    let info = |new: u32| [emptied(&same, stub_at), relocate(b_at), relocate(new)].concat();
+    let check = |info: &[u8]| prepare(&image(info, &abbrev, true), None, &current, &inputs, false).map(|_| ());
+    check(&info(new_at)).unwrap();
+    // Both units naming the second object's table leave the first unplaced.
+    assert!(matches!(check(&info(b_at)), Err(ReadError::Malformed(s)) if s.contains("missing DWARF contribution")));
 }
