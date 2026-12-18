@@ -178,27 +178,42 @@ fn malformed_wasm_has_the_same_error_kind_in_process_and_in_isolation() {
     }
 }
 
+// Only the child gets an input. A successful test process can also mean
+// that --exact matched zero tests, so require the last link's output.
 #[cfg(unix)]
-#[test]
-fn argument_based_elf_links_ignore_the_embedding_executables_name() {
+fn elf_child_input(test: &str, program: Option<&str>, expected: &str) -> Option<PathBuf> {
     use std::os::unix::process::CommandExt as _;
-    const CHILD: &str = "BALD_TEST_EMBEDDED_PROGRAM_CHILD";
-    if std::env::var_os(CHILD).is_none() {
-        let output = Command::new(std::env::current_exe().unwrap())
-            .arg0("embedder-link")
-            .args([
-                "--exact",
-                concat!(module_path!(), "::argument_based_elf_links_ignore_the_embedding_executables_name"),
-            ])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        return;
+    const INPUT: &str = "BALD_TEST_EMBEDDED_ELF_INPUT";
+    if let Some(input) = std::env::var_os(INPUT) {
+        return Some(input.into());
     }
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let Some(input) = object(root, "elf") else { return };
+    let input = object(root, "elf")?;
+    // libtest omits the crate name from test paths.
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    if let Some(name) = program {
+        command.arg0(name);
+    }
+    let status =
+        command.args(["--exact", &format!("{module}::{test}"), "--nocapture"]).env(INPUT, input).status().unwrap();
+    assert!(status.success(), "{test}: {status}");
+    assert!(root.join(expected).is_file(), "child test {test} did not create {expected}");
+    None
+}
+
+#[cfg(unix)]
+#[test]
+fn argument_based_elf_links_ignore_the_embedding_executables_name() {
+    let Some(input) = elf_child_input(
+        "argument_based_elf_links_ignore_the_embedding_executables_name",
+        Some("embedder-link"),
+        "isolated",
+    ) else {
+        return;
+    };
+    let root = input.parent().unwrap();
     let embedded = LinkOptions::default();
     let isolated = embedded.clone().with_isolated_linker(env!("CARGO_BIN_EXE_bald"));
     for (name, options) in [("embedded", embedded), ("isolated", isolated)] {
@@ -492,20 +507,16 @@ fn isolated_links_and_plugin_errors_return_control_to_the_host() {
 
 #[cfg(unix)]
 #[test]
-fn embedded_umask_child() {
-    if std::env::var_os("BALD_EMBEDDED_UMASK_CHILD").is_none() {
-        return;
-    }
+fn embedded_output_creation_preserves_the_hosts_umask() {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     };
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    let Some(input) = object(root, "elf") else {
+    let Some(input) = elf_child_input("embedded_output_creation_preserves_the_hosts_umask", None, "masked-7") else {
         return;
     };
+    let root = input.parent().unwrap();
     // This test runs alone in a child process, before its host worker starts.
     use nix::sys::stat::{Mode, umask};
     let mask = Mode::S_IRWXG | Mode::S_IRWXO;
@@ -533,17 +544,6 @@ fn embedded_umask_child() {
         done.store(true, Ordering::Release);
     });
     assert_eq!(umask(mask), mask);
-}
-
-#[cfg(unix)]
-#[test]
-fn embedded_output_creation_preserves_the_hosts_umask() {
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", concat!(module_path!(), "::embedded_umask_child"), "--nocapture"])
-        .env("BALD_EMBEDDED_UMASK_CHILD", "1")
-        .status()
-        .unwrap();
-    assert!(status.success());
 }
 
 #[cfg(target_os = "linux")]
