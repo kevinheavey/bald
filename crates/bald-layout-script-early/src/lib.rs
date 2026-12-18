@@ -86,7 +86,8 @@ pub fn defer(
         && bald_error::caused_by::<bald_script_operators::DivisionByZero>(&error)
         && pending(expression, env)
     {
-        let value = if env.assignment.is_none_or(|name| name == b".") { env.dot } else { 0 };
+        // Alignment only grows across passes: a counter value would stick.
+        let value = if env.assignment == Some(b".") { env.dot } else { 0 };
         return Ok((value, bald_script_expr::eval::SymbolSection::Absolute));
     }
     Err(error)

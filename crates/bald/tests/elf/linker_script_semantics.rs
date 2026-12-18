@@ -8762,3 +8762,26 @@ fn gnu_forward_section_address_in_a_region_links() {
     let table = section_table(&exe);
     assert!(table.iter().any(|&(ref name, addr, _)| name == ".text" && addr == 0x20100), "{table:?}");
 }
+
+/// A divisor defined later reads as 0 on layout's first pass. A byte command
+/// refused the link as a division by zero, and an output ALIGN kept the
+/// counter as its provisional value, which alignment never shrinks back from.
+#[test]
+fn forward_divisor_in_data_and_output_alignment_waits_for_its_value() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.data\n.long 1\n");
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let exe = link_ok(
+            &t,
+            &format!("forward_divisor_{flavor}"),
+            "SECTIONS {\n .text 0x1000 : { *(.text) }\n\
+             .data : ALIGN(0x1000 / _div) { *(.data) LONG((_end_ - _start_ + SECTOR - 1) / SECTOR) }\n\
+             _start_ = ADDR(.text); _end_ = .;\n\
+             /DISCARD/ : { *(.note*) *(.comment) }\n}\n_div = 4;\n",
+            &["-flavor", flavor, "--no-fork", "--defsym=SECTOR=512"],
+        );
+        let table = section_table(&exe);
+        assert!(table.iter().any(|&(ref name, addr, _)| name == ".data" && addr == 0x1400), "{flavor}: {table:?}");
+        assert_eq!(contents(&exe, ".data"), [1, 0, 0, 0, 3, 0, 0, 0], "{flavor}");
+    }
+}

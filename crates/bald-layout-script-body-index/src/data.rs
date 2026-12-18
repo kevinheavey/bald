@@ -5,10 +5,10 @@ use bald_script_env::Env;
 use bald_script_expr::{AssignId, Expr};
 use std::cell::RefCell;
 
-fn eval(expression: &Expr, environment: LayoutEnv<'_>) -> bald_error_core::Result<u64> {
+fn eval(expression: &Expr, environment: &LayoutEnv<'_>) -> bald_error_core::Result<u64> {
     let id = AssignId::from_u32(0);
     let facts = SortedFacts::for_expression(expression, id, |name| environment.defined(name));
-    let mut environment = LayoutEnv { defined_at: Some((id, &facts)), ..environment };
+    let mut environment = LayoutEnv { defined_at: Some((id, &facts)), ..*environment };
     if environment.sc.lld
         && let Some(previous) = environment.previous
     {
@@ -26,8 +26,9 @@ fn evaluate(
     data: bool,
 ) -> anyhow::Result<(u64, bald_script_expr::eval::SymbolSection)> {
     if data {
-        return eval(expression, environment)
+        return eval(expression, &environment)
             .map(|value| (value, bald_script_expr::eval::SymbolSection::Absolute))
+            .or_else(|error| bald_layout_script_early::defer(expression, &environment, error))
             .map_err(Into::into);
     }
     if dot && bald_layout_script_early::pending_dot(expression, &environment) {
