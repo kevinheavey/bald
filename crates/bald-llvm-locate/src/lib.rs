@@ -5,7 +5,7 @@
 //! default, these find an installation of that release or a newer one: the
 //! `clang` and `clang-<major>` on `PATH` (through their symlinks), Debian's
 //! and apt.llvm.org's `/usr/lib/llvm-<major>`, Fedora's
-//! `/usr/lib64/llvm<major>`, Homebrew's `llvm` and `llvm@<major>`, and the
+//! `/usr/lib64/llvm<major>`, Gentoo's `/usr/lib/llvm/<major>`, Homebrew's `llvm` and `llvm@<major>`, and the
 //! LLVM installer's `%ProgramFiles%\LLVM` on Windows.
 
 use std::ffi::OsStr;
@@ -160,10 +160,13 @@ fn leading_major(text: &str) -> Option<u32> {
 }
 
 /// The directories whose `llvm`, `llvm-<major>`, `llvm<major>` or
-/// `llvm@<major>` entries are installations.
+/// `llvm@<major>` entries are installations, and Gentoo's slot directory
+/// `/usr/lib/llvm`, whose `<major>` entries are.
 pub fn standard_containers() -> Vec<PathBuf> {
-    let mut containers: Vec<PathBuf> =
-        ["/usr/lib", "/usr/lib64", "/opt/homebrew/opt", "/usr/local/opt"].iter().map(PathBuf::from).collect();
+    let mut containers: Vec<PathBuf> = ["/usr/lib", "/usr/lib64", "/usr/lib/llvm", "/opt/homebrew/opt", "/usr/local/opt"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
     if cfg!(windows) {
         for variable in [bald_env::Var::ProgramW6432, bald_env::Var::ProgramFiles, bald_env::Var::ProgramFilesX86] {
             containers.extend(bald_env::get(variable).map(PathBuf::from));
@@ -205,11 +208,16 @@ pub(crate) fn installs_in(major: u32, paths: &OsStr, containers: &[PathBuf]) -> 
         let Ok(entries) = std::fs::read_dir(container) else {
             continue;
         };
+        // Gentoo installs each slot as `/usr/lib/llvm/<major>`.
+        let slots = container.file_name() == Some(OsStr::new("llvm"));
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             let lower = name.to_ascii_lowercase();
-            if lower == "llvm" || (lower.starts_with("llvm") && major_from_name(name).is_some()) {
+            if lower == "llvm"
+                || (lower.starts_with("llvm") && major_from_name(name).is_some())
+                || (slots && name.bytes().all(|b| b.is_ascii_digit()) && leading_major(name).is_some())
+            {
                 candidates.push((entry.path(), major_from_name(name)));
             }
         }
@@ -370,6 +378,7 @@ mod tests {
     #[test]
     fn finds_the_nearest_release_with_the_file_on_path_and_in_containers() {
         use super::{Found, find_in, installs_in};
+        use std::ffi::OsStr;
         let t = tempfile::tempdir().unwrap();
         let lib = t.path().join("usr-lib");
         install(&lib.join("llvm-18"), "18", &["lib/LLVMgold.so"]);
@@ -392,6 +401,17 @@ mod tests {
         );
         let found = installs_in(24, bin.as_os_str(), std::slice::from_ref(&lib));
         assert_eq!(find_in(&found, &["lib/LLVMgold.so"]).unwrap().major, 25);
+        // Gentoo's slots, without clang or a resource directory, and with
+        // the plugin in `lib64`.
+        let slots = t.path().join("usr/lib/llvm");
+        std::fs::create_dir_all(slots.join("26/lib64")).unwrap();
+        std::fs::create_dir_all(slots.join("cmake")).unwrap();
+        std::fs::write(slots.join("26/lib64/LLVMgold.so"), b"").unwrap();
+        let gentoo = installs_in(26, OsStr::new(""), &[lib.clone(), slots.clone()]);
+        assert_eq!(
+            find_in(&gentoo, &["lib/LLVMgold.so", "lib64/LLVMgold.so"]),
+            Some(Found { major: 26, path: slots.join("26").canonicalize().unwrap().join("lib64/LLVMgold.so") })
+        );
         // A runtime-only install has just the versioned shared library.
         std::fs::write(lib.join("llvm-24/lib/libLTO.so.24.1"), b"").unwrap();
         assert_eq!(

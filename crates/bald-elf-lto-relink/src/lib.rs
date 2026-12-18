@@ -270,7 +270,9 @@ fn discovery(context: &InputContext<'_>) -> Option<()> {
         }
     }
     for install in bald_llvm_locate::installs(1) {
-        tool(context, &install.root.join("lib/LLVMgold.so"));
+        for plugin in ["lib/LLVMgold.so", "lib64/LLVMgold.so"] {
+            tool(context, &install.root.join(plugin));
+        }
     }
     Some(())
 }

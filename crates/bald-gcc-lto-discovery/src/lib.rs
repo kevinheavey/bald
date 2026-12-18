@@ -132,7 +132,7 @@ pub fn default_llvm_plugin<'a>(
         }
         return Ok(found);
     }
-    if let Some(newer) = selection.fallback(&["lib/LLVMgold.so"]) {
+    if let Some(newer) = selection.fallback(&["lib/LLVMgold.so", "lib64/LLVMgold.so"]) {
         if verbose {
             let _ = writeln!(
                 std::io::stderr(),
