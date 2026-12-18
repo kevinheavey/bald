@@ -867,7 +867,8 @@ fn relro_base(
     };
     relro.iter().rev().fold(desired, |desired, section| {
         if section.flags & SHF_TLS != 0 && section.is_nobits() {
-            desired
+            // The forward layout still aligns the cursor to TLS NOBITS.
+            desired & !(section.align.max(1) - 1)
         } else {
             (desired.saturating_sub(size(section))) & !(section.align.max(1) - 1)
         }

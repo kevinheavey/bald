@@ -8574,3 +8574,29 @@ fn lld_orphan_after_only_empty_descriptions_goes_past_the_alignment() {
     let data = table.iter().find(|(n, ..)| n == ".mydata").map(|&(_, a, _)| a).unwrap();
     assert_eq!(data, 0x401000, "{table:?}");
 }
+
+/// Under an INSERT-only script GNU packs the RELRO run back from the page
+/// end. Bald forgot that the layout aligns the cursor to an over-aligned
+/// `.tbss`, so the run crossed the page and RELRO grew by a whole page (on
+/// ppc64 that pushed `.toc` out of the TOC pointer's reach).
+#[test]
+fn gnu_insert_relro_run_respects_tbss_alignment() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.section .tbss,\"awT\",@nobits\n.balign 64\n.zero 100\n\
+         .section .init_array,\"aw\"\n.quad 0\n.data\n.quad 1\n",
+    );
+    let exe = link_ok(
+        &t,
+        "tbss_relro",
+        "SECTIONS { .mydata : { *(.mydata*) } } INSERT AFTER .data;\n",
+        &["-flavor", "ld.bfd", "-z", "relro"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    let relro = headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap();
+    let field = |index: usize| {
+        u64::from_str_radix(relro.split_whitespace().nth(index).unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    assert!(field(5) < 0x1000 && (field(2) + field(5)) % 0x1000 == 0, "{headers}");
+}
