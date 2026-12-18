@@ -11712,6 +11712,7 @@ dependencies = [
  "libc",
  "memmap2",
  "nix",
+ "rustix",
  "tempfile",
 ]
 

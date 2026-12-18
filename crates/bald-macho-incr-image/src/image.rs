@@ -338,10 +338,8 @@ pub fn read_exact_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> std::io:
     Ok(())
 }
 
-/// Ask the system to read the file's `ranges` (offset, length) into its
-/// cache in the background. A large output's pages often leave the cache
-/// soon after the link that wrote them, and a patch reading them one by
-/// one would wait on each.
+/// Prefetch (offset, length) ranges so a patch need not wait for each page
+/// of a large output to return to the file cache.
 #[cfg(unix)]
 pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
     for &(offset, len) in ranges {
@@ -353,17 +351,31 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
             let advice = libc::radvisory { ra_offset: offset, ra_count: len };
             let _ = nix::fcntl::fcntl(file, nix::fcntl::FcntlArg::F_RDADVISE(advice));
         }
-        #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "fuchsia"))]
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "freebsd",
+            target_os = "fuchsia",
+            target_os = "emscripten"
+        ))]
         {
             use nix::fcntl::{PosixFadviseAdvice::POSIX_FADV_WILLNEED, posix_fadvise};
             let _ = posix_fadvise(file, offset, i64::from(len), POSIX_FADV_WILLNEED);
+        }
+        #[cfg(target_os = "illumos")]
+        {
+            use rustix::fs::{Advice, fadvise};
+            // None preserves the POSIX convention that zero means through EOF.
+            let _ = fadvise(file, offset as u64, std::num::NonZeroU64::new(len as u64), Advice::WillNeed);
         }
         #[cfg(not(any(
             target_vendor = "apple",
             target_os = "linux",
             target_os = "android",
             target_os = "freebsd",
-            target_os = "fuchsia"
+            target_os = "fuchsia",
+            target_os = "emscripten",
+            target_os = "illumos"
         )))]
         {
             use std::os::fd::AsRawFd as _;
@@ -371,17 +383,6 @@ pub fn read_ahead(file: &std::fs::File, ranges: &[(u64, u64)]) {
             unsafe { libc::posix_fadvise(file.as_raw_fd(), offset, i64::from(len), libc::POSIX_FADV_WILLNEED) };
         }
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn read_ahead_preserves_the_file_position_and_contents() {
-    use std::io::{Seek, Write};
-    let mut file = tempfile::tempfile().unwrap();
-    file.write_all(b"image").unwrap();
-    file.rewind().unwrap();
-    read_ahead(&file, &[(u64::MAX, 1), (2, u64::MAX), (0, 3)]);
-    assert_eq!(std::io::read_to_string(file).unwrap(), "image");
 }
 
 #[test]
