@@ -317,12 +317,15 @@ pub fn encode_exports_reusing(
     par: &bald_par::Par,
     exports: Vec<Export<'_>>,
     reuse: Option<&bald_relink_reuse::Session>,
+    slotted: bool,
 ) -> Vec<u8> {
+    let encode = |par, exports| if slotted { encode_exports_slotted(par, exports) } else { encode_exports(par, exports) };
     let Some(session) = reuse else {
-        return encode_exports(par, exports);
+        return encode(par, exports);
     };
     let mut key = bald_relink_reuse::Key::default();
     key.bytes(b"macho-export-trie");
+    key.word(u64::from(slotted));
     key.word(exports.len() as u64);
     for export in &exports {
         key.bytes(export.name);
@@ -336,7 +339,7 @@ pub fn encode_exports_reusing(
         }
     }
     session
-        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode_exports(par, exports)))
+        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode(par, exports)))
         .unwrap()
         .to_vec()
 }
@@ -345,10 +348,27 @@ pub fn encode_exports(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> 
     if exports.is_empty() {
         return Vec::new();
     }
-    encode_exports_in(par, exports)
+    encode_exports_in(par, exports, false)
 }
 
-fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
+/// The bytes a patchable trie's root takes at its start, whatever it holds
+/// ([`encode_exports_slotted`]); its last eight record the trie's length
+/// when encoded whole, then the length in use.
+pub const EXPORT_ROOT_SLOT: usize = 256;
+
+/// [`encode_exports`] with the root in a slot of [`EXPORT_ROOT_SLOT`]
+/// bytes, its child offsets padded to five bytes, and the trie's length in
+/// the slot's last eight: a patch can then rewrite the nodes on its names'
+/// paths after the trie and the root in place, leaving every other node
+/// where it is. A root too large for the slot is written as usual.
+pub fn encode_exports_slotted(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
+    if exports.is_empty() {
+        return Vec::new();
+    }
+    encode_exports_in(par, exports, true)
+}
+
+fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>, slot: bool) -> Vec<u8> {
     // By name through an inline key of its first 32 bytes, which settles
     // most comparisons without touching the name; then by position, so of
     // repeated names the last still wins below. Names hold no NUL, so the
@@ -375,6 +395,7 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
     let size_of = |node: &TrieNode<'_>| NodeSize { fixed: fixed_node_size(node), total: 0 };
     let mut sizes: Vec<NodeSize> =
         if nodes.len() < RUN { nodes.iter().map(size_of).collect() } else { par.iter(&nodes).map(size_of).collect() };
+    let slot = slot && sizes[0].fixed + 5 * nodes[0].edges.len() + 8 <= EXPORT_ROOT_SLOT;
 
     // Each pass sizes every node from the previous pass's child offsets,
     // then lays them out in order. Offsets only grow, and a pass that moves
@@ -382,7 +403,9 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
     let encoded_size = loop {
         par.iter_mut(&mut sizes)
             .enumerate()
-            .for_each(|(index, size)| size.total = node_size(&nodes, index, size.fixed));
+            .for_each(|(index, size)| {
+                size.total = if slot && index == 0 { EXPORT_ROOT_SLOT } else { node_size(&nodes, index, size.fixed) };
+            });
         let mut offset = 0usize;
         let mut changed = false;
         for (node, size) in nodes.iter_mut().zip(&sizes) {
@@ -413,9 +436,15 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>) -> Vec<u8> {
     par.into_iter(pieces).for_each(|(range, piece)| {
         let mut at = 0;
         for index in range {
-            serialize_node(&nodes, index, piece, &mut at);
+            serialize_node(&nodes, index, piece, &mut at, slot && index == 0);
         }
     });
+    if slot {
+        let length = u32::try_from(encoded_size).unwrap_or(u32::MAX);
+        // Encoded whole, and in use: a splice appends at the second.
+        out[EXPORT_ROOT_SLOT - 8..EXPORT_ROOT_SLOT - 4].copy_from_slice(&length.to_le_bytes());
+        out[EXPORT_ROOT_SLOT - 4..EXPORT_ROOT_SLOT].copy_from_slice(&length.to_le_bytes());
+    }
     out
 }
 
@@ -513,8 +542,11 @@ fn node_size(nodes: &[TrieNode], i: usize, fixed: usize) -> usize {
     fixed + nodes[i].edges.iter().map(|(_, child)| uleb_size(nodes[*child].offset as u64)).sum::<usize>()
 }
 
-/// Write node `i` at `out[*at..]`, which the layout sized for it exactly.
-fn serialize_node(nodes: &[TrieNode], i: usize, out: &mut [u8], at: &mut usize) {
+/// Write node `i` at `out[*at..]`, which the layout sized for it exactly;
+/// a slotted root's child offsets take five bytes each, and its slot's
+/// rest stays as it is (zeros).
+fn serialize_node(nodes: &[TrieNode], i: usize, out: &mut [u8], at: &mut usize, slotted: bool) {
+    let start = *at;
     fn put_uleb(out: &mut [u8], at: &mut usize, mut value: u64) {
         loop {
             let byte = (value & 0x7f) as u8;
@@ -545,7 +577,20 @@ fn serialize_node(nodes: &[TrieNode], i: usize, out: &mut [u8], at: &mut usize) 
     for (edge, child) in &n.edges {
         out[*at..*at + edge.len()].copy_from_slice(edge);
         *at += edge.len() + 1;
-        put_uleb(out, at, nodes[*child].offset as u64);
+        if slotted {
+            let offset = nodes[*child].offset as u64;
+            for shift in 0..4 {
+                out[*at] = ((offset >> (7 * shift)) & 0x7f) as u8 | 0x80;
+                *at += 1;
+            }
+            out[*at] = (offset >> 28) as u8;
+            *at += 1;
+        } else {
+            put_uleb(out, at, nodes[*child].offset as u64);
+        }
+    }
+    if slotted {
+        *at = start + EXPORT_ROOT_SLOT;
     }
 }
 

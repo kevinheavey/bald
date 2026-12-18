@@ -152,7 +152,7 @@ pub fn rewrite(
         bald_macho_link_synthetics::common::IndexedVisibility::new(request.exported, request.unexported, None)
     });
     let names: Vec<&[u8]> = touched.iter().copied().collect();
-    let sames: Result<Vec<bool>, String> = (par.iter(&names))
+    let changes: Result<Vec<Option<Change<'_>>>, String> = (par.iter(&names))
         .map(|&name| {
             let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
             let new = wanted.get(name).copied();
@@ -170,11 +170,27 @@ pub fn rewrite(
             ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
                 request.state.local_got().any(|(used, _)| used.as_bytes() == name)
             })?;
-            Ok(old == new)
+            Ok((old != new).then_some((name, old, new)))
         })
         .collect();
-    if sames?.into_iter().all(|same| same) {
+    let mut changes: Vec<_> = changes?.into_iter().flatten().collect();
+    if changes.is_empty() {
         return Ok(None);
+    }
+    if let Some((trie, weak)) = splice(request, &mut changes) {
+        // The strong exports a loaded image's weak definitions meet, looked
+        // up rather than read from every export.
+        let overrides = match dylib_weak {
+            Some(names) => {
+                let names: Vec<Vec<u8>> = names()?.into_iter().collect();
+                let strong: Option<Vec<bool>> =
+                    par.iter(&names).map(|name| Some(lookup(&trie, name)?.is_some_and(|t| !t.weak))).collect();
+                let strong = strong.ok_or("the export trie cannot be read")?;
+                names.into_iter().zip(strong).filter_map(|(name, strong)| strong.then_some(name)).collect()
+            }
+            None => Vec::new(),
+        };
+        return Ok(Some(Rewritten { trie, weak, overrides }));
     }
     let kept = decode_par(par, request.trie).ok_or("the export trie cannot be read")?;
     let mut exports: Vec<Export<'_>> = (par.iter(&kept))
@@ -195,7 +211,27 @@ pub fn rewrite(
         }
         None => Vec::new(),
     };
-    Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports(par, exports), weak, overrides }))
+    Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports_slotted(par, exports), weak, overrides }))
+}
+
+/// A name whose entry changes: its old one, then its new.
+type Change<'a> = (&'a [u8], Option<Terminal>, Option<Terminal>);
+
+/// The changes made in place in a slotted trie, and whether it exports a
+/// weak definition: where no weak export is changed to strong or removed,
+/// what the old trie did (the state records) or a change adds.
+fn splice(request: &Request<'_>, changes: &mut [Change<'_>]) -> Option<(Vec<u8>, bool)> {
+    let lost = |(_, old, new): &&Change<'_>| old.is_some_and(|old| old.weak) && !new.is_some_and(|new| new.weak);
+    if changes.iter().any(|change| lost(&change)) {
+        return None;
+    }
+    let weak = request.state.has_weak_exports || changes.iter().any(|(_, _, new)| new.is_some_and(|new| new.weak));
+    changes.sort_unstable_by_key(|&(name, ..)| name);
+    let terminals: Vec<Option<Vec<u8>>> =
+        changes.iter().map(|(_, _, new)| new.map(|new| bald_macho_trie_splice::terminal(new.flags(), new.addr))).collect();
+    let list: Vec<bald_macho_trie_splice::Change<'_>> =
+        changes.iter().zip(&terminals).map(|(&(name, ..), terminal)| (name, terminal.as_deref())).collect();
+    Some((bald_macho_trie_splice::splice(request.trie, &list)?, weak))
 }
 
 /// Whether the encoded exports require MH_WEAK_DEFINES.

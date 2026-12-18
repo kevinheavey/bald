@@ -13,23 +13,23 @@ fn target<'a>(mut name: &'a str, aliases: &Aliases<'a>) -> &'a str {
     }
     name
 }
-pub(crate) struct Roots<'a> {
+pub struct Roots<'a> {
     aliases: Aliases<'a>,
     required: FxHashSet<&'a str>,
 }
 impl<'a> Roots<'a> {
-    pub(crate) fn new(aliases: &'a [(String, String)], names: &[&'a str]) -> Self {
+    pub fn new(aliases: &'a [(String, String)], names: &[&'a str]) -> Self {
         let aliases: Aliases<'a> = aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
         let required = names.iter().map(|&name| target(name, &aliases)).collect();
         Self { aliases, required }
     }
-    pub(crate) fn target<'b>(&'b self, name: &'b str) -> &'b str {
+    pub fn target<'b>(&'b self, name: &'b str) -> &'b str {
         target(name, &self.aliases)
     }
-    pub(crate) fn requires(&self, name: &str) -> bool {
+    pub fn requires(&self, name: &str) -> bool {
         self.required.contains(name)
     }
-    pub(crate) fn required(&self) -> impl Iterator<Item = &'a str> + '_ {
+    pub fn required(&self) -> impl Iterator<Item = &'a str> + '_ {
         self.required.iter().copied()
     }
 }

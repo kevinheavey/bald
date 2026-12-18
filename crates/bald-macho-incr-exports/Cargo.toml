@@ -16,6 +16,7 @@ bald-macho-incr-refs.workspace = true
 bald-macho-aliases.workspace = true
 bald-macho-core.workspace = true
 bald-macho-dyld.workspace = true
+bald-macho-trie-splice.workspace = true
 bald-macho-exports.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-incr-place.workspace = true

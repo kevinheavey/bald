@@ -143,9 +143,11 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     // A pool job, not a stage thread: the encoder's parallel calls would
     // otherwise start Rayon's global pool, a thread per CPU.
     let mut export = None;
+    // A patch splices an incremental output's trie (bald-macho-trie-splice).
+    let slotted = link.options.commands.header.incremental;
     let dyld = par.in_place_scope(|par, scope| {
         let export = &mut export;
-        scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan)));
+        scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan, slotted)));
         (|| -> Result<_> {
             // Planning the dyld blobs reads only the layout, so it runs while
             // the image is relocated and its unwind info written; only the

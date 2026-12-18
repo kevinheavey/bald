@@ -3254,6 +3254,25 @@ steps, incremental ÷ full 1.073):
   full link's parse ran at ~2 CPUs instead of ~3.9, in both builds, and
   slower still there; replayed, the same declines took 361-386 ms with a
   normal parse.
+- The learned limit is a stopgap: the fixed cost per patch (rust-analyzer
+  ~130 ms, typst ~110) sets where every project breaks even, so the plan
+  is to take out the parts of a patch that grow with the image, then set
+  one static symbol share. `--stats` splits the patch into
+  `patch-selection` (the reachability proof), `patch-closure`,
+  `patch-retained`, `patch-body` and `patch-exports`. First the export
+  trie: an incremental output's trie is slotted
+  (`bald_macho_dyld::encode_exports_slotted`: the root in a 256-byte
+  slot with 5-byte child offsets, the last eight bytes the length encoded
+  whole and the length in use), and a patch rewrites only the nodes on
+  the changed names' paths, appended at the length in use, inside the
+  room the link-edit data keeps (`bald-macho-trie-splice`); the strong
+  overrides are looked up per weak dylib export. Appending after the
+  room's zeros instead outgrew it every patch and moved the link-edit
+  data after it (linkedit 30 to 45 ms). It encodes whole when a weak
+  export turns strong or goes, the root outgrows its slot, or the trie
+  passes twice its length encoded whole. rust-analyzer replay 2→3 (13
+  changed exports): patch-exports 57 to 7 ms, patch 235 to ~165 ms,
+  exports equal to the whole encoding's (`dyld_info -exports`).
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about

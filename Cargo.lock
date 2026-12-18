@@ -11598,6 +11598,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-pull",
  "bald-macho-incr-read-ahead",
+ "bald-macho-incr-roots",
  "bald-macho-incr-sign",
  "bald-macho-incr-slots",
  "bald-macho-incr-state",
@@ -11726,6 +11727,7 @@ dependencies = [
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
  "bald-macho-link-synthetics",
+ "bald-macho-trie-splice",
  "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
@@ -12001,6 +12003,13 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-reloc-target",
  "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-roots"
+version = "1.0.0"
+dependencies = [
  "rustc-hash",
 ]
 
@@ -12988,6 +12997,15 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-trie-splice"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-macho-dyld",
+ "bald-test-support-par",
 ]
 
 [[package]]

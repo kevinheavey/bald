@@ -153,7 +153,7 @@ pub fn patch(
                 .ok_or("the recorded entry definition is missing")
         })
         .transpose()?;
-    let roots = crate::roots::Roots::new(request.symbols.aliases, request.required);
+    let roots = bald_macho_incr_roots::Roots::new(request.symbols.aliases, request.required);
     let entry_target = entry.as_deref().map(|name| roots.target(name));
     let init_target = request.init.map(|name| roots.target(name));
     phase("patch-load");
@@ -261,6 +261,7 @@ pub fn patch(
         &required,
         !candidates.is_empty(),
     )?;
+    phase("patch-selection");
     // A retry consumes the previous parse. Newly selected archive members
     // and transitive pulls are costed before parsing the full new closure.
     enum Round<T> {
@@ -395,10 +396,12 @@ pub fn patch(
             }
         }
     };
+    phase("patch-closure");
     if reachability {
         let inputs = (request.context, &snapshot, changes, &renamed[..]);
         bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
     }
+    phase("patch-retained");
     if let Some(candidate) =
         (candidates.iter()).find(|candidate| candidate.linked.is_none() && candidate.selection_unknown)
     {
@@ -699,6 +702,7 @@ pub fn patch(
         }
     };
     bald_macho_incr_tables::unwind::rewrite(par, &mini, &image, &mut overlay, &relocated.frames)?;
+    phase("patch-body");
     let (trie_at, trie_len) = bald_macho_incr_linkedit::linkedit::export_trie(&image);
     // Borrowed from the image's map: an unchanged trie is only looked up.
     let (map, read);
@@ -730,6 +734,7 @@ pub fn patch(
     .filter(|_| !image.static_image); // A static image exports nothing.
     let trie_bytes = exports.as_ref().map(|exports| exports.trie.as_slice());
     crate::coalescing::check(request, &image, &state, &mini, trie_bytes.unwrap_or(trie), trie)?;
+    phase("patch-exports");
     let has_weak_exports = if let Some(exports) = &exports {
         let (weak, strong) = (exports.weak, &exports.overrides);
         // Classic images name their strong overrides in the weak-bind
