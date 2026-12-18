@@ -8010,3 +8010,19 @@ fn gnu_gc_keeps_sections_a_script_alias_of_their_marker_selects() {
     let cust = section_table(&exe).into_iter().find(|(name, ..)| name == "cust2").unwrap();
     assert_eq!(sym(&exe, "st2"), cust.1);
 }
+
+/// LLD removes a leading /DISCARD/ before placing orphans, so they still
+/// follow the script's image-start assignment instead of landing at 0.
+#[test]
+fn lld_orphans_follow_the_image_start_after_a_leading_discard() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .foo,\"a\"\n.quad 1\n.section .gone,\"a\"\n.quad 2\n");
+    let exe = link_ok(
+        &t,
+        "discard",
+        "SECTIONS { /DISCARD/ : { *(.gone) } . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let foo = section_table(&exe).into_iter().find(|(name, ..)| name == ".foo").unwrap();
+    assert!(foo.1 >= 0x400000, "{foo:?}");
+}

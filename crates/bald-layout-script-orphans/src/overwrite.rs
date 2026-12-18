@@ -21,8 +21,7 @@ pub(super) fn positions(
 ) -> Vec<Option<(i64, u32)>> {
     let mut positions = vec![None; outsecs.len()];
     let retention = lld.then(bald_script_empty_policy::Retention::default);
-    let mut command = -1;
-    let mut ordinal = 0;
+    let (mut command, mut ordinal) = (-1, 0);
     let (entries, generated) = plan(sc, outsecs, fed, by_command, lld, arch);
     for entry in entries {
         match entry {
@@ -54,8 +53,7 @@ pub(crate) fn empty_positions(
     fed: &[bool],
     by_command: &[Option<OutputSectionId>],
 ) -> Vec<(usize, Option<OrphanAnchor>)> {
-    let mut previous = None;
-    let mut result = Vec::new();
+    let (mut previous, mut result) = (None, Vec::new());
     for entry in plan(sc, outsecs, fed, by_command, false, arch).0 {
         match entry {
             Entry::Orphan(oi) => previous = Some(OrphanAnchor::Section(oi)),
@@ -250,11 +248,15 @@ fn plan(
                             || bald_layout_insert_contract::lld_synthetic(arch, output.name.as_bytes()))
                 }))
     };
-    // LLD leaves the initial image-start assignment ahead of every orphan.
+    // LLD keeps its image-start assignment ahead of orphans, /DISCARD/ and empties removed.
     let begin = list
         .iter()
-        .position(|entry| match entry {
-            Entry::Command(ci) => !matches!(&sc.commands()[*ci], Command::Assign(a) if !a.is_dot()),
+        .position(|&entry| match entry {
+            Entry::Command(ci) => !match &sc.commands()[ci] {
+                Command::Assign(a) => !a.is_dot(),
+                Command::Discard(_) | Command::Output(_) => lld && output_of(entry).is_none(),
+                Command::Assert(..) => false,
+            },
             Entry::Orphan(_) | Entry::Empty(_, _) => true,
         })
         .map_or(0, |at| {
