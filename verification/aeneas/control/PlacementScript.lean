@@ -6,7 +6,8 @@ import DynPlaceScriptMir
 
 /-! The script pass asks whether the new snapshot is stable and whether
 a two-cycle forces a segment floor. End each region at the next phase of
-the Rust loop. Read all comparisons and the two maxima at their own sites. -/
+the Rust loop. Read all comparisons and the two maxima at their own sites. The plan uses the reserved
+header count as a cap in the absence of an explicit PHDRS list. -/
 open Aeneas.Control.Data Observe Control_bald_layout_script_pass Control_bald_script_operators
 open Relr.Dynamic.Place.Script
 
@@ -32,24 +33,62 @@ def tests (t : Table) := writes t [
   (181,"_404",.cast .u64 (.move "_405" .usize)),
   (181,"_406",.use (.copy "_107" .u64)),
   (181,"_373",.binary .le (.move "_404" .u64) (.move "_406" .u64)),
-  (425,"_618",.cast .u64 (.move "_619" .usize)),
-  (425,"_624",.use (.copy "_618" .u64)),
-  (425,"_623",.construct "core::option::Option<u64>" (some 1) [.move "_624" .u64]),
-  (427,"_626",.use (.copy "_618" .u64)),
-  (427,"_627",.use (.copy "_107" .u64)),
-  (427,"_625",.binary .ne (.move "_626" .u64) (.move "_627" .u64)),
-  (428,"_630",.use (.copy "_122" .u64)),
-  (428,"_631",.use (.copy "_107" .u64)),
-  (428,"_629",maximum "_630" "_631"),
-  (429,"_632",.use (.copy "_618" .u64)),
-  (429,"_628",maximum "_629" "_632"),
-  (430,"_122",.use (.move "_628" .u64)),
-  (433,"_635",maximum "_636" "_637")]
+  (80,"_192",.use (.copy "_158" .u64)),
+  (81,"_195",.binary (.mul .panic) (.copy "_192" .u64) (.copy "_193" .u64)),
+  (81,"_191",.use (.move "_195" .u64)),
+  (81,"_196",.binary (.add .panic) (.copy "_189" .u64) (.copy "_191" .u64)),
+  (81,"_188",.use (.move "_196" .u64)),
+  (353,"_599",.use (.copy "_152" .u64)),
+  (353,"_600",.use (.copy "_158" .u64)),
+  (353,"_598",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
+    [.move "_599" .u64,.move "_600" .u64]),
+  (354,"_595",.call "core::option::{core::option::Option<T>}::map_or"
+    [.move "_596" .other,.move "_598" .u64,.move "_601" .other]),
+  (355,"_602",.use (.copy "_188" .u64)),
+  (355,"_593",.construct "bald_layout_script_order::Plan" none [
+    .move "_594" .other,.move "_595" .u64,.move "_602" .u64,.move "_603" .u64,.move "_604" .u64,
+    .move "_605" .other,.move "_606" .other,.move "_607" .other,.move "_608" .other,
+    .move "_609" .other,.move "_610" .other,.move "_611" .other]),
+  (426,"_620",.cast .u64 (.move "_621" .usize)),
+  (426,"_626",.use (.copy "_620" .u64)),
+  (426,"_625",.construct "core::option::Option<u64>" (some 1) [.move "_626" .u64]),
+  (428,"_628",.use (.copy "_620" .u64)),
+  (428,"_629",.use (.copy "_107" .u64)),
+  (428,"_627",.binary .ne (.move "_628" .u64) (.move "_629" .u64)),
+  (429,"_632",.use (.copy "_122" .u64)),
+  (429,"_633",.use (.copy "_107" .u64)),
+  (429,"_631",maximum "_632" "_633"),
+  (430,"_634",.use (.copy "_620" .u64)),
+  (430,"_630",maximum "_631" "_634"),
+  (431,"_122",.use (.move "_630" .u64)),
+  (434,"_637",maximum "_638" "_639")]
 
 theorem comparisons : tests data_fn_assign := by decide +kernel
 
+/-- Evaluate the default passed to Option.map_or when PHDRS is absent. -/
+def headerCount (t : Table) (requested reserved : Nat) : Option Nat := do
+  let some (.use x) := at? t 353 "_599" | none
+  let some (.use y) := at? t 353 "_600" | none
+  let env := [("_152",requested),("_158",reserved)]
+  let some (.u64,n) := argValue env x | none
+  let some (.u64,m) := argValue env y | none
+  let some (.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [a,b]) :=
+    at? t 353 "_598" | none
+  let args := [("_599",n),("_600",m)]
+  let some (.u64,left) := argValue args a | none
+  let some (.u64,right) := argValue args b | none
+  let some (.call "core::option::{core::option::Option<T>}::map_or" [_,defaultCount,_]) :=
+    at? t 354 "_595" | none
+  let some (.u64,count) := argValue [("_598",min left right)] defaultCount | none
+  return count
+
+theorem fitsTable (requested reserved : Nat) :
+    headerCount data_fn_assign requested reserved = some (min requested reserved) ∧
+    min requested reserved ≤ reserved := by
+  exact ⟨rfl, Nat.min_le_right _ _⟩
+
 def restarts : IO Unit := do
-  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(425,"::eq")]
+  require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(426,"::eq")]
   let same := [0,2,4,6]
   decisions "script snapshot" fn_same 4
     (fun b => same.zipIdx.map fun (pc,i) => (pc,bit (b i)))
@@ -65,17 +104,20 @@ def restarts : IO Unit := do
     [(179,"const true",(true,true)), (181,"<=",(false,true)),
      (182,"const false",(false,false)), (190,"const false",(false,false))]
     {entry := 164,stop := [191]} gates
-  sequences "segment floor" fn_assign 2 (fun b => [(426,bit (b 0)), (427,bit (b 1))])
+  sequences "segment floor" fn_assign 2 (fun b => [(427,bit (b 0)), (428,bit (b 1))])
     (fun b =>
       let n := if b 1 then 8 else 9
       if Mir.bump 3 n 9 (if b 0 then some 9 else none) == 3 then []
       else ["floor","actual","store"])
-    [(428,"::max","floor"),(429,"::max","actual"),(430,"move _628","store")]
-    {entry := 426, stop := [433]} [426,427]
+    [(429,"::max","floor"),(430,"::max","actual"),(431,"move _630","store")]
+    {entry := 427, stop := [434]} [427,428]
   rejectChanges data_fn_assign tests [
     (40,"_131",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 7]),
     (181,"_373",.binary .lt (.move "_404" .u64) (.move "_406" .u64)),
-    (429,"_628",maximum "_629" "_631")]
+    (353,"_598",maximum "_599" "_600"),
+    (354,"_595",.call "core::option::{core::option::Option<T>}::map_or"
+      [.move "_596" .other,.move "_599" .u64,.move "_601" .other]),
+    (430,"_630",maximum "_631" "_633")]
 
 /-- These mutations complement the all-input functional proof of eval.
 They test that the same operator and driver select the same Rust arm. -/
@@ -104,4 +146,4 @@ end ScriptPass
 def main : IO Unit := do
   ScriptPass.restarts
   ScriptPass.arithmetic
-  IO.println "Checked script convergence, floor updates and 25 reversed branches."
+  IO.println "Checked script convergence, header capacity, floor updates and 25 reversed branches."

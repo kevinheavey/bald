@@ -62,7 +62,10 @@ RELRO feedback. `stable` characterizes the Rust settlement test.
 next reservation and stabilizes the request on a two-cycle. `replay`
 applies to arbitrary pass measurements and checks the returned result
 against the last measured pass and preceding snapshot. It also proves
-that success clears any required LLD header deficit.
+that success clears any required LLD header deficit. With no explicit
+PHDRS list, `ScriptPass.fitsTable` checks the fallback count in
+the extracted plan. It takes the smaller of the request and the count
+used to size the header table.
 
 For explicit PHDRS, `compile` evaluates each group's address expressions
 before placing it. The dot advances to the end of that LOAD. A group
