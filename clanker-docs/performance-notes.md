@@ -3123,6 +3123,17 @@ steps, incremental ÷ full 1.073):
   `load` stands: it records input notes in the cache recorder, orders the
   dependency list and prints warnings, all of which a patch that
   succeeds must not see.
+- Tried anyway, unsafely, to measure it (reverted). With `load` started
+  as a pool job when the attempt starts (`in_place_scope`), the replayed
+  closure refusal's fastest runs went from 246 to 241 ms (full link ~190).
+  The input proof grew from 40 to 59 ms and the time before ICF from 110
+  to 103 ms: the hashing already fills the cores (4 performance + 6
+  efficiency here), so the load mostly takes CPU from it. With `load`
+  joined to `patch` after the proof (`par.join`), the median was 8 ms
+  lower and an early decline ("the edit replaces ... placed code") was
+  unchanged. A design that pays would also need `load` cancellable,
+  since a null link or a patch otherwise waits for it, and warnings held
+  for replay. Not worth it for 5-10 ms a refusal.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
