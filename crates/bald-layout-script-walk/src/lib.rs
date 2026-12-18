@@ -8,7 +8,9 @@ pub fn one_pass(
 ) -> anyhow::Result<(PassResult, bald_script_early::defaults::Queries)> {
     let cursor = bald_layout_script_defaults::for_pass(inputs, outsecs, arch);
     let queries = cursor.as_ref().map_or_else(Default::default, |c| c.queries);
-    let defer = (arch.is_riscv() || inputs.lld && inputs.layout.sections.classes.is_some()) && !inputs.relocatable;
+    // The first pass reads later symbols as 0, and layout always walks again.
+    let unsettled = inputs.previous_symbols.is_none() || arch.is_riscv();
+    let defer = (unsettled || inputs.lld && inputs.layout.sections.classes.is_some()) && !inputs.relocatable;
     let walker = walker::Walker::new(outsecs, placements, (inputs, arch), cursor)?;
     Ok((walker.run(defer, arch)?, queries))
 }

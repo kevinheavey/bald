@@ -30,8 +30,14 @@ impl RegionChecks {
         (address, size): (u64, u64),
         (advances, overlay, lld): (bool, bool, bool),
     ) -> Result<()> {
-        if !lld {
-            check_start(region, address, section)?;
+        // A start below the region may be provisional (an address that
+        // reads a later symbol): report it with the final pass's failures.
+        if !lld && address < region.origin {
+            self.failures.push(format!(
+                "address {address:#x} of section `{}' is not within region `{}'",
+                String::from_utf8_lossy(section),
+                region.name
+            ));
         }
         if advances {
             // The region continues after this section, wherever it was put,
@@ -72,18 +78,6 @@ impl RegionChecks {
         Err(bald_error::invalid_invocation(format!("linker script: {}", self.failures.join("\n"))))
     }
 }
-/// An address below the region is invalid even if its end would fit.
-fn check_start(region: &Region, address: u64, section: &[u8]) -> Result<()> {
-    if address < region.origin {
-        return Err(bald_error::invalid_invocation(format!(
-            "linker script: address {address:#x} of section `{}' is not within region `{}'",
-            String::from_utf8_lossy(section),
-            region.name
-        )));
-    }
-    Ok(())
-}
-
 /// RISC-V alignment/call relaxation can shrink a provisional MEMORY overflow.
 /// Reject exhaustion only after the final layout has applied its deletions.
 pub fn check_spent(regions: &[bald_layout_script_types::MemoryRegionUsage]) -> Result<()> {

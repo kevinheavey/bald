@@ -8744,3 +8744,21 @@ fn lld_dot_assert_in_a_section_keeps_the_counter() {
     );
     assert_eq!(sym(&exe, "after"), 0x1001);
 }
+
+/// A section address read from a symbol defined later (here by --defsym, as
+/// cortex-m-rt's `_stext` is overridden) is 0 on layout's first pass. Bald
+/// refused the link there as outside its region; GNU ld places it.
+#[test]
+fn gnu_forward_section_address_in_a_region_links() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n");
+    let exe = link_ok(
+        &t,
+        "forward_region",
+        "MEMORY { FLASH : ORIGIN = 0x20000, LENGTH = 64K }\n\
+         SECTIONS { .text _stext : { *(.text) } > FLASH }\n",
+        &["-flavor", "ld.bfd", "--defsym=_stext=0x20100"],
+    );
+    let table = section_table(&exe);
+    assert!(table.iter().any(|&(ref name, addr, _)| name == ".text" && addr == 0x20100), "{table:?}");
+}

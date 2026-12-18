@@ -500,8 +500,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .script_name_primary
             .then(|| script.overrides().section(&self.outsecs[section].name))
             .flatten();
-        // A non-SHF_ALLOC section counts from 0 unless the script gives it an
-        // address, as GNU ld does (LLD #202266: LLD counted from 0 anyway).
+        // Non-SHF_ALLOC counts from 0 unless given an address, as in GNU ld (LLD #202266: always 0).
         let addressed = start.is_some()
             || matches!(cmd.and_then(|index| script.commands().get(index)), Some(Command::Output(o)) if o.addr.is_some());
         if inputs.lld && self.outsecs[section].flags & SHF_ALLOC == 0 && !addressed {
