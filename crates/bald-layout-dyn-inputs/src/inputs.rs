@@ -4,7 +4,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, SectionFold, SectionRelocation
 use bald_layout_dyn_scan::{ScanOptions, ScanPre, scan_pre};
 use bald_layout_dyn_select::{ImportFlags, RefFlags};
 use bald_layout_import_flags::{bit, dense_imports};
-use bald_layout_placement::Placement;
+use bald_layout_placement::{Placement, ScanTargets};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{GlobalSet, IpltTable};
 use bald_resolve_types::{Definition, Resolution};
@@ -45,8 +45,7 @@ pub fn collect(
     let pre = match pre {
         Some(pre) => pre,
         None => {
-            let views: Vec<(usize, usize)> =
-                placements.iter().map(|placement| (placement.as_ptr() as usize, placement.len())).collect();
+            let views: Vec<_> = placements.iter().map(|p| ScanTargets::new(p)).collect();
             let flags: Vec<u64> = outsecs.secs.iter().map(|section| section.flags).collect();
             scan_pre(par, files, dsos, resolution, &views, &flags, scan_options, None)?
         }

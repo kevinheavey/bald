@@ -4,7 +4,7 @@ use bald_elf_loongarch::{R_LARCH_TLS_IE_HI20, R_LARCH_TLS_IE_PC_HI20, R_LARCH_TL
 use bald_elf_types::SHF_ALLOC;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, InputSymbolId, SymbolId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{ScanContext, ScanResult, target_of};
 use rustc_hash::FxHashSet;
@@ -14,7 +14,11 @@ pub(super) fn marked_ie(relas: &Relocations<'_>, index: usize) -> bool {
         && super::relaxable(relas, index)
 }
 
-pub fn merge(context: &ScanContext<'_>, placements: &[(usize, usize)], demands: &mut [ScanResult]) -> Result<()> {
+pub fn merge(
+    context: &ScanContext<'_>,
+    placements: &[bald_layout_placement::ScanTargets<'_>],
+    demands: &mut [ScanResult],
+) -> Result<()> {
     // Reuse the TLS-model bits in existing result padding. Ordinary links
     // inspect one byte per file, without walking GOT demands or allocating.
     if demands.iter().fold(0, |models, result| models | result.i386_tls_models) != 3 {
@@ -23,12 +27,11 @@ pub fn merge(context: &ScanContext<'_>, placements: &[(usize, usize)], demands: 
     let mut initial_exec = FxHashSet::<GotTarget>::default();
     for (file, _) in demands.iter().enumerate().filter(|(_, result)| result.i386_tls_models & 1 != 0) {
         let obj = context.inputs.files[file];
-        let (address, len) = placements[file];
-        // The link's storage owns these placement slices throughout scanning.
-        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
-        for (section, placement) in placed.iter().enumerate() {
-            if matches!(placement.out_sec, DROPPED | MERGE_SEC | EH_FRAME_SEC)
-                || context.inputs.common.section_flags[placement.out_sec.output_index()] & SHF_ALLOC == 0
+        let placed = placements[file];
+        for section in placed.indices() {
+            let target = placed.get(section).unwrap();
+            if matches!(target, DROPPED | MERGE_SEC | EH_FRAME_SEC)
+                || context.inputs.common.section_flags[target.output_index()] & SHF_ALLOC == 0
             {
                 continue;
             }

@@ -3,7 +3,7 @@
 //! accesses name an initial-exec target.
 use anyhow::Result;
 use bald_got_types::{GotEntry, GotTarget};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_reloc_scan::ScanResult;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -14,10 +14,10 @@ use rustc_hash::FxHashSet;
 /// absolute sites of its first scan.
 pub fn merge(
     par: &bald_par::Par,
-    placements: &[(usize, usize)],
+    placements: &[ScanTargets<'_>],
     demands: &mut [ScanResult],
     dynamic: impl Fn(&GotEntry, &FxHashSet<GotTarget>) -> bool + Sync,
-    rescan: impl Fn(usize, &[Placement], &FxHashSet<GotTarget>) -> Result<ScanResult> + Sync,
+    rescan: impl Fn(usize, ScanTargets<'_>, &FxHashSet<GotTarget>) -> Result<ScanResult> + Sync,
 ) -> Result<()> {
     // These bits occupy existing result padding. Ordinary links inspect
     // only one byte per file, without scanning GOT slots or allocating.
@@ -34,9 +34,7 @@ pub fn merge(
         if result.i386_tls_models & 2 == 0 || !result.got.iter().any(|entry| dynamic(entry, &initial_exec)) {
             return Ok(());
         }
-        let (address, len) = placements[index];
-        // The link's storage keeps these slices alive throughout scanning.
-        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+        let placed = placements[index];
         let mut rescanned = rescan(index, placed, &initial_exec)?;
         rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
         *result = rescanned;

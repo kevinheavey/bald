@@ -24,7 +24,7 @@ use bald_elf_s390x::{
 use bald_elf_types::R_390_64;
 use bald_got_types::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{ScanInputs, ScanResult, pic_error};
@@ -38,7 +38,7 @@ pub fn scan_file_s390x(
     pie: bool,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     if context.common.no_copy_reloc && !context.common.lld {
         scan_file(&mut S390x::<true> { pie }, &context.common, file_idx, obj, placements)

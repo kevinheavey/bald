@@ -2,7 +2,7 @@
 use anyhow::Result;
 use bald_elf_types::Arch;
 use bald_input_types::{FileId, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_reloc_scan::{ScanContext, ScanResult};
 use bald_reloc_scan_i386::scan_file_i386;
 use bald_reloc_scan_ppc64::scan_file_ppc64;
@@ -15,7 +15,7 @@ pub fn scan_file(
     context: &ScanContext<'_>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let pie = context.x86.pie;
     match context.arch {

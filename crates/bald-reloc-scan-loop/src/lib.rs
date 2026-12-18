@@ -10,7 +10,7 @@ use anyhow::Result;
 use bald_elf_abi::Rela;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, ScanTargets};
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
@@ -481,35 +481,35 @@ pub fn scan_file<A: RelocScan>(
     common: &ScanCommonInputs<'_>,
     file: FileId,
     obj: &ObjectFile<'_>,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let cx = FileCx::new(common, file, obj);
     let mut out = Demands::new();
-    scan_sections(arch, &cx, placements, 0..placements.len(), &mut out)?;
+    scan_sections(arch, &cx, placements, placements.indices(), &mut out)?;
     arch.finish(&cx, &mut out)?;
     Ok(if common.defer_global_got { out.finish_for_got_merge(common.resolution.globals.len()) } else { out.finish() })
 }
 
-/// Scan the file's sections in `sections` (indices into `placements`) into
-/// `out`. Scanning consecutive ranges into separate `Demands` and
-/// concatenating them in order gives what one scan of all of them would.
+/// Scan consecutive ranges into separate demands and combine them in section order.
 #[inline]
 pub fn scan_sections<A: RelocScan>(
     arch: &mut A,
     cx: &FileCx<'_>,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
     sections: Range<usize>,
     out: &mut Demands,
 ) -> Result<()> {
-    for (shndx, placement) in sections.clone().zip(&placements[sections]) {
-        if placement.out_sec == DROPPED || placement.out_sec == MERGE_SEC {
+    assert!(sections.start <= sections.end && sections.end <= placements.indices().end);
+    for shndx in sections {
+        let target = placements.get(shndx).unwrap();
+        if target == DROPPED || target == MERGE_SEC {
             continue;
         }
-        if placement.out_sec == EH_FRAME_SEC {
+        if target == EH_FRAME_SEC {
             arch.eh_frame(cx, shndx, out)?;
             continue;
         }
-        let alloc = cx.common.section_flags[placement.out_sec.output_index()] & SHF_ALLOC != 0;
+        let alloc = cx.common.section_flags[target.output_index()] & SHF_ALLOC != 0;
         if !A::DEBUG && !alloc {
             continue;
         }

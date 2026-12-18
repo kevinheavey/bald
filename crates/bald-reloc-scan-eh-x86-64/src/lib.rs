@@ -17,7 +17,7 @@ pub fn scan(
     cx: &FileCx<'_>,
     shndx: usize,
     out: &mut Demands,
-    placements: &[bald_layout_placement::Placement],
+    placements: bald_layout_placement::ScanTargets<'_>,
 ) -> Result<()> {
     let mut section = EhSection::new(cx, shndx)?;
     let relas = section.relas();
@@ -65,7 +65,7 @@ pub fn scan(
                 if !cx.common.lld {
                     let dead = dead.get_or_insert_with(|| {
                         if cx.common.eh.is_none()
-                            && !placements.iter().any(|placement| placement.out_sec == bald_layout_placement::DROPPED)
+                            && !placements.indices().any(|i| placements.get(i) == Some(bald_layout_placement::DROPPED))
                         {
                             return false;
                         }
@@ -79,7 +79,7 @@ pub fn scan(
                                     .obj
                                     .sym_real_section(symbol)
                                     .and_then(|section| placements.get(section.index()))
-                                    .is_some_and(|placement| placement.out_sec == bald_layout_placement::DROPPED)
+                                    .is_some_and(|placement| placement == bald_layout_placement::DROPPED)
                         });
                         cx.obj
                             .section_bytes(shndx)

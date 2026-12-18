@@ -116,9 +116,11 @@ pub fn reserve(files: &[FileRef], placements: &mut [&mut [Placement]], outsecs: 
         outsecs[table].size += points.len() as u64 * 8;
     }
     for placements in placements.iter_mut() {
-        for placement in placements.iter_mut() {
-            if let Some(points) = placement.out_sec.output_section().and_then(|o| points.get(&o.index())) {
-                placement.offset += points.partition_point(|&point| point <= placement.offset) as u64 * 8;
+        // Index so the concurrent target scan never overlaps a mutable borrow of a row.
+        for i in 0..placements.len() {
+            if let Some(points) = placements[i].out_sec.output_section().and_then(|o| points.get(&o.index())) {
+                let offset = placements[i].offset;
+                placements[i].offset = offset + points.partition_point(|&point| point <= offset) as u64 * 8;
             }
         }
     }

@@ -1,7 +1,6 @@
 use anyhow::Result;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::FileId;
-use bald_layout_placement::Placement;
 use bald_par::ParIteratorExt as _;
 use bald_reloc_scan::{ScanContext, ScanResult};
 use rayon::prelude::*;
@@ -12,7 +11,7 @@ use rustc_hash::FxHashSet;
 pub fn merge(
     par: &bald_par::Par,
     context: &ScanContext<'_>,
-    placements: &[(usize, usize)],
+    placements: &[bald_layout_placement::ScanTargets<'_>],
     demands: &mut [ScanResult],
 ) -> Result<()> {
     if !demands
@@ -35,9 +34,7 @@ pub fn merge(
     let mut options = context.x86;
     options.initial_exec = Some(&initial_exec);
     par.iter_mut(demands).enumerate().try_for_each_par(|par, (index, result)| {
-        let (address, len) = placements[index];
-        // The link storage owns placement slices for the entire scan.
-        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+        let placed = placements[index];
         let mut rescanned = crate::scan_file_in(
             par,
             &context.inputs.common,

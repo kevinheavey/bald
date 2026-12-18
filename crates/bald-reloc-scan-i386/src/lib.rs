@@ -11,7 +11,7 @@ use bald_got_types::{GotEntry, GotTarget};
 use rustc_hash::FxHashSet;
 pub mod tls_models;
 use bald_input_types::{FileId, FileRef, GlobalId, ObjectFile, SymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32, ifunc_target, scan_eh_frame_absolute};
@@ -26,7 +26,7 @@ pub fn scan_file_i386(
     options: (bool, Option<&bald_args_diagnostics::Diagnostics>),
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_with_models(context, options, None, file_idx, obj, placements)
 }
@@ -39,7 +39,7 @@ fn scan_with_models(
     initial_exec: Option<&FxHashSet<GotTarget>>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let mut arch = I386(context.files, publish_weak, initial_exec, 0, diagnostics);
     let mut result = scan_file(&mut arch, &context.common, file_idx, obj, placements)?;

@@ -30,7 +30,7 @@ use bald_elf_sparc64::{
 };
 use bald_got_types::GotEntry;
 use bald_input_types::{FileId, ObjectFile, SectionRelocationId, SymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, ScanInputs, ScanResult, TlsForm, pic_error};
@@ -78,7 +78,7 @@ pub fn scan_file_sparc64(
     pie: bool,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let mut scan = Sparc64 { pie, gnu_shared: context.common.shared && !context.common.lld, calls_tls_get_addr: false };
     scan_file(&mut scan, &context.common, file_idx, obj, placements)

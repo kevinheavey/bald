@@ -7,7 +7,7 @@ use bald_reloc_scan::{ScanContext, ScanResult};
 pub fn merge(
     par: &bald_par::Par,
     context: &ScanContext<'_>,
-    placements: &[(usize, usize)],
+    placements: &[bald_layout_placement::ScanTargets<'_>],
     demands: &mut [ScanResult],
 ) -> Result<()> {
     bald_reloc_scan_tls_rescan::merge(

@@ -542,7 +542,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 (bin_finish.gc_sections, &dynamic_options),
             )?;
             let flags: Vec<u64> = bin.outsecs.secs.iter().map(|s| s.flags).collect();
-            let views: Vec<(usize, usize)> = bin.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
+            let views: Vec<_> = bin.placements.iter().map(|p| bald_layout_placement::ScanTargets::new(p)).collect();
             let scanned = bald_layout_dyn_scan::scan_pre(
                 par,
                 files,
@@ -603,7 +603,6 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             (bin_finish.gc_sections, &dynamic_options),
         )?;
         let flags: Vec<u64> = core.outsecs.secs.iter().map(|s| s.flags).collect();
-        let views: Vec<(usize, usize)> = core.placements.iter().map(|p| (p.as_ptr() as usize, p.len())).collect();
         let scan_order = bald_layout_script_merge::scan_order(
             bin_finish.script.is_some(),
             bin_finish.sframe_relocation.is_some() && core.outsecs.by_name.contains_key(&b".sframe"[..]),
@@ -615,6 +614,10 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                     .map(|(header, place)| (header.sh_flags, place.out_sec.output_section().is_some()))
             }),
         );
+        // SAFETY: the link arena owns the rows across both jobs, even on error.
+        // scan_order runs the scan first when scripts or SFrame can change targets.
+        // Concurrent layout changes only offsets, which ScanTargets never reads.
+        let views = unsafe { bald_layout_placement::ScanTargets::during_layout(&core.placements) };
         let (bin_res, scan_res) = bald_join::ordered(
             par,
             serial,

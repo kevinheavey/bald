@@ -529,8 +529,11 @@ pub fn allocate_block(
         let shift = bald_arithmetic::checked_align_up_pow2(output.size, input_align).ok_or_else(overflow)?;
         output.size = shift.checked_add(input_size).ok_or_else(overflow)?;
         let shift_table = |table: &mut &mut [bald_layout_placement::Placement]| {
-            for placement in table.iter_mut().filter(|p| p.out_sec.output_section() == Some(section)) {
-                placement.offset += shift;
+            // Index so the concurrent target scan never overlaps a mutable borrow of a row.
+            for i in 0..table.len() {
+                if table[i].out_sec.output_section() == Some(section) {
+                    table[i].offset += shift;
+                }
             }
         };
         if placements.iter().map(|table| table.len()).sum::<usize>() < 16_384 {

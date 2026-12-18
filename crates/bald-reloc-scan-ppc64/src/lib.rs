@@ -34,7 +34,7 @@ use bald_elf_ppc64::{R_PPC64_REL16DX_HA, absolute34};
 use bald_elf_ppc64_abi::{R_PPC64_ADDR64, R_PPC64_TOC};
 use bald_elf_types::{SHF_WRITE, STT_FUNC, STT_GNU_IFUNC};
 use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_par::ParIteratorExt;
 use bald_reloc_records::Relocations;
@@ -433,7 +433,7 @@ pub fn scan_file_ppc64<A: Abi>(
     context: &ScanInputs<'_>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_file(&mut Ppc64::<A>(PhantomData, context.files), &context.common, file_idx, obj, placements)
 }

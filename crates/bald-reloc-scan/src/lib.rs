@@ -236,12 +236,10 @@ pub struct ScanInputs<'a> {
 /// Borrowed link-wide placement view, used only for unwind liveness queries.
 pub struct EhInputs<'a> {
     files: &'a [FileRef<'a>],
-    placements: &'a [(usize, usize)],
+    placements: &'a [bald_layout_placement::ScanTargets<'a>],
 }
 impl<'a> EhInputs<'a> {
-    /// # Safety
-    /// Placement pointers must remain valid; concurrent writes may only change offset.
-    pub unsafe fn new(files: &'a [FileRef<'a>], placements: &'a [(usize, usize)]) -> Self {
+    pub fn new(files: &'a [FileRef<'a>], placements: &'a [bald_layout_placement::ScanTargets<'a>]) -> Self {
         Self { files, placements }
     }
     pub fn dead_target(&self, resolution: &Resolution<'_>, file: FileId, symbol: u32, lld: bool) -> bool {
@@ -253,16 +251,8 @@ impl<'a> EhInputs<'a> {
             symbol,
             lld,
             |section| {
-                let Some(&(address, len)) = self.placements.get(section.file().index()) else {
-                    return false;
-                };
-                let index = section.section().index();
-                if index >= len {
-                    return false;
-                }
-                let row = (address as *const bald_layout_placement::Placement).wrapping_add(index);
-                // SAFETY: constructor guarantees validity and an immutable out_sec field.
-                unsafe { std::ptr::addr_of!((*row).out_sec).read() == bald_layout_placement::DROPPED }
+                self.placements.get(section.file().index()).and_then(|row| row.get(section.section().index()))
+                    == Some(bald_layout_placement::DROPPED)
             },
         )
     }

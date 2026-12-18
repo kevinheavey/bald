@@ -114,9 +114,47 @@ pub struct Placement {
     pub offset: u64,
 }
 
-// SAFETY: all-zero bytes are `DROPPED` at offset 0, a valid placement; the
-// padding after `out_sec` carries no meaning.
+// SAFETY: all-zero bytes are `DROPPED` at offset 0, a valid placement.
 unsafe impl bytemuck::Zeroable for Placement {}
+
+/// A scan reads only the target of each section. Layout may still be
+/// computing offsets, so even transient shared references to rows are invalid.
+#[derive(Clone, Copy)]
+pub struct ScanTargets<'a>(*const [Placement], std::marker::PhantomData<&'a PlacementTarget>);
+
+// SAFETY: the target fields are immutable and live for the lifetime of the view.
+unsafe impl Send for ScanTargets<'_> {}
+// SAFETY: every access reads only a target, never the adjacent offset.
+unsafe impl Sync for ScanTargets<'_> {}
+
+impl<'a> ScanTargets<'a> {
+    pub fn new(rows: &'a [Placement]) -> Self {
+        Self(rows, std::marker::PhantomData)
+    }
+
+    /// # Safety
+    /// Until the last scan completes, keep the rows allocated at their current
+    /// addresses. While scans can run, only write offsets by field projection,
+    /// without making mutable references to whole placements or their slices.
+    pub unsafe fn during_layout(rows: &[&'a mut [Placement]]) -> Vec<Self> {
+        rows.iter().map(|row| Self(&raw const **row, std::marker::PhantomData)).collect()
+    }
+
+    #[inline]
+    pub fn indices(self) -> std::ops::Range<usize> {
+        0..self.0.len()
+    }
+
+    #[inline]
+    pub fn get(self, index: usize) -> Option<PlacementTarget> {
+        if index >= self.0.len() {
+            return None;
+        }
+        // SAFETY: the index is in the original slice and only out_sec is read.
+        let row = self.0.cast::<Placement>().wrapping_add(index);
+        Some(unsafe { (&raw const (*row).out_sec).read() })
+    }
+}
 
 impl Placement {
     /// A merge placement always names a reserved map, including map zero.
@@ -769,7 +807,9 @@ pub fn candidates_cover(placements: &[Placement], candidates: Option<&[u32]>) ->
 }
 
 #[cfg(kani)]
-mod proofs;
+mod proofs {
+    include!("../tests/kani/cursor.rs");
+}
 
 #[cfg(kani)]
 mod boundary_proof {

@@ -7,13 +7,13 @@ use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_ALLOC, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE};
 use bald_input_relocations::RelaTables;
 use bald_input_types::{FileId, GlobalId, InputSectionId, ObjectFile, SectionId};
-use bald_layout_placement::{DROPPED, Placement};
+use bald_layout_placement::{DROPPED, ScanTargets};
 use bald_layout_types::ImportKind;
 use bald_reloc_recovery_records::{DirectSite, DirectSites};
 use bald_reloc_scan::{ScanContext, ScanResult};
 use rustc_hash::FxHashSet;
 
-type Scanner = fn(&bald_par::Par, &ScanContext<'_>, FileId, &ObjectFile<'_>, &[Placement]) -> Result<ScanResult>;
+type Scanner = fn(&bald_par::Par, &ScanContext<'_>, FileId, &ObjectFile<'_>, ScanTargets<'_>) -> Result<ScanResult>;
 
 /// The ordinary demand scan remains untouched. Probe only ambiguous imported
 /// direct references in the explicitly requested error-recovery route.
@@ -23,7 +23,7 @@ pub fn capture(
     context: &ScanContext<'_>,
     dsos: &[SharedObject<'_>],
     demands: &[ScanResult],
-    placements: &[(usize, usize)],
+    placements: &[ScanTargets<'_>],
     scan: Scanner,
 ) -> Result<Option<Box<DirectSites>>> {
     let resolution = context.inputs.common.resolution;
@@ -57,12 +57,9 @@ pub fn capture(
         {
             continue;
         }
-        let (address, count) = placements[file];
-        // SAFETY: this is the same live placement view as the completed scan;
-        // only section out_sec is observed, as in its parallel dispatch.
-        let placement = unsafe { std::slice::from_raw_parts(address as *const Placement, count) };
+        let placement = placements[file];
         for (section, header) in object.sections.iter().enumerate() {
-            if header.sh_flags & SHF_ALLOC == 0 || placement[section].out_sec == DROPPED {
+            if header.sh_flags & SHF_ALLOC == 0 || placement.get(section).unwrap() == DROPPED {
                 continue;
             }
             for (index, relocation) in object.relas_for(section)?.into_iter().enumerate() {

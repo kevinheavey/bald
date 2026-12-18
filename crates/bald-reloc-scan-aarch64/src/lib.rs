@@ -22,7 +22,7 @@ use bald_elf_types::{
 };
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, ObjectFile, SymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_output_apply_aarch64_rare as rare;
 use bald_reloc_records::Relocations;
@@ -50,7 +50,7 @@ pub fn scan_file_aarch64(
     (relax, far_got, initial_exec, tls_ie): Relaxation<'_>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let pic = pie || context.common.shared;
     let mut arch = Aarch64 {

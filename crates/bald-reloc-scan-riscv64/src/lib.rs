@@ -12,7 +12,7 @@ use bald_elf_types::{
     SHF_WRITE, STT_GNU_IFUNC,
 };
 use bald_input_types::{FileId, FileRef, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
@@ -36,7 +36,7 @@ pub fn scan_file_riscv64<const RV32: bool>(
     (pie, diagnostics): (bool, Option<&bald_args_diagnostics::Diagnostics>),
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let pic = pie || context.common.shared;
     let imports = !context.common.shared && context.common.has_interposable;
@@ -53,7 +53,7 @@ fn scan<const RV32: bool, const PIC: bool, const IMPORTS: bool>(
     diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_file(
         &mut Riscv::<RV32, PIC, IMPORTS>::new(obj.first_global, context, diagnostics),

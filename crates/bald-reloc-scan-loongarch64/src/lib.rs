@@ -31,7 +31,7 @@ use bald_elf_loongarch::{
 use bald_elf_types::{SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, STT_GNU_IFUNC};
 use bald_got_types::{GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileId, FileRef, ObjectFile, SymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::{GlobalSet, ImportKind};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, NarrowField, ScanInputs, ScanResult, check_narrow_field};
@@ -283,7 +283,7 @@ pub fn scan_file_loongarch64(
     tls_ie: Option<(&rustc_hash::FxHashSet<bald_got_types::GotTarget>, u64)>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     // The pointer-sized absolute relocation, which takes RELATIVE or symbolic
     // dynamic relocations: R_LARCH_32 on LA32, whose allocated sections have

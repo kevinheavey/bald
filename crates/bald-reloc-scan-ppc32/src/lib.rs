@@ -29,7 +29,7 @@ use bald_elf_ppc32::{
     R_PPC_TPREL16_HI, R_PPC_TPREL16_LO, R_PPC_TPREL32, R_PPC_UADDR16, R_PPC_UADDR32, rtype_name,
 };
 use bald_input_types::{FileId, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanContext, ScanResult, pic_error};
@@ -47,7 +47,7 @@ pub fn scan_file_ppc32(
     context: &ScanContext<'_>,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let pic = context.x86.pie || context.inputs.common.shared;
     let dynamic_weak = context.x86.publish_weak;

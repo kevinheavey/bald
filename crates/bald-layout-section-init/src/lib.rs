@@ -79,9 +79,10 @@ pub fn append_tail(
 ) {
     let start = bald_arithmetic::align_up_pow2(outputs[id].size, alignment);
     for file in placements.iter_mut() {
-        for placement in file.iter_mut() {
-            if placement.out_sec.output_section() == Some(id) {
-                placement.offset += start;
+        // Index so the concurrent target scan never overlaps a mutable borrow of a row.
+        for i in 0..file.len() {
+            if file[i].out_sec.output_section() == Some(id) {
+                file[i].offset += start;
             }
         }
     }

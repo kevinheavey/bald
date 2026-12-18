@@ -18,7 +18,7 @@ use bald_elf_arm::{
 use bald_elf_types::{R_ARM_ABS32, SHF_WRITE};
 use bald_got_types::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{NarrowField, ScanInputs, ScanResult, check_narrow_field, pic_error, readonly_word_import};
@@ -33,7 +33,7 @@ pub fn scan_file_arm(
     options: bald_args_elf::ArmOptions,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_file(&mut Arm { pie, options }, &context.common, file_idx, obj, placements)
 }

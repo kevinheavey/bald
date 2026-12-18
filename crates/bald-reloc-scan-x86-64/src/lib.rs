@@ -14,7 +14,7 @@ use bald_elf_types::{
 use bald_elf_x86_64::rtype_name;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::x86_errors::{local_relative, shared_local_exec, symbol_name, unsupported_relocation};
@@ -34,7 +34,7 @@ use bald_x86_got_relax::{GotUse, classify_gotpcrel_for};
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
 struct X86<'a> {
-    placements: &'a [Placement],
+    placements: ScanTargets<'a>,
     options: X86ScanOptions<'a>,
     classes: &'static [u8; 256],
 }
@@ -783,7 +783,7 @@ pub fn scan_file_x86_64(
     options: X86ScanOptions<'_>,
     file: FileId,
     object: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_file_in(par, inputs, options, file, object, placements)
 }
@@ -796,7 +796,7 @@ pub(crate) fn scan_file_in(
     options: X86ScanOptions<'_>,
     file: FileId,
     object: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     let cx = FileCx::new(inputs, file, object);
     // A local absolute symbol (`.set`) is checked in this file's PIC scan
@@ -826,7 +826,7 @@ pub(crate) fn scan_file_in(
     let ranges = split_sections(object, placements);
     if ranges.len() <= 1 {
         let mut demands = new_demands();
-        scan_sections(&mut { scan }, &cx, placements, 0..placements.len(), &mut demands)?;
+        scan_sections(&mut { scan }, &cx, placements, placements.indices(), &mut demands)?;
         return Ok(demands.finish());
     }
     // A single large object's section ranges scan in parallel; their demands

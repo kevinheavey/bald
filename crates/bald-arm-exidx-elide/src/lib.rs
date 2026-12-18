@@ -185,9 +185,13 @@ fn remove_in(
     }
     // Every input after a shrunk one moves down by what went before it.
     par.iter_mut(placements).for_each(|rows| {
-        for placement in rows.iter_mut().filter(|placement| placement.out_sec == target) {
-            let before = cuts.partition_point(|&(offset, _)| offset < placement.offset);
-            placement.offset -= before.checked_sub(1).map_or(0, |cut| cuts[cut].1);
+        // Index so the concurrent target scan never overlaps a mutable borrow of a row.
+        for i in 0..rows.len() {
+            if rows[i].out_sec == target {
+                let offset = rows[i].offset;
+                let before = cuts.partition_point(|&(cut, _)| cut < offset);
+                rows[i].offset = offset - before.checked_sub(1).map_or(0, |cut| cuts[cut].1);
+            }
         }
     });
     outsecs[table].size -= shift;

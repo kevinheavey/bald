@@ -7,7 +7,6 @@ use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId};
 use bald_layout_dyn_common::binding::BindingPolicy;
 use bald_layout_dyn_common::export_versions::{exported_spelling, lookup_export};
 use bald_layout_dyn_common::split_symver;
-use bald_layout_placement::Placement;
 use bald_layout_types::GlobalSet;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan::{GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_UNDEFINED_WEAK};
@@ -576,7 +575,7 @@ pub fn scan_pre(
     files: &[FileRef],
     dsos: &[bald_dynamic::SharedObject],
     resolution: &Resolution,
-    placements: &[(usize, usize)],
+    placements: &[bald_layout_placement::ScanTargets<'_>],
     sec_flags: &[u64],
     opts: ScanOptions<'_>,
     prepared: Option<ScanPrepare>,
@@ -605,7 +604,7 @@ pub fn scan_pre(
     if opts.arch == Arch::Ppc32 && !pic && !lld {
         bald_reloc_scan_ppc32::protected::mark(par, dsos, resolution, &mut gflags);
     }
-    let eh = unsafe { bald_reloc_scan::EhInputs::new(files, placements) };
+    let eh = bald_reloc_scan::EhInputs::new(files, placements);
     let symbolic_ifuncs = (has_ifuncs && binding.shared && !lld && opts.arch == Arch::X86_64)
         .then(|| ifunc_binding::local_ifuncs(files, resolution, binding, &preemptible, &[]));
     let tls_ie = (opts.tls_ie_layout && !binding.shared && (opts.arch.is_aarch64() || opts.arch.is_loongarch()))
@@ -667,10 +666,8 @@ pub fn scan_pre(
     let mut per_file_got: Vec<ScanResult> = par_collect_ok(
         par,
         par.iter(files).enumerate().map_par(|par, (file_idx, obj)| {
-            let mut result = scan_file(par, &scan_context, FileId::from_usize_unchecked(file_idx), obj, {
-                let (addr, len) = placements[file_idx];
-                unsafe { std::slice::from_raw_parts(addr as *const Placement, len) }
-            })?;
+            let mut result =
+                scan_file(par, &scan_context, FileId::from_usize_unchecked(file_idx), obj, placements[file_idx])?;
             if !result.absolute_sites.is_empty()
                 && (noload.is_some()
                     || obj

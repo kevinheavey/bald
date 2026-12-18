@@ -16,7 +16,7 @@ use bald_elf_sh4::{
 };
 use bald_got_types::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
-use bald_layout_placement::Placement;
+use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32};
 use bald_reloc_scan_loop::demands::Demands;
@@ -29,7 +29,7 @@ pub fn scan_file_sh4(
     pic: bool,
     file_idx: FileId,
     obj: &ObjectFile,
-    placements: &[Placement],
+    placements: ScanTargets<'_>,
 ) -> Result<ScanResult> {
     scan_file(&mut Sh4 { pic }, &context.common, file_idx, obj, placements)
 }

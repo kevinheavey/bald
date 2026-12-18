@@ -96,13 +96,13 @@ pub fn replay_script_section(
                 rel = start;
                 let file = section.file().index();
                 let section_index = section.section().index();
-                let placement =
-                    placements.get_mut(file).and_then(|file| file.get_mut(section_index)).ok_or_else(|| {
-                        bald_error::internal(format!(
-                            "internal error: script replay names missing input section {file}:{section_index}"
-                        ))
-                    })?;
-                placement.offset = rel;
+                // The concurrent scan can still read the target. Borrow only the outer slot.
+                let rows = placements.get_mut(file).filter(|rows| section_index < rows.len()).ok_or_else(|| {
+                    bald_error::internal(format!(
+                        "internal error: script replay names missing input section {file}:{section_index}"
+                    ))
+                })?;
+                rows[section_index].offset = rel;
                 if zero && advance != 0 {
                     out.fills.push(bald_layout_script_types::ScriptWrite {
                         out_sec: plan.out_sec,
