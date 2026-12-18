@@ -66,6 +66,27 @@ TRANSIENT = ("Killed signal terminated", "internal compiler error", "Terminated"
 SUGGESTION = re.compile(r"^- (\S+?)::\S+ \(Change USE: ([^)]*)\)", re.M)
 
 
+def use_block(out: str) -> list[str]:
+    """Atom lines of autounmask's "USE changes are necessary" block."""
+    lines, inside = [], False
+    for line in out.splitlines():
+        if line.startswith("The following USE changes are necessary to proceed:"):
+            inside = True
+            continue
+        if inside:
+            if not line.strip():
+                if lines:
+                    inside = False
+                continue
+            if line.startswith((" (see", "#")):
+                continue
+            if re.match(r"^[<>=~]*[\w+-]+/\S+ ", line):
+                lines.append(line.strip())
+            else:
+                inside = False
+    return lines
+
+
 def source_plan() -> dict[str, list[str]]:
     """Versions the plan builds from source, with their USE flags."""
     try:
@@ -239,6 +260,12 @@ def main() -> int:
                 log.write("### retrying with the full usepkg exclusion\n")
                 continue
             new = {}
+            # Autounmask's own block ("=cat/pkg-1 flag"): its write lands in
+            # a CONFIG_PROTECTed file and is not used, so apply it here.
+            for line in use_block(out):
+                atom, _, flags = line.partition(" ")
+                if flags and applied.get(atom) != flags:
+                    new[atom] = flags
             for pkg, change in SUGGESTION.findall(out):
                 if "violates" in change:
                     continue
