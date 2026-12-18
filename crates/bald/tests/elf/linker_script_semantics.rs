@@ -8802,3 +8802,24 @@ fn lld_nobits_interp_links() {
         assert!(section_table(&exe).iter().any(|s| s.0 == ".interp"), "{name}");
     }
 }
+
+/// LLD keeps the linker's own sections in `<internal>`, so a pattern naming
+/// the first input file does not claim the GOT. Bald used GNU's rule and put
+/// `.got` in the startup code: a writable, executable section and segment.
+#[test]
+fn lld_file_pattern_leaves_linker_made_sections_alone() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("crt0.s", ".globl _start\n.section .text.start,\"ax\"\n_start: movq var@GOTPCREL(%rip), %rax\nret\n");
+    t.add_source("main.s", ".globl var\n.text\nret\n.data\nvar: .quad 5\n");
+    let exe = link_ok(
+        &t,
+        "lld_file_pattern_got",
+        "SECTIONS { . = 0x10000; .startup : { *crt0.o(.*) } .text : { *(.text*) }\n\
+         . = ALIGN(0x1000); .data : { *(.data*) } .got : { *(.got) } }\n",
+        &["-flavor", "ld.lld", "--no-fork", "--no-relax"],
+    );
+    let table = section_table(&exe);
+    let startup = table.iter().find(|s| s.0 == ".startup").unwrap();
+    assert_eq!(startup.2, 8, "{table:?}");
+    assert!(table.iter().any(|s| s.0 == ".got" && s.2 == 8), "{table:?}");
+}

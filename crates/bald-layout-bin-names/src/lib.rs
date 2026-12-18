@@ -557,9 +557,10 @@ fn common_place<'a>(
 }
 /// GNU attaches linker-created inputs to the first regular input. Ordinary
 /// selectors can keep matching the empty name when that gives the same answer.
+/// LLD keeps them in `<internal>`, which file patterns do not match.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn bind_linker_file(script: &bald_script_sections::Sections, file: bald_input_origin::Source<'_>) {
-    if script.insert().is_some() || !script.file_sensitive() {
+    if script.lld || script.insert().is_some() || !script.file_sensitive() {
         return;
     }
     let differs = |spec: &bald_script_sections::InputSpec| {
