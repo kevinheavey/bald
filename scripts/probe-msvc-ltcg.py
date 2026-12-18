@@ -179,7 +179,7 @@ def backend_path(bald, backend):
     return str(path)
 
 
-def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, reuse=False, full_debug=False):
+def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, reuse=False, full_debug=False, edit=None):
     # Keep the four-way fresh-output comparison separate from the two
     # repeat-link commands. Only the latter should ever reuse state.
     from msvc_ltcg_bench import check_reuse
@@ -196,19 +196,25 @@ def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, r
         commands["link-warm"] = commands["incremental"]
         commands["bald-warm"] = commands["bald-incremental"]
         groups.append(["link-warm", "bald-warm"])
+        if edit:
+            commands["link-edit"] = commands["incremental"]
+            commands["bald-edit"] = commands["bald-incremental"]
+            groups.append(["link-edit", "bald-edit"])
     for order in groups:
         times = {label: [] for label in order}
+        edited = order[0].endswith("-edit")
+        warm = edited or order[0].endswith("-warm")
         for n in range(rounds + 1):
+            current, check = edit(n) if edited else (inputs, verify)
             for label in order:
-                warm = label.endswith("-warm")
                 exe = f"{label}.exe" if warm else f"{label}-{n}.exe"
                 log = bytearray()
-                ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *inputs], env, capture=log)
+                ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *current], env, capture=log)
                 verify_pe(directory / exe)
-                verify(directory / exe)
+                check(directory / exe)
                 if n:
                     if warm:
-                        print(directory.name, label, n, check_reuse(log.decode(errors="replace")))
+                        print(directory.name, label, n, check_reuse(log.decode(errors="replace"), edited=edited))
                     times[label].append(ms)
             order = order[1:] + order[:1]
         for label, samples in times.items():

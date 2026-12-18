@@ -35,9 +35,11 @@ def fetch_zlib(root):
                  "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c")
 
 
-def check_reuse(log):
+def check_reuse(log, *, edited=False):
     from msvc_ltcg_incremental import REUSED
     if REUSED.decode("ascii") in log.splitlines():
+        if edited:
+            raise RuntimeError("Reused the complete object after a /GL code edit")
         return "reused the complete LTCG object"
     match = re.search(r"(\d+) of (\d+) functions", log)
     # Both LINK and Bald occasionally re-evaluate an inlining decision on
@@ -45,6 +47,50 @@ def check_reuse(log):
     if not match or not int(match[2]) or int(match[1]) * 100 > int(match[2]):
         raise RuntimeError(f"Expected at least 99% C2 reuse on a warm link, got {log[-1000:]!r}")
     return f"{match[1]} of {match[2]} functions recompiled"
+
+
+def ninja_edits(ninja, compiler, inputs, env, run, verify):
+    """Alternate two bodies of the function handling --version at a fixed object path."""
+    source = (ninja / "src/ninja.cc").read_bytes()
+    original = rb'printf("%s\n", kNinjaVersion);'
+    if source.count(original) != 1:
+        raise RuntimeError("Missing Ninja version handler")
+    obj = ninja / "edit_ninja.obj"
+    edited = [obj.name if arg == "ninja.obj" else arg for arg in inputs]
+    variants = []
+    for label in (b"-one", b"-two"):
+        body = original.replace(b"%s", b"%s" + label)
+        (ninja / "src/edit_ninja.cc").write_bytes(source.replace(original, body))
+        run(ninja, [*compiler, "src/edit_ninja.cc"], env)
+        variants.append((obj.read_bytes(), b"1.12.1" + label))
+
+    def prepare(n):
+        data, version = variants[n % 2]
+        obj.write_bytes(data)
+        return edited, lambda exe: verify(exe, version)
+
+    return prepare
+
+
+def native_version_edits(ninja, compiler, driver, inputs, flags, env, run):
+    """A native edit can change the manifest but leave every C2 function unchanged."""
+    from msvc_ltcg_incremental import REUSED
+    version = (ninja / "src/version.cc").read_bytes()
+    native = [arg for arg in compiler if arg != "/GL"]
+    mixed = ["native_version.obj" if arg == "version.obj" else arg for arg in inputs]
+    exe = ninja / "native-edit.exe"
+    for number in (b"1.12.2", b"1.12.3"):
+        # /O2 pools the string under a different COFF symbol for each version.
+        (ninja / "src/native_version.cc").write_bytes(version.replace(b"1.12.1", number))
+        run(ninja, [*native, "/GL-", "src/native_version.cc"], env)
+        for repeat in (False, True):
+            log = bytearray()
+            run(ninja, [*driver, "/ltcg:incremental", *flags, "/out:" + exe.name, *mixed], env, capture=log)
+            run(ninja, [exe, "--version"], env, diagnostic=number)
+            run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
+            if (REUSED in log) != repeat:
+                raise RuntimeError(f"Ninja native edit {number!r}, expected reuse {repeat}, got {log!r}")
+    print("Ninja native version edits reused the verified object on both repeat links")
 
 
 def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None):
@@ -69,18 +115,22 @@ def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None)
                manifest_parser metrics missing_deps parser state status string_piece_util
                util version subprocess-win32 includes_normalize-win32 msvc_helper-win32
                msvc_helper_main-win32 minidump-win32 ninja lexer depfile_parser""".split()
-    build = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
-             "/D_CRT_SECURE_NO_WARNINGS", *(f"src/{u}.cc" for u in units), "src/getopt.c"]
+    compiler = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
+                "/D_CRT_SECURE_NO_WARNINGS"]
+    build = [*compiler, *(f"src/{u}.cc" for u in units), "src/getopt.c"]
     run(ninja, build, env)
     inputs = [*(u + ".obj" for u in units), "getopt.obj", "kernel32.lib", "dbghelp.lib",
               "advapi32.lib", "user32.lib", "shell32.lib"]
     (ninja / "build.ninja").write_text("rule test\n  command = echo checked\nbuild out: test\n", encoding="ascii")
 
-    def verify_ninja(exe):
-        run(ninja, [exe, "--version"], env, diagnostic=b"1.12.1")
+    def verify_ninja(exe, version=b"1.12.1"):
+        run(ninja, [exe, "--version"], env, diagnostic=version)
         run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
 
-    benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja, reuse=reuse)
+    edit = ninja_edits(ninja, compiler, inputs, env, run, verify_ninja) if reuse else None
+    benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja, reuse=reuse, edit=edit)
+    if reuse:
+        native_version_edits(ninja, compiler, driver, inputs, flags, env, run)
     if reuse and debug_check:
         # Keep the release benchmark on its original inputs. Build fresh
         # /Z7 objects and compare the two full links on the same files.

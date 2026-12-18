@@ -213,7 +213,10 @@ relocations, section layout and symbol slots before reusing that database.
 A copy can renumber symbols, weak fallbacks and relocations without changing
 their meaning. In this case Bald keeps the original pair together after
 checking the code, data, symbol bindings, relocation targets and, for debug
-objects, source checksums, line records and types. An incompatible layout
+objects, source checksums, line records and types. If a native edit changed
+the selection, Bald verifies the original object again and publishes it
+with the new fingerprint. The next identical release link can skip C2
+without giving the old database a reordered symbol table. An incompatible layout
 without a matching database forces fresh code generation on the following
 link. An existing IOBJ stays current during repeated `/Gy-` builds even if
 the IPDB is absent. Explicit BC25 helpers do not receive previous state.
@@ -542,7 +545,7 @@ python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --benchmark-project
 ```
 
 This downloads SHA-256 checked releases of zlib 1.3.1 and Ninja 1.12.1
-and compiles each once with `/O2 /GL /MD`. It compares fresh links with
+and compiles them with `/O2 /GL /MD`. It compares fresh links with
 both full and incremental LTCG on LINK and Bald. Each gets a warmup and
 rotates through all four positions. Timings include process startup and exclude
 compilation, PE verification and execution. Every zlib executable must
@@ -552,7 +555,16 @@ reuses one output name per linker and alternates order. Each measured
 link must report either whole-object reuse or a C2 count showing at least
 99% of functions reused. Under Wine, C2 occasionally regenerates one of
 Ninja's 4,305 functions on unchanged inputs. The smaller controlled test
-requires zero regenerated functions. Add
+requires zero regenerated functions.
+
+A third comparison alternates two precompiled versions of Ninja's
+`--version` handler at the same object path. Each edit must change the
+executed program and reuse at least 99% of the functions. The reported
+edit times exclude compiling and replacing the input. A separate check
+changes a native version string, then requires full object reuse on the
+next identical link.
+
+Add
 `--pdbutil llvm-pdbutil.exe` to compare full and incremental debug links
 of zlib with separate LINK reference builds and verify a real edit. The
 same option rebuilds Ninja with `/Z7` after the release benchmark, times
