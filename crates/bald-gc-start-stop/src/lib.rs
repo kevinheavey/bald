@@ -315,7 +315,7 @@ impl<'a> StartStop<'a> {
         par: &bald_par::Par,
         files: &[FileRef],
         resolution: &Resolution<'a>,
-        script: Option<&bald_script_sections::Sections>,
+        script: Option<&'a bald_script_sections::Sections>,
         include_link_order: bool,
     ) -> Self {
         let (mut markers, mut names) = defined_markers::<false>(resolution);
@@ -338,6 +338,25 @@ impl<'a> StartStop<'a> {
                 else {
                     continue;
                 };
+                let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {
+                    names.push(suffix);
+                    names.len() - 1
+                });
+                markers.push((global, index as u32));
+            }
+        }
+        // GNU follows a script alias of a marker (`st2 = __start_foo;`) to
+        // the sections the marker selects, as references to the marker itself.
+        for a in script.filter(|script| !script.lld).into_iter().flat_map(|script| script.effective_assignments()) {
+            let mut refs = Vec::new();
+            a.expr.symbol_refs(&mut refs);
+            let Some(global) = resolution.lookup_idx(a.name.as_bytes()) else { continue };
+            let Some(suffix) = refs.iter().find_map(|name| bald_resolve_types::start_stop_target(name)) else {
+                continue;
+            };
+            if matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
+                && !markers.iter().any(|&(known, _)| known == global)
+            {
                 let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {
                     names.push(suffix);
                     names.len() - 1

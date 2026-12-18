@@ -7993,3 +7993,20 @@ fn gnu_emptied_section_with_only_an_lma_region_moves_dot_there() {
     let db = section_table(&exe).into_iter().find(|(name, ..)| name == ".db").unwrap();
     assert_eq!(db.1, 0x610000);
 }
+
+/// Under `--gc-sections`, GNU follows a script alias of a section marker
+/// (`st2 = __start_cust2;`) to the sections the marker selects when live
+/// code references the alias (an implicit script; GNU refuses it under -T).
+#[test]
+fn gnu_gc_keeps_sections_a_script_alias_of_their_marker_selects() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: lea st2(%rip), %rax\nret\n.section cust2,\"aw\"\n.long 2\n",
+    );
+    let script = t.write("alias.ld", "st2 = __start_cust2;\n");
+    let (exe, output) = t.link(&["-flavor", "ld.bfd", "--gc-sections", script.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let cust = section_table(&exe).into_iter().find(|(name, ..)| name == "cust2").unwrap();
+    assert_eq!(sym(&exe, "st2"), cust.1);
+}
