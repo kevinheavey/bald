@@ -9,8 +9,12 @@ repository.workspace = true
 description.workspace = true
 [dependencies]
 bald-script-sections.workspace = true
+bald-script-name.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
+bald-layout-bin-ordering.workspace = true
+bald-input-types.workspace = true
+bald-par.workspace = true
 [lints]
 workspace = true

@@ -177,7 +177,7 @@ pub fn prepare<'link>(
         common_offsets,
         common_sec,
         tls_common_sec,
-        link_order_targets,
+        mut link_order_targets,
         mut script_plans,
         script_aux,
         script_data,
@@ -443,6 +443,7 @@ pub fn prepare<'link>(
         &common_offsets,
         &mut script_objsyms,
     );
+    let mut link_order_relinked = false;
     let (script_plan, script_objsyms) = match replacing_script {
         Some(sc) => {
             let default_snapshot = if sc.default_precedes && sc.regions().is_empty() {
@@ -509,6 +510,8 @@ pub fn prepare<'link>(
             }
             extra_phdrs = extra_phdrs - attribute_phdrs + script::attribute_phdrs(&outsecs, arch)
                 - u64::from(relro_phdr && assigned.plan.relro.is_none());
+            link_order_relinked = assigned.link_order_targets.is_some();
+            link_order_targets = assigned.link_order_targets.unwrap_or(link_order_targets);
             let mut plan = assigned.plan;
             let slot = phdr && (opts.lld || interp_phdr.is_none()) && plan.phdrs.is_none();
             let headers = (ehdr_size(arch), plan.headers_size);
@@ -834,6 +837,7 @@ pub fn prepare<'link>(
                 merge_writes,
                 many_merge_frags,
                 link_order_targets,
+                link_order_relinked,
                 link_warnings,
                 order,
                 linker_contents: hosted

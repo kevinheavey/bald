@@ -8689,6 +8689,64 @@ fn lld_class_spill_counts_alignment_padding_once() {
     assert_eq!(addr + size, 0x1050, "{table:?}");
 }
 
+/// ld.lld spills CLASS members when the LMA region overflows too, and
+/// spills an earlier member to make room for later inputs. Bald spilled only
+/// a member that itself overflowed the VMA region, and refused both links.
+#[test]
+fn lld_class_spills_for_lma_regions_and_earlier_members() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".section .one,\"a\"\n.fill 1\n.section .two,\"a\"\n.fill 2\n");
+    for (name, script, first) in [
+        (
+            "class_lma",
+            "MEMORY { va : ORIGIN = 0, LENGTH = 3\n vb : ORIGIN = 3, LENGTH = 3\n\
+             la : ORIGIN = 6, LENGTH = 2\n lb : ORIGIN = 8, LENGTH = 2 }\n\
+             SECTIONS { CLASS(c) { *(.two) }\n .first : { *(.one) CLASS(c) } >va AT>la\n\
+             .last : { CLASS(c) } >vb AT>lb }\n",
+            1,
+        ),
+        (
+            "class_earlier",
+            "MEMORY { a : ORIGIN = 0, LENGTH = 2\n b : ORIGIN = 2, LENGTH = 1 }\n\
+             SECTIONS { CLASS(c) { *(.one) }\n .first : { CLASS(c) *(.two) } >a\n .last : { CLASS(c) } >b }\n",
+            2,
+        ),
+    ] {
+        let exe = link_ok(&t, name, script, &["-flavor", "ld.lld", "--no-fork"]);
+        let table = section_table(&exe);
+        assert!(table.iter().any(|(n, _, size)| n == ".first" && *size == first), "{name}: {table:?}");
+        assert!(table.iter().any(|(n, _, size)| n == ".last" && *size == 3 - first), "{name}: {table:?}");
+    }
+}
+
+/// After a CLASS spill moves a linked section, ld.lld sorts SHF_LINK_ORDER
+/// inputs by their links' new outputs and links the output to the first.
+/// Bald kept the order and link from before the spill.
+#[test]
+fn lld_class_spill_sorts_link_order_again() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .a,\"a\"\n.fill 1\n.section .b,\"a\"\n.fill 1\n.section .c,\"a\"\n.fill 1\n\
+         .section .lo.a,\"ao\",@progbits,.a\n.byte 1\n.section .lo.b,\"ao\",@progbits,.b\n.byte 2\n\
+         .section .lo.c,\"ao\",@progbits,.c\n.byte 3\n",
+    );
+    let exe = link_ok(
+        &t,
+        "class_link_order",
+        "MEMORY { order : ORIGIN = 0, LENGTH = 3\n pa : ORIGIN = 3, LENGTH = 0\n\
+         bc : ORIGIN = 3, LENGTH = 2\n aa : ORIGIN = 5, LENGTH = 1 }\n\
+         SECTIONS { CLASS(a) { *(.a) }\n .order : { *(.lo.*) } > order\n .pa : { CLASS(a) } > pa\n\
+         .bc : { *(.b) *(.c) } > bc\n .aa : { CLASS(a) } > aa }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert!(readelf_ok(&["-x", ".order"], &exe).contains(" 020301 "));
+    let headers = readelf_ok(&["-SW"], &exe);
+    let order = headers.lines().find(|line| line.contains(" .order ")).unwrap();
+    let link: usize = order.split_whitespace().rev().nth(2).unwrap().parse().unwrap();
+    assert!(headers.contains(&format!("[{link:>2}] .bc ")), "{headers}");
+}
+
 /// Under INSERT, ld.lld honours the address a description of a linker-made
 /// section's own name gives it. Bald ignored the address.
 #[test]

@@ -99,7 +99,10 @@ pub fn prepare<'link>(
             .zip(&bin.placements)
             .all(|(a, b)| a.iter().zip(b.iter()).all(|(a, b)| a.out_sec == b.out_sec && a.offset == b.offset))
         {
-            candidate.layout.sections.link_order_targets = targets;
+            // A CLASS spill's links follow the outputs only the candidate saw.
+            if !candidate.layout.sections.link_order_relinked {
+                candidate.layout.sections.link_order_targets = targets;
+            }
             candidate.layout.sections.merge_writes = std::mem::take(&mut bin.merge_writes);
             return Ok(candidate);
         }

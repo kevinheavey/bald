@@ -15,6 +15,7 @@ use bald_layout_script_state::{
 };
 use bald_layout_script_types::update_attribute_flags;
 use bald_layout_script_types::{ScriptDot, ScriptItem, ScriptSecPlan};
+use bald_script_class_spill::{relink, spill};
 use bald_script_expr::AssignId;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
@@ -70,9 +71,7 @@ pub fn assign_refined(
     if inputs.lld
         && let Some(classes) = inputs.sections.classes.as_deref()
     {
-        // Each spill moves an input one output on along its class's list,
-        // so a list without repeats settles within this many; one with
-        // repeats could trade inputs back and forth for ever.
+        // Each spill moves an input one output on: a class list without repeats settles within this.
         let inputs_placed: usize = plans
             .iter()
             .map(|plan| plan.items.iter().filter(|item| matches!(item, ScriptItem::Input { .. })).count())
@@ -87,6 +86,7 @@ pub fn assign_refined(
             plans,
             placements,
         )?;
+        let mut relinked = None;
         loop {
             let assigned = assign(
                 AssignInputs { object_symbols: std::mem::take(&mut inputs.object_symbols), ..inputs },
@@ -98,15 +98,14 @@ pub fn assign_refined(
                 arch,
             )?;
             if assigned.plan.regions.iter().all(|r| r.used <= r.length) {
-                return Ok(assigned);
+                return Ok(Assigned { link_order_targets: relinked, ..assigned });
             }
-            if spills == 0
-                || !bald_script_class_spill::spill(inputs.sections, &assigned.plan.regions, outsecs, plans, placements)
-            {
+            if spills == 0 || !spill(inputs.sections, &assigned.plan.regions, outsecs, plans, placements) {
                 bald_layout_script_regions::check_spent(&assigned.plan.regions)?;
-                return Ok(assigned);
+                return Ok(Assigned { link_order_targets: relinked, ..assigned });
             }
             spills -= 1;
+            relinked = relink(par, (files, deletions), inputs.order, outsecs, plans, placements).or(relinked);
             for plan in plans.iter() {
                 outsecs[plan.out_sec].size = replay_script_section(plan, 0, &geometry.linker_made, placements, None)?
                     .size
@@ -200,6 +199,8 @@ pub struct Assigned {
     pub warnings: Vec<String>,
     pub plan: Plan,
     pub object_symbols: FxHashMap<Vec<u8>, ObjSym>,
+    /// SHF_LINK_ORDER links sorted again after a CLASS spill.
+    pub link_order_targets: Option<Vec<bald_layout_merge_types::LinkOrderTarget>>,
 }
 pub fn attribute_phdrs(outsecs: &[OutputSection], arch: bald_elf_types::Arch) -> u64 {
     if arch.is_riscv() {
@@ -301,9 +302,8 @@ fn assign(
     let mut merge_bases = Vec::new();
     let (mut previous_requested, mut segment_floor) = (None, 0u64);
     let mut dropped_header_load = 0;
-    // lld sizes the header table from the LOADs it predicts; when the
-    // script's addresses split more LOADs than that, the table must still
-    // hold every header the image gets.
+    // lld sizes the header table from the LOADs it predicts; when script
+    // addresses split more LOADs, it must still hold every header.
     let mut header_floor = 0;
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
     for _ in 0..8 {
@@ -526,6 +526,7 @@ fn assign(
                     assertion_failure,
                 },
                 object_symbols: objsyms,
+                link_order_targets: None,
             });
         }
         if short_table {

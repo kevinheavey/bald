@@ -737,15 +737,13 @@ pub struct SectionLayout<'link> {
     pub placements: Vec<&'link mut [Placement]>,
     /// See `bald_layout_bin_types::Bin::placement_candidates`.
     pub placement_candidates: Vec<Option<&'link [u32]>>,
-    /// Discarded COMDAT members of debug sections -> the kept copy's
-    /// member, which debug references into them resolve against.
-    /// Computed on first use: only links that tombstone a debug reference
-    /// pay for the scan.
+    /// Discarded COMDAT members of debug sections -> the kept copy's member
+    /// their debug references resolve against. Computed on first use: only
+    /// links that tombstone a debug reference pay for the scan.
     pub debug_twins: bald_par::Once<bald_comdat_twins::index::TwinIndex<'link>>,
-    /// --icf: sections folded into a representative. Their placements
-    /// ALIAS the representative's (symbol values resolve there), so the
-    /// copy-job builder must skip them — the representative writes the
-    /// bytes once.
+    /// --icf: sections folded into a representative. Their placements ALIAS
+    /// the representative's (symbol values resolve there), so the copy-job
+    /// builder skips them: the representative writes the bytes once.
     pub icf_folded: bald_folded_sections::FoldedSections,
     /// Fragment maps for SHF_MERGE inputs, indexed by the corresponding
     /// MERGE_SEC placement's otherwise-unused `offset` field.
@@ -760,6 +758,8 @@ pub struct SectionLayout<'link> {
     pub many_merge_frags: bool,
     /// Output sections that carry SHF_LINK_ORDER, with the output section their `sh_link` names.
     pub link_order_targets: Vec<LinkOrderTarget>,
+    /// A CLASS spill sorted the links again from the outputs it settled on.
+    pub link_order_relinked: bool,
     /// `.gnu.warning.SYM` records found during classification.
     pub link_warnings: Vec<LinkWarning<'link>>,
     /// (section, start, end): the linker's own contents in an output

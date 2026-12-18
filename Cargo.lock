@@ -21552,9 +21552,13 @@ dependencies = [
 name = "bald-script-class-spill"
 version = "13.0.0"
 dependencies = [
+ "bald-input-types",
+ "bald-layout-bin-ordering",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
+ "bald-script-name",
  "bald-script-sections",
 ]
 
