@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $Directory = (Resolve-Path -LiteralPath $Directory).Path
-foreach ($name in 'MD', 'MT', 'lazy', 'cold', 'warm', 'edit', 'repeat') {
+foreach ($name in 'MD', 'MT', 'lazy', 'per-file', 'cold', 'warm', 'edit', 'repeat') {
   $expected = if ($name -in 'edit', 'repeat') { 46 } else { 42 }
   $program = Join-Path $Directory "$name.exe"
   $output = & $program

@@ -1,9 +1,10 @@
 //! Experimental MSVC /GL code generation for COFF inputs.
-//! The selected backend emits one native object. Only Bald
+//! The backend emits one native object or one per /GL input with /LTCG:OFF. Only Bald
 //! writes the requested image. Nothing names a tool based on input bytes.
 mod libraries;
 mod state;
 use anyhow::{Context, Result, bail, ensure};
+use bald_c2_inputs::Mode;
 use bald_coff_archive::is_archive;
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86,
@@ -57,7 +58,6 @@ pub fn detect_thin(
         && !active
         && pe.lld_link
         && !pe.lld_mingw
-        && !pe.msvc_ltcg_off
         && pe.msvc_ltcg.is_none()
         && thin::unindexed_ir(path, data, |p| {
             bald_input_load::peek_input(context, p, bald_coff_archive::is_msvc_gl).unwrap_or(false)
@@ -179,12 +179,13 @@ fn generate<'a>(
     // codegen supplies section owners directly, including for /DEBUG.
     let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
     let (mut manifest, mut command) = if direct {
-        let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
+        let mut graph =
+            Manifest::new(machine, request.common.shared, request.gc_sections && !pe.msvc_ltcg_off, incremental);
         if link.is_none() {
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
-            if pe.debug && !incremental {
+            if pe.debug && !incremental && !pe.msvc_ltcg_off {
                 graph.full_debug();
             }
             graph.optional(&pe.include_optional, &pe.include_glob)?;
@@ -351,8 +352,45 @@ fn generate<'a>(
             kinds: &mut kinds,
         };
         let one_shot = context.storage().is_one_shot();
-        let result = bald_c2_driver::generate(work.path(), &graph.finish(), link, one_shot, &mut resolver, phase)?;
+        let mut manifest = graph.finish();
+        if pe.msvc_ltcg_off {
+            Mode::Select.apply(&mut manifest)?;
+        } else if pe.msvc_ltcg_status && link.is_none() {
+            Mode::Status.apply(&mut manifest)?;
+        }
+        let result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
         let mut selected = promote(&result.selection, datas, &mut kinds)?;
+        if pe.msvc_ltcg_off {
+            ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
+            ensure!(!eager || !selected.conversions.is_empty(), "no /GL inputs selected for /LTCG:OFF");
+            let requests = selected.conversion_inputs(datas)?;
+            let converted = bald_c2_driver::batches::run(par, &requests, |modules| {
+                let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
+                let batch = Manifest::conversions(machine, modules)?;
+                let inputs = modules.iter().map(|&(_, bytes)| bytes);
+                let objects = bald_c2_driver::convert(dir.path(), batch, inputs, one_shot).with_context(|| {
+                    let mut paths = modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
+                    paths.dedup();
+                    format!("converting {}", paths.join(", "))
+                })?;
+                for object in &objects {
+                    ensure!(
+                        bald_pe_library_machine::coff_data_machine(object) == Some(machine),
+                        "invalid converted COFF"
+                    );
+                }
+                Ok(objects)
+            })?;
+            selected.convert(datas, converted)?;
+            for (i, object) in selected.converted.drain(..) {
+                datas[i] = context.storage().retain(object).as_slice();
+                modes[i].lazy = false;
+                kinds[i] = Kind::Native;
+            }
+            phase("pe-c2-convert");
+        } else {
+            ensure!(selected.conversions.is_empty(), "unexpected /GL conversion request");
+        }
         for (slot, offsets) in std::mem::take(&mut selected.thin) {
             if let Some(members) = thin.forced(slot, datas[slot], offsets)? {
                 selected.members.push((slot, members));
@@ -393,7 +431,7 @@ fn generate<'a>(
             "invalid MSVC LTCG output"
         );
     } else {
-        ensure!(!eager, "MSVC LTCG did not produce generated.iobj");
+        ensure!(!eager || pe.msvc_ltcg_off, "MSVC LTCG did not produce generated.iobj");
     }
     for i in selected.objects {
         ensure!(modes[i].lazy, "C2 selected a non-lazy object");
@@ -403,6 +441,7 @@ fn generate<'a>(
     // first input scan. Even an empty code-generation result must remove
     // those temporary objects before native extraction.
     if !lazy
+        && !pe.msvc_ltcg_off
         && generated.is_none()
         && selected.members.is_empty()
         && selected.required.is_empty()
@@ -469,43 +508,4 @@ fn generate<'a>(
         prepared.defaults = bald_pe_msvc_inputs::defaults(&log)?;
     }
     Ok(prepared)
-}
-
-/// Names and input positions can change during extraction. In particular
-/// an ordinary object named *.iobj is not a compiler contribution.
-pub fn generated_index(generated: Option<&[u8]>, objects: &[bald_coff::CoffObject<'_>]) -> Option<usize> {
-    let bytes = generated?;
-    objects.iter().position(|o| std::ptr::eq(o.data, bytes))
-}
-
-/// Only a mixed strong/weak reference or a transitive alternate needs
-/// this check. Give default libraries a chance to supply real definitions.
-#[cold]
-pub fn check_required(
-    names: &[Vec<u8>],
-    objects: &[bald_coff::CoffObject<'_>],
-    imports: &[bald_coff_archive::ShortImport],
-) -> Result<()> {
-    let mut missing: rustc_hash::FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
-    for object in objects {
-        for symbol in &object.symbols {
-            if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                && (symbol.section_number != 0 || symbol.value != 0)
-                && missing.remove(object.symbol_name(symbol))
-                && missing.is_empty()
-            {
-                return Ok(());
-            }
-        }
-    }
-    for import in imports {
-        if import.import_type == bald_coff_archive::IMPORT_TYPE_CODE {
-            missing.remove(import.name.as_slice());
-        }
-        missing.remove([b"__imp_", import.name.as_slice()].concat().as_slice());
-    }
-    if let Some(name) = names.iter().find(|n| missing.contains(n.as_slice())) {
-        bail!("MSVC LTCG: unresolved external symbol {}", String::from_utf8_lossy(name));
-    }
-    Ok(())
 }

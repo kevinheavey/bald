@@ -62,3 +62,44 @@ fn mixed_archive_remaps_native_offsets_and_drops_gl_definitions() {
         );
     }
 }
+
+#[test]
+fn conversion_replaces_standalone_inputs_and_keeps_only_named_archive_members() {
+    use bald_pe_msvc_inputs::archive::promote;
+    let first = header();
+    let mut second = first.clone();
+    second[32] = 43;
+    let archive = bald_pe_implib_archive::write_named(
+        b"default.obj",
+        &[first.clone(), second.clone()],
+        &[(0, "unused.obj".into()), (1, "selected.obj".into())],
+        &[(b"first".to_vec(), 0), (b"second".to_vec(), 1)],
+    )
+    .unwrap();
+    let parsed = Archive::parse_serial(&archive).unwrap();
+    let at = parsed
+        .members
+        .iter()
+        .find_map(|(_, member)| match member {
+            Member::Coff(bytes) if *bytes == second => Some(bytes.as_ptr() as usize - archive.as_ptr() as usize),
+            Member::Coff(_) | Member::Thin(_) | Member::Import(_) | Member::Meta => None,
+        })
+        .unwrap() as u32;
+    let inputs = [first.as_slice(), archive.as_slice()];
+    let mut kinds = [Kind::Omit, Kind::Omit];
+    let records = [u32::MAX - 3, 0, 0, 33, u32::MAX - 3, 1, at, 33].map(u32::to_le_bytes);
+    let mut selection = promote(records.as_flattened(), &inputs, &mut kinds).unwrap();
+    let modules = selection.conversion_inputs(&inputs).unwrap();
+    assert_eq!(modules, [(0, first.as_slice()), (1, second.as_slice())]);
+    assert!(selection.convert(&inputs, Vec::new()).is_err());
+    selection.convert(&inputs, modules.iter().map(|(_, bytes)| vec![bytes[32]; 20]).collect()).unwrap();
+    assert_eq!(selection.converted, [(0, vec![42; 20])]);
+    let selected = Archive::parse_serial(&selection.members[0].1).unwrap();
+    assert_eq!(selected.index.len(), 1);
+    assert_eq!(selected.index[0].0, b"second");
+    assert!(selected.names.iter().any(|name| name == "selected.obj"));
+    for bad in [[0, 0, 32], [1, at + 1, 32], [2, 0, 33], [1, u32::MAX, u32::MAX]] {
+        let row = [u32::MAX - 3, bad[0], bad[1], bad[2]].map(u32::to_le_bytes);
+        assert!(promote(row.as_flattened(), &inputs, &mut kinds).is_err());
+    }
+}

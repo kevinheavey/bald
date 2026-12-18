@@ -13,7 +13,6 @@ type Name = Rc<[u8]>;
 
 pub mod owners;
 pub mod reuse;
-pub mod version;
 
 struct Definition {
     module: u32,

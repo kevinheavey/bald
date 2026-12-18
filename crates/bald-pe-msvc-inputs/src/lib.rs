@@ -4,7 +4,7 @@ pub mod manifest;
 pub mod pair;
 pub mod thin;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 /// LINK discovers /DEFAULTLIB directives inside the compiler IR. The
 /// generated object drops them. Replay searched library names through
@@ -26,6 +26,45 @@ pub fn defaults(log: &[u8]) -> Result<Vec<String>> {
         libraries.push(format!("/defaultlib:{name}"));
     }
     Ok(libraries)
+}
+
+/// Names and input positions can change during extraction. In particular
+/// an ordinary object named *.iobj is not a compiler contribution.
+pub fn generated_index(generated: Option<&[u8]>, objects: &[bald_coff::CoffObject<'_>]) -> Option<usize> {
+    let bytes = generated?;
+    objects.iter().position(|o| std::ptr::eq(o.data, bytes))
+}
+
+/// Only a mixed strong/weak reference or a transitive alternate needs
+/// this check. Give default libraries a chance to supply real definitions.
+#[cold]
+pub fn check_required(
+    names: &[Vec<u8>],
+    objects: &[bald_coff::CoffObject<'_>],
+    imports: &[bald_coff_archive::ShortImport],
+) -> Result<()> {
+    let mut missing: rustc_hash::FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
+    for object in objects {
+        for symbol in &object.symbols {
+            if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                && (symbol.section_number != 0 || symbol.value != 0)
+                && missing.remove(object.symbol_name(symbol))
+                && missing.is_empty()
+            {
+                return Ok(());
+            }
+        }
+    }
+    for import in imports {
+        if import.import_type == bald_coff_archive::IMPORT_TYPE_CODE {
+            missing.remove(import.name.as_slice());
+        }
+        missing.remove([b"__imp_", import.name.as_slice()].concat().as_slice());
+    }
+    if let Some(name) = names.iter().find(|n| missing.contains(n.as_slice())) {
+        bail!("MSVC LTCG: unresolved external symbol {}", String::from_utf8_lossy(name));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

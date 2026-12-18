@@ -524,6 +524,9 @@ pub fn parse_options<'arg>(
     if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
         bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
     }
+    if state.pe.msvc_ltcg.is_some() && state.pe.msvc_ltcg_off {
+        bail!("/LTCG:OFF requires the automatic MSVC per-object compiler");
+    }
     if state.pe.msvc_ltcg.is_some() && (!state.pe.lld_link || state.pe.lld_mingw) {
         bail!("MSVC LTCG requires the MSVC-style PE driver");
     }

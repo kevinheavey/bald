@@ -27,7 +27,7 @@ jobs:
       - uses: ./.github/actions/pinned-windows
       # MSVC LTCG is independent of the optional LLVM LTO adapter.
       - run: cargo build --locked --profile ci-test -p bald-pe --no-default-features
-      - run: cargo test --locked --profile ci-test -p bald-c2 --lib
+      - run: cargo test --locked --profile ci-test -p bald-c2 -p bald-c2-toolset --lib
       - run: cargo test --locked --profile ci-test -p bald-c2-driver --lib
       - run: cargo test --locked --profile ci-test -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
         env:
@@ -75,6 +75,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: bald-pe
+      - name: Check the target-specific compiler validation path
+        shell: pwsh
+        run: |
+          if ('${{ matrix.target }}' -eq 'arm64') {
+            $env:PYTHONPATH = Join-Path $env:RUNNER_TEMP 'ltcg-emulator'
+            $requirements = Join-Path $env:RUNNER_TEMP 'ltcg-emulator.txt'
+            'unicorn==2.1.4 --hash=sha256:d7107500c64ce5c168fbff6bef9485b5db1350050036f4cea568650cf8bdbdf5' |
+              Set-Content -LiteralPath $requirements -Encoding ascii
+            python -m pip install '--only-binary=:all:' --require-hashes --no-deps --target $env:PYTHONPATH -r $requirements
+            if ($LASTEXITCODE) { throw 'Failed to install the ARM64 entry point emulator' }
+          }
+          & './scripts/validate-msvc-c2.ps1' -Bald 'target/ci-test/bald-pe.exe'
       - name: Build C++ images and check the machine, PDB and incremental state
         run: |
           if ($env:VSCMD_ARG_TGT_ARCH -ne '${{ matrix.target }}') { throw 'Wrong target toolchain' }
@@ -133,6 +145,8 @@ jobs:
       - run: cargo test --locked --profile ci-test -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
         env:
           BALD_TEST_PE_EXE: ${{ github.workspace }}/target/ci-test/bald-pe.exe
+      - name: Check the native ARM64 compiler validation path
+        run: ./scripts/validate-msvc-c2.ps1 -Bald target/ci-test/bald-pe.exe
       - name: Check native ARM64 C2 with the pinned and newest ARM64 tools
         run: ./scripts/ci/windows-ltcg-arm64.ps1 target/ci-test/bald-pe.exe
       - if: failure()

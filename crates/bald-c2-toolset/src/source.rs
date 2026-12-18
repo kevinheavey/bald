@@ -1,5 +1,5 @@
 //! C2 takes filenames, while Bald's input graph describes byte snapshots.
-use super::wide;
+use super::verify::wide;
 use anyhow::{Context, Result};
 use bald_c2_inputs::Unit;
 use bald_c2_inputs::resolver::Originals;
@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
-pub(super) struct Source {
+pub struct Source {
     pub path: Vec<u16>,
     _guard: Option<File>,
     pub staged: Option<memmap2::Mmap>,

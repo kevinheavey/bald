@@ -2,7 +2,7 @@
 use crate::manifest::gl;
 use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
 /// Keep only the native members of mixed archives in the final link.
@@ -23,12 +23,61 @@ pub fn classify(data: &[u8], machine: &mut Option<u16>) -> Result<Kind> {
 
 #[derive(Default)]
 pub struct Selection {
+    pub conversions: Vec<(usize, std::ops::Range<usize>)>,
+    pub converted: Vec<(usize, Vec<u8>)>,
     pub members: Vec<(usize, Vec<u8>)>,
     pub objects: Vec<usize>,
     pub thin: Vec<(usize, FxHashSet<usize>)>,
     pub required: Vec<Vec<u8>>,
     pub import_roots: Vec<String>,
     pub optional: Vec<Vec<u8>>,
+}
+
+impl Selection {
+    /// Preserve standalone input positions and archive member names. Only
+    /// chosen IR goes through the per-file compiler. An unused member can
+    /// be incompatible with the selected toolset.
+    pub fn conversion_inputs<'a>(&self, inputs: &[&'a [u8]]) -> Result<Vec<(usize, &'a [u8])>> {
+        self.conversions
+            .iter()
+            .map(|(slot, range)| {
+                let input = inputs.get(*slot).context("invalid /GL object number")?;
+                ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
+                let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
+                Ok((*slot, bytes))
+            })
+            .collect()
+    }
+
+    pub fn convert(&mut self, inputs: &[&[u8]], objects: Vec<Vec<u8>>) -> Result<()> {
+        ensure!(objects.len() == self.conversions.len(), "missing /GL conversion result");
+        let mut archives = BTreeMap::<usize, FxHashMap<usize, (usize, Vec<u8>)>>::new();
+        for ((slot, range), object) in self.conversions.drain(..).zip(objects) {
+            if range.start == 0 {
+                self.converted.push((slot, object));
+            } else {
+                let old = archives.entry(slot).or_default().insert(range.start, (range.len(), object));
+                ensure!(old.is_none(), "duplicate /GL conversion");
+            }
+        }
+        for (slot, mut offsets) in archives {
+            let data = *inputs.get(slot).context("invalid /GL archive number")?;
+            let archive = Archive::parse_serial(data)?;
+            let mut converted = Vec::with_capacity(offsets.len());
+            for ((header, member), name) in archive.members.into_iter().zip(archive.names) {
+                if let Member::Coff(bytes) = member
+                    && let Some((len, object)) = offsets.remove(&(bytes.as_ptr() as usize - data.as_ptr() as usize))
+                {
+                    ensure!(bytes.len() == len && gl(bytes, &mut None)?, "invalid /GL member");
+                    converted.push((header, name, object));
+                }
+            }
+            ensure!(offsets.is_empty(), "missing selected /GL member");
+            let members = converted.iter().map(|(i, n, b)| (*i, n.clone(), b.as_slice())).collect();
+            self.members.push((slot, rebuild(members, &archive.index)?));
+        }
+        Ok(())
+    }
 }
 
 /// The helper reports (input number, payload offset) pairs, never file paths.
@@ -42,6 +91,18 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
         let row = records.split_off(..8).context("truncated C2 archive selection")?;
         let i = u32::from_le_bytes(row[..4].try_into()?) as usize;
         let offset = u32::from_le_bytes(row[4..].try_into()?) as usize;
+        // Per-file code generation requests are ranges in the original
+        // snapshot, including direct inputs and selected archive members.
+        if i == (u32::MAX - 3) as usize {
+            let range = records.split_off(..8).context("truncated /GL conversion range")?;
+            let start = u32::from_le_bytes(range[..4].try_into()?) as usize;
+            let size = u32::from_le_bytes(range[4..].try_into()?) as usize;
+            let end = start.checked_add(size).context("invalid /GL range")?;
+            let bytes = inputs.get(offset).and_then(|b| b.get(start..end)).context("invalid /GL conversion range")?;
+            ensure!(gl(bytes, &mut None)?, "expected /GL conversion input");
+            out.conversions.push((offset, start..end));
+            continue;
+        }
         // Reserved input numbers carry names. An anti-dependency can
         // require an IAT slot. An optional root must stay optional after
         // the C2-generated object replaces its original archive member.

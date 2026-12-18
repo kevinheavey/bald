@@ -1,5 +1,7 @@
 //! Host-side MSVC code generation and lazy input indexing. Both share
 //! the same version checks, validated companion selection and Wine setup.
+pub mod batches;
+mod protocol;
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Resolver};
 use std::fs;
@@ -12,9 +14,8 @@ const REQUEST: &str = "@inputs.c2";
 
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn companion(error: anyhow::Error) -> Result<Command> {
-    let Some(bald_c2::UnknownPatch([a, b, c, d])) = error.downcast_ref() else { return Err(error) };
-    let name = format!("bald-c2-bc26-x64-{a}.{b}.{c}.{d}.exe");
-    let path = std::env::current_exe()?.with_file_name(name);
+    let Some(patch) = error.downcast_ref::<bald_c2_toolset::UnknownPatch>() else { return Err(error) };
+    let path = std::env::current_exe()?.with_file_name(patch.companion_name());
     if !path.is_file() {
         return Err(error);
     }
@@ -62,7 +63,7 @@ fn run_index(mut cmd: Command) -> Result<()> {
 /// enumerates their symbols. Index all unindexed IR in one private process
 /// so unused definitions and directives never enter the actual link.
 pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
-    let mut cmd = index_command(one_shot, requests)?;
+    let mut cmd = worker_command(one_shot, requests)?;
     fs::write(dir.join("requests.c2"), requests)?;
     cmd.current_dir(dir);
     run_index(cmd)?;
@@ -70,9 +71,9 @@ pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
 }
 
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn index_command(one_shot: bool, _: &[u8]) -> Result<Command> {
+fn worker_command(one_shot: bool, _: &[u8]) -> Result<Command> {
     let host = std::env::current_exe()?;
-    // Only Bald's command-line frontends implement INDEX_WORKER. Relaunching
+    // Only Bald's command-line frontends implement these workers. Relaunching
     // an arbitrary embedding application can recursively invoke the linker.
     if one_shot {
         return Ok(Command::new(host));
@@ -96,7 +97,7 @@ fn embedded_command(host: &Path) -> Result<Command> {
 }
 
 #[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
-fn index_command(_: bool, requests: &[u8]) -> Result<Command> {
+fn worker_command(_: bool, requests: &[u8]) -> Result<Command> {
     wine(u16::from_le_bytes(requests.get(4..6).context("invalid C2 index request")?.try_into()?))
 }
 
@@ -105,7 +106,7 @@ fn wine(machine: u16) -> Result<Command> {
     ensure!(!cfg!(windows), "MSVC /LTCG requires an x64 or ARM64 Windows host");
     let helper = std::env::current_exe()?.with_file_name("bald-c2.exe");
     ensure!(helper.is_file(), "MSVC /LTCG requires the Windows bald-c2.exe beside Bald");
-    let dll = bald_c2::compiler(machine)?;
+    let dll = bald_c2_toolset::compiler(machine)?;
     let mut cmd = Command::new("wine64");
     cmd.arg(helper);
     if dll.is_absolute() {
@@ -113,6 +114,39 @@ fn wine(machine: u16) -> Result<Command> {
         cmd.env("BALD_C2_DLL", format!("Z:{}", path.replace('/', "\\")));
     }
     Ok(cmd)
+}
+
+/// Use a short-lived process for a small set of independent compiler
+/// sessions. The worker has no archive index or final image path.
+pub fn convert<'a>(
+    dir: &Path,
+    mut request: Vec<u8>,
+    modules: impl ExactSizeIterator<Item = &'a [u8]>,
+    one_shot: bool,
+) -> Result<Vec<Vec<u8>>> {
+    bald_c2_inputs::Mode::Convert.apply(&mut request)?;
+    let mut cmd = worker_command(one_shot, &request)?;
+    let count = modules.len();
+    for (i, bytes) in modules.enumerate() {
+        fs::write(dir.join(format!("{i}.obj")), bytes)?;
+    }
+    fs::write(dir.join("inputs.c2"), request)?;
+    let output = cmd
+        .arg(if cfg!(windows) { CODEGEN_WORKER } else { REQUEST })
+        .current_dir(dir)
+        .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
+        .env_remove("LINK")
+        .env_remove("_LINK_")
+        .output()
+        .context("starting MSVC per-file compiler")?;
+    ensure!(
+        output.status.success(),
+        "MSVC /LTCG:OFF conversion failed ({}): {}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (0..count).map(|i| fs::read(dir.join(format!("{i}.native"))).context("missing converted MSVC object")).collect()
 }
 
 /// An explicit legacy helper still receives BC25. In-process codegen
@@ -154,7 +188,7 @@ pub fn generate(
     fs::write(dir.join("inputs.c2"), manifest)?;
     cmd.current_dir(dir).env_remove("LINK").env_remove("_LINK_").arg(request);
     let result = if manifest.starts_with(b"BC26") {
-        bald_c2_inputs::resolver::run(dir, &mut cmd, resolver)?
+        protocol::run(dir, &mut cmd, resolver)?
     } else {
         cmd.output().context("starting Windows C2 backend")?
     };

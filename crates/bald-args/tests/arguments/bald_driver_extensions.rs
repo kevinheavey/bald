@@ -188,6 +188,20 @@ fn lld_link_profile_sort_demangling_and_pseudo_relocations_default_on() {
 }
 
 #[test]
+fn msvc_ltcg_modes_do_not_silently_substitute_ordinary_codegen() {
+    let args = parse("lld-link", &["/LTCG:INCREMENTAL", "/ltcg:Status"]);
+    assert!(args.pe.msvc_c2 && args.pe.msvc_incremental_codegen && args.pe.msvc_ltcg_status);
+    let args = parse("lld-link", &["/ltcg:status", "/ltcg:incremental", "/ltcg:nostatus"]);
+    assert!(args.pe.msvc_c2 && args.pe.msvc_incremental_codegen && !args.pe.msvc_ltcg_status);
+    let args = parse("lld-link", &["/ltcg:incremental", "/ltcg:off", "/ltcg:status"]);
+    assert!(args.pe.msvc_c2 && !args.pe.msvc_incremental_codegen && !args.pe.msvc_ltcg_off);
+    for value in ["", "other", "PGI", "pgo", "pgu", "pginstrument", "pgoptimize", "pgupdate"] {
+        let mode = format!("/ltcg:{value}");
+        assert!(crate::support::driver("lld-link", [mode.as_str(), "a.obj"]).is_err(), "{mode}");
+    }
+}
+
+#[test]
 fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     let tool = std::env::current_dir().unwrap().join("link.exe");
     for mode in ["/LTCG", "/ltcg:incremental"] {
@@ -228,6 +242,8 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
         vec!["--msvc-c2=helper.exe"],
         vec![&flag, &flag],
         vec![&flag, &direct],
+        vec![&flag, "/ltcg:off"],
+        vec!["/ltcg:off", &direct],
         vec![&direct, "--cache=1"],
         vec![&flag, "--cache=1"],
     ] {

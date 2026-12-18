@@ -3,8 +3,9 @@
 The MSVC-style PE driver recognizes MSVC `/GL` objects and selected library
 members. Pass `/LTCG` to start code generation immediately. Without it, Bald
 retries input loading once when native extraction reaches a whole-program
-object. An unused indexed member does not trigger the retry. `/LTCG:OFF`
-disables automatic detection.
+object. An unused indexed member does not trigger the retry. With
+`/LTCG:OFF`, the compiler converts each selected `/GL` module to native
+COFF independently. This preserves calls across translation units.
 
 The Windows CLI loads Microsoft's `c2.dll` directly on x64 and ARM64.
 Linux Bald runs the same Rust backend in a Windows companion under Wine.
@@ -21,7 +22,7 @@ precedence for callers that already supply a backend.
 ## Direct C2 backend
 
 Use tools from a matching Visual Studio installation. Bald
-checks the [exact DLL file version](../crates/bald-c2-symbols/src/version.rs) and target
+checks the [exact DLL file version](../crates/bald-c2-toolset/src/version.rs) and target
 before loading C2. The toolset directory can stay the same across patches.
 For example, 14.44.35207 contains both tested 19.44 versions in different
 releases. Check the file with `(Get-Item $env:BALD_C2_DLL).VersionInfo.FileVersionRaw`.
@@ -80,7 +81,11 @@ running C2 19.44 in an embedded host retained 2,688 handles and 19,312 KiB
 of private memory over 96 links after warmup. Native and isolated links
 held their handle counts steady. Releasing compiler interfaces alone
 allowed replacing the inputs but left process resources behind. Exiting
-the worker reclaims them even on a compiler error.
+the worker reclaims them even on a compiler error. After this change,
+the embedded host held 95 handles at both 8 and 104 links on
+[Windows x64](https://github.com/kevinheavey/bald/actions/runs/50246515920/job/154971370363)
+and 93 at both checkpoints on
+[Windows ARM64](https://github.com/kevinheavey/bald/actions/runs/50246515920/job/154971369609).
 
 An embedded caller can replace selected `/GL` inputs as soon as `link`
 returns, including on a cache hit or a duplicate definition. The
@@ -123,32 +128,38 @@ its Wine companion returned the expected error in 1,000 repetitions of the
 same missing-symbol test and matched LINK in 300 definition comparisons.
 Treat abnormal process termination as a failed link.
 
-### Validating an installed x64 patch
+### Validating an installed patch
 
-For a trusted x64 toolset outside the table, use its Native Tools
-PowerShell environment with Python and llvm-pdbutil on PATH. Build Bald
-first. From the repository root run
+For a trusted MSVC 19.29 or later patch outside the table, open its
+Native Tools PowerShell for the intended host and target. Use x64 Bald
+with Hostx64 or ARM64 Bald with Hostarm64. Install the corresponding MSVC
+Rust target for the host, and have Python and llvm-pdbutil on PATH.
+Hostx64 targeting ARM64 also needs the Python package Unicorn 2.1.4.
+Build Bald first, then run this from the repository root.
 
 ```powershell
-$env:BALD_C2_DLL = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\c2.dll'
 ./scripts/validate-msvc-c2.ps1 -Bald $bald
 & $bald --flavor lld-link /LTCG /out:app.exe main.obj helper.obj
 ```
 
-The script builds a temporary Rust companion restricted to the installed
-DLL's four version fields and x64. It exercises the private interface in a child process, comparing
-with LINK and testing weak symbols, archives, C++ runtimes, bigobj and
-PDBs. It then tests normal `/LTCG` discovery with an isolated copy of Bald.
-Only after both runs succeed does it install `bald-c2-bc26-x64-<version>.exe`
-beside the specified Bald executable. This location must be writable during
-validation and trusted at link time. For a new x64 patch Bald checks only
-this location for an exact match. Built-in versions always run in process.
-No link command changes are needed.
+The script builds a temporary Rust companion restricted to the host,
+target and four compiler version fields. It checks generated code, PDBs
+and normal discovery with an isolated copy of Bald. The x64 suite also
+tests weak symbols, archives, C++ runtimes and bigobj. The x86 and ARM64
+suites check incremental generation, lazy inputs, per-file code generation
+and C++ runtime images. For Hostx64 targeting ARM64 the script emulates
+the CRT-free entry and checks the C++ images and their debug records.
+The CI suite also runs those images on Windows on Arm.
 
-The companion keeps the private compiler interface in a child process.
-Validation covers the cases in the probe. New compiler interfaces and
-database layouts may require source changes. Repeat validation after
-updating to another unlisted patch.
+Only after the checks pass does the script install the companion beside
+Bald. This directory must be writable during validation and trusted at
+link time. The filename is `bald-c2-bc26-<platform>-<version>.exe`.
+Hostx64 uses `x64`, `x86` or `arm64`. Hostarm64 uses `arm64-native`.
+Bald checks only that location for an exact match. The validated
+companion keeps the private compiler interface in a child process.
+Built-in versions keep the normal compiler path. Repeat validation
+after updating to another unlisted patch. Changes to compiler interfaces
+or database layouts may require source changes.
 
 ### How it works
 
@@ -196,6 +207,37 @@ updating to another unlisted patch.
    BC25 and LINK backends require incremental generation for debug links.
    Bald resolves libraries, applies final section GC and writes the
    requested image and PDB.
+
+### Per-file compilation and progress
+
+Microsoft LINK implements `/LTCG:OFF` on `/GL` inputs by invoking its
+CVTCIL converter for each selected module. Bald uses
+[C2's per-file interface](../crates/bald-c2/src/windows/convert.rs)
+directly. It performs the library search once and sends the selected
+objects to at most four workers at a time because C2 also runs its own
+threads. Each worker handles up to eight independent compiler sessions
+before exiting to release process-scoped resources. Conversions that
+share a `/Zi` compiler PDB run serially in the same queue. Bald compares
+type-server GUIDs, so different paths to the same PDB cannot put it in
+two queues. For an unfamiliar type stream, all potential type-server
+users share a queue. Known embedded streams can still run in parallel.
+Results are collected in input order, so scheduling cannot decide which
+COMDAT wins. Calls between source files use the ordinary ABI. The PE
+linker receives individual native objects with the original directives,
+archive member names and debug sections. No combined IOBJ or IPDB is
+written, even with `/LTCGOUT`.
+An unused indexed archive member requires no conversion. This mode
+requires the same MSVC compiler as the inputs and the automatic backend.
+
+Use `/LTCG:STATUS` to print progress percentages from C2. The default
+is `/LTCG:NOSTATUS`. Both enable combined compilation and preserve an
+existing `/LTCG:INCREMENTAL` request. A later `/LTCG:OFF` disables
+combined compilation. Changing just the progress setting leaves the
+release reuse key unchanged. The command-line compiler reports progress
+as it runs. Worker output is collected at the end of the request.
+
+Rebuild older BC26 companions to use these options. Their manifest
+readers reject the extended mode byte.
 
 ### Incremental code generation
 
@@ -414,6 +456,9 @@ accepts bigobj input and can generate bigobj debug objects per module.
 
 ### Direct backend limits
 
+- MSVC profile-guided generation and optimization are unsupported.
+  Bald diagnoses legacy `/LTCG:PGINSTRUMENT`, `/LTCG:PGOPTIMIZE` and
+  `/LTCG:PGUPDATE` requests and their short forms.
 - The compiler ABI is undocumented. A crash inside C2 can terminate the
   Windows CLI. Embedded and Wine links isolate C2 in a worker.
   There is no automatic fallback to LINK.
@@ -519,7 +564,9 @@ python scripts/probe-msvc-ltcg.py --bald target\debug\bald-pe.exe --backend "$li
 ```
 
 On x64 automatic `/LTCG` also tests weak externals, conflicting
-definitions, library discovery and reuse across edits. Add `--runtime`
+definitions, library discovery and reuse across edits. The per-file
+probe compares the entry point with LINK and checks that combined
+compilation can still fold the call chain. Add `--runtime`
 for CRT startup, delayed imports and mixed C++ templates with RTTI and
 shared inline storage. Add `--bigobj`
 with `--pdbutil` to compile 34,000 functions across 17 `/GL /Z7` modules,
@@ -557,10 +604,10 @@ private directory, verifies the VSIX hashes and prepends it to PATH
 for the direct C2 tests. The installed CRT headers, libraries and SDK
 remain in use.
 
-For x86 and ARM64 select the corresponding Hostx64 target directory
-and matching launcher, install Unicorn 2.1.4 in the Python environment,
-and use `--pdbutil` without `--rounds` or `--runtime`. In those modes the
-probe executes just the CRT-free entry in Unicorn.
+For x86 and ARM64 select matching target tools and use `--pdbutil`
+without `--rounds` or `--runtime`. Windows runs x86 and native ARM64
+entries directly. On Linux and with Hostx64 targeting ARM64 install
+Unicorn 2.1.4 in the Python environment to emulate the CRT-free entry.
 
 To exercise the target CRT, select the matching tools and x86 or ARM64
 libraries in a Visual Studio cross tools prompt. Build into a new directory
@@ -574,7 +621,8 @@ python scripts/probe-msvc-ltcg.py --bald "$bald" --direct-c2 --pdbutil llvm-pdbu
 The Windows workflow runs the x86 images on Windows Server 2025 and
 transfers only the ARM64 test executables to Windows 11 on Arm. Both
 sets cover a C++ caller with the dynamic and static CRT, a lazy
-`/start-lib` input and incremental links with a static library. The
+`/start-lib` input, per-file conversion and incremental links with
+a static library. The
 [native ARM64 job](../scripts/ci/windows-ltcg-arm64.ps1) also builds
 and runs this suite with the ARM64 linker and native compiler.
 Replacing a member changes the expected sum

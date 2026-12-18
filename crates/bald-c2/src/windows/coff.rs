@@ -2,7 +2,7 @@
 //! and relocations refer to them. Use explicit little-endian field offsets
 //! rather than casting potentially unaligned COFF records to Rust types.
 use super::{Interface, Ptr};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 const HEADER: usize = 40;
 
 fn put(bytes: &mut [u8], at: usize, n: u32) {
@@ -33,19 +33,31 @@ fn append(section: Ptr, slot: usize, bytes: &mut Vec<u8>, expected: usize) -> Re
     })?
 }
 
+pub(super) enum Directives<'a> {
+    Append(&'a [u8]),
+    Separate(&'a [u8]),
+}
+
 pub(super) fn write(
     image: Ptr,
     machine: u16,
-    directives: &[u8],
+    options: Directives<'_>,
     timestamp: u32,
     omit_types: bool,
     owners: &mut bald_c2_symbols::owners::Owners,
 ) -> Result<Vec<u8>> {
     let count = image.value(4)?;
     let symbols = image.value(7)?;
-    let big = count > 0xfeff;
+    // CVTCIL leaves the input directives with the module. Append a
+    // section at the end so all compiler section numbers stay valid.
+    let (directives, separate) = match options {
+        Directives::Append(d) => (d, &[][..]),
+        Directives::Separate(d) => (&[][..], d),
+    };
+    let section_count = count.checked_add(u32::from(!separate.is_empty())).context("too many C2 sections")?;
+    let big = section_count > 0xfeff;
     let header = if big { 56 } else { 20 };
-    let start = header + HEADER * count as usize;
+    let start = header + HEADER * section_count as usize;
     let width = if big { 20 } else { 18 };
     let mut offset = start;
     let symbol_bytes = symbols as usize * width;
@@ -107,6 +119,14 @@ pub(super) fn write(
         sections.push(section);
     }
     ensure!(added || directives.is_empty(), "missing directive section");
+    if !separate.is_empty() {
+        let at = start - HEADER;
+        headers[at..at + 8].copy_from_slice(b".drectve");
+        put(&mut headers, at + 16, u32::try_from(separate.len())?);
+        put(&mut headers, at + 20, u32::try_from(offset)?);
+        put(&mut headers, at + 36, 0x0010_0a00);
+        offset += separate.len();
+    }
     let table = u32::try_from(offset)?;
     put(&mut headers, if big { 8 } else { 4 }, timestamp);
     if big {
@@ -116,12 +136,12 @@ pub(super) fn write(
         headers[12..28].copy_from_slice(&[
             0xc7, 0xa1, 0xba, 0xd1, 0xee, 0xba, 0xa9, 0x4b, 0xaf, 0x20, 0xfa, 0xf6, 0x6a, 0xa4, 0xdc, 0xb8,
         ]);
-        put(&mut headers, 44, count);
+        put(&mut headers, 44, section_count);
         put(&mut headers, 48, table);
         put(&mut headers, 52, symbols);
     } else {
         short(&mut headers, 0, machine);
-        short(&mut headers, 2, count as u16);
+        short(&mut headers, 2, section_count as u16);
         put(&mut headers, 8, table);
         put(&mut headers, 12, symbols);
     }
@@ -200,6 +220,7 @@ pub(super) fn write(
         }
         append(*section.handle, 12, &mut bytes, section.relocations)?;
     }
+    bytes.extend_from_slice(separate);
     debug_assert_eq!(bytes.len(), offset);
     bytes.extend_from_slice(&symtab);
     bytes.extend_from_slice(&strings);
