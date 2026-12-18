@@ -8785,3 +8785,20 @@ fn forward_divisor_in_data_and_output_alignment_waits_for_its_value() {
         assert_eq!(contents(&exe, ".data"), [1, 0, 0, 0, 3, 0, 0, 0], "{flavor}");
     }
 }
+
+/// A script can make `.interp` NOBITS. Bald panicked copying the interpreter
+/// path into its empty file range; LLD writes no path there.
+#[test]
+fn lld_nobits_interp_links() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n");
+    for (name, kind) in [("noload", "(NOLOAD)"), ("typed", "(TYPE = SHT_NOBITS)")] {
+        let exe = link_ok(
+            &t,
+            &format!("nobits_interp_{name}"),
+            &format!("SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .interp {kind} : {{ *(.interp) }} .text : {{ *(.text) }} }}\n"),
+            &["-flavor", "ld.lld", "--no-fork", "-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"],
+        );
+        assert!(section_table(&exe).iter().any(|s| s.0 == ".interp"), "{name}");
+    }
+}

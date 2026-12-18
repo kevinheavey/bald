@@ -614,7 +614,8 @@ pub fn write_symbol_payloads(
     if !symbol_range.is_empty() && bytes.len() != symbol_range.len() {
         return Err(bald_error::internal("internal error: dynamic-symbol table size changed during emission"));
     }
-    if let Some((range, interp_path)) = interp {
+    // A script can make `.interp` NOBITS: LLD then writes no path.
+    if let Some((range, interp_path)) = interp.filter(|(range, _)| !range.is_empty()) {
         out[range].copy_from_slice(interp_path.as_bytes());
     }
     if !string_range.is_empty() {
