@@ -2,7 +2,7 @@ import DynWriterMir
 import RelrStore
 
 /-!
-Each MIR-derived store must have the correct physical range, containing
+Each modeled store must have the correct physical range, containing
 precisely its bytes in ELF64 little-endian field order. The independent
 specification below derives each nonterminal link from the length of the
 actual auxiliary stream. It groups the definition name with its parents.

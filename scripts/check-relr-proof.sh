@@ -103,10 +103,7 @@ prepare_mir() {
 }
 
 check_dynamic_mir() {
-    python3 verification/proof_mir.py bald-output-dyn-meta "$out/dyn-writer.mir"
-    python3 verification/dyn_writer.py --mir "$out/dyn-writer.mir" --check --native
-    python3 verification/proof_mir.py bald-layout-dyn-strings "$out/dyn-layout.mir"
-    python3 verification/dyn_layout.py --mir "$out/dyn-layout.mir" --check
+    python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
     python3 verification/dyn_requirements.py
     python3 verification/dyn_emit.py --check

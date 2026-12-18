@@ -1,13 +1,8 @@
 """Compare the compiled version routines with Lean, then change one Rust operation at a time."""
-import json
-from pathlib import Path
 import subprocess
-import tempfile
 
-from link_probe import artifacts
+from native_mutations import HERE, ROOT, compare, compiler
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
 SOURCE = ROOT / "crates/bald-elf-replace-dynsym/src/imports.rs"
 
 EDITS = [
@@ -33,43 +28,13 @@ EDITS = [
 ]
 
 
-def compiler():
-    crate = "bald-elf-replace-dynsym"
-    events = subprocess.check_output(
-        ["cargo", "build", "--locked", "--lib", "-p", crate, "--message-format=json-render-diagnostics"],
-        cwd=ROOT, text=True,
-    )
-    names = {"bald_elf_replace_elf", "bald_elf_replace_image", "bald_elf_types", "rustc_hash"}
-    outputs = [e for e in map(json.loads, events.splitlines()) if e["reason"] == "compiler-artifact"]
-    libs, deps = artifacts(names, consumer=crate.replace("-", "_"), events=outputs)
-    flags = ["rustc", "--edition=2024", "-Aunused", *(f"-Ldependency={p}" for p in sorted(deps))]
-    for name, path in libs.items():
-        flags.extend(["--extern", f"{name}={path}"])
-    return flags
-
-
 def main():
-    flags = compiler()
+    flags = compiler("bald-elf-replace-dynsym", {
+        "bald_elf_replace_elf", "bald_elf_replace_image", "bald_elf_types", "rustc_hash",
+    })
     expected = subprocess.check_output(["lean", "-DwarningAsError=true", "--run", HERE / "DynRequirementsReplay.lean"])
-    source = SOURCE.read_text()
     probe = (HERE / "dyn_requirements_probe.rs").read_text()
-    with tempfile.TemporaryDirectory() as scratch:
-        src, exe = Path(scratch) / "probe.rs", Path(scratch) / "probe"
-
-        def run(body):
-            src.write_text(body + "\n" + probe)
-            subprocess.run([*flags, src, "-o", exe], check=True)
-            return subprocess.check_output([exe], timeout=30)
-
-        actual = run(source)
-        if actual != expected:
-            raise ValueError(f"version record mismatch {expected!r} != {actual!r}")
-        for before, after in EDITS:
-            if source.count(before) != 1:
-                raise ValueError(f"review version mutation site {before}")
-            if run(source.replace(before, after)) == expected:
-                raise ValueError(f"undetected version mutation {before}")
-    print(f"Checked the version record and rejected {len(EDITS)} compiled mutations")
+    compare(flags, SOURCE.read_text(), EDITS, expected, render=lambda body: body + "\n" + probe)
 
 
 if __name__ == "__main__":

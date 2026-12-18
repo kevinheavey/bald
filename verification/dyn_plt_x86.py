@@ -8,7 +8,7 @@ import tempfile
 
 from dyn_emit import Slice, constant, definition, pod
 from dyn_ifunc import sections
-from dyn_writer import ROOT, check, declarations, graphs
+from proof_mir import ROOT, check, declarations, graphs
 from proof_mir import emit_mir
 
 DEST = Path(__file__).with_name("DynPltX86Mir.lean")

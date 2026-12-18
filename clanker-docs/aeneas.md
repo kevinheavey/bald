@@ -37,6 +37,10 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   control graph. [Imports.lean](../verification/aeneas/control/Imports.lean)
   checks the types, operators, constants and argument positions that the
   standalone index and strength rules rely on.
+* The [version layout](dyn-layout.md) checks cover assignment, strength
+  and provider selection. [Writer.lean](../verification/aeneas/control/Writer.lean)
+  proves byte equality for all five record constructors given their
+  field values and checks the branches and strides in the Rust loops.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

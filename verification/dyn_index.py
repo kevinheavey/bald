@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from dyn_writer import graphs
+from proof_mir import graphs
 from proof_mir import emit_mir
 from proof_mir import check
 

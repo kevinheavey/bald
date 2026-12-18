@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from dyn_flow import walk
-from dyn_writer import declarations, graphs
+from proof_mir import declarations, graphs
 from proof_mir import emit_mir
 from proof_mir import ROOT, check
 

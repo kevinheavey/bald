@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from dyn_backend import branch, digest
-from dyn_writer import ROOT, check, graphs
+from proof_mir import ROOT, check, graphs
 from link_probe import artifacts
 from proof_mir import emit_mir
 

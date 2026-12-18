@@ -26,14 +26,15 @@ including hidden bits, and recovers the supplied version indices in order.
 
 ## Connection to Rust
 
-[The translator](../verification/dyn_writer.py) reads dev MIR from Rust
-1.100.0. It projects the record constructors, field sources, terminal
-branches, size arithmetic and write ranges. The ABI record order and
-widths come from the C-layout declarations in `bald-elf-abi`. The input
-field positions come from `bald-layout-types`. A fingerprint checks the
-reviewed control flow and the remaining data transfers, including loop
-backedges, range checks and conversions. The result must match
-[the generated Lean program](../verification/DynWriterMir.lean).
+[Writer.lean](../verification/aeneas/control/Writer.lean) reads the typed
+operands from Aeneas. For arbitrary input records it proves that the five
+Rust constructors, interpreted in field order as little-endian PODs,
+produce the bytes in [the store contract](../verification/DynWriterMir.lean).
+It separately checks field projections, count and size calculations,
+last-element branches, bounds checks and copy strides. The graph digest
+guards the rest of the selected bodies. This is a proof of the constructors
+with checks on the enclosing loops. It assumes that the Rust iterators
+and conversions supply the stated field values.
 
 The proof trusts the translation, the compiler, slice traversal, the
 integer-offset getters, the section lookup contract and little-endian
@@ -63,20 +64,19 @@ that arbitrary version scripts yield the intended records.
   [Lean replay](../verification/DynWriterReplay.lean) supplies all
   expected bytes. Sixteen one-byte-short section reservations must fail
   without modifying the failed section or its suffix.
-* Eleven MIR mutations must each change the projection and fail the
-  fingerprint. In a separate run, regenerating Lean from three mutants
-  without the fingerprint also broke the corresponding copy proofs.
-  These changed the Vernaux flags source to the index, shortened a
-  parent next link to four bytes and reversed the terminal Verdef branch.
+* [The native replay](../verification/dyn_writer_native.py) also compiles
+  fifteen variants of the writer. Each must return normally and produce
+  different bytes. Edits include swapping flags and indices, changing
+  the parent stride and reversing the terminal Verdef branch.
 
+Run [the Aeneas checks](aeneas.md) for the constructors and control flow.
 With `RelrCodec` and `RelrStore` built on `LEAN_PATH`, reproduce with
 
 ```sh
 cargo test --locked -p bald-layout-dyn-strings --lib version_probe
-cargo rustc --locked --lib -p bald-output-dyn-meta -- --emit="mir=$LEAN_PATH/dyn-writer.mir"
 (cd verification && lean -DwarningAsError=true -o "$LEAN_PATH/DynWriterMir.olean" DynWriterMir.lean &&
  lean -DwarningAsError=true -o "$LEAN_PATH/DynWriter.olean" DynWriter.lean)
-python3 verification/dyn_writer.py --mir "$LEAN_PATH/dyn-writer.mir" --check --native
+python3 verification/dyn_writer_native.py
 ```
 
 ## Replacement encoder

@@ -13,7 +13,7 @@ import struct
 import subprocess
 import tempfile
 
-from dyn_writer import graphs, declarations
+from proof_mir import graphs, declarations
 from proof_mir import emit_mir
 from proof_mir import ROOT, check
 

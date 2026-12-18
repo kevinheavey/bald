@@ -31,6 +31,17 @@ def functions(text):
     return funcs
 
 
+def graphs(raw):
+    return {h.split("(")[0][3:]: g for h, g in functions(raw).items() if h.startswith("fn ")}
+
+
+def declarations(crate, name, pod=False):
+    src = (ROOT / f"crates/bald-{crate}/src/lib.rs").read_text()
+    m = re.search(rf"pub struct {name} \{{(.*?)\n\}}", src, re.S)
+    check(m and (not pod or src[:m.start()].endswith("#[repr(C)]\n")), name)
+    return re.findall(r"^    pub (\w+): (\w+)", m[1], re.M)
+
+
 def emit_mir(package, path):
     if directory := os.environ.get("BALD_MIR_DIR"):
         files = list(Path(directory).glob(f"{package}.*.mir"))
