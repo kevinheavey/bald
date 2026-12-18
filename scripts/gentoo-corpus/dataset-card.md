@@ -143,6 +143,12 @@ and `--help` and loads every shared library with `RTLD_NOW`, in a read-only
 sandbox without network, comparing exit status and output with the reference
 linker's:
 
+Some binary packages saved the build machine's kernel release in their
+recorded ebuild environment (`metadata/environment.bz2`, from Gentoo's
+`linux-info` eclass). Those packages are published with the value replaced
+by `<kernel-release>` and their `Manifest` updated; their installed files
+are unchanged.
+
 ```sh
 uv run fetch-case.py --base "$base" --out corpus --package {runtime_example}
 python3 replay.py --store corpus/store --linker /path/to/linker --keep-outputs corpus/mine corpus/cases
@@ -200,7 +206,10 @@ Every input file was installed by a Gentoo package or produced while building
 one. `invocations.parquet` names each input's owning package (`owner`), and
 `packages.parquet` gives each package's `LICENSE`. Only packages accepted by
 `ACCEPT_LICENSE="-* @FREE"` were built, and cases with an input from a package
-with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. Corresponding sources for every
+with `RESTRICT=bindist` or `RESTRICT=mirror` are excluded. Cases and runtime roots whose objects record the build
+machine's kernel release or version (`uname`, compiled into some programs'
+banners and config modules) are also left out ("embeds build-host details").
+Corresponding sources for every
 copyleft-licensed package, including every package in a published runtime
 root (the base system's packages among them), are in
 [{sources_repo_id}](https://huggingface.co/datasets/{sources_repo_id}). See

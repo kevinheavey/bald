@@ -279,6 +279,20 @@ Decisions and fixes from the pilot:
   (the reference replay passes only because LLD ignores the plugin); 1
   snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
   links on rerun.
+- **Build-host details (2026-12-18).** The builds ran on the host's kernel,
+  so packages that record `uname -r`/`uname -v` (sendmail's `obj.Linux.<release>`
+  directory, bpftune's version, configure banners in php, hdf5, opencv,
+  parrot and others, and linux-info's `KV_FULL` in binpkg environments)
+  carried the host kernel release into dataset v2. `scan-host-details.py`
+  scans every store object (through compression, tar and ar members and
+  compressed ELF sections) for the kernel release and version, hostname,
+  addresses and corpus directory; `build-dataset.py` refuses to publish an
+  unscanned object or one with a hit. Cases using such objects (about 200 of
+  317,000) and runtime roots whose installed files have them (61 of 8,400)
+  are excluded; binpkgs whose only hit is the saved environment are
+  republished with the value replaced and their Manifest updated (1,500
+  runtime roots depend on such a dbus). No object had the hostname or an
+  address: the containers had their own hostnames.
 - **Replay after passes 4-7 (2026-12-18).** 334,000 Bald replays. 97,000 are
   AMDGPU device-code links from ROCm (rocBLAS 91,500, rocSOLVER 4,000): Bald
   links no AMDGPU (`unsupported machine 224`, or `--lto-CGO<n>`, which it

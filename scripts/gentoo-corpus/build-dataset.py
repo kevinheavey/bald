@@ -180,6 +180,110 @@ def restrict_tokens(value: str) -> set[str]:
     return {t for t in value.replace("(", " ").replace(")", " ").split() if not t.endswith("?")}
 
 
+def load_host_scan():
+    spec = importlib.util.spec_from_file_location(
+        "scan_host_details", Path(__file__).resolve().parent / "scan-host-details.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+HOST = load_host_scan()
+# Digests scan-host-details.py checked, and digest → {(needle, location)}.
+HOST_SCANNED: set[str] = set()
+HOST_HITS: dict[str, set] = {}
+_SCRUBBED: dict[str, tuple[str, int]] = {}
+
+
+def host_case(rec: dict, inputs: list[dict]) -> bool:
+    """Whether a case's metadata or inputs carry build-host details."""
+    if any(i["sha256"] in HOST_HITS for i in inputs):
+        return True
+    text = json.dumps(rec).encode()
+    return any(v in text for v in HOST.NEEDLES.values())
+
+
+def metadata_only(hits: set) -> bool:
+    """Whether every hit in a binpkg is in its metadata (the saved ebuild
+    environment), which runtime roots never unpack."""
+    return all(re.fullmatch(r"[0-9a-f]{12}![^!]+/metadata\.tar\.[a-z0-9]+!.*", loc) for _, loc in hits)
+
+
+def scrub_gpkg(data: bytes) -> bytes:
+    """A gpkg with build-host details in metadata.tar.* replaced by
+    placeholders and its Manifest entry updated to match."""
+    import bz2
+    import io
+    import zstandard
+
+    def sub(b: bytes) -> bytes:
+        for k, v in HOST.NEEDLES.items():
+            b = b.replace(v, f"<{k}>".encode())
+        return b
+
+    outer = tarfile.open(fileobj=io.BytesIO(data))
+    members = [(m, outer.extractfile(m).read() if m.isfile() else None) for m in outer.getmembers()]
+    changed: dict[str, bytes] = {}
+    for m, body in members:
+        if not m.name.endswith("/metadata.tar.zst"):
+            continue
+        inner = tarfile.open(fileobj=io.BytesIO(zstandard.ZstdDecompressor().decompressobj().decompress(body)))
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w", format=inner.format) as w:
+            for im in inner.getmembers():
+                c = inner.extractfile(im).read() if im.isfile() else None
+                if c is not None:
+                    c = bz2.compress(sub(bz2.decompress(c))) if im.name.endswith(".bz2") else sub(c)
+                    im.size = len(c)
+                w.addfile(im, io.BytesIO(c) if c is not None else None)
+        changed[m.name] = zstandard.ZstdCompressor(level=19).compress(buf.getvalue())
+    for m, body in members:
+        if m.name.endswith("/Manifest"):
+            text = body.decode()
+            if "BEGIN PGP" in text:
+                raise SystemExit("signed gpkg Manifest: cannot rewrite metadata")
+            lines = []
+            for line in text.splitlines():
+                f = line.split()
+                name = next((n for n in changed if n.endswith("/" + f[1])), None) if len(f) > 1 else None
+                if f and f[0] == "DATA" and name:
+                    new = changed[name]
+                    line = (f"DATA {f[1]} {len(new)} BLAKE2B {hashlib.blake2b(new).hexdigest()}"
+                            f" SHA512 {hashlib.sha512(new).hexdigest()}")
+                lines.append(line)
+            changed[m.name] = ("\n".join(lines) + "\n").encode()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=outer.format) as w:
+        for m, body in members:
+            body = changed.get(m.name, body)
+            if body is not None:
+                m.size = len(body)
+            w.addfile(m, io.BytesIO(body) if body is not None else None)
+    return buf.getvalue()
+
+
+def scrubbed_object(args, digest: str, size: int) -> tuple[str, int]:
+    """DIGEST, or a stored copy of the binpkg with build-host details removed
+    from its metadata (checked clean by the same scan)."""
+    if digest not in HOST_HITS:
+        return digest, size
+    if digest not in _SCRUBBED:
+        import zstandard
+        with open(args.store / digest[:2] / f"{digest}.zst", "rb") as f:
+            data = zstandard.ZstdDecompressor().stream_reader(f).read()
+        new = scrub_gpkg(data)
+        left = HOST.scan_bytes(new, digest[:12])
+        if left:
+            raise SystemExit(f"{digest}: build-host details left after scrubbing: {sorted(left)[:3]}")
+        tmp = args.work / "scratch" / f"scrub-{digest}.gpkg.tar"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(new)
+        _SCRUBBED[digest] = store_file(args.store, tmp)
+        tmp.unlink()
+        HOST_SCANNED.add(_SCRUBBED[digest][0])
+    return _SCRUBBED[digest]
+
+
 def load_smoke_check():
     spec = importlib.util.spec_from_file_location("smoke_check", Path(__file__).resolve().parent / "smoke-check.py")
     module = importlib.util.module_from_spec(spec)
@@ -418,6 +522,13 @@ def add_runtime(args, pkg_dirs, case_rows, exclusions, obj_users, obj_size, pkg_
             base_digest, base_size = base_object(args.store, args.work / "base", args.work / "scratch")
         own = [store_file(args.store, g) for g in gpkgs]
         dep_objs = [(cpv, *store_file(args.store, path)) for cpv, path in deps.items()]
+        host = [c for c, d in [*((done["cpv"], d) for d, _ in own), *((c, d) for c, d, _ in dep_objs)]
+                if d in HOST_HITS and not metadata_only(HOST_HITS[d])]
+        if host:
+            exclude(f"runtime: installed files embed build-host details: {host[:3]}")
+            continue
+        own = [scrubbed_object(args, d, n) for d, n in own]
+        dep_objs = [(c, *scrubbed_object(args, d, n)) for c, d, n in dep_objs]
         for digest, size in [(base_digest, base_size), *own, *[(d, s) for _, d, s in dep_objs]]:
             obj_users[digest].add(done["cp"])
             obj_size[digest] = size
@@ -465,7 +576,12 @@ def main() -> int:
     ap.add_argument("--smoke-label", default="bald", help="smoke-check results whose reference arm is published")
     ap.add_argument("--licenses-dir", type=Path,
                     default=Path("/root/gentoo-corpus/base/var/db/repos/gentoo/licenses"))
+    ap.add_argument("--host-scan", type=Path, default=Path("/root/gentoo-corpus/host-scan"),
+                    help="scan-host-details.py output for the store")
     args = ap.parse_args()
+    scanned, hits = HOST.load(args.host_scan, args.work)
+    HOST_SCANNED.update(scanned)
+    HOST_HITS.update(hits)
     SCRUB_DIRS.extend(dict.fromkeys(str(Path(r).resolve().parent) for r in args.results))
     SCRUB_DIRS.append(str(args.work.resolve()))
     (args.out / "data").mkdir(parents=True, exist_ok=True)
@@ -525,6 +641,8 @@ def main() -> int:
                           if "/dev/null" not in (i.get("path"), i.get("real"))]
                 if any("sha256" not in i for i in inputs):
                     reason = "incomplete inputs"
+                elif host_case(rec, inputs):
+                    reason = "embeds build-host details"
                 elif not rec.get("depfile") and not rec.get("inputs_from"):
                     reason = "input list unavailable"
                 elif withheld_pkg:
@@ -617,6 +735,11 @@ def main() -> int:
         return tarfile.open(args.out / "data" / f"pack-{n:05d}.tar", "w", format=tarfile.USTAR_FORMAT)
 
     pack = open_pack(pack_no)
+    unscanned = [d for d in order if d not in HOST_SCANNED]
+    leaking = [d for d in order if d in HOST_HITS]
+    if unscanned or leaking:
+        raise SystemExit(f"refusing to publish: {len(unscanned)} objects not scanned by scan-host-details.py "
+                         f"(e.g. {unscanned[:2]}), {len(leaking)} with build-host details (e.g. {leaking[:2]})")
     for d in order:
         blob = args.store / d[:2] / f"{d}.zst"
         stored = blob.stat().st_size
