@@ -1,6 +1,7 @@
 //! Section-class dummy headers retain their own surviving members' attributes.
 use bald_elf_types::{SHF_COMPRESSED, SHF_EXCLUDE, SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHF_MERGE};
 use bald_input_types::{FileRef, InputSectionId};
+use bald_script_claim::Claim;
 use bald_script_class_state::{Class, Header};
 use bald_script_sections::{InputSpec, InputSpecId, Sections};
 

@@ -11,8 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-layout-script-loadaddr.workspace = true
-bald-gnu-default-order.workspace = true
-bald-layout-default-names.workspace = true
 bald-script-clause-policy.workspace = true
 rustc-hash.workspace = true
 bald-script-class-state.workspace = true
@@ -29,6 +27,9 @@ bald-id.workspace = true
 bald-script-expr.workspace = true
 bald-script-decls.workspace = true
 bald-symbol-pattern.workspace = true
+
+[dev-dependencies]
+bald-script-claim.workspace = true
 
 [lints]
 workspace = true

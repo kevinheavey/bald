@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-claim.workspace = true
 bald-elf-abi.workspace = true
 anyhow.workspace = true
 bald-aarch64-pauth-got.workspace = true

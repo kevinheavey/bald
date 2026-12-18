@@ -1309,6 +1309,7 @@ bald-script-aliases = { path = "crates/bald-script-aliases", version = "3.0.0" }
 bald-script-append = { path = "crates/bald-script-append", version = "10.0.0" }
 bald-script-assignments = { path = "crates/bald-script-assignments", version = "8.0.0" }
 bald-script-class-spill = { path = "crates/bald-script-class-spill", version = "13.0.0" }
+bald-script-claim = { path = "crates/bald-script-claim", version = "1.0.0" }
 bald-script-class-state = { path = "crates/bald-script-class-state", version = "3.0.0" }
 bald-script-clause-policy = { path = "crates/bald-script-clause-policy", version = "2.0.0" }
 bald-script-decls = { path = "crates/bald-script-decls", version = "8.0.0" }

@@ -31,6 +31,7 @@ use bald_icf_types::{Folds, IcfMode};
 use bald_icf_unwind::{Cand, fde_index};
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_resolve_types::Resolution;
+use bald_script_claim::Claim;
 use rayon::prelude::*;
 
 /// What, beyond the inputs' own address-significance tables, decides which

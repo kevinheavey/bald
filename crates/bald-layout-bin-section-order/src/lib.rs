@@ -1,6 +1,7 @@
 //! Section-order files applied within script input runs, preserving commands.
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
+use bald_script_claim::Claim;
 use rustc_hash::FxHashMap;
 
 pub struct Ranks<'a> {

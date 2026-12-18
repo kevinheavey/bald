@@ -3,6 +3,7 @@ use bald_gnu_section_policy::array_type;
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_section_init::{compatible, empty_section, same_class};
+use bald_script_claim::Claim;
 use bald_script_expr::{AssignId, DataCommandId};
 use rustc_hash::FxHashMap;
 bald_id::define_u32_id! {
@@ -920,8 +921,7 @@ pub fn lld_empty_header(
     (order, by_command): (&[OutputSectionId], &[(usize, OutputSectionId)]),
 ) {
     let output = &outsecs[plan.out_sec];
-    // Space made by moving `.` alone is NOBITS, as in GNU ld: LLD wrote it
-    // as PROGBITS zeros (LLD #108482, #81657).
+    // Space made by moving `.` alone is NOBITS, as in GNU ld: LLD wrote it as PROGBITS zeros (LLD #108482, #81657).
     let reserved_only = output.size != 0
         && output.sh_type == bald_elf_types::SHT_NOBITS
         && plan.items.iter().all(|item| item.assignment_only_or_absent(made));

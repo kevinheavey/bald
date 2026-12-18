@@ -2,9 +2,8 @@ use bald_input_origin::Source;
 use bald_script_decls::{AddressOverrides, Insert, MemoryRegion, PhdrDecl};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_file_match::FilePattern;
-use bald_script_linker_made::default_input;
 use bald_script_name::Name;
-use bald_script_spec_index::{SpecAt, SpecIndex, name_bit, pattern_bits};
+use bald_script_spec_index::{SpecIndex, pattern_bits};
 use bald_symbol_pattern::Pattern;
 bald_id::define_u32_id! {
     /// Document-order identity of an input-section specification.
@@ -141,27 +140,6 @@ impl InputSpec {
     }
 }
 const _: () = assert!(size_of::<InputSpec>() == size_of::<FilePattern>() + 3 * size_of::<Vec<Pattern>>() + 32);
-fn spec_index(commands: &[Command], source_order: bool) -> (SpecIndex, bool, bool) {
-    let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
-    let mut idx = bald_script_spec_index::SpecIndexBuilder::default();
-    let mut unconditional = rustc_hash::FxHashSet::default();
-    let (mut sensitive, mut common) = (false, false);
-    for (ci, cmd) in commands.iter().enumerate() {
-        let output = cmd.output();
-        let overwrite = output.is_some_and(|os| os.overwrite);
-        let dedup = classes && output.is_some_and(|os| os.only_if_write.is_none());
-        for (item_index, spec) in cmd.indexed_specs() {
-            if dedup && !unconditional.insert((overwrite, spec.rank, spec.want_flags, spec.reject_flags)) {
-                continue;
-            }
-            sensitive |= spec.file_sensitive();
-            common |= spec.common;
-            let priority = if classes || source_order { spec.rank.index() } else { ci };
-            idx.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, &spec.sections);
-        }
-    }
-    (idx.finish(), sensitive, common)
-}
 fn relro_command_range(commands: &[Command]) -> std::ops::Range<usize> {
     let mut start = None;
     for (index, command) in commands.iter().enumerate() {
@@ -354,7 +332,8 @@ impl Command {
     pub fn input_specs(&self) -> impl Iterator<Item = &InputSpec> {
         self.indexed_specs().map(|(_, spec)| spec)
     }
-    fn indexed_specs(&self) -> impl Iterator<Item = (usize, &InputSpec)> {
+    /// Each input spec with its position among the command's specs or body items.
+    pub fn indexed_specs(&self) -> impl Iterator<Item = (usize, &InputSpec)> {
         let (specs, body): (&[InputSpec], &[SecCommand]) = match self {
             Command::Discard(specs) => (specs, &[]),
             Command::Output(output) => (&[], &output.body),
@@ -415,7 +394,9 @@ pub struct Sections {
     common_page_size: u64,
     pub z: bald_script_relro_types::ZRelro,
     bloom: u64,
-    index: SpecIndex,
+    /// Built on first claim by `bald-script-claim`, which owns the matching rules.
+    index: bald_par::Once<SpecIndex>,
+    index_source_order: bool,
     constrained: bool,
     file_sensitive: bool,
     has_common: bool,
@@ -437,6 +418,17 @@ pub struct Sections {
 /// frozen.decide_live_constraints(&[]);
 /// frozen.replace_commands(Vec::new());
 /// ```
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct ClaimState<'a> {
+    pub index: &'a bald_par::Once<SpecIndex>,
+    pub index_source_order: bool,
+    pub bloom: u64,
+    pub constrained: bool,
+    pub has_common: bool,
+    pub has_ordering_fragments: bool,
+    pub decision: Option<&'a bald_script_clause_policy::constraints::Decision>,
+}
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
 pub struct Frozen<S = Sections>(S);
@@ -449,7 +441,7 @@ impl<S: std::borrow::Borrow<Sections>> std::ops::Deref for Frozen<S> {
 impl<S: std::borrow::Borrow<Sections>> Frozen<S> {
     /// A writable input drops an `ONLY_IF_RO` description. `ONLY_IF_RW` requires a writable input.
     /// Inputs of a dropped description fall through to later descriptions or become orphans.
-    /// Each input supplies its writability and the result of [`Sections::constrained_matches`].
+    /// Each input supplies its writability and the result of `bald_script_claim::Claim::constrained_matches`.
     pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
         self.decide_in::<false>(met);
     }
@@ -470,7 +462,6 @@ impl Frozen {
         self.0.resolve_types(eval)
     }
 }
-const SHF_WRITE: u64 = 0x1;
 impl Sections {
     pub fn freeze(self) -> Frozen {
         Frozen(self)
@@ -509,7 +500,11 @@ impl Sections {
         let commands = &self.commands;
         self.relro_commands = relro_command_range(commands);
         self.bloom = commands.iter().map(command_bloom).fold(0, |a, b| a | b);
-        (self.index, self.file_sensitive, self.has_common) = spec_index(commands, self.match_source_order);
+        self.index.take();
+        self.index_source_order = self.match_source_order;
+        let specs = || commands.iter().flat_map(Command::input_specs);
+        (self.file_sensitive, self.has_common) =
+            (specs().any(InputSpec::file_sensitive), specs().any(|spec| spec.common));
         let outputs = || commands.iter().filter_map(Command::output);
         self.has_ordering_fragments = outputs().any(|os| os.ordering_fragment);
         self.constrained = outputs().any(|os| os.only_if_write.is_some());
@@ -571,143 +566,27 @@ impl Sections {
     pub fn has_output_addresses(&self) -> bool {
         self.has_output_addresses
     }
-    /// Which output section an input section belongs to, or None when the
-    /// script names nothing that matches it (an orphan, placed by the
-    /// linker's own rules).
-    #[inline]
-    pub fn place<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Place<'_>> {
-        (self.claim(file.into(), section, flags)).or_else(|| self.unclaimed())
-    }
     pub fn file_sensitive(&self) -> bool {
         self.file_sensitive
+    }
+    /// What `bald-script-claim` matches against, and the facts that let it skip a section early.
+    #[doc(hidden)]
+    pub fn claim_state(&self) -> ClaimState<'_> {
+        ClaimState {
+            index: &self.index,
+            index_source_order: self.index_source_order,
+            bloom: self.bloom,
+            constrained: self.constrained,
+            has_common: self.has_common,
+            has_ordering_fragments: self.has_ordering_fragments,
+            decision: self.dropped.get().map(|decision| &**decision),
+        }
     }
     pub fn set_linker_file(&self, file: Source<'_>) {
         let _ = self.linker_file.set(Box::new(file.to_owned_source()));
     }
     pub fn linker_file(&self) -> Source<'_> {
         (self.linker_file.get()).map_or_else(|| "".into(), |file| file.source())
-    }
-    /// Where a section the linker makes itself goes when a pattern of this
-    /// script claims it for another output section or for
-    /// `/DISCARD/`, as ld's patterns claim the sections of its internal input.
-    /// None when nothing claims it, or a description of its own name does.
-    #[expect(clippy::wildcard_enum_match_arm)]
-    pub fn claim_linker_made(&self, name: &[u8]) -> Option<Place<'_>> {
-        let flags = bald_script_linker_made::input_flags(name)?;
-        match self.claim(self.linker_file(), name, flags)? {
-            // GNU generated inputs have per-source names, never the pooled output's name.
-            Place::Discard if !self.lld && matches!(name, b".rela.dyn" | b".rel.dyn") => None,
-            Place::Into { name: out, .. } if out == name => None,
-            place => Some(place),
-        }
-    }
-    /// The description whose pattern claims a section, if any.
-    #[inline]
-    fn claim(&self, file: Source<'_>, section: &[u8], flags: u64) -> Option<Place<'_>> {
-        if self.file_sensitive {
-            self.claim_impl::<true>(&file, section, flags)
-        } else {
-            self.claim_impl::<false>(&file, section, flags)
-        }
-    }
-    fn claim_impl<const FILE_SENSITIVE: bool>(
-        &self,
-        file: &Source<'_>,
-        section: &[u8],
-        flags: u64,
-    ) -> Option<Place<'_>> {
-        // Nothing in the script names anything like this section.
-        if self.bloom & name_bit(section) == 0
-            || self.default_precedes && !self.lld && !self.has_ordering_fragments && default_input(section)
-        {
-            return None;
-        }
-        let writable = flags & SHF_WRITE != 0;
-        let dropped = self.dropped.get();
-        for at in self.index.candidates(section) {
-            let Some((spec, os)) = self.spec_at(at) else {
-                continue;
-            };
-            if let Some(os) = os.filter(|os| os.ordering_fragment) {
-                let original =
-                    bald_layout_default_names::output_name(bald_layout_default_names::gnu_extra_output_name(section));
-                let target = os.name.as_bytes();
-                let fallback = os.body.last().and_then(SecCommand::input).is_some_and(|last| last.rank == spec.rank);
-                if (fallback && original != target)
-                    || (!fallback
-                        && bald_gnu_default_order::default_order(target, flags, 0)
-                            > bald_gnu_default_order::default_order(original, flags, 0))
-                {
-                    continue;
-                }
-            }
-            // Until the link decides the description as a whole, each
-            // section answers for itself.
-            if let Some(os) = os
-                && match dropped {
-                    Some(dropped) => dropped.dropped[at.cmd_index as usize],
-                    None => os.only_if_write.is_some_and(|w| w != writable),
-                }
-            {
-                continue;
-            }
-            // Candidates arrive in document order, so the first spec that
-            // really matches is the one that claims the section. Only that
-            // one builds a `Place`.
-            if if FILE_SENSITIVE {
-                spec.matches(*file, section, flags)
-            } else {
-                spec.matches_flags(flags) && spec.sections.iter().any(|pattern| pattern.matches(section))
-            } {
-                return Some(match os {
-                    None => Place::Discard,
-                    Some(os) => {
-                        Place::Into { name: os.name.as_bytes(), rank: spec.rank, sort: spec.sort, keep: spec.keep }
-                    }
-                });
-            }
-        }
-        None
-    }
-    /// The input spec a candidate names, and its output section description
-    /// (None for `/DISCARD/`).
-    #[inline(always)]
-    fn spec_at(&self, at: SpecAt) -> Option<(&InputSpec, Option<&OutputSection>)> {
-        match &self.commands[at.cmd_index as usize] {
-            Command::Discard(specs) => Some((&specs[at.item_index], None)),
-            Command::Output(os) => Some((os.body[at.item_index].input()?, Some(os))),
-            Command::Assign(_) | Command::Assert(..) => None,
-        }
-    }
-    /// Matching `ONLY_IF_RO`/`ONLY_IF_RW` descriptions before an unconditional claim, in order.
-    /// Feed each matching input's indices to [`Frozen::decide_constraints`].
-    pub fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
-        let file = file.into();
-        if !self.constrained
-            || self.bloom & name_bit(section) == 0
-            || self.default_precedes && !self.lld && !self.has_ordering_fragments && default_input(section)
-        {
-            return None;
-        }
-        let mut met: Vec<u32> = Vec::new();
-        for at in self.index.candidates(section) {
-            let Some((spec, os)) = self.spec_at(at) else {
-                continue;
-            };
-            if !spec.matches(file, section, flags) {
-                continue;
-            }
-            match os {
-                Some(os) if os.only_if_write.is_some() => {
-                    let index = at.cmd_index;
-                    if met.last() != Some(&index) {
-                        met.push(index);
-                    }
-                }
-                _ => break,
-            }
-        }
-        (!met.is_empty()).then_some(met)
     }
     /// Whether the link dropped this command, an `ONLY_IF_RO`/`ONLY_IF_RW`
     /// description whose inputs did not qualify: ld then acts as though
@@ -720,12 +599,6 @@ impl Sections {
     }
     pub fn set_overrides(&mut self, overrides: AddressOverrides) {
         self.overrides = overrides;
-    }
-    /// What happens to a section no description named: nothing, or — under
-    /// `--orphan-handling=discard` — the same as `/DISCARD/`.
-    #[inline]
-    fn unclaimed(&self) -> Option<Place<'_>> {
-        self.discard_orphans.then_some(Place::Discard)
     }
     /// `LD_FEATURE("SANE_EXPR")`: numbers outside sections are plain
     /// numbers rather than absolute addresses.
@@ -744,41 +617,6 @@ impl Sections {
     /// `--orphan-handling=discard`: drop what no description claims.
     pub fn set_discard_orphans(&mut self) {
         self.discard_orphans = true;
-    }
-    pub fn common_place(&self) -> Option<Place<'_>> {
-        self.common_place_for(None)
-    }
-    /// Output filters see zero flags; discard filters are ignored.
-    pub fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
-        if !self.has_common || self.default_precedes && !self.common_before_default {
-            return None;
-        }
-        let mut candidates = self.commands.iter().enumerate().flat_map(|(ci, command)| {
-            command.input_specs().filter_map(move |spec| {
-                if !spec.common || file.is_some_and(|file| !spec.matches_common_file(file)) {
-                    return None;
-                }
-                let place = match command {
-                    Command::Discard(_) if file.is_some() || spec.file.is_any() && spec.exclude.is_empty() => {
-                        Place::Discard
-                    }
-                    Command::Output(output) if !self.dropped(ci) && spec.matches_flags(0) => Place::Into {
-                        name: output.name.as_bytes(),
-                        rank: spec.rank,
-                        sort: SortKind::None,
-                        keep: spec.keep,
-                    },
-                    Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => return None,
-                };
-                Some((spec.rank, place))
-            })
-        });
-        if self.classes.is_some() || self.match_source_order {
-            candidates.min_by_key(|(rank, _)| *rank)
-        } else {
-            candidates.next()
-        }
-        .map(|(_, place)| place)
     }
     pub fn names(&self) -> impl Iterator<Item = &[u8]> {
         (self.commands.iter()).filter_map(|c| Some(c.output()?.name.as_bytes()))

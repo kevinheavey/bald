@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_par::{Par, ParIteratorExt};
+use bald_script_claim::Claim;
 use rayon::prelude::*;
 
 use bald_cache_gc_codec::GcPreParts;

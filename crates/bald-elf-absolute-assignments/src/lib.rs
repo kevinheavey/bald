@@ -5,6 +5,7 @@
 
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution};
+use bald_script_claim::Claim;
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_expr::Expr;
 use bald_script_expr::eval::SymbolSection;

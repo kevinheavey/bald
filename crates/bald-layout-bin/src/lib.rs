@@ -1,6 +1,7 @@
 use bald_layout_bin_hosted as hosted;
 use bald_layout_bin_order::write_symbol_order;
 use bald_layout_bin_ordering as ordering;
+use bald_script_claim::Claim;
 pub mod rebin;
 use anyhow::Result;
 use bald_arithmetic::align_up_pow2 as align_up;

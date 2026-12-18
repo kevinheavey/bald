@@ -1,3 +1,4 @@
+use bald_script_claim::Claim;
 use bald_script_inserts::apply;
 use bald_script_parse::parse;
 use bald_script_sections::Place;

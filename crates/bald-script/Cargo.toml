@@ -17,6 +17,7 @@ bald-script-parse.workspace = true
 bald-script-types.workspace = true
 
 [dev-dependencies]
+bald-script-claim.workspace = true
 bald-input-origin = { path = "../bald-input-origin" }
 bald-script-parse-expr = { path = "../bald-script-parse-expr" }
 bald-script-parse-state = { path = "../bald-script-parse-state" }

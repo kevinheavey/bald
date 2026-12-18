@@ -10,6 +10,7 @@ mod overwrite;
 
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_REL, SHT_RELA};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, SecCommand, Sections};
 
 // The bfd section flags ld compares.
@@ -268,9 +269,8 @@ pub fn positions(
         {
             return Some(unplaced);
         }
-        // A body that only moves `.` (`.stack : { . += 0x40; }`) has no
-        // flags yet when ld places orphans, even beside an input pattern
-        // nothing matched: no orphan follows it.
+        // A body that only moves `.` (`.stack : { . += 0x40; }`) has no flags yet when ld
+        // places orphans, even beside an input pattern nothing matched: no orphan follows it.
         if o.backend_metadata.produced()
             || fed.get(oi.index()).copied().unwrap_or(false)
             || (o.size != 0
@@ -514,8 +514,7 @@ fn insert_after(
     list.len()
 }
 
-/// In front of the next section — or of the assignment to `.` before it,
-/// unless that section holds non-allocated input.
+/// In front of the next section — or of the assignment to `.` before it, unless that section holds non-allocated input.
 fn next_section(at: usize, dot_assignment: Option<usize>, next: Option<Statement>) -> usize {
     match dot_assignment {
         Some(assign) if next.is_none_or(|s| !s.inputs || s.flags & ALLOC != 0) => assign,

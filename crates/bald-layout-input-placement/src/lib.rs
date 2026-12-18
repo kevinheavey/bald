@@ -2,6 +2,7 @@
 use anyhow::{Result, bail};
 use bald_elf_types::{EM_ARM, SHF_LINK_ORDER};
 use bald_input_types::ObjectFile;
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, Sections};
 
 #[inline(always)]

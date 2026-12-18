@@ -4,6 +4,7 @@ use bald_args_elf::OrphanHandling;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA};
 use bald_error::implementation::message;
 use bald_layout_merge_types::OutputSection;
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Sections};
 
 #[derive(Clone, Copy)]

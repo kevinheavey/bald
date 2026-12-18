@@ -1,5 +1,6 @@
 //! Whole-output ONLY_IF decisions over GNU inputs or LLD's retained set.
 use bald_input_types::FileRef;
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Sections};
 use rayon::prelude::*;
 

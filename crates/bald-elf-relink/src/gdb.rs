@@ -1,6 +1,7 @@
 use bald_args_elf::LinkArgs;
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::is_gdb_index_source;
+use bald_script_claim::Claim;
 use bald_script_sections::Place;
 
 pub fn changed(plan: &FastPatchPlan, args: &LinkArgs<'_, '_>) -> bool {

@@ -44,6 +44,7 @@ pub fn parse_expression(text: &str) -> bald_error_core::Result<bald_script_expr:
 
 #[cfg(test)]
 mod tests {
+    use bald_script_claim::Claim;
     use bald_script_env::BaseEnv;
     use bald_script_expr::{Expr, eval};
     use bald_script_parse_expr::ExprParser;

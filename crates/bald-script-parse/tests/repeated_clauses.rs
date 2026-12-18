@@ -1,4 +1,5 @@
 //! Repeated script clauses keep each frontend's occurrence before reduction.
+use bald_script_claim::Claim;
 use bald_script_parse::parse_linking_for;
 use bald_script_sections::Place;
 

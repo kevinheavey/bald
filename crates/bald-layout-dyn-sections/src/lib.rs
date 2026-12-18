@@ -16,6 +16,7 @@ use bald_layout_placement::{elf_class, sym_size};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynInfo, DynamicLayout, DynamicMetadata, IpltTable};
 use bald_resolve_types::Resolution;
+use bald_script_claim::Claim;
 pub struct DynamicSectionPlan<'a> {
     pub script: Option<&'a bald_script_sections::Sections>,
     pub files: &'a [bald_input_types::FileRef<'a>],

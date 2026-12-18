@@ -4,6 +4,7 @@ use bald_elf_types::{
     SHF_ALLOC, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, SHT_X86_64_UNWIND,
 };
 use bald_input_types::{FileRef, ObjectFile};
+use bald_script_claim::Claim;
 use bald_script_sections::{Place, Sections};
 use rustc_hash::FxHashMap;
 

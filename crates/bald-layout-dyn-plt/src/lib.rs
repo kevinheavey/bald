@@ -4,6 +4,7 @@ use bald_layout_dyn_got::IfuncRouting;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynamicMetadata, IpltTable, PltSections};
+use bald_script_claim::Claim;
 
 /// The PLT's relocation section and, when there are entries, its sections.
 #[derive(Clone, Copy, Default)]

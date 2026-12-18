@@ -11,6 +11,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId};
 use bald_resolve_types::{Definition, Resolution};
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use bald_section_class::SectionClass;
 use bytemuck::Zeroable;

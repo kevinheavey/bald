@@ -1,4 +1,5 @@
 use bald_input_origin::Origin;
+use bald_script_claim::Claim;
 use bald_script_parse::parse_linking_bytes_for;
 use bald_script_sections::Place;
 

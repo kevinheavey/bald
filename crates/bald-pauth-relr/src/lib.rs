@@ -13,6 +13,7 @@ use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynInfo, Layout};
 use bald_pauth_data::{Binding, Record, View};
 use bald_resolve_types::Resolution;
+use bald_script_claim::Claim;
 use bald_script_sections::{Place, Sections};
 
 const NAME: &[u8] = b".relr.auth.dyn";

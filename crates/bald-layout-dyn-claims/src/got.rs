@@ -9,6 +9,7 @@ use bald_layout_dynamic_inputs::{Group, Groups, Source};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptSecPlan};
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
 use bald_resolve_types::Resolution;
+use bald_script_claim::Claim;
 use bald_script_sections::{InputSpecId, Place, Sections};
 use rustc_hash::FxHashMap;
 

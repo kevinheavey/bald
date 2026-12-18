@@ -8,6 +8,7 @@ use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptSecPlan};
 use bald_layout_types::{AuthDataSites, DynInfo, IpltTable};
 use bald_resolve_types::Resolution;
+use bald_script_claim::Claim;
 use bald_script_sections::{InputSpecId, Place, Sections};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeSet;

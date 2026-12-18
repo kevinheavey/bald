@@ -7,6 +7,7 @@ use bald_layout_script_types::{
     LinkerMade, MemoryRegionUsage, ReplayOut, ScriptDataSite, ScriptDot, ScriptSecPlan, ScriptWrite,
 };
 use bald_resolve_types::{Definition, Resolution};
+use bald_script_claim::Claim;
 use bald_script_env::{BaseEnv, DotProvenance, SectionRef};
 use bald_script_expr::{AssignId, eval::SymbolSection};
 use bald_script_sections::Sections;

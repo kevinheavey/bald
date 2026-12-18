@@ -1,3 +1,4 @@
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, InputSpec, InputSpecId, Place, Sections};
 use bald_script_sort_kind::{FileSort, SortKind};
 

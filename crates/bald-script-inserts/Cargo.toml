@@ -19,4 +19,5 @@ bald-error.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-script-claim.workspace = true
 bald-script-parse = { path = "../bald-script-parse" }

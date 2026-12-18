@@ -4,6 +4,7 @@ use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileRef, ObjectFile};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::start_stop_target;
+use bald_script_claim::Claim;
 use bald_section_class::names::{NameSlices, identifier_prefix};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;

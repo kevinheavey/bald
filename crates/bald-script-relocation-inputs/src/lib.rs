@@ -1,6 +1,7 @@
 //! GNU dynamic-relocation inputs selected separately from the default pool.
 use bald_elf_types::{Arch, SHF_ALLOC, SHT_CREL, SHT_REL, SHT_RELA};
 use bald_input_types::{FileRef, ObjectFile};
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, InputSpec, InputSpecId, Place, Sections};
 use rustc_hash::FxHashMap;
 

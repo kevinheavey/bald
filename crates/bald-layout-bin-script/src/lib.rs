@@ -16,6 +16,7 @@ use bald_layout_script_types::{
     LinkerMade, OutSecs, ReplayOut, ScriptInputKey, ScriptItem, ScriptOrderGroup, ScriptSecPlan, SortedInputs,
     header_align,
 };
+use bald_script_claim::Claim;
 use bald_script_linker_made::LINKER_MADE;
 use bald_script_relocation_inputs::pool_at_spec;
 use bald_script_sections::{Command, InputSpecId, SecCommand, Sections};
@@ -377,8 +378,7 @@ pub fn apply_script_order(
     };
     let mut plans: Vec<ScriptSecPlan> = Vec::new();
     let mut emitted_classes = FxHashSet::default();
-    // Which pattern claims each linker-made section; a description of its
-    // own name holds its contents where its pattern for them stands, too.
+    // Which pattern claims each linker-made section; one of its own name holds it there too.
     let mut linker_made: Vec<(&'static [u8], InputSpecId)> = LINKER_MADE
         .iter()
         .filter_map(|&(name, flags)| {

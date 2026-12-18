@@ -1,6 +1,7 @@
 use bald_args_elf::LinkArgs;
 use bald_args_types::Args;
 use bald_input_script::ImplicitScript;
+use bald_script_claim::Claim;
 use bald_script_sections::SecCommand;
 use std::{ops::ControlFlow, sync::Arc};
 

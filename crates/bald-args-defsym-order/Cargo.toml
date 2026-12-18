@@ -25,5 +25,8 @@ bald-script-expr.workspace = true
 bald-script-sections.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-script-claim.workspace = true
+
 [lints]
 workspace = true

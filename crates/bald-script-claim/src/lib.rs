@@ -1,0 +1,224 @@
+//! Which description claims an input section: the script's matching rules,
+//! kept apart from the script's data so that changing them rebuilds only
+//! the crates that place sections.
+use bald_input_origin::Source;
+use bald_script_linker_made::default_input;
+use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
+use bald_script_sort_kind::SortKind;
+use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit};
+
+const SHF_WRITE: u64 = 0x1;
+
+/// Input-section claims of a linker script.
+pub trait Claim {
+    /// Which output section an input section belongs to, or None when the
+    /// script names nothing that matches it (an orphan, placed by the
+    /// linker's own rules).
+    fn place<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Place<'_>>;
+    /// Where a section the linker makes itself goes when a pattern of this
+    /// script claims it for another output section or for
+    /// `/DISCARD/`, as ld's patterns claim the sections of its internal input.
+    /// None when nothing claims it, or a description of its own name does.
+    fn claim_linker_made(&self, name: &[u8]) -> Option<Place<'_>>;
+    /// Matching `ONLY_IF_RO`/`ONLY_IF_RW` descriptions before an unconditional claim, in order.
+    /// Feed each matching input's indices to `Frozen::decide_constraints`.
+    fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>>;
+    fn common_place(&self) -> Option<Place<'_>> {
+        self.common_place_for(None)
+    }
+    /// Output filters see zero flags; discard filters are ignored.
+    fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>>;
+}
+
+impl Claim for Sections {
+    #[inline]
+    fn place<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Place<'_>> {
+        claim(self, file.into(), section, flags).or_else(|| unclaimed(self))
+    }
+    #[expect(clippy::wildcard_enum_match_arm)]
+    fn claim_linker_made(&self, name: &[u8]) -> Option<Place<'_>> {
+        let flags = bald_script_linker_made::input_flags(name)?;
+        match claim(self, self.linker_file(), name, flags)? {
+            // GNU generated inputs have per-source names, never the pooled output's name.
+            Place::Discard if !self.lld && matches!(name, b".rela.dyn" | b".rel.dyn") => None,
+            Place::Into { name: out, .. } if out == name => None,
+            place => Some(place),
+        }
+    }
+    fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
+        let file = file.into();
+        let state = self.claim_state();
+        if !state.constrained || skipped(self, section) {
+            return None;
+        }
+        let mut met: Vec<u32> = Vec::new();
+        for at in index(self).candidates(section) {
+            let Some((spec, os)) = spec_at(self, at) else {
+                continue;
+            };
+            if !spec.matches(file, section, flags) {
+                continue;
+            }
+            match os {
+                Some(os) if os.only_if_write.is_some() => {
+                    let index = at.cmd_index;
+                    if met.last() != Some(&index) {
+                        met.push(index);
+                    }
+                }
+                _ => break,
+            }
+        }
+        (!met.is_empty()).then_some(met)
+    }
+    fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
+        if !self.claim_state().has_common || self.default_precedes && !self.common_before_default {
+            return None;
+        }
+        let mut candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
+            command.input_specs().filter_map(move |spec| {
+                if !spec.common || file.is_some_and(|file| !spec.matches_common_file(file)) {
+                    return None;
+                }
+                let place = match command {
+                    Command::Discard(_) if file.is_some() || spec.file.is_any() && spec.exclude.is_empty() => {
+                        Place::Discard
+                    }
+                    Command::Output(output) if !self.dropped(ci) && spec.matches_flags(0) => Place::Into {
+                        name: output.name.as_bytes(),
+                        rank: spec.rank,
+                        sort: SortKind::None,
+                        keep: spec.keep,
+                    },
+                    Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => return None,
+                };
+                Some((spec.rank, place))
+            })
+        });
+        if self.classes.is_some() || self.match_source_order {
+            candidates.min_by_key(|(rank, _)| *rank)
+        } else {
+            candidates.next()
+        }
+        .map(|(_, place)| place)
+    }
+}
+
+/// What happens to a section no description named: nothing, or — under
+/// `--orphan-handling=discard` — the same as `/DISCARD/`.
+#[inline]
+fn unclaimed(script: &Sections) -> Option<Place<'_>> {
+    script.discards_orphans().then_some(Place::Discard)
+}
+
+/// Nothing in the script names anything like this section.
+#[inline]
+fn skipped(script: &Sections, section: &[u8]) -> bool {
+    let state = script.claim_state();
+    state.bloom & name_bit(section) == 0
+        || script.default_precedes && !script.lld && !state.has_ordering_fragments && default_input(section)
+}
+
+/// The description whose pattern claims a section, if any.
+#[inline]
+fn claim<'s>(script: &'s Sections, file: Source<'_>, section: &[u8], flags: u64) -> Option<Place<'s>> {
+    if script.file_sensitive() {
+        claim_impl::<true>(script, &file, section, flags)
+    } else {
+        claim_impl::<false>(script, &file, section, flags)
+    }
+}
+
+fn claim_impl<'s, const FILE_SENSITIVE: bool>(
+    script: &'s Sections,
+    file: &Source<'_>,
+    section: &[u8],
+    flags: u64,
+) -> Option<Place<'s>> {
+    if skipped(script, section) {
+        return None;
+    }
+    let writable = flags & SHF_WRITE != 0;
+    let dropped = script.claim_state().decision;
+    for at in index(script).candidates(section) {
+        let Some((spec, os)) = spec_at(script, at) else {
+            continue;
+        };
+        if let Some(os) = os.filter(|os| os.ordering_fragment) {
+            let original =
+                bald_layout_default_names::output_name(bald_layout_default_names::gnu_extra_output_name(section));
+            let target = os.name.as_bytes();
+            let fallback = os.body.last().and_then(|item| item.input()).is_some_and(|last| last.rank == spec.rank);
+            if (fallback && original != target)
+                || (!fallback
+                    && bald_gnu_default_order::default_order(target, flags, 0)
+                        > bald_gnu_default_order::default_order(original, flags, 0))
+            {
+                continue;
+            }
+        }
+        // Until the link decides the description as a whole, each
+        // section answers for itself.
+        if let Some(os) = os
+            && match dropped {
+                Some(dropped) => dropped.dropped[at.cmd_index as usize],
+                None => os.only_if_write.is_some_and(|w| w != writable),
+            }
+        {
+            continue;
+        }
+        // Candidates arrive in document order, so the first spec that
+        // really matches is the one that claims the section. Only that
+        // one builds a `Place`.
+        if if FILE_SENSITIVE {
+            spec.matches(*file, section, flags)
+        } else {
+            spec.matches_flags(flags) && spec.sections().iter().any(|pattern| pattern.matches(section))
+        } {
+            return Some(match os {
+                None => Place::Discard,
+                Some(os) => Place::Into { name: os.name.as_bytes(), rank: spec.rank, sort: spec.sort, keep: spec.keep },
+            });
+        }
+    }
+    None
+}
+
+/// The input spec a candidate names, and its output section description
+/// (None for `/DISCARD/`).
+#[inline(always)]
+fn spec_at(script: &Sections, at: SpecAt) -> Option<(&InputSpec, Option<&OutputSection>)> {
+    match &script.commands()[at.cmd_index as usize] {
+        Command::Discard(specs) => Some((&specs[at.item_index], None)),
+        Command::Output(os) => Some((os.body[at.item_index].input()?, Some(os))),
+        Command::Assign(_) | Command::Assert(..) => None,
+    }
+}
+
+#[inline]
+fn index(script: &Sections) -> &SpecIndex {
+    let state = script.claim_state();
+    state.index.get_or_init(|| build_index(script.commands(), state.index_source_order))
+}
+
+/// Candidates in first-match order. With section classes every reference of
+/// a class shares its specs' ranks: each is indexed once per flag filter, so
+/// a narrowed reference leaves the members it refuses to a later one.
+fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
+    let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
+    let mut index = SpecIndexBuilder::default();
+    let mut unconditional = rustc_hash::FxHashSet::default();
+    for (ci, cmd) in commands.iter().enumerate() {
+        let output = cmd.output();
+        let overwrite = output.is_some_and(|os| os.overwrite);
+        let dedup = classes && output.is_some_and(|os| os.only_if_write.is_none());
+        for (item_index, spec) in cmd.indexed_specs() {
+            if dedup && !unconditional.insert((overwrite, spec.rank, spec.want_flags, spec.reject_flags)) {
+                continue;
+            }
+            let priority = if classes || source_order { spec.rank.index() } else { ci };
+            index.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, spec.sections());
+        }
+    }
+    index.finish()
+}

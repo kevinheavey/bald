@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-claim.workspace = true
 bald-eh-frame-rewrite.workspace = true
 bald-plt-unwind-types.workspace = true
 bald-eh-frame-policy.workspace = true

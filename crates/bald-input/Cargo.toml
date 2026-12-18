@@ -38,6 +38,7 @@ bald-script-overwrite.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-script-claim.workspace = true
 bald-test-support-par.workspace = true
 bald-args-diagnostics.workspace = true
 bald-input-storage.workspace = true

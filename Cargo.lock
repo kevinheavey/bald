@@ -324,6 +324,7 @@ dependencies = [
  "bald-native-argv",
  "bald-par",
  "bald-script",
+ "bald-script-claim",
  "bald-script-expr",
  "bald-script-inserts",
  "bald-script-sections",
@@ -395,6 +396,7 @@ dependencies = [
  "bald-input-script",
  "bald-script",
  "bald-script-assignments",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-expr",
  "bald-script-linker-made",
@@ -2147,6 +2149,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-locations",
@@ -2323,6 +2326,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-name",
  "bald-script-sections",
  "bald-version-script",
@@ -2372,6 +2376,7 @@ dependencies = [
  "bald-output-section-bits",
  "bald-par",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-memory",
@@ -3474,6 +3479,7 @@ dependencies = [
  "bald-relink-lazy-patch",
  "bald-relink-reuse",
  "bald-relink-state-map",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-timing",
  "memmap2",
@@ -4829,6 +4835,7 @@ dependencies = [
  "bald-layout-script-flags",
  "bald-resolve-shards",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -4864,6 +4871,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -4879,6 +4887,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-sections",
  "rustc-hash",
 ]
@@ -4902,6 +4911,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-section-class",
  "memchr",
@@ -5229,6 +5239,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-test-support-par",
  "bald-x86-features",
@@ -5479,6 +5490,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "rustc-hash",
 ]
@@ -5668,6 +5680,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-overwrite",
  "bald-script-text",
  "bald-script-types",
@@ -7461,6 +7474,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-ppc32-attributes",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -7754,6 +7768,7 @@ dependencies = [
  "bald-layout-script-input-order",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-sections",
 ]
@@ -7833,6 +7848,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-output-section-bits",
+ "bald-script-claim",
  "bald-script-dot",
  "bald-script-empty-policy",
  "bald-script-expr",
@@ -7855,6 +7871,7 @@ dependencies = [
  "bald-layout-bin-order",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-sections",
  "bald-symbol-pattern",
@@ -8018,6 +8035,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-section-class",
  "bytemuck",
@@ -8155,6 +8173,7 @@ dependencies = [
  "bald-par",
  "bald-pauth-data",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-relocation-inputs",
  "bald-script-sections",
  "rustc-hash",
@@ -8442,6 +8461,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-x86-retpoline",
 ]
@@ -8502,6 +8522,7 @@ dependencies = [
  "bald-reloc-scan-ppc64",
  "bald-reloc-scan-x86-64",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-tls-ie-bounds",
  "bald-version-codes",
@@ -8549,6 +8570,7 @@ dependencies = [
  "bald-layout-types",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-tlsdesc",
 ]
@@ -8649,6 +8671,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-types",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -8794,6 +8817,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-insert-contract",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-sections",
 ]
@@ -8911,6 +8935,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-output-section-bits",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-test-support-output-section",
 ]
@@ -9146,6 +9171,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-section-bits",
  "bald-par",
+ "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-sections",
  "bald-test-support-output-section",
@@ -9187,6 +9213,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-pattern-order",
  "bald-script-sections",
@@ -9251,6 +9278,7 @@ dependencies = [
  "bald-layout-script-orphans",
  "bald-layout-script-state",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-expr",
  "bald-script-inserts",
@@ -9267,6 +9295,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-flags",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-empty-policy",
  "bald-script-parse",
  "bald-script-sections",
@@ -9332,6 +9361,7 @@ dependencies = [
  "bald-layout-script-walk",
  "bald-layout-segments",
  "bald-par",
+ "bald-script-claim",
  "bald-script-class-spill",
  "bald-script-early",
  "bald-script-empty-policy",
@@ -9459,6 +9489,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-state",
  "bald-output-section-bits",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -9525,6 +9556,7 @@ dependencies = [
  "bald-layout-script-phdr-members",
  "bald-layout-script-types",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-early",
  "bald-script-empty-policy",
@@ -9556,6 +9588,7 @@ dependencies = [
  "bald-layout-section-init",
  "bald-output-section-bits",
  "bald-plt-unwind-types",
+ "bald-script-claim",
  "bald-script-expr",
  "bald-script-name",
  "bald-script-parse",
@@ -9614,6 +9647,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-output-section-bits",
+ "bald-script-claim",
  "bald-script-class-state",
  "bald-script-sections",
 ]
@@ -15465,6 +15499,7 @@ dependencies = [
  "bald-layout-types",
  "bald-pauth-data",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
 ]
 
@@ -19426,6 +19461,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-test-support-par",
  "bstr",
@@ -21286,6 +21322,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-section-class",
  "rustc-hash",
@@ -21502,6 +21539,7 @@ version = "10.0.0"
 dependencies = [
  "bald-error-core",
  "bald-input-origin",
+ "bald-script-claim",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-parse",
@@ -21526,6 +21564,7 @@ name = "bald-script-append"
 version = "10.0.0"
 dependencies = [
  "bald-script-assignments",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-expr",
  "bald-script-parse",
@@ -21547,6 +21586,20 @@ name = "bald-script-bytes"
 version = "1.0.0"
 dependencies = [
  "memmap2",
+]
+
+[[package]]
+name = "bald-script-claim"
+version = "1.0.0"
+dependencies = [
+ "bald-gnu-default-order",
+ "bald-input-origin",
+ "bald-layout-default-names",
+ "bald-script-linker-made",
+ "bald-script-sections",
+ "bald-script-sort-kind",
+ "bald-script-spec-index",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -21713,6 +21766,7 @@ version = "11.0.0"
 dependencies = [
  "bald-error",
  "bald-gnu-default-order",
+ "bald-script-claim",
  "bald-script-decls",
  "bald-script-expr",
  "bald-script-parse",
@@ -21815,6 +21869,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-origin",
  "bald-script-append",
+ "bald-script-claim",
  "bald-script-early",
  "bald-script-env",
  "bald-script-expr",
@@ -21986,6 +22041,7 @@ version = "13.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
+ "bald-script-claim",
  "bald-script-sections",
  "memchr",
  "rustc-hash",
@@ -21999,14 +22055,13 @@ version = "1.0.0"
 name = "bald-script-sections"
 version = "12.0.0"
 dependencies = [
- "bald-gnu-default-order",
  "bald-id",
  "bald-input-origin",
- "bald-layout-default-names",
  "bald-layout-script-loadaddr",
  "bald-par",
  "bald-script-aliases",
  "bald-script-assignments",
+ "bald-script-claim",
  "bald-script-class-state",
  "bald-script-clause-policy",
  "bald-script-decls",

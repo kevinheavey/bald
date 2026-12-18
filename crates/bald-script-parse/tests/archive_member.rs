@@ -1,4 +1,5 @@
 use bald_input_origin::{Origin, Source};
+use bald_script_claim::Claim;
 use bald_script_parse::parse;
 
 /// Whether `body`, as the first output section's only content, claims

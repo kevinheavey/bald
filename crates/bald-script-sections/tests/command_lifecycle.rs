@@ -1,3 +1,4 @@
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, OutputSection, Place, SecCommand, Sections};
 
 fn from_commands(commands: Vec<Command>) -> Sections {

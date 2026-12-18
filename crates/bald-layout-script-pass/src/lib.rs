@@ -15,6 +15,7 @@ use bald_layout_script_state::{
 };
 use bald_layout_script_types::update_attribute_flags;
 use bald_layout_script_types::{ScriptDot, ScriptItem, ScriptSecPlan};
+use bald_script_claim::Claim;
 use bald_script_class_spill::{relink, spill};
 use bald_script_expr::AssignId;
 use bald_script_expr::eval::SymbolSection;

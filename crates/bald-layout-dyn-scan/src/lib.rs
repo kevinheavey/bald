@@ -13,6 +13,7 @@ use bald_reloc_scan::{GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_UNDEFINED_WEAK};
 use bald_reloc_scan::{ScanCommonInputs, ScanContext, ScanInputs, ScanResult, X86ScanOptions};
 use bald_reloc_scan_dispatch::scan_file;
 use bald_resolve_types::{Definition, Global, Resolution};
+use bald_script_claim::Claim;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct ScanPre {

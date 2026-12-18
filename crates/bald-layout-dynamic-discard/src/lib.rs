@@ -1,6 +1,7 @@
 //! Dynamic output discards suppress tables independently of relocation demand.
 use bald_layout_merge_types::OutputSection;
 use bald_layout_types::DynamicLayout;
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, Sections};
 
 pub fn apply(script: Option<&Sections>, outputs: &mut [OutputSection], layout: &mut DynamicLayout) {

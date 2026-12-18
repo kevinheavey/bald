@@ -1,4 +1,5 @@
 use bald_script_append::append;
+use bald_script_claim::Claim;
 use bald_script_parse::parse;
 use bald_script_sections::{Command, Place, SecCommand};
 

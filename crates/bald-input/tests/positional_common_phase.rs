@@ -4,6 +4,7 @@ use bald_args_elf::LinkArgs;
 use bald_input::expand_inputs_with_stats;
 use bald_input_load::InputContext;
 use bald_input_storage::LinkStorage;
+use bald_script_claim::Claim;
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 

@@ -5,6 +5,7 @@ pub mod orphans;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, ScriptWrite};
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 
 /// Data commands make a section allocated unless its declared type forbids

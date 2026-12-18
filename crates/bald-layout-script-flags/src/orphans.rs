@@ -4,6 +4,7 @@ use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 use bald_par::Once;
+use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 

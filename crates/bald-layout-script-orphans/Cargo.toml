@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-claim.workspace = true
 bald-layout-script-flags.workspace = true
 bald-layout-insert-contract.workspace = true
 bald-script-empty-policy.workspace = true

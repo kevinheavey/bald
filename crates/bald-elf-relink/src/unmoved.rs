@@ -26,8 +26,7 @@ const DECLINES_STATE_BYTES: u64 = 256 << 10;
 /// A re-placing state as `State::read_for_image` reads it.
 type Read = Result<Option<bald_elf_replace_state::State>, String>;
 
-/// The objects re-placing patches laid out again, by their stable names:
-/// the state, read once, when first asked.
+/// The objects re-placing patches laid out again, by their stable names: the state, read once, when first asked.
 pub(crate) struct Replaced<'c> {
     cache: CacheRead<'c>,
     /// `None` inside where there is no cache to read one beside.

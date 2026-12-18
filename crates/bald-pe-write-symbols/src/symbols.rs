@@ -112,7 +112,7 @@ pub fn plan<'a>(
             objects,
             sections,
             &mut defined,
-            script.and_then(bald_script_sections::Sections::common_place),
+            script.and_then(bald_script_claim::Claim::common_place),
             stdcall.common_alignment(),
             !gnu_ld,
             opts.strict_msvc_absolutes,

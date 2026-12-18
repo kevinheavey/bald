@@ -9,6 +9,7 @@ use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSecti
 use bald_input_storage::LinkStorage;
 use bald_input_types::{ObjectFile, SectionId};
 use bald_layout_types::LinkWarning;
+use bald_script_claim::Claim;
 /// Suffix of decompressed `.zdebug_*` data. Callers retain the reconstructed `.debug_*` name in the link arena; this hot-loop predicate allocates nothing.
 #[inline(always)]
 pub fn decompressed_debug_suffix<'link>(

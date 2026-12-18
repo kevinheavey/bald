@@ -1,4 +1,5 @@
 use bald_layout_insert_contract as insert;
+use bald_script_claim::Claim;
 pub mod inputs;
 pub mod unwind;
 use bald_elf_abi::Phdr;
@@ -19,8 +20,7 @@ pub struct Plan {
     pub symbols: FxHashMap<Vec<u8>, u64>,
     pub symbol_sections: FxHashMap<Vec<u8>, SymbolSection>,
     pub phdrs: Option<Vec<Phdr>>,
-    /// The RELRO region, when the script marked its end with
-    /// `DATA_SEGMENT_RELRO_END`: (address, size).
+    /// The RELRO region, when the script marked its end with `DATA_SEGMENT_RELRO_END`: (address, size).
     pub relro: Option<(u64, u64)>,
     /// Where the script's own bytes and marks ended up.
     pub replayed: Replayed,

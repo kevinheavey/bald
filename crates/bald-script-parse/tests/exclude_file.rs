@@ -1,3 +1,4 @@
+use bald_script_claim::Claim;
 use bald_script_parse::parse;
 
 /// Which output section the script places a section of `file` in.

@@ -3,6 +3,7 @@
 //! a given name out. Script COMMON discards run after resolution and GC.
 
 use anyhow::Result;
+use bald_script_claim::Claim;
 use rayon::prelude::*;
 pub mod ctf;
 mod excluded;

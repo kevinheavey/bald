@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-claim.workspace = true
 bald-layout-script-loadaddr.workspace = true
 bald-layout-script-phdr-members.workspace = true
 bald-layout-script-empty.workspace = true

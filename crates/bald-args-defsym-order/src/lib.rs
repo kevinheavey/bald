@@ -226,6 +226,7 @@ pub fn implicit_constant(assign: Assign, value: u64, defsyms: &mut Vec<(String, 
 mod tests {
     use super::{append_assignments, order_against_script};
     use bald_args_state::{DefsymKind, ElfDynamicState};
+    use bald_script_claim::Claim;
     use bald_script_expr::Expr;
     use bald_script_sections::Command;
 

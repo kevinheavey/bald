@@ -1,4 +1,5 @@
 use bald_layout_script_types::ScriptItem;
+use bald_script_claim::Claim;
 /// Separate backend payload identities from script hosts before address replay.
 pub fn script_hosts(
     outputs: &mut Vec<bald_layout_merge_types::OutputSection>,
