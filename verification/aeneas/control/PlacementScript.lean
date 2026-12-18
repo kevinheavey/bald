@@ -21,65 +21,65 @@ def maximum (a b : String) := Rhs.call "core::cmp::impls::{impl core::cmp::Ord f
 
 def tests (t : Table) := writes t [
   (40,"_131",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 Mir.passes]),
-  (165,"_375",.binary .eq (.move "_376" .u64) (.move "_377" .u64)),
-  (170,"_384",.binary .eq (.move "_385" .u64) (.move "_386" .u64)),
-  (177,"_400",.use (.copy "_300" .usize)),
-  (177,"_399",.cast .u64 (.move "_400" .usize)),
-  (177,"_401",.use (.copy "_107" .u64)),
-  (177,"_398",.binary .eq (.move "_399" .u64) (.move "_401" .u64)),
-  (180,"_403",.use (.copy "_122" .u64)),
-  (180,"_402",.binary .ne (.move "_403" .u64) (.int .u64 0)),
-  (181,"_405",.use (.copy "_300" .usize)),
-  (181,"_404",.cast .u64 (.move "_405" .usize)),
-  (181,"_406",.use (.copy "_107" .u64)),
-  (181,"_373",.binary .le (.move "_404" .u64) (.move "_406" .u64)),
+  (165,"_376",.binary .eq (.move "_377" .u64) (.move "_378" .u64)),
+  (170,"_385",.binary .eq (.move "_386" .u64) (.move "_387" .u64)),
+  (177,"_401",.use (.copy "_301" .usize)),
+  (177,"_400",.cast .u64 (.move "_401" .usize)),
+  (177,"_402",.use (.copy "_107" .u64)),
+  (177,"_399",.binary .eq (.move "_400" .u64) (.move "_402" .u64)),
+  (180,"_404",.use (.copy "_122" .u64)),
+  (180,"_403",.binary .ne (.move "_404" .u64) (.int .u64 0)),
+  (181,"_406",.use (.copy "_301" .usize)),
+  (181,"_405",.cast .u64 (.move "_406" .usize)),
+  (181,"_407",.use (.copy "_107" .u64)),
+  (181,"_374",.binary .le (.move "_405" .u64) (.move "_407" .u64)),
   (80,"_192",.use (.copy "_158" .u64)),
   (81,"_195",.binary (.mul .panic) (.copy "_192" .u64) (.copy "_193" .u64)),
   (81,"_191",.use (.move "_195" .u64)),
   (81,"_196",.binary (.add .panic) (.copy "_189" .u64) (.copy "_191" .u64)),
   (81,"_188",.use (.move "_196" .u64)),
-  (353,"_599",.use (.copy "_152" .u64)),
-  (353,"_600",.use (.copy "_158" .u64)),
-  (353,"_598",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
-    [.move "_599" .u64,.move "_600" .u64]),
-  (354,"_595",.call "core::option::{core::option::Option<T>}::map_or"
-    [.move "_596" .other,.move "_598" .u64,.move "_601" .other]),
-  (355,"_602",.use (.copy "_188" .u64)),
-  (355,"_593",.construct "bald_layout_script_order::Plan" none [
-    .move "_594" .other,.move "_595" .u64,.move "_602" .u64,.move "_603" .u64,.move "_604" .u64,
-    .move "_605" .other,.move "_606" .other,.move "_607" .other,.move "_608" .other,
-    .move "_609" .other,.move "_610" .other,.move "_611" .other]),
-  (426,"_620",.cast .u64 (.move "_621" .usize)),
-  (426,"_626",.use (.copy "_620" .u64)),
-  (426,"_625",.construct "core::option::Option<u64>" (some 1) [.move "_626" .u64]),
-  (428,"_628",.use (.copy "_620" .u64)),
-  (428,"_629",.use (.copy "_107" .u64)),
-  (428,"_627",.binary .ne (.move "_628" .u64) (.move "_629" .u64)),
-  (429,"_632",.use (.copy "_122" .u64)),
-  (429,"_633",.use (.copy "_107" .u64)),
-  (429,"_631",maximum "_632" "_633"),
-  (430,"_634",.use (.copy "_620" .u64)),
-  (430,"_630",maximum "_631" "_634"),
-  (431,"_122",.use (.move "_630" .u64)),
-  (434,"_637",maximum "_638" "_639")]
+  (353,"_600",.use (.copy "_152" .u64)),
+  (353,"_601",.use (.copy "_158" .u64)),
+  (353,"_599",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
+    [.move "_600" .u64,.move "_601" .u64]),
+  (354,"_596",.call "core::option::{core::option::Option<T>}::map_or"
+    [.move "_597" .other,.move "_599" .u64,.move "_602" .other]),
+  (355,"_603",.use (.copy "_188" .u64)),
+  (355,"_594",.construct "bald_layout_script_order::Plan" none [
+    .move "_595" .other,.move "_596" .u64,.move "_603" .u64,.move "_604" .u64,.move "_605" .u64,
+    .move "_606" .other,.move "_607" .other,.move "_608" .other,.move "_609" .other,
+    .move "_610" .other,.move "_611" .other,.move "_612" .other]),
+  (426,"_621",.cast .u64 (.move "_622" .usize)),
+  (426,"_627",.use (.copy "_621" .u64)),
+  (426,"_626",.construct "core::option::Option<u64>" (some 1) [.move "_627" .u64]),
+  (428,"_629",.use (.copy "_621" .u64)),
+  (428,"_630",.use (.copy "_107" .u64)),
+  (428,"_628",.binary .ne (.move "_629" .u64) (.move "_630" .u64)),
+  (429,"_633",.use (.copy "_122" .u64)),
+  (429,"_634",.use (.copy "_107" .u64)),
+  (429,"_632",maximum "_633" "_634"),
+  (430,"_635",.use (.copy "_621" .u64)),
+  (430,"_631",maximum "_632" "_635"),
+  (431,"_122",.use (.move "_631" .u64)),
+  (434,"_638",maximum "_639" "_640")]
 
 theorem comparisons : tests data_fn_assign := by decide +kernel
 
 /-- Evaluate the default passed to Option.map_or when PHDRS is absent. -/
 def headerCount (t : Table) (requested reserved : Nat) : Option Nat := do
-  let some (.use x) := at? t 353 "_599" | none
-  let some (.use y) := at? t 353 "_600" | none
+  let some (.use x) := at? t 353 "_600" | none
+  let some (.use y) := at? t 353 "_601" | none
   let env := [("_152",requested),("_158",reserved)]
   let some (.u64,n) := argValue env x | none
   let some (.u64,m) := argValue env y | none
   let some (.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [a,b]) :=
-    at? t 353 "_598" | none
-  let args := [("_599",n),("_600",m)]
+    at? t 353 "_599" | none
+  let args := [("_600",n),("_601",m)]
   let some (.u64,left) := argValue args a | none
   let some (.u64,right) := argValue args b | none
   let some (.call "core::option::{core::option::Option<T>}::map_or" [_,defaultCount,_]) :=
-    at? t 354 "_595" | none
-  let some (.u64,count) := argValue [("_598",min left right)] defaultCount | none
+    at? t 354 "_596" | none
+  let some (.u64,count) := argValue [("_599",min left right)] defaultCount | none
   return count
 
 theorem fitsTable (requested reserved : Nat) :
@@ -109,15 +109,15 @@ def restarts : IO Unit := do
       let n := if b 1 then 8 else 9
       if Mir.bump 3 n 9 (if b 0 then some 9 else none) == 3 then []
       else ["floor","actual","store"])
-    [(429,"::max","floor"),(430,"::max","actual"),(431,"move _630","store")]
+    [(429,"::max","floor"),(430,"::max","actual"),(431,"move _631","store")]
     {entry := 427, stop := [434]} [427,428]
   rejectChanges data_fn_assign tests [
     (40,"_131",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 7]),
-    (181,"_373",.binary .lt (.move "_404" .u64) (.move "_406" .u64)),
-    (353,"_598",maximum "_599" "_600"),
-    (354,"_595",.call "core::option::{core::option::Option<T>}::map_or"
-      [.move "_596" .other,.move "_599" .u64,.move "_601" .other]),
-    (430,"_630",maximum "_631" "_633")]
+    (181,"_374",.binary .lt (.move "_405" .u64) (.move "_407" .u64)),
+    (353,"_599",maximum "_600" "_601"),
+    (354,"_596",.call "core::option::{core::option::Option<T>}::map_or"
+      [.move "_597" .other,.move "_600" .u64,.move "_602" .other]),
+    (430,"_631",maximum "_632" "_634")]
 
 /-- These mutations complement the all-input functional proof of eval.
 They test that the same operator and driver select the same Rust arm. -/
