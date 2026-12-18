@@ -108,8 +108,7 @@ check_dynamic_mir() {
     python3 verification/proof_mir.py bald-layout-dyn-strings "$out/dyn-layout.mir"
     python3 verification/dyn_layout.py --mir "$out/dyn-layout.mir" --check
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
-    python3 verification/proof_mir.py bald-elf-replace-dynsym "$out/dyn-imports.mir"
-    python3 verification/dyn_imports.py --mir "$out/dyn-imports.mir" --check
+    python3 verification/dyn_requirements.py
     python3 verification/dyn_emit.py --check
     python3 verification/dyn_flow.py --check
     python3 verification/dyn_select.py
@@ -140,7 +139,6 @@ check_dynamic_mir() {
     if [[ -n "${BALD_LINUX_BINFMT:-}" ]]; then
         python3 verification/dyn_kernel.py "$BALD_LINUX_BINFMT"
     fi
-    python3 verification/dyn_encode.py --mir "$out/dyn-imports.mir" --check
 }
 
 check_dynamic_runtime() {

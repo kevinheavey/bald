@@ -83,9 +83,12 @@ python3 verification/dyn_writer.py --mir "$LEAN_PATH/dyn-writer.mir" --check --n
 
 [Requirements::encode](../crates/bald-elf-replace-dynsym/src/imports.rs)
 appends the version-need records to a vector. It narrows the library
-count to 32 bits and each auxiliary count to 16 bits. Its integer
-conversions, byte appends, field order and next-link branches are
-projected separately by [dyn_encode.py](../verification/dyn_encode.py).
+count to 32 bits and each auxiliary count to 16 bits.
+[DynEncodeRefines](../verification/aeneas/DynEncodeRefines.lean) proves
+the actual Aeneas translation returns the specified bytes and count when
+each non-final next offset and the output vector fit. The proof covers
+integer casts, array iteration, both enumerators and all byte appends.
+The unused permanent-index set is an arbitrary list of entries.
 
 [Encode.equivalent](../verification/DynEncode.lean) proves the same
 Verneed and Vernaux bytes as the full writer specification for arbitrary
@@ -99,15 +102,11 @@ layouts can use different offsets, orders and indices.
 when each library has at least one requirement and the flattened indices
 are distinct and below 32768. It derives the length bounds from the
 index space. The general modular equations concern normal returns and
-do not predict panics on malformed inputs. As above, iteration, vector
-extension, the translation and allocation success are trusted.
+do not predict panics on malformed inputs. The compiler, Charon,
+Aeneas, standard library models and allocation success are trusted.
 
-With the preceding modules built, reproduce the proof and eight
-incremental MIR mutation checks using
-
-```sh
-cargo rustc --locked --lib -p bald-elf-replace-dynsym -- --emit="mir=$LEAN_PATH/dyn-imports.mir"
-python3 verification/dyn_encode.py --mir "$LEAN_PATH/dyn-imports.mir" --check
-(cd verification && lean -DwarningAsError=true -o "$LEAN_PATH/DynEncodeMir.olean" DynEncodeMir.lean &&
- lean -DwarningAsError=true -o "$LEAN_PATH/DynEncode.olean" DynEncode.lean)
-```
+Run [the Aeneas checks](aeneas.md). The standalone proof driver also runs
+[dyn_requirements.py](../verification/dyn_requirements.py). It compares
+a compiled probe with Lean on a hidden index, index reuse, new versions,
+provider retention, weak flags, the allocation boundary and 65536 libraries.
+All 19 Rust mutations must compile, return normally and disagree with Lean.

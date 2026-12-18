@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=95196822809b3e5ba6b06d03a3633d0e1c81be27
+pin=0180b11ffa5215de8459021d40792525eff7fdcd
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -61,6 +61,11 @@ control() {
         args=()
         while read -r pk alias pattern; do
             if [[ bald-$pk == "$crate" ]]; then
+                # A leading + also requests typed operands and calls.
+                if [[ $alias == +* ]]; then
+                    alias=${alias:1}
+                    args+=(-control-data "$alias")
+                fi
                 args+=(-control-function "$alias=$pattern")
             fi
         done <"$manifest"
@@ -72,7 +77,9 @@ control() {
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
     compile Decision.lean
-    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables; do
+    cp "$v/DynImportsMir.lean" .
+    compile DynImportsMir.lean
+    for table in Dispatch Transaction Publication Movement Selection Allocation Retention Planner Tables Imports; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
@@ -183,6 +190,25 @@ repair() {
     grep -Fxq "'LinkRepair.Extracted.writer' depends on axioms: [propext, Classical.choice, Quot.sound]" repair.log
 }
 
+requirements() {
+    frontend --start-from crate::imports::Requirements::encode \
+        --dest-file "$out/elf_replace_dynsym.llbc" \
+        -- --locked -p bald-elf-replace-dynsym --lib --no-default-features
+    mkdir ElfReplaceDynsym
+    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
+        -checks -strict-joins -split-files -dest ElfReplaceDynsym elf_replace_dynsym.llbc
+    cp "$src/ElfReplaceDynsym/TypesExternal.lean" ElfReplaceDynsym/
+    cp "$v"/Dyn{Writer,Encode}Mir.lean "$src"/{DynBytes,DynEncodeRefines}.lean .
+    local modules=(ElfReplaceDynsym/{TypesExternal,Types,Funs} DynWriterMir DynEncodeMir DynBytes DynEncodeRefines)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in version encoder proof" >&2
+        exit 1
+    fi
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee requirements.log
+    grep -Fxq "'Relr.Dynamic.Encode.Extracted.encodeExact' depends on axioms: [propext, Classical.choice, Quot.sound]" \
+        requirements.log
+}
+
 planner() {
     cp "$v/RelrHistory.lean" .
     "$lean" -DwarningAsError=true -Dlinter.deprecated=false -o RelrHistory.olean RelrHistory.lean
@@ -200,6 +226,7 @@ retention() {
 octets
 planner
 repair
+requirements
 control
 retention
 allocation

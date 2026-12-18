@@ -84,10 +84,10 @@ with a fresh construction carrying the standalone demands. These
 theorems assume the supplied symbol-index sets. The physical paired
 DSO histories above exercise symbol-backed versions.
 
-## Version indices and flags in Rust MIR
+## Version indices and flags in Aeneas
 
 [DynImports.lean](../verification/DynImports.lean) connects the
-[projected operations](../verification/dyn_imports.py) to the table
+[index and flag rules](../verification/DynImportsMir.lean) to the table
 model. `read_next` proves that scanning the raw indices, including
 hidden bits, computes the next index of the normalized table.
 `exhausted` characterizes when a new key exceeds the incremental limit.
@@ -98,11 +98,18 @@ on an accepted fast path and pruning yields the published table.
 to the standalone requirement specification. [The incremental encoder](dyn-writer.md)
 then agrees with the full writer on the same ordered records.
 
-The projection assumes successful parsing of the input records, selection
-of the library and version key, feasible string offsets and the contracts
-of collections and iterators. It pins the reviewed methods and closures
-in Rust 1.100.0 and rejects eight modified MIR inputs. The compiler and
-translation are trusted.
+[Imports.lean](../verification/aeneas/control/Imports.lean) checks the
+typed operands of the production methods and their closures. Lean verifies
+the masks, checked increments, strict limit and flag operations against
+these rules. It also checks the event sequence for all 32 combinations of
+lookup, allocation, name and provider outcomes. Reversing any of the five
+switches must change at least one sequence.
+
+These checks assume successful parsing, the selected library and version
+key, and the contracts of collections and iterators. They establish the
+specified observations of the extracted graph. The
+[encoder proof](dyn-writer.md#replacement-encoder) additionally follows
+the functional translation of both loops.
 
 ## Production evidence
 

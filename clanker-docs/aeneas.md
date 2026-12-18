@@ -6,7 +6,7 @@ pinned in the script, the fork's Charon revision, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
 compiler binaries and the main Lean library. Also run
-`lake build Aeneas.Control` in the fork's `backends/lean` directory.
+`lake build Aeneas.Control.Data` in the fork's `backends/lean` directory.
 
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
@@ -30,6 +30,13 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   arithmetic proofs and the free-list caller has control checks. The
   [cache stamp](cache-wire.md) proof covers the 40-byte writer loop and
   comparison given arbitrary metadata and read outcomes.
+* The [replacement version encoder](dyn-writer.md#replacement-encoder)
+  has a functional proof over arbitrary version lists. In the
+  [version manifest](../verification/aeneas/control/imports.txt), a
+  `+` prefix on an alias requests a table of typed writes as well as the
+  control graph. [Imports.lean](../verification/aeneas/control/Imports.lean)
+  checks the types, operators, constants and argument positions that the
+  standalone index and strength rules rely on.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo

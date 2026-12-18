@@ -166,7 +166,7 @@ Build the pinned fork once, then run the last command from Bald.
 
 ```sh
 git clone --branch lean-fixes https://github.com/kevinheavey/aeneas.git ../aeneas
-git -C ../aeneas checkout --detach 95196822809b3e5ba6b06d03a3633d0e1c81be27
+git -C ../aeneas checkout --detach 0180b11ffa5215de8459021d40792525eff7fdcd
 (
   set -e
   cd ../aeneas
@@ -175,7 +175,7 @@ git -C ../aeneas checkout --detach 95196822809b3e5ba6b06d03a3633d0e1c81be27
   make build-dev
   cd backends/lean
   lake exe cache get
-  lake build Aeneas Aeneas.Control
+  lake build Aeneas Aeneas.Control.Data
 )
 scripts/check-aeneas.sh ../aeneas
 scripts/check-relr-aeneas.sh ../aeneas
