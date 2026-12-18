@@ -33,26 +33,11 @@ theorem enqueue (w : Writes) (p : Std.U64) (v : Vec Std.U8)
     intro r eq
     simp [queue, eq, put, show v.val ≠ [] by simpa [Vec.length] using h]
 
-private theorem little64 (b : BitVec 64) :
-    b.toLEBytes.map BitVec.toNat = octets 8 b.toNat := by
-  have h : b.toLEBytes.length = 8 := by simp [BitVec.toLEBytes_length]
-  simpa only [List.take_of_length_le (Nat.le_of_eq h)] using little b 8 (by decide)
-
 theorem copyWord (a : Std.Array Std.U8 8#usize) :
     alloc.slice.Slice.to_vec core.clone.CloneU8 a.to_slice ⦃ v => v.val = a.val ⦄ := by
   apply WP.spec_mono (alloc.slice.Slice.to_vec_spec _ _ (by intros; rfl))
   intro v eq
   simpa [Array.to_slice, Vec.val] using congrArg Slice.val eq.symm
-
-theorem unsigned (x : Std.U64) :
-    (core.num.U64.to_le_bytes x).val.map UScalar.val = octets 8 x.val := by
-  rw [core.num.U64.to_le_bytes, Array.from_val, List.map_map]
-  exact little64 x.bv
-
-theorem signed (x : Std.I64) :
-    (core.num.I64.to_le_bytes x).val.map UScalar.val = octets 8 x.bv.toNat := by
-  rw [core.num.I64.to_le_bytes, Array.from_val, List.map_map]
-  exact little64 x.bv
 
 private theorem extend (v : Vec Std.U8) (x : Std.U64)
     (room : v.val.length + 8 ≤ Std.Usize.max) :
