@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
-from msvc_ltcg_bench import fetch
+from msvc_ltcg_bench import check_reuse, fetch
 
 
 PORTS = "brotli bzip2 cjson expat fmt libogg libpng libyaml lz4 pugixml tinyxml2 xxhash zlib zstd".split()
@@ -83,10 +83,15 @@ def corpus(root, linker, rounds, run):
     link = Path(os.environ["VCToolsInstallDir"]) / "bin/Hostx64/x64/link.exe"
     tools = {"LINK": link, "Bald": linker}
     # Keep the library list fixed while varying how much IR is needed.
-    for mode in ("sparse", "lazy", "whole"):
+    link_env = dict(os.environ, VSLANG="1033")
+    for mode in ("sparse", "lazy", "whole", "default", "warm"):
         consumer = "sparse.obj" if mode == "sparse" else "main.obj"
-        flags = ["/nologo", "/ltcg", "/incremental:no", consumer]
-        if mode == "whole":
+        ltcg = "/ltcg:incremental" if mode == "warm" else "/ltcg"
+        flags = ["/nologo", ltcg, "/incremental:no", consumer]
+        if mode in ("default", "warm"):
+            flags.extend(["/opt:ref,icf", f"/libpath:{installed / TRIPLET / 'lib'}",
+                          *(f"/defaultlib:{p.name}" for p in archives)])
+        elif mode == "whole":
             flags.extend(["/opt:noref,noicf", *(f"/wholearchive:{p}" for p in archives)])
         else:
             flags.extend(["/opt:ref,icf", *archives])
@@ -94,12 +99,12 @@ def corpus(root, linker, rounds, run):
         order = list(tools)
         for n in range(rounds + 1):
             for name in order:
-                exe = root / f"{mode}-{name}-{n}.exe"
+                exe = root / (f"{mode}-{name}.exe" if mode == "warm" else f"{mode}-{name}-{n}.exe")
                 # Report phases on the warmup only. Keep the measured commands
                 # free of tracing, especially LINK's verbose per-member timings.
                 timing = [] if n else ["/time" if name == "Bald" else "/time+"]
                 start = perf_counter()
-                log = run(root, tools[name], *flags, *timing, f"/out:{exe.name}")
+                log = run(root, tools[name], *flags, *timing, f"/out:{exe.name}", env=link_env)
                 elapsed = perf_counter() - start
                 if not n:
                     if name == "Bald" and "pe-c2-codegen:" not in log:
@@ -107,6 +112,8 @@ def corpus(root, linker, rounds, run):
                     for line in log.splitlines():
                         if any(key in line for key in ("pe-ltcg-", "pe-c2-", "LTCG CodeGen", "Final Total time")):
                             print(f"vcpkg {mode} {name} warmup {line.strip()}")
+                elif mode == "warm":
+                    print("vcpkg", mode, name, n, check_reuse(log))
                 if run(root, exe).strip() != "verified":
                     raise RuntimeError(f"Wrong result from {exe}")
                 if n:

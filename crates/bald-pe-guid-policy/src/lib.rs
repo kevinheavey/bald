@@ -101,6 +101,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         section_starts,
         duplicate_weak,
         msvc_weak,
+        msvc_ltcg,
         strict_msvc_absolutes,
         discard_local_symbols,
         retain_symbols,
@@ -160,6 +161,14 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
     let call_graph_profile_sort = !no_call_graph_profile_sort;
     let mingw_driver = !lld_link;
     let mut hash = PolicyHash(GuidHash::new());
+    match msvc_ltcg {
+        Some(bald_coff_types::MsvcCodegen::Combined(index)) => {
+            "msvc-ltcg".hash(&mut hash);
+            index.hash(&mut hash);
+        }
+        Some(bald_coff_types::MsvcCodegen::PerFile) => "msvc-ltcg-per-file".hash(&mut hash),
+        None => {}
+    }
     if let Some(script) = script_sections {
         format!("{:?}{:?}", script.commands(), script.inserts).hash(&mut hash);
     }

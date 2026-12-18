@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-c2.workspace = true
 bald-par.workspace = true
 bald-args-common.workspace = true
 bald-coff.workspace = true
@@ -22,10 +21,6 @@ bald-input-load.workspace = true
 bald-input-probe.workspace = true
 bald-llvm-lto.workspace = true
 bald-pe-driver-directives.workspace = true
-bald-pe-driver-types.workspace = true
-bald-pe-definition-types.workspace = true
-bald-pe-export-request.workspace = true
-bald-pe-msvc-ltcg.workspace = true
 bald-pe-input-policy.workspace = true
 bald-pe-warning.workspace = true
 bald-symbol-pattern.workspace = true
@@ -33,10 +28,8 @@ anyhow.workspace = true
 bstr.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
-tempfile.workspace = true
 
 [dev-dependencies]
-bald-pe-implib-archive.workspace = true
 bald-input-storage.workspace = true
 bald-test-support-par.workspace = true
 bald-test-support-codecs = { path = "../bald-test-support-codecs" }

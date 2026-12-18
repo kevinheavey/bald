@@ -46,6 +46,7 @@ pub fn plan_with_security_timed<'a>(
             objects,
             &mut comdat_info,
             discovery.mingw,
+            discovery.msvc_ltcg,
             discovery.force_multiple.then_some(&mut warnings),
         )?
     };

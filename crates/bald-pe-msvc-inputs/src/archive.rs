@@ -1,8 +1,8 @@
 //! Partition staged libraries for Bald's final native archive walk.
 use crate::manifest::gl;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
 /// Keep only the native members of mixed archives in the final link.
@@ -23,9 +23,89 @@ pub fn classify(data: &[u8], machine: &mut Option<u16>) -> Result<Kind> {
 
 #[derive(Default)]
 pub struct Selection {
+    pub conversions: Vec<(usize, std::ops::Range<usize>)>,
+    pub converted: Vec<(usize, Vec<u8>)>,
     pub members: Vec<(usize, Vec<u8>)>,
+    pub objects: Vec<usize>,
+    pub thin: Vec<(usize, FxHashSet<usize>)>,
     pub required: Vec<Vec<u8>>,
     pub import_roots: Vec<String>,
+    pub optional: Vec<Vec<u8>>,
+}
+
+impl Selection {
+    /// Preserve standalone input positions and archive member names. Only
+    /// chosen IR goes through the per-file compiler. An unused member can
+    /// be incompatible with the selected toolset.
+    pub fn conversion_inputs<'a>(&self, inputs: &[&'a [u8]]) -> Result<Vec<(usize, &'a [u8])>> {
+        self.conversions
+            .iter()
+            .map(|(slot, range)| {
+                let input = inputs.get(*slot).context("invalid /GL object number")?;
+                ensure!(range.start != 0 || range.end == input.len(), "incomplete /GL object");
+                let bytes = input.get(range.clone()).context("missing /GL conversion input")?;
+                Ok((*slot, bytes))
+            })
+            .collect()
+    }
+
+    pub fn convert(&mut self, inputs: &[&[u8]], objects: Vec<Vec<u8>>) -> Result<()> {
+        ensure!(objects.len() == self.conversions.len(), "missing /GL conversion result");
+        let mut archives = BTreeMap::<usize, FxHashMap<usize, (usize, Vec<u8>)>>::new();
+        for ((slot, range), object) in self.conversions.drain(..).zip(objects) {
+            if range.start == 0 {
+                self.converted.push((slot, object));
+            } else {
+                let old = archives.entry(slot).or_default().insert(range.start, (range.len(), object));
+                ensure!(old.is_none(), "duplicate /GL conversion");
+            }
+        }
+        for (slot, mut offsets) in archives {
+            let data = *inputs.get(slot).context("invalid /GL archive number")?;
+            let archive = Archive::parse_serial(data)?;
+            let mut converted = Vec::with_capacity(offsets.len());
+            for ((header, member), name) in archive.members.into_iter().zip(archive.names) {
+                if let Member::Coff(bytes) = member
+                    && let Some((len, object)) = offsets.remove(&(bytes.as_ptr() as usize - data.as_ptr() as usize))
+                {
+                    ensure!(bytes.len() == len && gl(bytes, &mut None)?, "invalid /GL member");
+                    converted.push((header, name, object));
+                }
+            }
+            ensure!(offsets.is_empty(), "missing selected /GL member");
+            let members = converted.iter().map(|(i, n, b)| (*i, n.clone(), b.as_slice())).collect();
+            self.members.push((slot, rebuild(members, &archive.index)?));
+        }
+        Ok(())
+    }
+}
+
+/// Place each promoted group immediately after its original archive.
+/// Otherwise a later import library can override a converted /GL member.
+/// Compute each destination once, retaining the order within an input.
+pub fn restore_order(n: usize, members: &[(usize, Vec<u8>)], mut swap: impl FnMut(usize, usize)) {
+    let mut dest = vec![0; n + members.len()];
+    for &(slot, _) in members {
+        dest[slot] += 1;
+    }
+    let mut next = 0;
+    for count in &mut dest[..n] {
+        next += 1 + *count;
+        *count = next - 1;
+    }
+    // Assign appended groups from right to left. The remaining position
+    // at each slot then belongs to the original input.
+    for (index, &(slot, _)) in members.iter().enumerate().rev() {
+        dest[n + index] = dest[slot];
+        dest[slot] -= 1;
+    }
+    for i in 0..dest.len() {
+        while dest[i] != i {
+            let j = dest[i];
+            swap(i, j);
+            dest.swap(i, j);
+        }
+    }
 }
 
 /// The helper reports (input number, payload offset) pairs, never file paths.
@@ -39,11 +119,28 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
         let row = records.split_off(..8).context("truncated C2 archive selection")?;
         let i = u32::from_le_bytes(row[..4].try_into()?) as usize;
         let offset = u32::from_le_bytes(row[4..].try_into()?) as usize;
-        // Reserved numbers carry a required COFF definition. An unresolved
-        // anti-dependency also needs the IAT slot from a default library.
-        if i >= (u32::MAX - 1) as usize {
+        // Per-file code generation requests are ranges in the original
+        // snapshot, including direct inputs and selected archive members.
+        if i == (u32::MAX - 3) as usize {
+            let range = records.split_off(..8).context("truncated /GL conversion range")?;
+            let start = u32::from_le_bytes(range[..4].try_into()?) as usize;
+            let size = u32::from_le_bytes(range[4..].try_into()?) as usize;
+            let end = start.checked_add(size).context("invalid /GL range")?;
+            let bytes = inputs.get(offset).and_then(|b| b.get(start..end)).context("invalid /GL conversion range")?;
+            ensure!(gl(bytes, &mut None)?, "expected /GL conversion input");
+            out.conversions.push((offset, start..end));
+            continue;
+        }
+        // Reserved input numbers carry names. An anti-dependency can
+        // require an IAT slot. An optional root must stay optional after
+        // the C2-generated object replaces its original archive member.
+        if i >= (u32::MAX - 2) as usize {
             let name = records.split_off(..offset).context("truncated C2 required name")?;
             ensure!(!name.is_empty() && !name.contains(&0), "invalid C2 required name");
+            if i == (u32::MAX - 2) as usize {
+                out.optional.push(name.to_vec());
+                continue;
+            }
             if i == (u32::MAX - 1) as usize {
                 let name = std::str::from_utf8(name).context("non-UTF8 C2 import name")?;
                 ensure!(!name.contains(['"', '\r', '\n']), "invalid C2 import name");
@@ -52,10 +149,19 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
             out.required.push(name.to_vec());
             continue;
         }
+        if offset == 0 {
+            ensure!(inputs.get(i).is_some_and(|data| bald_coff::is_coff(data)), "invalid C2 object selection");
+            out.objects.push(i);
+            continue;
+        }
         ensure!(files.entry(i).or_default().insert(offset), "duplicate C2 archive selection");
     }
     for (i, mut offsets) in files {
         let data = inputs.get(i).context("invalid C2 input number")?;
+        if crate::thin::is_thin(data) {
+            out.thin.push((i, offsets));
+            continue;
+        }
         let (rest, forced) = partition(data, &mut None, &mut offsets)?;
         ensure!(offsets.is_empty(), "C2 selected a missing or non-native member");
         kinds[i] = rest;
@@ -86,8 +192,7 @@ fn partition(
                     keep.push((offset, name, bytes));
                 }
             }
-            Member::Meta => {}
-            Member::Thin(_) => bail!("MSVC LTCG does not support thin archives"),
+            Member::Meta | Member::Thin(_) => {}
         }
     }
     let rest = if !changed {
@@ -101,7 +206,7 @@ fn partition(
     Ok((rest, selected))
 }
 
-fn rebuild(keep: Vec<Stored<'_>>, definitions: &[(&[u8], u64)]) -> Result<Vec<u8>> {
+pub(super) fn rebuild(keep: Vec<Stored<'_>>, definitions: &[(&[u8], u64)]) -> Result<Vec<u8>> {
     let mut slots = rustc_hash::FxHashMap::default();
     let mut names = Vec::new();
     let mut members = Vec::new();
@@ -136,6 +241,16 @@ mod tests {
         assert!(promote(&record, &[], &mut []).is_err());
         record.push(0);
         assert!(promote(&record, &[], &mut []).is_err());
+    }
+
+    #[test]
+    fn optional_code_generation_roots_do_not_create_hard_references() {
+        let mut record = (u32::MAX - 2).to_le_bytes().to_vec();
+        record.extend_from_slice(&4u32.to_le_bytes());
+        record.extend_from_slice(b"sym\xff");
+        let selection = promote(&record, &[], &mut []).unwrap();
+        assert_eq!(selection.optional, [b"sym\xff"]);
+        assert!(selection.import_roots.is_empty() && selection.required.is_empty());
     }
 
     #[test]

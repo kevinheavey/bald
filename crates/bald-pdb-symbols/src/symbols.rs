@@ -1,5 +1,5 @@
 use crate::{
-    Module,
+    Module, ModuleTypes,
     types::{self, FIRST, Map, Space, u16_at, u32_at},
 };
 use anyhow::{Context, Result, ensure};
@@ -9,7 +9,7 @@ use bald_pdb_model::scope::{Nesting, ScopeEdge, scope_edge};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-fn references<const AT: usize>(bytes: &mut [u8], map: &Map, count: usize, space: Space) -> Result<()> {
+fn references<const AT: usize>(bytes: &mut [u8], map: &ModuleTypes<'_>, count: usize, space: Space) -> Result<()> {
     ensure!(
         AT <= bytes.len() && count <= bytes.len().saturating_sub(AT) / 4,
         "truncated CodeView symbol type references"
@@ -22,7 +22,7 @@ fn references<const AT: usize>(bytes: &mut [u8], map: &Map, count: usize, space:
     Ok(())
 }
 
-fn procedure_type(id: u32, map: &Map, ids: &types::Records) -> Option<u32> {
+fn procedure_type(id: u32, map: &ModuleTypes<'_>, ids: &types::Records) -> Option<u32> {
     let id = map.remap(id, Space::Id).ok()?;
     if id < FIRST {
         return Some(id);
@@ -34,7 +34,8 @@ fn procedure_type(id: u32, map: &Map, ids: &types::Records) -> Option<u32> {
     }
 }
 
-fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
+fn remap<'a>(bytes: &mut [u8], map: impl Into<ModuleTypes<'a>>, ids: &types::Records) -> Result<()> {
+    let map = &map.into();
     use Space::{Id, Type};
     let kind = u16_at(bytes, 2)?;
     match kind {
@@ -59,7 +60,7 @@ fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
         }
         // Some compiler PDBs have no IPI records even though their objects
         // carry S_BUILDINFO. Preserve the symbol with T_NOTTRANS.
-        0x114c if map.id_start == Some(map.records.len()) && u32_at(bytes, 4)? >= FIRST => {
+        0x114c if map.local.id_start == Some(map.local.records.len()) && u32_at(bytes, 4)? >= FIRST => {
             Le::put_at::<u32>(bytes, 4, 7);
         }
         0x114c | 0x1169 => references::<4>(bytes, map, 1, Id)?,
@@ -156,13 +157,13 @@ pub fn append(
 }
 
 /// [`append`] with names keyed by any string type.
-pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+pub fn append_keyed<'a, K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     par: &bald_par::Par,
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,
     names: &FxHashMap<K, impl Copy + Into<u32>>,
-    map: &Map,
+    map: impl Into<ModuleTypes<'a>>,
     ids: &types::Records,
 ) -> Result<()> {
     // Each name's string ID, looked up here so the conversion below needs
@@ -176,7 +177,7 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         })
         .collect();
     patches.sort_by_key(|&(chunk, at, _)| (chunk, at));
-    let context = Converter { map, ids, own_name: has_object_name(module) };
+    let context = Converter { map: map.into(), ids, own_name: has_object_name(module) };
     let chunks = &module.codeview_symbols;
     let bytes = chunks.iter().map(Vec::len).fold(0usize, usize::saturating_add);
     if bytes < PARALLEL_BYTES || rayon::current_num_threads() < 2 {
@@ -257,7 +258,7 @@ struct Piece {
 type Patch = (usize, usize, Option<u32>);
 
 struct Converter<'a> {
-    map: &'a Map,
+    map: ModuleTypes<'a>,
     ids: &'a types::Records,
     own_name: bool,
 }
@@ -399,7 +400,7 @@ mod tests {
                 (*chunk, *at, if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied() })
             })
             .collect();
-        Converter { map: &map, ids: &ids, own_name: false }
+        Converter { map: (&map).into(), ids: &ids, own_name: false }
             .append(&mut serial.0, &mut serial.1, None, 0, &module.codeview_symbols, &patches)
             .unwrap();
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();

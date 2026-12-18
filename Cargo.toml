@@ -1002,6 +1002,7 @@ bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "2.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "4.0.0" }
 bald-pe-driver-lto-roots = { path = "crates/bald-pe-driver-lto-roots", version = "8.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "2.0.0" }
+bald-pe-driver-msvc = { path = "crates/bald-pe-driver-msvc", version = "1.0.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "3.0.0" }
 bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "2.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }
@@ -1126,7 +1127,11 @@ bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "9.0.
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "12.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "2.0.0" }
 bald-c2 = { path = "crates/bald-c2", version = "1.0.0" }
+bald-c2-driver = { path = "crates/bald-c2-driver", version = "1.0.0" }
 bald-c2-inputs = { path = "crates/bald-c2-inputs", version = "1.0.0" }
+bald-c2-symbols = { path = "crates/bald-c2-symbols", version = "1.0.0" }
+bald-c2-toolset = { path = "crates/bald-c2-toolset", version = "1.0.0" }
+bald-pe-msvc-inputs = { path = "crates/bald-pe-msvc-inputs", version = "1.0.0" }
 bald-pe-msvc-ltcg = { path = "crates/bald-pe-msvc-ltcg", version = "1.0.0" }
 bald-pe-msvc-dirs = { path = "crates/bald-pe-msvc-dirs", version = "1.1.0" }
 bald-pe-names = { path = "crates/bald-pe-names", version = "5.0.0" }

@@ -35,11 +35,16 @@ pub(super) fn tables(db: &[u8], machine: u16) -> Result<Tables<'_>> {
     let (at, module, function, data) = match (machine, format, major, minor) {
         // VS 2017 LINK packs the version into two DWORDs instead of four.
         (X64, 0x41b, 19, 0x69ae0000) => (0x2c, 40, 208, 44),
-        (X64, 0x41f, 19, 29..=44) | (X86, 0x41f, 19, 44) => (0x30, 56, 280, 44),
-        (ARM64, 0x41f, 19, 44) => (0x30, 60, 280, 48),
-        (X64, 0x41f, 19, 50) => (0x30, 60, 280, 44),
+        (X64 | X86, 0x41f, 19, 29..=44) => (0x30, 56, 280, 44),
+        (ARM64, 0x41f, 19, 29..=40) => (0x30, 56, 280, 48),
+        (ARM64, 0x41f, 19, 41..=44 | 50) => (0x30, 60, 280, 48),
+        (X64 | X86, 0x41f, 19, 50) => (0x30, 60, 280, 44),
+        (X86, 0x41f, 19, 51) => (0x30, 56, 296, 48),
         (X64, 0x41f, 19, 51) => (0x30, 60, 296, 48),
-        (X64, 0x420, 19, 52 | 53) => (0x30, 60, 328, 48),
+        (ARM64, 0x41f, 19, 51) => (0x30, 64, 296, 48),
+        (X86, 0x420, 19, 53) => (0x30, 56, 328, 48),
+        (X64, 0x420, 19, 52 | 53) | (X86, 0x420, 19, 52) => (0x30, 60, 328, 48),
+        (ARM64, 0x420, 19, 52 | 53) => (0x30, 64, 328, 48),
         _ => bail!("unsupported LTCG IPDB format {format:#x} from MSVC {major}.{minor} for machine {machine:#x}"),
     };
     Ok(Tables {
@@ -94,9 +99,32 @@ mod tests {
     }
 
     #[test]
+    fn cross_target_layouts() {
+        // The module stride changed separately on x86 and ARM64,
+        // including a change back to 56 bytes on 19.53 x86.
+        for (machine, format, minor, offsets, sizes) in [
+            (X86, 0x41f, 29, [176, 1136, 6176, 7232], [56, 280, 44]),
+            (X86, 0x41f, 50, [176, 1200, 6240, 7296], [60, 280, 44]),
+            (X86, 0x41f, 51, [176, 1136, 6464, 7616], [56, 296, 48]),
+            (X86, 0x420, 52, [176, 1200, 7104, 8256], [60, 328, 48]),
+            (X86, 0x420, 53, [176, 1136, 7040, 8192], [56, 328, 48]),
+            (ARM64, 0x41f, 40, [176, 1136, 6176, 7328], [56, 280, 48]),
+            (ARM64, 0x41f, 41, [176, 1200, 6240, 7392], [60, 280, 48]),
+            (ARM64, 0x41f, 51, [176, 1264, 6592, 7744], [64, 296, 48]),
+            (ARM64, 0x420, 53, [176, 1264, 7168, 8320], [64, 328, 48]),
+        ] {
+            let db = sample(format, minor, offsets);
+            let t = tables(&db, machine).unwrap();
+            for (mut records, size) in [t.modules, t.functions, t.data].into_iter().zip(sizes) {
+                assert_eq!(records.next().unwrap().len(), size);
+            }
+        }
+    }
+
+    #[test]
     fn reject_unverified_targets_and_inconsistent_tables() {
         let db = sample(0x41f, 50, [176, 1200, 6240, 7296]);
-        for machine in [ARM64, X86] {
+        for machine in [ARM64, 0xa641] {
             assert!(tables(&db, machine).is_err());
         }
         for (at, value) in [(4, 0x420), (16, 51), (16, 54), (0x30, u32::MAX), (0x34, u32::MAX), (0x38, 0)] {

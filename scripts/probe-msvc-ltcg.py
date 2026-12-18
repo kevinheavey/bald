@@ -39,7 +39,7 @@ def archive_definitions(path):
     return set(names[:count])
 
 
-def run(directory, args, env, expect=0, diagnostic=None):
+def run(directory, args, env, expect=0, diagnostic=None, *, capture=None):
     # Use the ordinary Wine Z: mapping for Windows executables. The host
     # Bald binary uses POSIX library paths in the same search order.
     if os.name != "nt" and Path(args[0]).suffix.lower() == ".exe":
@@ -61,6 +61,8 @@ def run(directory, args, env, expect=0, diagnostic=None):
         raise RuntimeError(f"{args[0]} returned {result.returncode}, expected {expect}. See {directory / 'probe.log'}")
     if diagnostic and diagnostic not in result.stdout:
         raise RuntimeError(f"Missing {diagnostic!r} in {directory / 'probe.log'}")
+    if capture is not None:
+        capture.extend(result.stdout)
     return elapsed
 
 
@@ -120,6 +122,28 @@ def verify_pe(image):
         raise RuntimeError(f"{image} failed PE checks: {errors}")
 
 
+def build_launcher(directory, tools, env):
+    # Returning from a raw PE entry point can terminate only the initial
+    # thread. A loader thread can outlive it and change the process status.
+    # Keep testing the original caller and return its value explicitly.
+    launch = ("__declspec(dllimport) void __stdcall ExitProcess(unsigned); "
+              "int entry(void); void launch(void) { ExitProcess(entry()); }")
+    compile_units(directory, tools, env, {"launch": launch}, set())
+    # The CRT-free toolset matrix can run without a Windows SDK.
+    (directory / "exit.def").write_text("LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n", encoding="ascii")
+    run(directory, [tools / "lib.exe", "/nologo", "/machine:x64", "/def:exit.def", "/out:exit.lib"], env)
+
+
+def dll_client(directory, driver, env, name, library):
+    image = directory / (name + ".exe")
+    flags = ["/entry:launch" if f == "/entry:entry" else f for f in FLAGS]
+    run(directory, [*driver, *flags, f"/out:{image.name}", "caller.obj", library + ".lib",
+                    "launch.obj", "exit.lib"], env)
+    verify_pe(image)
+    check_imports(image, [(b"kernel32.dll", b"ExitProcess"), ((library + ".dll").encode("ascii"), b"f")])
+    run(directory, [image], env, 42)
+
+
 def split_link(directory, tools, bald, env):
     # Give LINK an explicit root and a stand-in for the native definition.
     # The caller and the real implementation do not exist until after LTCG.
@@ -143,9 +167,8 @@ def split_link(directory, tools, bald, env):
     run(final, [*driver, "/dll", "/noentry", "/nodefaultlib", "/export:f", "/out:actual.dll",
                 "/implib:actual.lib", "impl.obj", "generated.obj"], env)
     verify_pe(final / "actual.dll")
-    run(final, [*driver, *FLAGS, "/out:client.exe", "caller.obj", "actual.lib"], env)
-    verify_pe(final / "client.exe")
-    run(final, [final / "client.exe"], env, 42)
+    build_launcher(final, tools, env)
+    dll_client(final, driver, env, "client", "actual")
     print("Bald direct and DLL links passed with a new native callback")
 
 
@@ -156,28 +179,90 @@ def backend_path(bald, backend):
     return str(path)
 
 
-def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify):
-    # Rotate execution order. Every link, including warmups, uses a fresh name
-    # so LINK /LTCG:INCREMENTAL cannot consume a previous .iobj or .ipdb.
+def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *,
+              reuse=False, full_debug=False, per_file=False, edit=None):
+    # Keep the four-way fresh-output comparison separate from the two
+    # repeat-link commands. Only the latter should ever reuse state.
+    from msvc_ltcg_bench import check_reuse
     commands = {"link": [tools / "link.exe", "/ltcg"],
                 "incremental": [tools / "link.exe", "/ltcg:incremental"],
                 "bald": driver}
     if "/ltcg" in driver or any(str(arg).startswith("--msvc-c2=") for arg in driver):
         commands["bald-incremental"] = [*driver, "/ltcg:incremental"]
-    times = {label: [] for label in commands}
-    order = list(commands)
-    for n in range(rounds + 1):
-        for label in order:
-            exe = f"{label}-{n}.exe"
-            ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *inputs], env)
-            verify_pe(directory / exe)
-            verify(directory / exe)
-            if n:
-                times[label].append(ms)
-        order = order[1:] + order[:1]
-    for label, samples in times.items():
-        print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms",
-              "samples", " ".join(f"{t:.2f}" for t in samples))
+    if full_debug:
+        commands = {"link-debug": commands["link"], "bald-debug": driver}
+    if per_file:
+        commands = {"link-off": [tools / "link.exe", "/ltcg:off"], "bald-off": [*driver, "/ltcg:off"]}
+    env = dict(env, VSLANG="1033")
+    groups = [list(commands)]
+    if reuse:
+        commands["link-warm"] = commands["incremental"]
+        commands["bald-warm"] = commands["bald-incremental"]
+        groups.append(["link-warm", "bald-warm"])
+        if edit:
+            commands["link-edit"] = commands["incremental"]
+            commands["bald-edit"] = commands["bald-incremental"]
+            groups.append(["link-edit", "bald-edit"])
+    for order in groups:
+        times = {label: [] for label in order}
+        edited = order[0].endswith("-edit")
+        warm = edited or order[0].endswith("-warm")
+        for n in range(rounds + 1):
+            current, check = edit(n) if edited else (inputs, verify)
+            for label in order:
+                exe = f"{label}.exe" if warm else f"{label}-{n}.exe"
+                log = bytearray()
+                ms = run(directory, [*commands[label], *flags, f"/out:{exe}", *current], env, capture=log)
+                verify_pe(directory / exe)
+                check(directory / exe)
+                if n:
+                    if warm:
+                        print(directory.name, label, n, check_reuse(log.decode(errors="replace"), edited=edited))
+                    times[label].append(ms)
+            order = order[1:] + order[:1]
+        for label, samples in times.items():
+            if not samples:
+                continue
+            print(directory.name, label, f"median of {rounds} links {median(samples):.2f} ms",
+                  "samples", " ".join(f"{t:.2f}" for t in samples))
+
+
+def per_file_links(directory, tools, native, env, providers):
+    # With all three inputs in IR the compiler can fold the entire call
+    # chain to a constant. /LTCG:OFF must keep the translation units apart.
+    compile_units(directory, tools, env, {"separate": SOURCES["caller"]}, {"separate"})
+    inputs = ["separate.obj", *providers]
+
+    def link(driver, stem, options):
+        log = bytearray()
+        image = directory / (stem + ".exe")
+        run(directory, [*driver, *FLAGS, *options, f"/out:{image.name}", *inputs], env, capture=log)
+        verify_pe(image)
+        run(directory, [image], env, 42)
+        pe = Image(image.read_bytes())
+        return Checker(pe).read(pe.entry, 5), log
+
+    off = ["/ltcg:incremental", "/ltcg:off", "/ltcgout:disabled.iobj"]
+    reference, _ = link([tools / "link.exe"], "ref-off", off)
+    separate, _ = link(native, "off", off)
+    if any((directory / ("disabled." + ext)).exists() for ext in ("iobj", "ipdb")):
+        raise RuntimeError("/LTCG:OFF emitted a combined compiler output")
+    full, progress = link(native, "status", ["/ltcg:off", "/ltcg:status"])
+    if separate != reference or separate == full:
+        raise RuntimeError(f"per-file entry differs from LINK or lost the call: {separate}, {reference}, {full}")
+    if b"LTCG 100%" not in progress:
+        raise RuntimeError(f"missing /LTCG:STATUS completion: {progress!r}")
+    _, quiet = link(native, "quiet", ["/ltcg:status", "/ltcg:incremental", "/ltcg:nostatus"])
+    if b"LTCG 100%" in quiet or not (directory / "quiet.ipdb").is_file():
+        raise RuntimeError("/LTCG:NOSTATUS failed to preserve incremental generation")
+    _, repeat = link(native, "quiet", ["/ltcg:incremental", "/ltcg:status"])
+    if b"Bald reused the unchanged MSVC LTCG object" not in repeat:
+        raise RuntimeError(f"changing only progress settings invalidated the release object: {repeat!r}")
+    for mode, diagnostic in [("pginstrument", b"profile-guided"), ("unknown", b"invalid /LTCG option")]:
+        run(directory, [*native, *FLAGS, f"/ltcg:{mode}", "/out:unexpected.exe", *inputs],
+            env, expect=1, diagnostic=diagnostic)
+        if (directory / "unexpected.exe").exists():
+            raise RuntimeError(f"/ltcg:{mode} emitted an ordinary executable")
 
 
 def integrated(directory, tools, bald, env, backend, rounds):
@@ -192,8 +277,8 @@ def integrated(directory, tools, bald, env, backend, rounds):
 
     if directory.name == "split":
         # Use the real callback. No stub, explicit root or prebuilt iobj.
-        for name in ("caller", "impl"):
-            shutil.copyfile(directory / "final" / (name + ".obj"), directory / (name + ".obj"))
+        for name in ("caller.obj", "impl.obj", "launch.obj", "exit.lib"):
+            shutil.copyfile(directory / "final" / name, directory / name)
         check_image("callback", ["caller.obj", "gl.lib", "impl.obj"])
         run(directory, [tools / "lib.exe", "/nologo", "/out:mixed.lib", "f.obj", "g.obj",
                         "unused.obj", "impl.obj"], env)
@@ -207,15 +292,12 @@ def integrated(directory, tools, bald, env, backend, rounds):
         run(directory, [*driver, "/dll", "/noentry", "/nodefaultlib", "/export:f",
                         "/out:chosen.dll", "/implib:chosen.lib", "gl.lib", "impl.obj"], env)
         verify_pe(directory / "chosen.dll")
-        run(directory, [*native, *FLAGS, "/out:client.exe", "caller.obj", "chosen.lib"], env)
-        verify_pe(directory / "client.exe")
-        run(directory, [directory / "client.exe"], env, 42)
+        dll_client(directory, native, env, "client", "chosen")
         (directory / "exports.def").write_text("EXPORTS\n  f\n", encoding="ascii")
         run(directory, [*driver, "/dll", "/noentry", "/nodefaultlib", "/def:exports.def",
                         "/out:from-def.dll", "/implib:from-def.lib", "gl.lib", "impl.obj"], env)
         verify_pe(directory / "from-def.dll")
-        run(directory, [*native, *FLAGS, "/out:def-client.exe", "caller.obj", "from-def.lib"], env)
-        run(directory, [directory / "def-client.exe"], env, 42)
+        dll_client(directory, native, env, "def-client", "from-def")
         print("integrated /export and /def DLLs and native clients passed")
         return
 
@@ -232,8 +314,9 @@ def integrated(directory, tools, bald, env, backend, rounds):
         missing = dict(env, BALD_C2_DLL=env["BALD_C2_DLL"] + ".missing")
         run(directory, automatic, missing, expect=1, diagnostic=b"requires MSVC c2.dll")
         run(directory, [*native, *FLAGS, "/ltcg:off", "/out:off.exe", *inputs], missing,
-            expect=1, diagnostic=b"MSVC /GL input requires /LTCG")
-        print(directory.name, "implicit /LTCG, cache veto and /LTCG:OFF passed")
+            expect=1, diagnostic=b"requires MSVC c2.dll")
+        per_file_links(directory, tools, native, env, inputs[1:])
+        print(directory.name, "implicit /LTCG, cache veto, /LTCG:OFF and progress passed")
     if rounds:
         benchmark(directory, tools, driver, inputs, FLAGS, rounds, env,
                   lambda exe: run(directory, [exe], env, 42))
@@ -319,8 +402,17 @@ def pdb_check(directory, name, pdbutil, sources):
     return (len(lines), info.count(b"S_GPROC32 ") + info.count(b"S_LPROC32 "), info.count(b"S_INLINESITE "))
 
 
-def cross_entry(path, target):
-    # Cross-target probes only execute the CRT-free entry code.
+def cross_entry(path, tools, env):
+    # Windows x64 runs x86 code directly, as does Windows on Arm for
+    # its own compiler. A true cross-link can emulate this CRT-free entry.
+    target = tools.name.lower()
+    if os.name == "nt" and (target == "x86" or tools.parent.name.lower() == "hostarm64"):
+        if Image(path.read_bytes()).machine != {"x86": I386, "arm64": ARM64}[target]:
+            raise RuntimeError(f"wrong machine for {target}")
+        run(path.parent, [path], env, 42)
+        print(target, "native entry returned 42")
+        return
+
     import unicorn as uc
     from unicorn import arm64_const as arm
     from unicorn import x86_const as x86
@@ -369,14 +461,41 @@ def debug_links(directory, tools, driver, env, pdbutil):
         if tools.name.lower() == "x64":
             run(directory, [directory / (name + ".exe")], env, 42)
         else:
-            cross_entry(directory / (name + ".exe"), tools.name.lower())
+            cross_entry(directory / (name + ".exe"), tools, env)
         sources = ["caller.c"] if name == "gc" else ["caller.c", "f.c", "g.c"]
         lines, procedures, _ = pdb_check(directory, name, pdbutil, sources)
         if lines != len(sources) or procedures != len(sources):
             raise RuntimeError(f"{name} PDB has unexpected live procedures or line ranges")
 
 
-def runtime_links(directory, tools, driver, env, pdbutil):
+    if tools.name.lower() == "x64" and driver[-1] == "/ltcg":
+        # All three /Zi objects refer to compile.pdb. Concurrent converters
+        # can fail with C1090 if they open that compiler PDB at the same time.
+        for _ in range(2):
+            run(directory, [*driver, *flags, "/ltcg:off", "/debug:full", "/opt:ref",
+                            "/out:shared.exe", "caller.obj", "f.obj", "g.obj"], env)
+            run(directory, [directory / "shared.exe"], env, 42)
+            counts = pdb_check(directory, "shared", pdbutil, ["caller.c", "f.c", "g.c"])
+            if counts[:2] != (3, 3):
+                raise RuntimeError(f"/LTCG:OFF lost shared type-server debug records: {counts}")
+
+    if tools.name.lower() != "x64" and driver[-1] == "/ltcg":
+        # Reuse the archive and the original CRT-free caller on both targets.
+        prefix = "_" if tools.name.lower() == "x86" else ""
+        flags += ["/ltcg:incremental", "/debug:full", "/opt:ref", "/out:cross.exe",
+                  "/pdb:cross.pdb", f"/include:{prefix}f", f"/include:{prefix}g"]
+        for warm in (False, True):
+            log = bytearray()
+            run(directory, [*driver, *flags, "caller.obj", "fg.lib"], dict(env, VSLANG="1033"), capture=log)
+            if warm and b"0 of " not in log:
+                raise RuntimeError(f"expected unchanged cross-target code: {log!r}")
+            cross_entry(directory / "cross.exe", tools, env)
+            lines, procedures, _ = pdb_check(directory, "cross", pdbutil, ["caller.c", "f.c", "g.c"])
+            if lines != 3 or procedures != 3:
+                raise RuntimeError("cross-target incremental link lost debug records")
+
+
+def runtime_links(directory, tools, driver, env, pdbutil, publish=None):
     (directory / "main.cpp").write_text("""
 #include <windows.h>
 #include <cstdio>
@@ -397,25 +516,70 @@ int main() {
         # No /entry, /subsystem or explicit libraries. Require default CRT discovery.
         flags = ["/debug:full", "/pdb:MD.pdb"] if runtime == "MD" and pdbutil else []
         run(directory, [*driver, *flags, f"/out:{runtime}.exe", "main.obj", "twice.obj"], env)
-        run(directory, [directory / (runtime + ".exe")], env, 42, diagnostic=b"sum 42")
-        verify_pe(directory / (runtime + ".exe"))
+        image = directory / (runtime + ".exe")
+        verify_pe(image)
+        if publish:
+            publish(image, runtime)
+        else:
+            run(directory, [image], env, 42, diagnostic=b"sum 42")
         if flags:
             pdb_check(directory, runtime, pdbutil, ["main.cpp", "twice.cpp"])
-        print(runtime, "C++ and Windows SDK passed")
+        if not publish:
+            print(runtime, "C++ and Windows SDK passed")
+    if driver[-1] == "/ltcg":
+        # Reuse the static runtime objects. Preserve CRT directives, member
+        # names and independent native CodeView sections from both sources.
+        run(directory, [tools / "lib.exe", "/nologo", "/out:per-file.lib", "twice.obj"], env)
+        flags = ["/debug:full", "/pdb:per-file.pdb"] if pdbutil else []
+        run(directory, [*driver, "/ltcg:off", *flags, "/out:per-file.exe", "main.obj", "per-file.lib"], env)
+        image = directory / "per-file.exe"
+        verify_pe(image)
+        if flags:
+            pdb_check(directory, "per-file", pdbutil, ["main.cpp", "twice.cpp"])
+        if publish:
+            publish(image, "per-file")
+        else:
+            run(directory, [image], env, 42, diagnostic=b"sum 42")
+            print("C++ per-file conversion, runtime libraries and archive passed")
 
 
-def zlib_links(directory, tools, driver, env, pdbutil, source):
+def cross_runtime(directory, tools, bald, env, pdbutil, output):
+    from msvc_ltcg_runtime import cross_edits
+    target = tools.name.lower()
+    output.mkdir(parents=True, exist_ok=False)
+
+    def publish(path, name):
+        if Image(path.read_bytes()).machine != {"x86": I386, "arm64": ARM64}[target]:
+            raise RuntimeError(f"wrong machine in {path}")
+        shutil.copyfile(path, output / (name + ".exe"))
+        print("Prepared", target, name, "for Windows execution")
+
+    driver = [bald, "--flavor", "lld-link"]
+    runtime_links(directory, tools, [*driver, "/ltcg"], env, pdbutil, publish)
+    run(directory, [*driver, "/ltcg", "/out:lazy.exe", "main.obj", "/start-lib", "twice.obj", "/end-lib"], env)
+    verify_pe(directory / "lazy.exe")
+    publish(directory / "lazy.exe", "lazy")
+    cross_edits(directory, tools, driver, env, pdbutil, run, pdb_check, publish)
+
+
+def zlib_links(directory, tools, driver, env, pdbutil, source, reuse, rounds=0):
     files = sorted(source.glob("*.c"))
     for path in [*files, *source.glob("*.h"), source / "test" / "example.c"]:
         shutil.copyfile(path, directory / path.name)
     run(directory, [tools / "cl.exe", "/nologo", "/c", "/I.", "/MD", "/Z7", "/GL", "/O2",
                     "example.c", *(path.name for path in files)], env)
     run(directory, [tools / "lib.exe", "/nologo", "/out:zlib.lib", *(path.stem + ".obj" for path in files)], env)
+
+    def link_reference(name, mode):
+        run(directory, [tools / "link.exe", "/nologo", mode, "/debug:full", f"/out:{name}.exe",
+                        f"/pdb:{name}.pdb", "example.obj", "zlib.lib"], env)
+        run(directory, [directory / (name + ".exe"), name + ".gz"], env, diagnostic=b"large_inflate(): OK")
+        return pdb_check(directory, name, pdbutil, ["example.c", "deflate.c", "inflate.c"])
+
     if pdbutil:
-        run(directory, [tools / "link.exe", "/nologo", "/ltcg:incremental", "/debug:full", "/out:reference.exe",
-                        "/pdb:reference.pdb", "example.obj", "zlib.lib"], env)
-        run(directory, [directory / "reference.exe", "reference.gz"], env, diagnostic=b"large_inflate(): OK")
-        reference = pdb_check(directory, "reference", pdbutil, ["example.c", "deflate.c", "inflate.c"])
+        # C2 makes different inlining decisions in full and incremental
+        # mode. Only the automatic driver supports full debug generation.
+        reference = link_reference("reference", "/ltcg" if reuse else "/ltcg:incremental")
     for name in ("release", "debug") if pdbutil else ("release",):
         flags = ["/debug:full", "/pdb:debug.pdb"] if name == "debug" else []
         run(directory, [*driver, *flags, f"/out:{name}.exe", "example.obj", "zlib.lib"], env)
@@ -427,23 +591,43 @@ def zlib_links(directory, tools, driver, env, pdbutil, source):
                 raise RuntimeError(f"line, procedure or inline-site counts differ: {reference} vs {observed}")
             print("Zlib matched LINK for line ranges, procedures and inline sites", observed)
         print("zlib", name, "passed")
+    if reuse and pdbutil:
+        from msvc_ltcg_incremental import zlib_edits
+
+        off_counts = set()
+
+        def check_per_file(image):
+            run(directory, [image, image.stem + ".gz"], env, diagnostic=b"large_inflate(): OK")
+            off_counts.add(pdb_check(directory, image.stem, pdbutil, ["example.c", "deflate.c", "inflate.c"]))
+
+        flags = ["/nologo", "/opt:ref", "/incremental:no", "/debug:full"]
+        benchmark(directory, tools, driver, ["example.obj", "zlib.lib"], flags, rounds, env, check_per_file,
+                  per_file=True)
+        if len(off_counts) != 1:
+            raise RuntimeError(f"per-file PDB counts differ: {off_counts}")
+        print("Zlib /LTCG:OFF matched LINK for line ranges, procedures and inline sites", off_counts.pop())
+
+        incremental = link_reference("ref-edit", "/ltcg:incremental")
+        zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, incremental)
 
 
-def check_provider(image, imported):
+def check_imports(image, expected):
     pe = Image(image.read_bytes())
     rva, size = pe.directory(IMPORT)
-    if not imported:
-        if size:
-            raise RuntimeError(f"{image}: local fallback retained a DLL import")
-        return
     reader = Checker(pe)
-    if not size:
-        raise RuntimeError(f"{image}: missing import table")
-    lookup, _, _, dll, iat = struct.unpack("<5I", reader.read(rva, 20))
-    names = reader.thunks(lookup or iat, "provider")
-    if (reader.cstring(dll) != b"provider.dll" or len(names) != 1 or
-            reader.cstring(names[0] + 2) != b"hook"):
-        raise RuntimeError(f"{image}: expected provider.dll!hook")
+    observed = []
+    if size:
+        # verify_pe has already checked the table, names and terminator.
+        while True:
+            lookup, _, _, dll, iat = struct.unpack("<5I", reader.read(rva, 20))
+            if not dll:
+                break
+            name = reader.cstring(dll).lower()
+            for thunk in reader.thunks(lookup or iat, "provider"):
+                observed.append((name, reader.cstring(thunk + 2)))
+            rva += 20
+    if sorted(observed) != sorted(expected):
+        raise RuntimeError(f"{image}: expected imports {expected}, got {observed}")
 
 
 def weak_links(directory, tools, driver, env):
@@ -487,6 +671,7 @@ def weak_links(directory, tools, driver, env):
     run(directory, [tools / "link.exe", "/nologo", "/dll", "/noentry", "/nodefaultlib",
                     "/out:provider.dll", "/implib:provider.lib", "provider.obj"], env)
     verify_pe(directory / "provider.dll")
+    build_launcher(directory, tools, env)
     weak("forward.obj", b"hook", b"__imp_hook", 4, False)
     weak("reverse.obj", b"__imp_hook", b"hook", 4, False)
     weak("pointer.obj", b"__imp_hook", b"slot", 4, False)
@@ -562,12 +747,24 @@ def weak_links(directory, tools, driver, env):
     if legacy:
         cases.append((17, late))
     for i, (result, inputs) in enumerate(cases):
-        for name, linker in [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]:
+        linkers = [("link", [tools / "link.exe", "/ltcg:incremental"]), ("bald", driver)]
+        # Use the combined LINK result for the per-file import checks too.
+        # CVTCIL under Wine can leave a jump to the image header here.
+        if driver[-1] == "/ltcg" and any(arg.endswith("provider.lib") for arg in inputs):
+            linkers.append(("per-file", [*driver, "/ltcg:off"]))
+        for name, linker in linkers:
             exe = f"{name}-{i}.exe"
             flags = [f for f in FLAGS if f != "/nodefaultlib" or "/defaultlib:provider.lib" not in inputs]
-            run(directory, [*linker, *flags, f"/out:{exe}", *inputs], env)
+            launcher = any(arg.endswith("provider.lib") for arg in inputs)
+            if launcher:
+                flags[flags.index("/entry:entry")] = "/entry:launch"
+            start = ["launch.obj", "exit.lib"] if launcher else []
+            run(directory, [*linker, *flags, f"/out:{exe}", *inputs, *start], env)
             verify_pe(directory / exe)
-            check_provider(directory / exe, result == 61)
+            expected = [(b"kernel32.dll", b"ExitProcess")] if launcher else []
+            if result == 61:
+                expected.append((b"provider.dll", b"hook"))
+            check_imports(directory / exe, expected)
             run(directory, [directory / exe], env, result)
     # LINK exits with the fatal LNK number. Unix truncates the status
     # returned through Wine to its low byte.
@@ -592,10 +789,14 @@ def weak_links(directory, tools, driver, env):
     for i, (code, inputs) in enumerate(failures):
         run(directory, [tools / "link.exe", "/ltcg:incremental", *FLAGS, f"/out:ref-fail-{i}.exe", *inputs],
             env, expect=code if os.name == "nt" else code & 255, diagnostic=f"LNK{code}".encode())
-        image = f"fail-{i}.exe"
-        run(directory, [*driver, *FLAGS, f"/out:{image}", *inputs], env, expect=1, diagnostic=b"hook")
-        if (directory / image).exists():
-            raise RuntimeError(f"unexpected output for failed link with {inputs}")
+        modes = [("fail", [])]
+        if code == 1169 and driver[-1] == "/ltcg":
+            modes.append(("per-file-fail", ["/ltcg:off"]))
+        for mode, extra in modes:
+            image = f"{mode}-{i}.exe"
+            run(directory, [*driver, *extra, *FLAGS, f"/out:{image}", *inputs], env, expect=1, diagnostic=b"hook")
+            if (directory / image).exists():
+                raise RuntimeError(f"unexpected output for failed link with {inputs}")
     print(f"Matched LINK for {len(cases)} successful and {len(failures)} rejected weak links")
     print("Weak externals, overrides, aliases and archive searches passed")
 
@@ -620,18 +821,34 @@ def bigobj_link(directory, tools, driver, env, pdbutil):
                     "/bigobj", "/O2", *(u + ".c" for u in units)], env)
     flags = [f for f in FLAGS if not f.startswith("/opt:")]
     inputs = ["caller.obj", *(u + ".obj" for u in units)]
-    for name, linker in [("reference", [tools / "link.exe", "/ltcg:incremental", "/ltcgout:ref.iobj"]),
-                         ("large", driver)]:
+    links = [("reference", [tools / "link.exe", "/ltcg:incremental", "/ltcgout:ref.iobj"]),
+             ("large", driver)]
+    if "/ltcg" in driver:
+        links.append(("large-edit", [*driver, "/ltcg:incremental"]))
+    for name, linker in links:
         run(directory, [*linker, *flags, "/debug:full", f"/out:{name}.exe", f"/pdb:{name}.pdb", *inputs], env)
         verify_pe(directory / (name + ".exe"))
         run(directory, [directory / (name + ".exe")], env, 42)
         lines, procedures, _ = pdb_check(directory, name, pdbutil, [u + ".c" for u in units])
         if (lines, procedures) != (count, count):
             raise RuntimeError(f"{name}: expected {count} live functions, got {lines} ranges and {procedures} procedures")
-    with (directory / "ref.iobj").open("rb") as file:
-        header = file.read(56)
-    if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
-        raise RuntimeError("large test did not produce a bigobj")
+    objects = ["ref.iobj"]
+    if "/ltcg" in driver:
+        from msvc_ltcg_incremental import REUSED
+        objects.append("large-release.iobj")
+        for warm in (False, True):
+            log = bytearray()
+            run(directory, [*driver, *flags, "/ltcg:incremental", "/opt:ref,noicf",
+                            "/out:large-release.exe", *inputs], env, capture=log)
+            verify_pe(directory / "large-release.exe")
+            run(directory, [directory / "large-release.exe"], env, 42)
+            if (REUSED in log) != warm:
+                raise RuntimeError(f"unexpected bigobj reuse on warm={warm}: {log!r}")
+    for obj in objects:
+        with (directory / obj).open("rb") as file:
+            header = file.read(56)
+        if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
+            raise RuntimeError(f"{obj} is not a bigobj with 32-bit section numbers")
     print("Bigobj image, unwind info and multi-module PDB passed")
 
 
@@ -668,6 +885,8 @@ def main():
                         help="download pinned zlib and Ninja sources and benchmark only those projects")
     parser.add_argument("--pdbutil", help="validate /Z7 and /Zi debug builds with this llvm-pdbutil")
     parser.add_argument("--runtime", action="store_true", help="also test C++ with an installed CRT and SDK")
+    parser.add_argument("--cross-runtime", type=Path, metavar="DIR",
+                        help="only build x86 or ARM64 C++ runtime tests for execution on a separate Windows host")
     parser.add_argument("--bigobj", action="store_true", help="exercise 34,000 functions and 32-bit COFF indices")
     parser.add_argument("--zlib", type=Path, help="also build and run the example from a zlib 1.3.1 source tree")
     args = parser.parse_args()
@@ -691,7 +910,7 @@ def main():
     else:
         cl = shutil.which("cl.exe")
         if os.name != "nt" or not cl:
-            parser.error("Requires an x64 Visual Studio Native Tools prompt or --wine-msvc-bin")
+            parser.error("Requires a Visual Studio Native Tools prompt or --wine-msvc-bin")
         tools = Path(cl).resolve().parent
     if tools.name.lower() not in ("x64", "arm64", "x86") or not (tools / "cl.exe").is_file():
         parser.error("Select the x64, x86 or ARM64 MSVC target tools")
@@ -700,7 +919,9 @@ def main():
     if args.bigobj and (tools.name.lower() != "x64" or not args.pdbutil):
         parser.error("--bigobj requires x64, --backend and --pdbutil")
     if tools.name.lower() != "x64" and (not args.pdbutil or args.zlib or args.runtime or args.rounds):
-        parser.error("Cross targets run the debug probes only and require --backend and --pdbutil")
+        parser.error("Cross targets require --pdbutil and --direct-c2 or --backend, without --runtime, --zlib or --rounds")
+    if args.cross_runtime and (tools.name.lower() == "x64" or not args.direct_c2 or args.backend):
+        parser.error("--cross-runtime requires x86 or ARM64 tools, --direct-c2 and --pdbutil")
     for key in ("CL", "_CL_", "LINK", "_LINK_"):
         env.pop(key, None)
     backend = "/ltcg"
@@ -720,6 +941,9 @@ def main():
         # os.environ is case-insensitive on Windows. Its plain dict copy
         # contains uppercase keys, so mixed-case lookups there silently fail.
         installed = os.environ.get("VCToolsInstallDir")
+        if os.name == "nt" and installed and args.cross_runtime and tools.parent.parent == Path(installed) / "bin":
+            env.pop("BALD_C2_DLL", None)
+            print("Testing Native Tools C2 discovery for", tools.parent.name, tools.name)
         if os.name == "nt" and installed and Path(installed) / "bin/Hostx64/x64" == tools:
             native = env.copy()
             native.pop("BALD_C2_DLL", None)
@@ -727,9 +951,19 @@ def main():
             run(root, [bald, "--flavor", "lld-link", "/ltcg", *FLAGS, "/out:auto.exe", "f.obj"], native)
             run(root, [root / "auto.exe"], native, 42)
             print("Native Tools C2 discovery passed")
+    if args.cross_runtime:
+        cross_runtime(root, tools, bald, env, args.pdbutil, args.cross_runtime.resolve())
+        return 0
     if args.benchmark_projects:
         from msvc_ltcg_bench import projects
-        projects(root, tools, [bald, "--flavor", "lld-link", backend], env, args.rounds, run, benchmark)
+        driver = [bald, "--flavor", "lld-link", backend]
+        from functools import partial
+        check_debug = partial(pdb_check, pdbutil=args.pdbutil) if args.pdbutil else None
+        source = projects(root, tools, driver, env, args.rounds, run, benchmark, check_debug)
+        if args.pdbutil:
+            directory = root / "zlib"
+            directory.mkdir()
+            zlib_links(directory, tools, driver, env, args.pdbutil, source, not args.backend, args.rounds)
         return 0
     # Record entry point names only. An export does not establish a usable ABI.
     run(root, [tools / "link.exe", "/dump", "/exports", tools / "c2.dll"], env)
@@ -757,6 +991,44 @@ def main():
             directory = root / "weak"
             directory.mkdir()
             weak_links(directory, tools, driver, env)
+            if not args.backend:
+                from msvc_ltcg_libraries import weak_libraries
+                weak_libraries(directory, driver, env, run, verify_pe)
+                if args.runtime:
+                    from msvc_ltcg_runtime import delay_links, startup_links
+                    delay_links(directory, tools, driver, env, run, verify_pe)
+                    directory = root / "startup"
+                    directory.mkdir()
+                    startup_links(directory, tools, driver, env, run, verify_pe)
+                    if args.pdbutil:
+                        from msvc_ltcg_incremental import cpp_debug_links
+                        directory = root / "cpp-debug"
+                        directory.mkdir()
+                        cpp_debug_links(directory, tools, driver, env, args.pdbutil, run, pdb_check)
+                from msvc_ltcg_definitions import definition_links
+                directory = root / "definitions"
+                directory.mkdir()
+                definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                from msvc_ltcg_libraries import lazy_links, library_links, optional_links, thin_links
+                directory = root / "libraries"
+                directory.mkdir()
+                library_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "optional"
+                directory.mkdir()
+                optional_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "lazy"
+                directory.mkdir()
+                lazy_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "thin"
+                directory.mkdir()
+                thin_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                from msvc_ltcg_incremental import incremental_links, release_links
+                directory = root / "release-reuse"
+                directory.mkdir()
+                release_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "incremental"
+                directory.mkdir()
+                incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)
         for name, enabled, probe in [
             ("bigobj", args.bigobj, bigobj_link),
             ("debug", args.pdbutil, debug_links),
@@ -769,7 +1041,8 @@ def main():
         if args.zlib:
             directory = root / "zlib"
             directory.mkdir()
-            zlib_links(directory, tools, driver, env, args.pdbutil, args.zlib.resolve())
+            zlib_links(directory, tools, driver, env, args.pdbutil, args.zlib.resolve(),
+                       args.direct_c2 and not args.backend, args.rounds)
     return int(failures != 0)
 
 

@@ -8,14 +8,14 @@ use bald_error::implementation::anyhow_context_message as ctx;
 use bald_input_format::{DefinitionOrigin, definition_origin};
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_storage::CompactArena;
-use bald_pe_auto_import_aliases as auto_import;
 use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_entry::{EntryDriver, I386Entry, crt_startup, infer_subsystem, main_definitions, mangled_entry};
-use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
+use bald_pe_driver_extract::{Fallbacks, add_next_pe_default_libraries, extract_coff_inputs, stdcall};
 use bald_pe_driver_inputs::{self as inputs, InputMode};
 use bald_pe_driver_lto::lto;
+use bald_pe_driver_msvc as msvc;
 use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs};
 use bald_pe_driver_types::{LinkRequest, LoadedInputs};
 use bald_pe_extract_types::{
@@ -44,13 +44,7 @@ pub fn load<'link>(
         bald_pe_driver_paths::backslash_dirs(&mut search_dirs, pe_args.lld_link, input_context.cache_recorder());
     let overlay = bald_pe_driver_paths::overlay::read(par, input_context, pe_args.vfs_overlay.as_deref())?;
     if pe_args.print_search_paths {
-        let mut listing = String::from("Library search paths:\n  (cwd)\n");
-        for dir in lib_dirs {
-            let dir = dir.to_string_lossy();
-            listing.push_str(&format!("  {}\n", if dir.is_empty() { "(cwd)" } else { &dir }));
-        }
-        use std::io::Write as _;
-        writeln!(std::io::stdout().lock(), "{listing}").context("cannot write /print-search-paths output")?;
+        bald_pe_driver_search::print_search_paths(lib_dirs)?;
     }
     let mut warnings = Vec::new();
     if let Some(message) = request.side_output_conflict() {
@@ -264,6 +258,7 @@ pub fn load<'link>(
         } else {
             // GNU archive occurrences are distinct scan events.
             if lld && coff_archive::is_archive(data) {
+                msvc::detect_thin(input_context, request, implicit_ltcg || pe_args.msvc_c2, &path, data)?;
                 let key = (data.as_ptr() as usize, data.len());
                 if let Some(&first) = seen_archives.get(&key) {
                     // `x.lib /WHOLEARCHIVE:x.lib` links x.lib whole.
@@ -296,10 +291,13 @@ pub fn load<'link>(
         object_modes.push(InputMode::default());
     }
     (paths, datas) = (object_paths, object_datas);
+    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
+    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
+    default_libraries.mark_inputs(&paths, &datas, &object_modes);
     let definition = def_data.zip(module_definition.as_ref());
-    let staged = (&mut paths, &mut datas, &mut object_modes);
+    let staged = (&mut paths, &mut datas, &mut object_modes, &mut default_libraries);
     let phase = &mut |name| timer.phase(name);
-    let ltcg = inputs::msvc::prepare(input_context, request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
+    let ltcg = msvc::prepare((par, input_context), request, lib_dirs, definition, staged, implicit_ltcg, phase)?;
     let msvc_weak = pe_args.msvc_weak_defaults(ltcg.direct);
     let first = |is: fn(&[u8]) -> bool| datas.iter().filter(|d| is(d)).find_map(|d| coff_data_machine(d));
     let machine = pe_args.machine.or_else(|| first(bald_coff::is_coff).or_else(|| first(coff_archive::is_archive)));
@@ -311,13 +309,6 @@ pub fn load<'link>(
     }
     if i386 && !pe_args.entry.omitted() {
         entry = decorate(&entry, defaulted_entry);
-    }
-    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
-    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
-    for ((path, data), mode) in paths.iter().zip(&datas).zip(&object_modes) {
-        if coff_archive::is_archive(data) {
-            default_libraries.mark_loaded(path, mode.whole);
-        }
     }
     let mut scan_groups = Default::default();
     let mut archive_origins = Default::default();
@@ -429,13 +420,13 @@ pub fn load<'link>(
         }
     }
     append_definition_directives(&mut command_directives, module_definition.as_ref());
-    if !pe_args.delay_load.is_empty() {
+    let mut late_includes = Vec::new();
+    if !pe_args.delay_load.is_empty() && !ltcg.direct {
         let helper = if i386 { "___delayLoadHelper2@8" } else { "__delayLoadHelper2" };
         command_directives.push(DirectiveOption::Include.spell_str(helper));
     }
     let optional_start = command_directives.len();
     let imported_directives = whole_directives.len();
-    let mut late_includes = Vec::new();
     for (name, object) in inputs::driver_optional_includes(
         par,
         lld,
@@ -539,18 +530,25 @@ pub fn load<'link>(
     extraction_cache.same_bytes = same_bytes.clone();
     extraction_cache.rewrite_member = rewrite_member;
     extraction_cache.eager_imports = whole_imports.clone();
-    extraction_cache.optional_roots = late_includes.clone();
+    extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned());
+    late_includes.extend(ltcg.optional);
+    extraction_cache.optional_roots = late_includes;
     extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
     extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
-    let mut auto_imports = auto_import::Aliases::default();
+    let mut auto_imports = bald_pe_auto_import_aliases::Aliases::default();
     let mut stdcall_fixups =
         stdcall::Fixups { dll_cdecl, x64: !i386, undecorated_only: lld, ..stdcall::Fixups::default() };
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
-    let mut fallbacks =
-        bald_pe_driver_extract::Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
+    let mut fallbacks = Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
+    let mut includes = inputs::DefaultIncludes::new(&pe_args.include_optional, &pe_args.include_glob);
+    let read_library = |path: &std::path::Path| {
+        let data = mmap_input(par, input_context, path)?;
+        msvc::detect_thin(input_context, request, implicit_ltcg || ltcg.direct, path, data)?;
+        Ok(data)
+    };
     if pe_args.lld_link && !pe_args.lld_mingw {
         bald_pe_driver_extract::add_eager_default_libraries(
             par,
@@ -562,10 +560,11 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, true),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut fallbacks),
-            |path| mmap_input(par, input_context, path),
+            read_library,
         )?;
     }
     let (mut objects, imports) = loop {
+        includes.extend(par, &datas, &fallbacks.requesters, &mut extraction_cache.optional_roots)?;
         lto.add_whole_bitcode(&mut default_libraries.whole_bitcode);
         let (mut objects, mut imports) = extract_coff_inputs(
             par,
@@ -644,7 +643,7 @@ pub fn load<'link>(
             (lib_dirs, pe_args.no_default_libraries, lld),
             input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
-            |path| mmap_input(par, input_context, path),
+            read_library,
         )? {
             // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
             if lld
@@ -886,7 +885,7 @@ pub fn load<'link>(
         .collect::<Result<Vec<_>>>()?;
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
     if !ltcg.required.is_empty() && !pe_args.force_unresolved && !request.noinhibit_exec {
-        inputs::msvc::check_required(&ltcg.required, &objects, &imports)?;
+        bald_pe_msvc_inputs::check_required(&ltcg.required, &objects, &imports)?;
     }
     // pep.em fixes up silently; only i386 warns.
     stdcall_fixups.append_warnings(pe_args.stdcall.fixup_warnings && i386, pe_args.lld_link, &mut warnings);
@@ -894,6 +893,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
+            msvc_ltcg: bald_pe_msvc_inputs::generated_index(ltcg.generated, &objects),
             msvc_weak,
             symbol_names: Some(symbol_names),
             implicit_assignments,

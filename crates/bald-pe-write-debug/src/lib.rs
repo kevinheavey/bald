@@ -44,6 +44,19 @@ pub fn collect_pdb_modules_with_metadata<'a>(
     outsecs: &[OutSec],
     metadata: ModuleMetadata<'_, 'a>,
 ) -> Result<Vec<Module<'a>>> {
+    Ok(collect_pdb_modules_and_scopes(par, objects, placements, defs, local_rva, outsecs, metadata)?.0)
+}
+
+pub fn collect_pdb_modules_and_scopes<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    placements: &[Vec<Placement>],
+    defs: &NameMap<'_, Def>,
+    local_rva: &[Vec<u64>],
+    outsecs: &[OutSec],
+    metadata: ModuleMetadata<'_, 'a>,
+) -> Result<(Vec<Module<'a>>, bald_pe_msvc_ltcg::Sources<'a>)> {
+    let ltcg = bald_pe_msvc_ltcg::Sources::new(objects);
     let section_starts = bald_pe_debug_relocations::section_starts(outsecs);
     let relocation_context = DebugRelocationContext {
         placements,
@@ -60,7 +73,7 @@ pub fn collect_pdb_modules_with_metadata<'a>(
         .iter(objects)
         .enumerate()
         .map_par(|par, (object_index, object)| {
-            let source = bald_pe_msvc_ltcg::source(objects, object)?;
+            let source = ltcg.source(object)?;
             let owner = source.as_ref().map_or(object_index, |(i, _)| *i);
             collect_pdb_module(
                 par,
@@ -75,7 +88,7 @@ pub fn collect_pdb_modules_with_metadata<'a>(
             )
         })
         .collect();
-    modules.into_iter().collect()
+    Ok((modules.into_iter().collect::<Result<_>>()?, ltcg))
 }
 
 #[expect(clippy::too_many_arguments, reason = "Phase A: `par` joins the module's inputs")]

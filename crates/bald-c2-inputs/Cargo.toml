@@ -13,4 +13,6 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-symbol-pattern.workspace = true
+bald-pe-symbol-plan.workspace = true
 rustc-hash.workspace = true

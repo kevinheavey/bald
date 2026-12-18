@@ -1,6 +1,6 @@
 //! Where a PE link looks for libraries: its search directories, and the
 //! file a `-l` input names in them.
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_pe::PeArgs;
 use bald_input_load::InputContext;
@@ -40,6 +40,17 @@ pub fn search_dirs(
         search_dirs.extend(bald_input_file_name::split_windows_list(&lib));
     }
     search_dirs
+}
+
+pub fn print_search_paths(lib_dirs: &[PathBuf]) -> Result<()> {
+    let mut listing = String::from("Library search paths:\n  (cwd)\n");
+    for dir in lib_dirs {
+        let dir = dir.to_string_lossy();
+        listing.push_str(&format!("  {}\n", if dir.is_empty() { "(cwd)" } else { &dir }));
+    }
+    use std::io::Write as _;
+    writeln!(std::io::stdout().lock(), "{listing}").context("cannot write /print-search-paths output")?;
+    Ok(())
 }
 
 /// What a link's `-l` inputs are searched with.

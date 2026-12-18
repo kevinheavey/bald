@@ -1,0 +1,36 @@
+[package]
+name = "bald-pe-driver-msvc"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-c2-driver.workspace = true
+bald-c2-inputs.workspace = true
+bald-pe-driver-directives.workspace = true
+bald-pe-driver-paths.workspace = true
+bald-pe-library-machine.workspace = true
+bald-par.workspace = true
+bald-coff.workspace = true
+bald-coff-archive.workspace = true
+bald-coff-types.workspace = true
+bald-input-load.workspace = true
+bald-output-io.workspace = true
+bald-pe-driver-inputs.workspace = true
+bald-pe-driver-types.workspace = true
+bald-pe-definition-types.workspace = true
+bald-pe-export-request.workspace = true
+bald-pe-msvc-inputs.workspace = true
+bald-pe-msvc-ltcg.workspace = true
+anyhow.workspace = true
+bald-symbol-pattern.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

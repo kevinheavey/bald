@@ -1,0 +1,29 @@
+[package]
+name = "bald-c2-driver"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-c2.workspace = true
+bald-c2-inputs.workspace = true
+bald-c2-toolset.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
+bald-input-name.workspace = true
+
+[target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dev-dependencies]
+tempfile.workspace = true

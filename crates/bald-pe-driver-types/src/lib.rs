@@ -7,6 +7,8 @@ use std::path::PathBuf;
 pub struct LoadedInputs<'link> {
     /// Use the same weak-default ordering in selection and final layout.
     pub msvc_weak: bool,
+    /// MSVC contributions, with the object index for combined code generation.
+    pub msvc_ltcg: Option<bald_coff_types::MsvcCodegen<usize>>,
     /// Extraction's name table, which the objects' name IDs refer to.
     pub symbol_names: Option<std::sync::Arc<dyn bald_coff::SymbolNames + 'link>>,
     pub implicit_assignments: Vec<bald_script_expr::Assign>,
@@ -174,6 +176,9 @@ impl<'view> LinkRequest<'view, '_> {
         .flatten()
         .cloned()
         .chain(self.options.manifest_side_by_side.then(|| self.manifest_path()))
+        .chain(
+            self.options.ltcg_outputs(self.output()).into_iter().flat_map(|(obj, db)| std::iter::once(obj).chain(db)),
+        )
         .chain(self.map_files().map(std::path::Path::to_path_buf))
         .collect()
     }

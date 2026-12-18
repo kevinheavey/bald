@@ -22,7 +22,7 @@ python -u scripts/probe-msvc-ltcg.py @direct --runtime
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 if ($Versions) {
-  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --benchmark-projects --rounds 8
+  python -u scripts/probe-msvc-ltcg.py --bald $Bald --direct-c2 --benchmark-projects --rounds 8 --pdbutil $pdbutil
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   # Cover both weak search rules and each x64 IPDB layout. Keep the extra
   # runs CRT-free so no alternate compiler consumes the runner's C++ headers.

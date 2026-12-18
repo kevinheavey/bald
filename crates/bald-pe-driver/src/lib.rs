@@ -35,15 +35,9 @@ fn link_inner<'link>(
     let pe = request.options;
     let mut implicit_ltcg = false;
     let (mut loaded, _compact_arena) = match bald_pe_driver_load::load(par, input_context, request, timer, false) {
-        Err(error)
-            if pe.lld_link
-                && !pe.lld_mingw
-                && !pe.msvc_c2
-                && !pe.msvc_ltcg_off
-                && pe.msvc_ltcg.is_none()
-                && error.is::<bald_coff::MsvcGl>() =>
-        {
-            // LINK restarts once when ordinary extraction reaches a /GL input.
+        Err(error) if pe.lld_link && !pe.lld_mingw && pe.msvc_ltcg.is_none() && error.is::<bald_coff::MsvcGl>() => {
+            // A selected default library can be the first /GL input, even
+            // when /LTCG was requested and every explicit file was native.
             // Neither the toolset nor C2's transient objects are in the cache key.
             bald_input_cache_state::veto_null(input_context.cache_recorder());
             implicit_ltcg = true;
