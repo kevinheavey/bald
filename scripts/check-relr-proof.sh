@@ -22,7 +22,6 @@ for var in "${sources[@]}"; do
         echo "Optional input unset ($var)" >&2
     fi
 done
-# Source pins and the generated header model need neither Cargo nor Lean.
 
 out=$(mktemp -d)
 # Join outstanding checks even on an early exit, before removing their inputs.
@@ -98,7 +97,10 @@ prepare_mir() {
     fi
     export BALD_MIR_DIR="$out/mir"
     mkdir "$BALD_MIR_DIR"
-    RUSTC_WRAPPER="$PWD/scripts/emit-proof-mir.sh" cargo build --locked -p bald-elf --no-default-features
+    # The region and loader probes also run in dynamic-only mode.
+    local packages=(bald-layout-script-regions bald-layout-dyn-loader "$@")
+    BALD_MIR_PACKAGES="${packages[*]}" RUSTC_WRAPPER="$PWD/scripts/emit-proof-mir.sh" \
+        cargo build --locked -p bald-elf --no-default-features
 }
 
 check_dynamic_mir() {
@@ -143,7 +145,7 @@ check_dynamic_threads() {
     python3 verification/dyn_parity.py --linker "$linker"
 }
 
-check_dynamic_images() {
+prepare_images() {
     cargo build --locked -p bald-elf --features lto
     python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     # Share this build's exact library paths with the dynamic and static probes.
@@ -151,6 +153,9 @@ check_dynamic_images() {
         > "$out/elf-artifacts.jsonl"
     export BALD_LEAN_BIN="$out"
     export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
+}
+
+check_dynamic_images() {
     local cross=()
     local clang
     clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
@@ -260,6 +265,7 @@ if [[ "${1:-}" == --dynamic ]]; then
     )
     prepare_mir
     check_dynamic_mir
+    prepare_images
     check_dynamic_images
     exit 0
 fi
@@ -304,14 +310,26 @@ fi
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
-prepare_mir
-for crate in fast-relink elf-relink elf-driver native-runtime link-outcome output-io \
-        fast-relink-commit input-cache-store input-cache-format input-cache-io; do
+link_crates=(fast-relink elf-relink elf-driver native-runtime link-outcome output-io
+             fast-relink-commit input-cache-store input-cache-format input-cache-io)
+relr_crates=(elf relr)
+prepare_mir "${link_crates[@]/#/bald-}" "${relr_crates[@]/#/bald-elf-replace-}"
+for crate in "${link_crates[@]}"; do
     python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
-for crate in elf relr; do
+for crate in "${relr_crates[@]}"; do
     python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
+# The trace records the actual section writer, settlement and rewrite
+# outcomes. Lean advances its own state from the requests alone.
+RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-history" \
+    cargo test --locked -p bald-output-dyn-relocs --test relr_trace --test relr_writes \
+    --test relr_file_history -- --ignored
+cargo test --locked -p bald-output-dyn-relocs --test relr_publication
+cargo test --locked -p bald-elf-replace-tables --lib
+if [[ "${1:-}" == --images ]]; then
+    cargo test --locked -p bald-input-cache-store --test cache_wire
+fi
 wait "$modules"
 # Read the completed MIR and Lean modules in independent groups.
 # The mutation probes and the codec examples use private outputs.
@@ -334,6 +352,13 @@ link_mir=$!
     rustc --crate-name bald_elf_relr --edition=2021 --crate-type=rlib crates/bald-elf-relr/src/lib.rs --out-dir "$out"
     rustc --edition=2021 verification/relr_cases.rs --extern bald_elf_relr="$out/libbald_elf_relr.rlib" -o "$out/cases"
     "$out/cases" | lean -DwarningAsError=true --run verification/RelrCheck.lean
+    # The publication traces are ready. Replay them alongside the native probes.
+    lean -DwarningAsError=true --run verification/RelrDualExamples.lean
+    lean -DwarningAsError=true --run verification/RelrTrace.lean < "$out/trace"
+    lean -DwarningAsError=true --run verification/RelrWrites.lean < "$out/writes"
+    lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-history"
+    lean -DwarningAsError=true --run verification/RelrSourceEditExamples.lean
+    lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
 ) &
 codec=$!
 text_check="$PWD/verification/RelrValidateText.lean"
@@ -342,30 +367,12 @@ python3 verification/relr_native.py
 wait "$dynamic_mir"
 wait "$link_mir"
 wait "$codec"
-# The trace records the actual section writer, settlement and rewrite
-# outcomes. Lean advances its own state from the requests alone.
-RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-history" \
-    cargo test --locked -p bald-output-dyn-relocs --test relr_trace --test relr_writes \
-    --test relr_file_history -- --ignored
-cargo test --locked -p bald-output-dyn-relocs --test relr_publication
-cargo test --locked -p bald-elf-replace-tables --lib
-# The dual-codec examples have no trace inputs and take about as long
-# as the other five replays combined.
-lean -DwarningAsError=true --run verification/RelrDualExamples.lean &
-dual=$!
-lean -DwarningAsError=true --run verification/RelrTrace.lean < "$out/trace"
-lean -DwarningAsError=true --run verification/RelrWrites.lean < "$out/writes"
-lean -DwarningAsError=true --run verification/RelrFileReplay.lean < "$out/file-history"
-lean -DwarningAsError=true --run verification/RelrSourceEditExamples.lean
-lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
-wait "$dual"
 
-# Linux x86-64 integration. Build the exact linker under test. Run the
-# freestanding PIE fixtures only on a filesystem supporting write leases.
-if [[ "${1:-}" == --images ]]; then
-    cargo test --locked -p bald-input-cache-store --test cache_wire
-    check_dynamic_images
-    linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+# These checks use private fixtures and read the same finished linker.
+# Join the history consumers and image corpora even on early failure.
+check_static_images() (
+    trap wait EXIT
+    local linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     # The image corpora use their own directories and only need the built linker.
     (
         for corpus in full stress; do
@@ -409,4 +416,14 @@ if [[ "${1:-}" == --images ]]; then
     wait "$driver"
     wait "$observed"
     wait "$images"
+)
+
+# Linux x86-64 integration. Build the exact linker under test. Run the
+# freestanding PIE fixtures only on a filesystem supporting write leases.
+if [[ "${1:-}" == --images ]]; then
+    prepare_images
+    check_static_images &
+    static=$!
+    check_dynamic_images
+    wait "$static"
 fi

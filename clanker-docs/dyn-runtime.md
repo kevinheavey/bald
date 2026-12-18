@@ -239,10 +239,9 @@ run. All 347 compiled files matched byte for byte. The full scan still
 covered 7,888 theorem declarations in 197 modules. Both audits rejected
 a test theorem that depended indirectly on an unapproved axiom.
 
-The script checks the program-header source pins before starting either
-compiler. The full build prepares the replacement MIR and checks the
+An earlier version prepared the replacement MIR and checked the
 dispatch, transaction, partial-write and rollback translations while
-Lean builds the imports. On four local CPUs this reduced the opening
+Lean built the imports. On four local CPUs this reduced the opening
 phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
@@ -250,7 +249,11 @@ in a separate repeat and used more CPU time.
 The [proof script](../scripts/check-relr-proof.sh) now builds the
 no-default-features ELF linker needed by the writer probes at the start
 of the MIR checks. A [compiler wrapper](../scripts/emit-proof-mir.sh)
-asks rustc for MIR alongside the usual workspace libraries. It skips
+asks rustc for MIR alongside the usual workspace libraries. Only the
+dispatch, transaction, replacement, loader and region probes still
+need these outputs. Passing their package names to the wrapper reduced
+a clean build from 982 MIR files (159.6 MB) to 14 (3.35 MB). All 14
+matched byte for byte. The Rust build times were similar. The wrapper skips
 feature-specific builds and writes to a new temporary directory for
 each run. Host and target copies have separate filenames. The
 [reader](../verification/proof_mir.py) uses a single matching file.
@@ -268,8 +271,8 @@ lines after removing test times. All 376 Lean modules, the 20 top-level
 MIR files and the three publication traces matched byte for byte.
 These measurements exclude the subsequent image fixtures.
 
-After the compiler jobs finish, the dynamic checks, link projections,
-codec examples and RELR projections read the completed inputs in
+In an earlier version the dynamic checks, link projections, codec
+examples and RELR projections read the completed inputs in
 parallel. Each group has its own outputs. The script checks every
 background exit status before the publication tests. In a separate
 warm comparison the checks from compiler completion through the
@@ -280,6 +283,16 @@ top-level MIR files and publication traces matched the original run.
 The comparisons used the same updated source and MIR checks in all
 three builds.
 
+The Rust publication and cache tests can now run while Lean finishes
+building the modules. The codec group reads the completed publication
+traces and runs the examples alongside the native probes. With the
+same compiler settings and MIR selection, four local CPUs took 363.3
+seconds with the old schedule and 342.8 with the new one, from a clean
+build through the last pre-image checks. All 76 sorted results, 400
+Lean modules, 12 top-level MIR files and three publication traces
+matched. In warm runs of just the checks after compilation, moving the
+replays into the codec group saved 5.5 and 5.0 seconds.
+
 Concurrent runs of the proof script can share a checkout. With explicit
 MIR and link filenames, rustc still wrote intermediate object files to
 the working directory. Parallel comparisons lost objects while archiving
@@ -288,7 +301,7 @@ and link together now set `--out-dir` to their private work directory.
 Four concurrent copies of each affected check passed with matching
 results after this change.
 
-For `--dynamic` and `--images`, the same Lean pass emits C for 31 dynamic
+For `--dynamic` and `--images`, the same Lean pass emits C for 34 dynamic
 replays and their local imports. The full `--images` run adds five image
 and link replays. The builder compiles each shared object file once with
 `leanc`, then uses the same three workers to check each entry point
@@ -308,6 +321,20 @@ and all its callers in a private directory. Its MIR and table probes
 still use a separate Cargo target directory.
 The script waits for each background group by PID so a failed replay
 fails the job even when the foreground checks pass.
+
+After the LTO checks and the production rebuild, the full image run
+starts the static link histories and RELR corpora alongside the dynamic
+fixtures. Both groups read the same production linker and artifact list.
+The static group waits for its own children on early exit before the
+outer script can remove the inputs.
+
+On two sets of four local CPUs the image stage went from 249.7 to 229.0
+seconds and from 226.9 to 205.9 seconds. Both pairs passed. All 200 sorted
+results matched in the second pair. In the first pair one of 197 short
+cache writes took a different permitted retry path. All 197 retries
+produced the expected bytes and a subsequent null hit. Running only the
+corpora alongside the dynamic checks took 224.9 seconds versus 221.6
+seconds in sequence.
 
 In a four-CPU local comparison, building the proof modules took 144.2
 seconds before and 147.7 seconds with the five executables. All 351
