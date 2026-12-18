@@ -344,10 +344,13 @@ wait "$modules"
 check_dynamic_mir &
 dynamic_mir=$!
 (
-    python3 verification/link_adoption_mir.py --check
+    rustc --edition=2024 --crate-name bald_performance_policy --crate-type=lib \
+        crates/bald-performance-policy/src/lib.rs -o "$out/libbald_performance_policy.rlib"
+    rustc --edition=2024 verification/link_adoption_probe.rs \
+        --extern "bald_performance_policy=$out/libbald_performance_policy.rlib" -o "$out/budget"
+    "$out/budget" | lean -DwarningAsError=true --run verification/LinkAdoptionReplay.lean
     python3 verification/link_prefilter_mir.py
     python3 verification/link_comdat_mir.py --check
-    python3 verification/link_closure_mir.py
     lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
     python3 verification/link_cache_wire_mir.py --check
     python3 verification/link_binding.py

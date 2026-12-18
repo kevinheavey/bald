@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=0c545fb7a47d82a6e5a6c6ae80f190308e9e4c65
+pin=67f5b8e6578515c5a9a63b76491af16b4ce13f51
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -49,7 +49,9 @@ frontend() (
 # Check the full emitted programs as well as their event languages. This
 # catches e.g. a changed file offset at an otherwise identical call site.
 control() {
-    local crate pk alias pattern args manifest="$src/control/publication.txt"
+    local crate pk alias pattern args manifest="$out/selected.txt"
+    export LC_ALL=C
+    cat "$src/control/"*.txt >"$manifest"
     local -a packages=()
     mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
     args=()
@@ -66,34 +68,62 @@ control() {
     done
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
-    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean .
+    cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption}Mir.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean Link*Mir.lean |
         xargs -P 3 -n 1 bash -ec 'compile "$1"' _
-    for table in Dispatch Transaction Publication; do
+    compile Decision.lean
+    for table in Dispatch Transaction Publication Movement; do
         "$lean" -DwarningAsError=true --run "$table.lean"
     done
 }
 
-binding() {
-    frontend --no-code-duplication --start-from crate::select --include bald_resolve_types \
-        --include bald_input_types --include bald_elf_types --dest-file "$out/select.llbc" \
-        -- --locked -p bald-resolve-binding --lib --no-default-features
+translate() {
+    local file=$1 package=$2
+    shift 2
+    frontend "$@" --dest-file "$out/$file.llbc" \
+        -- --locked -p "bald-$package" --lib --no-default-features
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
-        -strict-joins -dest . select.llbc
+        -strict-joins -dest . "$file.llbc"
+}
+
+# Each link must elaborate against a freshly generated function, with no
+# skipped proofs or new assumptions. Check the transitive proof dependencies.
+refines() {
+    local gen=$1 name=$2 thm
+    shift 2
+    cp "$v/${name}Mir.lean" "$src/${name}Refines.lean" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
+        "$gen.lean" "${name}Mir.lean" "${name}Refines.lean"; then
+        echo "Unexpected declaration in $name proof" >&2
+        exit 1
+    fi
+    compile "$gen.lean"
+    compile "${name}Mir.lean"
+    compile "${name}Refines.lean" | tee "$name.log"
+    for thm in "$@"; do
+        grep -Fxq "'$name.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$name.log"
+    done
+}
+
+binding() {
+    translate select resolve-binding --no-code-duplication --start-from crate::select \
+        --include bald_resolve_types --include bald_input_types --include bald_elf_types
     # NamePtr is an opaque identity. No read or conversion is modeled.
     # The theorem quantifies over that identity and requires its preservation.
     grep -Fxq 'axiom bald_global_name.NamePtr : Type' Select.lean
     sed -i 's/^axiom bald_global_name.NamePtr : Type$/structure bald_global_name.NamePtr where\n  addr : Std.Usize/' Select.lean
-    cp "$v/LinkBindingMir.lean" "$src/LinkBindingRefines.lean" .
-    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' Select.lean LinkBinding*.lean; then
-        echo "Unexpected declaration in symbol binding proof" >&2
-        exit 1
-    fi
-    compile Select.lean
-    compile LinkBindingMir.lean
-    compile LinkBindingRefines.lean | tee binding.log
-    grep -Fxq "'LinkBinding.Extracted.ordinary' depends on axioms: [propext, Classical.choice, Quot.sound]" binding.log
+    refines Select LinkBinding ordinary
+}
+
+movement() {
+    translate performance_policy performance-policy \
+        --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_objects \
+        --start-from crate::fast_relink::FastRelinkPolicy::replace_sooner_bytes
+    refines PerformancePolicy LinkAdoption bytes objects
+    translate elf_replace_index elf-replace-index --start-from crate::matching
+    refines ElfReplaceIndex LinkClosure exact_matching
 }
 
 control
+movement
 binding

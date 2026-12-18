@@ -20,11 +20,15 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   backend translates the production function and its dependencies
   into Lean. A refinement theorem connects its return value, callbacks
   and state update to the contract used in the standalone proofs.
+* [Sorted index lookup](link-closure-mir.md) and both
+  [movement thresholds](link-adoption.md) have functional proofs too.
+  The movement caller uses the control checks below.
 * For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
   [cache I/O](link-partial.md) and [publication](link-rollback.md),
   the fork reads Charon's unstructured representation of whole Cargo
-  packages. The [manifest](../verification/aeneas/control/publication.txt)
-  selects bodies, including closures and promoted constants. Selection
+  packages. The [publication](../verification/aeneas/control/publication.txt)
+  and [movement](../verification/aeneas/control/movement.txt) manifests
+  select bodies, including closures and promoted constants. Selection
   must be unique. Branch directions, variant names, case labels and
   targets come from the typed graph.
 * [Lean views](../verification/aeneas/control/Observe.lean) mark calls,

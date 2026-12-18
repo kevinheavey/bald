@@ -45,16 +45,17 @@ uses the old image size. Integer division rounds down.
 
 ## Translation and limits
 
-[The extractor](../verification/link_adoption_mir.py) reads pinned Rust
-dev MIR for the movement and policy crates. It follows ordinary switch
-arms to the reviewed service calls and returns, stopping at the next
-iterator step for the user loop. It extracts scalar comparisons, limits,
-increments, divisors and floors. Fingerprints guard the reviewed function
-and closure bodies, including cleanup blocks. [The resulting Lean
-functions](../verification/LinkAdoptionMir.lean) take service results and
-branch inputs. The proof trusts this translation, rustc, the meaning of
-the event sites and standard library contracts for iteration, maps,
-sets, stable key lookup, checked arithmetic and clamping.
+[Aeneas](aeneas.md) translates the two production budget methods.
+[The proof](../verification/aeneas/LinkAdoptionRefines.lean) shows they
+give the [contract's thresholds](../verification/LinkAdoptionMir.lean)
+for every 64-bit image size and either driver. The
+[control checks](../verification/aeneas/control/Movement.lean) follow
+the movement crate's normal paths to service calls, returns and loop
+edges. They compare all 1,024 request cases and check the budget,
+iteration and adoption decisions. Reversing each selected switch must
+change an outcome. The compiler, Aeneas, event meanings and standard
+library contracts for iteration, maps, sets, stable key lookup, checked
+arithmetic and clamping remain trusted.
 
 An invocation of the theorem needs an initially unique changed vector,
 accurate file lengths and identities, representable sums and distinct
@@ -72,9 +73,8 @@ changed at that point.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh`, or with the Lean modules already on
-`LEAN_PATH`, run `python3 verification/link_adoption_mir.py --check`.
-The checks change and reject 13 MIR projections. A [native
+Run `scripts/check-aeneas.sh /path/to/aeneas` for the translation checks
+and `scripts/check-relr-proof.sh` for the standalone checks. A [native
 probe](../verification/link_adoption_probe.rs) calls both production
 budget functions around every object threshold up to the clamp and
 around the byte floors, including zero and the largest 64-bit input.

@@ -30,7 +30,7 @@ open Control_bald_native_runtime Control_bald_link_outcome in
 private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
-  require fn_runtime [(393, "::map"), (394, "::map_err"), (409, "_580 = core::result::Result::Err")]
+  require fn_runtime [(393, "::map"), (394, "::map_err"), (409, "_581 = core::result::Result::Err")]
   verify "runtime" fn_runtime Mir.runtime
     [(823, "::from_residual", .earlyError), (377, "::record_cached_dependencies", .dependencies),
      (389, "::complete_link", .complete), (392, "::commit", .commit),

@@ -6,15 +6,16 @@ to be revisited given two resolutions and layouts.
 
 ## Indexed lookup
 
-[The translator](../verification/link_closure_mir.py) extracts
-`bald_elf_replace_index::matching` and its three callbacks from Rust MIR.
-[The generated Lean function](../verification/LinkClosureMir.lean) uses
-the contract of `partition_point` on sorted rows, then models the run of
-matching hashes and projection to table and global symbol ordinals.
-The translation assumes standard iterator and slice semantics and lossless
-casts from `u32` to `usize` on the target. The compiler and translator
-are trusted. Six mutations exercise both comparisons, projection order,
-the suffix offset, the iterator operation and the captured hash.
+[Aeneas](aeneas.md) translates the production
+`bald_elf_replace_index::matching` function and all three callbacks.
+[The refinement proof](../verification/aeneas/LinkClosureRefines.lean)
+assumes a successful `AsRef` and rows sorted by hash. It derives the
+partition boundary and follows every call to `next` on the returned
+iterator, including the final `None`. The results must equal the
+[lookup contract](../verification/LinkClosureMir.lean), including
+duplicates, order and both casts from `u32` to `usize`. This relies on
+the compiler, Aeneas and its standard library models. The fork proves
+its binary search model returns the boundary for a partitioned slice.
 
 [LinkClosure.matching_eq](../verification/LinkClosure.lean) proves that
 every equal-hash candidate is returned in order for any sorted index.
