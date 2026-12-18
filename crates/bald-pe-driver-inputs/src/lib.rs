@@ -216,6 +216,46 @@ fn import_helper(bytes: &[u8]) -> bool {
 
 include!("optional.rs");
 
+/// Search default archives added by the eager pass or by a member's
+/// directives. A request can be the only reason to select a /GL member.
+/// Only the newly appended library slots need to be inspected.
+pub struct DefaultIncludes<'a> {
+    names: &'a [String],
+    globs: &'a [String],
+    scanned: usize,
+}
+
+impl<'a> DefaultIncludes<'a> {
+    pub fn new(names: &'a [String], globs: &'a [String]) -> Self {
+        Self { names, globs, scanned: 0 }
+    }
+
+    #[inline]
+    pub fn extend(
+        &mut self,
+        par: &bald_par::Par,
+        data: &[&[u8]],
+        requests: &[(usize, String)],
+        roots: &mut Vec<Vec<u8>>,
+    ) -> Result<()> {
+        if requests.len() <= self.scanned || (self.names.is_empty() && self.globs.is_empty()) {
+            return Ok(());
+        }
+        let mut libraries = Vec::new();
+        for &(slot, _) in &requests[self.scanned..] {
+            let &bytes = data.get(slot).context("missing default library input")?;
+            if coff_archive::is_archive(bytes) {
+                libraries.push(bytes);
+            }
+        }
+        self.scanned = requests.len();
+        for (name, _) in driver_optional_includes(par, true, self.names, std::iter::empty(), self.globs, &libraries)? {
+            roots.push(name);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(kani)]
 mod proofs;
 

@@ -19,6 +19,15 @@ fn optional_and_glob_roots_preserve_distinct_native_symbol_bytes() {
     archive_member(&mut archive, "member.obj/", b"object");
     let inputs = [archive.as_slice()];
     bald_test_support_par::par(|par| {
+        let globs = ["root*".to_owned()];
+        let mut defaults = bald_pe_driver_inputs::DefaultIncludes::new(&[], &globs);
+        let mut roots = Vec::new();
+        defaults.extend(par, &inputs, &[], &mut roots).unwrap();
+        assert!(roots.is_empty());
+        for _ in 0..2 {
+            defaults.extend(par, &inputs, &[(0, "source.obj".into())], &mut roots).unwrap();
+            assert_eq!(roots, [raw.to_vec(), replacement.to_vec()]);
+        }
         assert_eq!(optional_includes(par, (&[raw, b"absent"], &[]), &[], &inputs).unwrap(), [raw.to_vec()]);
         assert_eq!(optional_includes(par, (&[replacement], &[]), &[], &inputs).unwrap(), [replacement.to_vec()]);
         assert_eq!(

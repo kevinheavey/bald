@@ -1386,6 +1386,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-pe-symbol-plan",
+ "bald-symbol-pattern",
  "rustc-hash",
 ]
 
@@ -16285,6 +16286,7 @@ dependencies = [
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
  "bald-rayon",
+ "bald-symbol-pattern",
  "rustc-hash",
  "tempfile",
  "twox-hash",

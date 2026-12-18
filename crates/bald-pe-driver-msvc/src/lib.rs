@@ -54,10 +54,10 @@ pub struct Prepared {
     /// Set only when direct C2 actually processed /GL inputs.
     pub direct: bool,
     pub required: Vec<Vec<u8>>,
-    /// Search for the helper and retain an eager definition. A local
-    /// anti-dependency can remove the last delay IAT, so the writer
-    /// checks for an absent helper only if a delayed import survives.
-    pub delay_helper: Option<Vec<u8>>,
+    /// Optional archive roots already materialized by C2 and the
+    /// delayed-import helper if requested. An anti-dependency can still
+    /// remove the last delayed import before the writer needs the helper.
+    pub optional: Vec<Vec<u8>>,
 }
 
 #[inline]
@@ -109,8 +109,11 @@ fn generate<'a>(
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     let machine = machine.context("missing /GL machine")?;
-    ensure!(pe.include_optional.is_empty() && pe.include_glob.is_empty(), "MSVC LTCG requires explicit includes");
     let link = pe.msvc_ltcg.as_deref();
+    ensure!(
+        (direct && link.is_none()) || (pe.include_optional.is_empty() && pe.include_glob.is_empty()),
+        "optional includes require the automatic MSVC LTCG backend"
+    );
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let mut state = state::Outputs::new(request, machine, paths)?;
     let inlinees = if direct
@@ -129,6 +132,7 @@ fn generate<'a>(
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
+            graph.optional(&pe.include_optional, &pe.include_glob)?;
         }
         if request.common.entry.requested() {
             graph.root(request.common.entry.text().as_bytes())?;
@@ -267,6 +271,8 @@ fn generate<'a>(
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
+            optional: &pe.include_optional,
+            globs: pe.include_glob.iter().map(|g| bald_symbol_pattern::Pattern::parse(g)).collect(),
             inputs: (paths, datas, modes, cache),
             kinds: &mut kinds,
         };
@@ -329,9 +335,11 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    let delay_helper = (direct && !pe.delay_load.is_empty())
-        .then(|| if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
-    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, delay_helper };
+    let mut optional = selected.optional;
+    if direct && !pe.delay_load.is_empty() {
+        optional.push(if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
+    }
+    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, optional };
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = if pe.msvc_incremental_codegen || pe.debug { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees

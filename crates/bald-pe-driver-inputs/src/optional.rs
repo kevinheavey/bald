@@ -37,7 +37,9 @@ fn optional_roots(
         return Ok(Vec::new());
     }
     let patterns: Vec<_> = globs.iter().map(|glob| bald_symbol_pattern::Pattern::parse(glob)).collect();
-    let mut library = rustc_hash::FxHashSet::default();
+    // A default library can have hundreds of thousands of names. Only
+    // track the exact requests, in addition to actual pattern matches.
+    let mut library: rustc_hash::FxHashMap<_, _> = optional.iter().map(|&name| (name, false)).collect();
     let mut matched = Vec::new();
     let mut seen = rustc_hash::FxHashMap::<Vec<u8>, usize>::default();
     // An object's definition wins over a library's, wherever the library is.
@@ -55,7 +57,9 @@ fn optional_roots(
     for data in datas {
         if coff_archive::is_archive(data) {
             for (name, _) in coff_archive::Archive::parse(par, data)?.index {
-                library.insert(name.to_vec());
+                if let Some(found) = library.get_mut(name) {
+                    *found = true;
+                }
                 consider(name, false, false, &mut matched);
             }
         } else if (!patterns.is_empty() || !object_roots.is_empty())
@@ -71,7 +75,7 @@ fn optional_roots(
         }
     }
     let mut includes: Vec<(Vec<u8>, bool)> =
-        optional.iter().copied().filter(|name| library.contains(*name)).map(|name| (name.to_vec(), false)).collect();
+        optional.iter().copied().filter(|name| library[*name]).map(|name| (name.to_vec(), false)).collect();
     includes.extend(matched);
     Ok(includes)
 }

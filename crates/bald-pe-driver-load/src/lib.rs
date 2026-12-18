@@ -12,7 +12,7 @@ use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_entry::{EntryDriver, I386Entry, crt_startup, infer_subsystem, main_definitions, mangled_entry};
-use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
+use bald_pe_driver_extract::{Fallbacks, add_next_pe_default_libraries, extract_coff_inputs, stdcall};
 use bald_pe_driver_inputs::{self as inputs, InputMode};
 use bald_pe_driver_lto::lto;
 use bald_pe_driver_msvc as msvc;
@@ -535,10 +535,8 @@ pub fn load<'link>(
     extraction_cache.same_bytes = same_bytes.clone();
     extraction_cache.rewrite_member = rewrite_member;
     extraction_cache.eager_imports = whole_imports.clone();
-    if let Some(name) = ltcg.delay_helper {
-        extraction_cache.optional_gc_roots.insert(name.clone());
-        late_includes.push(name);
-    }
+    extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned());
+    late_includes.extend(ltcg.optional);
     extraction_cache.optional_roots = late_includes;
     extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
     extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
@@ -549,8 +547,8 @@ pub fn load<'link>(
         stdcall::Fixups { dll_cdecl, x64: !i386, undecorated_only: lld, ..stdcall::Fixups::default() };
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
-    let mut fallbacks =
-        bald_pe_driver_extract::Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
+    let mut fallbacks = Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
+    let mut includes = inputs::DefaultIncludes::new(&pe_args.include_optional, &pe_args.include_glob);
     if pe_args.lld_link && !pe_args.lld_mingw {
         bald_pe_driver_extract::add_eager_default_libraries(
             par,
@@ -566,6 +564,7 @@ pub fn load<'link>(
         )?;
     }
     let (mut objects, imports) = loop {
+        includes.extend(par, &datas, &fallbacks.requesters, &mut extraction_cache.optional_roots)?;
         lto.add_whole_bitcode(&mut default_libraries.whole_bitcode);
         let (mut objects, mut imports) = extract_coff_inputs(
             par,

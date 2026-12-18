@@ -25,6 +25,7 @@ pub fn gl(data: &[u8], machine: &mut Option<u16>) -> Result<bool> {
 // D/R give definitions and references. I is an exact /include, A a
 // conditional /alternatename, W a weak name with its search byte. Its auxiliary target already has
 // its own COFF symbol, including its own binding and reference record.
+// BC26 can carry optional names (O) and include globs (B) before the units.
 // The helper obtains /GL references from C2 as it loads
 // selected members. Only numeric staged filenames cross the boundary.
 pub struct Manifest {
@@ -64,6 +65,15 @@ impl Manifest {
 
     pub fn root(&mut self, name: &[u8]) -> Result<()> {
         self.symbol(b'R', name)
+    }
+
+    pub fn optional(&mut self, requested: &[String], patterns: &[String]) -> Result<()> {
+        for (tag, names) in [(b'O', requested), (b'B', patterns)] {
+            for name in names {
+                self.symbol(tag, name.as_bytes())?;
+            }
+        }
+        Ok(())
     }
 
     pub fn directive(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
