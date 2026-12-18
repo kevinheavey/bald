@@ -124,14 +124,18 @@ fn generate<'a>(
     } else {
         None
     };
+    // BC25 and LINK need the IPDB to identify compilands. Automatic full
+    // codegen supplies section owners directly, including for /DEBUG.
+    let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
     let (mut manifest, mut command) = if direct {
-        // Debug links always need C2's per-module IPDB, even with /OPT:REF.
-        let incremental = pe.debug || pe.msvc_incremental_codegen;
         let mut graph = Manifest::new(machine, request.common.shared, request.gc_sections, incremental);
         if link.is_none() {
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
+            if pe.debug && !incremental {
+                graph.full_debug();
+            }
             graph.optional(&pe.include_optional, &pe.include_glob)?;
         }
         if request.common.entry.requested() {
@@ -341,7 +345,7 @@ fn generate<'a>(
     }
     let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, optional };
     let Some(mut generated) = generated else { return Ok(prepared) };
-    let database = if pe.msvc_incremental_codegen || pe.debug { state::database(work.path())? } else { None };
+    let database = if incremental { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees
         && work.path().join("previous.iobj").is_file()
     {

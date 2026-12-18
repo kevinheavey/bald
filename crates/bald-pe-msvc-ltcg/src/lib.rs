@@ -1,4 +1,4 @@
-//! MSVC packs several independent CodeView modules into one incremental
+//! MSVC packs several independent CodeView modules into one generated
 //! object. Give Bald's PDB writer a regular debug-only COFF input per module.
 //! Keep code, public symbols and all image relocations in the original object.
 use anyhow::{Context, Result, ensure};

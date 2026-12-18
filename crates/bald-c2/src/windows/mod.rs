@@ -342,7 +342,7 @@ pub(super) fn generate(
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
     let mut graph = Graph::new(&inputs, minor < 36)?;
-    let debug = inputs.incremental && !inputs.omit_types;
+    let debug = inputs.debug;
     let mut job = Compilation { machine, version, gc: inputs.gc, debug, ..Compilation::default() };
     let mut object = Ptr::NULL;
     let mut start = 0;
@@ -398,7 +398,7 @@ pub(super) fn generate(
     let mut owners = lists.owners;
     if owners.needed() {
         let db = dir.join("generated.ipdb");
-        if !db.is_file() || loader::compatible_ipdb(&db, version) {
+        if !inputs.incremental || !db.is_file() || loader::compatible_ipdb(&db, version) {
             let count = image.value(4)?;
             code.checked()?
                 .bytes(|functions| data.checked()?.bytes(|globals| owners.collect(count, functions, globals))?)??;

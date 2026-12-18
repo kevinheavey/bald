@@ -158,7 +158,7 @@ def backend_path(bald, backend):
     return str(path)
 
 
-def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, reuse=False):
+def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, reuse=False, full_debug=False):
     # Keep the four-way fresh-output comparison separate from the two
     # repeat-link commands. Only the latter should ever reuse state.
     from msvc_ltcg_bench import check_reuse
@@ -167,6 +167,8 @@ def benchmark(directory, tools, driver, inputs, flags, rounds, env, verify, *, r
                 "bald": driver}
     if "/ltcg" in driver or any(str(arg).startswith("--msvc-c2=") for arg in driver):
         commands["bald-incremental"] = [*driver, "/ltcg:incremental"]
+    if full_debug:
+        commands = {"link-debug": commands["link"], "bald-debug": driver}
     env = dict(env, VSLANG="1033")
     groups = [list(commands)]
     if reuse:
@@ -440,11 +442,17 @@ def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
     run(directory, [tools / "cl.exe", "/nologo", "/c", "/I.", "/MD", "/Z7", "/GL", "/O2",
                     "example.c", *(path.name for path in files)], env)
     run(directory, [tools / "lib.exe", "/nologo", "/out:zlib.lib", *(path.stem + ".obj" for path in files)], env)
+
+    def link_reference(name, mode):
+        run(directory, [tools / "link.exe", "/nologo", mode, "/debug:full", f"/out:{name}.exe",
+                        f"/pdb:{name}.pdb", "example.obj", "zlib.lib"], env)
+        run(directory, [directory / (name + ".exe"), name + ".gz"], env, diagnostic=b"large_inflate(): OK")
+        return pdb_check(directory, name, pdbutil, ["example.c", "deflate.c", "inflate.c"])
+
     if pdbutil:
-        run(directory, [tools / "link.exe", "/nologo", "/ltcg:incremental", "/debug:full", "/out:reference.exe",
-                        "/pdb:reference.pdb", "example.obj", "zlib.lib"], env)
-        run(directory, [directory / "reference.exe", "reference.gz"], env, diagnostic=b"large_inflate(): OK")
-        reference = pdb_check(directory, "reference", pdbutil, ["example.c", "deflate.c", "inflate.c"])
+        # C2 makes different inlining decisions in full and incremental
+        # mode. Only the automatic driver supports full debug generation.
+        reference = link_reference("reference", "/ltcg" if reuse else "/ltcg:incremental")
     for name in ("release", "debug") if pdbutil else ("release",):
         flags = ["/debug:full", "/pdb:debug.pdb"] if name == "debug" else []
         run(directory, [*driver, *flags, f"/out:{name}.exe", "example.obj", "zlib.lib"], env)
@@ -458,7 +466,8 @@ def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
         print("zlib", name, "passed")
     if reuse and pdbutil:
         from msvc_ltcg_incremental import zlib_edits
-        zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference)
+        incremental = link_reference("ref-edit", "/ltcg:incremental")
+        zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, incremental)
 
 
 def check_provider(image, imported, launcher):
@@ -669,8 +678,11 @@ def bigobj_link(directory, tools, driver, env, pdbutil):
                     "/bigobj", "/O2", *(u + ".c" for u in units)], env)
     flags = [f for f in FLAGS if not f.startswith("/opt:")]
     inputs = ["caller.obj", *(u + ".obj" for u in units)]
-    for name, linker in [("reference", [tools / "link.exe", "/ltcg:incremental", "/ltcgout:ref.iobj"]),
-                         ("large", driver)]:
+    links = [("reference", [tools / "link.exe", "/ltcg:incremental", "/ltcgout:ref.iobj"]),
+             ("large", driver)]
+    if "/ltcg" in driver:
+        links.append(("large-edit", [*driver, "/ltcg:incremental"]))
+    for name, linker in links:
         run(directory, [*linker, *flags, "/debug:full", f"/out:{name}.exe", f"/pdb:{name}.pdb", *inputs], env)
         verify_pe(directory / (name + ".exe"))
         run(directory, [directory / (name + ".exe")], env, 42)
@@ -779,7 +791,9 @@ def main():
     if args.benchmark_projects:
         from msvc_ltcg_bench import projects
         driver = [bald, "--flavor", "lld-link", backend]
-        source = projects(root, tools, driver, env, args.rounds, run, benchmark)
+        from functools import partial
+        check_debug = partial(pdb_check, pdbutil=args.pdbutil) if args.pdbutil else None
+        source = projects(root, tools, driver, env, args.rounds, run, benchmark, check_debug)
         if args.pdbutil:
             directory = root / "zlib"
             directory.mkdir()

@@ -1,5 +1,5 @@
-//! C2 can decline incremental codegen. In that case there is no IPDB
-//! mapping generated code and data to compilands. Use C2's two output
+//! Full generation has no IPDB mapping generated code and data to
+//! compilands, including when C2 declines reuse. Use C2's two output
 //! buffers of packed (input token, one-based COFF section) pairs instead.
 use super::{Definition, Map, Name};
 use anyhow::{Context, Result, ensure};

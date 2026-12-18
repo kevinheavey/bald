@@ -123,8 +123,8 @@ pub(super) fn header(obj: &CoffObject<'_>, i: usize) -> Option<std::ops::Range<u
         .then_some(i..i + 1)
 }
 
-// C2 can decline incremental generation (/Gy-). Module headers in the
-// generated COFF are in input order, independent of the IPDB's sort.
+// Full generation includes C2's fallback for /Gy-. Module headers in
+// the generated COFF are in input order, independent of the IPDB's sort.
 pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<Vec<usize>>> {
     let mut units = Vec::new();
     let mut extra = Vec::new();

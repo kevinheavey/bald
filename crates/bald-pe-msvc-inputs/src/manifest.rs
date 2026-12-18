@@ -52,6 +52,12 @@ impl Manifest {
         }
     }
 
+    /// BC26 bit 6 requests section owners without incremental generation.
+    /// An older companion must reject this instead of dropping modules.
+    pub fn full_debug(&mut self) {
+        self.data[7] |= 64;
+    }
+
     /// The startup routine depends on definitions in selected IR units.
     /// BC26 bits 2..3 request inferred, console, or GUI startup. Bit 4
     /// retains /NODEFAULTLIB for all other BC26 features.
