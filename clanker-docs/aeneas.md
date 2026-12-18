@@ -6,7 +6,7 @@ pinned in the script, the fork's Charon revision, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
 compiler binaries and the main Lean library. Also run
-`lake build Aeneas.Control.Boolean` in the fork's `backends/lean` directory.
+`lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
@@ -82,6 +82,9 @@ the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
   publication to both the name and its optional plain alias.
   [Restart checks](dyn-restart.md) recover eleven predicates from typed
   Boolean branches and check the reset and retry sequence at seven sites.
+* [LTO resolution](dyn-lto.md) proves the nineteen decisions between
+  joins in `resolve_one` against the extracted Rust branches and ABI
+  constants. The predicates and lookup results are inputs at each cut.
 * [Provider selection](dyn-select.md) proves the Rust import-type mapping
   and checks retained providers, weak references and version filters.
   [Relocation order](dyn-order.md) uses `-focus-function` to translate the

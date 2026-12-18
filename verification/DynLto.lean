@@ -235,7 +235,7 @@ theorem definition (f : Facts) (w : Option Winner) (id k : Nat) :
       unfold defResult
       rw [e]
       dsimp only
-      simp only [Mir.routeDef,tag,Mir.irDef,Option.isSome, Bool.toNat]
+      simp only [Mir.routeDef,Mir.winner,tag,Mir.irDef,Option.isSome, Bool.toNat]
       by_cases same : i = id
       · simp [same]
       · have other (a b c d e : Bool) : Mir.otherIR a b c d e =

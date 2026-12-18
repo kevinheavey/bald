@@ -8,7 +8,7 @@ if (( $# != 1 )); then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=e5b777b41462b886e3bd62058061bb66cd099c4b
+pin=4312e6e3b6bbf3eadc571ff08d4e3497e25f5825
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -87,6 +87,7 @@ control() {
     local modules=(DynRestartSource RestartGates)
     audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
         lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
+    lto_resolution
     compile Decision.lean
     compile BooleanChanges.lean
     compile Operands.lean
@@ -260,6 +261,15 @@ audit_modules() {
     for thm in "$@"; do
         grep -Fxq "'$ns.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" "$ns.log"
     done
+}
+
+lto_resolution() {
+    cp "$v/DynLtoMir.lean" .
+    local modules=(DynLtoMir LtoDecision)
+    audit_modules LtoDecision defined_eq lost_eq exclude_eq reference_eq script_eq overrideRef_eq \
+        route_eq routeRef_eq routeDef_eq noRef_eq irRef_eq nativeDef_eq irDef_eq hidden_eq \
+        exportable_eq prevail_eq exports_eq otherIR_eq noDef_eq
+    "$lean" -DwarningAsError=true --run LtoChanges.lean
 }
 
 tls_layout() {

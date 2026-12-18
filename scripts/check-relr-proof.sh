@@ -108,7 +108,6 @@ check_dynamic_mir() {
     python3 verification/dyn_flow_native.py
     python3 verification/dyn_wire_native.py
     cargo test --locked -p bald-resolve-extract-drain --test equivalence
-    python3 verification/dyn_lto.py --check
     python3 verification/dyn_script.py --check
     python3 verification/dyn_region.py --check
     python3 verification/dyn_endian.py
@@ -147,7 +146,7 @@ check_dynamic_threads() {
 
 check_dynamic_images() {
     cargo build --locked -p bald-elf --features lto
-    python3 verification/dyn_lto.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+    python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     # Share this build's exact library paths with the dynamic and static probes.
     cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"

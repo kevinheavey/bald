@@ -5,6 +5,22 @@ use bald_lto_comdat::Place;
 use bald_lto_resolution::{ClaimMode, ClaimedFile, NativeSymbols, ResolutionOptions, build_resolutions};
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--codes") {
+        for (name, code) in [
+            ("UNDEF", bald_lto_abi::LDPR_UNDEF),
+            ("PREVAILING_DEF", bald_lto_abi::LDPR_PREVAILING_DEF),
+            ("PREVAILING_DEF_IRONLY", bald_lto_abi::LDPR_PREVAILING_DEF_IRONLY),
+            ("PREEMPTED_REG", bald_lto_abi::LDPR_PREEMPTED_REG),
+            ("PREEMPTED_IR", bald_lto_abi::LDPR_PREEMPTED_IR),
+            ("RESOLVED_IR", bald_lto_abi::LDPR_RESOLVED_IR),
+            ("RESOLVED_EXEC", bald_lto_abi::LDPR_RESOLVED_EXEC),
+            ("RESOLVED_DYN", bald_lto_abi::LDPR_RESOLVED_DYN),
+            ("PREVAILING_DEF_IRONLY_EXP", bald_lto_abi::LDPR_PREVAILING_DEF_IRONLY_EXP),
+        ] {
+            println!("{name} {code}");
+        }
+        return;
+    }
     let mut seed = 0x278a566c1u64;
     for a in 0..5 {
         for b in 0..5 {
