@@ -462,7 +462,7 @@ pub fn apply_script_order(
                 .by_name
                 .get(os.name.as_bytes())
                 .copied()
-                .filter(|index| !sc.default_precedes && (sc.insert().is_none() || !lld) && outsecs.secs[*index].script_index().is_none()
+                .filter(|index| !sc.default_precedes && outsecs.secs[*index].script_index().is_none()
                     && (!relocatable || lld && !gold || outsecs.secs[*index].flags & bald_elf_types::SHF_GROUP == 0))
         }) {
             Some(i) => i,

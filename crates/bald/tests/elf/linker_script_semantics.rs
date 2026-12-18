@@ -9015,3 +9015,31 @@ fn lld_headers_keep_their_load_when_the_empty_first_section_is_dropped() {
     assert!(loads.iter().any(|load| (load.0, load.1, load.2) == (0x3000_0000, 0x0800_0000, 8)), "{loads:?}");
     assert_eq!(sym(&exe, "s1"), 0x2000_0200);
 }
+
+/// LLD adds an orphan to the INSERTed description of its name, even an
+/// empty one, so `text.N : {}` puts each `text.N` where its INSERT says
+/// (lld/test/ELF/linkerscript/insert-multi.test; LLD 23's order below).
+#[test]
+fn lld_empty_insert_descriptions_take_their_orphans() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut source = String::from(".globl _start\n.text\n_start: nop\n");
+    for i in 0..9 {
+        source.push_str(&format!(".section text.{i},\"ax\"\nnop\n"));
+    }
+    source.push_str(".data\n.byte 0\n");
+    t.add_source("a.s", &source);
+    let exe = link_ok(
+        &t,
+        "multi",
+        "SECTIONS { text.6 : {} text.7 : {} text.8 : {} } INSERT AFTER .data;\n\
+         SECTIONS { text.0 : {} text.1 : {} text.2 : {} } INSERT AFTER .data;\n\
+         SECTIONS { text.3 : {} text.4 : {} text.5 : {} } INSERT BEFORE .text;\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let mut sections = section_table(&exe);
+    sections.retain(|s| s.0.starts_with("text.") || s.0 == ".text" || s.0 == ".data");
+    sections.sort_by_key(|s| s.1);
+    let names: Vec<_> = sections.iter().map(|s| s.0.as_str()).collect();
+    let want = ["text.3", "text.4", "text.5", ".text", ".data", "text.0", "text.1", "text.2", "text.6", "text.7", "text.8"];
+    assert_eq!(names, want);
+}
