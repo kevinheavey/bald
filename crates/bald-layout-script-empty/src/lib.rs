@@ -6,12 +6,31 @@ pub struct EmptySections {
     pub memory_cursor: Option<u64>,
     /// GNU's `*default*` region cursor: `.` at the last top-level assignment.
     pub default_region_dot: u64,
+    /// GNU: where the last allocated section left `.`, while non-allocated
+    /// ones placed since moved it; the default region resumes there.
+    pub alloc_end: Option<u64>,
     pub made: &'static [(&'static [u8], u64)],
     pub listed: FxHashMap<Vec<u8>, (u64, u64)>,
     pub load_addresses: FxHashMap<Vec<u8>, u64>,
     pub alignments: FxHashMap<Vec<u8>, u64>,
 }
 impl EmptySections {
+    /// A top-level statement: the default region resumes at `.`.
+    pub fn reset(&mut self, dot: u64) {
+        (self.default_region_dot, self.alloc_end) = (dot, None);
+    }
+    /// GNU: a section placed from `before`. Only one that moves BFD's
+    /// default region (`allocated`) lets it follow `.`.
+    pub fn placed(&mut self, gnu: bool, allocated: bool, before: u64) {
+        if gnu {
+            self.alloc_end = if allocated { None } else { Some(self.alloc_end.unwrap_or(before)) };
+        }
+    }
+    /// Where BFD's default region resumes for an allocated `output` with
+    /// no address, if non-allocated sections moved `.` off it.
+    pub fn resumes(&self, gnu: bool, output: &bald_layout_merge_types::OutputSection) -> Option<u64> {
+        self.alloc_end.filter(|_| gnu && output.flags & bald_elf_types::SHF_ALLOC != 0)
+    }
     /// Record the evaluated address and frontend-specific ALIGNOF value.
     pub fn remember(&mut self, name: &[u8], (address, alignment): (u64, u64), query_alignment: bool) {
         self.alignments.insert(name.to_vec(), if query_alignment { alignment } else { 0 });

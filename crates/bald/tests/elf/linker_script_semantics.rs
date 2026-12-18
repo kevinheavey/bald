@@ -8112,3 +8112,29 @@ fn lld_filled_reservation_keeps_its_fill_bytes() {
     assert_eq!(contents(&exe, ".heap"), [0xaa; 16]);
     assert_eq!(contents(&exe, ".stack"), [0x55; 16]);
 }
+
+/// A GNU section with no address starts where its default memory region
+/// left off, past the last allocated section, not where a non-allocated
+/// `.comment 0` left `.`: a second SECTIONS block after a full script put
+/// its section at a small address over the headers, as GNU ld 2.44 does not.
+#[test]
+fn gnu_section_after_non_allocated_ones_resumes_the_default_region() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .comment,\"MS\",@progbits,1\n\
+         .asciz \"compiler\"\n.section mylist,\"a\"\n.long 7\n",
+    );
+    let exe = link_ok(
+        &t,
+        "resume",
+        "SECTIONS { . = 0x400000; .text : { *(.text) } .data : { *(.data) }\n\
+         .comment 0 : { *(.comment) } .gnu.attributes 0 : { KEEP(*(.gnu.attributes)) } }\n\
+         SECTIONS { mylist : { *(mylist) } }\n",
+        &["-flavor", "ld.bfd"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, s)| (a, s)).unwrap();
+    let (data, size) = addr(".data");
+    assert_eq!(addr("mylist").0, data + size, "{table:?}");
+}

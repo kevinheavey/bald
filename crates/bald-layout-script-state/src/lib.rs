@@ -689,6 +689,21 @@ pub fn add_backend_symbols(
     }
 }
 impl PassInputs<'_> {
+    /// GNU's `*default*` region alone places a full script's sections.
+    pub fn gnu_default_region(&self, regions: bool) -> bool {
+        let sections = self.layout.sections;
+        !self.lld && !self.relocatable && !regions && !sections.default_precedes && sections.insert().is_none()
+    }
+    /// Whether BFD's default region moves past `output`: allocated, or
+    /// loaded as an INFO-like type, and not dropped.
+    pub fn moves_default_region(
+        &self,
+        output: &OutputSection,
+        description: Option<&bald_script_sections::Command>,
+    ) -> bool {
+        output.flags & bald_elf_types::SHF_ALLOC != 0 && output.size != 0
+            || description.and_then(bald_script_sections::Command::output).is_some_and(|d| d.nonalloc)
+    }
     pub fn default_owned_section(&self, command: Option<usize>, output: &OutputSection) -> bool {
         !self.lld
             && self.layout.sections.default_precedes

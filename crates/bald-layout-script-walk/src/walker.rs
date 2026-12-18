@@ -288,7 +288,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         }
         match &inputs.layout.sections.commands()[index] {
             Command::Assign(assignment) => {
-                self.empty.default_region_dot = self.dot;
+                self.empty.reset(self.dot);
                 if inputs.unused_provide(assignment)
                     || self.default_cursor.as_ref().is_some_and(|c| c.provided(assignment, inputs))
                 {
@@ -316,13 +316,14 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 }
             }
             Command::Assert(expression, message) => {
-                self.empty.default_region_dot = self.dot;
+                self.empty.reset(self.dot);
                 if self.eval(expression, self.dot)? == 0 {
                     self.effects.assertions.borrow_mut().push(message.as_bytes().to_vec());
                 }
             }
             Command::Output(output) => {
                 let (before, inputs) = (self.dot, inputs);
+                self.empty.placed(inputs.gnu_default_region(false), false, before);
                 let assigns = output
                     .body
                     .iter()
@@ -472,6 +473,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.dot = self.outsecs[section].addr + self.outsecs[section].size;
             self.section_resume = None;
         }
+        let moves = inputs.moves_default_region(&self.outsecs[section], description);
+        self.empty.placed(inputs.gnu_default_region(!self.regions.is_empty()) && vma_region.is_none(), moves, before);
         Ok(())
     }
     fn place_vma(&mut self, section: OutputSectionId, cmd: Option<usize>) -> Result<(u64, Option<usize>, u64)> {
@@ -544,6 +547,10 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             } else {
                 if output.overwrite_orphan && script.default_precedes && output.addr.is_none() {
                     self.dot = self.outsecs[section].addr;
+                } else if let Some(end) =
+                    self.empty.resumes(inputs.gnu_default_region(!self.regions.is_empty()), &self.outsecs[section])
+                {
+                    self.dot = end; // Not where non-allocated sections left `.` (BFD).
                 }
                 vma_region = None;
             }
@@ -903,13 +910,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         .map_err(|error| bald_error::invalid_invocation(format!("{}: {error}", String::from_utf8_lossy(&outsec.name))))
     }
     fn eval_address(&mut self, expression: &Expr, dot: u64) -> Result<u64> {
-        let saved = provide::address(
-            self.default_cursor.as_ref(),
-            self.inputs,
-            expression,
-            &mut self.symbols,
-            &mut self.symbol_sections,
-        );
+        let (symbols, sections) = (&mut self.symbols, &mut self.symbol_sections);
+        let saved = provide::address(self.default_cursor.as_ref(), self.inputs, expression, symbols, sections);
         let result = self.eval(expression, dot);
         provide::restore(saved, &mut self.symbols, &mut self.symbol_sections);
         result
@@ -930,10 +932,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         dot: u64,
         section: Option<&SectionRef>,
     ) -> Result<(u64, SymbolSection)> {
-        let data = DATA;
         bald_layout_script_body_index::data::evaluate_current(
             self.inputs,
-            (expression, assignment, dot, section, data),
+            (expression, assignment, dot, section, DATA),
             (&self.symbols, &self.symbol_sections),
             (self.outsecs, &self.placed),
             (&self.regions, &self.empty),
