@@ -18284,6 +18284,7 @@ dependencies = [
  "bald-lto-built",
  "bald-native-types",
  "bald-pe-frontend",
+ "tempfile",
 ]
 
 [[package]]

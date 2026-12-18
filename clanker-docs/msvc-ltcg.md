@@ -66,6 +66,12 @@ identity to avoid relaunching the host through an alias. Applications
 already using `LinkOptions::with_isolated_linker` need no sibling worker.
 Ordinary indexed libraries and direct objects skip this step.
 
+An embedded caller can replace the selected `/GL` inputs as soon as
+`link` returns, including on an incremental cache hit or a selection error.
+The [Windows regression test](../crates/bald-pe-lib/tests/msvc_ltcg.rs)
+reuses one process and rewrites the inputs before starting another link.
+Running each link in a fresh process would hide leaked compiler mappings.
+
 ### Linux
 
 Install `wine64` on PATH and place `bald-c2.exe` beside the Linux Bald
