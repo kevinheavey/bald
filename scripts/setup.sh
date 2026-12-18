@@ -72,13 +72,22 @@ cleanup_setup() {
 }
 trap cleanup_setup EXIT
 
-# Ephemeral cloud setup does not need per-file dpkg fsyncs, translations, docs,
-# manpages, locales, or llvm-22's unused static archives (bald-lto-build links
-# shared libLLVM-22.so).
+# Ephemeral cloud setup does not need fsyncs (eatmydata + force-unsafe-io),
+# translations, docs, manpages, locales, or llvm-22's unused static archives
+# (bald-lto-build links shared libLLVM-22.so). Keeping pkgcache in tmpfs also
+# overrides docker-clean's empty pkgcache so apt parses Packages.gz once.
 apt_get() {
     local extra=()
-    [ -z "$APT_TMP_ARCHIVES" ] || extra+=(-o "Dir::Cache::Archives=$APT_TMP_ARCHIVES")
-    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get \
+    if [ -n "$APT_TMP_ARCHIVES" ]; then
+        extra+=(
+            -o "Dir::Cache::Archives=$APT_TMP_ARCHIVES"
+            -o "Dir::Cache::pkgcache=$APT_TMP_ARCHIVES/pkgcache.bin"
+            -o "Dir::Cache::srcpkgcache=$APT_TMP_ARCHIVES/srcpkgcache.bin"
+        )
+    fi
+    local wrap=()
+    command -v eatmydata >/dev/null 2>&1 && wrap=(eatmydata)
+    $SUDO env DEBIAN_FRONTEND=noninteractive "${wrap[@]}" apt-get \
         "${extra[@]}" \
         -o Acquire::Languages=none \
         -o Dpkg::Options::="--force-unsafe-io" \
@@ -132,7 +141,9 @@ apt_prefetch_file() {
     if command -v curl >/dev/null 2>&1 && curl --help all 2>/dev/null | grep -q -- '--parallel'; then
         local runner=()
         [ -n "$APT_TMP_ARCHIVES" ] || runner=($SUDO)
-        "${runner[@]}" curl -sSL --parallel --parallel-max 16 --retry 2 --connect-timeout 15 -K "$cfg" >/dev/null 2>&1 || true
+        "${runner[@]}" curl -sSL --parallel --parallel-max 12 --retry 1 \
+            --connect-timeout 10 --speed-time 10 --speed-limit 25000 --max-time 60 \
+            -K "$cfg" >/dev/null 2>&1 || true
         "${runner[@]}" xargs -a "$sums" -r -n2 -P4 bash -c '
             dir=$1 hash=$2 path=$3
             [ -f "$path" ] || exit 0
@@ -368,6 +379,12 @@ done
 if [ "$NEED_APT_UPDATE" = 1 ] || [ "${#MISSING_APT[@]}" -gt 0 ] \
     || [ "${#MISSING_LIB32[@]}" -gt 0 ] || [ -n "$WINE32" ]; then
     apt_get update -qq
+    # eatmydata (25 KB) cuts dpkg unpack/configure time roughly in half on
+    # overlayfs by suppressing fsyncs that --force-unsafe-io still leaves behind.
+    if ! command -v eatmydata >/dev/null 2>&1 \
+        && { [ "${#MISSING_APT[@]}" -gt 5 ] || [ -n "$WINE32" ]; }; then
+        apt_get install -y --no-install-recommends -qq eatmydata >/dev/null 2>&1 || true
+    fi
 fi
 
 if [ "$GNU_LD_STARTED" = 0 ]; then
@@ -376,45 +393,111 @@ if [ "$GNU_LD_STARTED" = 0 ]; then
     background gnu-ld $SUDO env "PATH=$PATH" "$ROOT/scripts/build-gnu-ld.sh" "$TEST_PREFIX"
 fi
 
+COMBINED_WINE32_LIB32=0
 if [ "${#MISSING_APT[@]}" -gt 0 ]; then
-    # Pipeline download and unpack on fresh hosts: prefetch a small core batch
-    # (including g++-powerpc64-linux-gnu for ppc64be-musl), then download the
-    # remaining heavy packages + wine32 + LIB32 in the background while dpkg
-    # unpacks Batch 1.
-    BATCH1=()
-    BATCH2=()
+    # Pipeline download and unpack across 4 waves on fresh hosts so dpkg never
+    # sits idle waiting on a 1+ GB download: Wave 1 (~120 MB) starts unpacking
+    # within seconds and triggers ppc64be-musl, then Wave N+1 downloads in RAM
+    # tmpfs while eatmydata/dpkg unpacks Wave N.
+    WAVE1=()
+    WAVE2=()
+    WAVE3=()
+    WAVE4=()
     for pkg in "${MISSING_APT[@]}"; do
         case "$pkg" in
-            g++-mingw-w64-*|wine|wine64|clang-22|llvm-22-*|\
-            g++-aarch64-*|g++-riscv64-*|g++-powerpc64le-*|g++-powerpc-linux-*|\
-            g++-arm-*|g++-s390x-*|g++-sparc64-*|g++-sh4-*|g++-m68k-*|g++-14-loongarch64-*)
-                BATCH2+=("$pkg") ;;
+            flex|fuse3|hyperfine|musl-tools|strace|mold|curl|gnupg|ca-certificates|\
+            libc6-i386|binutils-gold|g++-powerpc64-linux-gnu|qemu-user-static|valgrind|lld|llvm)
+                WAVE1+=("$pkg") ;;
+            llvm-dev|libzstd-dev|libclang-rt-18-dev|pkg-config|\
+            libfreetype-dev|libx11-dev|libxext-dev|libgl-dev|libegl-dev|\
+            g++-aarch64-linux-gnu|g++-riscv64-linux-gnu)
+                WAVE2+=("$pkg") ;;
+            g++-mingw-w64-*|g++-powerpc64le-*|g++-powerpc-linux-*|g++-arm-*|\
+            g++-s390x-*|g++-sparc64-*|g++-sh4-*|g++-m68k-*|g++-14-loongarch64-*)
+                WAVE3+=("$pkg") ;;
             *)
-                BATCH1+=("$pkg") ;;
+                WAVE4+=("$pkg") ;;
         esac
     done
-    if [ "${#BATCH1[@]}" -gt 0 ] && [ "${#BATCH2[@]}" -gt 0 ]; then
-        log "installing apt batch 1: ${BATCH1[*]}"
-        URIS_B1=$(mktemp "$JOB_LOGS/uris-b1.XXXXXX")
-        URIS_REST=$(mktemp "$JOB_LOGS/uris-rest.XXXXXX")
-        apt_collect_uris "$URIS_B1" "${BATCH1[@]}"
-        apt_collect_uris "$URIS_REST" "${MISSING_APT[@]}"
-        [ -z "$WINE32" ] || apt_collect_uris "$URIS_REST" "$WINE32"
-        [ "${#MISSING_LIB32[@]}" -eq 0 ] || apt_collect_uris "$URIS_REST" "${MISSING_LIB32[@]}"
-        apt_prefetch_file "$URIS_B1"
-        apt_prefetch_file "$URIS_REST" &
-        PREFETCH_PID=$!
-        apt_get install -y --no-install-recommends "${BATCH1[@]}"
+    NON_EMPTY_WAVES=0
+    [ "${#WAVE1[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
+    [ "${#WAVE2[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
+    [ "${#WAVE3[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
+    [ "${#WAVE4[@]}" -eq 0 ] || NON_EMPTY_WAVES=$((NON_EMPTY_WAVES + 1))
+
+    if [ "$NON_EMPTY_WAVES" -ge 2 ]; then
+        WAVE4_ALL=("${WAVE4[@]}")
+        [ -z "$WINE32" ] || WAVE4_ALL+=("$WINE32")
+        [ "${#MISSING_LIB32[@]}" -eq 0 ] || WAVE4_ALL+=("${MISSING_LIB32[@]}")
+
+        URIS_W1=$(mktemp "$JOB_LOGS/uris-w1.XXXXXX")
+        URIS_W2=$(mktemp "$JOB_LOGS/uris-w2.XXXXXX")
+        URIS_W3=$(mktemp "$JOB_LOGS/uris-w3.XXXXXX")
+        URIS_W4=$(mktemp "$JOB_LOGS/uris-w4.XXXXXX")
+        [ "${#WAVE1[@]}" -eq 0 ] || apt_collect_uris "$URIS_W1" "${WAVE1[@]}"
+        [ "${#WAVE2[@]}" -eq 0 ] || apt_collect_uris "$URIS_W2" "${WAVE2[@]}"
+        [ "${#WAVE3[@]}" -eq 0 ] || apt_collect_uris "$URIS_W3" "${WAVE3[@]}"
+        [ "${#WAVE4_ALL[@]}" -eq 0 ] || {
+            apt_collect_uris "$URIS_W4" "${WAVE4_ALL[@]}"
+            # Also collect separately if combined resolution fails on an older release.
+            if [ ! -s "$URIS_W4" ]; then
+                [ "${#WAVE4[@]}" -eq 0 ] || apt_collect_uris "$URIS_W4" "${WAVE4[@]}"
+                [ -z "$WINE32" ] || apt_collect_uris "$URIS_W4" "$WINE32"
+                [ "${#MISSING_LIB32[@]}" -eq 0 ] || apt_collect_uris "$URIS_W4" "${MISSING_LIB32[@]}"
+            fi
+        }
+
+        PREFETCH_PID=""
+        wait_prefetch() {
+            [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" || true; PREFETCH_PID=""; }
+        }
+        start_prefetch() {
+            local f=$1
+            [ -s "$f" ] || return 0
+            apt_prefetch_file "$f" &
+            PREFETCH_PID=$!
+        }
+
+        if [ "${#WAVE1[@]}" -gt 0 ]; then
+            apt_prefetch_file "$URIS_W1"
+            start_prefetch "$URIS_W2"
+            log "installing apt wave 1: ${WAVE1[*]}"
+            apt_get install -y --no-install-recommends "${WAVE1[@]}"
+        fi
         # powerpc64-linux-gnu-gcc is ready now; build ppc64be-musl concurrently
-        # with Batch 2, wine32, and LIB32.
+        # with Waves 2-4.
         background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
-        wait "$PREFETCH_PID" || true
-        log "installing apt batch 2: ${BATCH2[*]}"
-        # wine64 may be unavailable on some releases; fall back to plain wine.
-        apt_get install -y --no-install-recommends "${BATCH2[@]}" \
-            || { BATCH2=("${BATCH2[@]/wine64/wine}"); \
-                 apt_prefetch "${BATCH2[@]}"; \
-                 apt_get install -y --no-install-recommends "${BATCH2[@]}"; }
+
+        if [ "${#WAVE2[@]}" -gt 0 ]; then
+            wait_prefetch
+            [ -s "$URIS_W2" ] && apt_prefetch_file "$URIS_W2"
+            start_prefetch "$URIS_W3"
+            log "installing apt wave 2: ${WAVE2[*]}"
+            apt_get install -y --no-install-recommends "${WAVE2[@]}"
+        fi
+
+        if [ "${#WAVE3[@]}" -gt 0 ]; then
+            wait_prefetch
+            [ -s "$URIS_W3" ] && apt_prefetch_file "$URIS_W3"
+            start_prefetch "$URIS_W4"
+            log "installing apt wave 3: ${WAVE3[*]}"
+            apt_get install -y --no-install-recommends "${WAVE3[@]}"
+        fi
+
+        wait_prefetch
+        if [ "${#WAVE4_ALL[@]}" -gt 0 ]; then
+            [ -s "$URIS_W4" ] && apt_prefetch_file "$URIS_W4"
+            log "installing apt wave 4: ${WAVE4_ALL[*]}"
+            if apt_get install -y --no-install-recommends "${WAVE4_ALL[@]}"; then
+                COMBINED_WINE32_LIB32=1
+            elif [ "${#WAVE4[@]}" -gt 0 ]; then
+                # Fall back to separate passes if wine64/wine32/LIB32 conflict on a release.
+                apt_get install -y --no-install-recommends "${WAVE4[@]}" \
+                    || { WAVE4=("${WAVE4[@]/wine64/wine}"); \
+                         apt_prefetch "${WAVE4[@]}"; \
+                         apt_get install -y --no-install-recommends "${WAVE4[@]}"; }
+            fi
+        fi
     else
         log "installing apt packages: ${MISSING_APT[*]}"
         apt_prefetch "${MISSING_APT[@]}"
@@ -430,16 +513,18 @@ else
     background ppc64be-musl $SUDO "$ROOT/scripts/build-ppc64be-musl.sh" "$TEST_PREFIX"
 fi
 
-if [ -n "$WINE32" ]; then
-    log "installing apt package: $WINE32"
-    apt_prefetch "$WINE32"
-    apt_get install -y --no-install-recommends "$WINE32" \
-        || log "could not install wine32:i386 (i386 PE tests will fail)"
-fi
-if [ "${#MISSING_LIB32[@]}" -gt 0 ]; then
-    log "installing apt packages: ${MISSING_LIB32[*]}"
-    apt_prefetch "${MISSING_LIB32[@]}"
-    apt_get install -y --no-install-recommends "${MISSING_LIB32[@]}"
+if [ "$COMBINED_WINE32_LIB32" = 0 ]; then
+    if [ -n "$WINE32" ]; then
+        log "installing apt package: $WINE32"
+        apt_prefetch "$WINE32"
+        apt_get install -y --no-install-recommends "$WINE32" \
+            || log "could not install wine32:i386 (i386 PE tests will fail)"
+    fi
+    if [ "${#MISSING_LIB32[@]}" -gt 0 ]; then
+        log "installing apt packages: ${MISSING_LIB32[*]}"
+        apt_prefetch "${MISSING_LIB32[@]}"
+        apt_get install -y --no-install-recommends "${MISSING_LIB32[@]}"
+    fi
 fi
 # The tests run the LoongArch GCC and the user-mode emulators under their
 # unversioned and unsuffixed names.
