@@ -482,9 +482,7 @@ fn file_pre<'link>(
         let offsets = arena.slice_zeroed::<u32>(nsec + 1);
         let referenced = arena.slice_zeroed::<u64>(obj.symbols.len().div_ceil(64));
         let total = obj.alloc_rela_count;
-        // SAFETY: the parser derives this aggregate from disjoint Rela
-        // slices in one already-valid input buffer; GcEdge is smaller.
-        let edges = unsafe { arena.slice_zeroed_trusted_len::<GcEdge>(total) };
+        let edges = arena.slice_zeroed::<GcEdge>(total);
         let mut fdes: Vec<u32> = Vec::new();
         let mut personalities: Vec<u32> = Vec::new();
         let mut pinned: Vec<u32> = Vec::new();

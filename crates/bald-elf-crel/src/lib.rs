@@ -139,6 +139,10 @@ fn leb<const SIGNED: bool>(bytes: &[u8], pos: &mut usize) -> Result<u64, Malform
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn fields(row: Rela) -> (u64, u32, u32, i64) {
+        (row.r_offset, row.sym(), row.rtype(), row.r_addend)
+    }
+
     #[test]
     #[ignore = "component performance measurement"]
     fn benchmark_decode_records() {
@@ -181,31 +185,17 @@ mod tests {
                     }
                     let mut full = vec![MaybeUninit::uninit(); if compact { 0 } else { count }];
                     let mut small = vec![MaybeUninit::uninit(); if compact { count } else { 0 }];
-                    let mut run = || {
-                        if compact {
-                            try_decode_compact_into(black_box(&bytes), black_box(&mut small)).unwrap().unwrap()
-                        } else {
-                            decode_into(black_box(&bytes), black_box(&mut full)).unwrap()
-                        }
-                    };
-                    assert_eq!(run(), expected_max);
+                    let table = CrelTable::parse(&bytes).unwrap();
                     let actual: Vec<_> = if compact {
-                        small
-                            .iter()
-                            .map(|r| {
-                                // SAFETY: the successful complete compact decode initialized every row.
-                                let r = unsafe { r.assume_init_ref() }.decode();
-                                (r.r_offset, r.sym(), r.rtype(), r.r_addend)
-                            })
-                            .collect()
+                        let CompactDecode::Complete(decoded) = table.compact(&mut small).unwrap() else {
+                            panic!("expected compact records");
+                        };
+                        assert_eq!(decoded.maximum, expected_max);
+                        decoded.rows.iter().map(|r| fields(r.decode())).collect()
                     } else {
-                        full.iter()
-                            .map(|r| {
-                                // SAFETY: the successful complete full decode initialized every row.
-                                let r = unsafe { r.assume_init_ref() };
-                                (r.r_offset, r.sym(), r.rtype(), r.r_addend)
-                            })
-                            .collect()
+                        let decoded = table.full(&mut full).unwrap();
+                        assert_eq!(decoded.maximum, expected_max);
+                        decoded.rows.iter().copied().map(fields).collect()
                     };
                     assert_eq!(actual, rows);
                     let fingerprint = rows.iter().fold(0u64, |h, &(o, s, t, a)| {
@@ -362,16 +352,16 @@ mod tests {
         {
             let bytes = encode(&rows, true, 0);
             let mut compact = vec![MaybeUninit::uninit(); rows.len()];
-            let maximum = try_decode_compact_into(&bytes, &mut compact).unwrap().unwrap();
-            assert_eq!(maximum, rows.iter().map(|row| row.1).max().unwrap_or(0));
-            let got: Vec<_> = compact
-                .into_iter()
-                .map(|row| {
-                    // SAFETY: successful complete decoding initialized every slot.
-                    let row = unsafe { row.assume_init() }.decode();
-                    (row.r_offset, row.sym(), row.rtype(), row.r_addend)
-                })
-                .collect();
+            let expected_max = rows.iter().map(|row| row.1).max().unwrap_or(0);
+            assert_eq!(try_decode_compact_into(&bytes, &mut compact).unwrap(), Some(expected_max));
+            let mut full = vec![MaybeUninit::uninit(); rows.len()];
+            assert_eq!(decode_into(&bytes, &mut full).unwrap(), expected_max);
+            let table = CrelTable::parse(&bytes).unwrap();
+            let CompactDecode::Complete(decoded) = table.compact(&mut compact).unwrap() else {
+                panic!("expected compact records");
+            };
+            assert_eq!(decoded.maximum, expected_max);
+            let got: Vec<_> = decoded.rows.iter().map(|row| fields(row.decode())).collect();
             assert_eq!(got, rows);
         }
         for row in [

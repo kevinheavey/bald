@@ -579,14 +579,7 @@ fn parse_comdat_tables<'link>(
     // The signature copy exists only for the relink cache's record.
     let signature_rows = usize::from(record_signatures) * scan.groups.len();
     let (out, sig_out) = storage.with_arena(|arena| {
-        // SAFETY: there can be at most one group per Shdr; both output
-        // records are no larger than that validated input record.
-        unsafe {
-            (
-                arena.slice_trusted_len(scan.groups.len(), ComdatGroup::default()),
-                arena.slice_zeroed_trusted_len::<GsymMeta>(signature_rows),
-            )
-        }
+        (arena.slice(scan.groups.len(), ComdatGroup::default()), arena.slice_zeroed::<GsymMeta>(signature_rows))
     });
     let cached_sigs = lookup.tables.map(|tables| tables.comdat_signatures);
     let mut spill = group_spill(storage, headers, &scan.groups);
@@ -662,19 +655,16 @@ fn parse_comdat_tables<'link>(
     for sh in 0..NAME_SHARDS {
         offsets[sh + 1] = offsets[sh] + shard_counts[sh];
     }
-    let order = storage.with_arena(|arena| {
-        // SAFETY: `n` cannot exceed the already-valid group output above
-        // and ComdatGroupId is smaller than one group record.
-        unsafe { arena.slice_zeroed_trusted_len::<ComdatGroupId>(n) }
-    });
+    let groups = &out[..n];
+    let order = storage.with_arena(|arena| arena.slice_zeroed::<ComdatGroupId>(groups.len()));
     let mut cursor = offsets;
-    for (gi, g) in out[..n].iter().enumerate() {
+    for (gi, g) in groups.iter().enumerate() {
         let sh = g.shard_index();
         order[cursor[sh] as usize] = ComdatGroupId::from_usize_unchecked(gi);
         cursor[sh] += 1;
     }
     Ok(ComdatTables {
-        groups: &out[..n],
+        groups,
         order: &*order,
         offsets: storage.with_arena(|arena| &*arena.boxed(offsets)),
         signatures: &sig_out[..n.min(sig_out.len())],

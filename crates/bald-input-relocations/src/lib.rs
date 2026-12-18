@@ -106,7 +106,7 @@ impl<'link> TableBuilder<'link> {
     fn finish(self) -> &'link [Relocations<'link>] {
         let written = &self.buf[..self.len];
         // SAFETY: `install` initialized every entry below `len`.
-        unsafe { &*(written as *const [std::mem::MaybeUninit<Relocations<'link>>] as *const [Relocations<'link>]) }
+        unsafe { written.assume_init_ref() }
     }
 }
 fn is_relocation_table(sh_type: u32) -> bool {

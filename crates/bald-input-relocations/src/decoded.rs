@@ -3,7 +3,6 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::Rela;
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::{CompactRela, Relocations};
-use std::mem::MaybeUninit;
 use std::num::NonZeroU32;
 /// Successful compact decode initialized every compact row. A non-fitting row
 /// falls back to a COMPLETE original decode, including all trailing validation.
@@ -40,7 +39,7 @@ pub(crate) fn profile<'a>(storage: &'a LinkStorage, bytes: &[u8], symbols: NonZe
         record.write(row);
     }
     // SAFETY: every row was initialized only after validating its symbol.
-    Ok(Relocations::Full(unsafe { &*(records as *const [MaybeUninit<Rela>] as *const [Rela]) }))
+    Ok(Relocations::Full(unsafe { records.assume_init_ref() }))
 }
 pub(crate) fn profile_row(bytes: &[u8; 16], symbols: u32) -> Result<Rela> {
     let row = Rela {
@@ -169,11 +168,11 @@ mod tests {
     fn profile_pairs_validate_records_and_symbol_indices() {
         let storage = LinkStorage::new();
         assert!(super::profile(&storage, &[0; 15], std::num::NonZeroU32::MIN).is_err());
-        let mut bytes = [0; 16];
-        bytes[12] = 1;
+        let mut bytes = [0; 32];
+        bytes[28] = 1;
         assert!(super::profile(&storage, &bytes, std::num::NonZeroU32::MIN).is_err());
         let records = super::profile(&storage, &bytes, std::num::NonZeroU32::new(2).unwrap()).unwrap();
-        assert_eq!(records.iter().next().unwrap().sym(), 1);
+        assert_eq!(records.iter().map(|row| row.sym()).collect::<Vec<_>>(), [0, 1]);
     }
     #[test]
     fn eager_retained_and_scratch_use_exact_compact_or_full_storage() {

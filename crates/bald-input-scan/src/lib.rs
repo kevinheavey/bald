@@ -588,13 +588,10 @@ fn scan_native_symbols<'link>(
             .filter(|table| table.link() as usize == symtab_index)
             .and_then(|table| table.file_range(data.len()))
             .map_or(&[][..], |range| &data[range]);
-        let nglobals = symtab.global_count();
-        let (globals, source) = storage.with_arena(|arena| {
-            // SAFETY: the count comes from a validated suffix of the ELF Sym
-            // table; GsymMeta is the same width as Sym.
-            (unsafe { arena.slice_zeroed_trusted_len::<GsymMeta>(nglobals) }, arena.slice_uninit::<LazyRowSource>(1))
-        });
         let records = symtab.global_bytes();
+        let nglobals = records.len() / std::mem::size_of::<Sym>();
+        let (globals, source) = storage
+            .with_arena(|arena| (arena.slice_zeroed::<GsymMeta>(nglobals), arena.slice_uninit::<LazyRowSource>(1)));
         // Whether a global's name holds `@` (a symbol version), checked while
         // each name is in cache; local names never need versions.
         let mut holds_at = false;
