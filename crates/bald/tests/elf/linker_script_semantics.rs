@@ -8950,3 +8950,23 @@ fn gnu_code_padding_after_only_empty_inputs_is_nops() {
     );
     assert_eq!(contents(&exe, ".t2"), [0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0]);
 }
+
+/// GNU ld takes a linker-made table's contents as a typed input, so `TYPE`
+/// leaves the output typed by those contents (GNU ld 2.44: DYNSYM, STRTAB,
+/// RELA and PROGBITS). A NOBITS table would reach the loader as zeros.
+#[test]
+fn gnu_type_leaves_linker_made_tables_their_own_type() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("lib.s", ".text\n.globl f\nf: call ext@PLT\nret\n.data\n.globl gv\ngv: .quad ext\n");
+    let mut script = String::from("SECTIONS {\n .text : { *(.text) }\n");
+    for name in [".dynsym", ".dynstr", ".rela.dyn", ".got.plt"] {
+        script.push_str(&format!(" {name} (TYPE = SHT_NOBITS) : {{ *({name}) }}\n"));
+    }
+    script.push_str(" . = ALIGN(4096);\n .data : { *(.data) }\n}\n");
+    let lib = link_ok(&t, "lib.so", &script, &["-shared"]);
+    let sections = readelf_ok(&["-SW"], &lib);
+    for (name, kind) in [(".dynsym", "DYNSYM"), (".dynstr", "STRTAB"), (".rela.dyn", "RELA"), (".got.plt", "PROGBITS")] {
+        let line = sections.lines().find(|line| line.contains(&format!("] {name} "))).unwrap_or_else(|| panic!("{name}"));
+        assert!(line.split_whitespace().any(|word| word == kind), "{name} keeps {kind}:\n{line}");
+    }
+}

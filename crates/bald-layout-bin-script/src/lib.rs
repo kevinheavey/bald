@@ -377,9 +377,8 @@ pub fn apply_script_order(
     };
     let mut plans: Vec<ScriptSecPlan> = Vec::new();
     let mut emitted_classes = FxHashSet::default();
-    // Which pattern claims each section the linker makes, if one does.
-    // A description of a linker-made section's own name holds its contents
-    // where its pattern for them stands, too.
+    // Which pattern claims each linker-made section; a description of its
+    // own name holds its contents where its pattern for them stands, too.
     let mut linker_made: Vec<(&'static [u8], InputSpecId)> = LINKER_MADE
         .iter()
         .filter_map(|&(name, flags)| {
@@ -397,9 +396,8 @@ pub fn apply_script_order(
         && let Some(build_id) = linker_made.iter().position(|(name, _)| *name == b".note.gnu.build-id")
         && linker_made[property].1 == linker_made[build_id].1
     {
-        // LLD creates the build ID before merging GNU properties. When one
-        // pattern gathers both, this also pads the first note to the wider
-        // property alignment rather than ending on a truncated final record.
+        // LLD creates the build ID before merging GNU properties. When one pattern
+        // gathers both, the first note pads to the wider property alignment.
         linker_made.swap(property, build_id);
     }
     let mut own_orphans: Vec<&(&'static [u8], u64)> = if relocatable || sc.insert().is_some() || sc.default_precedes {
@@ -658,9 +656,8 @@ pub fn apply_script_order(
                         let slot = ScriptItem::RelocationSlot { spec: rank };
                         items.insert(begin + at, slot);
                     }
-                    // The linker's own sections this pattern claims sit where
-                    // ld's internal input — the first input file — sits: after
-                    // that file's sections, or by name when the run is sorted.
+                    // Claimed linker sections sit where ld's internal input (the
+                    // first file) sits: after its sections, or by name if sorted.
                     let claimed = linker_made.iter().filter(|(_, r)| *r == rank);
                     for (inserted, &name) in claimed.map(|(n, _)| n).enumerate() {
                         let at = match sc.sort_kind(rank) {
@@ -909,10 +906,12 @@ pub fn apply_backend_inputs(
         outsecs[plan.out_sec].sh_type = sh_type;
         outsecs[plan.out_sec].remember_script_input_type(Some(sh_type));
     }
+    let mut natural = None;
     for item in &plan.items {
         if let ScriptItem::Synthetic { name } = item
             && let Some(input) = linker_made.iter().find(|m| m.name == *name)
         {
+            natural = natural.or((input.size != 0).then_some(input.sh_type));
             let host = &mut outsecs[plan.out_sec];
             host.align =
                 host.align.max(if input.size == 0 { input.align } else { header_align(input.align, plan.subalign) });
@@ -960,6 +959,10 @@ pub fn apply_backend_inputs(
             plan.items.iter().any(|item| matches!(item, ScriptItem::Data { .. })),
             lld,
         );
+        // GNU's linker-made contents are typed inputs, so TYPE leaves them.
+        let host = &mut outsecs[plan.out_sec];
+        let kept = !lld && description.sh_type.is_some() && !description.noload && !description.nonalloc;
+        host.sh_type = natural.filter(|_| kept && !host.inputs.any()).unwrap_or(host.sh_type);
     }
     // GNU's special .text output remains read-only after generated inputs
     // contribute their flags, just as it does after ordinary input binning.
@@ -968,9 +971,8 @@ pub fn apply_backend_inputs(
         outsecs[plan.out_sec].flags &= !bald_elf_types::SHF_WRITE;
     }
 }
-// The unclaimed dynamic pool must stay inside DT_REL[A]'s contiguous range.
-// When PLT inputs are folded into this host, emit that pool before their
-// wildcard, outside its sorting group; appending it would put it after JMPREL.
+// The unclaimed dynamic pool stays inside DT_REL[A]'s range: with PLT inputs
+// folded in, it precedes their wildcard and sorting group, not after JMPREL.
 fn folded_plt_pool(name: &[u8], rank: InputSpecId, made: &[(&[u8], InputSpecId)]) -> bool {
     let plt: &[u8] = match name {
         b".rela.dyn" => b".rela.plt",

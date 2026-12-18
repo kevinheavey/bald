@@ -25,9 +25,11 @@ pub fn apply(
         }
     }
     // GNU keeps its typed inputs' type unless data commands give the section
-    // contents while READONLY strips the inputs' SHF_WRITE.
+    // contents while READONLY strips the inputs' SHF_WRITE. Its linker-made
+    // tables are typed inputs too.
+    let typed = || section.inputs.any() || bald_script_linker_made::input_flags(&section.name).is_some();
     if let Some(sh_type) = description.sh_type
-        && (lld || !section.inputs.any() || (writes_bytes && description.readonly && section.flags & SHF_WRITE != 0))
+        && (lld || !typed() || (writes_bytes && description.readonly && section.flags & SHF_WRITE != 0))
     {
         section.sh_type = sh_type;
     }

@@ -20,8 +20,16 @@ fn lld_reservations_have_file_contents_before_geometry_is_assigned() {
         .sections
         .unwrap();
         let mut outputs = OutSecs::default();
-        apply_script_order(&script, &mut outputs, &[], 4096, &[], &[], ((false, false), lld, SyntheticNotes::default()))
-            .unwrap();
+        apply_script_order(
+            &script,
+            &mut outputs,
+            &[],
+            4096,
+            &[],
+            &[],
+            ((false, false), lld, SyntheticNotes::default()),
+        )
+        .unwrap();
         let heap = outputs.secs.iter().find(|section| section.name.as_ref() == b".heap").unwrap();
         assert_eq!(heap.sh_type, expected, "lld={lld} {qualifier}");
         assert_ne!(heap.flags & SHF_ALLOC, 0);

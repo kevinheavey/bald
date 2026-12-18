@@ -9143,6 +9143,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-section-bits",
  "bald-par",
+ "bald-script-linker-made",
  "bald-script-sections",
  "bald-test-support-output-section",
  "rustc-hash",
