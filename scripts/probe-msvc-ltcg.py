@@ -122,6 +122,28 @@ def verify_pe(image):
         raise RuntimeError(f"{image} failed PE checks: {errors}")
 
 
+def build_launcher(directory, tools, env):
+    # Returning from a raw PE entry point can terminate only the initial
+    # thread. A loader thread can outlive it and change the process status.
+    # Keep testing the original caller and return its value explicitly.
+    launch = ("__declspec(dllimport) void __stdcall ExitProcess(unsigned); "
+              "int entry(void); void launch(void) { ExitProcess(entry()); }")
+    compile_units(directory, tools, env, {"launch": launch}, set())
+    # The CRT-free toolset matrix can run without a Windows SDK.
+    (directory / "exit.def").write_text("LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n", encoding="ascii")
+    run(directory, [tools / "lib.exe", "/nologo", "/machine:x64", "/def:exit.def", "/out:exit.lib"], env)
+
+
+def dll_client(directory, driver, env, name, library):
+    image = directory / (name + ".exe")
+    flags = ["/entry:launch" if f == "/entry:entry" else f for f in FLAGS]
+    run(directory, [*driver, *flags, f"/out:{image.name}", "caller.obj", library + ".lib",
+                    "launch.obj", "exit.lib"], env)
+    verify_pe(image)
+    check_imports(image, [(b"kernel32.dll", b"ExitProcess"), ((library + ".dll").encode("ascii"), b"f")])
+    run(directory, [image], env, 42)
+
+
 def split_link(directory, tools, bald, env):
     # Give LINK an explicit root and a stand-in for the native definition.
     # The caller and the real implementation do not exist until after LTCG.
@@ -145,9 +167,8 @@ def split_link(directory, tools, bald, env):
     run(final, [*driver, "/dll", "/noentry", "/nodefaultlib", "/export:f", "/out:actual.dll",
                 "/implib:actual.lib", "impl.obj", "generated.obj"], env)
     verify_pe(final / "actual.dll")
-    run(final, [*driver, *FLAGS, "/out:client.exe", "caller.obj", "actual.lib"], env)
-    verify_pe(final / "client.exe")
-    run(final, [final / "client.exe"], env, 42)
+    build_launcher(final, tools, env)
+    dll_client(final, driver, env, "client", "actual")
     print("Bald direct and DLL links passed with a new native callback")
 
 
@@ -207,8 +228,8 @@ def integrated(directory, tools, bald, env, backend, rounds):
 
     if directory.name == "split":
         # Use the real callback. No stub, explicit root or prebuilt iobj.
-        for name in ("caller", "impl"):
-            shutil.copyfile(directory / "final" / (name + ".obj"), directory / (name + ".obj"))
+        for name in ("caller.obj", "impl.obj", "launch.obj", "exit.lib"):
+            shutil.copyfile(directory / "final" / name, directory / name)
         check_image("callback", ["caller.obj", "gl.lib", "impl.obj"])
         run(directory, [tools / "lib.exe", "/nologo", "/out:mixed.lib", "f.obj", "g.obj",
                         "unused.obj", "impl.obj"], env)
@@ -222,15 +243,12 @@ def integrated(directory, tools, bald, env, backend, rounds):
         run(directory, [*driver, "/dll", "/noentry", "/nodefaultlib", "/export:f",
                         "/out:chosen.dll", "/implib:chosen.lib", "gl.lib", "impl.obj"], env)
         verify_pe(directory / "chosen.dll")
-        run(directory, [*native, *FLAGS, "/out:client.exe", "caller.obj", "chosen.lib"], env)
-        verify_pe(directory / "client.exe")
-        run(directory, [directory / "client.exe"], env, 42)
+        dll_client(directory, native, env, "client", "chosen")
         (directory / "exports.def").write_text("EXPORTS\n  f\n", encoding="ascii")
         run(directory, [*driver, "/dll", "/noentry", "/nodefaultlib", "/def:exports.def",
                         "/out:from-def.dll", "/implib:from-def.lib", "gl.lib", "impl.obj"], env)
         verify_pe(directory / "from-def.dll")
-        run(directory, [*native, *FLAGS, "/out:def-client.exe", "caller.obj", "from-def.lib"], env)
-        run(directory, [directory / "def-client.exe"], env, 42)
+        dll_client(directory, native, env, "def-client", "from-def")
         print("integrated /export and /def DLLs and native clients passed")
         return
 
@@ -470,13 +488,10 @@ def zlib_links(directory, tools, driver, env, pdbutil, source, reuse):
         zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, incremental)
 
 
-def check_provider(image, imported, launcher):
+def check_imports(image, expected):
     pe = Image(image.read_bytes())
     rva, size = pe.directory(IMPORT)
     reader = Checker(pe)
-    expected = [(b"kernel32.dll", b"ExitProcess")] if launcher else []
-    if imported:
-        expected.append((b"provider.dll", b"hook"))
     observed = []
     if size:
         # verify_pe has already checked the table, names and terminator.
@@ -488,7 +503,7 @@ def check_provider(image, imported, launcher):
             for thunk in reader.thunks(lookup or iat, "provider"):
                 observed.append((name, reader.cstring(thunk + 2)))
             rva += 20
-    if sorted(observed) != expected:
+    if sorted(observed) != sorted(expected):
         raise RuntimeError(f"{image}: expected imports {expected}, got {observed}")
 
 
@@ -526,11 +541,6 @@ def weak_links(directory, tools, driver, env):
         "dllcall": "__declspec(dllimport) " + caller,
         "nativecall": "__declspec(dllimport) " + caller,
         "provider": "__declspec(dllexport) int hook(void) { return 61; }",
-        # Returning from a raw PE entry point terminates the initial thread.
-        # For DLL probes, set the process result even if a loader thread
-        # is still running. The test still checks the actual caller's value.
-        "launch": ("__declspec(dllimport) void __stdcall ExitProcess(unsigned); "
-                   "int entry(void); void launch(void) { ExitProcess(entry()); }"),
         "slot": "int local(void) { return 19; } int (*slot)(void) = local;",
         "hook": "int hook(void) { return 17; }", "alt": "int alt(void) { return 42; }",
         "unused": "int missing(void); int alt(void) { return missing(); }",
@@ -538,9 +548,7 @@ def weak_links(directory, tools, driver, env):
     run(directory, [tools / "link.exe", "/nologo", "/dll", "/noentry", "/nodefaultlib",
                     "/out:provider.dll", "/implib:provider.lib", "provider.obj"], env)
     verify_pe(directory / "provider.dll")
-    # The CRT-free toolset matrix can run without a Windows SDK.
-    (directory / "exit.def").write_text("LIBRARY kernel32.dll\nEXPORTS\nExitProcess\n", encoding="ascii")
-    run(directory, [tools / "lib.exe", "/nologo", "/machine:x64", "/def:exit.def", "/out:exit.lib"], env)
+    build_launcher(directory, tools, env)
     weak("forward.obj", b"hook", b"__imp_hook", 4, False)
     weak("reverse.obj", b"__imp_hook", b"hook", 4, False)
     weak("pointer.obj", b"__imp_hook", b"slot", 4, False)
@@ -625,7 +633,10 @@ def weak_links(directory, tools, driver, env):
             start = ["launch.obj", "exit.lib"] if launcher else []
             run(directory, [*linker, *flags, f"/out:{exe}", *inputs, *start], env)
             verify_pe(directory / exe)
-            check_provider(directory / exe, result == 61, launcher)
+            expected = [(b"kernel32.dll", b"ExitProcess")] if launcher else []
+            if result == 61:
+                expected.append((b"provider.dll", b"hook"))
+            check_imports(directory / exe, expected)
             run(directory, [directory / exe], env, result)
     # LINK exits with the fatal LNK number. Unix truncates the status
     # returned through Wine to its low byte.
@@ -689,10 +700,23 @@ def bigobj_link(directory, tools, driver, env, pdbutil):
         lines, procedures, _ = pdb_check(directory, name, pdbutil, [u + ".c" for u in units])
         if (lines, procedures) != (count, count):
             raise RuntimeError(f"{name}: expected {count} live functions, got {lines} ranges and {procedures} procedures")
-    with (directory / "ref.iobj").open("rb") as file:
-        header = file.read(56)
-    if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
-        raise RuntimeError("large test did not produce a bigobj")
+    objects = ["ref.iobj"]
+    if "/ltcg" in driver:
+        from msvc_ltcg_incremental import REUSED
+        objects.append("large-release.iobj")
+        for warm in (False, True):
+            log = bytearray()
+            run(directory, [*driver, *flags, "/ltcg:incremental", "/opt:ref,noicf",
+                            "/out:large-release.exe", *inputs], env, capture=log)
+            verify_pe(directory / "large-release.exe")
+            run(directory, [directory / "large-release.exe"], env, 42)
+            if (REUSED in log) != warm:
+                raise RuntimeError(f"unexpected bigobj reuse on warm={warm}: {log!r}")
+    for obj in objects:
+        with (directory / obj).open("rb") as file:
+            header = file.read(56)
+        if header[:6] != b"\0\0\xff\xff\x02\0" or struct.unpack_from("<I", header, 44)[0] <= 65535:
+            raise RuntimeError(f"{obj} is not a bigobj with 32-bit section numbers")
     print("Bigobj image, unwind info and multi-module PDB passed")
 
 
@@ -856,7 +880,10 @@ def main():
                 directory = root / "thin"
                 directory.mkdir()
                 thin_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_incremental import incremental_links
+                from msvc_ltcg_incremental import incremental_links, release_links
+                directory = root / "release-reuse"
+                directory.mkdir()
+                release_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 directory = root / "incremental"
                 directory.mkdir()
                 incremental_links(directory, tools, driver, env, args.pdbutil, run, verify_pe, pdb_check)

@@ -158,8 +158,28 @@ to the output. For `/out:app.exe` the files are `app.iobj` and `app.ipdb`.
 are kept when appending `.ipdb`. Full `/LTCG` with an explicit `/LTCGOUT`
 writes just the object. Native-only links skip these outputs.
 
-With the automatic backend, C2 decides which functions to regenerate
-after each edit. This works with `/INCREMENTAL:NO` and does not enable
+On an automatic incremental release link, Bald first runs the current
+symbol and library selection. It can then skip C2 code generation if the
+[selection fingerprint](../crates/bald-c2-symbols/src/reuse.rs) matches
+the [verified object and database](../crates/bald-pe-msvc-inputs/src/pair.rs).
+The fingerprint includes the compiler path and exact version, the input
+manifest, every selected IR payload and member range, library queries and
+replies, external roots, code generation options and the final selection.
+Bald always reruns native linking. A native code edit can therefore change
+the image while reusing the same compiler output. The check uses file
+contents and covers libraries found through directives, even if their
+timestamps are unchanged.
+
+The automatic BC26 backend asks the driver to compare this fingerprint
+with a single `K` request. A hit reuses the driver's checked bytes and
+reports `Bald reused the unchanged MSVC LTCG object`. No object transfer
+back from the companion is needed. Full generation, `/DEBUG`, explicit
+`/LTCGOUT`, external type servers and unrecognized producer or type
+records skip this shortcut. The version 2 IOBJ trailer covers the
+fingerprint and both files. Older pairs get a fresh build.
+
+When the selection changes, C2 decides which functions to regenerate.
+This works with `/INCREMENTAL:NO` and does not enable
 Bald's image cache. Bald keeps a versioned checksum of both files after
 the COFF string table, checks the target and link mode, and supplies
 private copies to the matching compiler. Missing, changed or mismatched
@@ -198,10 +218,11 @@ definitions for COMDATs such as vftables that are absent from those
 records. A local name shared by multiple compilands cannot identify an
 owner. The Wine companion sends only the numbered table through the
 private link directory. The public IOBJ stays a normal COFF object.
-The automatic BC26 companion must understand the full-debug request.
-Rebuild the companion alongside Bald, including any locally validated
-patch companion. Legacy helpers without the table can only resolve procedures with a
-unique function ID and name in an embedded type stream.
+The automatic BC26 companion must understand full debug generation and
+the release fingerprint request. Rebuild the companion alongside Bald,
+including any locally validated patch companion. Legacy helpers without
+the table can only resolve procedures with a unique function ID and name
+in an embedded type stream.
 
 Debug inputs can include a precompiled header. With `/Z7`, the `/Yc`
 provider's `.debug$P` supplies the type prefix imported by the `/Yu`
@@ -224,6 +245,10 @@ other modules' debug information. References into the missing PDB use
 with LINK before and after an edit. It checks C2's compilation counts,
 the executed result, failed links, damaged and missing files, output
 naming and, with `--pdbutil`, the debug information on a warm link.
+Release tests switch library paths, replace an archive in place, change
+exports and edit a native caller. Each checks both the reuse decision
+and the program's exit code. `--bigobj` also repeats a release link with
+34,000 functions, checks the 32-bit section count and runs both images.
 `--runtime --pdbutil` adds two-module C++ tests with embedded types, mixed
 inputs and separate compiler PDBs. They check two successive warm links,
 compare PDB records and inlinee names with LINK, then remove a compiler PDB
@@ -487,10 +512,11 @@ rotates through all four positions. Timings include process startup and exclude
 compilation, PE verification and execution. Every zlib executable must
 pass the compression example. Every Ninja executable must report the
 expected version and dry-run a build. A separate two-way comparison
-reuses one output name per linker, alternates order and checks that C2
-reuses at least 99% of functions on every measured link. The two linkers
-occasionally regenerated one of Ninja's 4,305 functions on unchanged inputs
-under Wine. The smaller controlled test still requires zero. Add
+reuses one output name per linker and alternates order. Each measured
+link must report either whole-object reuse or a C2 count showing at least
+99% of functions reused. Under Wine, C2 occasionally regenerates one of
+Ninja's 4,305 functions on unchanged inputs. The smaller controlled test
+requires zero regenerated functions. Add
 `--pdbutil llvm-pdbutil.exe` to compare full and incremental debug links
 of zlib with separate LINK reference builds and verify a real edit. The
 same option rebuilds Ninja with `/Z7` after the release benchmark, times

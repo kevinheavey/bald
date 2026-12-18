@@ -1404,7 +1404,9 @@ name = "bald-c2-symbols"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-c2-inputs",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -16298,7 +16300,6 @@ dependencies = [
  "bald-symbol-pattern",
  "rustc-hash",
  "tempfile",
- "twox-hash",
 ]
 
 [[package]]
@@ -18413,6 +18414,8 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-implib-archive",
  "rustc-hash",
+ "tempfile",
+ "twox-hash",
 ]
 
 [[package]]

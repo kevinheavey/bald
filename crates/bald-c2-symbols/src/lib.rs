@@ -12,6 +12,7 @@ type Key = *const c_void;
 type Name = Rc<[u8]>;
 
 pub mod owners;
+pub mod reuse;
 
 struct Definition {
     module: u32,

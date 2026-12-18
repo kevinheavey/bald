@@ -18,9 +18,10 @@ def startup_links(directory, tools, driver, env, run, verify_pe):
         "reader": """
 __declspec(dllimport) void *LoadLibraryA(const char *);
 __declspec(dllimport) void *GetProcAddress(void *, const char *);
-int entry(void) {
+__declspec(dllimport) void __stdcall ExitProcess(unsigned);
+void entry(void) {
     int (*f)(void) = (int (*)(void))GetProcAddress(LoadLibraryA("active.dll"), "read_state");
-    return f ? f() : 1;
+    ExitProcess(f ? f() : 1);
 }
 """,
     }
@@ -89,7 +90,7 @@ void *__delayLoadHelper2(void *desc, void **slot) {
         (61, "decl4.obj caller.obj alt.obj provider.lib delay.lib"),
         (17, "caller.obj hook.obj"),
     ]
-    flags = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:entry", "/incremental:no",
+    flags = ["/nologo", "/nodefaultlib", "/subsystem:console", "/entry:launch", "/incremental:no",
              "/opt:ref", "/delayload:provider.dll", "/delay:unload"]
     for i, (expected, inputs) in enumerate(cases):
         for name, cmd in [("link", [tools / "link.exe", "/ltcg"]), ("bald", driver)]:
@@ -100,7 +101,7 @@ void *__delayLoadHelper2(void *desc, void **slot) {
                 # after codegen. Use the same native helper as its oracle.
                 args[-1] = "nativestub.obj"
             opts = [s for s in flags if s != "/nodefaultlib" or "/defaultlib:" not in inputs]
-            run(directory, [*cmd, *opts, f"/out:{exe.name}", *args, "kernel32.lib"], env)
+            run(directory, [*cmd, *opts, f"/out:{exe.name}", *args, "launch.obj", "kernel32.lib"], env)
             verify_pe(exe)
             run(directory, [exe], env, expected)
             pe = Image(exe.read_bytes())

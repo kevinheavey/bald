@@ -36,6 +36,9 @@ def fetch_zlib(root):
 
 
 def check_reuse(log):
+    from msvc_ltcg_incremental import REUSED
+    if REUSED.decode("ascii") in log.splitlines():
+        return "reused the complete LTCG object"
     match = re.search(r"(\d+) of (\d+) functions", log)
     # Both LINK and Bald occasionally re-evaluate an inlining decision on
     # unchanged Ninja inputs. The controlled probe checks for exactly zero.
