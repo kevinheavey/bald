@@ -15,6 +15,7 @@ bald-build-id-ledger.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
+bald-output-lease.workspace = true
 bald-output-spare.workspace = true
 bald-par.workspace = true
 libc.workspace = true

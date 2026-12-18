@@ -3781,6 +3781,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-spare",
  "bald-par",
  "libc",

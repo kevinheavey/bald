@@ -13,7 +13,7 @@ pub fn retain_recorded(par: &bald_par::Par, context: &bald_input_load::InputCont
             let (expected, kept) = (expected.with_digest(Some(digest)), super::path_beside(cache));
             if !bald_retained_build_id::refresh(par, output, &kept, expected) {
                 bald_retained_build_id::invalidate(&kept);
-                super::keep::<false>(par, output, &kept, seal, &[]);
+                super::keep::<false>(par, output, &kept, seal, &[], None);
                 bald_retained_build_id::remember(output, &kept, expected);
             }
         };
@@ -22,5 +22,5 @@ pub fn retain_recorded(par: &bald_par::Par, context: &bald_input_load::InputCont
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (par, context);
-    super::keep::<false>(par, output, &super::path_beside(cache), seal, &[]);
+    super::keep::<false>(par, output, &super::path_beside(cache), seal, &[], None);
 }

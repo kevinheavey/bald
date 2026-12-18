@@ -20,6 +20,33 @@ use std::path::{Path, PathBuf};
 
 const HAS_CLONE_BACKEND: bool = cfg!(any(target_vendor = "apple", windows, target_os = "linux"));
 
+/// A read lease on a released output, taken while its build still waited.
+#[cfg(target_os = "linux")]
+type Lease = bald_output_lease::ReadLease;
+#[cfg(not(target_os = "linux"))]
+type Lease = std::convert::Infallible;
+
+/// What a forked ELF link holds, from before it releases its build, for the
+/// teardown's copy of the output.
+pub enum Published {
+    /// The output had no content seal: a copy, or a read lease to copy it under.
+    Snapshot(Box<snapshot::Snapshot>),
+    /// A read lease beside a sealed digest. While it holds, the output's
+    /// identity alone confirms the seal (`bald_output_retain_sparse::Undisturbed`).
+    #[cfg(target_os = "linux")]
+    Leased(Lease),
+}
+
+impl Published {
+    pub fn method(&self) -> &'static str {
+        match self {
+            Self::Snapshot(snapshot) => snapshot.method(),
+            #[cfg(target_os = "linux")]
+            Self::Leased(_) => "read lease beside the seal",
+        }
+    }
+}
+
 /// Where the copy of the output a cache describes is kept.
 pub fn path_beside(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".output")
@@ -45,7 +72,7 @@ fn clone(_par: &bald_par::Par, from: &Path, to: &Path) -> bool {
 
 #[cfg(target_os = "linux")]
 fn clone(par: &bald_par::Par, from: &Path, to: &Path) -> bool {
-    clone_sealed(par, from, to, None, &[], false)
+    clone_sealed(par, from, to, None, &[], false, None)
 }
 
 /// An independent copy keeping the source's modification time: the kept
@@ -59,8 +86,9 @@ fn clone_sealed(
     seal: Option<CacheOutputIdentity>,
     unwritten: &[(u64, u64)],
     links: bool,
+    lease: Option<Lease>,
 ) -> bool {
-    let copied = bald_output_retain_sparse::copy(par, from, to, seal, unwritten, links);
+    let copied = bald_output_retain_sparse::copy(par, from, to, seal, unwritten, links, lease);
     if copied.is_err() {
         let _ = std::fs::remove_file(to);
     }
@@ -76,6 +104,7 @@ fn clone_sealed(
     _seal: Option<CacheOutputIdentity>,
     _unwritten: &[(u64, u64)],
     _links: bool,
+    _lease: Option<Lease>,
 ) -> bool {
     clone(par, from, to)
 }
@@ -127,6 +156,7 @@ fn keep<const LINKS: bool>(
     kept: &Path,
     seal: Option<CacheOutputIdentity>,
     unwritten: &[(u64, u64)],
+    lease: Option<Lease>,
 ) {
     // A null link leaves the output, or the copy restored from `kept`, as
     // it was; only Windows' hard link is free to remake.
@@ -138,7 +168,7 @@ fn keep<const LINKS: bool>(
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
         let _ = std::fs::remove_file(kept);
-        if clone_sealed(par, output, kept, seal, unwritten, LINKS)
+        if clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
             && !cfg!(windows)
             && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
         {
@@ -159,14 +189,14 @@ fn intact(kept: &Path) -> bool {
 /// Keep a copy of `output` beside `cache`, replacing any older one. Where
 /// a copy would cost a full write, there is none.
 pub fn retain(par: &bald_par::Par, output: &Path, cache: &Path) {
-    keep::<false>(par, output, &path_beside(cache), None, &[]);
+    keep::<false>(par, output, &path_beside(cache), None, &[], None);
 }
 
 /// [`retain`] for an output a build tool hard-links as soon as the link is
 /// done (cargo's uplift): the copy accepts a source whose ctime alone moved.
 /// Size, mtime, inode and device must stay; there is no seal to check bytes.
 pub fn retain_through_links(par: &bald_par::Par, output: &Path, cache: &Path) {
-    keep::<true>(par, output, &path_beside(cache), None, &[]);
+    keep::<true>(par, output, &path_beside(cache), None, &[], None);
 }
 
 /// [`digest::retain_recorded`] as a forked link's teardown does it, with the
@@ -178,21 +208,25 @@ pub fn retain_sealed(
     cache: &Path,
     seal: Option<CacheOutputIdentity>,
     unwritten: &[(u64, u64)],
-    snapshot: Option<snapshot::Snapshot>,
+    published: Option<Published>,
 ) {
-    match snapshot {
-        Some(snapshot) => {
+    let lease = match published {
+        Some(Published::Snapshot(snapshot)) => {
             if snapshot.retain(cache, unwritten).is_err() {
                 forget(cache);
             }
+            return;
         }
-        None => keep::<false>(par, output, &path_beside(cache), seal, unwritten),
-    }
+        #[cfg(target_os = "linux")]
+        Some(Published::Leased(lease)) => Some(lease),
+        None => None,
+    };
+    keep::<false>(par, output, &path_beside(cache), seal, unwritten, lease);
 }
 
 /// Record the published output before releasing rustc/Cargo. Without a
 /// content digest, a forked ELF link tries to snapshot the bytes now.
-pub fn published(cache: bald_input_cache_state::CacheCommit<'_>, releasing: bool) -> Option<snapshot::Snapshot> {
+pub fn published(cache: bald_input_cache_state::CacheCommit<'_>, releasing: bool) -> Option<Published> {
     #[cfg(target_os = "linux")]
     {
         seal::published(cache, releasing)
@@ -297,7 +331,7 @@ pub fn forget(cache: &Path) {
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.
 pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) {
-    keep::<false>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[]);
+    keep::<false>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[], None);
 }
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller

@@ -49,6 +49,29 @@ impl<'a> Spare<'a> {
     }
 }
 
+/// Evidence that nothing but this link could have changed its output
+/// between the seal it published and the end of a copy: the build still
+/// waits on this process (it did not fork), or a read lease taken before the
+/// build was released stayed unbroken. Only an unchanged identity backed by
+/// one confirms a seal without reading the bytes: a writer can put the mtime
+/// back, and an edit within the seal's clock tick leaves the ctime alone.
+pub struct Undisturbed(());
+
+impl Undisturbed {
+    /// A link that did not fork: its build is released only when it exits.
+    pub fn unforked() -> Option<Self> {
+        (!bald_input_cache_io::output_digest::forked()).then_some(Self(()))
+    }
+
+    /// `lease` was taken on the output before the build was released; call
+    /// once the copy is complete.
+    pub fn leased(lease: bald_output_lease::ReadLease) -> Option<Self> {
+        lease.finish().then_some(Self(()))
+    }
+}
+
+/// `lease`: see [`Undisturbed`]. Without one, a seal is confirmed only by
+/// the copy matching its digest.
 pub fn copy(
     par: &bald_par::Par,
     from: &Path,
@@ -56,7 +79,11 @@ pub fn copy(
     expected: Option<CacheOutputIdentity>,
     unwritten: &[(u64, u64)],
     links: bool,
+    lease: Option<bald_output_lease::ReadLease>,
 ) -> io::Result<()> {
+    let mut lease = lease;
+    // Taken once a copy is complete: a lease ends when it is asked.
+    let mut undisturbed = move || Undisturbed::unforked().or_else(|| lease.take().and_then(Undisturbed::leased));
     let source = File::open(from)?;
     let before = source.metadata()?;
     if !before.is_file() {
@@ -68,13 +95,13 @@ pub fn copy(
     {
         return Err(io::Error::other("published output changed before retention"));
     }
-    let copy_dense = || {
+    let mut copy_dense = || {
         // Use the descriptor already checked, including for the kernel's
         // copy_file_range fast path. The published name can be replaced.
         use std::os::unix::fs::OpenOptionsExt as _;
         let mut destination = File::options().write(true).create(true).truncate(true).mode(0o600).open(to)?;
         io::copy(&mut &source, &mut destination)?;
-        verify(par, &source, &destination, &before, expected, links)?;
+        verify(par, &source, &destination, &before, expected, links, undisturbed())?;
         destination.set_permissions(before.permissions())?;
         destination.set_modified(modified)
     };
@@ -99,7 +126,7 @@ pub fn copy(
         let piece = bald_build_id_ledger::PIECE;
         let mended = same.is_some_and(|same| bald_output_spare::mend(&source, &file, len, piece, &same).is_ok());
         let filled = (if mended { Ok(()) } else { bald_output_spare::fill(&source, &file, &extents, len) })
-            .and_then(|()| verify(par, &source, &file, &before, expected, links))
+            .and_then(|()| verify(par, &source, &file, &before, expected, links, undisturbed()))
             .and_then(|()| file.set_permissions(before.permissions()))
             .and_then(|()| file.set_modified(modified));
         drop(file);
@@ -121,7 +148,7 @@ pub fn copy(
         }
         // A consumer may strip the released output. Kernel reads return errors
         // on truncation; never map that mutable source or certify a torn copy.
-        verify(par, &source, destination, &before, expected, links)?;
+        verify(par, &source, destination, &before, expected, links, undisturbed())?;
         destination.set_permissions(before.permissions())?;
         destination.set_modified(modified)
     });
@@ -139,7 +166,7 @@ pub fn copy(
             let mut reader = &source;
             reader.rewind()?;
             io::copy(&mut reader, destination)?;
-            verify(par, &source, destination, &before, expected, links)?;
+            verify(par, &source, destination, &before, expected, links, undisturbed())?;
             destination.set_permissions(before.permissions())?;
             destination.set_modified(modified)
         })
@@ -196,9 +223,10 @@ fn verify(
     before: &Metadata,
     expected: Option<CacheOutputIdentity>,
     links: bool,
+    undisturbed: Option<Undisturbed>,
 ) -> io::Result<()> {
     let metadata = source.metadata()?;
-    if verifies(par, before, &metadata, destination, expected, links) {
+    if verifies(par, before, &metadata, destination, expected, links, undisturbed) {
         Ok(())
     } else {
         Err(io::Error::other("output changed while retaining it"))
@@ -253,8 +281,10 @@ fn copy_extent(source: &File, destination: &File, start: u64, end: u64) -> io::R
     Ok(())
 }
 
-/// Metadata proves an unchanged source cheaply. If Cargo has uplifted it,
-/// the independent destination must instead match the pre-release content.
+/// Metadata proves a source unchanged during the copy cheaply. It confirms
+/// a seal only with [`Undisturbed`] evidence; otherwise, or if Cargo has
+/// uplifted the output, the independent destination must match the seal's
+/// pre-release digest.
 pub fn verifies(
     par: &bald_par::Par,
     before: &Metadata,
@@ -262,12 +292,14 @@ pub fn verifies(
     destination: &File,
     expected: Option<CacheOutputIdentity>,
     links: bool,
+    undisturbed: Option<Undisturbed>,
 ) -> bool {
     let identity = |md: &Metadata| CacheOutputIdentity::of(md, metadata_identity(md));
     // A new hard link moves only the ctime.
     let same =
         if links { metadata_identity(before) == metadata_identity(after) } else { identity(before) == identity(after) };
-    if same && expected.is_none_or(|seal| identity(before).with_digest(seal.digest()) == seal) {
+    let sealed = |seal: CacheOutputIdentity| identity(before).with_digest(seal.digest()) == seal;
+    if same && expected.is_none_or(|seal| undisturbed.is_some() && sealed(seal)) {
         return true;
     }
     expected.is_some_and(|seal| {
@@ -293,11 +325,11 @@ mod tests {
         std::fs::write(&output, b"original").unwrap();
         let md = std::fs::metadata(&output).unwrap();
         let seal = bald_input_cache_format::CacheOutputIdentity::of(&md, bald_input_name::metadata_identity(&md));
-        bald_test_support_par::par(|par| copy(par, &output, &kept, Some(seal), &[], false)).unwrap();
+        bald_test_support_par::par(|par| copy(par, &output, &kept, Some(seal), &[], false, None)).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&output, b"modified").unwrap();
         File::options().write(true).open(&output).unwrap().set_modified(md.modified().unwrap()).unwrap();
-        assert!(bald_test_support_par::par(|par| copy(par, &output, &kept, Some(seal), &[], false)).is_err());
+        assert!(bald_test_support_par::par(|par| copy(par, &output, &kept, Some(seal), &[], false, None)).is_err());
         assert_eq!(std::fs::read(&kept).unwrap(), b"original");
     }
 
@@ -317,7 +349,7 @@ mod tests {
         file.set_modified(modified).unwrap();
         let peer = directory.path().join("cargo-peer");
         std::fs::hard_link(&source, &peer).unwrap();
-        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false)).unwrap();
+        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false, None)).unwrap();
         let kept = std::fs::metadata(&destination).unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), std::fs::read(&destination).unwrap());
         assert_eq!(kept.len(), len);
@@ -349,8 +381,10 @@ mod tests {
         let room = (3u64 << 20) + 17..(29u64 << 20) + 5;
         bytes[room.start as usize..room.end as usize].fill(0);
         std::fs::write(&source, &bytes).unwrap();
-        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[(room.start, room.end)], false))
-            .unwrap();
+        bald_test_support_par::par(|par| {
+            copy(par, &source, &destination, None, &[(room.start, room.end)], false, None)
+        })
+        .unwrap();
         assert!(std::fs::read(&destination).unwrap() == bytes);
         // A clone shares every block, so its count says nothing of holes.
         let clones = super::reflink(&File::open(&source).unwrap(), &File::create(directory.path().join("p")).unwrap());
@@ -363,7 +397,7 @@ mod tests {
         let source = directory.path().join("holes");
         let destination = directory.path().join("kept");
         File::create(&source).unwrap().set_len(20 << 20).unwrap();
-        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false)).unwrap();
+        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false, None)).unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), std::fs::read(&destination).unwrap());
     }
 
@@ -410,7 +444,7 @@ mod tests {
         if extents.iter().map(|&(start, end)| end - start).sum::<u64>() > 64 << 20 {
             return;
         }
-        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false)).unwrap();
+        bald_test_support_par::par(|par| copy(par, &source, &destination, None, &[], false, None)).unwrap();
         let kept = File::open(destination).unwrap();
         assert_eq!(kept.metadata().unwrap().len(), offset + 8192);
         let mut bytes = [0; 11];

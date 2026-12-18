@@ -31,7 +31,7 @@ fn retain_the_published_generation_or_decline_a_conflicting_writer() {
         std::fs::remove_file(&output).unwrap();
         let kept = bald_test_support_par::par(|par| restore(par, &output, &cache, expected));
         match method {
-            Some("read lease") => assert_eq!(kept, !edit),
+            Some("read lease" | "read lease beside the seal") => assert_eq!(kept, !edit),
             Some("reflink") => assert!(kept),
             _ => {} // The metadata or content-seal fallback can decline.
         }

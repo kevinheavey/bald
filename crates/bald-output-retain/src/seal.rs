@@ -9,14 +9,18 @@ use std::path::{Path, PathBuf};
 
 /// Record the seal in the link's own cache session, so that no other link
 /// in this process can retain its output against it.
-pub(super) fn published(cache: CacheCommit<'_>, releasing: bool) -> Option<super::snapshot::Snapshot> {
+pub(super) fn published(cache: CacheCommit<'_>, releasing: bool) -> Option<super::Published> {
     let output = cache.output_path()?;
     let cache_path = cache.cache_path()?;
     let settled = settled_output(cache.read());
     let seal = settled.filter(|id| id.digest().is_some()).map(|id| (output.to_owned(), id)).or_else(|| capture(cache));
     if seal.is_some() || !releasing {
+        let sealed = seal.is_some();
         record_published_seal(cache, seal);
-        return None;
+        // While the build still waits: a writer after its release breaks the
+        // lease, and the teardown's copy must then match the digest.
+        let lease = || bald_output_lease::ReadLease::acquire(&File::open(output).ok()?).ok();
+        return (sealed && releasing).then(lease).flatten().map(super::Published::Leased);
     }
     let identity = settled.or_else(|| {
         let (metadata, id) = bald_input_cache_io::stat_path(output)?;
@@ -27,7 +31,13 @@ pub(super) fn published(cache: CacheCommit<'_>, releasing: bool) -> Option<super
     record_published_seal(cache, Some((output.to_owned(), identity.with_digest(digest))));
     // If cloning fails, the deferred copy must still prove that it copied
     // this generation, even when a writer restored the original mtime.
-    if digest.is_some() { None } else { super::snapshot::Snapshot::capture(output, cache_path, identity).ok() }
+    if digest.is_some() {
+        None
+    } else {
+        super::snapshot::Snapshot::capture(output, cache_path, identity)
+            .ok()
+            .map(|s| super::Published::Snapshot(Box::new(s)))
+    }
 }
 
 fn capture(cache: CacheCommit<'_>) -> Option<(PathBuf, CacheOutputIdentity)> {

@@ -22,7 +22,7 @@ pub fn complete_link(
     done: Option<subprocess::Completion>,
     redirect: Option<bald_special_output::Redirect>,
     elf: bool,
-) -> bald_error_core::Result<Option<bald_output_retain::snapshot::Snapshot>> {
+) -> bald_error_core::Result<Option<bald_output_retain::Published>> {
     use bald_error::ResultExt as _;
 
     bald_input_cache_state::validate_recording(cache_commit).with_kind(ErrorKind::InternalInvariant)?;
