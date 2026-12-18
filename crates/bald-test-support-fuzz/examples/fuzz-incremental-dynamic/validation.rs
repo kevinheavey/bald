@@ -341,14 +341,21 @@ fn replay(linker: &Path, seed: u64, edits: &[&str], counts: &[usize]) -> Result<
         }
         if let Some((old, _)) = history.last() {
             let result = validate(old, true);
+            // The edit moves source lines: with -g the old image's debug
+            // information no longer describes the objects, its layout may.
+            let legal = match &result {
+                Ok(_) => true,
+                Err(Error::Contradiction(msg)) => shape.flags.contains(&"-g") && msg.contains("DWARF"),
+                Err(_) => false,
+            };
             // Changing the only hidden definition of f3 from global
             // to weak leaves the old layout legal. LLD localizes both.
             if (seed, step) == (150970, 3) {
-                ensure!(result.is_ok(), "localized hidden binding changed: {result:?}");
+                ensure!(legal, "localized hidden binding changed: {result:?}");
             } else if matches!((seed, step), (184131, 1 | 3) | (218707, 3)) {
                 // Only discarded code changes. At step 1 f4 loses a call.
                 // At step 3 f7 or f1 gains a provider call.
-                ensure!(result.is_ok(), "dead code changed the client: {result:?}");
+                ensure!(legal, "dead code changed the client: {result:?}");
             } else {
                 ensure!(matches!(result, Err(Error::Contradiction(_))), "stale seed {seed} stage {step}: {result:?}");
             }

@@ -183,7 +183,9 @@ pub fn inventory(
             }
         }
     }
-    let lld = options.driver == Some(Driver::Lld);
+    // A re-placed image keeps edited files' old code slots, not a cold LLD link's
+    // per-file blocks; the replacement checker accounts for those slots.
+    let lld = options.driver == Some(Driver::Lld) && !options.replaced;
     let layout = Layout::from_inputs(ordinary, common, gnu && !reserved, lld, options.gc_sections, reserved)?;
     Ok((layout, expected))
 }
