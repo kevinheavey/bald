@@ -27,9 +27,10 @@ trap 'rm -rf -- "$out"' EXIT
 cd "$out"
 export CARGO_TARGET_DIR="${AENEAS_CARGO_TARGET_DIR:-$out/cargo}"
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-# Include non-inline methods from dependencies in the metadata read by Charon.
+# Charon needs MIR for non-inline methods, but never links the target libraries.
+# Its explicit Cargo target keeps host build scripts and proc macros executable.
 unset CARGO_ENCODED_RUSTFLAGS
-export RUSTFLAGS=-Zalways-encode-mir
+export RUSTFLAGS="-Zalways-encode-mir -Zno-codegen"
 v="$root/verification"
 src="$v/aeneas"
 aeneas="$fork/bin/aeneas"
@@ -46,10 +47,34 @@ frontend() (
     "$charon" cargo --preset=aeneas --sysroot default --no-doc-comments "$@"
 )
 
+control_program() {
+    local aeneas=$1 manifest=$2 crate=$3 pk alias pattern
+    local -a args=()
+    while read -r pk alias pattern; do
+        if [[ bald-$pk == "$crate" ]]; then
+            if [[ $alias == @* ]]; then
+                args+=(-control-layout "${alias:1}=$pattern")
+                continue
+            fi
+            # Boolean graphs include the typed writes as well.
+            if [[ $alias == '?'* ]]; then
+                alias=${alias:1}
+                args+=(-control-boolean "$alias")
+            elif [[ $alias == +* ]]; then
+                alias=${alias:1}
+                args+=(-control-data "$alias")
+            fi
+            args+=(-control-function "$alias=$pattern")
+        fi
+    done <"$manifest"
+    "$aeneas" -backend lean -lean-control -dest . "${args[@]}" "${crate//-/_}.ullbc"
+}
+export -f control_program
+
 # Check the full emitted programs as well as their event languages. This
 # catches e.g. a changed file offset at an otherwise identical call site.
 control() {
-    local crate pk alias pattern args manifest="$out/selected.txt"
+    local crate args manifest="$out/selected.txt"
     export LC_ALL=C
     cat "$src/control/"*.txt >"$manifest"
     local -a packages=()
@@ -67,27 +92,9 @@ control() {
         --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
         --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
         "$v/dyn_shard_exact.rs"
-    for crate in "${packages[@]}"; do
-        args=()
-        while read -r pk alias pattern; do
-            if [[ bald-$pk == "$crate" ]]; then
-                if [[ $alias == @* ]]; then
-                    args+=(-control-layout "${alias:1}=$pattern")
-                    continue
-                fi
-                # Boolean graphs include the typed writes as well.
-                if [[ $alias == '?'* ]]; then
-                    alias=${alias:1}
-                    args+=(-control-boolean "$alias")
-                elif [[ $alias == +* ]]; then
-                    alias=${alias:1}
-                    args+=(-control-data "$alias")
-                fi
-                args+=(-control-function "$alias=$pattern")
-            fi
-        done <"$manifest"
-        "$aeneas" -backend lean -lean-control -dest . "${args[@]}" "${crate//-/_}.ullbc"
-    done
+    # Each package writes its own Control_bald_*.lean file.
+    printf '%s\n' "${packages[@]}" |
+        xargs -P 3 -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
     sha256sum Control_bald_*.lean > control.sha256
     diff -u "$src/control/control.sha256" control.sha256
     cp "$src/control/"*.lean "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped,Adoption,Comdat,Prefilter,Allocation}Mir.lean .

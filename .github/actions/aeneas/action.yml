@@ -8,6 +8,7 @@ runs:
   using: composite
   steps:
     - name: Fetch pinned Aeneas and Charon
+      id: fork
       env:
         CHECK_SCRIPT: ${{ inputs.check-script }}
       shell: bash
@@ -21,23 +22,47 @@ runs:
         git init -q charon
         git -C charon fetch --depth 1 https://github.com/AeneasVerif/charon.git "$(tail -1 charon-pin)"
         git -C charon checkout --detach FETCH_HEAD
-    - name: Build Charon and the Aeneas compiler
+        echo "pin=$pin" >> "$GITHUB_OUTPUT"
+        echo "root=$PWD" >> "$GITHUB_OUTPUT"
+    # Both proof suites can share the tools. The fork pins Charon, Lean and
+    # mathlib. Keep Bald's translations and proof results out of this cache.
+    - name: Restore pinned proof tools
+      id: tools
+      uses: actions/cache/restore@v5
+      with:
+        key: aeneas-${{ runner.os }}-${{ runner.arch }}-${{ steps.fork.outputs.pin }}-${{ hashFiles('.github/actions/aeneas/action.yml', '.github/actions/pinned-ubuntu/**') }}
+        path: |
+          ${{ steps.fork.outputs.root }}/charon/bin
+          ${{ steps.fork.outputs.root }}/bin
+          ${{ steps.fork.outputs.root }}/backends/lean/.lake/build
+    - name: Set up Charon and its Rust toolchain
       env:
         RUSTUP_TOOLCHAIN: nightly-2026-11-25
+        # Optimize the extractor while keeping dev assertions and overflow checks.
+        CARGO_PROFILE_DEV_OPT_LEVEL: 2
+        CARGO_PROFILE_DEV_DEBUG: 0
       shell: bash
       run: |
         cd "$RUNNER_TEMP/aeneas"
         rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustc-dev,llvm-tools,rust-src
-        CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --manifest-path charon/charon/Cargo.toml \
-          --bin charon --bin charon-driver --no-default-features --features rustc
-        mkdir -p charon/bin bin
-        cp charon/charon/target/debug/{charon,charon-driver} charon/bin/
+        if [[ "${{ steps.tools.outputs.cache-hit }}" != true ]]; then
+          cargo build --locked --manifest-path charon/charon/Cargo.toml \
+            --bin charon --bin charon-driver --no-default-features --features rustc
+          mkdir -p charon/bin
+          cp charon/charon/target/debug/{charon,charon-driver} charon/bin/
+        fi
+        make check-charon
+    - name: Build the Aeneas compiler
+      if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP/aeneas"
         opam init -y --disable-sandboxing --bare
         opam switch create aeneas 5.3.0 -y
         eval "$(opam env --switch=aeneas --set-switch)"
         opam install -y ./src/aeneas.opam --deps-only
-        make check-charon
         (cd src && dune build -j 3 main.exe)
+        mkdir -p bin
         cp src/_build/default/main.exe bin/aeneas
     - name: Build Lean models
       shell: bash
@@ -46,3 +71,12 @@ runs:
         elan toolchain install "$(cat lean-toolchain)"
         lake exe cache get
         lake build Aeneas
+    - name: Save pinned proof tools before checking Bald
+      if: github.ref == 'refs/heads/main' && steps.tools.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        key: ${{ steps.tools.outputs.cache-primary-key }}
+        path: |
+          ${{ steps.fork.outputs.root }}/charon/bin
+          ${{ steps.fork.outputs.root }}/bin
+          ${{ steps.fork.outputs.root }}/backends/lean/.lake/build

@@ -5,12 +5,19 @@ The [CI job](../.github/workflows/aeneas.yml) uses the fork commit
 pinned in the script, the fork's Charon revision, nightly-2026-11-25
 with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
 [The build steps](../.github/actions/aeneas/action.yml) produce both
-compiler binaries and the main Lean library. Also run
+compiler binaries and the main Lean library. The two proof workflows
+share those outputs for the same fork revision, runner architecture and
+setup scripts. Only main saves them. Each job still checks the Charon
+pin and runs Lake to validate the library. Also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
-nightly build to reuse Cargo dependencies. The generated modules stay
+nightly build to reuse Cargo dependencies. Target dependencies need
+MIR but no linked code. With an optimized Charon dev build and
+`-Zno-codegen`, two local four-core control extractions took 94 and 79
+seconds, down from 237 and 219. All 109 ULLBC files matched byte for
+byte. The generated modules stay
 out of Git. The standalone proofs and image probes use Lean 4.12 and
 the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
 
