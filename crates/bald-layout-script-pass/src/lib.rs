@@ -8,7 +8,7 @@ use bald_layout_script_empty::EmptySections;
 use bald_layout_script_order::Plan;
 use bald_layout_script_phdr::{DeclaredPhdrInputs, apply_at_padding, declared_phdrs, phdr_count};
 use bald_layout_script_replay::replay_script_section;
-use bald_layout_script_replay::validation::backend;
+use bald_layout_script_replay::validation::{self, backend};
 use bald_layout_script_state::{
     ObjSym, PassInputs, PassResult, RelroBounds, Replayed, ScriptLayoutInputs, ScriptSymbols, refresh_common_symbols,
     refresh_objsyms,
@@ -600,6 +600,7 @@ pub fn prepare_replay(
     let mut injected_tails = vec![0u64; outsecs.len()];
     let mut initial_nonempty = if sc.lld { vec![false; outsecs.len()] } else { Vec::new() };
     for plan in plans {
+        validation::noload_tables(plan, &outsecs[plan.out_sec], &linker_made, sc.lld)?;
         if plan.items.iter().any(|item| matches!(item, ScriptItem::Synthetic { .. })) {
             if !empty_inputs_added {
                 bald_layout_script_replay::backend::add_empty_inputs(&mut linker_made, arch, outsecs);

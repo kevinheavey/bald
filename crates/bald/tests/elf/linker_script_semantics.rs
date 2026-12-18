@@ -8747,6 +8747,26 @@ fn lld_class_spill_sorts_link_order_again() {
     assert!(headers.contains(&format!("[{link:>2}] .bc ")), "{headers}");
 }
 
+/// GNU ld cannot write its dynamic tables into a NOLOAD output and fails
+/// the link. Bald made them SHT_NOBITS, so the library loaded with an empty
+/// dynamic table, GOT or symbol table.
+#[test]
+fn gnu_noload_dynamic_tables_have_no_contents() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".text\n.globl f\nf: mov g@GOTPCREL(%rip), %rax\ncall h@PLT\nret\n.data\n.globl g\ng: .quad 1\n",
+    );
+    for name in [".dynamic", ".got", ".got.plt", ".plt", ".rela.dyn", ".dynsym", ".gnu.hash"] {
+        let script = format!(
+            "SECTIONS {{ .text : {{ *(.text) }} {name} (NOLOAD) : {{ *({name}) }} . = ALIGN(4096);\n\
+             .data : {{ *(.data) }} }}\n"
+        );
+        let error = link_err(&t, &format!("noload{name}.so"), &script, &["-shared", "--hash-style=gnu"]);
+        assert!(error.contains("has no contents"), "{name}: {error}");
+    }
+}
+
 /// Under INSERT, ld.lld honours the address a description of a linker-made
 /// section's own name gives it. Bald ignored the address.
 #[test]

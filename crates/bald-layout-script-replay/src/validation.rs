@@ -77,6 +77,33 @@ pub fn validate(outsecs: &[OutputSection], placements: &[&mut [Placement]], inpu
     Ok(())
 }
 
+/// GNU ld cannot write the linker's dynamic tables, GOT or PLT into a
+/// NOLOAD output, under their own name or another. Its notes, unwind tables
+/// and COPY storage may go there.
+pub fn noload_tables(
+    plan: &bald_layout_script_types::ScriptSecPlan,
+    host: &OutputSection,
+    made: &[bald_layout_script_types::LinkerMade],
+    lld: bool,
+) -> Result<()> {
+    if lld || !plan.noload() {
+        return Ok(());
+    }
+    let hosted = |name: &[u8]| {
+        plan.items
+            .iter()
+            .any(|item| matches!(item, bald_layout_script_types::ScriptItem::Synthetic { name: n } if *n == name))
+    };
+    for input in made.iter().filter(|m| m.size != 0 && m.flags & bald_elf_types::SHF_ALLOC != 0) {
+        let kept = input.name.starts_with(b".note.")
+            || input.name.starts_with(b".eh_frame")
+            || matches!(input.name, b".dynbss" | b".data.rel.ro");
+        if !kept && (input.id == Some(plan.out_sec) || hosted(input.name)) {
+            anyhow::bail!("section {} has no contents (NOLOAD)", String::from_utf8_lossy(&host.name));
+        }
+    }
+    Ok(())
+}
 /// Synthetic inputs obey the same TLS and file-content contracts as objects.
 pub fn backend(
     plan: &bald_layout_script_types::ScriptSecPlan,
@@ -107,9 +134,6 @@ pub fn backend(
                     String::from_utf8_lossy(&host.name),
                     String::from_utf8_lossy(name)
                 );
-            }
-            if !lld && plan.noload() && host.name.as_ref() != *name && matches!(*name, b".dynamic" | b".dynsym") {
-                anyhow::bail!("section {} has no contents (NOLOAD)", String::from_utf8_lossy(&host.name));
             }
         }
     }
