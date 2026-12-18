@@ -1,0 +1,46 @@
+# Checking Rust with Aeneas
+
+Run `scripts/check-aeneas.sh /path/to/aeneas` on x86-64 Linux.
+The [CI job](../.github/workflows/aeneas.yml) uses the fork commit
+pinned in the script, the fork's Charon revision, nightly-2026-11-25
+with rustc-dev, rust-src and llvm-tools, and Lean 4.36.0.
+[The build steps](../.github/actions/aeneas/action.yml) produce both
+compiler binaries and the main Lean library. Also run
+`lake build Aeneas.Control` in the fork's `backends/lean` directory.
+
+The runner creates fresh Lean modules in a temporary directory. Set
+`AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
+nightly build to reuse Cargo dependencies. The generated modules stay
+out of Git. The standalone proofs and image probes use Lean 4.12 and
+the workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+
+## What connects the proofs to Rust
+
+* For [ordinary symbol binding](link-binding-mir.md) the functional
+  backend translates the production function and its dependencies
+  into Lean. A refinement theorem connects its return value, callbacks
+  and state update to the contract used in the standalone proofs.
+* For [dispatch](link-dispatch.md), [transactions](link-transaction.md),
+  [cache I/O](link-partial.md) and [publication](link-rollback.md),
+  the fork reads Charon's unstructured representation of whole Cargo
+  packages. The [manifest](../verification/aeneas/control/publication.txt)
+  selects bodies, including closures and promoted constants. Selection
+  must be unique. Branch directions, variant names, case labels and
+  targets come from the typed graph.
+* [Lean views](../verification/aeneas/control/Observe.lean) mark calls,
+  assignments and branches as events, correlate repeated tests, and
+  select loop or function boundaries. The search rejects an incomplete
+  reachable state set. The library proves that successful search gives
+  exactly the normal return traces under that view. The executable checks
+  compare the resulting sets in both directions against the tables used
+  by the proofs. The independent rustc text reader also replays all
+  12 dispatch and 21 transaction tables.
+
+The control checks concern call order and observable branches. They rely
+on the supplied event meanings, operand labels and call contracts. They
+do not prove branch feasibility, the arithmetic inside an operand label,
+or the effects of the operating system. Aborts, unwind paths and executions
+that never return are outside those trace tables. [Program digests](../verification/aeneas/control/control.sha256)
+make changes to the emitted code visible even when the event language is
+unchanged. Review changes in the Rust bodies and the corresponding views
+before updating a digest.

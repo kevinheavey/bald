@@ -325,7 +325,7 @@ fi
         LinkAdoptionMir LinkAdoption LinkPrefilterMir LinkPrefilter LinkAllocationMir LinkAllocation \
         LinkDriver LinkProduction \
         LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkPartialMir LinkPartial \
+        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit
 ) &
 modules=$!
@@ -334,10 +334,6 @@ for crate in fast-relink elf-relink elf-driver native-runtime link-outcome outpu
         fast-relink-commit input-cache-store input-cache-format input-cache-io; do
     python3 verification/proof_mir.py "bald-$crate" "$out/$crate.mir"
 done
-python3 verification/link_dispatch.py "$out"
-python3 verification/link_transaction_mir.py "$out"
-python3 verification/link_partial_mir.py "$out/input-cache-io.mir"
-python3 verification/link_rollback_mir.py
 for crate in elf image relr tables spans plan; do
     python3 verification/proof_mir.py "bald-elf-replace-$crate" "$out/$crate.mir"
 done
@@ -354,7 +350,7 @@ dynamic_mir=$!
     python3 verification/link_closure_mir.py
     lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
     python3 verification/link_cache_wire_mir.py --check
-    python3 verification/link_binding_mir.py --check
+    python3 verification/link_binding.py
     python3 verification/link_repair_mir.py --check --mutations
     python3 verification/relr_planner_mir.py --spans "$out/spans.mir" --plan "$out/plan.mir" \
         --replace "$out/replace.mir" --tables "$out/tables.mir"

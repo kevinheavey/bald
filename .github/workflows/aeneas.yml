@@ -1,0 +1,60 @@
+name: Rust to Lean proofs
+on:
+  pull_request:
+    paths: &paths
+      - '.github/workflows/aeneas.yml'
+      - '.github/actions/aeneas/**'
+      - 'scripts/*aeneas*'
+      - 'verification/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aeneas-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd clang llvm-dev
+      - uses: ./.github/actions/aeneas
+        with:
+          check-script: scripts/check-aeneas.sh
+      - name: Build the control-flow library and exercise both backends
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-11-25
+        run: |
+          cd "$RUNNER_TEMP/aeneas"
+          (cd backends/lean && lake build Aeneas.Control)
+          export PATH="$PWD/charon/bin:$PATH"
+          export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          tests/lean_control/check.sh
+      - name: Check Bald against fresh Aeneas translations
+        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas"
