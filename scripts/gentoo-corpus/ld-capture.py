@@ -49,6 +49,9 @@ except ImportError:  # pragma: no cover - fallback for older interpreters
     zstd = None
 
 
+AS_CAPTURE = "/usr/lib/corpus/as-capture/as"
+
+
 def real_linker(name: str, mode: str | None) -> tuple[str, str]:
     """Return (flavor, path) for the invoked name under the configured mode.
     Modes test-lld and test-bfd run the linker under test instead, under the
@@ -530,8 +533,18 @@ def main() -> int:
     else:
         extra = [f"--dependency-file={depfile}"]
         keep_depfile = False
+    # GCC LTO assembles during the link; an `.incbin` there reads a file no
+    # dependency file names. as-capture records it (see as-capture.py).
+    env, incbin_list = None, None
+    if any("liblto_plugin" in p for p in plugin_paths(expanded_early)) and os.path.exists(AS_CAPTURE):
+        incbin_list = os.path.join(RECORDS, "tmp", f"{stamp}.incbin")
+        # lto-wrapper rebuilds the compiler command from COLLECT_GCC_OPTIONS;
+        # -B outranks binutils' tool directory, where gcc finds `as`.
+        env = {**os.environ, "CORPUS_INCBIN_LIST": incbin_list,
+               "COLLECT_GCC_OPTIONS": (os.environ.get("COLLECT_GCC_OPTIONS", "") +
+                                       f" '-B' '{os.path.dirname(AS_CAPTURE)}/'").lstrip()}
     start = time.monotonic()
-    proc = subprocess.run([real] + args + extra, stderr=subprocess.PIPE)
+    proc = subprocess.run([real] + args + extra, stderr=subprocess.PIPE, env=env)
     elapsed = time.monotonic() - start
     sys.stderr.buffer.write(proc.stderr)
     sys.stderr.flush()
@@ -574,6 +587,13 @@ def main() -> int:
     inputs = []
     seen = set()
     queue = list(deps) + plugin_paths(expanded) + unlisted_file_args(expanded)
+    if incbin_list:
+        try:
+            with open(incbin_list) as f:
+                queue += [line.rstrip("\n") for line in f if line.strip()]
+            os.unlink(incbin_list)
+        except OSError:
+            pass
     if flavor == "bfd":
         queue += ld_so_conf_files()
     while queue:

@@ -36,6 +36,7 @@ IN_ROOT_FILES = {
     "install-deps.py": "install-deps.py",
     "resolve-deps.py": "resolve-deps.py",
     "test-one.sh": "test-one.sh",
+    "as-capture.py": "as-capture/as",
 }
 # Set in main() with --layers: the dependency layer cache and base packages.
 STORE = None
@@ -108,6 +109,9 @@ def install_scripts(base: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     for src, name in IN_ROOT_FILES.items():
         target = dest / name
+        if not target.parent.exists():
+            target.parent.mkdir(parents=True)
+            os.lchown(target.parent, USERNS_BASE, USERNS_BASE)
         data = (HERE / src).read_bytes()
         if not target.exists() or target.read_bytes() != data:
             # Replace by rename: a running container's bash still reads

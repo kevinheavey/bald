@@ -275,8 +275,10 @@ Decisions and fixes from the pilot:
   where the reference links, none a Bald bug: 5 syslinux `R_386_16` links in
   `-pie -z notext`, refused in LLD mode on purpose
   (`clanker-docs/compatibility.md`); 2 stockfish GCC LTO links
-  whose assembler `.incbin`s an `nn-*.nnue` file the capture does not record
-  (the reference replay passes only because LLD ignores the plugin); 1
+  whose assembler `.incbin`s an `nn-*.nnue` file the capture did not record
+  (the reference replay passes only because LLD ignores the plugin; since
+  12-18 `as-capture.py`, put first through `-B` in `COLLECT_GCC_OPTIONS` for
+  GCC LTO links, records such files); 1
   snipes link aborted by thread-stack ENOMEM during the part 2 runs, which
   links on rerun.
 - **Testing-keyword binaries (2026-12-18).** Many ebuilds depend on a library
