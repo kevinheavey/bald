@@ -5998,6 +5998,7 @@ dependencies = [
  "bald-macho-copy-shape",
  "bald-par",
  "bald-test-support-base",
+ "bytemuck",
  "memmap2",
  "tempfile",
  "twox-hash",
@@ -6342,6 +6343,7 @@ dependencies = [
  "bald-test-support-base",
  "bald-x86-features",
  "bytemuck",
+ "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -13855,6 +13857,7 @@ name = "bald-output-bytes"
 version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
+ "bytemuck",
  "tempfile",
 ]
 

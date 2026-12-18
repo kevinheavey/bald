@@ -2,7 +2,7 @@
 
 use crate::secret::SECRET;
 use bald_binary_read::endian::{ByteOrder, Le};
-use std::arch::x86_64::{__m512i, _mm_sfence, _mm512_loadu_si512, _mm512_stream_si512};
+use std::arch::x86_64::{__m512i, _mm_sfence, _mm512_stream_si512};
 
 type Lanes = [u64; 8];
 
@@ -22,87 +22,77 @@ fn scramble(acc: Lanes, secret: Lanes) -> Lanes {
     std::array::from_fn(|i| (acc[i] ^ (acc[i] >> 47) ^ secret[i]).wrapping_mul(0x9e3779b1))
 }
 
-// Keep a single 512-bit accumulator across stripes. Carrying an array through
-// the loop instead makes LLVM split the arithmetic into two 256-bit halves.
-#[inline(always)]
-fn lanes_of(vector: __m512i) -> Lanes {
-    // SAFETY: both types are 64 bytes and admit every bit pattern.
-    unsafe { std::mem::transmute(vector) }
-}
-
-#[inline(always)]
-fn vector_of(lanes: Lanes) -> __m512i {
-    // SAFETY: the inverse of lanes_of.
-    unsafe { std::mem::transmute(lanes) }
-}
-
-#[derive(Clone, Copy)]
-struct Copy {
-    source: *const u8,
-    dest: *mut u8,
-    len: usize,
-}
-
 const P1: u64 = 0x9e3779b185ebca87;
 const P2: u64 = 0xc2b2ae3d27d4eb4f;
 
+#[inline(always)]
+fn secret(offset: usize) -> Lanes {
+    bytemuck::cast(*SECRET[offset..].first_chunk::<64>().unwrap())
+}
+
+// Schedule each complete line on the first hash stripe at or after
+// its start. Earlier stripes wrap out of range of the copy slices.
+#[inline(always)]
+fn copy_line(start: usize, stripe: usize) -> usize {
+    stripe.wrapping_sub(start.div_ceil(64))
+}
+
+// Keep one 512-bit accumulator across stripes. Carrying an array through
+// the loop instead makes LLVM split the arithmetic into two 256-bit halves.
 #[inline]
 #[target_feature(enable = "avx512f")]
-unsafe fn stripe<const NT: bool>(acc: __m512i, data: *const u8, secret: *const u8, copy: Copy) -> __m512i {
-    // SAFETY: the caller provides two readable 64-byte stripes.
-    let data_pointer = data;
-    let (data, secret) = unsafe { (_mm512_loadu_si512(data.cast()), _mm512_loadu_si512(secret.cast())) };
-    // SAFETY: the subtraction rejects stripes before the source. Every
-    // accepted 64-byte read/write is bounded; destination+at is 64-aligned.
-    unsafe {
-        let at = (data_pointer as usize).wrapping_sub(copy.source as usize) & !63;
-        if NT && at <= copy.len.saturating_sub(64) && copy.len >= 64 {
-            let bytes = _mm512_loadu_si512(copy.source.add(at).cast());
-            _mm512_stream_si512(copy.dest.add(at).cast(), bytes);
-        }
-    }
-    vector_of(accumulate(lanes_of(acc), lanes_of(data), lanes_of(secret)))
+fn stripe(acc: __m512i, data: &[u8; 64], offset: usize) -> __m512i {
+    bytemuck::cast(accumulate(bytemuck::cast(acc), bytemuck::cast(*data), secret(offset)))
 }
 
 #[target_feature(enable = "avx512f")]
-pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u128 {
-    assert!(data.len() > 240 && body + output.len() + 64 <= data.len());
-    let leading = ((64 - (output.as_ptr() as usize & 63)) & 63).min(output.len());
-    let copy = Copy {
-        source: unsafe { data.as_ptr().add(body + leading) },
-        dest: unsafe { output.as_mut_ptr().add(leading) },
-        len: output.len() - leading,
+pub(super) fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u128 {
+    assert!(data.len() > 240);
+    // The suffix leaves a hash stripe for every complete copy line, even
+    // when the source and destination have different alignments.
+    let source = &data[..data.len() - 64][body..][..output.len()];
+    let (head, dst, tail) = bytemuck::pod_align_to_mut::<u8, __m512i>(output);
+    let (src_head, rest) = source.split_at(head.len());
+    let (src, src_tail) = rest.split_at(size_of_val(dst));
+    let start = body + head.len();
+    let lines = src.as_chunks::<64>().0;
+    let mut store = |stripe| {
+        let i = copy_line(start, stripe);
+        if let (Some(to), Some(from)) = (dst.get_mut(i), lines.get(i)) {
+            // SAFETY: each __m512i is aligned and exclusively borrowed. Each
+            // line is written once, with no access before the fence below.
+            unsafe { _mm512_stream_si512(to, bytemuck::cast(*from)) };
+        }
     };
     let lanes: Lanes =
         [0xc2b2ae3d, P1, P2, 0x165667b19e3779f9, 0x85ebca77c2b2ae63, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1];
-    let mut acc = vector_of(lanes);
-    // SAFETY: the last 64 bytes hold the scramble secret.
-    let scramble_secret = lanes_of(unsafe { _mm512_loadu_si512(SECRET.as_ptr().add(128).cast()) });
-    let blocks = (data.len() - 1) / 1024;
-    for block in 0..blocks {
-        for i in 0..16 {
-            // SAFETY: a complete block supplies 16 stripes; secret offsets
-            // 0..=120 each leave at least 64 readable bytes.
-            acc = unsafe {
-                stripe::<true>(acc, data.as_ptr().add(block * 1024 + i * 64), SECRET.as_ptr().add(i * 8), copy)
-            };
+    let mut acc: __m512i = bytemuck::cast(lanes);
+    let scramble_secret = secret(128);
+    // XXH3 always hashes the last 64 bytes separately, even for a full block.
+    let last = data.last_chunk::<64>().unwrap();
+    let (stripes, _) = data[..data.len() - 1].as_chunks::<64>();
+    let (blocks, rest) = stripes.as_chunks::<16>();
+    // There are at most 16 stripes per group, so each secret window
+    // (offsets 0..=120) fits. Hash the entire 1 KiB block before streaming
+    // its copy lines. Interleaving a store with each hash load can stall
+    // when the source and destination have the same page offset.
+    for (block, group) in blocks.iter().enumerate() {
+        for (i, bytes) in group.iter().enumerate() {
+            acc = stripe(acc, bytes, i * 8);
         }
-        acc = vector_of(scramble(lanes_of(acc), scramble_secret));
+        for i in 0..16 {
+            store(block * 16 + i);
+        }
+        acc = bytemuck::cast(scramble(bytemuck::cast(acc), scramble_secret));
     }
-    let at = blocks * 1024;
-    for i in 0..(data.len() - 1 - at) / 64 {
-        // SAFETY: these are the complete remaining stripes, bounded above
-        // by 15; each secret offset leaves a complete 64-byte stripe.
-        acc = unsafe { stripe::<true>(acc, data.as_ptr().add(at + i * 64), SECRET.as_ptr().add(i * 8), copy) };
+    for (i, bytes) in rest.iter().enumerate() {
+        acc = stripe(acc, bytes, i * 8);
+        store(blocks.len() * 16 + i);
     }
-    // SAFETY: the input exceeds 240 bytes, and secret[121..185] is in bounds.
-    acc = unsafe { stripe::<false>(acc, data.as_ptr().add(data.len() - 64), SECRET.as_ptr().add(121), copy) };
-    let lanes = lanes_of(acc);
+    let lanes: Lanes = bytemuck::cast(stripe(acc, last, 121));
     _mm_sfence();
-    output[..leading].copy_from_slice(&data[body..body + leading]);
-    let tail = leading + (copy.len & !63);
-    let end = body + output.len();
-    output[tail..].copy_from_slice(&data[body + tail..end]);
+    head.copy_from_slice(src_head);
+    tail.copy_from_slice(src_tail);
     let low = merge::<11>(&lanes, (data.len() as u64).wrapping_mul(P1));
     let high = merge::<117>(&lanes, !(data.len() as u64).wrapping_mul(P2));
     u128::from(low) | (u128::from(high) << 64)

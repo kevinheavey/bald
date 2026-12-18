@@ -1814,6 +1814,7 @@ dependencies = [
  "bald-chroot",
  "bald-fast-relink-cache",
  "bald-fast-relink-plan",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-layout-bin-names",
  "bald-par",
@@ -2279,6 +2280,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-macho-copy-shape",
  "bald-par",
+ "bytemuck",
  "twox-hash",
 ]
 
@@ -2484,6 +2486,7 @@ dependencies = [
  "bald-rustc-unit-name",
  "bald-x86-features",
  "bytemuck",
+ "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -3024,6 +3027,7 @@ name = "bald-layout-script-empty"
 version = "9.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-layout-merge-types",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",
@@ -3623,6 +3627,9 @@ dependencies = [
 [[package]]
 name = "bald-output-bytes"
 version = "1.0.0"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "bald-output-clone"

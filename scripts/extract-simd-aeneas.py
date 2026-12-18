@@ -15,9 +15,16 @@ def between(text, start, end):
     return text[left:text.index(end, left)]
 
 
+def function(text, name):
+    # Top-level functions terminate at the first unindented closing brace.
+    return between(text, "fn " + name, "\n}") + "\n}\n"
+
+
 scan = source("input-name")
 start = scan.rindex("#[cfg(", 0, scan.index("fn nul_len_avx2("))
-Path("kernels.rs").write_text(scan[start:scan.index("/// Find a NUL", start)])
+Path("kernels.rs").write_text(
+    scan[start:scan.index("/// Find a NUL", start)] + function(scan, "nul_mask(")
+)
 
 avx = source("output-gdb-hash", "avx2")
 scalar = between(source("output-gdb-hash"), "fn scalar_hash(", "#[cfg(test)]")
@@ -68,11 +75,6 @@ pub fn archive{width}(s: Sse2, bytes: &[u8], at: usize, pattern: u{width}) -> u6
     let wanted = {op.replace(decode, "pattern")};
     """ + between(archive, "let equal =", "if equal !=") + "equal\n}\n"
 Path("masks.rs").write_text(masks)
-
-
-def function(text, name):
-    # Top-level functions terminate at the first unindented closing brace.
-    return between(text, "fn " + name, "\n}") + "\n}\n"
 
 
 def checked(text, old, new, count=1):
@@ -172,6 +174,7 @@ Path("lanes.rs").write_text(
     between(wide, "type Lanes =", ";\n\n").rstrip() + ";\n"
     + function(wide, "accumulate(")
     + function(wide, "scramble(")
+    + function(wide, "copy_line(")
 )
 
 # Keep the original tag definitions, unchecked reads, assertions and both loops.
@@ -186,4 +189,18 @@ Path("rank.rs").write_text(
     + "}\n"
     + between(gc, "#[derive(Clone, Copy)]\nstruct DenseRanks", "/// Build the per-word")
     + function(gc, "rank_and_renumber_inner(")
+)
+
+# Isolate the input-word and NH key read. The probe passes an arbitrary
+# index to the actual closure under its original upper bound on name length.
+key = between(scan, "pub fn name_key(", "/// Route sample")
+guard = between(key, "len <= NH_CHUNK_WORDS", " {")
+Path("keyed.rs").write_text(
+    between(scan, "const NH_CHUNK_WORDS:", "impl NameHashKeys")
+    + "fn read(keys: &NameHashKeys, name: &[u8], i: usize) -> Option<u64> {\n"
+    + between(key, "    let len = name.len();", "    let confirm")
+    + f"    if {guard} {{\n"
+    + between(key, "        let words = name.as_chunks", "        let mut wi")
+    + between(key, "        let keyed =", "        let mut acc")
+    + "        Some(keyed(i))\n    } else { None }\n}\n"
 )

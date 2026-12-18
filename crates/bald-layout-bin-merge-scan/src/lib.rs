@@ -509,10 +509,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
             // one is compared, so the cold loads overlap instead of queueing.
             #[cfg(target_arch = "x86_64")]
             if let Some(ahead) = keys.get(si.index() + 8) {
-                // SAFETY: prefetching never faults; the pointer is a live slice.
-                unsafe {
-                    core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(ahead.data.as_ptr().cast());
-                }
+                bald_parallel_write::prefetch_read(ahead.data);
             }
             let (rep, scan) = match whole.entry(
                 key.h,

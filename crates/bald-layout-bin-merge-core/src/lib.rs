@@ -389,17 +389,10 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool, const SCAN_H2: 
             table.prefetch(next.h);
             #[cfg(target_arch = "x86_64")]
             if !SCAN_H2 {
-                use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-                // SAFETY: scans validate the full fragment range. These hints
-                // only name bytes in that range (or its legal one-past
-                // pointer when empty); they neither read past the mapping nor
-                // change contents.
-                unsafe {
-                    let address = data.as_ptr().add(next.in_off as usize);
-                    _mm_prefetch(address.cast(), _MM_HINT_T0);
-                    if next.len > 64 {
-                        _mm_prefetch(address.add(64).cast(), _MM_HINT_T0);
-                    }
+                let start = next.in_off as usize;
+                bald_parallel_write::prefetch_read_at(data, start);
+                if next.len > 64 {
+                    bald_parallel_write::prefetch_read_at(data, start + 64);
                 }
             }
         }

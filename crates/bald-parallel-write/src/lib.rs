@@ -513,16 +513,30 @@ pub fn prefetch_ahead() -> bool {
     PREFETCH_AHEAD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn prefetch_t0(address: *const i8) {
+    use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+    // SAFETY: SSE is baseline on x86-64. PREFETCHT0 is a non-faulting
+    // cache hint and does not dereference the address.
+    unsafe { _mm_prefetch(address, _MM_HINT_T0) };
+}
+
+/// Hint at a future slot without loading it or requiring it to be initialized.
+/// An empty byte range can start one past the end of the slice.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub fn prefetch_read_at<T>(values: &[T], index: usize) {
+    debug_assert!(index <= values.len());
+    prefetch_t0(values.as_ptr().wrapping_add(index).cast());
+}
+
 /// A hint to fetch the cache line holding `value`: for walks whose next
 /// reads are scattered but known a few steps ahead.
 #[inline(always)]
 pub fn prefetch_read<T: ?Sized>(value: &T) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: a prefetch hint for a live reference; it never faults.
-    unsafe {
-        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-        _mm_prefetch((value as *const T).cast::<i8>(), _MM_HINT_T0);
-    }
+    prefetch_t0((value as *const T).cast());
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     // SAFETY: PRFM is a non-faulting cache hint for a live reference. It
     // neither loads a value nor changes the referenced memory.

@@ -1,28 +1,55 @@
-use super::{DigestPartial, digest_seeds, digest_tail};
-use std::arch::aarch64::{vaeseq_u8, vaesmcq_u8, vdupq_n_u8, veorq_u8, vld1q_u8, vst1q_u8};
+use super::{DIGEST_LANES, DigestPartial, digest_seeds};
+use std::arch::aarch64::{uint8x16_t, vaeseq_u8, vaesmcq_u8};
 
-/// # Safety
-/// The current CPU must support the AArch64 AES extension.
 #[target_feature(enable = "aes")]
-pub(super) unsafe fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
-    let mut h = digest_seeds(ci);
-    let mut off = 0;
-    // SAFETY: seeds and each input lane contain 16 bytes; vector loads and
-    // stores permit unaligned pointers, and the loop checks the whole block.
-    unsafe {
-        let mut states = h.map(|lane| vld1q_u8(lane.as_ptr()));
-        let zero = vdupq_n_u8(0);
-        while off + 128 <= chunk.len() {
-            for (lane, state) in states.iter_mut().enumerate() {
-                // ARM AESE adds its key before substitution. A zero key,
-                // followed by AESMC and XOR, matches x86 AESENC exactly.
-                *state = veorq_u8(vaesmcq_u8(vaeseq_u8(*state, zero)), vld1q_u8(chunk.as_ptr().add(off + lane * 16)));
-            }
-            off += 128;
-        }
-        for (lane, state) in h.iter_mut().zip(states) {
-            vst1q_u8(lane.as_mut_ptr(), state);
+pub(super) fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
+    let mut states: [uint8x16_t; DIGEST_LANES] = bytemuck::cast(digest_seeds(ci));
+    let zero = bytemuck::cast([0u8; 16]);
+    // A zero round key makes AESE followed by AESMC and the input
+    // XOR equivalent to x86 AESENC, including for the padded final lane.
+    let round = |state, key: uint8x16_t| {
+        let mixed: u128 = bytemuck::cast(vaesmcq_u8(vaeseq_u8(state, zero)));
+        bytemuck::cast(mixed ^ bytemuck::cast::<_, u128>(key))
+    };
+    let (blocks, remainder) = chunk.as_chunks::<128>();
+    for block in blocks {
+        let input: [uint8x16_t; DIGEST_LANES] = bytemuck::cast(*block);
+        for i in 0..DIGEST_LANES {
+            states[i] = round(states[i], input[i]);
         }
     }
-    digest_tail(h, chunk, off)
+    // Return complete blocks directly from registers, before indexing the tail lanes.
+    if remainder.is_empty() {
+        return bytemuck::cast(states);
+    }
+    let mut out: DigestPartial = bytemuck::cast(states);
+    let (words, tail) = remainder.as_chunks::<16>();
+    for (state, word) in out.iter_mut().zip(words) {
+        *state = bytemuck::cast(round(bytemuck::cast(*state), bytemuck::cast(*word)));
+    }
+    if !tail.is_empty() {
+        let mut key = [0u8; 16];
+        key[..tail.len()].copy_from_slice(tail);
+        let lane = &mut out[words.len()];
+        *lane = bytemuck::cast(round(bytemuck::cast(*lane), bytemuck::cast(key)));
+    }
+    out
+}
+
+#[test]
+fn arm_aes_matches_scalar_for_every_unaligned_tail() {
+    if !std::arch::is_aarch64_feature_detected!("aes") {
+        return;
+    }
+    let data: Vec<_> = (0..4112).map(|i| (i * 73 + i / 128 + 19) as u8).collect();
+    for start in 0..16 {
+        for len in (0..=383).chain([1023, 1024, 1025, 4096]) {
+            let chunk = &data[start..start + len];
+            let ci = usize::MAX.wrapping_sub(start * 4096 + len);
+            // SAFETY: the runtime check above confirmed AES support.
+            let aes = unsafe { digest_chunk_aes(ci, chunk) };
+            assert_eq!(aes, super::digest_chunk_scalar(ci, chunk), "start={start}, len={len}");
+            assert_eq!(aes, super::digest_chunk_partial(ci, chunk));
+        }
+    }
 }

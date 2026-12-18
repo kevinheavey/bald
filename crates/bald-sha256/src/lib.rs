@@ -132,14 +132,10 @@ pub fn sha256(msg: &[u8]) -> [u8; 32] {
 #[target_feature(enable = "sha,sse2,ssse3,sse4.1")]
 fn sha256_shani(msg: &[u8]) -> [u8; 32] {
     #[cfg(target_arch = "x86")]
-    use std::arch::x86::{
-        __m128i, _mm_add_epi32, _mm_alignr_epi8, _mm_sha256msg1_epu32, _mm_sha256msg2_epu32, _mm_sha256rnds2_epu32,
-        _mm_shuffle_epi32,
-    };
+    use std::arch::x86::{__m128i, _mm_add_epi32, _mm_sha256msg1_epu32, _mm_sha256msg2_epu32, _mm_sha256rnds2_epu32};
     #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::{
-        __m128i, _mm_add_epi32, _mm_alignr_epi8, _mm_sha256msg1_epu32, _mm_sha256msg2_epu32, _mm_sha256rnds2_epu32,
-        _mm_shuffle_epi32,
+        __m128i, _mm_add_epi32, _mm_sha256msg1_epu32, _mm_sha256msg2_epu32, _mm_sha256rnds2_epu32,
     };
 
     // The round instructions expect ABEF and CDGH, with A and C in the high lanes.
@@ -165,7 +161,10 @@ fn sha256_shani(msg: &[u8]) -> [u8; 32] {
             (msg2, $c:expr) => {{
                 let prev = ($c + 3) & 3;
                 let nxt = ($c + 1) & 3;
-                let t = _mm_alignr_epi8(m[$c], m[prev], 4);
+                // Continue the four-word window one word into the previous group.
+                let [_, w1, w2, w3]: [u32; 4] = bytemuck::cast(m[prev]);
+                let [w4, ..]: [u32; 4] = bytemuck::cast(m[$c]);
+                let t = bytemuck::cast([w1, w2, w3, w4]);
                 m[nxt] = _mm_add_epi32(m[nxt], t);
                 m[nxt] = _mm_sha256msg2_epu32(m[nxt], m[$c]);
             }};
@@ -177,7 +176,9 @@ fn sha256_shani(msg: &[u8]) -> [u8; 32] {
                 let msg = _mm_add_epi32(m[c], k[$g]);
                 *state1 = _mm_sha256rnds2_epu32(*state1, *state0, msg);
                 schedule!($msg2, c);
-                let msg = _mm_shuffle_epi32(msg, 0x0E);
+                // SHA256RNDS2 reads only the low pair. Move the upper words there.
+                let [w0, _, w2, w3]: [u32; 4] = bytemuck::cast(msg);
+                let msg = bytemuck::cast([w2, w3, w0, w0]);
                 *state0 = _mm_sha256rnds2_epu32(*state0, *state1, msg);
                 schedule!($msg1, c);
             }};
@@ -216,33 +217,18 @@ fn sha256_shani(msg: &[u8]) -> [u8; 32] {
 /// the scalar path.
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "sha2,neon")]
-// The whole body is SHA/NEON intrinsics; the caller guarantees the features.
-unsafe fn sha256_arm(msg: &[u8]) -> [u8; 32] {
-    use std::arch::aarch64::{
-        uint32x4_t, vaddq_u32, vld1q_u8, vld1q_u32, vreinterpretq_u32_u8, vrev32q_u8, vsha256h2q_u32, vsha256hq_u32,
-        vsha256su0q_u32, vsha256su1q_u32, vst1q_u32,
-    };
+fn sha256_arm(msg: &[u8]) -> [u8; 32] {
+    use std::arch::aarch64::{uint32x4_t, vaddq_u32, vsha256h2q_u32, vsha256hq_u32, vsha256su0q_u32, vsha256su1q_u32};
 
-    // SAFETY: H0 contains both complete 128-bit lanes.
-    let (mut state0, mut state1) = unsafe { (vld1q_u32(H0.as_ptr()), vld1q_u32(H0.as_ptr().add(4))) }; // a b c d / e f g h
-
-    let block = |state0: &mut uint32x4_t, state1: &mut uint32x4_t, p: *const u8| {
+    let [mut state0, mut state1]: [uint32x4_t; 2] = bytemuck::cast(H0);
+    let k: [uint32x4_t; 16] = bytemuck::cast(K);
+    let block = |state0: &mut uint32x4_t, state1: &mut uint32x4_t, data: &[u8; 64]| {
         let abcd = *state0;
         let efgh = *state1;
-        // Load each 16-byte lane and byte-swap to big-endian words.
-        // SAFETY: every invocation supplies a complete 64-byte block.
-        let mut m = unsafe {
-            [
-                vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p))),
-                vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p.add(16)))),
-                vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p.add(32)))),
-                vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p.add(48)))),
-            ]
-        };
+        let groups: [[[u8; 4]; 4]; 4] = bytemuck::cast(*data);
+        let mut m: [uint32x4_t; 4] = groups.map(|words| bytemuck::cast(words.map(u32::from_be_bytes)));
         // Two round-constant buffers, consumed two groups after being produced.
-        // SAFETY: K contains all 64 round constants.
-        let mut tmp =
-            unsafe { [vaddq_u32(m[0], vld1q_u32(K.as_ptr())), vaddq_u32(m[1], vld1q_u32(K.as_ptr().add(4)))] };
+        let mut tmp = [vaddq_u32(m[0], k[0]), vaddq_u32(m[1], k[1])];
         for g in 0..16usize {
             let t = tmp[g & 1];
             // Groups 0..12 schedule the words used four groups later.
@@ -261,24 +247,15 @@ unsafe fn sha256_arm(msg: &[u8]) -> [u8; 32] {
             // Prepare the constant buffer for the group two ahead (until then).
             if g < 14 {
                 let cur = g & 3;
-                // SAFETY: g < 14 keeps this four-word load within K.
-                let constants = unsafe { vld1q_u32(K.as_ptr().add((g + 2) * 4)) };
-                tmp[g & 1] = vaddq_u32(m[(cur + 2) & 3], constants);
+                tmp[g & 1] = vaddq_u32(m[(cur + 2) & 3], k[g + 2]);
             }
         }
         *state0 = vaddq_u32(*state0, abcd);
         *state1 = vaddq_u32(*state1, efgh);
     };
 
-    for_each_block(msg, |data| block(&mut state0, &mut state1, data.as_ptr()));
-
-    let mut h = [0u32; 8];
-    // SAFETY: h contains both complete 128-bit lanes.
-    unsafe {
-        vst1q_u32(h.as_mut_ptr(), state0);
-        vst1q_u32(h.as_mut_ptr().add(4), state1);
-    }
-    digest_bytes(&h)
+    for_each_block(msg, |data| block(&mut state0, &mut state1, data));
+    digest_bytes(&bytemuck::cast([state0, state1]))
 }
 
 #[cfg(test)]

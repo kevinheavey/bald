@@ -61,7 +61,36 @@ theorem scrambling (a s : Block) :
   apply (spec_ok _).mpr
   exact ⟨rfl, rfl⟩
 
+private theorem wrappedIndex {s first line modulus : Nat}
+    (hs : s < modulus) (hf : first + line < modulus) :
+    (s + (modulus - first)) % modulus = line ↔ s = first + line := by
+  by_cases h : s < first
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+  · rw [show s + (modulus - first) = s - first + modulus by omega,
+        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+    omega
+
+/-- Given the 64-byte suffix checked by copy_hash, every complete copy line
+has a unique stripe before the overlapping final hash stripe. No earlier
+stripe can wrap around and select that line. -/
+theorem copyCoverage (start stripe size : Std.Usize) (lines line : Nat)
+    (fits : start.val + 64 * lines + 64 ≤ size.val) (valid : line < lines) :
+    copy_line start stripe ⦃ i =>
+      (start.val + 63) / 64 + line < (size.val - 1) / 64 ∧
+      (i.val = line ↔ stripe.val = (start.val + 63) / 64 + line) ⦄ := by
+  unfold copy_line
+  apply spec_bind (core.num.Usize.div_ceil.spec_bounds start 64#usize (by scalar_tac))
+  intro first h
+  have h64 : (64#usize).val = 64 := by scalar_tac
+  rw [h64] at h
+  have heq : first.val = (start.val + 63) / 64 := by omega
+  simp only [spec_ok, core.num.Usize.wrapping_sub_val_eq, UScalar.size_def, heq]
+  refine ⟨by omega, wrappedIndex stripe.hBounds ?_⟩
+  exact Nat.lt_trans (show (start.val + 63) / 64 + line < size.val by omega) size.hBounds
+
 #print axioms accumulation
 #print axioms scrambling
+#print axioms copyCoverage
 
 end Xxh
