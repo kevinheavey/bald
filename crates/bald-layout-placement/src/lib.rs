@@ -684,8 +684,9 @@ impl LldSegments {
         lld.then_some(Self { rosegment, relro, xosegment: true })
     }
 
-    pub fn with_xosegment(self, _enabled: bool) -> Self {
-        self
+    /// Without `--xosegment` (lld's default) execute-only sections join readable code.
+    pub fn with_xosegment(self, xosegment: bool) -> Self {
+        Self { xosegment, ..self }
     }
     /// Whether the next permissions require a new LOAD.
     pub fn breaks(self, lead: u32, next: u32) -> bool {
