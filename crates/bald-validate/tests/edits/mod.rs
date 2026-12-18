@@ -197,13 +197,13 @@ fn generated_publications() {
 #[test]
 #[ignore = "requires GCC, glibc, Bald with test hooks and link_snapshot"]
 fn interrupted_and_missing_commits() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = crate::hosted::cache_tempdir();
     let dir = tmp.path();
     compile(dir, 0, Some(ORIGINAL));
     let args = publication_args(dir, false, &["left.o", "right.o"]);
     let cold = publish(dir, &args, "startup");
     let mut history = HostedHistory::start(&cold).unwrap();
-    let cache = bald_default_cache::default_cache_path(&dir.join("libdemo.so")).unwrap();
+    let cache = beside_cache(dir);
     let stale = fs::read(&cache).unwrap();
     let run = client_at(&cold);
     for (step, n) in [4, 9, 14, 18, 24].into_iter().enumerate() {
@@ -420,10 +420,10 @@ int main(int argc, char **argv){{
 #[test]
 #[ignore = "requires GCC, glibc, prlimit, Bald and link_snapshot"]
 fn failed_write_with_foreign_cache() {
-    let a = tempfile::tempdir().unwrap();
-    let b = tempfile::tempdir().unwrap();
+    let a = crate::hosted::cache_tempdir();
+    let b = crate::hosted::cache_tempdir();
     let dir = a.path();
-    let cache = |dir: &Path| bald_default_cache::default_cache_path(&dir.join("libdemo.so")).unwrap();
+    let cache = beside_cache;
     let build = |path: &Path, n| {
         compile(path, n, Some(ORIGINAL));
         let args = publication_args(path, false, &["left.o", "right.o"]);
@@ -460,4 +460,10 @@ fn failed_write_with_foreign_cache() {
     let restart = publish(dir, &args, "null-link");
     assert!(recovered.image == restart.image);
     history.validate(&restart).unwrap();
+}
+
+/// The relink cache of `libdemo.so` in a directory marked as a cache
+/// (`hosted::cache_tempdir`): beside the output, as Bald keeps it there.
+fn beside_cache(dir: &Path) -> std::path::PathBuf {
+    dir.join(".libdemo.so.bald-cache.d").join("libdemo.so.bald-cache")
 }

@@ -22847,7 +22847,6 @@ name = "bald-validate"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bald-default-cache",
  "bald-validate-application",
  "bald-validate-archive",
  "bald-validate-bindings",
@@ -22957,7 +22956,6 @@ dependencies = [
 name = "bald-validate-capture"
 version = "0.1.0"
 dependencies = [
- "bald-par",
  "bald-validate-invocation",
  "rustix",
  "serde",

@@ -20,7 +20,7 @@ CASES = (
      'outside(load, tls).ok_or("invalid moved TLS mapping")?.into_iter().take(1)'),
     ("history/src/data.rs", "placement/retirement", "old.get(range) == Some(gap)", "old.get(range).is_some()"),
     ("placement/src/lib.rs", "placement/retirement", "if cursor > start {", "if cursor > start + 1 {"),
-    ("icf/src/relation.rs", "icf/partitions", "i128::from(r.addend)", "0"),
+    ("icf/src/relation.rs", "icf/partitions", "i128::from(value) + i128::from(r.addend)", "i128::from(value) + 0"),
     ("report/src/lib.rs", "report/lib", '"unwind" => c.checks.unwind', '"unwind" => true'),
 )
 

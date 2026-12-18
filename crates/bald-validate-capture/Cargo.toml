@@ -20,5 +20,4 @@ sha2 = "0.11"
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
-bald-par.workspace = true
 tempfile.workspace = true

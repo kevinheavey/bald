@@ -12,14 +12,20 @@ use std::path::Path;
 /// writing stays open in the child until its exec, and that late close
 /// reaches a capture's watch as a write. Fixture writes and spawns exclude
 /// each other; `Command::spawn` returns once the child has exec'd.
-static FORK: bald_par::Mutex<()> = bald_par::Mutex::new(());
+#[expect(clippy::disallowed_types, reason = "validator crates do not depend on Bald's crates, bald_par included")]
+static FORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn write(path: impl AsRef<Path> + Send, data: impl AsRef<[u8]> + Send) -> std::io::Result<()> {
-    FORK.with(|_| fs::write(path, data))
+fn forking<R>(f: impl FnOnce() -> R) -> R {
+    let _held = FORK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f()
+}
+
+fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    forking(|| fs::write(path, data))
 }
 
 fn spawn(command: &mut std::process::Command) -> std::process::Child {
-    FORK.with(|_| command.spawn()).unwrap()
+    forking(|| command.spawn()).unwrap()
 }
 
 fn hash(bytes: &[u8]) -> String {
@@ -672,7 +678,7 @@ fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
         fs::create_dir(&moved).unwrap();
         for entry in fs::read_dir(saved).unwrap() {
             let entry = entry.unwrap();
-            FORK.with(|_| fs::copy(entry.path(), moved.join(entry.file_name()))).unwrap();
+            forking(|| fs::copy(entry.path(), moved.join(entry.file_name()))).unwrap();
         }
         source.close().unwrap();
         let cmd = replay(&moved, &pin).unwrap().invocation;
