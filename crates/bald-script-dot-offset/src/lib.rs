@@ -165,6 +165,8 @@ impl<'a> Bases<'a> {
             // `--defsym` gives "the absolute address given by expression".
             Expr::LoadAddr(_) | Expr::Absolute(_) | Expr::CommandLine(_) => Base::Absolute,
             Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) => Self::located(self.base(a, scope)?),
+            // ld.lld's ASSERT yields `.`, a place, not its condition.
+            Expr::Assert(..) if self.env.lld() => Self::here(scope),
             Expr::Assert(a, _) => self.base(a, scope)?,
             Expr::Bin(op, a, b) => {
                 let l = self.base(a, scope)?;

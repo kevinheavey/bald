@@ -8728,3 +8728,19 @@ fn lld_now_protects_a_renamed_got_plt_host() {
     let (_, addr, size) = table.iter().find(|(n, ..)| n == ".mygot").unwrap().clone();
     assert!(field(2) + field(5) >= addr + size, "{headers}");
 }
+
+/// ld.lld's ASSERT yields `.`, so `. = ASSERT(...)` inside a section leaves
+/// the counter where it is. Bald took the address as an offset from the
+/// section start and moved `.` past it.
+#[test]
+fn lld_dot_assert_in_a_section_keeps_the_counter() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", ".globl _start\n.text\n_start: ret\n");
+    let exe = link_ok(
+        &t,
+        "dot_assert",
+        "SECTIONS { . = 0x1000; .text : { *(.text) } .chk : { . = ASSERT(1, \"never\"); after = .; } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    assert_eq!(sym(&exe, "after"), 0x1001);
+}
