@@ -3155,6 +3155,12 @@ steps, incremental ÷ full 1.073):
   name as it is before the object (`hash_named`). On the replayed closure
   refusal, `relink-check` went from 41 to 21 ms and its faults from 52k
   to 12k.
+  Paired typst series (75 steps, against the build before it): incremental
+  total 13.54 s against 14.27 s (0.949; median step 0.971), full arms
+  within 0.6%, outputs equal at every step. Incremental ÷ full went from
+  1.070 to 1.010. Cheaper attempts kept the ledger from pausing: 21 links
+  patched (median 119 ms) against the baseline's 3, which spent 34 links
+  paused because patches had lost.
 Replay harness: `~/bald-bench.noindex/replay` (outside Git) keeps each
 captured link's inputs and arguments (a linker stand-in, `wrap.py`)
 and links one capture incrementally, then the next. It must wait about
