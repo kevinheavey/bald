@@ -112,9 +112,9 @@ fn deferred_archive_hash_never_reads_the_input_after_its_successful_copy() {
         );
         return;
     }
-    unsafe extern "C" {
-        fn mprotect(address: *mut std::ffi::c_void, len: usize, protection: i32) -> i32;
-    }
+    use nix::sys::mman::{ProtFlags, mprotect};
+    use std::ptr::NonNull;
+
     for bsd in [false, true] {
         let original = archive_bytes(&object((6 << 20) + 13), bsd);
         let expected = probe_hash(&original);
@@ -127,18 +127,14 @@ fn deferred_archive_hash_never_reads_the_input_after_its_successful_copy() {
         let mut image = vec![0; source.len()];
         assert!(plans.copy_deferred(&input[source.clone()], &mut image, 4096));
         assert!(plans.has_deferred());
-        let address = input.as_ptr() as *mut std::ffi::c_void;
+        let address = NonNull::new(input.as_ptr().cast_mut()).unwrap().cast();
         // SAFETY: this child exclusively owns an anonymous, page-aligned mapping.
         // Publication must read only captured metadata and the private output;
         // PROT_NONE turns any accidental mapped-input read into a child failure.
-        unsafe {
-            assert_eq!(mprotect(address, input.len(), 0), 0);
-        }
+        unsafe { mprotect(address, input.len(), ProtFlags::PROT_NONE) }.unwrap();
         plans.hash_output(&image, 4096);
         // SAFETY: restore read/write access on the same exclusively owned mapping.
-        unsafe {
-            assert_eq!(mprotect(address, input.len(), 3), 0);
-        }
+        unsafe { mprotect(address, input.len(), ProtFlags::PROT_READ | ProtFlags::PROT_WRITE) }.unwrap();
         assert_eq!(digest.unwrap_or_else(|| panic!("copied digest")), expected);
         assert_eq!(image.as_slice(), &original[source]);
         assert!(archive::members(&input, expected).is_some());

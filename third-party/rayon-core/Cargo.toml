@@ -92,3 +92,8 @@ version = "1.0"
 
 [target."cfg(unix)".dev-dependencies.libc]
 version = "0.2"
+
+[target."cfg(unix)".dev-dependencies.nix]
+version = "0.32.0"
+default-features = false
+features = ["resource", "time"]

@@ -16,6 +16,14 @@ fn force_stack_overflow(depth: u32) {
 
 #[cfg(unix)]
 fn disable_core() {
+    #[cfg(not(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku")))]
+    {
+        use nix::sys::resource::{setrlimit, Resource};
+        let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
+    }
+    // nix omits sys::resource on these targets.
+    #[cfg(any(target_os = "redox", target_os = "fuchsia", target_os = "solaris", target_os = "haiku"))]
+    // SAFETY: the initialized limit remains valid throughout the call.
     unsafe {
         libc::setrlimit(libc::RLIMIT_CORE, &libc::rlimit { rlim_cur: 0, rlim_max: 0 });
     }

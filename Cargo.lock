@@ -6041,6 +6041,7 @@ dependencies = [
  "bald-test-support-base",
  "bytemuck",
  "memmap2",
+ "nix",
  "tempfile",
  "twox-hash",
 ]

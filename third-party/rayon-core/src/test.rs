@@ -461,10 +461,9 @@ mod gate_review {
     #[cfg(unix)]
     fn nested_wait_does_not_spin() {
         fn thread_cpu() -> f64 {
-            // SAFETY: clock_gettime fills the timespec it is given.
-            let mut time: libc::timespec = unsafe { std::mem::zeroed() };
-            unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
-            time.tv_sec as f64 + time.tv_nsec as f64 / 1e9
+            use nix::time::{clock_gettime, ClockId};
+            let time = clock_gettime(ClockId::from_raw(libc::CLOCK_THREAD_CPUTIME_ID)).unwrap();
+            time.tv_sec() as f64 + time.tv_nsec() as f64 / 1e9
         }
         let gate = Arc::new(WorkerGate::new(|| {}));
         let pool = Arc::new(ThreadPoolBuilder::new().num_threads(2).worker_gate(Some(gate)).build().unwrap());
