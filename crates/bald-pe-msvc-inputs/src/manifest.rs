@@ -124,7 +124,7 @@ impl Manifest {
             b'G'
         } else if bald_coff_archive::is_short_import(bytes) && bytes.get(18).is_some_and(|ty| ty & 3 == 0) {
             b'M'
-        } else if self.data[3] == b'6' && !eager && bald_coff::is_coff(bytes) {
+        } else if self.data[3] == b'6' && !eager && offset != 0 && bald_coff::is_coff(bytes) {
             // Send only the index for lazy native COFF. The driver
             // supplies directives and references on actual selection.
             b'P'
@@ -150,7 +150,9 @@ impl Manifest {
                     // A library's index names only one copy of a COMDAT.
                     // A different selected member can also call its own
                     // copy. Report those definitions once we select it.
-                    if !defined || eager {
+                    // /START-LIB objects have no archive index. Their
+                    // own external symbols provide the lazy definitions.
+                    if !defined || eager || offset == 0 {
                         self.symbol(if defined { b'D' } else { b'R' }, obj.symbol_name(sym))?;
                     }
                 } else if sym.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
@@ -163,6 +165,16 @@ impl Manifest {
                     self.data.push(u8::try_from(search)?);
                 }
             }
+        }
+        Ok(())
+    }
+
+    pub fn lazy(&mut self, index: usize, data: &[u8], names: &mut &[u8]) -> Result<()> {
+        let ir = bald_coff_archive::is_msvc_gl(data);
+        ensure!(ir || bald_coff::is_coff(data), "expected a COFF or MSVC /GL object in /start-lib");
+        self.unit(index, 0, data, false)?;
+        if ir {
+            index_names(names, |name| self.definition(name))?;
         }
         Ok(())
     }
@@ -192,6 +204,19 @@ impl Manifest {
     pub fn finish(mut self) -> Vec<u8> {
         self.data.push(b'!');
         self.data
+    }
+}
+
+/// Byte names grouped by input order. An empty name ends a group.
+pub fn index_names(data: &mut &[u8], mut add: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    loop {
+        let n = data.iter().position(|&b| b == 0).context("truncated /GL symbol index")?;
+        let (name, rest) = data.split_at(n + 1);
+        *data = rest;
+        if n == 0 {
+            return Ok(());
+        }
+        add(&name[..n])?;
     }
 }
 

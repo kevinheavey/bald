@@ -24,6 +24,7 @@ pub fn classify(data: &[u8], machine: &mut Option<u16>) -> Result<Kind> {
 #[derive(Default)]
 pub struct Selection {
     pub members: Vec<(usize, Vec<u8>)>,
+    pub objects: Vec<usize>,
     pub required: Vec<Vec<u8>>,
     pub import_roots: Vec<String>,
     pub optional: Vec<Vec<u8>>,
@@ -56,6 +57,11 @@ pub fn promote(mut records: &[u8], inputs: &[&[u8]], kinds: &mut [Kind]) -> Resu
                 out.import_roots.push(format!("/include:__imp_{name}"));
             }
             out.required.push(name.to_vec());
+            continue;
+        }
+        if offset == 0 {
+            ensure!(inputs.get(i).is_some_and(|data| bald_coff::is_coff(data)), "invalid C2 object selection");
+            out.objects.push(i);
             continue;
         }
         ensure!(files.entry(i).or_default().insert(offset), "duplicate C2 archive selection");

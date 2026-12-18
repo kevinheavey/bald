@@ -841,13 +841,16 @@ def main():
                 directory = root / "definitions"
                 directory.mkdir()
                 definition_links(directory, tools, driver, env, run, verify_pe, compile_units)
-                from msvc_ltcg_libraries import library_links, optional_links
+                from msvc_ltcg_libraries import lazy_links, library_links, optional_links
                 directory = root / "libraries"
                 directory.mkdir()
                 library_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 directory = root / "optional"
                 directory.mkdir()
                 optional_links(directory, tools, driver, env, run, verify_pe, compile_units)
+                directory = root / "lazy"
+                directory.mkdir()
+                lazy_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 from msvc_ltcg_incremental import incremental_links
                 directory = root / "incremental"
                 directory.mkdir()

@@ -100,6 +100,11 @@ impl Ptr {
         self.release();
         Ok(out)
     }
+    fn symbols(self, token: *const c_void) -> Result<Self> {
+        let mut symbols = Self::NULL;
+        call!(self,5,&mut symbols=>&mut Ptr,token=>*const c_void);
+        symbols.checked()
+    }
     fn name(self, slot: usize) -> Result<Rc<[u8]>> {
         self.get(slot)?.bytes(|data| Rc::from(trim(data)))
     }
@@ -204,6 +209,34 @@ impl Compilation {
         Ok(())
     }
 
+    fn open(
+        &mut self,
+        handler: Ptr,
+        unit: &Unit,
+        originals: Option<Originals<'_>>,
+        dir: &Path,
+    ) -> Result<(Ptr, *const c_void)> {
+        // Keep the path and any read guard through code generation. Each
+        // selected archive member uses its original offset in the same file.
+        let source = match self.paths.entry(unit.input) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(source::Source::open(dir, originals, unit)?)
+            }
+        };
+        let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
+        self.type_server |= unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
+        let path = source.path.as_ptr();
+        let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
+        if self.debug {
+            self.symbols.module(token)?;
+        }
+        let mut object = Ptr::NULL;
+        call!(handler,11,path=>*const u16,self.machine=>u16,unit.offset=>u32,unit.size=>u32,
+            token=>*const c_void,0=>u32,&mut object=>&mut Ptr,&mut 0=>&mut u32);
+        Ok((object.checked()?, token))
+    }
+
     fn select(
         &mut self,
         handler: Ptr,
@@ -221,24 +254,8 @@ impl Compilation {
         if !unit.ir {
             return Ok(());
         }
-        // Keep the path and any read guard through code generation. Each
-        // selected archive member uses its original offset in the same file.
-        let source = match self.paths.entry(unit.input) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                entry.insert(source::Source::open(dir, originals, unit)?)
-            }
-        };
-        let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
-        self.type_server |= unit.check_producer(bytes.context("missing /GL input")?, self.version)?;
-        let path = source.path.as_ptr();
-        let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
-        if self.debug {
-            self.symbols.module(token)?;
-        }
-        call!(handler,11,path=>*const u16,self.machine=>u16,unit.offset=>u32,unit.size=>u32,
-            token=>*const c_void,0=>u32,object=>&mut Ptr,&mut 0=>&mut u32);
-        object.checked()?;
+        let token;
+        (*object, token) = self.open(handler, unit, originals, dir)?;
         let mut options = Ptr::NULL;
         call!(*object,8,&mut options=>&mut Ptr,token=>*const c_void);
         if !options.is_null() {
@@ -249,9 +266,7 @@ impl Compilation {
                 graph.directives(text)
             })??;
         }
-        let mut symbols = Ptr::NULL;
-        call!(*object,5,&mut symbols=>&mut Ptr,token=>*const c_void);
-        symbols.checked()?;
+        let symbols = object.symbols(token)?;
         while let Some(symbol) = symbols.next()? {
             let kind = symbol.value(7)?;
             let mut key = ptr::null();
@@ -302,13 +317,23 @@ const IMAGE_ID: Guid = Guid([0xb0, 0x0b, 0x47, 0xa9, 0x1f, 0x91, 0xd1, 0x11, 0xa
 const PROGRESS_ID: Guid =
     Guid([0x95, 0x14, 0xc2, 0xc0, 0x42, 0x76, 0x6b, 0x4e, 0x81, 0x81, 0x94, 0xca, 0x77, 0x89, 0xb2, 0x41]);
 
+pub(super) fn index(dir: &Path, manifest: &[u8]) -> Result<()> {
+    let mut records = Vec::new();
+    let mut resolver = bald_c2_inputs::resolver::Companion(dir);
+    generate(dir, manifest, &mut resolver, &mut |_| {}, Some(&mut records))?;
+    std::fs::write(dir.join("index.c2"), records)?;
+    Ok(())
+}
+
 pub(super) fn generate(
     dir: &Path,
     manifest: &[u8],
     resolver: &mut dyn Resolver,
     phase: &mut dyn FnMut(&'static str),
+    index: Option<&mut Vec<u8>>,
 ) -> Result<super::Generated> {
     let mut inputs = Inputs::parse(manifest)?;
+    ensure!(index.is_none() || !inputs.incremental, "invalid C2 index mode");
     let machine = inputs.machine;
     let dll = super::compiler(machine)?;
     let (handler, version) = loader::load(&dll, machine)?;
@@ -341,9 +366,30 @@ pub(super) fn generate(
     }
     let argv: Vec<_> = options.iter().map(|s| s.as_ptr()).collect();
     call!(handler,4,&HOST=>&Host,0=>u32,argv.len() as u32=>u32,argv.as_ptr()=>*const *const u16);
-    let mut graph = Graph::new(&inputs, minor < 36)?;
     let debug = inputs.debug;
     let mut job = Compilation { machine, version, gc: inputs.gc, debug, ..Compilation::default() };
+    if let Some(records) = index {
+        // No references, directives or code generation. Each unit's names
+        // are terminated by an empty record, including units with no exports.
+        for (i, unit) in inputs.units.iter().enumerate() {
+            ensure!(unit.ir && unit.offset == 0 && unit.input as usize == i, "invalid /GL index input");
+            let (obj, token) = job.open(handler, unit, None, dir)?;
+            let symbols = obj.symbols(token)?;
+            while let Some(symbol) = symbols.next()? {
+                if matches!(symbol.value(7)?, 2 | 4) {
+                    let name = symbol.name(6)?;
+                    ensure!(!name.is_empty(), "empty /GL external name");
+                    records.extend_from_slice(&name);
+                    records.push(0);
+                }
+                symbol.release();
+            }
+            symbols.release();
+            records.push(0);
+        }
+        return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
+    }
+    let mut graph = Graph::new(&inputs, minor < 36)?;
     let mut object = Ptr::NULL;
     let mut start = 0;
     loop {

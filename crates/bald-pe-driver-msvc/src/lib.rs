@@ -79,6 +79,19 @@ pub fn prepare<'a>(
     }
 }
 
+/// An indexed library needs no worker, even when it contains /GL.
+fn lazy_index<'a>(work: &Path, machine: u16, mut objects: impl Iterator<Item = &'a [u8]>) -> Result<Vec<u8>> {
+    let Some(first) = objects.next() else { return Ok(Vec::new()) };
+    let dir = tempfile::Builder::new().prefix("index-").tempdir_in(work)?;
+    let mut requests = Manifest::new(machine, false, true, false);
+    requests.automatic(false, true);
+    for (i, data) in std::iter::once(first).chain(objects).enumerate() {
+        requests.unit(i, 0, data, true)?;
+        fs::write(dir.path().join(format!("{i}.obj")), data)?;
+    }
+    bald_c2_driver::index(dir.path(), &requests.finish())
+}
+
 #[cold]
 fn generate<'a>(
     (par, context): (&bald_par::Par, &InputContext<'a>),
@@ -243,16 +256,31 @@ fn generate<'a>(
         cmd.args(&pe.directives);
         (None, Some(cmd))
     };
+    let lazy = modes.iter().any(|mode| mode.lazy);
+    let names = if lazy {
+        ensure!(direct && link.is_none(), "/start-lib requires the automatic MSVC LTCG backend");
+        let inputs = datas
+            .iter()
+            .zip(modes.iter())
+            .filter_map(|(&data, mode)| (mode.lazy && bald_coff_archive::is_msvc_gl(data)).then_some(data));
+        lazy_index(work.path(), machine, inputs)?
+    } else {
+        Vec::new()
+    };
+    let mut index = names.as_slice();
     // LINK needs every input. In-process C2 opens files during selection.
     // A companion requests staging only if one is actually needed.
     let mut files = String::new();
     let mut eager = false;
     for (i, ((data, mode), kind)) in datas.iter().zip(modes.iter()).zip(&kinds).enumerate() {
-        ensure!(!mode.lazy, "MSVC LTCG does not support /start-lib");
+        let library = is_archive(data);
         if let Some(graph) = &mut manifest {
+            if mode.lazy && !library {
+                graph.lazy(i, data, &mut index)?;
+                continue;
+            }
             graph.input(i, data, mode.whole)?;
         }
-        let library = is_archive(data);
         eager |= (!library || mode.whole) && !matches!(kind, Kind::Native);
         if direct {
             continue;
@@ -265,6 +293,7 @@ fn generate<'a>(
         files.push_str(&name);
         files.push('\n');
     }
+    ensure!(index.is_empty(), "trailing /GL symbol index records");
     let (generated, selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
             par,
@@ -280,7 +309,7 @@ fn generate<'a>(
             inputs: (paths, datas, modes, cache),
             kinds: &mut kinds,
         };
-        let result = bald_c2::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
+        let result = bald_c2_driver::generate(work.path(), &graph.finish(), link, &mut resolver, phase)?;
         let selected = promote(&result.selection, datas, &mut kinds)?;
         (result.object, selected, Vec::new(), result.owners)
     } else {
@@ -315,7 +344,11 @@ fn generate<'a>(
     } else {
         ensure!(!eager, "MSVC LTCG did not produce generated.iobj");
     }
-    if generated.is_none() && selected.members.is_empty() && selected.required.is_empty() {
+    for i in selected.objects {
+        ensure!(modes[i].lazy, "C2 selected a non-lazy object");
+        modes[i].lazy = false;
+    }
+    if !lazy && generated.is_none() && selected.members.is_empty() && selected.required.is_empty() {
         return Ok(Prepared::default());
     }
     for (i, members) in selected.members {

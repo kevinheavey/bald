@@ -260,6 +260,16 @@ is harmless. When an optional request selects an IR member, Bald keeps
 the selected symbol alive through both C2 and final section GC. The
 legacy helper and explicit LINK backends require exact `/include` names.
 
+The automatic backend accepts mixed native and `/GL` objects between
+`/start-lib` and `/end-lib`. Bald reads external names from native COFF
+and asks C2 for the definitions of all lazy IR objects in one worker.
+C2 registers an input with its process as it reads the symbols, so this
+scan runs separately from code generation. Only selected members can
+supply directives or code. When several members define the same symbol,
+the first matching member in input order wins. Ordinary indexed libraries
+and groups containing only native objects skip this worker. The legacy
+helper and explicit LINK backends do not accept these groups with LTCG.
+
 The backend reports native overrides by input number and member offset.
 Bald validates the offsets and splits those members out of the lazy
 archive. When a weak default cannot satisfy an independent reference,
@@ -307,9 +317,9 @@ accepts bigobj input and can generate bigobj debug objects per module.
   Windows linker. The Wine companion isolates C2 in its own process.
   There is no automatic fallback to LINK.
 - The selection pass handles ordinary indexed libraries, mixed archives,
-  `/wholearchive`, local exports and includes. Thin archives and
-  `/start-lib` are unsupported. The selection
-  pass can reject competing IR definitions with unusual COMDAT policies.
+  `/wholearchive`, `/start-lib`, local exports and includes. Thin archives
+  are unsupported. The selection pass can reject competing IR definitions
+  with unusual COMDAT policies.
   Coverage of CRT startup, delayed imports and C++ runtime libraries is
   most extensive on x64.
 - The COFF writer stores long section and symbol names in one string

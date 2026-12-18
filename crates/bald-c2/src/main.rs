@@ -3,6 +3,9 @@
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn main() -> anyhow::Result<()> {
     use std::fs;
+    if std::env::args_os().skip(1).eq([bald_c2::INDEX_WORKER]) {
+        return bald_c2::index_worker();
+    }
     anyhow::ensure!(std::env::args_os().skip(1).eq(["@inputs.c2"]), "expected Bald's staged inputs");
     let dir = std::env::current_dir()?;
     let mut resolver = bald_c2_inputs::resolver::Companion(&dir);

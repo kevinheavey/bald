@@ -104,3 +104,45 @@ def optional_links(directory, tools, driver, env, run, verify_pe, compile_units)
                 if present != wanted:
                     raise RuntimeError(f"{entry} {library} {opts}: expected {wanted}, found {present}")
     print("Optional includes, globs and retained C2 definitions passed")
+
+
+def lazy_links(directory, tools, driver, env, run, verify_pe, compile_units):
+    call = "int bridge(void); int entry(void){return bridge()+1;}"
+    bridge = "int answer(void); int bridge(void){return answer()+2;}"
+    sources = {
+        "call": call, "native": call, "ir": bridge, "middle": bridge,
+        "first": "int answer(void){return 39;}",
+        "second": "int answer(void){return 58;}",
+        "plain": "int answer(void){return 15;}",
+        "start": "int entry(void){return 42;}",
+        "empty": "static int local(void){return 9;}",
+        "plugin": "int keep(void){return 5;}",
+        "poison": '#pragma comment(lib,"missing-lazy")\nint never(void){return 0;}',
+        "bad": "int missing(void); int dead(void){return missing();}",
+    }
+    compile_units(directory, tools, env, sources, set(sources) - {"native", "middle", "plain", "bad", "start"})
+    flags = ["/nologo", "/entry:entry", "/subsystem:console", "/incremental:no", "/opt:ref,noicf"]
+    unused = ["empty.obj", "poison.obj", "bad.obj", "plugin.obj"]
+
+    def check(name, result, inputs, extra=()):
+        # Also check implicit detection when all /GL inputs are lazy.
+        cmd = [arg for arg in driver if arg != "/ltcg" or not name.startswith("native")]
+        exe = directory / (name + ".exe")
+        run(directory, [*cmd, *flags, f"/out:{exe.name}", f"/map:{name}.map", *inputs, *extra], env)
+        verify_pe(exe)
+        run(directory, [exe], env, result)
+        symbols = (directory / (name + ".map")).read_bytes()
+        if (b" keep " in symbols) != bool(extra) or any(n in symbols for n in (b" never ", b" dead ")):
+            raise RuntimeError(f"{name}: unexpected lazy definitions")
+
+    for entry in ("call", "native"):
+        for middle in ("ir", "middle"):
+            key = entry + "-" + middle
+            group = [entry + ".obj", "/start-lib", middle + ".obj", *unused]
+            check(key, 42, [*group, "first.obj", "second.obj", "/end-lib"])
+            check(key + "-order", 61, [*group, "second.obj", "first.obj", "/end-lib"])
+            check(key + "-opt", 18, [*group, "plain.obj", "first.obj", "/end-lib"], ["/includeoptional:keep"])
+    check("native-unused", 42, ["start.obj", "/start-lib", *unused, "/end-lib"])
+    check("split", 42, ["/start-lib", "first.obj", "/end-lib", "call.obj",
+                        "/start-lib", "middle.obj", *unused, "/end-lib"], ["/includeglob:k*"])
+    print("Lazy groups preserved selection order, duplicate definitions, includes and transitive references")

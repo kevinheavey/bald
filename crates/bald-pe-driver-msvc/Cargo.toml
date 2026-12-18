@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-c2.workspace = true
+bald-c2-driver.workspace = true
 bald-c2-inputs.workspace = true
 bald-pe-driver-directives.workspace = true
 bald-pe-driver-paths.workspace = true

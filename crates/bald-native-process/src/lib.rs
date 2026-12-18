@@ -96,6 +96,14 @@ fn run<const PE_FRONTEND: bool>(
         bald_execution::set_process_maximum(maximum);
     }
     let argv: Vec<&str> = arguments.iter().collect();
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if isolated.is_none()
+        && argv == [bald_c2_driver::INDEX_WORKER]
+        && std::env::args_os().skip(1).eq([bald_c2_driver::INDEX_WORKER])
+    {
+        bald_c2_driver::index_worker().map_err(|e| CliFailure::categorized(ErrorKind::InvalidInput, e))?;
+        std::process::exit(0);
+    }
     if isolated.is_none()
         && let Some(result) = bald_lto_index::maybe_run_worker(&argv)
     {
