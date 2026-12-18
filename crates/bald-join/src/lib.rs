@@ -17,10 +17,22 @@ where
     if !serial {
         return par.join(first, second);
     }
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| first(par))) {
-        Ok(value) => (value, second(par)),
+    serial_with(&mut (), |()| first(par), |()| second(par))
+}
+
+/// Run both jobs in order, lending each exclusive access to the same state.
+/// As in `join`, run the second job even if the first panics and propagate
+/// the first panic if both do.
+#[inline]
+pub fn serial_with<T: ?Sized, X, Y>(
+    state: &mut T,
+    first: impl FnOnce(&mut T) -> X,
+    second: impl FnOnce(&mut T) -> Y,
+) -> (X, Y) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| first(state))) {
+        Ok(value) => (value, second(state)),
         Err(error) => {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| second(par)));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| second(state)));
             std::panic::resume_unwind(error)
         }
     }
@@ -79,6 +91,24 @@ mod tests {
             assert_eq!(result.unwrap_err().downcast_ref::<&str>(), Some(&"first"));
         }
     }
+    #[test]
+    fn serial_jobs_reborrow_the_same_slice_in_order() {
+        let mut bytes = [0, 0];
+        let results = super::serial_with(
+            &mut bytes[..],
+            |out| {
+                out[0] = 7;
+                out[1]
+            },
+            |out| {
+                out[1] = out[0] + 1;
+                out[1]
+            },
+        );
+        assert_eq!(results, (0, 8));
+        assert_eq!(bytes, [7, 8]);
+    }
+
     #[test]
     fn ordered_jobs_keep_result_positions_and_original_error_priority() {
         let events = bald_par::Mutex::new(Vec::new());

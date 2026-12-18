@@ -231,11 +231,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     let early_partials: Vec<EarlyPartial> =
         if early_digest { (0..boundary_chunk).map(|_| EarlyPartial::new(None)).collect() } else { Vec::new() };
 
-    let content_view = bald_parallel_write::SharedMut::new(content);
-    let dyn_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
-        // SAFETY: this arm writes only synthetic dynamic sections; REL
-        // addends, which may land in .eh_frame, are stored after the join.
-        let out = unsafe { content_view.as_mut_slice() };
+    let dyn_side = |par: &bald_par::Par, out: &mut [u8]| {
         let mut thunk_targets = Vec::new();
         if layout.target.arch.is_aarch64()
             && layout
@@ -248,7 +244,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             thunk_targets.sort_unstable();
             thunk_targets.dedup();
         }
-        let addends = write_dynamic(
+        write_dynamic(
             par,
             cache,
             out,
@@ -263,26 +259,12 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                 layout,
             },
             interp_path,
-        )?;
-        Ok(addends)
+        )
     };
-    // The unwind tables are disjoint from the dynamic sections, and on a
-    // large link they would otherwise be written after the copy is done
-    // (ClickHouse: 17 ms with nothing beside them).
-    let dyn_eh_side = |par: &bald_par::Par| -> Result<bald_output_plt::RelAddends> {
-        let eh_side = |par: &bald_par::Par| {
-            // SAFETY: this arm writes only the .eh_frame and .eh_frame_hdr sections.
-            let out = unsafe { content_view.as_mut_slice() };
-            write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
-        };
-        let (addends, eh) = bald_join::join(par, serial, dyn_side, |par| eh_side(par));
-        let addends = addends?;
-        eh?;
-        Ok(addends)
+    let eh_side = |par: &bald_par::Par, out: &mut [u8]| {
+        write_eh_frame(par, cache, mode.preserved_unwind, out, files, EhLayout::new(layout, resolution))
     };
-    let content_side = |par: &bald_par::Par| -> Result<()> {
-        // SAFETY: this arm owns input content and its padding ranges.
-        let out = unsafe { content_view.as_mut_slice() };
+    let content_side = |par: &bald_par::Par, out: &mut [u8]| {
         bald_output_content::write_content(
             par,
             bald_output_content::ContentRequest {
@@ -319,6 +301,41 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             },
             out,
         )
+    };
+    // Only concurrent section writers need to share the prefix. Once they
+    // join, the caller can use its original slice for addends and patches.
+    let write_sections = |par: &bald_par::Par, content: &mut [u8]| {
+        let (copied, (addends, eh)) = if serial {
+            bald_join::serial_with(
+                content,
+                |out| content_side(par, out),
+                |out| bald_join::serial_with(out, |out| dyn_side(par, out), |out| eh_side(par, out)),
+            )
+        } else {
+            // Keep the unwind tables alongside the copy (ClickHouse: 17 ms
+            // with nothing beside them if written afterwards).
+            let view = bald_parallel_write::SharedMut::new(content);
+            par.join(
+                |par| {
+                    // SAFETY: this arm owns input content and its padding ranges.
+                    content_side(par, unsafe { view.as_mut_slice() })
+                },
+                |par| {
+                    par.join(
+                        |par| {
+                            // SAFETY: this arm writes only synthetic dynamic sections.
+                            // REL addends that may land in .eh_frame wait for the join.
+                            dyn_side(par, unsafe { view.as_mut_slice() })
+                        },
+                        |par| {
+                            // SAFETY: this arm writes only .eh_frame and .eh_frame_hdr.
+                            eh_side(par, unsafe { view.as_mut_slice() })
+                        },
+                    )
+                },
+            )
+        };
+        (copied, addends.and_then(|addends| eh.map(|()| addends)))
     };
     let tail_side = |par: &bald_par::Par| {
         bald_output_tail::write_tail(
@@ -369,14 +386,12 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     bald_join::join(
                         par,
                         serial,
-                        |par| bald_join::join(par, serial, content_side, dyn_eh_side),
+                        |par| write_sections(par, content),
                         |par| Some(image_edits.prepare(par, files, resolution, layout, reuse.is_some())),
                     )
                 } else {
-                    (bald_join::join(par, serial, content_side, dyn_eh_side), None)
+                    (write_sections(par, content), None)
                 };
-                // SAFETY: the tail arm writes only at or past `symtab_off`.
-                let content = unsafe { content_view.as_mut_slice() };
                 // REL addends go in places the copy and GOT writers also fill:
                 // store them now, after both, so one write lands last.
                 let dyn_eh_res = dyn_eh_res.map(|addends| {
