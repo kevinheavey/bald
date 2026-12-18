@@ -521,13 +521,14 @@ impl<'link> LinkArena<'_, 'link> {
     /// malloc-free replacement for per-file `vec![fill; n]` tables that live
     /// for the rest of the link anyway.
     pub fn slice<T: Copy>(&mut self, len: usize, fill: T) -> &'link mut [T] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice: alignment above 8 unsupported");
-        }
-        let bytes = arena_array_size::<T>(len);
-        // SAFETY: `arena_array_size` proved that this element count is
-        // representable by a Rust slice.
-        unsafe { self.slice_trusted_len_impl(len, bytes, fill) }
+        self.slice_from_iter(len, std::iter::repeat(fill))
+    }
+
+    /// Reserve `capacity` slots and return only the prefix filled by `items`.
+    /// A borrowed iterator keeps any items beyond the capacity.
+    #[inline]
+    pub fn slice_from_iter<T: Copy>(&mut self, capacity: usize, items: impl Iterator<Item = T>) -> &'link mut [T] {
+        initialize(self.slice_uninit(capacity), items)
     }
 
     pub fn copy_slice<T: Copy>(&mut self, source: &[T]) -> &'link mut [T] {
@@ -542,27 +543,21 @@ impl<'link> LinkArena<'_, 'link> {
     /// `len * size_of::<T>()` must not exceed `MAX_ARENA_BYTES`.
     #[inline(always)]
     pub unsafe fn slice_trusted_len<T: Copy>(&mut self, len: usize, fill: T) -> &'link mut [T] {
-        const {
-            assert!(align_of::<T>() <= 8, "LinkArena::slice_trusted_len: alignment above 8 unsupported");
-        }
-        // SAFETY: required by this function's contract.
-        unsafe { self.slice_trusted_len_impl(len, len * size_of::<T>(), fill) }
+        // SAFETY: the caller guarantees that the allocation fits.
+        let slots = unsafe { self.slice_uninit_trusted_len(len) };
+        initialize(slots, std::iter::repeat(fill))
     }
+}
 
-    #[inline(always)]
-    unsafe fn slice_trusted_len_impl<T: Copy>(&mut self, len: usize, bytes: usize, fill: T) -> &'link mut [T] {
-        let bytes = self.state.alloc(self.storage, bytes);
-        // SAFETY: the arena hands out fresh, 8-byte-aligned (≥ align_of::<T>,
-        // checked above), never-reused memory of exactly the right size;
-        // every element is initialized before the slice is formed.
-        unsafe {
-            let ptr = bytes.as_mut_ptr().cast::<T>();
-            for i in 0..len {
-                ptr.add(i).write(fill);
-            }
-            std::slice::from_raw_parts_mut(ptr, len)
-        }
+#[inline(always)]
+fn initialize<T: Copy>(slots: &mut [MaybeUninit<T>], items: impl Iterator<Item = T>) -> &mut [T] {
+    let mut written = 0;
+    for (slot, item) in slots.iter_mut().zip(items) {
+        slot.write(item);
+        written += 1;
     }
+    // SAFETY: count completed writes, independent of the iterator's size hint.
+    unsafe { slots[..written].assume_init_mut() }
 }
 
 /// Collect a fallible indexed parallel map without rayon's unindexed

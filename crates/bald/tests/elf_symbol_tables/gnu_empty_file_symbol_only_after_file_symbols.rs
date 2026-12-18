@@ -21,3 +21,26 @@ fn gnu_empty_file_symbol_only_after_file_symbols() {
     assert_eq!(empty_file_symbols(&dir, ".globl f\nf: ret\n"), 0);
     assert_eq!(empty_file_symbols(&dir, ".file \"s.c\"\n.globl f\nf: ret\n"), 1);
 }
+
+#[test]
+fn synthesized_file_precedes_locals_across_parallel_chunks() {
+    use std::fmt::Write as _;
+    let dir = Dir::new("bald-synthesized-file");
+    let mut source = String::from(".text\n.globl _start\n_start: ret\n");
+    for i in 0..65537 {
+        writeln!(source, "item{i}: .byte 0").unwrap();
+    }
+    dir.assemble("items", &source);
+    for threads in ["--threads=1", "--threads=4"] {
+        dir.link("gnu", &[threads, "--no-incremental", "items.o", "-o", "out"]);
+        let text = dir.readelf(&["-sW", "out"]);
+        let mut symbols = text.lines().filter(|row| row.contains(" FILE ") || row.contains(" item"));
+        let file = symbols.next().unwrap();
+        assert!(file.contains(" FILE ") && file.ends_with(" items.o"), "{file}");
+        for i in 0..65537 {
+            let row = symbols.next().unwrap();
+            assert!(row.ends_with(&format!(" item{i}")), "{row}");
+        }
+        assert!(symbols.all(|row| !row.ends_with(" items.o")));
+    }
+}

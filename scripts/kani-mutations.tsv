@@ -37,7 +37,7 @@ ELF7	veneer-bins	between_returns_every_overlapping_bin	upper.saturating_sub(1).m
 ELF8	aarch64-auth-relr	partition_and_reservation_converge_or_fall_back	packed < self.packed	packed <= self.packed	settled == initial == packed && available >= required
 ELF9	elf-loongarch	flags_require_consensus	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	merged == Ok(bits)
 INIT1	parallel-write	marked_ordinals_publish_in_serial_order	words[words.len() - 1] >> (total % 64)	words[0] >> (total % 64)	accepted == distinct && usize::from(a.max(b).max(c)) < total
-INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	unsafe { out.write(base + index, None) };	if index != 0 { unsafe { out.write(base + index, None) }; }	self.1.get() == 15
+INIT10	layout-assign-symbols/collect.rs	collecting_two_chunks_initializes_even_on_error	Ok(record) => *slot = record,	Ok(record) => if index != 0 { *slot = record },	rows[i] == (active && present[i]).then_some(i)
 INIT11	layout-bin-merge-dedup/shard.rs	representative_results_expand_in_fragment_order	result_start[table_id] + offsets[sh] as usize	result_start[table_id] + offsets[0] as usize	unsafe { raw[i].assume_init() } != u32::MAX
 INIT12	layout-bin-merge-grouped/dedup.rs	empty_group_preserves_each_fragment_and_shard	grouped.frag_start[current as usize] + rec.fragment as usize	rec.fragment as usize	self.0[i].replace(Some(x)).is_none()
 INIT13	layout-dyn-info/dynsym/large.rs	two_runs_publish_each_hash_and_byte_once	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	slot.write(dynamic_symbol_hashes(name, policy.hash_style).into()); slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());	self.0.replace(value).is_none()
@@ -95,7 +95,7 @@ MAC5.read	macho-incr-image/access.rs	dirty_pages_observe_overlapping_writes_and_
 MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM1	parallel-write	three_parts_move_each_token_to_its_serial_position	for (slot, value) in slots.iter_mut().zip(part)	for (slot, value) in slots.iter_mut().skip(1).zip(part)	unsafe { output[probe].assume_init() } as usize == expected
 MEM10	ragged-table/dense.rs	dense_key_isolation	width > max_slots	width >= max_slots	slots.is_some() == a <= b && u128::from(b) < u128::from(a) + 3
-MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	write(i, source);	write(i.saturating_sub(1), source);	slot < total && origins[slot].is_none()
+MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	out.split_off_first_mut()	out.split_off_last_mut()	symbols[len] == Some((i, want))
 MEM3	input-relocations	installed_prefix_and_replacement_preserve_section_identity	slots[target] = self.len as u32;	slots[target] = (self.len - 1) as u32;	slots[section] == (i + 1) as u32
 MEM4	elf-crel/table.rs	both_vectors_publish_only_complete_tables	CompactDecode::NeedsFull => Ok(CompactDecode::NeedsFull),	CompactDecode::NeedsFull => Ok(CompactDecode::Complete(())),	matches!(result, Ok(CompactDecode::NeedsFull)) == fallback
 MEM5	pdb-type-index/offsets.rs	block_hints_partition_actual_records	(start, end, block)	(start, end.max(payload.len()), block)	result.is_some() == (first || second)

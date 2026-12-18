@@ -110,3 +110,48 @@ fn check_values(count: usize) {
         }
     }
 }
+
+#[test]
+fn lld_local_values_and_section_indices_follow_section_changes() {
+    use crate::support::Dir;
+    let dir = Dir::new("bald-local-section-switch");
+    dir.assemble(
+        "switch",
+        r#"
+        .text
+        .globl _start, data_base
+        _start:
+        first: .byte 0
+        second: .byte 0
+        .data
+        data_base:
+        third: .long 0
+        fourth: .long 0
+        .text
+        fifth: .byte 0
+        .data
+        sixth: .byte 0
+    "#,
+    );
+    let result = dir.bald(&["-flavor", "ld.lld", "--no-incremental", "switch.o", "-o", "image"]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let table = dir.readelf(&["-sW", "image"]);
+    let lookup = |name: &str| {
+        let fields: Vec<_> = table
+            .lines()
+            .find(|line| line.split_whitespace().last() == Some(name))
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        (u64::from_str_radix(fields[1], 16).unwrap(), fields[6])
+    };
+    let (text, code) = lookup("_start");
+    let (data, writable) = lookup("data_base");
+    assert_ne!(code, writable);
+    assert_eq!(lookup("first"), (text, code));
+    assert_eq!(lookup("second"), (text + 1, code));
+    assert_eq!(lookup("third"), (data, writable));
+    assert_eq!(lookup("fourth"), (data + 4, writable));
+    assert_eq!(lookup("fifth"), (text + 2, code));
+    assert_eq!(lookup("sixth"), (data + 8, writable));
+}

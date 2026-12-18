@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod prep;
 
 use anyhow::Result;
@@ -7,7 +9,7 @@ use bald_elf_abi::Sym;
 use bald_input_types::{InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
-use bald_parallel_write::{UninitVec, prefetch_ahead};
+use bald_parallel_write::prefetch_ahead;
 use bald_resolve_types::Global;
 
 pub type NamedSymbol<'link> = (Sym, &'link [u8]);
@@ -72,26 +74,38 @@ where
     const CCHUNK: usize = 4096;
     let len = if order.is_empty() { records.len() } else { order.len() };
     let chunks = SymbolChunks::<_, _, CCHUNK> { records, order, local };
+    // A single worker can classify each record just once. Keep references
+    // in input order until the two runs can be written to the final vector.
+    if !record_origins && (len <= CCHUNK || rayon::current_num_threads() == 1) {
+        let (locals, globals): (Vec<&T>, Vec<&T>) =
+            (0..len.div_ceil(CCHUNK)).flat_map(|c| chunks.entries(c)).partition(|&row| (chunks.local)(row));
+        let n_locals = locals.len();
+        let mut symbols = Vec::with_capacity(n_locals + globals.len());
+        symbols.extend(locals.into_iter().map(|row| split(*row, true).0));
+        symbols.extend(globals.into_iter().map(|row| split(*row, false).0));
+        return (symbols, Vec::new(), n_locals);
+    }
     let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count(c)).collect();
-    let (starts, n_locals, n_globals) = symbol_starts(&counts);
-    let mut syms = UninitVec::<NamedSymbol<'link>>::new(n_globals);
-    let mut origins = UninitVec::<CachedSymbolOrigin>::new(if record_origins { n_globals } else { 0 });
-    let sym_out = syms.writer();
-    let origin_out = origins.writer();
-    par.iter(&starts).enumerate().for_each(|(c, &start)| {
-        // SAFETY: each chunk owns two disjoint runs sized by the same walk.
-        chunks.scatter(
-            c,
-            start,
-            &split,
-            |i, sym| unsafe { sym_out.write(i, sym) },
-            record_origins.then_some(|i, origin| unsafe { origin_out.write(i, origin) }),
-        );
-    });
-    // SAFETY: every symbol slot was initialized exactly once above; origins
-    // has the same property when enabled and is empty otherwise.
-    let syms = unsafe { syms.assume_init() };
-    let origins = unsafe { origins.assume_init() };
+    let n_locals = counts.iter().map(|&(_, locals)| locals).sum();
+    let total = counts.iter().map(|&(present, _)| present).sum();
+    if !record_origins {
+        // Write each symbol directly into its final run. No intermediate
+        // vector of references or second parallel map is needed.
+        let empty: NamedSymbol<'link> =
+            (Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 }, &[]);
+        // First-touch large output buffers across the same worker pool.
+        let mut symbols: Vec<_> = par.into_iter(0..total).with_min_len(2048).map(|_| empty).collect();
+        let parts: Vec<_> = partition_rows(&mut symbols, &counts, n_locals).collect();
+        par.into_iter(parts).enumerate().for_each(|(c, part)| {
+            chunks.scatter(c, part, |row, local| split(*row, local).0);
+        });
+        return (symbols, Vec::new(), n_locals);
+    }
+    // Keep both outputs aligned by projecting them from the same reference.
+    let mut rows = vec![None; total];
+    let parts: Vec<_> = partition_rows(&mut rows, &counts, n_locals).collect();
+    par.into_iter(parts).enumerate().for_each(|(c, part)| chunks.scatter(c, part, |row, _| Some(row)));
+    let (syms, origins) = par.into_iter(rows).enumerate().map(|(i, row)| split(*row.unwrap(), i < n_locals)).unzip();
     (syms, origins, n_locals)
 }
 
@@ -166,9 +180,9 @@ struct SymbolChunks<'a, T, L, const N: usize> {
     local: L,
 }
 
-impl<T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'_, T, L, N> {
+impl<'a, T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'a, T, L, N> {
     #[inline(always)]
-    fn entries(&self, c: usize) -> impl Iterator<Item = &T> {
+    fn entries(&self, c: usize) -> impl Iterator<Item = &'a T> {
         let len = if self.order.is_empty() { self.records.len() } else { self.order.len() };
         (c * N..((c + 1) * N).min(len))
             .filter_map(move |p| self.records[if self.order.is_empty() { p } else { self.order[p] }].as_ref())
@@ -180,39 +194,30 @@ impl<T: Copy, L: Fn(&T) -> bool, const N: usize> SymbolChunks<'_, T, L, N> {
     }
 
     #[inline(always)]
-    fn scatter<S, O>(
+    fn scatter<U>(
         &self,
         c: usize,
-        (mut local_at, mut global_at): (usize, usize),
-        split: impl Fn(T, bool) -> (S, O),
-        mut symbol: impl FnMut(usize, S),
-        mut origin: Option<impl FnMut(usize, O)>,
+        (mut locals, mut globals): (&mut [U], &mut [U]),
+        project: impl Fn(&'a T, bool) -> U,
     ) {
         for row in self.entries(c) {
             let local = (self.local)(row);
-            let next = if local { &mut local_at } else { &mut global_at };
-            let i = *next;
-            *next += 1;
-            let (sym, source) = split(*row, local);
-            symbol(i, sym);
-            if let Some(write) = &mut origin {
-                write(i, source);
-            }
+            let out = if local { &mut locals } else { &mut globals };
+            *out.split_off_first_mut().unwrap() = project(row, local);
         }
     }
 }
 
-#[inline(always)]
-fn symbol_starts(counts: &[(usize, usize)]) -> (Vec<(usize, usize)>, usize, usize) {
-    let n_locals: usize = counts.iter().map(|&(_, locals)| locals).sum();
-    let mut starts = Vec::with_capacity(counts.len());
-    let (mut local_at, mut global_at) = (0usize, n_locals);
-    for &(present, locals) in counts {
-        starts.push((local_at, global_at));
-        local_at += locals;
-        global_at += present - locals;
-    }
-    (starts, n_locals, global_at)
+// Each chunk owns a run in each half, in input order within both halves.
+fn partition_rows<'a, T>(
+    rows: &'a mut [T],
+    counts: &'a [(usize, usize)],
+    n_locals: usize,
+) -> impl Iterator<Item = (&'a mut [T], &'a mut [T])> {
+    let (mut locals, mut globals) = rows.split_at_mut(n_locals);
+    counts.iter().map(move |&(present, local)| {
+        (locals.split_off_mut(..local).unwrap(), globals.split_off_mut(..present - local).unwrap())
+    })
 }
 
 #[cfg(kani)]

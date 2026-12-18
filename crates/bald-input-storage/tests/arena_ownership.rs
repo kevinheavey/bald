@@ -141,3 +141,39 @@ fn scoped_borrowed_metadata_can_read_its_owner_during_destruction() {
     }
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
+
+#[test]
+fn iterator_slices_publish_only_written_items_and_leave_the_rest_for_growth() {
+    let storage = LinkStorage::new();
+    storage.with_arena(|arena| {
+        let mut items = (0..11u64).filter(|i| i % 2 == 0);
+        assert!(arena.slice_from_iter(0, &mut items).is_empty());
+        let first = arena.slice_from_iter(3, &mut items);
+        assert_eq!(first, &[0, 2, 4]);
+        let tail = arena.slice_from_iter(10, &mut items);
+        assert_eq!(tail, &[6, 8, 10]);
+        assert!(arena.slice_from_iter(1, &mut items).is_empty());
+        assert_eq!(first, &[0, 2, 4]);
+        assert_eq!(arena.slice_from_iter(5, [(), ()].into_iter()).len(), 2);
+    });
+}
+
+#[test]
+fn panicking_iterator_does_not_publish_or_reuse_its_partial_slice() {
+    let storage = LinkStorage::new();
+    let prior = storage.with_arena(|arena| arena.slice(4, 7u64));
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        storage.with_arena(|arena| {
+            arena.slice_from_iter(
+                4,
+                (0..4).map(|i| {
+                    assert!(i < 2);
+                    42u64
+                }),
+            )
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(storage.with_arena(|arena| arena.slice_zeroed::<u64>(4)), &[0; 4]);
+    assert_eq!(prior, &[7; 4]);
+}
