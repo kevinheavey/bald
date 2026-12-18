@@ -32,7 +32,8 @@ impl RegionChecks {
                 &mut regions[index],
                 index,
                 &output.name,
-                (output.addr, output.size),
+                // LLD gives non-SHF_ALLOC sections (at 0) no region to grow.
+                (output.addr, if output.flags & SHF_ALLOC != 0 || !lld { output.size } else { 0 }),
                 // `.tbss` takes no address space after it, as in GNU ld: LLD
                 // moved the region past it (LLD #80336).
                 (!(output.flags & SHF_TLS != 0 && output.sh_type == SHT_NOBITS), overlay, lld),

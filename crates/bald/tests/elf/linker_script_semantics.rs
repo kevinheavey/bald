@@ -8311,3 +8311,26 @@ fn gnu_inserted_assignment_follows_data_segment_align() {
         assert_eq!(sym(&exe, "my_ctors"), init, "{anchor}: {table:?}");
     }
 }
+
+/// LLD grows a section's MEMORY region by its size even when an explicit
+/// address puts it below the region (ITCM at a low address loaded from
+/// FLASH): the next FLASH section follows that load image, where Bald put
+/// it over the image and then refused the overlap.
+#[test]
+fn lld_region_grows_by_a_section_placed_below_it() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .vec,\"a\"\n.quad 1\n.text\n.globl _start\n_start: ret\n.section .itcm,\"ax\"\nret\n",
+    );
+    let exe = link_ok(
+        &t,
+        "itcm",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x800000, LENGTH = 1M  RAM (rwx) : ORIGIN = 0x2000000, LENGTH = 1M }\n\
+         SECTIONS { .vec : { *(.vec) } > FLASH .itcm 0x1000 : { *(.itcm) } AT> FLASH .text2 : { *(.text) } > FLASH }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let table = section_table(&exe);
+    let addr = |name: &str| table.iter().find(|(n, ..)| n == name).map(|&(_, a, _)| a).unwrap();
+    assert_eq!(addr(".text2"), 0x800009, "{table:?}");
+}
