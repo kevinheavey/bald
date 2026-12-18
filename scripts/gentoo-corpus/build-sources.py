@@ -17,7 +17,7 @@ The tree's eclasses are included once. Archives come from WORK/sources
 (kept during the build) or WORK/distfiles, else from the Gentoo mirror, and
 every archive is checked against the Manifest's size and BLAKE2B digest.
 
-    OUT/distfiles/<name>        source archives
+    OUT/distfiles/<xx>/<name>   source archives (Gentoo mirror layout)
     OUT/gentoo/<cat>/<pkg>/     ebuild directories from the pinned tree
     OUT/gentoo/eclass/
     OUT/sources.parquet         package -> archive, size, SHA-256, license
@@ -111,9 +111,15 @@ def fetch(name: str, urls: list[str], dest: Path) -> bool:
     return False
 
 
+def dist_path(name: str) -> str:
+    """`xx/name`: the Gentoo mirror layout (GLEP 75), whose 8-bit directories
+    from the BLAKE2B hash of the name keep each under the Hub's 10,000-file
+    directory limit."""
+    return f"{hashlib.blake2b(name.encode()).hexdigest()[:2]}/{name}"
+
+
 def mirror_url(name: str) -> str:
-    # distfiles.gentoo.org uses filename-hash BLAKE2B with 8-bit directories.
-    return f"{MIRROR}/{hashlib.blake2b(name.encode()).hexdigest()[:2]}/{name}"
+    return f"{MIRROR}/{dist_path(name)}"
 
 
 def main() -> int:
@@ -178,7 +184,8 @@ def main() -> int:
         dist = manifest(tree, cp)
         for name in r["files"]:
             expect = dist.get(name)
-            dest = args.out / "distfiles" / name
+            dest = args.out / "distfiles" / dist_path(name)
+            dest.parent.mkdir(exist_ok=True)
             if expect is None:
                 problems.append({"cpv": cpv, "file": name, "problem": "not in Manifest"})
                 continue
@@ -196,7 +203,7 @@ def main() -> int:
                 dest.unlink(missing_ok=True)
                 problems.append({"cpv": cpv, "file": name, "problem": "unavailable or checksum mismatch"})
                 continue
-            rows.append({"cpv": cpv, "file": f"distfiles/{name}", "size": expect["size"],
+            rows.append({"cpv": cpv, "file": f"distfiles/{dist_path(name)}", "size": expect["size"],
                          "sha256": digest, "license": needed[cpv].get("LICENSE", "")})
         # Ebuild directory: the ebuild, its patches and the Manifest.
         src_dir = tree / cp
@@ -236,7 +243,8 @@ each package's `Manifest`), for the USE flags the packages were built with.
 | Packages | {len({r["cpv"] for r in rows}):,} |
 | Archives | {len(rows):,} ({total / 1e9:.1f} GB) |
 
-- `distfiles/`: source archives.
+- `distfiles/xx/`: source archives, laid out as on Gentoo mirrors (`xx` is
+  the first byte of the BLAKE2B hash of the file name).
 - `gentoo/<category>/<package>/`: the ebuild, patches (`files/`) and `Manifest`
   from the pinned tree, with `gentoo/eclass/`, `gentoo/profiles/` and
   `gentoo/licenses/`. Together with the archives these rebuild the binaries.
@@ -248,7 +256,7 @@ corpus's `LICENSES.md`.
 """)
     sums = []
     for p in sorted(args.out.rglob("*")):
-        if p.is_file() and p.name != "SHA256SUMS" and (p.parent.name == "distfiles" or p.suffix in (".parquet", ".md")):
+        if p.is_file() and p.name != "SHA256SUMS" and ("distfiles" in p.relative_to(args.out).parts[:1] or p.suffix in (".parquet", ".md")):
             h = hashlib.sha256()
             with open(p, "rb") as f:
                 while chunk := f.read(1 << 20):
