@@ -8641,3 +8641,25 @@ fn lld_overwrite_description_hosts_orphan_merge_strings() {
     let rodata = table.iter().find(|(n, ..)| n == ".rodata").map(|&(_, a, _)| a).unwrap();
     assert_eq!(sym(&exe, "str"), rodata + 8, "{table:?}");
 }
+
+/// A section placed back on the page of an earlier LOAD of the same
+/// permission must join that LOAD: its own LOAD at another file page would
+/// map those bytes over the earlier section's and crash the program.
+#[test]
+fn lld_section_placed_back_on_an_earlier_page_joins_its_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n.section .text.a,\"ax\"\n_start: call far\ncall far2\nret\n\
+         .section .text.far,\"ax\"\nfar: ret\n.section .text.far2,\"ax\"\nfar2: ret\n",
+    );
+    let exe = link_ok(
+        &t,
+        "backward_page",
+        "SECTIONS { .text 0x400000 : { *(.text.a) } .far 0x400800 : { *(.text.far) }\n\
+         .far2 0x400100 : { *(.text.far2) } }\n",
+        &["-flavor", "ld.lld", "--no-fork"],
+    );
+    let headers = readelf_ok(&["-lW"], &exe);
+    assert_eq!(headers.lines().filter(|line| line.trim_start().starts_with("LOAD")).count(), 1, "{headers}");
+}

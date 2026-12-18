@@ -60,12 +60,16 @@ pub fn backwards_pages(
                     apart != delta && other != index && !own.contains(&other) && start < high && low < end
                 })
             };
-            // lld keeps script-adjacent groups of one permission apart: no
-            // loader conflict, and a NOLOAD between them stays unloaded.
+            // lld keeps script-adjacent groups of one permission apart when the
+            // later one continues forward: no loader conflict, and a NOLOAD
+            // between them stays unloaded. One placed back on an earlier
+            // page would map other file bytes over it.
             let perm = |g: &[(usize, usize)]| {
                 g.iter().fold(0, |p, &(_, s)| p | outputs[s].flags & (SHF_WRITE | SHF_EXECINSTR))
             };
-            let adjacent = own.last().is_some_and(|&last| last + 1 == index) && perm(previous) == perm(&group);
+            let adjacent = own.last().is_some_and(|&last| last + 1 == index)
+                && perm(previous) == perm(&group)
+                && first.addr >= end;
             if same_page
                 && !adjacent
                 && lead.lma.get().wrapping_sub(lead.addr) == first.lma.get().wrapping_sub(first.addr)
