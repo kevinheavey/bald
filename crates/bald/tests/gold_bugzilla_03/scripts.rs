@@ -156,3 +156,27 @@ fn pr_12220_zdebug_inputs_with_sections_script() {
         assert_eq!(compressed, f.section_bytes("p", name), "{name} differs between zlib-gnu and plain inputs");
     }
 }
+
+/// Gold refuses `.data` and `.bss` given one start address with nothing to
+/// load them apart ("address of section '.bss' moves backward"): linked,
+/// the `.bss` zero fill would wipe `.data` at run time. Only sections
+/// loaded from different addresses (overlays) may share a start.
+#[test]
+fn same_start_data_and_bss_are_refused() {
+    let Some(f) = Fixture::native(&["as"]) else { return };
+    f.asm("same", ".globl _start\n.text\n_start: ret\n.data\n.long 41\n.bss\n.long 0\n");
+    f.write(
+        "same.ld",
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
+         .data 0x500000 : { *(.data) } .bss 0x500000 : { *(.bss) } }\n",
+    );
+    let out = f.gold(&["-T", "same.ld", "same.o", "-o", "out"]);
+    assert!(!out.status.success(), "gold accepted overlapping .data and .bss");
+    f.write(
+        "overlay.ld",
+        "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) }\n\
+         .data 0x500000 : AT(0x600000) { *(.data) } .bss 0x500000 : AT(0x700000) { *(.bss) } }\n",
+    );
+    let out = f.gold(&["-T", "overlay.ld", "same.o", "-o", "out"]);
+    assert!(out.status.success(), "overlay link failed:\n{}", stderr(&out));
+}

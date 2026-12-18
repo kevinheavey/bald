@@ -550,8 +550,10 @@ pub fn validate_section_addresses(
     // Two sections starting at one address are overlays, hand-written or not,
     // and ld and gold then check no addresses at all (gold PR 25253). ld.lld
     // exempts only an OVERLAY's own members.
+    // Gold accepts them only as overlays loaded from different addresses.
     let addr = |section: &OutputSectionId| outsecs[*section].addr;
-    if (!lld || gold) && placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
+    let lma = |section: &OutputSectionId| outsecs[*section].lma;
+    if placed.windows(2).any(|p| addr(&p[0]) == addr(&p[1]) && (!lld || gold && lma(&p[0]) != lma(&p[1]))) {
         return Ok(());
     }
     let overlay_of = |section: OutputSectionId| -> Option<u32> {
