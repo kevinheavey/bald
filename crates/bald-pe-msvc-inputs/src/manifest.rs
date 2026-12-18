@@ -22,7 +22,8 @@ pub fn gl(data: &[u8], machine: &mut Option<u16>) -> Result<bool> {
 
 // Little-endian stream. Names are NUL-terminated COFF bytes. Root records
 // precede all inputs. G, N and M begin IR, native and code-import units.
-// D/R give definitions and references. I is an exact /include, A a
+// D/R give definitions and references. Z marks a native LARGEST leader
+// that is also listed as a definition. I is an exact /include, A a
 // conditional /alternatename, W a weak name with its search byte. Its auxiliary target already has
 // its own COFF symbol, including its own binding and reference record.
 // BC26 can carry optional names (O) and include globs (B) before the units.
@@ -156,6 +157,7 @@ impl Manifest {
                     self.directive(name, b"")?;
                 }
             }
+            let mut largest = false;
             for (i, sym) in obj.symbols.iter().enumerate() {
                 if sym.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                     let defined = sym.section_number != 0 || sym.value != 0;
@@ -175,6 +177,29 @@ impl Manifest {
                     ensure!((1..=4).contains(&search), "unsupported weak external search {search}");
                     self.symbol(b'W', obj.symbol_name(sym))?;
                     self.data.push(u8::try_from(search)?);
+                } else if !largest
+                    && sym.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
+                    && sym.aux_count != 0
+                    && sym.section_number > 0
+                    && obj
+                        .first_aux_record(i)
+                        .is_some_and(|a| matches!(a[14], 0 | bald_coff_types::IMAGE_COMDAT_SELECT_LARGEST))
+                    && obj
+                        .sections
+                        .get(sym.section_number as usize - 1)
+                        .is_some_and(|h| h.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0)
+                {
+                    largest = true;
+                }
+            }
+            if largest && self.data[3] == b'6' {
+                // Only pay for full leader lookup on objects that use LARGEST.
+                for role in bald_pe_comdat::comdat_info(&obj)? {
+                    if let Some(bald_pe_comdat::Comdat::Leader { key, selection }) = role
+                        && selection.wire() == bald_coff_types::IMAGE_COMDAT_SELECT_LARGEST
+                    {
+                        self.symbol(b'Z', key)?;
+                    }
                 }
             }
         }

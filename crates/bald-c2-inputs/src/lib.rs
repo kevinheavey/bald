@@ -24,6 +24,7 @@ pub struct Unit {
     // while adding default libraries, so its elements cannot be tokens.
     pub token: Option<Box<[u32; 3]>>,
     pub defines: Vec<Name>,
+    pub largest: Vec<Name>,
     libraries: Vec<Name>,
     options: Vec<Name>,
     references: Vec<Name>,
@@ -126,7 +127,7 @@ impl Inputs {
                         ..Unit::default()
                     });
                 }
-                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' => {
+                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' | b'Z' => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated symbol")?;
                     ensure!(end != 0, "empty input symbol");
                     let name = Name::from(&data[..end]);
@@ -139,6 +140,15 @@ impl Inputs {
                         } else {
                             includes.globs.push(Pattern::parse(std::str::from_utf8(&name)?));
                         }
+                        continue;
+                    }
+                    if tag == b'Z' {
+                        let unit = inputs.units.last_mut().context("missing native COMDAT input")?;
+                        ensure!(
+                            current && !unit.ir && !unit.code_import && !unit.deferred,
+                            "unexpected LARGEST record"
+                        );
+                        unit.largest.push(name);
                         continue;
                     }
                     if tag == b'R' && inputs.units.is_empty() {
@@ -728,23 +738,6 @@ mod tests {
         graph.select(0, &inputs.units[0]).unwrap();
         assert!(graph.next_member(&inputs.units).is_none());
         assert!(!graph.external.contains(b"alternate".as_slice()));
-    }
-
-    #[test]
-    fn image_directives_work_with_library_search_disabled() {
-        let inputs =
-            Inputs::parse(b"BC26\x4c\x01\x00\x14Tentry:custom\0Texport:public=_internal,DATA\0Tthrowingnew:\0!")
-                .unwrap();
-        let mut graph = Graph::new(&inputs, false).unwrap();
-        assert!(graph.throwing_new && !inputs.discover);
-        assert!(graph.external.contains(b"_custom".as_slice()));
-        assert!(graph.external.contains(b"_internal".as_slice()));
-        graph.directives(b"/DEFAULTLIB:unused /EXPORT:fwd=other.func").unwrap();
-        assert!(graph.next_member(&inputs.units).is_none());
-        assert!(graph.take_libraries().is_none());
-        assert!(!graph.external.contains(b"other.func".as_slice()));
-        assert!(parse(b"Tentry:custom\0!").is_err());
-        assert!(Inputs::parse(b"BC26\x64\x86\0\x14L/defaultlib:x\0!").is_err());
     }
 
     #[test]

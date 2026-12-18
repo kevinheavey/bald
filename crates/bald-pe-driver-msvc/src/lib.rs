@@ -28,7 +28,9 @@ type Inputs<'v, 'a> = (
 );
 
 #[derive(Default)]
-pub struct Prepared {
+pub struct Prepared<'a> {
+    /// Identify the compiler contribution by its bytes in the input arena.
+    pub generated: Option<&'a [u8]>,
     pub defaults: Vec<String>,
     /// Set only when direct C2 actually processed /GL inputs.
     pub direct: bool,
@@ -75,7 +77,7 @@ pub fn prepare<'a>(
     inputs: Inputs<'_, 'a>,
     implicit_ltcg: bool,
     phase: &mut (dyn FnMut(&'static str) + Send),
-) -> Result<Prepared> {
+) -> Result<Prepared<'a>> {
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     if pe.msvc_ltcg.is_some() || (direct && pe.lld_link && !pe.lld_mingw) {
@@ -107,7 +109,7 @@ fn generate<'a>(
     (paths, datas, modes, cache): Inputs<'_, 'a>,
     implicit_ltcg: bool,
     phase: &mut (dyn FnMut(&'static str) + Send),
-) -> Result<Prepared> {
+) -> Result<Prepared<'a>> {
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     let mut thin = thin::Catalog::default();
@@ -427,7 +429,8 @@ fn generate<'a>(
     if direct && !pe.delay_load.is_empty() {
         optional.push(if machine == X86 { b"___delayLoadHelper2@8".to_vec() } else { b"__delayLoadHelper2".to_vec() });
     }
-    let mut prepared = Prepared { direct, required: selected.required, defaults: selected.import_roots, optional };
+    let mut prepared =
+        Prepared { generated: None, direct, required: selected.required, defaults: selected.import_roots, optional };
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = if incremental && !reused { state::database(work.path())? } else { None };
     if let Some(inlinees) = inlinees
@@ -452,12 +455,21 @@ fn generate<'a>(
     // pick-any COMDAT in either input order. Native-only order stays intact.
     let at = if direct { 0 } else { paths.len() };
     paths.insert(at, request.output().with_extension("iobj"));
-    datas.insert(at, context.storage().retain(generated).as_slice());
+    let bytes = context.storage().retain(generated).as_slice();
+    prepared.generated = Some(bytes);
+    datas.insert(at, bytes);
     modes.insert(at, InputMode::default());
     if !pe.no_default_libraries && !direct {
         prepared.defaults = bald_pe_msvc_inputs::defaults(&log)?;
     }
     Ok(prepared)
+}
+
+/// Names and input positions can change during extraction. In particular
+/// an ordinary object named *.iobj is not a compiler contribution.
+pub fn generated_index(generated: Option<&[u8]>, objects: &[bald_coff::CoffObject<'_>]) -> Option<usize> {
+    let bytes = generated?;
+    objects.iter().position(|o| std::ptr::eq(o.data, bytes))
 }
 
 /// Only a mixed strong/weak reference or a transitive alternate needs

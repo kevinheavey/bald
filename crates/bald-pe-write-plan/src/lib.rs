@@ -257,15 +257,13 @@ pub struct PeOptions {
     pub gnu_debug_directory: bool,
     /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros, without a PDB.
     pub debug_record: bool,
-    /// lld-link: a DLL's entry point (`_DllMainCRTStartup` by default) must
-    /// be defined unless `/NOENTRY`.
+    /// lld-link requires a DLL entry point (default `_DllMainCRTStartup`) unless `/NOENTRY`.
     pub require_entry: bool,
     pub no_call_graph_profile_sort: bool,
     pub call_graph_order_file: bool,
     pub call_graph_order: Vec<bald_call_graph_types::NamedCallGraphEdge>,
     pub guard_cf: bool,
-    /// x86 `/safeseh`: every object SafeSEH-compatible, and its handlers in
-    /// the load configuration's table.
+    /// x86 /SAFESEH requires compatible objects and a handler table in the load configuration.
     pub safe_seh: bool,
     /// A COFF symbol table at the end of the image, as GNU ld writes one.
     pub coff_symbols: bool,
@@ -284,6 +282,8 @@ pub struct PeOptions {
     /// lld-link's duplicate weak definitions: error, or warning under `/FORCE:MULTIPLE`.
     pub duplicate_weak: Option<bool>,
     pub msvc_weak: bool,
+    /// Index of the object emitted by MSVC whole-program code generation.
+    pub msvc_ltcg: Option<usize>,
     /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
     pub strict_msvc_absolutes: bool,
     /// GNU `-x`: that table without the inputs' local symbols.

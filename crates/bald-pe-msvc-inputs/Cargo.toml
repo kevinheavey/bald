@@ -16,6 +16,7 @@ anyhow.workspace = true
 bald-ar.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
+bald-pe-comdat.workspace = true
 bald-pe-implib-archive.workspace = true
 bald-coff-types.workspace = true
 rustc-hash.workspace = true

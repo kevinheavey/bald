@@ -40,7 +40,7 @@ impl Fingerprint {
         }
         let mut hash = Box::new(XxHash3_128::new());
         // Bump when the lowering of a given selection or the ABI changes.
-        hash.write(b"Bald C2 release v1");
+        hash.write(b"Bald C2 release v2");
         for word in version {
             hash.write(&word.to_le_bytes());
         }

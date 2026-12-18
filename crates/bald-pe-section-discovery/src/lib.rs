@@ -32,6 +32,8 @@ fn local_output<'a>(
 #[derive(Clone, Copy, Default)]
 pub struct DiscoveryOptions {
     pub gnu_ld: bool,
+    /// Index of the object emitted by MSVC whole-program code generation.
+    pub msvc_ltcg: Option<usize>,
     /// `/GUARD:CF`: code sections align to 16 bytes.
     pub guard_cf: bool,
     /// lld-link: only GCC's `name.suffix` spellings join `name`, as lld's
